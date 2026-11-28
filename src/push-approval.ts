@@ -42,8 +42,9 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
 		name: PUSH_TOOL,
 		description:
-			"Push the main branch of the workspace repository to origin. The person must approve the exact commits and files first; " +
-			"nothing is pushed without that approval. Give a short reason the person can read.",
+			"Push the main branch of this chat's workspace repository to GitHub (origin). Use this tool, not bash, whenever the person asks " +
+			"to push, publish or upload commits to GitHub. Bash cannot push: it has no GitHub token. The person must approve the exact " +
+			"commits and files in the chat first; nothing is pushed without that approval. Give a short reason the person can read.",
 		parameters: PushParameters,
 		replay: "safe",
 		async execute(args, api, context) {
