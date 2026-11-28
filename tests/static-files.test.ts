@@ -63,3 +63,19 @@ test("the markdown modules need the session cookie", async () => {
 	const r = await fetch(BASE + "/vendor/marked.esm.js", { redirect: "manual" });
 	assert.equal(r.status, 401);
 });
+
+// Regression: app.js imports push-view.js, which was missing from PUBLIC_FILES. The browser got a 404 for the module,
+// the page never ran, and it stayed on "connecting…". Every relative import in public/*.js must be served.
+test("every relative ES module import in public/*.js is served to a signed-in browser", async () => {
+	const { readdirSync, readFileSync } = await import("node:fs");
+	const dir = join(import.meta.dirname, "..", "public");
+	const modules = new Set<string>();
+	for (const file of readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+		for (const m of readFileSync(join(dir, file), "utf8").matchAll(/^import[^;]*?from\s+"(\.\/[^"]+)"/gm)) modules.add(m[1].slice(2));
+	}
+	assert.ok(modules.size >= 5, "found the browser modules");
+	for (const name of modules) {
+		const r = await fetch(`${BASE}/${name}`, { headers: { cookie } });
+		assert.equal(r.status, 200, `${name} must be served (the page does not load without it)`);
+	}
+});
