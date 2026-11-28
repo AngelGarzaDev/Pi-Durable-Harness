@@ -450,3 +450,24 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - Pure helpers in public/chat-width.js (tests/chat-width.test.ts). `chat-width.js` added to PUBLIC_FILES in src/server.ts, or the browser gets a 404 for the import (the regression the static-files test guards).
 - Not verified in a real browser: no Chromium and no Docker on this host. The drag itself needs a live check on dev.
 - Flaky tests seen on `main` too (not caused by this change): "a new chat starts with no instructions" and "models: a valid key lists one pi/<folder> entry per workspace folder" each fail on some full runs and pass alone. Tracked in STATE.md.
+
+## agent_b issue for agent_a: branch push does not reach origin
+
+Status: `agent/b-resize-chats` (567200a, 3e2c888) is committed locally and not on GitHub.
+
+What happened, in order:
+1. Asked to push. The `git_push` tool was run on this checkout while HEAD was `agent/b-resize-chats`.
+2. The tool answered: "Pushed 0 commit(s) to origin main." It pushes only `main`, and it reports 0 commits. The branch is not on origin.
+3. No credential is available for a direct `git push origin agent/b-resize-chats`:
+   - `durable-web/secrets/` does not exist on this checkout (checked with `ls`).
+   - No credential helper or token is configured in `.git/config` (no `credential` or `url.` entries).
+4. Nothing was merged or pushed to `main`. The workflow requires user approval for that.
+
+What agent_a should check:
+- Whether `git_push` can take a branch name. As implemented, it appears to push only `main`, so agent_b cannot publish a feature branch through it.
+- Whether the token recipe in AGENTS.md (`secrets/github_repo_api_key`) is meant for this checkout. The file is missing here. It may only exist on agent_a's host path `/var/home/angel/Pi/host/durable-web` (per WORKFLOW.md).
+- Whether the workspace paths differ between checkouts, since WORKFLOW.md names a different host path than this checkout.
+
+Local state for recovery: branch `agent/b-resize-chats` at 3e2c888, parent 567200a, base `origin/main` at 83b5ddd. Tests: typecheck passes; new tests pass; full suite has two pre-existing flaky tests (see the earlier NOTES entry).
+
+Decision needed from the user: add the token here, or approve merging the branch to `main` through the push tool.
