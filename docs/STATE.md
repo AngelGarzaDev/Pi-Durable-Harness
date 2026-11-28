@@ -1,4 +1,7 @@
-# STATE (rewritten 2026-11-28 ~14:25)
+# STATE (rewritten 2026-11-28 ~15:10)
+
+## Workflow (user m01861: agent_a)
+Branch per task, rules in docs/WORKFLOW.md. This checkout is agent_a. Work on agent/a-<task>, merge to main only after user approval.
 
 ## Current task
 Push tool on prod2 fails: bundle only looked at /workspace root. User chose option 2 (m01728): bundle the chat folder's repo.
