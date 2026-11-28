@@ -96,7 +96,7 @@ test("upload takes the next free name when allowed to try more, and never overwr
 	const refused = await up("/workspace/up-clash.txt", 1, "again");
 	assert.equal(refused.status, 409);
 	assert.equal(readFileSync(join(workspace, "up-clash.txt"), "utf8"), "original");
-	assert.equal(readdirSync(workspace).some((f) => f.startsWith(".upload-")), false, "no temp files left behind");
+	{ const left = readdirSync(workspace).filter((f) => f.startsWith(".upload-")); assert.deepEqual(left, [], "no temp files left behind"); }
 });
 
 test("upload refuses paths outside the workspace and bad try counts", async () => {

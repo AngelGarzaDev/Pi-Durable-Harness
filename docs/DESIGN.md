@@ -196,3 +196,10 @@ Implemented in `src/review.ts`, with `src/keep-going-hook.ts` as the hook point.
 - The Secrets panel gets a folder picker; the list shows each secret with a checkbox for that folder.
 - Enforcement today: only app-side use exists (git push, github_repo_token). The push tool must check the grant for the chat's folder. Open: tool execute context does not carry the conversation id yet; needs a way to find it (pi-durable context API, or a per-chat tool instance).
 - Not built, needs a decision: exposing granted secrets to bash tool runs (as env vars). Any granted secret would then be readable by the model via its own commands, so this is opt-in only if the user confirms.
+
+## Decided (user m01478): grants for app-side GitHub tools
+- B: refuse, do not hide. Tool stays visible; a call without a grant returns "This folder has no access to <secret>. Ask the user to grant it under Secrets."
+- Scope: GitHub only. Tools: github_read (reads, no approval), git_push (existing, approval card), github_write later (approval card).
+- Badge: a folder with grants shows a small list of active tools in the chat header or folder info.
+- Bash and model-visible secrets: NOT built (user m01460).
+- Tool gets folder via api.conversationId (pi-durable types.d.ts:233) -> chatFolders.

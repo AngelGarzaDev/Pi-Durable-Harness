@@ -35,7 +35,7 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 }
 
 // Runs one git_push call with the given decision and returns what happened.
-async function run(decision: "approve" | "reject") {
+async function run(decision: "approve" | "reject", granted = true) {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -54,7 +54,7 @@ async function run(decision: "approve" | "reject") {
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(gitPushExtension(service));
+	registry.install(gitPushExtension(service, () => granted));
 	const storage = await openNodeSqliteStorage(join(root, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -69,6 +69,10 @@ async function run(decision: "approve" | "reject") {
 		watch.start(() => {});
 		try {
 			await chat.submit({ type: "input", content: "push my notes", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			if (!granted) {
+				await waitFor(() => (JSON.stringify(watch.value.entries).includes("Done.") ? true : undefined));
+				return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch };
+			}
 			const card = await waitFor(() => pendingPushes(watch.value.docs)[0]);
 			const result = await harness.signal(card.taskId as unknown as TaskId, PushDecisionSignal, card.key, { approve: decision === "approve" }, BACKGROUND_CONTEXT);
 			assert.equal(result, "delivered");
@@ -101,6 +105,13 @@ test("Reject pushes nothing: origin has no main, and the model is told", async (
 	const r = await run("reject");
 	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
 	assert.match(r.entries, /The user rejected the push\. Nothing was pushed\./);
+});
+
+test("no grant for the folder: no approval card, nothing pushed, the model is told", async () => {
+	const r = await run("approve", false);
+	assert.equal(r.card, undefined, "no card");
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
+	assert.match(r.entries, /This folder has no access to github_repo_token/);
 });
 
 test("the card helpers build the decision message and the summary line", () => {

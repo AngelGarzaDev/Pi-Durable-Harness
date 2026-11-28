@@ -76,7 +76,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config);
+const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id));
 let settings: ChatSettings = initialSettings;
 // The root chat is configured at startup without its own instructions, so apply them here if it has any.
 const titles: Titles = loadTitles(config.dataDir);

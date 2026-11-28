@@ -4,7 +4,8 @@ import { defineExtension, defineSignal, defineTool } from "@earendil-works/pi-du
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
 import { ASK_TIMEOUT_MS } from "./ask.js";
 import type { CommitLine, NameStatus } from "./git-policy.js";
-import { GitPushService, NO_TOKEN } from "./git-push.js";
+import { GITHUB_TOKEN_SECRET, GitPushService, NO_TOKEN } from "./git-push.js";
+import { noGrantMessage } from "./secret-grants.js";
 
 export const PUSH_TOOL = "git_push";
 export const MAX_LISTED_FILES = 300;
@@ -35,7 +36,8 @@ export type PushDetails = {
 	filesTotal: number;
 };
 
-export function gitPushExtension(service: GitPushService) {
+// granted(conversationId) says whether the chat's folder may use the GitHub token; without it nothing is proposed or pushed.
+export function gitPushExtension(service: GitPushService, granted: (conversationId: string) => boolean) {
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
 		name: PUSH_TOOL,
 		description:
@@ -44,6 +46,7 @@ export function gitPushExtension(service: GitPushService) {
 		parameters: PushParameters,
 		replay: "safe",
 		async execute(args, api, context) {
+			if (!granted(String(api.conversationId))) return { output: [{ type: "text" as const, text: noGrantMessage(GITHUB_TOKEN_SECRET) }], isError: true };
 			// Memoized, so a rerun after a crash uses the same approval id, signal key and proposal files.
 			const id = await api.memo("push.id", crypto.randomUUID(), context);
 			const text = (t: string, isError = false) => ({ output: [{ type: "text" as const, text: t }], isError });

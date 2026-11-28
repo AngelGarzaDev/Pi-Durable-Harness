@@ -21,6 +21,8 @@ import { openSecretStore } from "./secret-store.js";
 import { McpManager } from "./mcp.js";
 import { webSearchServer } from "./web-search.js";
 import { GitPushService, GITHUB_TOKEN_SECRET } from "./git-push.js";
+import { githubReadExtension } from "./github-read.js";
+import { hasGrant, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
 
 export const context = BACKGROUND_CONTEXT;
@@ -38,7 +40,8 @@ function withoutMessageThreads<T extends Provider<"anthropic-messages">>(base: T
 }
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
-export async function openHarness(config: Config) {
+// folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
+export async function openHarness(config: Config, folderOf: (conversationId: string) => string) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// A key entered in the browser (stored in the data dir) wins over the Docker secret, so the secret is optional
@@ -72,7 +75,9 @@ export async function openHarness(config: Config) {
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
 	});
-	registry.install(gitPushExtension(gitPush));
+	const granted = (conversationId: string) => hasGrant(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
+	registry.install(gitPushExtension(gitPush, granted));
+	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
 	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir)]);
 	const mcpErrors = await mcp.start();

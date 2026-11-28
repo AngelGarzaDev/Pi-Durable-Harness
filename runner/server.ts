@@ -136,21 +136,25 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 	const prefix = path.slice(0, path.length - base.length);
 	mkdirSync(dir, { recursive: true });
 	const tmp = join(dir, `.upload-${randomBytes(8).toString("hex")}`);
+	// Clean up the temp file before replying, so a client that reads the reply can rely on nothing being left behind.
+	let reply: { status: number; body: object };
 	try {
 		await pipeline(req, createWriteStream(tmp, { flags: "wx" }));
+		reply = { status: 409, body: { ok: false, error: "exists" } };
 		for (let n = 1; n <= tries; n++) {
 			const candidate = candidateName(base, n);
 			try {
 				linkSync(tmp, join(dir, candidate));
-				return send(res, 200, { ok: true, name: candidate, path: prefix + candidate });
+				reply = { status: 200, body: { ok: true, name: candidate, path: prefix + candidate } };
+				break;
 			} catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
 			}
 		}
-		return send(res, 409, { ok: false, error: "exists" });
 	} finally {
 		rmSync(tmp, { force: true });
 	}
+	return send(res, reply.status, reply.body);
 }
 
 // Staged folder uploads (see runner/staging.ts). Paths are virtual (/workspace/...) like the other routes.
