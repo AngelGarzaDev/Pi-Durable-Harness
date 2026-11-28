@@ -10,6 +10,7 @@
 2. Ask user before redeploying prod (deploy.sh needs an app-data backup first).
 
 ## Open
+- Per-project secret grants: design in docs/DESIGN.md, steps G1-G5 in docs/PLAN.md. Not started. Blocking question: may granted secrets reach bash runs (model could read them)?
 - Live haiku run of the approval card and whether the model calls git_push (needs user OK for a model call and a real remote).
 - Model does not get a system-prompt line about git_push (decision pending).
 - Per-project secrets or one global set (user has not answered).

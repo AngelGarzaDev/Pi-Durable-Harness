@@ -107,3 +107,9 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] S3 Bundle push tool: runner makes git bundle, app stores it, approval page lists commits and file names, app pushes main only after click. Policy tests.
 - [ ] S4 Deploy dev, then new prod host (backup app-data first; one SSH step for master key and app token).
 
+## Per-project secret grants (user m01438)
+- [ ] G1 Grant store (src/secret-grants.ts) + tests: default none, per folder, audit on change.
+- [ ] G2 WS messages secret-grant-set (re-auth required) + secrets reply includes grants; tests.
+- [ ] G3 Secrets panel: folder picker and per-secret checkboxes; browser check on dev.
+- [ ] G4 git push checks grant for the chat's folder; needs conversation id in tool context (see DESIGN.md).
+- [ ] G5 Decision: expose granted secrets to bash runs? Ask user first (DESIGN.md).

@@ -188,3 +188,11 @@ Implemented in `src/review.ts`, with `src/keep-going-hook.ts` as the hook point.
 - The review result appears in the transcript.
 - At most one retry per user message. The retry is not reviewed again. Reviewer tokens count toward cost, and
   `maxTurns` still applies.
+
+## Planned: per-project secret grants (user m01438)
+- Secrets stay one global list (src/secret-store.ts). "Project" means a chat folder (/workspace/<name>, src/chat-folder.ts).
+- A grant is (folder, secret name). New folders get no grants. Stored in DATA_DIR/secret-grants.json as { [folder]: string[] }.
+- Changing a grant is security-relevant: it needs the same 5-minute app-token re-auth as secret edits, and it is audited (auditSecret, action "grant" / "revoke").
+- The Secrets panel gets a folder picker; the list shows each secret with a checkbox for that folder.
+- Enforcement today: only app-side use exists (git push, github_repo_token). The push tool must check the grant for the chat's folder. Open: tool execute context does not carry the conversation id yet; needs a way to find it (pi-durable context API, or a per-chat tool instance).
+- Not built, needs a decision: exposing granted secrets to bash tool runs (as env vars). Any granted secret would then be readable by the model via its own commands, so this is opt-in only if the user confirms.
