@@ -29,7 +29,7 @@ button.linkish { background: none; border: 0; color: inherit; padding: 0; text-d
 button.linkish:hover { color: var(--text); background: none; }
 
 /* sidebar */
-#chats { width: 16rem; flex: 0 0 16rem; border-right: 1px solid var(--border); padding: 1rem .75rem; overflow-y: auto; background: var(--side); display: flex; flex-direction: column; gap: .4rem; }
+#chats { width: 256px; flex: 0 0 auto; border-right: 1px solid var(--border); padding: 1rem .75rem; overflow-y: auto; background: var(--side); display: flex; flex-direction: column; gap: .4rem; }
 #chats h2 { font-size: .72rem; color: var(--muted); margin: .4rem .5rem .3rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 #newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
 #newmsg { font-size: .8rem; color: var(--muted); }
@@ -54,6 +54,13 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats .grant-badge { font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
 #chats button.chat.active { background: var(--panel-2); border-color: var(--border); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* resize handle between the chats bar and the main column: drag, or focus and use the arrow keys */
+#chatsplit { flex: 0 0 6px; width: 6px; cursor: col-resize; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 0; position: relative; touch-action: none; }
+#chatsplit::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .15s; }
+#chatsplit:hover::after, #chatsplit:focus-visible::after, body.resizing #chatsplit::after { background: var(--accent); }
+#chatsplit:focus-visible { outline: none; }
+body.resizing { cursor: col-resize; user-select: none; }
 
 /* main column */
 #main { flex: 1; min-width: 0; padding: 1rem 1.5rem; display: flex; flex-direction: column; max-width: 980px; width: 100%; margin: 0 auto; }
@@ -193,6 +200,7 @@ form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-wi
   <div id="newmsg" class="muted"></div>
   <div id="chatlist"></div>
 </aside>
+<div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="256" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
 <div id="main">
   <div id="top">
     <h1 id="title">Pi Durable</h1>
@@ -311,4 +319,5 @@ form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-wi
     <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>
 </div>
+<script type="module" src="chat-width.js"></script>
 <script type="module" src="app.js"></script>
