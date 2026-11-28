@@ -1,19 +1,29 @@
 // Policy for the approval-gated push (docs/DESIGN.md "Planned: approval-gated git push"). Pure functions, so the rules
 // are tested without git or the network. The push service (src/git-push.ts) applies them to real bundles.
 export const PUSH_BRANCH = "main";
-export const PUSH_REF = `refs/heads/${PUSH_BRANCH}`;
+// Agent branches: agent/<name>-<task>, for review before a merge to main (docs/WORKFLOW.md). The runner has the same rule
+// in runner/git-bundle.ts; tests/git-policy.test.ts checks both.
+export const AGENT_BRANCH = /^agent\/[a-z0-9]+(-[a-z0-9]+)+$/;
+export const MAX_BRANCH_LENGTH = 80;
+export function isPushBranch(name: unknown): boolean {
+	return typeof name === "string" && name.length <= MAX_BRANCH_LENGTH && (name === PUSH_BRANCH || AGENT_BRANCH.test(name));
+}
+export const refFor = (branch: string) => `refs/heads/${branch}`;
 // git's well-known empty tree: diffing against it lists every file of a first push.
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 export const MAX_LISTED_COMMITS = 200;
 
-// Only main can be pushed. Anything else (another branch, a tag, a path) is refused before a bundle is made.
+// Only main and agent/<name>-<task> branches can be pushed. Tags, paths and other names are refused before a bundle is made.
 export function checkBranch(branch: unknown): { ok: true } | { ok: false; error: string } {
-	if (branch !== PUSH_BRANCH) return { ok: false, error: `Only the ${PUSH_BRANCH} branch can be pushed.` };
+	if (!isPushBranch(branch)) {
+		return { ok: false, error: `Only ${PUSH_BRANCH} or an agent/<name>-<task> branch can be pushed.` };
+	}
 	return { ok: true };
 }
 
-// `git bundle list-heads` prints "<sha> <ref>" lines. A bundle may carry only refs/heads/main: no tags, no other branches.
-export function checkBundleHeads(listHeads: string): { ok: true; tip: string } | { ok: false; error: string } {
+// `git bundle list-heads` prints "<sha> <ref>" lines. A bundle may carry only refs/heads/<branch>: no tags, no other branches.
+export function checkBundleHeads(listHeads: string, branch: string = PUSH_BRANCH): { ok: true; tip: string } | { ok: false; error: string } {
+	const ref = refFor(branch);
 	const heads = listHeads
 		.split("\n")
 		.map((l) => l.trim())
@@ -23,8 +33,8 @@ export function checkBundleHeads(listHeads: string): { ok: true; tip: string } |
 			return { sha: sha ?? "", ref: ref ?? "" };
 		})
 		.filter((h) => !h.ref.startsWith("HEAD"));
-	if (heads.length !== 1 || heads[0].ref !== PUSH_REF || !/^[0-9a-f]{40,64}$/.test(heads[0].sha)) {
-		return { ok: false, error: `The bundle must contain only ${PUSH_REF}; it contains: ${heads.map((h) => h.ref).join(", ") || "nothing"}.` };
+	if (heads.length !== 1 || heads[0].ref !== ref || !/^[0-9a-f]{40,64}$/.test(heads[0].sha)) {
+		return { ok: false, error: `The bundle must contain only ${ref}; it contains: ${heads.map((h) => h.ref).join(", ") || "nothing"}.` };
 	}
 	return { ok: true, tip: heads[0].sha };
 }

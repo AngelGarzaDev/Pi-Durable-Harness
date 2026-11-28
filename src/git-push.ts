@@ -1,15 +1,16 @@
 // The app's side of the approval-gated push. The app holds the GitHub token (from the secret store), the runner never
-// sees it. Steps: ask the runner for a bundle of main, check it, list what it would send, and push only after approval.
+// sees it. Steps: ask the runner for a bundle of a branch (main or agent/<name>-<task>), check it, list what it would send,
+// and push only after approval.
 // The token goes to git through GIT_CONFIG_* environment variables: never on the command line, in a file or in logs.
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkBranch, checkBundleHeads, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, PUSH_REF, type CommitLine, type NameStatus } from "./git-policy.js";
+import { checkBranch, checkBundleHeads, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, refFor, type CommitLine, type NameStatus } from "./git-policy.js";
 
 export const GITHUB_TOKEN_SECRET = "github_repo_token";
 export const NO_TOKEN = `No GitHub token is set. Add it in Secrets as ${GITHUB_TOKEN_SECRET}.`;
 
-export type Proposal = { id: string; tip: string; remoteTip?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
+export type Proposal = { id: string; branch: string; tip: string; remoteTip?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
 export type PushOutcome = { ok: true; message: string } | { ok: false; error: string };
 
 export type PushServiceOptions = {
@@ -41,9 +42,10 @@ export class GitPushService {
 
 	// Asks the runner for a bundle, checks it and lists what it would send. Nothing is pushed here. `id` is the
 	// approval's id (memoized by the tool), so a rerun writes the same files.
-	async propose(id: string, branch: unknown, folder = ""): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = ""): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
 		const policy = checkBranch(branch);
 		if (!policy.ok) return policy;
+		const name = branch as string;
 		if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Bad push id." };
 		if (!this.remote()) return { ok: false, error: "No git remote is set. Enter it under Settings, Git remote." };
 		if (!this.opts.getToken()) return { ok: false, error: NO_TOKEN };
@@ -54,7 +56,7 @@ export class GitPushService {
 			r = await this.fetchImpl(`${this.opts.runnerUrl}/v1/git/bundle`, {
 				method: "POST",
 				headers: { authorization: `Bearer ${this.opts.runnerToken}`, "content-type": "application/json" },
-				body: JSON.stringify({ branch: PUSH_BRANCH, folder }),
+				body: JSON.stringify({ branch: name, folder }),
 			});
 		} catch {
 			return { ok: false, error: "Could not reach the runner." };
@@ -65,11 +67,11 @@ export class GitPushService {
 		}
 		writeFileSync(bundlePath, Buffer.from(await r.arrayBuffer()));
 		try {
-			const tip = await this.inspectBundle(bundlePath);
+			const tip = await this.inspectBundle(bundlePath, name);
 			if (typeof tip !== "string") return { ok: false, error: tip.error };
 			await this.ensureMirror();
-			await this.git(["fetch", "--quiet", bundlePath, `${PUSH_REF}:refs/bundles/${id}`]);
-			const remoteTip = await this.fetchRemoteMain();
+			await this.git(["fetch", "--quiet", bundlePath, `${refFor(name)}:refs/bundles/${id}`]);
+			const remoteTip = await this.fetchRemoteBranch(name);
 			const ancestor = remoteTip === undefined ? true : await this.isAncestor(remoteTip, tip);
 			const ff = checkFastForward(remoteTip, tip, ancestor);
 			if (!ff.ok) return ff;
@@ -79,6 +81,7 @@ export class GitPushService {
 			const files = await this.git(["diff", "--name-status", "-z", remoteTip ?? EMPTY_TREE, tip]);
 			const proposal: Proposal = {
 				id,
+				branch: name,
 				tip,
 				remoteTip,
 				commitCount: Number(count.trim()),
@@ -94,18 +97,19 @@ export class GitPushService {
 		}
 	}
 
-	// Pushes the proposal's tip to origin main. Re-checks the fast-forward rule against the current origin/main first.
+	// Pushes the proposal's tip to origin's branch. Re-checks the fast-forward rule against the current origin branch first.
 	async push(id: string): Promise<PushOutcome> {
 		const file = join(this.dir, `${id}.json`);
 		if (!/^[0-9a-f-]{36}$/.test(id) || !existsSync(file)) return { ok: false, error: "This push is no longer pending." };
 		const proposal = JSON.parse(readFileSync(file, "utf8")) as Proposal;
+		const branch = proposal.branch ?? PUSH_BRANCH;
 		try {
-			const remoteTip = await this.fetchRemoteMain();
+			const remoteTip = await this.fetchRemoteBranch(branch);
 			const ancestor = remoteTip === undefined ? true : await this.isAncestor(remoteTip, proposal.tip);
 			const ff = checkFastForward(remoteTip, proposal.tip, ancestor);
 			if (!ff.ok) return ff;
-			await this.git(["push", "--quiet", "origin", `${proposal.tip}:${PUSH_REF}`], true);
-			return { ok: true, message: `Pushed ${proposal.commitCount} commit(s) to origin ${PUSH_BRANCH}.` };
+			await this.git(["push", "--quiet", "origin", `${proposal.tip}:${refFor(branch)}`], true);
+			return { ok: true, message: `Pushed ${proposal.commitCount} commit(s) to origin ${branch}.` };
 		} catch (error) {
 			return { ok: false, error: this.clean(error instanceof Error ? error.message : String(error)) };
 		} finally {
@@ -119,12 +123,12 @@ export class GitPushService {
 		rmSync(join(this.dir, `${id}.bundle`), { force: true });
 	}
 
-	private async inspectBundle(path: string): Promise<string | { error: string }> {
+	private async inspectBundle(path: string, branch: string): Promise<string | { error: string }> {
 		try {
 			await this.ensureMirror();
 			// bundle commands read the bundle header; verify also needs a repository, so both run in the mirror.
 			const out = await this.git(["bundle", "list-heads", path]);
-			const checked = checkBundleHeads(out);
+			const checked = checkBundleHeads(out, branch);
 			if (!checked.ok) return { error: checked.error };
 			await this.git(["bundle", "verify", path]);
 			return checked.tip;
@@ -140,14 +144,14 @@ export class GitPushService {
 		await this.git(["remote", "add", "origin", this.remote()]);
 	}
 
-	// Asks origin for its main. Errors (auth, network) propagate: a failed lookup must never look like "no main yet".
-	// Returns undefined only when origin has no main; otherwise fetches that commit into the mirror.
-	private async fetchRemoteMain(): Promise<string | undefined> {
-		const listed = await this.git(["ls-remote", "origin", PUSH_REF], true);
+	// Asks origin for a branch tip. Errors (auth, network) propagate: a failed lookup must never look like "no branch yet".
+	// Returns undefined only when origin has no such branch; otherwise fetches that commit into the mirror.
+	private async fetchRemoteBranch(branch: string): Promise<string | undefined> {
+		const listed = await this.git(["ls-remote", "origin", refFor(branch)], true);
 		const sha = listed.split(/\s+/)[0] ?? "";
 		if (!sha) return undefined;
-		if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error("origin returned an unexpected main reference.");
-		await this.git(["fetch", "--quiet", "origin", `+${PUSH_REF}:refs/remotes/origin/${PUSH_BRANCH}`], true);
+		if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`origin returned an unexpected ${branch} reference.`);
+		await this.git(["fetch", "--quiet", "origin", `+${refFor(branch)}:refs/remotes/origin/${branch}`], true);
 		return sha;
 	}
 

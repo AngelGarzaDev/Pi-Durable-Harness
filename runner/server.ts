@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { bearerMatches, insideRoot } from "./guard.js";
-import { makeMainBundle } from "./git-bundle.js";
+import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
 import { callTool, listTools, startServer, stopServer, stopAll } from "./mcp.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -177,12 +177,15 @@ function send(res: ServerResponse, status: number, body: unknown) {
 	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 }
 
-// Approval-gated push: a bundle of main for the app to check and, after approval, push. Branch must be main.
+// Approval-gated push: a bundle of a branch (main or agent/<name>-<task>) for the app to check and, after approval, push.
 // folder is the chat folder under the workspace ("" = the workspace root). Only a plain folder name is accepted,
 // so the repo is always WORKSPACE/<folder>, never a path outside it.
 const FOLDER_OK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res: ServerResponse) {
-	if (body?.branch !== "main") return send(res, 400, { ok: false, error: "Only the main branch can be pushed." });
+	if (typeof body?.branch !== "string" || !PUSH_BRANCH_OK.test(body.branch)) {
+		return send(res, 400, { ok: false, error: "Only main or an agent/<name>-<task> branch can be pushed." });
+	}
+	const branch = body.branch;
 	const folder = body.folder ?? "";
 	if (typeof folder !== "string" || (folder !== "" && (!FOLDER_OK.test(folder) || folder.includes("..")))) {
 		return send(res, 400, { ok: false, error: "Folder must be a plain folder name under the workspace." });
@@ -190,9 +193,9 @@ async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res
 	const repo = folder === "" ? WORKSPACE : join(WORKSPACE, folder);
 	// Only a folder with its own .git is a repo; never fall back to a parent repository.
 	if (!existsSync(join(repo, ".git"))) {
-		return send(res, 422, { ok: false, error: "Could not make a bundle: the workspace has no repository or no main branch." });
+		return send(res, 422, { ok: false, error: `Could not make a bundle: the workspace has no repository or no ${branch} branch.` });
 	}
-	const made = await makeMainBundle(repo);
+	const made = await makeBranchBundle(repo, branch);
 	if (!made.ok) return send(res, made.status, { ok: false, error: made.error });
 	res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(made.bytes.length) }).end(made.bytes);
 }

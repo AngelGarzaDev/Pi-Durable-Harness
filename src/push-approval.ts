@@ -1,4 +1,4 @@
-// The git_push tool: the model asks to push main to origin. The app makes a proposal (commits and file names), parks the
+// The git_push tool: the model asks to push main, or an agent/<name>-<task> branch, to origin. The app makes a proposal (commits and file names), parks the
 // call on an approval signal, and pushes only when the person clicks Approve. Reject, expiry or a failed check push nothing.
 import { defineExtension, defineSignal, defineTool } from "@earendil-works/pi-durable";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
@@ -19,6 +19,7 @@ export const PushDecisionSignal = defineSignal({
 
 const PushParameters = obj({
 	reason: opt(str({ minLength: 1, maxLength: 500 })),
+	branch: opt(str({ minLength: 1, maxLength: 80 })),
 });
 
 type PushCheckpoint = { id: string };
@@ -42,9 +43,10 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
 		name: PUSH_TOOL,
 		description:
-			"Push the main branch of this chat's workspace repository to GitHub (origin). Use this tool, not bash, whenever the person asks " +
-			"to push, publish or upload commits to GitHub. Bash cannot push: it has no GitHub token. The person must approve the exact " +
-			"commits and files in the chat first; nothing is pushed without that approval. Give a short reason the person can read.",
+			"Push a branch of this chat's workspace repository to GitHub (origin). branch defaults to main; for review, use a branch named " +
+			"agent/<name>-<task>, never main unless the person asks. Use this tool, not bash, whenever the person asks to push, publish " +
+			"or upload commits to GitHub. Bash cannot push: it has no GitHub token. The person must approve the exact commits and files " +
+			"in the chat first; nothing is pushed without that approval. Give a short reason the person can read.",
 		parameters: PushParameters,
 		replay: "safe",
 		async execute(args, api, context) {
@@ -65,13 +67,14 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 				service.discard(id);
 				return text("The user did not answer the push in time. Nothing was pushed.", true);
 			}
-			const proposed = await service.propose(id, "main", folderOf(String(api.conversationId)));
+			const branch = args.branch ?? "main";
+			const proposed = await service.propose(id, branch, folderOf(String(api.conversationId)));
 			if (!proposed.ok) return text(proposed.error === NO_TOKEN ? proposed.error : `Cannot propose a push: ${proposed.error}`, true);
 			const p = proposed.proposal;
 			const details: PushDetails = {
 				id,
 				reason: args.reason ?? "",
-				branch: "main",
+				branch: p.branch,
 				tip: p.tip,
 				remoteTip: p.remoteTip,
 				commitCount: p.commitCount,

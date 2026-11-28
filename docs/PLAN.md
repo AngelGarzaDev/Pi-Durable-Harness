@@ -113,3 +113,5 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [ ] G3 Secrets panel: per-folder checkboxes and sidebar GitHub badge are built and unit-tested (tests/secrets-ws.test.ts); browser check on dev still open.
 - [x] G4 git push checks grant for the chat's folder; needs conversation id in tool context (see DESIGN.md).
 - [ ] G5 Decision: expose granted secrets to bash runs? Ask user first (DESIGN.md).
+
+- [x] Agent-branch push: git_push takes branch agent/<name>-<task> (or main); origin branch pushed after approval. Files: src/git-policy.ts, src/git-push.ts, src/push-approval.ts, runner/git-bundle.ts, runner/server.ts, public/push-view.js. Tests: tests/git-agent-branch.test.ts, tests/runner-http.test.ts. Branch agent/a-push-branch (agent_a).

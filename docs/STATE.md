@@ -10,6 +10,9 @@ Push tool on prod2 fails: bundle only looked at /workspace root. User chose opti
 - Per-folder GitHub grants UI + backend (fc91616, a773b8b). Dev and prod (a773b8b) deployed.
 - Push bundle per chat folder: runner `folder` param, no parent fallback (this commit, not yet pushed/deployed).
 
+## Current task (agent_a)
+agent/a-push-branch: agent-branch push DONE + tests (270 pass). Next: push branch to origin, then ask user to approve ff merge to main.
+
 ## Next step
 1. Commit this change, push to origin (askpass recipe, delete script), dev redeploy, healthz check.
 2. Tell user: prod2 repo sits at /workspace/Pi_Durable_Harness_dev/durable-web, one level below its chat folder, so push stays refused until the repo is at the chat folder or the layout is decided.

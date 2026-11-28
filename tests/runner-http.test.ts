@@ -131,6 +131,23 @@ test("git bundle: main is bundled from the workspace; other branches, no repo an
 	assert.equal((await fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
 });
 
+test("git bundle: an agent/<name>-<task> branch is bundled alone; other names are refused before git runs", async () => {
+	const auth = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
+	const ask = (body: unknown) => fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: auth, body: JSON.stringify(body) });
+	const { execFileSync } = await import("node:child_process");
+	const g = (args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@e", "-c", "init.defaultBranch=main", ...args], { cwd: workspace, stdio: "ignore" });
+	g(["init", "-q", "-b", "main"]);
+	writeFileSync(join(workspace, "agent.txt"), "on agent branch");
+	g(["checkout", "-q", "-B", "agent/a-runner-test"]);
+	g(["add", "agent.txt"]);
+	g(["commit", "-q", "-m", "agent work"]);
+	const ok = await ask({ branch: "agent/a-runner-test" });
+	assert.equal(ok.status, 200);
+	const heads = execFileSync("git", ["bundle", "list-heads", "-"], { input: Buffer.from(await ok.arrayBuffer()), encoding: "utf8" }).trim();
+	assert.deepEqual(heads.split("\n").map((l) => l.split(" ")[1]), ["refs/heads/agent/a-runner-test"]);
+	for (const bad of ["agent/", "agent/a", "../x", "refs/heads/main"]) assert.equal((await ask({ branch: bad })).status, 400, bad);
+});
+
 test("git bundle: a chat folder's own repo is bundled; a folder without .git, a bad name and no-parent fallback are refused", async () => {
 	const auth = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
 	const ask = (body: unknown) => fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: auth, body: JSON.stringify(body) });

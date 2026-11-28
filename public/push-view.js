@@ -13,7 +13,7 @@ export function pushSummaryLine(push) {
 	const files = total === 1 ? "1 file" : `${total} files`;
 	const shown = (push.files ?? []).length;
 	const cut = total > shown ? ` (first ${shown} shown)` : "";
-	return `Push main to origin: ${commits}, ${files}${cut}.`;
+	return `Push ${push.branch ?? "main"} to origin: ${commits}, ${files}${cut}.`;
 }
 
 // One line per commit: short sha, author, subject.
