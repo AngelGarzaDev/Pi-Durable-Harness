@@ -22,6 +22,7 @@ import { McpManager } from "./mcp.js";
 import { webSearchServer } from "./web-search.js";
 import { GitPushService, GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { githubReadExtension } from "./github-read.js";
+import { githubOpenExtension } from "./github-write.js";
 import { hasGrant, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
 
@@ -78,6 +79,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	const granted = (conversationId: string) => hasGrant(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
 	registry.install(gitPushExtension(gitPush, granted, folderOf));
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
 	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir)]);
 	const mcpErrors = await mcp.start();

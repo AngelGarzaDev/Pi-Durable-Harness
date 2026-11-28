@@ -1,0 +1,91 @@
+// github_open: opens an issue or a pull request in the GitHub repository in the Git remote setting, with the app's token.
+// Needs a grant for github_repo_token in the chat's folder. Writes are not replayed after a crash (no replay flag):
+// a crash mid-call reports "interrupted", so a second issue is never opened by accident. The model gets the URL, never the token.
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { obj, opt, str } from "@earendil-works/pi-schema";
+import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
+import { parseGithubRepo } from "./github-read.js";
+import { noGrantMessage } from "./secret-grants.js";
+
+export const GITHUB_OPEN_TOOL = "github_open";
+export const OPEN_TITLE_LIMIT = 256;
+export const OPEN_BODY_LIMIT = 20000;
+
+export type GithubOpenOptions = {
+	getToken: () => string | undefined;
+	getRemoteUrl: () => string;
+	granted: (conversationId: string) => boolean;
+	fetchImpl?: typeof fetch;
+};
+
+export type OpenInput = { kind: "issue" | "pull"; title: string; body?: string; head?: string; base?: string };
+export type OpenResult = { output: string; isError: boolean };
+
+// Checks the input before anything is sent. Returns the first problem, or undefined.
+export function checkOpenInput(input: OpenInput): string | undefined {
+	if (input.kind !== "issue" && input.kind !== "pull") return "kind must be issue or pull.";
+	if (!input.title.trim()) return "The title is empty.";
+	if (input.title.length > OPEN_TITLE_LIMIT) return `The title is longer than ${OPEN_TITLE_LIMIT} characters.`;
+	if ((input.body ?? "").length > OPEN_BODY_LIMIT) return `The body is longer than ${OPEN_BODY_LIMIT} characters.`;
+	if (input.kind === "pull") {
+		if (!input.head || !/^agent\/[a-z0-9]+(-[a-z0-9]+)+$/.test(input.head)) return "A pull request head must be an agent/<name>-<task> branch.";
+		const base = input.base ?? "main";
+		if (base !== "main") return "A pull request base must be main.";
+	}
+	return undefined;
+}
+
+export async function githubOpen(opts: GithubOpenOptions, conversationId: string, input: OpenInput): Promise<OpenResult> {
+	const fail = (text: string): OpenResult => ({ output: text, isError: true });
+	if (!opts.granted(conversationId)) return fail(noGrantMessage(GITHUB_TOKEN_SECRET));
+	const token = opts.getToken();
+	if (!token) return fail(NO_TOKEN);
+	const repo = parseGithubRepo(opts.getRemoteUrl());
+	if (!repo) return fail("The Git remote must be a https://github.com/owner/repo address. Set it in Git remote.");
+	const problem = checkOpenInput(input);
+	if (problem) return fail(problem);
+	const base = `https://api.github.com/repos/${repo.owner}/${repo.repo}`;
+	const payload = input.kind === "issue"
+		? { path: "/issues", json: { title: input.title, body: input.body ?? "" } }
+		: { path: "/pulls", json: { title: input.title, body: input.body ?? "", head: input.head, base: "main" } };
+	const res = await (opts.fetchImpl ?? fetch)(base + payload.path, {
+		method: "POST",
+		headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "pi-durable-web" },
+		body: JSON.stringify(payload.json),
+		redirect: "error",
+	});
+	const text = (await res.text()).split(token).join("[redacted]");
+	if (!res.ok) return fail(`GitHub returned ${res.status}: ${text.slice(0, 300)}`);
+	let url = "";
+	let number = 0;
+	try {
+		const parsed = JSON.parse(text) as { html_url?: unknown; number?: unknown };
+		url = typeof parsed.html_url === "string" ? parsed.html_url : "";
+		number = typeof parsed.number === "number" ? parsed.number : 0;
+	} catch {
+		return fail("GitHub answered, but the reply was not JSON. The item may have been created; check the repository.");
+	}
+	return { output: `Opened ${input.kind === "issue" ? "issue" : "pull request"} #${number}: ${url}`, isError: false };
+}
+
+export function githubOpenExtension(opts: GithubOpenOptions) {
+	const tool = defineTool({
+		name: GITHUB_OPEN_TOOL,
+		description:
+			"Open an issue or a pull request in the GitHub repository in the Git remote setting. kind is issue or pull. " +
+			"For a pull, head must be an agent/<name>-<task> branch that is already on GitHub, and the base is main. " +
+			"Needs a grant for the GitHub token in this folder; without one it says so. Nothing is merged by this tool.",
+		parameters: obj({
+			kind: str({ minLength: 1, maxLength: 5 }),
+			title: str({ minLength: 1, maxLength: OPEN_TITLE_LIMIT }),
+			body: opt(str({ maxLength: OPEN_BODY_LIMIT })),
+			head: opt(str({ minLength: 1, maxLength: 80 })),
+			base: opt(str({ minLength: 1, maxLength: 20 })),
+		}),
+		async execute(args, api) {
+			const r = await githubOpen(opts, String(api.conversationId), args as OpenInput);
+			return { output: [{ type: "text" as const, text: r.output }], isError: r.isError };
+		},
+	});
+	return defineExtension({ name: "github-open", tools: [tool] });
+}
