@@ -65,7 +65,17 @@ before(async () => {
 	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
 	// A workspace folder for the model list: created through the browser socket, as the app does.
 	ws.send(JSON.stringify({ type: "new", folder: "homeassistant" }));
-	for (let end = Date.now() + 15_000; !messages.some((m) => m.type === "open") && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20));
+	// The server sends "open" for the root chat on connect, so waiting for any "open" returns too early. Wait for the folder itself.
+	const listed = async () => {
+		const res = await fetch(`${BASE}/v1/models`, { headers: { authorization: `Bearer ${key}` } });
+		return ((await res.json()) as { data: { id: string }[] }).data.map((m) => m.id);
+	};
+	let ids: string[] = [];
+	for (let end = Date.now() + 15_000; !ids.includes("pi/homeassistant") && Date.now() < end; ) {
+		ids = await listed();
+		if (!ids.includes("pi/homeassistant")) await new Promise((r) => setTimeout(r, 50));
+	}
+	assert.ok(ids.includes("pi/homeassistant"), "folder listed as a model; messages: " + JSON.stringify(messages.filter((m) => m.type === "error")));
 });
 
 after(() => { ws?.close(); child?.kill(); runner?.close(); });

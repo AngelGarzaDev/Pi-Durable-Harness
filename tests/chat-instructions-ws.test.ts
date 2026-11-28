@@ -78,7 +78,12 @@ test("text over the limit is refused and nothing is saved", async () => {
 test("a new chat starts with no instructions", async () => {
 	messages.length = 0; // drop replies from earlier steps, so the next "open" is the new chat's
 	ws.send(JSON.stringify({ type: "new" }));
-	const opened = await ask({ type: "list" }, "chats").then(() => messages.find((m) => m.type === "open") as Record<string, any> | undefined);
+	// "new" creates the chat asynchronously; a "list" reply can arrive before its "open", so wait for the open itself.
+	let opened: Record<string, any> | undefined;
+	for (let end = Date.now() + 10_000; !opened && Date.now() < end; ) {
+		opened = messages.find((m) => m.type === "open") as Record<string, any> | undefined;
+		if (!opened) await new Promise((r) => setTimeout(r, 20));
+	}
 	assert.ok(opened, "open message for the new chat");
 	assert.equal(opened!.instructions, "");
 });
