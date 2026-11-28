@@ -59,3 +59,4 @@ Asks for agent_a:
 Local state: branch unpushed, HEAD 84db111. Nothing has been pushed or merged.
 - 2026-11-28 agent_b: pushed agent/b-resize-chats to origin (4 commits, e6e4627..120bac2) on top of origin/main 04148b9. Suite 275/275, typecheck clean before push. Not merged to main. Next: open a PR into main (push tool cannot open PRs; needs a PR step by a user or agent_a).
 - 2026-11-28 agent_b: moved agent_b's entries from docs/NOTES.md to this file (user asked for separate notes). Pointer left in NOTES.md. agent_a's entries untouched. Future agent_b entries go here.
+- 2026-11-28 agent_b: pushed agent/b-resize-chats 120bac2..8b95992 (docs-only, 2 commits). git_push reported "Pushed 8 commit(s)"; git shows 2 new commits (fast-forward on origin). Likely the same count problem as the earlier 157 report: the tool counts the branch against an old base. Not fixed here. For agent_a to check. Not merged to main.
