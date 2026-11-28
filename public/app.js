@@ -5,6 +5,7 @@ import { answerMessage, questionHint } from "./ask-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { groupByFolder } from "./chat-order.js";
+import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 const ws = new WebSocket(`ws://${location.host}/ws`);
 const out = document.getElementById("transcript");
 const status = document.getElementById("status");
@@ -185,6 +186,45 @@ function render(entries) {
 // Folders the person has collapsed in the sidebar (kept in this browser only).
 const collapsedKey = "pdw-collapsed-folders";
 let collapsed = new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]"));
+// Chats bar width: drag the border (or use arrow keys on it). Saved in this browser only.
+const chatsEl = document.getElementById("chats");
+const splitEl = document.getElementById("chatsplit");
+function setChatWidth(px, save) {
+	const w = clampChatWidth(px);
+	chatsEl.style.width = `${w}px`;
+	splitEl.setAttribute("aria-valuenow", String(w));
+	if (save) {
+		try { localStorage.setItem(CHAT_WIDTH_KEY, String(w)); } catch { /* storage may be blocked; width still applies */ }
+	}
+	return w;
+}
+setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
+splitEl.addEventListener("pointerdown", (e) => {
+	if (e.button !== 0) return;
+	e.preventDefault();
+	const startX = e.clientX;
+	const startW = chatsEl.getBoundingClientRect().width;
+	document.body.classList.add("resizing");
+	splitEl.setPointerCapture(e.pointerId);
+	const move = (ev) => setChatWidth(startW + (ev.clientX - startX), false);
+	const up = () => {
+		splitEl.removeEventListener("pointermove", move);
+		splitEl.removeEventListener("pointerup", up);
+		splitEl.removeEventListener("pointercancel", up);
+		document.body.classList.remove("resizing");
+		setChatWidth(chatsEl.getBoundingClientRect().width, true);
+	};
+	splitEl.addEventListener("pointermove", move);
+	splitEl.addEventListener("pointerup", up);
+	splitEl.addEventListener("pointercancel", up);
+});
+splitEl.addEventListener("keydown", (e) => {
+	if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+	e.preventDefault();
+	const dir = e.key === "ArrowLeft" ? -1 : 1;
+	setChatWidth(chatsEl.getBoundingClientRect().width + dir * CHAT_WIDTH_STEP, true);
+});
+
 let lastChats = [];
 let lastGranted = [];
 function renderChats(chats, granted) {
