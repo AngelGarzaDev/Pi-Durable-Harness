@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -143,7 +143,12 @@ test("git bundle: an agent/<name>-<task> branch is bundled alone; other names ar
 	g(["commit", "-q", "-m", "agent work"]);
 	const ok = await ask({ branch: "agent/a-runner-test" });
 	assert.equal(ok.status, 200);
-	const heads = execFileSync("git", ["bundle", "list-heads", "-"], { input: Buffer.from(await ok.arrayBuffer()), encoding: "utf8" }).trim();
+	// Write the bundle to a file: git reads the header and exits, so piping it on stdin can fail with EPIPE.
+	const bundleDir = mkdtempSync(join(tmpdir(), "bundle-"));
+	const bundlePath = join(bundleDir, "agent.bundle");
+	writeFileSync(bundlePath, Buffer.from(await ok.arrayBuffer()));
+	const heads = execFileSync("git", ["bundle", "list-heads", bundlePath], { encoding: "utf8" }).trim();
+	rmSync(bundleDir, { recursive: true, force: true });
 	assert.deepEqual(heads.split("\n").map((l) => l.split(" ")[1]), ["refs/heads/agent/a-runner-test"]);
 	for (const bad of ["agent/", "agent/a", "../x", "refs/heads/main"]) assert.equal((await ask({ branch: bad })).status, 400, bad);
 });
