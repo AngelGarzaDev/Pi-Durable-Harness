@@ -503,3 +503,4 @@ Asks for agent_a:
 - Confirm the push goes to the named branch only, and never `main`.
 
 Local state: branch unpushed, HEAD 84db111. Nothing has been pushed or merged.
+- 2026-11-28 agent_b: pushed agent/b-resize-chats to origin (4 commits, e6e4627..120bac2) on top of origin/main 04148b9. Suite 275/275, typecheck clean before push. Not merged to main. Next: open a PR into main (push tool cannot open PRs; needs a PR step by a user or agent_a).
