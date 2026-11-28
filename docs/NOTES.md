@@ -418,3 +418,4 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - 2026-11-28 Runner upload race fixed: handleUpload replied inside try before the finally removed the temp file, so the client could read a reply with a leftover .upload-<hex> (test failed about 1 run in 2). Now the temp is removed, then the reply is sent. Found by tests/runner-http.test.ts "upload takes the next free name...".
 - 2026-11-28 Test flake fix: tests/secrets-ws.test.ts ask() now drops queued replies of the same type before sending. The server sends some replies unprompted, so a stale reply was read as the answer to the new request.
 - 2026-11-28 Suite: 263 pass (npm run typecheck && npm test), run twice.
+- 2026-11-28 Pushed 48876f2..fc91616 to origin main (askpass recipe, script deleted).
