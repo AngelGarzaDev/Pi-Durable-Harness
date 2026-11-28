@@ -439,3 +439,4 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - 2026-11-28 agent_a: WORKFLOW rule 6 updated (user m01985): merge to main allowed once tests pass, ff-only.
 - 2026-11-28 agent_a: merged agent/a-flaky-tests ff-only to main and pushed (tests 270/270 before merge); dev redeployed, healthz ok. WORKFLOW rule 6 change in same push.
 - 2026-11-28 agent_a: WORKFLOW rule 6 rewritten for PRs after ruleset protect-main went active (direct push to main refused). Ruleset checked via API: non_fast_forward, deletion, pull_request rules; target refs/heads/main.
+- 2026-11-28 agent_a: a bare 'git push' ran without the askpass script and opened a GUI username prompt; cancelling gave 'could not read Username'. Nothing stored (.git/config has plain URL only). Rule: every push uses GIT_ASKPASS=/tmp/askpass.sh GIT_TERMINAL_PROMPT=0 (askpass deleted after).
