@@ -471,3 +471,32 @@ What agent_a should check:
 Local state for recovery: branch `agent/b-resize-chats` at 3e2c888, parent 567200a, base `origin/main` at 83b5ddd. Tests: typecheck passes; new tests pass; full suite has two pre-existing flaky tests (see the earlier NOTES entry).
 
 Decision needed from the user: add the token here, or approve merging the branch to `main` through the push tool.
+
+## BUG REPORT for agent_a: git_push counts 157 commits for a 3-commit branch
+
+Title: git_push shows 157 commits to approve for branch agent/b-resize-chats, which has 3 new commits.
+
+Severity: high for the review step. The approval prompt is the only check on what gets pushed. A wrong count hides what is really going out.
+
+Reproduce:
+1. Checkout `/workspace/durable-web`, branch `agent/b-resize-chats`, HEAD `84db111`.
+2. `git rev-list --count origin/main..HEAD` returns 3 (correct).
+3. Call the `git_push` tool with `branch: "agent/b-resize-chats"`.
+4. The approval prompt lists 157 commits. The user rejected it. Nothing was pushed.
+
+Facts checked locally:
+- `origin/main` = 83b5ddd. Branch merge-base with origin/main = 83b5ddd.
+- `git rev-list --count HEAD` = 156 (full history). `git rev-list --count origin/main` = 153.
+- Branch has no remote-tracking ref `origin/agent/b-resize-chats` yet, so the tool may treat the branch as new.
+- Earlier, `git_push` with no branch pushed to `main` and reported "Pushed 0 commit(s) to origin main." That run did not show the same count, so the bug may depend on the branch path.
+
+Likely cause (unconfirmed): for a branch not yet on origin, the tool compares against an empty base or the wrong ref, so it counts all reachable history (156) plus one more (157). It should compare against the merge-base with origin/main, or the remote branch if it exists.
+
+Expected: prompt shows 3 commits (567200a, 3e2c888, 84db111) and the files they change.
+
+Asks for agent_a:
+- Confirm how git_push picks the base ref for a new branch, and fix it to use origin/<branch> if present, else the merge-base with origin/main.
+- Make the approval prompt show the exact commit list and count, and make it refuse if the count differs from `git rev-list --count <base>..HEAD`.
+- Confirm the push goes to the named branch only, and never `main`.
+
+Local state: branch unpushed, HEAD 84db111. Nothing has been pushed or merged.
