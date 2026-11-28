@@ -77,3 +77,13 @@ export function loadSettings(dataDir: string): ChatSettings | undefined {
 export function saveSettings(dataDir: string, s: ChatSettings): void {
 	writeSettingsFile(dataDir, { ...readSettingsFile(dataDir), ...s });
 }
+
+// The git remote typed in the browser (settings.json, key gitRemoteUrl). Not a secret: it is a plain address.
+export function loadGitRemote(dataDir: string): string {
+	const v = readSettingsFile(dataDir).gitRemoteUrl;
+	return typeof v === "string" ? v : "";
+}
+
+export function saveGitRemote(dataDir: string, url: string): void {
+	writeSettingsFile(dataDir, { ...readSettingsFile(dataDir), gitRemoteUrl: url });
+}

@@ -144,3 +144,19 @@ test("only main is accepted as a branch", async () => {
 	const svc = service(s.dataDir, s.origin, bundleFetch(s.work));
 	assert.equal((await svc.propose(ID, "dev")).ok, false);
 });
+
+test("the remote set in the browser is used; GIT_REMOTE_URL is only the fallback", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const browserRemote = { value: "" };
+	const svc = new GitPushService({ dataDir: s.dataDir, runnerUrl: "http://runner.test", runnerToken: "r".repeat(32), remoteUrl: "", getRemoteUrl: () => browserRemote.value, getToken: () => "test-token", fetchImpl: bundleFetch(s.work) });
+	const none = await svc.propose(ID, "main");
+	assert.equal(none.ok, false);
+	if (!none.ok) assert.match(none.error, /No git remote is set/);
+	browserRemote.value = s.origin;
+	const set = await svc.propose(ID, "main");
+	assert.equal(set.ok, true);
+	const pushed = await svc.push(ID);
+	assert.equal(pushed.ok, true);
+	assert.equal(git(s.origin, ["rev-parse", "refs/heads/main"]).trim().length, 40);
+});

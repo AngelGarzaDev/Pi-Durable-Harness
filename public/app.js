@@ -640,6 +640,10 @@ document.getElementById("wsagentsform").onsubmit = (e) => {
 let current = null;
 function showSettings(msg) {
 	current = msg;
+	if (msg.gitRemoteUrl !== undefined && document.activeElement !== gitRemoteInput) {
+		gitRemoteInput.value = msg.gitRemoteUrl;
+		gitRemoteMsg.textContent = msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.";
+	}
 	modelSelect.textContent = "";
 	for (const m of msg.models) {
 		const o = document.createElement("option");
@@ -668,6 +672,15 @@ document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	instrMsg.textContent = "Saving…";
 	ws.send(JSON.stringify({ type: "chat-instructions", text: instrText.value }));
+};
+const gitRemoteForm = document.getElementById("gitremote");
+const gitRemoteInput = document.getElementById("gitremoteurl");
+const gitRemoteMsg = document.getElementById("gitremotemsg");
+gitRemoteForm.onsubmit = (e) => {
+	e.preventDefault();
+	gitRemoteMsg.textContent = "Saving…";
+	gitRemoteInput.blur();
+	ws.send(JSON.stringify({ type: "git-remote", url: gitRemoteInput.value }));
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();

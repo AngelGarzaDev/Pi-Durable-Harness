@@ -1,7 +1,7 @@
 // The git push rules (src/git-policy.ts): branch, bundle heads, fast-forward, and parsing of git's output.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkBranch, checkBundleHeads, checkFastForward, parseLog, parseNameStatus } from "../src/git-policy.ts";
+import { checkBranch, checkBundleHeads, checkFastForward, checkRemoteUrl, parseLog, parseNameStatus } from "../src/git-policy.ts";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -45,4 +45,13 @@ test("parseLog splits records and fields, keeping a subject with a separator", (
 		{ sha: SHA, author: "Ada", subject: "Fix: a\x1fb" },
 		{ sha: OTHER, author: "Bo", subject: "Plain" },
 	]);
+});
+
+test("the git remote typed in the browser: https only, empty clears it", () => {
+	assert.deepEqual(checkRemoteUrl("https://github.com/owner/repo.git"), { ok: true, url: "https://github.com/owner/repo.git" });
+	assert.deepEqual(checkRemoteUrl("  https://github.com/owner/repo  "), { ok: true, url: "https://github.com/owner/repo" });
+	assert.deepEqual(checkRemoteUrl(""), { ok: true, url: "" });
+	for (const bad of ["http://github.com/o/r.git", "git@github.com:o/r.git", "ftp://x/y", "https://u:p@github.com/o/r.git", "https://github.com/o r", "notaurl", 5, "https://"]) {
+		assert.equal(checkRemoteUrl(bad).ok, false, String(bad));
+	}
 });

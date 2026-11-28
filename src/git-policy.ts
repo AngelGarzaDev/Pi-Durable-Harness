@@ -76,3 +76,22 @@ export function parseLog(text: string): CommitLine[] {
 
 // Human summary of what a push would send, for the approval card.
 export type PushSummary = { branch: string; tip: string; remoteTip: string | undefined; commits: CommitLine[]; commitCount: number; files: NameStatus[] };
+
+// The GitHub remote the app pushes to, typed in the browser. Empty clears it. Only https is accepted: the token is
+// sent as an HTTP header, so a plain-text or ssh remote could never authenticate with it.
+export function checkRemoteUrl(url: unknown): { ok: true; url: string } | { ok: false; error: string } {
+	if (typeof url !== "string") return { ok: false, error: "The remote must be text." };
+	const value = url.trim();
+	if (value === "") return { ok: true, url: "" };
+	if (value.length > 300 || /\s/.test(value)) return { ok: false, error: "The remote must be one https address with no spaces." };
+	let parsed: URL;
+	try {
+		parsed = new URL(value);
+	} catch {
+		return { ok: false, error: "The remote must be a full https address, for example https://github.com/owner/repo.git." };
+	}
+	if (parsed.protocol !== "https:" || !parsed.host || parsed.username || parsed.password) {
+		return { ok: false, error: "The remote must be https with no user name or password in the address." };
+	}
+	return { ok: true, url: value };
+}

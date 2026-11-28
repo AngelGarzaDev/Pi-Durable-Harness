@@ -227,6 +227,15 @@ form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-wi
       <span id="mcpmsg"></span>
     </form>
   </details>
+  <details id="gitremotebox">
+    <summary>Git remote <span class="muted">(where git_push sends approved commits)</span></summary>
+    <p class="muted">Enter the https address of the GitHub repository. Nothing is pushed until you approve a push in the chat. The GitHub token is a secret, entered under Secrets as github_repo_token.</p>
+    <form id="gitremote" class="keyrow">
+      <input id="gitremoteurl" placeholder="https://github.com/owner/repo.git" size="40" autocomplete="off">
+      <button type="submit">Save remote</button>
+      <span id="gitremotemsg"></span>
+    </form>
+  </details>
   <details id="secrets">
     <summary>Secrets <span class="muted">(write-only; values are never shown)</span></summary>
     <p class="muted" id="secretsnote">Enter the app token to change secrets. Changes need a fresh token within 5 minutes.</p>

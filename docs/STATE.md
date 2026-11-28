@@ -1,25 +1,21 @@
-# STATE (handoff)
-
-## Current task
-S3 done and pushed (04c8028). Dev redeployed, healthz ok. Next: S4 (dev is current; prod only after asking).
+# STATE (2026-11-28)
 
 ## Done this session
-- (f) steer test: tests/steer.test.ts, pushed 5e38fe2.
-- (c) per-file upload limit removed (7fe36d6), live check 20 MB on dev OK.
-- S3 committed 954c680, pushed 04c8028: runner bundle route, GitPushService, git_push tool with approval card, WS push-decide, tests 244 pass, typecheck clean.
+- Upload limit removed (7fe36d6), S3 approval-gated git push (954c680), prod "connecting…" fix (80bead1), pushed to origin main (1f2a310).
+- Git remote now set in the GUI (settings panel "Git remote"), stored in settings.json. Committed as the next commit; see git log.
+- Prod: 80bead1 (healthy). Dev: current HEAD. Suite: 247 pass, typecheck clean.
 
-## Exact next step
-1. S4 check: a browser run of the approval card on dev (needs a model call; haiku only). Needs GIT_REMOTE_URL set first (user approval).
-2. Prod deploy only after asking (user m00992 b: leave prod alone).
+## Next step
+1. Push the GUI git-remote commit (askpass recipe in AGENTS.md; record in NOTES).
+2. Ask user before redeploying prod (deploy.sh needs an app-data backup first).
 
-## How to run and test
-- `npm run typecheck && npm test` (244 tests, about 1 min).
-- Single file: `node --import tsx --test tests/git-push.test.ts`.
+## Open
+- Live haiku run of the approval card and whether the model calls git_push (needs user OK for a model call and a real remote).
+- Model does not get a system-prompt line about git_push (decision pending).
+- Per-project secrets or one global set (user has not answered).
+- S4: new prod host with master key and app token (SSH step), not started.
+- Folder picker browser check on dev (not blocking).
 
-## Known failures
-- Earlier: model write then read of turn-test.txt reported ENOENT (not investigated).
-- Test files in workspace and chat DB are not to be deleted without approval.
-
-## Needs you
-- Set GIT_REMOTE_URL (https://github.com/AngelGarzaDev/Pi-Durable-Harness.git) in .env and enter github_repo_token in Secrets before a push can work.
-- Folder picker browser check on dev still open.
+## How to run
+- npm run typecheck && npm test
+- docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz

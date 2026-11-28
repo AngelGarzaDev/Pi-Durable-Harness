@@ -16,7 +16,9 @@ export type PushServiceOptions = {
 	dataDir: string;
 	runnerUrl: string;
 	runnerToken: string;
+	// Fallback remote (GIT_REMOTE_URL). The remote set in the browser wins when present.
 	remoteUrl: string;
+	getRemoteUrl?: () => string;
 	// Returns the GitHub token from the secret store, or undefined when none is set.
 	getToken: () => string | undefined;
 	fetchImpl?: typeof fetch;
@@ -26,6 +28,10 @@ export class GitPushService {
 	private readonly dir: string;
 	private readonly mirror: string;
 	private readonly fetchImpl: typeof fetch;
+
+	private remote(): string {
+		return this.opts.getRemoteUrl?.() || this.opts.remoteUrl;
+	}
 
 	constructor(private readonly opts: PushServiceOptions) {
 		this.dir = join(opts.dataDir, "pushes");
@@ -39,7 +45,7 @@ export class GitPushService {
 		const policy = checkBranch(branch);
 		if (!policy.ok) return policy;
 		if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Bad push id." };
-		if (!this.opts.remoteUrl) return { ok: false, error: "GIT_REMOTE_URL is not set, so there is no repository to push to." };
+		if (!this.remote()) return { ok: false, error: "No git remote is set. Enter it under Settings, Git remote." };
 		if (!this.opts.getToken()) return { ok: false, error: NO_TOKEN };
 		mkdirSync(this.dir, { recursive: true });
 		const bundlePath = join(this.dir, `${id}.bundle`);
@@ -129,9 +135,9 @@ export class GitPushService {
 
 	private async ensureMirror(): Promise<void> {
 		if (!existsSync(join(this.mirror, "HEAD"))) await this.gitRaw(["init", "--bare", "--quiet", this.mirror]);
-		// Re-point origin on every call, so a changed GIT_REMOTE_URL takes effect without deleting the mirror.
+		// Re-point origin on every call, so a changed remote takes effect without deleting the mirror.
 		await this.git(["remote", "remove", "origin"]).catch(() => undefined);
-		await this.git(["remote", "add", "origin", this.opts.remoteUrl]);
+		await this.git(["remote", "add", "origin", this.remote()]);
 	}
 
 	// Asks origin for its main. Errors (auth, network) propagate: a failed lookup must never look like "no main yet".
@@ -179,8 +185,9 @@ export class GitPushService {
 			GIT_CONFIG_NOSYSTEM: "1",
 			GIT_CONFIG_GLOBAL: "/dev/null",
 		};
-		if (token && /^https?:\/\//.test(this.opts.remoteUrl)) {
-			const origin = new URL(this.opts.remoteUrl).origin + "/";
+		const remote = this.remote();
+		if (token && /^https?:\/\//.test(remote)) {
+			const origin = new URL(remote).origin + "/";
 			env.GIT_CONFIG_COUNT = "1";
 			env.GIT_CONFIG_KEY_0 = `http.${origin}.extraheader`;
 			env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;

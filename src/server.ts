@@ -17,7 +17,8 @@ import { anthropicStatus, checkKeyFormat, clearAnthropicKey, setAnthropicKey } f
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
-import { checkSettings, saveSettings, type ChatSettings } from "./settings.js";
+import { checkSettings, loadGitRemote, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
+import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
 import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, readFolderAgents, stripLegacyBlock } from "./agents-md.js";
@@ -66,6 +67,7 @@ type ClientMessage =
 	| { type: "mcp-update"; name: string; config: Record<string, unknown> }
 	| { type: "mcp-remove"; name: string }
 	| { type: "mcp-reconnect"; name: string }
+	| { type: "git-remote"; url: string }
 	| { type: "secrets-list" }
 	| { type: "secrets-reauth"; token: string }
 	| { type: "secrets-set"; name: string; value: string }
@@ -330,7 +332,7 @@ const server = createServer(async (req, res) => {
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload() {
 	const info = modelInfo(models, settings.modelId);
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0 };
+	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -674,6 +676,12 @@ wss.on("connection", async (socket: WebSocket) => {
 				await applyToAll(next);
 				saveSettings(config.dataDir, next);
 				settings = next;
+				send(settingsPayload());
+			} else if (msg.type === "git-remote") {
+				// The push target. Saved with the other settings; changing it needs no re-entry of the app token (it is not a secret).
+				const checked = checkRemoteUrl(msg.url);
+				if (!checked.ok) return send({ type: "error", message: checked.error });
+				saveGitRemote(config.dataDir, checked.url);
 				send(settingsPayload());
 			} else if (msg.type === "chat-instructions") {
 				// Extra instructions for this chat only. Applied from its next request.

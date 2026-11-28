@@ -10,7 +10,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
 import { WORKSPACE_ROOT } from "./chat-folder.js";
-import { checkSettings, compactionFor, defaultSettings, loadSettings, type ChatSettings, type ModelInfo } from "./settings.js";
+import { checkSettings, compactionFor, defaultSettings, loadGitRemote, loadSettings, type ChatSettings, type ModelInfo } from "./settings.js";
 import { readApiKey, readOptionalApiKey, readRunnerToken } from "./config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
 import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
@@ -69,6 +69,7 @@ export async function openHarness(config: Config) {
 		runnerUrl: config.runnerUrl,
 		runnerToken,
 		remoteUrl: config.gitRemoteUrl,
+		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
 	});
 	registry.install(gitPushExtension(gitPush));
