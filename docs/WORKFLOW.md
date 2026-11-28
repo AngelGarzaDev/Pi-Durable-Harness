@@ -18,6 +18,6 @@ Other agents must name themselves in commits and PLAN claims (see below).
 A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The non-fast-forward rejection cost a rebase. Branches keep each agent's unfinished work from landing on `main` by accident.
 
 ## Open
-- Pull-request creation: the push token may not have pull-request write permission. Not yet checked.
+- Pull-request creation: now possible through the github_open tool (grant needed). Opening PRs and merging them via the API has worked with the push token (PRs #1-#3). Whether the token should be used for this at all is open: see docs/NOTES.md FLAG.
 - Ruleset bypass list: check whether the owner can merge their own PRs without approval.
 - Which checkout pushed `d74b4d0` is not yet known.
