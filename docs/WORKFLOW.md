@@ -9,7 +9,7 @@ Other agents must name themselves in commits and PLAN claims (see below).
 3. Before starting, claim the PLAN item: change `[ ]` to `[~] <agent> <branch>` in docs/PLAN.md and push that commit.
 4. Keep commits small. Rebase on `origin/main` before pushing (`git fetch && git rebase origin/main`).
 5. Before merging: `npm run typecheck && npm test` must pass on the rebased branch.
-6. Merge to `main` only fast-forward, and only after `npm run typecheck && npm test` passes on the rebased branch. The user approves each merge unless they say otherwise: `git switch main && git merge --ff-only agent/<agent>-<task> && git push origin main`. (Updated 2026-11-28, user m01985: merge allowed once tests pass.)
+6. `main` is protected by the GitHub ruleset `protect-main` (active since 2026-11-28): direct pushes, force-pushes and deletions are refused, and changes need a pull request. Do not try to push to `main`. Steps: (a) rebase on `origin/main`, run `npm run typecheck && npm test`; (b) push `agent/<agent>-<task>`; (c) open a pull request from that branch into `main` (web UI, or the GitHub API if a token with pull-request write is available); (d) the user reviews and merges. Merge only after tests pass. Never merge a PR the agent has not tested.
 7. Never force-push `main` or any branch another agent may use. If a push is rejected, fetch, rebase, retest. Do not overwrite.
 8. Deploys (dev and prod) run from `main` only.
 9. Each agent records its pushes in docs/NOTES.md with the agent name.
@@ -18,5 +18,6 @@ Other agents must name themselves in commits and PLAN claims (see below).
 A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The non-fast-forward rejection cost a rebase. Branches keep each agent's unfinished work from landing on `main` by accident.
 
 ## Open
-- GitHub branch protection on `main` (require PR, block force-push) is a user action in GitHub settings.
+- Pull-request creation: the push token may not have pull-request write permission. Not yet checked.
+- Ruleset bypass list: check whether the owner can merge their own PRs without approval.
 - Which checkout pushed `d74b4d0` is not yet known.
