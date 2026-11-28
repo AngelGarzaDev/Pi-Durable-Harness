@@ -421,3 +421,9 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - 2026-11-28 Pushed 48876f2..fc91616 to origin main (askpass recipe, script deleted).
 - 2026-11-28 production deploy a773b8b (user m01658 'Update prod'). Backup deploy/production/backup/app-data-pre-grants-2026-11-28-1350.tgz (14 entries). deploy.sh healthy at 8790; healthz ok; served index.html has gitremotebox and app.js has renderGrants. Prod has no master_key, so the secret store and grant UI stay off there (expected). No model call.
 - 2026-11-28 pushed a773b8b (notes) to origin main.
+
+## 2026-11-28 Push bundle uses the chat folder's repo (user m01728: "/workspace holds several unrelated projects", option 2)
+- Cause of "Could not make a bundle: the workspace has no repository": runner/server.ts bundled only WORKSPACE (/workspace root). Repos inside chat folders were never seen.
+- Change: git/bundle body takes `folder` ("" = root). Runner accepts only a plain folder name (regex in runner/server.ts, no "..", no slashes) and bundles WORKSPACE/<folder> only if that folder has its own .git (no parent-repo fallback; 422 otherwise). src/git-push.ts propose(id, branch, folder=""); src/push-approval.ts gitPushExtension(service, granted, folderOf) passes the chat's folder; src/harness.ts passes folderOf.
+- Tests: tests/runner-http.test.ts new test (folder repo bundled; no-.git folder 422; "../etc", "a/b", 7 refused 400). tests/push-approval.test.ts passes folderOf.
+- Open for user: on prod2 the agent's repo is /workspace/Pi_Durable_Harness_dev/durable-web, i.e. one level below the chat folder Pi_Durable_Harness_dev. With this change that folder has no .git, so push is still refused until the repo sits at the chat folder itself (or the layout changes). Not decided.

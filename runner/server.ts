@@ -1,7 +1,7 @@
 // Runner: executes the agent's file and shell operations. It holds NO credentials and only sees WORKSPACE.
 // Runs in its own container in production; the app reaches it over an internal network only.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createWriteStream, linkSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createWriteStream, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -178,9 +178,21 @@ function send(res: ServerResponse, status: number, body: unknown) {
 }
 
 // Approval-gated push: a bundle of main for the app to check and, after approval, push. Branch must be main.
-async function handleGitBundle(body: { branch?: unknown }, res: ServerResponse) {
+// folder is the chat folder under the workspace ("" = the workspace root). Only a plain folder name is accepted,
+// so the repo is always WORKSPACE/<folder>, never a path outside it.
+const FOLDER_OK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res: ServerResponse) {
 	if (body?.branch !== "main") return send(res, 400, { ok: false, error: "Only the main branch can be pushed." });
-	const made = await makeMainBundle(WORKSPACE);
+	const folder = body.folder ?? "";
+	if (typeof folder !== "string" || (folder !== "" && (!FOLDER_OK.test(folder) || folder.includes("..")))) {
+		return send(res, 400, { ok: false, error: "Folder must be a plain folder name under the workspace." });
+	}
+	const repo = folder === "" ? WORKSPACE : join(WORKSPACE, folder);
+	// Only a folder with its own .git is a repo; never fall back to a parent repository.
+	if (!existsSync(join(repo, ".git"))) {
+		return send(res, 422, { ok: false, error: "Could not make a bundle: the workspace has no repository or no main branch." });
+	}
+	const made = await makeMainBundle(repo);
 	if (!made.ok) return send(res, made.status, { ok: false, error: made.error });
 	res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(made.bytes.length) }).end(made.bytes);
 }

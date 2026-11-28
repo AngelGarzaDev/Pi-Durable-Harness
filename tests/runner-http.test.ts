@@ -130,3 +130,28 @@ test("git bundle: main is bundled from the workspace; other branches, no repo an
 	assert.equal(refused.status, 400);
 	assert.equal((await fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
 });
+
+test("git bundle: a chat folder's own repo is bundled; a folder without .git, a bad name and no-parent fallback are refused", async () => {
+	const auth = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
+	const ask = (body: unknown) => fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: auth, body: JSON.stringify(body) });
+	const { execFileSync } = await import("node:child_process");
+	const { mkdirSync: mk } = await import("node:fs");
+	// The workspace holds several unrelated projects: the repo is the chat folder's own .git.
+	const proj = join(workspace, "proj");
+	mk(proj, { recursive: true });
+	const g = (cwd: string, args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@e", "-c", "init.defaultBranch=main", ...args], { cwd, stdio: "ignore" });
+	g(proj, ["init", "-q", "-b", "main"]);
+	writeFileSync(join(proj, "p.txt"), "project");
+	g(proj, ["add", "p.txt"]);
+	g(proj, ["commit", "-q", "-m", "project commit"]);
+	const ok = await ask({ branch: "main", folder: "proj" });
+	assert.equal(ok.status, 200);
+	assert.equal(Buffer.from(await ok.arrayBuffer()).subarray(0, 15).toString(), "# v2 git bundle");
+	// A folder with no .git of its own is refused, even though the workspace root may be a repo (no parent fallback).
+	mk(join(workspace, "plain"));
+	assert.equal((await ask({ branch: "main", folder: "plain" })).status, 422);
+	// Anything that is not a plain folder name is refused.
+	assert.equal((await ask({ branch: "main", folder: "../etc" })).status, 400);
+	assert.equal((await ask({ branch: "main", folder: "a/b" })).status, 400);
+	assert.equal((await ask({ branch: "main", folder: 7 })).status, 400);
+});

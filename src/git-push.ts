@@ -41,7 +41,7 @@ export class GitPushService {
 
 	// Asks the runner for a bundle, checks it and lists what it would send. Nothing is pushed here. `id` is the
 	// approval's id (memoized by the tool), so a rerun writes the same files.
-	async propose(id: string, branch: unknown): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+	async propose(id: string, branch: unknown, folder = ""): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
 		const policy = checkBranch(branch);
 		if (!policy.ok) return policy;
 		if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Bad push id." };
@@ -54,7 +54,7 @@ export class GitPushService {
 			r = await this.fetchImpl(`${this.opts.runnerUrl}/v1/git/bundle`, {
 				method: "POST",
 				headers: { authorization: `Bearer ${this.opts.runnerToken}`, "content-type": "application/json" },
-				body: JSON.stringify({ branch: PUSH_BRANCH }),
+				body: JSON.stringify({ branch: PUSH_BRANCH, folder }),
 			});
 		} catch {
 			return { ok: false, error: "Could not reach the runner." };

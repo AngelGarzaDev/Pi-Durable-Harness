@@ -37,7 +37,8 @@ export type PushDetails = {
 };
 
 // granted(conversationId) says whether the chat's folder may use the GitHub token; without it nothing is proposed or pushed.
-export function gitPushExtension(service: GitPushService, granted: (conversationId: string) => boolean) {
+// folderOf maps the conversation to its chat folder, which is the repo the push is made from.
+export function gitPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string) {
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
 		name: PUSH_TOOL,
 		description:
@@ -63,7 +64,7 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 				service.discard(id);
 				return text("The user did not answer the push in time. Nothing was pushed.", true);
 			}
-			const proposed = await service.propose(id, "main");
+			const proposed = await service.propose(id, "main", folderOf(String(api.conversationId)));
 			if (!proposed.ok) return text(proposed.error === NO_TOKEN ? proposed.error : `Cannot propose a push: ${proposed.error}`, true);
 			const p = proposed.proposal;
 			const details: PushDetails = {

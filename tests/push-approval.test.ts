@@ -54,7 +54,7 @@ async function run(decision: "approve" | "reject", granted = true) {
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(gitPushExtension(service, () => granted));
+	registry.install(gitPushExtension(service, () => granted, () => ""));
 	const storage = await openNodeSqliteStorage(join(root, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
