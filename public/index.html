@@ -51,6 +51,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: var(--border); }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
+#chats .grant-badge { font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
 #chats button.chat.active { background: var(--panel-2); border-color: var(--border); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
 
@@ -244,6 +245,11 @@ form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-wi
       <button type="submit">Unlock for 5 minutes</button>
     </form>
     <ul id="secretslist"></ul>
+    <div id="grantsbox" hidden>
+      <h3>Folder access to github_repo_token</h3>
+      <p class="muted">Off by default. A folder can use the token only when its box is ticked: the git push and GitHub read tools refuse otherwise.</p>
+      <ul id="grantlist"></ul>
+    </div>
     <form id="secretsform" class="keyrow" hidden>
       <input id="secretname" placeholder="name, e.g. github_token" size="18" autocomplete="off">
       <input id="secretvalue" type="password" placeholder="value (stored encrypted, never shown again)" size="30" autocomplete="off">

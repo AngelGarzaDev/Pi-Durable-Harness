@@ -25,6 +25,8 @@ import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, read
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName } from "./uploads.js";
 import { randomBytes } from "node:crypto";
 import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.js";
+import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
+import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
@@ -71,7 +73,8 @@ type ClientMessage =
 	| { type: "secrets-list" }
 	| { type: "secrets-reauth"; token: string }
 	| { type: "secrets-set"; name: string; value: string }
-	| { type: "secrets-remove"; name: string };
+	| { type: "secrets-remove"; name: string }
+	| { type: "secret-grant"; name: string; folder: string; on: boolean };
 
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
@@ -342,7 +345,8 @@ async function allConversations(): Promise<ConversationRecord[]> {
 }
 
 // All chats in the harness, with titles and the fork parent. The root chat is listed too.
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[] }> {
+// granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[]; granted: string[] }> {
 	const records = await allConversations();
 	const chats = records.map((r) => ({
 		id: r.id,
@@ -350,7 +354,9 @@ async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: 
 		parentId: r.parent?.conversationId,
 		folder: chatFolders[String(r.id)] ?? "",
 	}));
-	return { type: "chats", chats };
+	const grants = loadGrants(config.dataDir);
+	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
+	return { type: "chats", chats, granted };
 }
 
 // Creates /workspace/<name> on the runner (mkdir -p). Returns false when the runner refuses or cannot be reached.
@@ -587,7 +593,12 @@ wss.on("connection", async (socket: WebSocket) => {
 
 	// Re-entering the app token opens a 5 minute window for secret changes. It is per socket, so a new login starts closed.
 	let reauthAt: number | undefined;
-	const secretsReply = () => ({ type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => s.name !== ANTHROPIC_SECRET_NAME) ?? [], reauthed: isReauthed(reauthAt, Date.now()) });
+	// folders: the workspace root ("") plus every chat folder, and any folder that still holds a grant, so it can be revoked.
+	const secretsReply = () => {
+		const grants = loadGrants(config.dataDir);
+		const folders = [...new Set(["", ...knownFolders(), ...Object.keys(grants)])];
+		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => s.name !== ANTHROPIC_SECRET_NAME) ?? [], reauthed: isReauthed(reauthAt, Date.now()), folders, grants };
+	};
 
 	socket.on("message", async (raw) => {
 		let msg: ClientMessage;
@@ -818,6 +829,24 @@ wss.on("connection", async (socket: WebSocket) => {
 					return send({ type: "error", message: error instanceof Error ? error.message : "Could not save the secret." });
 				}
 				send(secretsReply());
+			} else if (msg.type === "secret-grant") {
+				// Per-folder access to a secret. Needs the same re-authentication as changing secrets; GitHub token only for now.
+				const name = typeof msg.name === "string" ? msg.name : "";
+				const folder = typeof msg.folder === "string" ? msg.folder : "";
+				const on = msg.on === true;
+				if (!secretStore) return send({ type: "error", message: "The secret store is off: the master key file is missing on this host." });
+				if (name !== GITHUB_TOKEN_SECRET) return send({ type: "error", message: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
+				if (on && !secretStore.list().some((x) => x.name === name)) return send({ type: "error", message: `Save ${name} in Secrets before granting it to a folder.` });
+				if (!isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
+					return send({ type: "error", message: "Enter the app token again to change secrets." });
+				}
+				const problem = folder === "" ? undefined : checkFolderName(folder);
+				if (problem) return send({ type: "error", message: problem });
+				saveGrants(config.dataDir, withGrant(loadGrants(config.dataDir), folder, name, on));
+				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: folder === "" ? "workspace root" : `folder ${folder}` });
+				send(secretsReply());
+				send(await chatList());
 			} else if (msg.type === "mcp-list") {
 				send(mcpReply());
 			} else if (msg.type === "mcp-add" || msg.type === "mcp-update" || msg.type === "mcp-remove" || msg.type === "mcp-reconnect") {

@@ -52,6 +52,8 @@ after(() => { ws?.close(); child?.kill(); });
 
 // Sends one message and waits for the next reply of the given type.
 async function ask(payload: Record<string, unknown>, type: string): Promise<Record<string, any>> {
+	// Drop replies of this type that arrived earlier (the server also sends them unprompted), so the reply read is to this request.
+	for (let i = messages.length - 1; i >= 0; i--) if (messages[i].type === type) messages.splice(i, 1);
 	ws.send(JSON.stringify(payload));
 	const end = Date.now() + 10_000;
 	while (Date.now() < end) {
@@ -154,4 +156,35 @@ test("the audit log records Anthropic key changes without the key", () => {
 	const log = readFileSync(join(dataDir, "secrets-audit.log"), "utf8");
 	assert.ok(log.split("\n").some((l) => l.includes('"name":"anthropic_api_key"') && l.includes('"action":"set"')));
 	assert.equal(log.includes(ANTHROPIC_KEY), false);
+});
+
+// Per-folder grants for github_repo_token (docs/DESIGN.md). The window opened by the earlier tests is still open.
+test("a grant needs the GitHub token to exist and a valid folder name", async () => {
+	const missing = await ask({ type: "secret-grant", name: "github_repo_token", folder: "proj", on: true }, "error");
+	assert.match(missing.message, /Save github_repo_token in Secrets/);
+	await ask({ type: "secrets-set", name: "github_repo_token", value: SECRET_VALUE }, "secrets");
+	const other = await ask({ type: "secret-grant", name: "other_name", folder: "proj", on: true }, "error");
+	assert.match(other.message, /Only github_repo_token/);
+	const bad = await ask({ type: "secret-grant", name: "github_repo_token", folder: "../etc", on: true }, "error");
+	assert.ok(bad.message.length > 0);
+});
+
+test("granting a folder shows it in the grants list and only that folder; revoke removes it", async () => {
+	const on = await ask({ type: "secret-grant", name: "github_repo_token", folder: "proj", on: true }, "secrets");
+	assert.deepEqual(on.grants, { proj: ["github_repo_token"] });
+	assert.ok(on.folders.includes("") && on.folders.includes("proj"));
+	// The sidebar badge: the chat list after a grant names the folder; after revoke it does not (checked below).
+	const chats = await ask({ type: "list" }, "chats");
+	assert.deepEqual(chats.granted, ["proj"]);
+	const off = await ask({ type: "secret-grant", name: "github_repo_token", folder: "proj", on: false }, "secrets");
+	assert.deepEqual(off.grants, {});
+	const after = await ask({ type: "list" }, "chats");
+	assert.deepEqual(after.granted, []);
+});
+
+test("grant changes are audited without any value", () => {
+	const log = readFileSync(join(dataDir, "secrets-audit.log"), "utf8");
+	assert.ok(log.split("\n").some((l) => l.includes('"action":"grant"') && l.includes('"outcome":"ok"')));
+	assert.ok(log.split("\n").some((l) => l.includes('"action":"revoke"') && l.includes('"outcome":"ok"')));
+	assert.equal(log.includes(SECRET_VALUE), false);
 });

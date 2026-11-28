@@ -186,8 +186,10 @@ function render(entries) {
 const collapsedKey = "pdw-collapsed-folders";
 let collapsed = new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]"));
 let lastChats = [];
-function renderChats(chats) {
+let lastGranted = [];
+function renderChats(chats, granted) {
 	if (chats) lastChats = chats;
+	if (granted) lastGranted = granted;
 	chatList.textContent = "";
 	for (const group of groupByFolder(lastChats)) {
 		const hasFolder = group.folder !== "";
@@ -200,6 +202,13 @@ function renderChats(chats) {
 			h.className = "folder";
 			h.setAttribute("aria-expanded", String(!isCollapsed));
 			h.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
+			if (lastGranted.includes(group.folder)) {
+				const badge = document.createElement("span");
+				badge.className = "grant-badge";
+				badge.textContent = " GitHub";
+				badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
+				h.append(badge);
+			}
 			h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 			h.onclick = () => {
 				if (collapsed.has(group.folder)) collapsed.delete(group.folder);
@@ -282,7 +291,7 @@ ws.onmessage = (e) => {
 		status.textContent = msg.folder ? "connected · folder " + msg.folder : "connected";
 		newMsg.textContent = "";
 		ws.send(JSON.stringify({ type: "list" }));
-	} else if (msg.type === "chats") renderChats(msg.chats);
+	} else if (msg.type === "chats") renderChats(msg.chats, msg.granted);
 	else if (msg.type === "error") {
 		status.textContent = "error: " + msg.message;
 		newMsg.textContent = msg.message;
@@ -718,8 +727,33 @@ const secretsForm = document.getElementById("secretsform");
 const secretsMsg = document.getElementById("secretsmsg");
 const secretsNote = document.getElementById("secretsnote");
 const secretsReauth = document.getElementById("secretsreauth");
+const grantList = document.getElementById("grantlist");
+const grantsBox = document.getElementById("grantsbox");
+const GRANT_SECRET = "github_repo_token";
+function renderGrants(info) {
+	grantList.replaceChildren();
+	const hasSecret = info.names.some((s) => s.name === GRANT_SECRET);
+	grantsBox.hidden = !(info.available && hasSecret);
+	if (grantsBox.hidden) return;
+	const granted = info.grants || {};
+	for (const folder of info.folders || []) {
+		const li = document.createElement("li");
+		const box = document.createElement("input");
+		box.type = "checkbox";
+		box.checked = (granted[folder] || []).includes(GRANT_SECRET);
+		box.disabled = !info.reauthed;
+		box.onchange = () => {
+			ws.send(JSON.stringify({ type: "secret-grant", name: GRANT_SECRET, folder, on: box.checked }));
+		};
+		const label = document.createElement("label");
+		label.append(box, " ", folder === "" ? "workspace root" : folder);
+		li.append(label);
+		grantList.append(li);
+	}
+}
 function showSecrets(info) {
 	secretsList.replaceChildren();
+	renderGrants(info);
 	if (!info.available) {
 		secretsNote.textContent = "The secret store is off on this host: the master key file is missing. Run the one-time host setup (docs/DESIGN.md).";
 		secretsReauth.hidden = true;

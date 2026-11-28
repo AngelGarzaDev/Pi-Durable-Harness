@@ -108,8 +108,8 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [ ] S4 Deploy dev, then new prod host (backup app-data first; one SSH step for master key and app token).
 
 ## Per-project secret grants (user m01438)
-- [ ] G1 Grant store (src/secret-grants.ts) + tests: default none, per folder, audit on change.
-- [ ] G2 WS messages secret-grant-set (re-auth required) + secrets reply includes grants; tests.
-- [ ] G3 Secrets panel: folder picker and per-secret checkboxes; browser check on dev.
-- [ ] G4 git push checks grant for the chat's folder; needs conversation id in tool context (see DESIGN.md).
+- [x] G1 Grant store (src/secret-grants.ts) + tests: default none, per folder, audit on change.
+- [x] G2 WS messages secret-grant-set (re-auth required) + secrets reply includes grants; tests.
+- [ ] G3 Secrets panel: per-folder checkboxes and sidebar GitHub badge are built and unit-tested (tests/secrets-ws.test.ts); browser check on dev still open.
+- [x] G4 git push checks grant for the chat's folder; needs conversation id in tool context (see DESIGN.md).
 - [ ] G5 Decision: expose granted secrets to bash runs? Ask user first (DESIGN.md).

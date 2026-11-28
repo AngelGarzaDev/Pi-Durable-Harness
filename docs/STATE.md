@@ -1,22 +1,27 @@
-# STATE (2026-11-28)
+# STATE
 
-## Done this session
-- Upload limit removed (7fe36d6), S3 approval-gated git push (954c680), prod "connecting…" fix (80bead1), pushed to origin main (1f2a310).
-- Git remote now set in the GUI (settings panel "Git remote"), stored in settings.json. Committed as the next commit; see git log.
-- Prod: 80bead1 (healthy). Dev: current HEAD. Suite: 247 pass, typecheck clean.
+## Current task
+Per-folder secret grants for github_repo_token (docs/PLAN.md G1-G4 done; G3 browser check open).
+Done this session: grant store (src/secret-grants.ts), github_read tool (src/github-read.ts), git_push
+refuses without grant (src/push-approval.ts), WS "secret-grant" (re-auth, audited, src/server.ts), Secrets
+panel checkboxes (public/app.js renderGrants), sidebar "GitHub" badge (renderChats). Runner upload race fixed
+(runner/server.ts handleUpload: temp removed before reply). Suite 263 pass.
 
-## Next step
-1. Push the GUI git-remote commit (askpass recipe in AGENTS.md; record in NOTES).
-2. Ask user before redeploying prod (deploy.sh needs an app-data backup first).
+## Exact next step
+1. Commit the grant UI and tests (files: src/server.ts, src/secret-store.ts, public/app.js, public/index.html,
+   tests/secrets-ws.test.ts, runner/server.ts, tests/runner-http.test.ts, docs).
+2. Push to origin main with the askpass recipe (AGENTS.md), record the range in docs/NOTES.md.
+3. `docker compose up -d --build` in durable-web, curl -s http://127.0.0.1:8787/healthz -> ok.
+4. Browser check on dev (G3): Secrets panel grant checkbox, badge on folder header, refusal text in a chat.
 
-## Open
-- Per-project secret grants: design in docs/DESIGN.md, steps G1-G5 in docs/PLAN.md. Not started. Blocking question: may granted secrets reach bash runs (model could read them)?
-- Live haiku run of the approval card and whether the model calls git_push (needs user OK for a model call and a real remote).
-- Model does not get a system-prompt line about git_push (decision pending).
-- Per-project secrets or one global set (user has not answered).
-- S4: new prod host with master key and app token (SSH step), not started.
-- Folder picker browser check on dev (not blocking).
+## How to run / test
+- npm run typecheck && npm test (263 tests)
+- Dev: docker compose up -d --build ; healthz on 127.0.0.1:8787
+- Prod (192.168.1.30:8790) runs 80bead1 (no grants, no GUI git remote). Deploy only with user OK (deploy/production/deploy.sh makes a backup first).
 
-## How to run
-- npm run typecheck && npm test
-- docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz
+## Known failures / needs you
+- Prod not on latest (grants, GUI git remote). Needs OK.
+- S4: new prod host with master key and app token needs one SSH step (docs/PLAN.md). Not started.
+- Live haiku run of the approval card and the github_read refusal on dev: needs OK (model call costs).
+- Open question: per-project secrets beyond GitHub, and bash exposure (G5) not decided.
+- Earlier: model write then read ENOENT on turn-test.txt, not investigated.
