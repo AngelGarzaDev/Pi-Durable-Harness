@@ -444,3 +444,9 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - 2026-11-28 agent_a: rule 6 now: open PR without approval after tests pass (user m02057); user merges.
 - 2026-11-28 agent_a: rule 6 now lets the agent that opened a PR merge it once tests pass (user m02072).
 - 2026-11-28 agent_a: tests/runner-http.test.ts bundle test piped the bundle on stdin (git bundle list-heads -), which gives EPIPE; now writes it to a temp file and passes the path (same as src/git-push.ts). Runner-http alone 11/11, 3 repeats of the test pass; suite 271/271.
+
+## agent_b: sidebar resize (branch agent/b-resize-chats)
+- Chats bar width is set by dragging the handle `#chatsplit` (or arrow keys when focused). Saved in localStorage key `chatsWidth`; clamped 192–512 px (12–32 rem), default 256 px. Reason: keeps the sidebar usable and the transcript from being squeezed.
+- Pure helpers in public/chat-width.js (tests/chat-width.test.ts). `chat-width.js` added to PUBLIC_FILES in src/server.ts, or the browser gets a 404 for the import (the regression the static-files test guards).
+- Not verified in a real browser: no Chromium and no Docker on this host. The drag itself needs a live check on dev.
+- Flaky tests seen on `main` too (not caused by this change): "a new chat starts with no instructions" and "models: a valid key lists one pi/<folder> entry per workspace folder" each fail on some full runs and pass alone. Tracked in STATE.md.
