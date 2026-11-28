@@ -9,7 +9,7 @@ Other agents must name themselves in commits and PLAN claims (see below).
 3. Before starting, claim the PLAN item: change `[ ]` to `[~] <agent> <branch>` in docs/PLAN.md and push that commit.
 4. Keep commits small. Rebase on `origin/main` before pushing (`git fetch && git rebase origin/main`).
 5. Before merging: `npm run typecheck && npm test` must pass on the rebased branch.
-6. Merge to `main` only fast-forward, after the user approves: `git switch main && git merge --ff-only agent/<agent>-<task> && git push origin main`.
+6. Merge to `main` only fast-forward, and only after `npm run typecheck && npm test` passes on the rebased branch. The user approves each merge unless they say otherwise: `git switch main && git merge --ff-only agent/<agent>-<task> && git push origin main`. (Updated 2026-11-28, user m01985: merge allowed once tests pass.)
 7. Never force-push `main` or any branch another agent may use. If a push is rejected, fetch, rebase, retest. Do not overwrite.
 8. Deploys (dev and prod) run from `main` only.
 9. Each agent records its pushes in docs/NOTES.md with the agent name.
