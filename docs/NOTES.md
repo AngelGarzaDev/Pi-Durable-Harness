@@ -419,3 +419,4 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - 2026-11-28 Test flake fix: tests/secrets-ws.test.ts ask() now drops queued replies of the same type before sending. The server sends some replies unprompted, so a stale reply was read as the answer to the new request.
 - 2026-11-28 Suite: 263 pass (npm run typecheck && npm test), run twice.
 - 2026-11-28 Pushed 48876f2..fc91616 to origin main (askpass recipe, script deleted).
+- 2026-11-28 production deploy a773b8b (user m01658 'Update prod'). Backup deploy/production/backup/app-data-pre-grants-2026-11-28-1350.tgz (14 entries). deploy.sh healthy at 8790; healthz ok; served index.html has gitremotebox and app.js has renderGrants. Prod has no master_key, so the secret store and grant UI stay off there (expected). No model call.
