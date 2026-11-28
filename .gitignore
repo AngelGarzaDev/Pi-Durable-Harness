@@ -11,3 +11,6 @@ deploy/production/backup/
 
 # Folder rules for the agent (AGENTS.md): local to each machine, never committed
 AGENTS.md
+
+# npm cache used during development (see docs/NOTES.md)
+.npm-cache/
