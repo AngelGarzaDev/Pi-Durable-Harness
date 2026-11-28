@@ -420,3 +420,4 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - 2026-11-28 Suite: 263 pass (npm run typecheck && npm test), run twice.
 - 2026-11-28 Pushed 48876f2..fc91616 to origin main (askpass recipe, script deleted).
 - 2026-11-28 production deploy a773b8b (user m01658 'Update prod'). Backup deploy/production/backup/app-data-pre-grants-2026-11-28-1350.tgz (14 entries). deploy.sh healthy at 8790; healthz ok; served index.html has gitremotebox and app.js has renderGrants. Prod has no master_key, so the secret store and grant UI stay off there (expected). No model call.
+- 2026-11-28 pushed a773b8b (notes) to origin main.
