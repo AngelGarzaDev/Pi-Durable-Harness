@@ -115,3 +115,6 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [ ] G5 Decision: expose granted secrets to bash runs? Ask user first (DESIGN.md).
 
 - [x] Agent-branch push: git_push takes branch agent/<name>-<task> (or main); origin branch pushed after approval. Files: src/git-policy.ts, src/git-push.ts, src/push-approval.ts, runner/git-bundle.ts, runner/server.ts, public/push-view.js. Tests: tests/git-agent-branch.test.ts, tests/runner-http.test.ts. Branch agent/a-push-branch (agent_a).
+
+## Sidebar resize (user request)
+- [~] agent_b agent/b-resize-chats: drag the border between the chats bar and the main column to change its width. Width saved in the browser (localStorage), clamped to 12–32 rem, arrow keys work on the handle. Files: public/index.html, public/chat-width.js (pure clamp/parse helpers), public/app.js, tests/chat-width.test.ts. Verify: unit tests for clamp and parse; static-files test serves the new module.
