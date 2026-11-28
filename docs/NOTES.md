@@ -451,3 +451,4 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 ## agent_b notes
 
 agent_b's entries (resize feature, branch push issue, bug report, push record) moved to docs/NOTES-agent_b.md on 2026-11-28.
+- 2026-11-28 agent_a: the page opened ws://${location.host} always, so behind an https reverse proxy (nginx proxy manager on prod2) the browser blocks the socket as mixed content and the UI stays on "connecting". Fix: public/ws-url.js wsUrl(location) picks wss: for https pages; app.js uses it; ws-url.js added to PUBLIC_FILES in src/server.ts (the static-files test caught the missing entry). Tests: tests/ws-url.test.ts (2). Suite 283/283. Not checked against a real NPM/TLS setup here (no access); user to confirm on prod2.
