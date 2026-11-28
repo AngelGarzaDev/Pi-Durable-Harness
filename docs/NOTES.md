@@ -428,3 +428,4 @@ Tests: tests/anthropic-store.test.ts (6, new), tests/secrets-ws.test.ts (+3). Fu
 - Tests: tests/runner-http.test.ts new test (folder repo bundled; no-.git folder 422; "../etc", "a/b", 7 refused 400). tests/push-approval.test.ts passes folderOf.
 - Open for user: on prod2 the agent's repo is /workspace/Pi_Durable_Harness_dev/durable-web, i.e. one level below the chat folder Pi_Durable_Harness_dev. With this change that folder has no .git, so push is still refused until the repo sits at the chat folder itself (or the layout changes). Not decided.
 - 2026-11-28 Pushed 63d5972 to origin main (push bundles chat folder repo). Dev redeployed, healthz ok.
+- 2026-11-28 .gitignore: AGENTS.md ignored at any depth (user m01786). Gitignore only, no code change; suite not rerun.

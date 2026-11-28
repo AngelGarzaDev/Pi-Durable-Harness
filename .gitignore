@@ -8,3 +8,6 @@ deploy/production/secrets/
 deploy/production/.env
 .deployed-commit
 deploy/production/backup/
+
+# Folder rules for the agent (AGENTS.md): local to each machine, never committed
+AGENTS.md
