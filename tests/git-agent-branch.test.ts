@@ -112,3 +112,27 @@ test("a bad branch name is refused before any bundle is requested", async () => 
 	}
 	assert.equal(asked, false);
 });
+
+// Regression: a new agent branch on top of an existing origin main was counted from the root (157 shown for 3 new commits).
+test("a new agent branch lists only its own commits, counted from the merge-base with origin main", async () => {
+	const s = setup();
+	commit(s.work, "one", "root");
+	const c2 = commit(s.work, "two", "main two");
+	commit(s.work, "three", "main three");
+	git(s.work, ["remote", "add", "origin", s.origin]);
+	git(s.work, ["push", "-q", "origin", "main"]);
+	git(s.work, ["checkout", "-q", "-b", "agent/a-count", c2]);
+	commit(s.work, "x1", "branch one");
+	commit(s.work, "x2", "branch two");
+	const tip = commit(s.work, "x3", "branch three");
+	const svc = service(s, "agent/a-count");
+	const proposed = await svc.propose(ID, "agent/a-count");
+	assert.equal(proposed.ok, true, proposed.ok ? "" : proposed.error);
+	if (!proposed.ok) return;
+	assert.equal(proposed.proposal.commitCount, 3, "only the three branch commits, not the root or main");
+	assert.deepEqual(proposed.proposal.commits.map((c) => c.subject), ["branch three", "branch two", "branch one"]);
+	assert.deepEqual(proposed.proposal.files.map((f) => f.path), ["a.txt"]);
+	const pushed = await svc.push(ID);
+	assert.equal(pushed.ok && pushed.message, "Pushed 3 commit(s) to origin agent/a-count.");
+	assert.equal(git(s.origin, ["rev-parse", "refs/heads/agent/a-count"]), tip);
+});

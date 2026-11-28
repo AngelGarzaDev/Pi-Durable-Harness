@@ -75,17 +75,23 @@ export class GitPushService {
 			const ancestor = remoteTip === undefined ? true : await this.isAncestor(remoteTip, tip);
 			const ff = checkFastForward(remoteTip, tip, ancestor);
 			if (!ff.ok) return ff;
-			const range = remoteTip === undefined ? [tip] : [`${remoteTip}..${tip}`];
+			// The base is what origin already has: the branch's own tip, or for a new branch the merge-base with origin main.
+			// Without it, a new branch would count its whole history (the root included).
+			const base = remoteTip ?? (await this.newBranchBase(tip));
+			const range = base === undefined ? [tip] : [`${base}..${tip}`];
 			const log = await this.git(["log", `--format=%H%x1f%an%x1f%s%x1e`, `-n`, String(MAX_LISTED_COMMITS), ...range]);
-			const count = await this.git(["rev-list", "--count", ...range]);
-			const files = await this.git(["diff", "--name-status", "-z", remoteTip ?? EMPTY_TREE, tip]);
+			const count = Number((await this.git(["rev-list", "--count", ...range])).trim());
+			const commits = parseLog(log);
+			// The list and the count must agree. If they differ, the prompt would show something other than what is pushed.
+			if (commits.length !== Math.min(count, MAX_LISTED_COMMITS)) return { ok: false, error: "Could not list the commits to push; nothing was sent for approval." };
+			const files = await this.git(["diff", "--name-status", "-z", base ?? EMPTY_TREE, tip]);
 			const proposal: Proposal = {
 				id,
 				branch: name,
 				tip,
 				remoteTip,
-				commitCount: Number(count.trim()),
-				commits: parseLog(log),
+				commitCount: count,
+				commits,
 				files: parseNameStatus(files),
 			};
 			writeFileSync(join(this.dir, `${id}.json`), JSON.stringify(proposal));
@@ -153,6 +159,19 @@ export class GitPushService {
 		if (!/^[0-9a-f]{40,64}$/.test(sha)) throw new Error(`origin returned an unexpected ${branch} reference.`);
 		await this.git(["fetch", "--quiet", "origin", `+${refFor(branch)}:refs/remotes/origin/${branch}`], true);
 		return sha;
+	}
+
+	// For a branch origin does not have yet: the merge-base of its tip and origin main. Undefined when origin has no main
+	// or the histories share nothing (then the whole branch is new).
+	private async newBranchBase(tip: string): Promise<string | undefined> {
+		const mainTip = await this.fetchRemoteBranch("main");
+		if (mainTip === undefined) return undefined;
+		try {
+			const base = (await this.git(["merge-base", tip, mainTip])).trim();
+			return /^[0-9a-f]{40,64}$/.test(base) ? base : undefined;
+		} catch {
+			return undefined;
+		}
 	}
 
 	private async isAncestor(ancestor: string, tip: string): Promise<boolean> {
