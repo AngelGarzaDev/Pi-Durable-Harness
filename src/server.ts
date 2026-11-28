@@ -556,6 +556,8 @@ async function applyToAll(next: ChatSettings) {
 }
 
 // WebSocket: the server pushes the full view of the open chat on every change. Each socket has one open chat.
+// Ping interval for open WebSockets (see the keepalive in the connection handler).
+const WS_PING_MS = Number(process.env.WS_PING_MS ?? 25_000);
 const wss = new WebSocketServer({
 	server,
 	path: "/ws",
@@ -869,7 +871,17 @@ wss.on("connection", async (socket: WebSocket) => {
 		}
 	});
 
+	// Keepalive: a reverse proxy (nginx proxy manager) closes sockets that stay silent too long. Ping every 25 s;
+	// a socket that did not answer the previous ping is dead and is dropped, so the client can reconnect.
+	let alive = true;
+	socket.on("pong", () => (alive = true));
+	const heartbeat = setInterval(() => {
+		if (!alive) return socket.terminate();
+		alive = false;
+		if (socket.readyState === socket.OPEN) socket.ping();
+	}, WS_PING_MS);
 	socket.on("close", async () => {
+		clearInterval(heartbeat);
 		try {
 			await watch?.stop();
 		} catch (error) {

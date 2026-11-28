@@ -7,7 +7,29 @@ import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { groupByFolder } from "./chat-order.js";
 import { wsUrl } from "./ws-url.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
-const ws = new WebSocket(wsUrl(location));
+// The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
+// current `ws`, so a new socket takes over without changes at the call sites.
+let ws;
+let retryMs = 1000;
+function connect() {
+	ws = new WebSocket(wsUrl(location));
+	ws.onopen = () => {
+		retryMs = 1000;
+		status.textContent = "connected";
+		ws.send(JSON.stringify({ type: "auth-status" }));
+		ws.send(JSON.stringify({ type: "mcp-list" }));
+		ws.send(JSON.stringify({ type: "secrets-list" }));
+		// Return to the chat that was open before the drop.
+		if (openId !== null) ws.send(JSON.stringify({ type: "open", conversationId: openId }));
+	};
+	ws.onclose = () => {
+		status.textContent = "disconnected, reconnecting…";
+		setTimeout(connect, retryMs);
+		retryMs = Math.min(retryMs * 2, 15000);
+	};
+	ws.onmessage = (e) => handleMessage(e);
+}
+connect();
 const out = document.getElementById("transcript");
 const status = document.getElementById("status");
 const titleEl = document.getElementById("title");
@@ -286,14 +308,7 @@ function renderChats(chats, granted) {
 	}
 }
 
-ws.onopen = () => {
-	status.textContent = "connected";
-	ws.send(JSON.stringify({ type: "auth-status" }));
-	ws.send(JSON.stringify({ type: "mcp-list" }));
-	ws.send(JSON.stringify({ type: "secrets-list" }));
-};
-ws.onclose = () => (status.textContent = "disconnected, reload to reconnect");
-ws.onmessage = (e) => {
+function handleMessage(e) {
 	const msg = JSON.parse(e.data);
 	if (msg.type === "view") {
 		render(msg.view.entries);
@@ -364,7 +379,7 @@ ws.onmessage = (e) => {
 		voiceLabel.value = "";
 		voiceMsg.textContent = "Key created.";
 	} else if (msg.type === "api-key-error") voiceMsg.textContent = msg.message;
-};
+}
 
 const input = document.getElementById("msg");
 const send = (whenBusy) => {
