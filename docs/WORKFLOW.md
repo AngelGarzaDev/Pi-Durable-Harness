@@ -1,6 +1,6 @@
 # Workflow for several agents on one repo
 
-Agents: `agent_a` (this checkout, /var/home/angel/Pi/host/durable-web, decided by the user 2026-11-28).
+Agents: `agent_a` (this checkout, /var/home/angel/Pi/durable-web, decided by the user 2026-11-28).
 Other agents must name themselves in commits and PLAN claims (see below).
 
 ## Rules

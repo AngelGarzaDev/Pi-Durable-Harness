@@ -1,0 +1,19 @@
+# Dev SSH target for the portal MCP tests. Start: docker compose -f deploy/ssh-test/compose.yaml up -d --build
+# Reachable only from the host at 127.0.0.1:2222 (user lab). Key: secrets/portal_test_key.pub (see docs/NOTES.md).
+name: pi-ssh-test
+
+services:
+  target:
+    build: .
+    image: pi-ssh-test:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:2222:22"
+    volumes:
+      - ../../secrets/portal_test_key.pub:/run/authorized_keys/lab.pub:ro,z
+    networks: [lab]
+    entrypoint: ["/bin/sh", "-c", "install -d -m 700 -o lab -g lab /home/lab/.ssh && install -m 600 -o lab -g lab /run/authorized_keys/lab.pub /home/lab/.ssh/authorized_keys && exec /usr/sbin/sshd -D -e"]
+
+networks:
+  lab:
+    name: pi-ssh-test_lab
