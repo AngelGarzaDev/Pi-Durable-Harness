@@ -473,3 +473,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Error policy: PortalConfigError messages go to the browser; other errors get the generic "Something went wrong (ref ...)" from publicError. Surprise: publicError had been hiding validation messages, so userMessage() was added in src/server.ts.
 - Live host add/remove needs the portal running; if the register call fails, the host stays saved and a warning is sent (it applies on the next portal restart).
 - Tests: tests/portal-ws.test.ts (15 tests; 9 PortalStore unit tests with fake keyscan/ssh/portal, 6 WebSocket tests against the real server). Full suite 316/316 at commit time.
+- Pushed agent/a-portal-mcp (commits 58c7c0a..eb62481) to origin branch; no force, token not stored.
