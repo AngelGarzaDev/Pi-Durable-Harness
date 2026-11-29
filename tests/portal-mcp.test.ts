@@ -12,6 +12,7 @@ import { McpManager } from "../src/mcp.ts";
 
 const TOOLS = [
 	{ name: "remote_exec", description: "Run a command on a host", inputSchema: { type: "object", properties: { host: { type: "string" }, command: { type: "string" } }, required: ["host", "command"] } },
+	{ name: "local_exec", description: "Run a command inside the portal container", inputSchema: { type: "object", properties: { command: { type: "string" } }, required: ["command"] } },
 ];
 let server: Server;
 let url = "";
@@ -158,4 +159,16 @@ test("without a portal config, an mcp.json entry named portal is an ordinary ser
 	assert.deepEqual(await mcp.start(), []);
 	assert.equal(mcp.list().find((s) => s.name === "portal")!.state, "error");
 	await mcp.stopAll();
+});
+
+test("portal local_exec is never installed for the model (it runs inside the key-holding container)", async () => {
+	const { registry, mcp } = setup(validToken);
+	await mcp.start();
+	try {
+		const names = toolNames(registry);
+		assert.ok(names.includes("mcp__portal__remote_exec"));
+		assert.ok(!names.includes("mcp__portal__local_exec"));
+	} finally {
+		await mcp.stopAll();
+	}
 });

@@ -14,6 +14,12 @@ export type BuiltinServer = { name: string; command: string; args: string[]; env
 // Its bearer token is read from a file at each connect, so a rotated token needs only a reconnect. The token never
 // reaches the browser (mcp-list shows configs from mcp.json only).
 export const PORTAL_SERVER = "portal";
+/**
+ * Portal tools the model may not call. local_exec runs a shell inside the portal container, which holds the
+ * SSH private key and has egress, so the model could read the key and send it out. Remote tools still go
+ * through the hosts the user configured.
+ */
+export const PORTAL_BLOCKED_TOOLS: ReadonlySet<string> = new Set(["local_exec"]);
 export type PortalConfig = { url: string; tokenFile: string };
 export type ServerStatus = { name: string; kind: "stdio" | "http" | "builtin"; state: ServerState; toolCount: number; error?: string; exposure: "direct" | "hidden"; description?: string };
 
@@ -138,10 +144,11 @@ export class McpManager {
 			const token = readFileSync(cfg.tokenFile, "utf8").trim();
 			if (!token) throw new Error("portal token file is empty");
 			const tools = await this.httpConnect(live, { url: cfg.url, headers: { authorization: `Bearer ${token}` } } as McpServerConfig & { url: string; headers: Record<string, string> }, 120);
-			live.tools = tools;
-			live.extension = defineExtension({ name: `mcp:${PORTAL_SERVER}`, tools: tools.map((t) => this.toolFor(PORTAL_SERVER, t, "direct", live)) });
+			const allowed = tools.filter((t) => !PORTAL_BLOCKED_TOOLS.has(t.name));
+			live.tools = allowed;
+			live.extension = defineExtension({ name: `mcp:${PORTAL_SERVER}`, tools: allowed.map((t) => this.toolFor(PORTAL_SERVER, t, "direct", live)) });
 			this.registry.install(live.extension);
-			status.toolCount = tools.length;
+			status.toolCount = allowed.length;
 			status.state = "ready";
 		} catch (error) {
 			status.state = "error";
