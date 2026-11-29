@@ -493,3 +493,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Result: portal-test lab ok; portal MCP remote_exec on lab exit 0 (`sudo -n whoami` = root). After the final deploy, portal-status shows connected true, hosts [lab].
 - Test suite: 323/323 (`npm run typecheck && npm test`).
 - Push 2026-11-28: origin agent/a-portal-mcp eb62481..287dc3b (5 commits: c169c1d, 9395932, 287dc3b and the earlier 2cd9c9a, 4ecf9cd). Branch only, no force.
+
+## Second test target and multi-host check (2026-11-28)
+- Added service `target2` (hostname target2, no host port) to deploy/ssh-test/compose.yaml. Same image and entrypoint as pi-ssh-test-target-1. Host "lab2" = target2:22, user lab. Both hosts share the baked-in host key, so both show fingerprint SHA256:iuBxMVRxaNnWqH+xcDQIHcXC4KP1NODu2sVxyH3drYw.
+- Live result: portal-test lab and lab2 both ok ("pi-durable-web-ok"). remote_exec via the portal MCP on lab2 returned stdout "target2 / root / lab", exit 0.
+- Surprise: targets install secrets/portal_test_key.pub into authorized_keys on every start. After a GUI key regeneration the targets rejected the portal key ("Permission denied (publickey)"). Rule: after regenerating the portal key, copy /ssh/id_ed25519.pub from the portal container into secrets/portal_test_key.pub (gitignored) and recreate the targets.
+- Caution: /tmp/portal-drive2.mjs calls portal-keygen replace:true, which breaks existing installs. Do not rerun it without the key-sync step above.
+- Note: test hosts report their container id as `hostname`, not the name.

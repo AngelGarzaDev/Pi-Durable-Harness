@@ -14,6 +14,17 @@ services:
     networks: [lab]
     entrypoint: ["/bin/sh", "-c", "install -d -m 700 -o lab -g lab /home/lab/.ssh && install -m 600 -o lab -g lab /run/authorized_keys/lab.pub /home/lab/.ssh/authorized_keys && exec /usr/sbin/sshd -D -e"]
 
+  # Second target, no host port: reached only from the portal over pi-ssh-test_lab (host name "target2").
+  target2:
+    build: .
+    image: pi-ssh-test:local
+    restart: unless-stopped
+    hostname: target2
+    volumes:
+      - ../../secrets/portal_test_key.pub:/run/authorized_keys/lab.pub:ro,z
+    networks: [lab]
+    entrypoint: ["/bin/sh", "-c", "install -d -m 700 -o lab -g lab /home/lab/.ssh && install -m 600 -o lab -g lab /run/authorized_keys/lab.pub /home/lab/.ssh/authorized_keys && exec /usr/sbin/sshd -D -e"]
+
 networks:
   lab:
     name: pi-ssh-test_lab
