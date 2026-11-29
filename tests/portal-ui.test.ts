@@ -1,0 +1,33 @@
+// Remote-machines panel (P5): every element id that app.js looks up must exist in index.html, and the
+// panel must be wired to the WebSocket messages the server answers.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "..");
+const html = readFileSync(join(root, "public/index.html"), "utf8");
+const js = readFileSync(join(root, "public/app.js"), "utf8");
+
+test("every portal element id used by app.js exists in index.html", () => {
+	const used = new Set<string>();
+	for (const m of js.matchAll(/getElementById\("(portal[a-z]*)"\)/g)) used.add(m[1]);
+	assert.ok(used.size >= 15, `expected many portal ids, found ${used.size}`);
+	for (const id of used) assert.match(html, new RegExp(`id="${id}"`), `missing #${id} in index.html`);
+});
+
+test("the portal panel sends only the message types the server accepts", () => {
+	const sent = [...js.matchAll(/portalSend\(\{ type: "([a-z-]+)"/g)].map((m) => m[1]);
+	const accepted = ["portal-status", "portal-keygen", "portal-scan", "portal-host-add", "portal-host-remove", "portal-test"];
+	for (const t of new Set(sent)) assert.ok(t === "secrets-reauth" || accepted.includes(t), `unexpected ${t}`);
+});
+
+test("the panel handles every reply type the server sends", () => {
+	for (const t of ["portal", "portal-scan", "portal-test"]) assert.match(js, new RegExp(`msg.type === "${t}"`));
+});
+
+test("the key and host controls are disabled until re-authentication", () => {
+	assert.match(js, /portalkeygen"\)\.disabled = !info\.reauthed/);
+	assert.match(js, /remove\.disabled = !info\.reauthed/);
+	assert.match(js, /portaladdsubmit"\)\.disabled = !info\.reauthed/);
+});

@@ -81,7 +81,8 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
-	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir)]);
+	const portal = config.portalUrl ? { url: config.portalUrl, tokenFile: config.portalTokenFile } : undefined;
+	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir)], portal);
 	const mcpErrors = await mcp.start();
 	const harness = await Harness.open(storage, {
 		models,

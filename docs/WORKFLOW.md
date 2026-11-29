@@ -1,7 +1,10 @@
 # Workflow for several agents on one repo
 
-Agents: `agent_a` (this checkout, /var/home/angel/Pi/host/durable-web, decided by the user 2026-11-28).
+Agents: `agent_a` (this checkout, /var/home/angel/Pi/durable-web, decided by the user 2026-11-28).
 Other agents must name themselves in commits and PLAN claims (see below).
+
+## Autonomy (user m00159)
+Once the user approves a multi-step PLAN, finish every step before pausing. Pause only for failures you cannot fix in three attempts, unexpected issues that need the user, or items under STATE.md "Needs you". Report at the end or when pausing.
 
 ## Rules
 1. One working tree per agent. Do not share a checkout.

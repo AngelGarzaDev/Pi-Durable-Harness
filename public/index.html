@@ -245,6 +245,39 @@ form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-wi
       <span id="gitremotemsg"></span>
     </form>
   </details>
+  <details id="portal">
+    <summary>Remote machines <span class="muted">(SSH hosts the model can reach through the portal)</span></summary>
+    <p class="muted" id="portalnote">Create a key, then add each host. Add a host only after you have compared its fingerprint with the server's own host key. The private key never leaves the portal container.</p>
+    <p id="portalstatus" class="muted"></p>
+    <div id="portalkeybox">
+      <p>Public key (install in <code>~/.ssh/authorized_keys</code> on each host): <code id="portalpub"></code></p>
+      <p class="muted">Fingerprint: <code id="portalfp"></code></p>
+      <button type="button" id="portalkeygen">Create key</button>
+      <button type="button" id="portalreplace" hidden>Replace key…</button>
+    </div>
+    <form id="portalreauth" class="keyrow" hidden>
+      <input id="portaltoken" type="password" autocomplete="off" placeholder="app token">
+      <button type="submit">Unlock for 5 minutes</button>
+    </form>
+    <h3>Hosts</h3>
+    <ul id="portalhosts"></ul>
+    <form id="portalscanform" class="keyrow">
+      <input id="portalscanhost" placeholder="host or IP" size="24" autocomplete="off">
+      <input id="portalscanport" placeholder="port" value="22" size="5" autocomplete="off">
+      <button type="submit" title="Reads the host's public key from the network. Nothing is saved yet.">Scan host key</button>
+    </form>
+    <div id="portaladd" hidden>
+      <p id="portalscanresult" class="muted"></p>
+      <form id="portaladdform" class="keyrow">
+        <input id="portalname" placeholder="name, e.g. web-1" size="14" autocomplete="off">
+        <input id="portaluser" placeholder="login user" size="12" autocomplete="off">
+        <input id="portalconfirm" placeholder="type the fingerprint to confirm" size="36" autocomplete="off">
+        <button type="submit" id="portaladdsubmit">Add host</button>
+      </form>
+    </div>
+    <p id="portalmsg" class="muted"></p>
+    <pre id="portaltestout" hidden></pre>
+  </details>
   <details id="secrets">
     <summary>Secrets <span class="muted">(write-only; values are never shown)</span></summary>
     <p class="muted" id="secretsnote">Enter the app token to change secrets. Changes need a fresh token within 5 minutes.</p>

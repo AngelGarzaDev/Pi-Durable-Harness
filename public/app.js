@@ -19,6 +19,7 @@ function connect() {
 		ws.send(JSON.stringify({ type: "auth-status" }));
 		ws.send(JSON.stringify({ type: "mcp-list" }));
 		ws.send(JSON.stringify({ type: "secrets-list" }));
+		ws.send(JSON.stringify({ type: "portal-status" }));
 		// Return to the chat that was open before the drop.
 		if (openId !== null) ws.send(JSON.stringify({ type: "open", conversationId: openId }));
 	};
@@ -354,6 +355,7 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.message;
 		keyMsg.textContent = msg.message;
 		mcpMsg.textContent = msg.message;
+		portalMsg.textContent = msg.message;
 		secretsMsg.textContent = msg.message;
 		if (msg.message.startsWith("Enter the app token") || msg.message.startsWith("That is not")) secretsNote.textContent = msg.message;
 		instrMsg.textContent = msg.message;
@@ -369,7 +371,14 @@ function handleMessage(e) {
 	else if (msg.type === "settings") showSettings(msg);
 	else if (msg.type === "auth") showKey(msg.anthropic);
 	else if (msg.type === "mcp") showMcp(msg);
-	else if (msg.type === "secrets") showSecrets(msg);
+	else if (msg.type === "secrets") { showSecrets(msg); portalSend({ type: "portal-status" }); }
+	else if (msg.type === "portal") showPortal(msg);
+	else if (msg.type === "portal-scan") showPortalScan(msg);
+	else if (msg.type === "portal-test") {
+		portalTestOut.hidden = false;
+		portalTestOut.textContent = `${msg.name}: ${msg.ok ? "ok" : "failed"}\n${msg.output || ""}`;
+		portalMsg.textContent = "";
+	}
 	else if (msg.type === "api-keys") {
 		showApiKeys(msg.keys);
 		voiceMsg.textContent = "";
@@ -780,6 +789,99 @@ keyClear.onclick = () => {
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
 const secretsList = document.getElementById("secretslist");
 const secretsForm = document.getElementById("secretsform");
+// ── Remote machines (portal) ─────────────────────────────────────────
+const portalMsg = document.getElementById("portalmsg");
+const portalStatusLine = document.getElementById("portalstatus");
+const portalReauth = document.getElementById("portalreauth");
+const portalHosts = document.getElementById("portalhosts");
+const portalAdd = document.getElementById("portaladd");
+const portalTestOut = document.getElementById("portaltestout");
+let portalScan = null;
+function portalSend(payload) { ws.send(JSON.stringify(payload)); }
+document.getElementById("portalkeygen").onclick = () => {
+	const replacing = document.getElementById("portalpub").textContent !== "";
+	if (replacing && !confirm("Replace the key? Every host that trusts the old key stops accepting the portal until its authorized_keys is updated.")) return;
+	portalMsg.textContent = "Creating key…";
+	portalSend({ type: "portal-keygen", replace: replacing });
+};
+document.getElementById("portalreplace").onclick = () => document.getElementById("portalkeygen").click();
+portalReauth.onsubmit = (e) => {
+	e.preventDefault();
+	const token = document.getElementById("portaltoken").value;
+	document.getElementById("portaltoken").value = "";
+	portalSend({ type: "secrets-reauth", token });
+};
+document.getElementById("portalscanform").onsubmit = (e) => {
+	e.preventDefault();
+	const host = document.getElementById("portalscanhost").value.trim();
+	const port = Number(document.getElementById("portalscanport").value.trim() || "22");
+	portalMsg.textContent = "Scanning…";
+	portalSend({ type: "portal-scan", host, port });
+};
+document.getElementById("portaladdform").onsubmit = (e) => {
+	e.preventDefault();
+	if (!portalScan) return;
+	portalSend({
+		type: "portal-host-add", scanId: portalScan.scanId,
+		name: document.getElementById("portalname").value.trim(),
+		user: document.getElementById("portaluser").value.trim(),
+		confirmFingerprint: document.getElementById("portalconfirm").value.trim(),
+	});
+};
+function showPortal(info) {
+	// Any portal reply means the last add/remove/keygen finished, so the pending scan is no longer valid.
+	portalScan = null;
+	portalAdd.hidden = true;
+	const hasKey = info.keyPresent === true;
+	document.getElementById("portalpub").textContent = info.publicKey || "(no key yet)";
+	document.getElementById("portalfp").textContent = info.fingerprint || "";
+	document.getElementById("portalkeygen").hidden = hasKey;
+	document.getElementById("portalkeygen").disabled = !info.reauthed;
+	document.getElementById("portalreplace").hidden = !hasKey;
+	document.getElementById("portalreplace").disabled = !info.reauthed;
+	portalReauth.hidden = info.reauthed === true;
+	const parts = [];
+	parts.push(info.configured ? (info.connected ? "portal connected" : "portal not connected") : "portal not configured on this host (PORTAL_URL unset)");
+	if (info.error) parts.push(info.error);
+	portalStatusLine.textContent = parts.join(" · ");
+	portalHosts.replaceChildren();
+	for (const h of info.hosts || []) {
+		const li = document.createElement("li");
+		li.textContent = `${h.name}  ${h.user}@${h.host}${h.port === 22 ? "" : ":" + h.port}  ${h.fingerprint}  `;
+		const test = document.createElement("button");
+		test.type = "button";
+		test.textContent = "Test";
+		test.onclick = () => { portalMsg.textContent = "Testing…"; portalSend({ type: "portal-test", name: h.name }); };
+		const remove = document.createElement("button");
+		remove.type = "button";
+		remove.textContent = "Remove";
+		remove.disabled = !info.reauthed;
+		remove.onclick = () => {
+			if (!confirm(`Remove host "${h.name}"?`)) return;
+			portalSend({ type: "portal-host-remove", name: h.name });
+		};
+		li.append(test, " ", remove);
+		portalHosts.append(li);
+	}
+	if (!info.hosts || info.hosts.length === 0) {
+		const li = document.createElement("li");
+		li.className = "muted";
+		li.textContent = "No hosts yet.";
+		portalHosts.append(li);
+	}
+	document.getElementById("portalscanform").querySelector("button").disabled = !hasKey;
+	document.getElementById("portaladdsubmit").disabled = !info.reauthed;
+	if (!info.reauthed) portalMsg.textContent = "Creating a key, adding or removing a host needs the app token (within 5 minutes).";
+	else portalMsg.textContent = "";
+}
+function showPortalScan(scan) {
+	portalScan = scan;
+	portalAdd.hidden = false;
+	document.getElementById("portalscanresult").textContent =
+		`Host key of ${scan.host}${scan.port === 22 ? "" : ":" + scan.port} (${scan.keyType}): ${scan.fingerprint}. Compare with the server: run ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on it. Type the fingerprint below only if it matches.`;
+	document.getElementById("portalconfirm").value = "";
+	portalMsg.textContent = "";
+}
 const secretsMsg = document.getElementById("secretsmsg");
 const secretsNote = document.getElementById("secretsnote");
 const secretsReauth = document.getElementById("secretsreauth");

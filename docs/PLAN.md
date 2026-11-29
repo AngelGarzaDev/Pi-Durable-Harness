@@ -118,3 +118,21 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 
 ## Sidebar resize (user request)
 - [x] agent_b agent/b-resize-chats: drag the border between the chats bar and the main column to change its width. Width saved in the browser (localStorage), clamped to 12–32 rem, arrow keys work on the handle. Files: public/index.html, public/chat-width.js (pure clamp/parse helpers), public/app.js, tests/chat-width.test.ts. Verify: unit tests for clamp and parse; static-files test serves the new module. (done; not yet browser-tested)
+
+## Plan: portal-mcp-server as remote-machine tools (user m00036: option 1 + GUI keys)
+Claimed: agent_a, branch agent/a-portal-mcp. Upstream: TMYTiMidlY/portal-mcp-server 4.0.3 (PyPI, Apache-2.0).
+Design (decided here, see NOTES 2026-11-28 portal):
+- New compose service `portal`: python image, pip-pinned portal-mcp-server==4.0.3, streamable_http on 8000, bearer token from secret `portal_token`. Networks: tools (app<->portal) + egress (reaches SSH hosts). Non-root, read_only, cap_drop ALL.
+- Shared volume `portal-ssh` mounted at /ssh: app writes (rw), portal reads (ro). Holds id_ed25519 (OpenSSH format, mode 600), id_ed25519.pub, known_hosts, hosts.yaml. Portal state/logs in volume `portal-state`.
+- Key generation and host management only in the GUI: no shell, no CLI. Host add = ssh-keyscan, user confirms the fingerprint, then the app writes known_hosts + hosts.yaml.
+- App registers portal as a code-defined http MCP server (name `portal`, reserved like `web`), bearer read from PORTAL_TOKEN_FILE. Token never sent to the browser.
+- Settings panel: public key (copy), generate/regenerate (confirm), hosts list, add host (scan + fingerprint confirm), test connection, remove host.
+Steps:
+- [x] P1 (done 2026-11-28, tests/portal-keys.test.ts) src/portal-keys.ts: ed25519 keygen (OpenSSH public line, OpenSSH-format private key; PKCS8 was rejected by ssh), SHA256 fingerprint, hosts.yaml writer (validated fields, JSON-quoted scalars), known_hosts line. Tests tests/portal-keys.test.ts (verify with ssh-keygen when present).
+- [x] P2 (done 2026-11-29: image builds, container healthy-start, bearer check 401/200 verified) Compose service `portal` + Dockerfile target `portal`; portal_token secret in scripts/setup-secrets.sh; openssh-client in app image; volumes portal-ssh and portal-state.
+- [x] P3 (done 2026-11-29, tests/portal-mcp.test.ts 6 pass) McpManager: code-defined http server `portal` (reserved name, reconnect/start/stop), config PORTAL_URL / PORTAL_TOKEN_FILE. Tests with in-process HTTP fixture.
+- [x] P4 WS messages portal-status, portal-keygen, portal-scan, portal-host-add, portal-host-remove, portal-test (BatchMode ssh test with the app key). Tests tests/portal-ws.test.ts.
+- [x] P5 Browser panel (settings): key, hosts, scan/confirm, test, remove. Static-file test entry.
+- [x] P6 (done 2026-11-28) Docs: NOTES, DESIGN/SECURITY (new trust boundary: model can run commands on configured hosts), STATE. Dev deploy: docker compose up -d --build, healthz.
+- [x] P0 Test SSH target: deploy/ssh-test (done 2026-11-28, lab@127.0.0.1:2222, full sudo, key secrets/portal_test_key). Verified with portal-mcp-server remote_exec over stdio.
+- [x] P7 (done 2026-11-28, test target only, no model calls) Live check: GUI keygen replaced key; public key added to pi-ssh-test-target-1; scan fingerprint confirmed; host add; portal-test ok ("pi-durable-web-ok"); portal MCP remote_exec on lab exit 0 (hostname, sudo -n whoami = root). Real-machine check still needs the user to name a host.

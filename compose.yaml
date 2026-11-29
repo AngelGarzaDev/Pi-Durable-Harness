@@ -24,15 +24,40 @@ services:
       APP_TOKEN_FILE: /run/secrets/app_token
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
       MASTER_KEY_FILE: /run/secrets/master_key
-    secrets: [anthropic_api_key, app_token, runner_token, master_key]
-    volumes: ["app-data:/data"]
+      PORTAL_URL: http://portal:8000/mcp
+      PORTAL_TOKEN_FILE: /run/secrets/portal_token
+      PORTAL_SSH_DIR: /portal-ssh
+    secrets: [anthropic_api_key, app_token, runner_token, master_key, portal_token]
+    volumes: ["app-data:/data", "portal-ssh:/portal-ssh"]
     # Listens on all host interfaces by default (LAN access). Set APP_BIND=127.0.0.1 to keep it local only.
     ports: ["${APP_BIND:-0.0.0.0}:8787:8787"]
     networks: [edge, tools]
     depends_on:
       runner: { condition: service_healthy }
+      portal: { condition: service_started }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Remote-machine tools (portal-mcp-server, pinned). Holds the SSH key; no model credentials.
+  # Only the app reaches it (tools network). Egress is needed to reach SSH hosts. See deploy/portal/Dockerfile.
+  portal:
+    build:
+      context: deploy/portal
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+    image: pi-durable-web-portal:local
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    secrets: [portal_token]
+    volumes: ["portal-ssh:/ssh:ro", "portal-state:/state"]
+    networks: [tools, egress]
+    healthcheck:
+      test: ["CMD", "python3", "/usr/local/bin/portal-healthcheck.py"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -76,7 +101,11 @@ secrets:
     file: ./secrets/runner_token
   master_key:
     file: ./secrets/master_key
+  portal_token:
+    file: ./secrets/portal_token
 
 volumes:
   app-data: {}
   workspace: {}
+  portal-ssh: {}           # written by the app (GUI key and hosts), read-only in portal
+  portal-state: {}

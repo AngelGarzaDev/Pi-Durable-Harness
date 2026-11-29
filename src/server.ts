@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { ConversationBusy } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { clampMaxContinues } from "./keep-going.js";
@@ -32,6 +32,9 @@ import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
 import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { readMcpConfig } from "./mcp-config.js";
+import { PORTAL_SERVER } from "./mcp.js";
+import { PortalStore } from "./portal.js";
+import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
 
 type ClientMessage =
@@ -69,6 +72,13 @@ type ClientMessage =
 	| { type: "mcp-update"; name: string; config: Record<string, unknown> }
 	| { type: "mcp-remove"; name: string }
 	| { type: "mcp-reconnect"; name: string }
+	// Remote machines (portal-mcp-server). Keygen, add and remove need the app token again, like secrets.
+	| { type: "portal-status" }
+	| { type: "portal-keygen"; replace?: boolean }
+	| { type: "portal-scan"; host: string; port?: number }
+	| { type: "portal-host-add"; scanId: string; name: string; user: string; confirmFingerprint: string }
+	| { type: "portal-host-remove"; name: string }
+	| { type: "portal-test"; name: string }
 	| { type: "git-remote"; url: string }
 	| { type: "secrets-list" }
 	| { type: "secrets-reauth"; token: string }
@@ -81,6 +91,9 @@ const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
 const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id));
 let settings: ChatSettings = initialSettings;
+const portalStore = new PortalStore(config.dataDir, config.portalSshDir || join(config.dataDir, "portal-ssh"), {
+	caller: config.portalUrl ? (tool, args) => mcp.callTool(PORTAL_SERVER, tool, args) : undefined,
+});
 // The root chat is configured at startup without its own instructions, so apply them here if it has any.
 const titles: Titles = loadTitles(config.dataDir);
 const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir);
@@ -236,6 +249,12 @@ function clientKey(req: import("node:http").IncomingMessage): string {
 }
 
 // Browser-facing error: the full error goes to the log under a reference id; the client sees only the id.
+/** Message for the browser. Config errors (PortalConfigError) are safe to show; anything else gets a generic reference. */
+function userMessage(error: unknown): string {
+	if (error instanceof PortalConfigError) return error.message;
+	return publicError(error);
+}
+
 function publicError(error: unknown): string {
 	const ref = errorRef();
 	console.error(`error ${ref}:`, error);
@@ -849,6 +868,38 @@ wss.on("connection", async (socket: WebSocket) => {
 				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: folder === "" ? "workspace root" : `folder ${folder}` });
 				send(secretsReply());
 				send(await chatList());
+			} else if (msg.type === "portal-status") {
+				send(portalReply(isReauthed(reauthAt, Date.now())));
+			} else if (msg.type === "portal-keygen" || msg.type === "portal-host-add" || msg.type === "portal-host-remove") {
+				if (!isReauthed(reauthAt, Date.now())) return send({ type: "error", message: "Enter the app token again to change remote access." });
+				try {
+					if (msg.type === "portal-keygen") portalStore.keygen(msg.replace === true);
+					else if (msg.type === "portal-host-add") {
+						const added = await portalStore.addHost({ scanId: String(msg.scanId ?? ""), name: String(msg.name ?? ""), user: String(msg.user ?? ""), confirmFingerprint: String(msg.confirmFingerprint ?? "") });
+						auditPortal(config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
+						if (added.warning) send({ type: "error", message: `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.` });
+					} else {
+						await portalStore.removeHost(String(msg.name ?? ""));
+						auditPortal(config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
+					}
+				} catch (error) {
+					return send({ type: "error", message: userMessage(error) });
+				}
+				send(portalReply(isReauthed(reauthAt, Date.now())));
+			} else if (msg.type === "portal-scan") {
+				try {
+					const scan = await portalStore.scan(String(msg.host ?? ""), msg.port === undefined ? 22 : Number(msg.port));
+					send({ type: "portal-scan", ...scan });
+				} catch (error) {
+					send({ type: "error", message: userMessage(error) });
+				}
+			} else if (msg.type === "portal-test") {
+				try {
+					const output = await portalStore.test(String(msg.name ?? ""));
+					send({ type: "portal-test", name: msg.name, ok: true, output: output.slice(0, 500) });
+				} catch (error) {
+					send({ type: "portal-test", name: msg.name, ok: false, output: userMessage(error).slice(0, 500) });
+				}
 			} else if (msg.type === "mcp-list") {
 				send(mcpReply());
 			} else if (msg.type === "mcp-add" || msg.type === "mcp-update" || msg.type === "mcp-remove" || msg.type === "mcp-reconnect") {
@@ -899,6 +950,18 @@ process.on("unhandledRejection", (reason) => console.error("unhandled rejection:
 
 // Server list for the browser: live status plus the problems in mcp.json as it is now.
 const mcpPath = join(config.dataDir, "mcp.json");
+
+// Remote access state for the browser: fingerprint and public key only. The private key is never sent.
+function portalReply(reauthed: boolean) {
+	const connected = mcp.list().some((s) => s.name === PORTAL_SERVER && s.state === "ready");
+	const configured = config.portalUrl !== "";
+	return { type: "portal", configured, reauthed, ...portalStore.status(connected) };
+}
+
+// Audit of changes to remote access: names, hosts and fingerprints only, never key material.
+function auditPortal(dataDir: string, entry: Record<string, unknown>): void {
+	appendFileSync(join(dataDir, "portal-audit.log"), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n", { mode: 0o600 });
+}
 
 function mcpReply() {
 	const { entries, errors } = readMcpConfig(mcpPath);

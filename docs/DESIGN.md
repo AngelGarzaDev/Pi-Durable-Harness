@@ -114,6 +114,38 @@ Known limits:
   workspace contents could be. An allowlist proxy is not built.
 - Anything written to `/workspace` is visible to any later process that mounts that volume.
 
+## Remote machines (portal)
+
+Trust boundary added with the `portal` container (see NOTES P0-P5). The model can run commands on any SSH host the user
+configures, because the portal's tools are exposed to chats as `mcp__portal__*`. This is a much larger reach than the
+runner, which only sees `/workspace`.
+
+- `portal` container: runs the pinned `portal-mcp-server` (streamable HTTP, bearer token from `secrets/portal_token`).
+  It mounts the `portal-ssh` volume read-only: the private key (ed25519, mode 600), `hosts.yaml`, and `known_hosts`.
+  It is on `tools` (to be called by `app`) and `egress` (to reach SSH hosts). Read-only root, `cap_drop: [ALL]`.
+  The app retries the portal connection every 10 s while it is down (it can start after the app).
+- `app` container: writes the key and the host files into `portal-ssh` (rw) from the Portal panel. The browser never
+  receives the private key or the portal token. The reply carries only the public key and fingerprints.
+- Host keys are pinned. A host is added only after its scanned fingerprint is typed back by the user, and the
+  server compares it with the scan (single use, 10-minute expiry). `known_hosts` holds only pinned keys.
+- Key creation, host add/remove need a fresh app token (same 5-minute window as Secrets). Replacing the key breaks
+  every host that trusts the old one, so it asks for confirmation.
+- Audit: `DATA_DIR/portal-audit.log` records host add, host remove and keygen (no key material).
+- The model cannot call `local_exec` (portal tool that runs a shell inside the portal container, where the private key
+  lives). `PORTAL_BLOCKED_TOOLS` in `src/mcp.ts` filters it out; tests/portal-mcp.test.ts checks it.
+- The portal's MCP endpoint accepts Host `portal:*`, `127.0.0.1:*`, `localhost:*` only (`deploy/portal/serve.py`).
+  The app calls `http://portal:8000/mcp`; the library default would refuse it.
+- Current setting (user decision): full access, no command policy. Restricting commands is a later step.
+
+Known limits:
+
+- Anything the model runs on a configured host runs as the SSH user of that host. Use a non-root login and limit it on
+  the host itself.
+- `hosts.yaml` is read by the portal at startup. Live add/remove goes through the portal's `hosts` tool, so a
+  restart of `portal` that loses a host means it was refused by the portal (the app warns, and saves the host anyway).
+- The portal has egress to the internet, so the model could reach other hosts from it. The egress network is not
+  restricted yet.
+
 ## Feature status
 
 Done:
