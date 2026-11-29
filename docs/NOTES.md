@@ -474,3 +474,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live host add/remove needs the portal running; if the register call fails, the host stays saved and a warning is sent (it applies on the next portal restart).
 - Tests: tests/portal-ws.test.ts (15 tests; 9 PortalStore unit tests with fake keyscan/ssh/portal, 6 WebSocket tests against the real server). Full suite 316/316 at commit time.
 - Pushed agent/a-portal-mcp (commits 58c7c0a..eb62481) to origin branch; no force, token not stored.
+
+## P5 browser panel (remote machines)
+- Panel is a details#portal in public/index.html; logic in public/app.js (portal block before secretsMsg). Replies: "portal" (status incl. reauthed), "portal-scan", "portal-test"; errors go to portalMsg.
+- Key creation, host add and remove need the app token (reuses secrets-reauth window). Test and scan do not.
+- Scan shows the fingerprint; the user must type it to add the host, and the server checks it again against the scan.
+- Replace key asks for confirmation: hosts that trust the old key stop accepting the portal.
+- tests/portal-ui.test.ts checks ids, message types and gating (static, no browser).

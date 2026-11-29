@@ -869,7 +869,7 @@ wss.on("connection", async (socket: WebSocket) => {
 				send(secretsReply());
 				send(await chatList());
 			} else if (msg.type === "portal-status") {
-				send(portalReply());
+				send(portalReply(isReauthed(reauthAt, Date.now())));
 			} else if (msg.type === "portal-keygen" || msg.type === "portal-host-add" || msg.type === "portal-host-remove") {
 				if (!isReauthed(reauthAt, Date.now())) return send({ type: "error", message: "Enter the app token again to change remote access." });
 				try {
@@ -885,7 +885,7 @@ wss.on("connection", async (socket: WebSocket) => {
 				} catch (error) {
 					return send({ type: "error", message: userMessage(error) });
 				}
-				send(portalReply());
+				send(portalReply(isReauthed(reauthAt, Date.now())));
 			} else if (msg.type === "portal-scan") {
 				try {
 					const scan = await portalStore.scan(String(msg.host ?? ""), msg.port === undefined ? 22 : Number(msg.port));
@@ -952,10 +952,10 @@ process.on("unhandledRejection", (reason) => console.error("unhandled rejection:
 const mcpPath = join(config.dataDir, "mcp.json");
 
 // Remote access state for the browser: fingerprint and public key only. The private key is never sent.
-function portalReply() {
+function portalReply(reauthed: boolean) {
 	const connected = mcp.list().some((s) => s.name === PORTAL_SERVER && s.state === "ready");
 	const configured = config.portalUrl !== "";
-	return { type: "portal", configured, ...portalStore.status(connected) };
+	return { type: "portal", configured, reauthed, ...portalStore.status(connected) };
 }
 
 // Audit of changes to remote access: names, hosts and fingerprints only, never key material.

@@ -132,7 +132,7 @@ Steps:
 - [x] P2 (done 2026-11-29: image builds, container healthy-start, bearer check 401/200 verified) Compose service `portal` + Dockerfile target `portal`; portal_token secret in scripts/setup-secrets.sh; openssh-client in app image; volumes portal-ssh and portal-state.
 - [x] P3 (done 2026-11-29, tests/portal-mcp.test.ts 6 pass) McpManager: code-defined http server `portal` (reserved name, reconnect/start/stop), config PORTAL_URL / PORTAL_TOKEN_FILE. Tests with in-process HTTP fixture.
 - [x] P4 WS messages portal-status, portal-keygen, portal-scan, portal-host-add, portal-host-remove, portal-test (BatchMode ssh test with the app key). Tests tests/portal-ws.test.ts.
-- [ ] P5 Browser panel (settings): key, hosts, scan/confirm, test, remove. Static-file test entry.
+- [x] P5 Browser panel (settings): key, hosts, scan/confirm, test, remove. Static-file test entry.
 - [ ] P6 Docs: NOTES, DESIGN/SECURITY (new trust boundary: model can run commands on configured hosts), STATE. Dev deploy: docker compose up -d --build, healthz.
 - [x] P0 Test SSH target: deploy/ssh-test (done 2026-11-28, lab@127.0.0.1:2222, full sudo, key secrets/portal_test_key). Verified with portal-mcp-server remote_exec over stdio.
 - [ ] P7 Live check: GUI-generated key on a real SSH target the user names (needs user OK to add the public key to that machine's authorized_keys). Haiku at 100000 tokens if run.
