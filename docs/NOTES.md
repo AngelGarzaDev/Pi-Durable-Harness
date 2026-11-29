@@ -500,3 +500,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: targets install secrets/portal_test_key.pub into authorized_keys on every start. After a GUI key regeneration the targets rejected the portal key ("Permission denied (publickey)"). Rule: after regenerating the portal key, copy /ssh/id_ed25519.pub from the portal container into secrets/portal_test_key.pub (gitignored) and recreate the targets.
 - Caution: /tmp/portal-drive2.mjs calls portal-keygen replace:true, which breaks existing installs. Do not rerun it without the key-sync step above.
 - Note: test hosts report their container id as `hostname`, not the name.
+- Push 2026-11-28: origin agent/a-portal-mcp dc3f868..5f1df82 (second test target commit).
