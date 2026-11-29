@@ -128,7 +128,7 @@ Design (decided here, see NOTES 2026-11-28 portal):
 - App registers portal as a code-defined http MCP server (name `portal`, reserved like `web`), bearer read from PORTAL_TOKEN_FILE. Token never sent to the browser.
 - Settings panel: public key (copy), generate/regenerate (confirm), hosts list, add host (scan + fingerprint confirm), test connection, remove host.
 Steps:
-- [ ] P1 src/portal-keys.ts: ed25519 keygen (OpenSSH public line, PKCS8 PEM private), SHA256 fingerprint, hosts.yaml writer (validated fields, JSON-quoted scalars), known_hosts line. Tests tests/portal-keys.test.ts (verify with ssh-keygen when present).
+- [x] P1 (done 2026-11-28, tests/portal-keys.test.ts) src/portal-keys.ts: ed25519 keygen (OpenSSH public line, PKCS8 PEM private), SHA256 fingerprint, hosts.yaml writer (validated fields, JSON-quoted scalars), known_hosts line. Tests tests/portal-keys.test.ts (verify with ssh-keygen when present).
 - [ ] P2 Compose service `portal` + Dockerfile target `portal`; portal_token secret in scripts/setup-secrets.sh; openssh-client in app image; volumes portal-ssh and portal-state.
 - [ ] P3 McpManager: code-defined http server `portal` (reserved name, reconnect/start/stop), config PORTAL_URL / PORTAL_TOKEN_FILE. Tests with in-process HTTP fixture.
 - [ ] P4 WS messages portal-status, portal-keygen, portal-scan, portal-host-add, portal-host-remove, portal-test (BatchMode ssh test with the app key). Tests tests/portal-ws.test.ts.
