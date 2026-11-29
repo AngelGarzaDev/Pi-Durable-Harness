@@ -134,5 +134,5 @@ Steps:
 - [ ] P4 WS messages portal-status, portal-keygen, portal-scan, portal-host-add, portal-host-remove, portal-test (BatchMode ssh test with the app key). Tests tests/portal-ws.test.ts.
 - [ ] P5 Browser panel (settings): key, hosts, scan/confirm, test, remove. Static-file test entry.
 - [ ] P6 Docs: NOTES, DESIGN/SECURITY (new trust boundary: model can run commands on configured hosts), STATE. Dev deploy: docker compose up -d --build, healthz.
-- [~] P0 Test SSH target: deploy/ssh-test (done 2026-11-28, lab@127.0.0.1:2222, full sudo, key secrets/portal_test_key).
+- [x] P0 Test SSH target: deploy/ssh-test (done 2026-11-28, lab@127.0.0.1:2222, full sudo, key secrets/portal_test_key). Verified with portal-mcp-server remote_exec over stdio.
 - [ ] P7 Live check: GUI-generated key on a real SSH target the user names (needs user OK to add the public key to that machine's authorized_keys). Haiku at 100000 tokens if run.
