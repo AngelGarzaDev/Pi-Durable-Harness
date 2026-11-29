@@ -29,6 +29,7 @@ type RunnerReply = { ok: boolean; tools?: Tool[]; content?: unknown[]; isError?:
 
 export class McpManager {
 	private live = new Map<string, Live>();
+	private portalRetry?: NodeJS.Timeout;
 	private readonly builtin = new Map<string, BuiltinServer>();
 	constructor(
 		private readonly registry: Registry<any>,
@@ -101,6 +102,7 @@ export class McpManager {
 	}
 
 	async stopAll(): Promise<void> {
+		clearTimeout(this.portalRetry);
 		await Promise.all([...this.live.keys()].map((n) => this.stopOne(n)));
 	}
 
@@ -127,6 +129,7 @@ export class McpManager {
 	// Connects to the portal server over Streamable HTTP with the bearer token from the token file (read now, not at boot).
 	private async startPortal(): Promise<void> {
 		const cfg = this.portal!;
+		clearTimeout(this.portalRetry);
 		await this.stopOne(PORTAL_SERVER);
 		const status: ServerStatus = { name: PORTAL_SERVER, kind: "http", state: "connecting", toolCount: 0, exposure: "direct", description: "Remote machines over SSH (portal-mcp-server)." };
 		const live: Live = { entry: { name: PORTAL_SERVER, config: { url: cfg.url } } as McpEntry, status, tools: [], extension: defineExtension({ name: `mcp:${PORTAL_SERVER}`, tools: [] }) };
@@ -143,6 +146,9 @@ export class McpManager {
 		} catch (error) {
 			status.state = "error";
 			status.error = error instanceof Error ? error.message : String(error);
+			// The portal container may still be starting: retry every 10 s until it connects or is reconfigured.
+			this.portalRetry = setTimeout(() => void this.startPortal(), 10_000);
+			this.portalRetry.unref();
 		}
 	}
 

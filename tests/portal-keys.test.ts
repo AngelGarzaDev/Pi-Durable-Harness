@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -23,7 +23,7 @@ const hasSshKeygen = spawnSync("ssh-keygen", ["-?"], { encoding: "utf8" }).error
 test("generated ed25519 key: public line is valid and fingerprint matches ssh-keygen", (t) => {
 	const kp = generatePortalKeypair("test");
 	assert.match(kp.publicLine, /^ssh-ed25519 [A-Za-z0-9+/=]+ test$/);
-	assert.match(kp.privatePem, /^-----BEGIN PRIVATE KEY-----/);
+	assert.match(kp.privatePem, /^-----BEGIN OPENSSH PRIVATE KEY-----/);
 	assertPublicLine(kp.publicLine);
 	assert.equal(kp.fingerprint, fingerprintSha256(kp.publicLine));
 	if (!hasSshKeygen) return t.skip("ssh-keygen not installed");
@@ -119,4 +119,16 @@ test("writeHostFiles writes known_hosts and hosts.yaml", () => {
 	);
 	assert.equal(readFileSync(files.knownHosts, "utf8"), "[127.0.0.1]:2222 ssh-ed25519 AAAA\n");
 	assert.match(readFileSync(files.hostsYaml, "utf8"), /^hosts:/m);
+});
+
+test("private key is in OpenSSH format and ssh-keygen derives the same public key from it", (t) => {
+	if (!hasSshKeygen) return t.skip("ssh-keygen not installed");
+	const kp = generatePortalKeypair("derive");
+	const dir = tmp();
+	const file = join(dir, "id_ed25519");
+	writeFileSync(file, kp.privatePem, { mode: 0o600 });
+	chmodSync(file, 0o600);
+	const out = spawnSync("ssh-keygen", ["-y", "-f", file], { encoding: "utf8" });
+	assert.equal(out.status, 0, out.stderr);
+	assert.equal(out.stdout.trim().split(" ")[1], kp.publicLine.split(" ")[1]);
 });

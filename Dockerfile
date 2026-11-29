@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 COPY tsconfig.json ./
 COPY src ./src
 COPY public ./public
-RUN mkdir -p /data && chown ${APP_UID}:${APP_GID} /data
+RUN mkdir -p /data /portal-ssh && chown ${APP_UID}:${APP_GID} /data /portal-ssh
 ENV NODE_ENV=production
 USER ${APP_UID}:${APP_GID}
 EXPOSE 8787

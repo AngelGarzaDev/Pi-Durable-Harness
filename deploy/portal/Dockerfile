@@ -15,6 +15,7 @@ ENV HOME=/state \
     PORTAL_HOSTS_YAML=/ssh/hosts.yaml \
     PORTAL_SSH_CONFIG=none \
     PORTAL_LOG_DIR=/state/logs
+COPY healthcheck.py /usr/local/bin/portal-healthcheck.py
 USER ${APP_UID}:${APP_GID}
 EXPOSE 8000
 # The bearer token is read from a secret file, never from the image or the environment of `docker inspect`.

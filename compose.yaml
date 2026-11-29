@@ -57,7 +57,7 @@ services:
     volumes: ["portal-ssh:/ssh:ro", "portal-state:/state"]
     networks: [tools, egress]
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/mcp', timeout=3) else 1)"]
+      test: ["CMD", "python3", "/usr/local/bin/portal-healthcheck.py"]
       interval: 30s
       timeout: 5s
       retries: 3

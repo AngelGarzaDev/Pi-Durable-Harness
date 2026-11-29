@@ -1,7 +1,7 @@
 // Key, host and known_hosts helpers for the portal-mcp-server container (plan P1).
 // Pure functions plus small file writers. The app writes these files into the shared
 // `portal-ssh` volume; the portal container reads them. Nothing here talks to the network.
-import { generateKeyPairSync, createHash } from "node:crypto";
+import { generateKeyPairSync, createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 
@@ -30,6 +30,39 @@ export function fingerprintSha256(publicLine: string): string {
 	return `SHA256:${digest.replace(/=+$/, "")}`;
 }
 
+function sshStr(data: Buffer | string): Buffer {
+	const body = Buffer.from(data);
+	const len = Buffer.alloc(4);
+	len.writeUInt32BE(body.length);
+	return Buffer.concat([len, body]);
+}
+
+/**
+ * Writes an unencrypted ed25519 key in OpenSSH's own format ("openssh-key-v1"), which ssh and asyncssh
+ * read. PKCS#8 PEM is NOT accepted by OpenSSH's ssh for ed25519 ("Load key: invalid format").
+ */
+export function openSshPrivatePem(seed: Buffer, rawPublic: Buffer, comment: string): string {
+	if (seed.length !== 32 || rawPublic.length !== 32) throw new PortalConfigError("ed25519 key material has the wrong length");
+	const pubBlob = Buffer.concat([sshStr("ssh-ed25519"), sshStr(rawPublic)]);
+	const check = randomBytes(4);
+	let priv = Buffer.concat([
+		check, check,
+		sshStr("ssh-ed25519"), sshStr(rawPublic), sshStr(Buffer.concat([seed, rawPublic])), sshStr(comment),
+	]);
+	// Pad to the 8-byte block size with 1, 2, 3, ...
+	const pad = (8 - (priv.length % 8)) % 8;
+	priv = Buffer.concat([priv, Buffer.from(Array.from({ length: pad }, (_, i) => i + 1))]);
+	const body = Buffer.concat([
+		Buffer.from("openssh-key-v1\0"),
+		sshStr("none"), sshStr("none"), sshStr(""),
+		Buffer.from([0, 0, 0, 1]),
+		sshStr(pubBlob),
+		sshStr(priv),
+	]);
+	const b64 = body.toString("base64").match(/.{1,70}/g)?.join("\n") ?? "";
+	return `-----BEGIN OPENSSH PRIVATE KEY-----\n${b64}\n-----END OPENSSH PRIVATE KEY-----\n`;
+}
+
 /** Builds the OpenSSH wire blob for an ed25519 key: string "ssh-ed25519" + string raw32. */
 function ed25519OpenSshLine(rawPublic: Buffer, comment: string): string {
 	const name = Buffer.from("ssh-ed25519");
@@ -44,10 +77,12 @@ function ed25519OpenSshLine(rawPublic: Buffer, comment: string): string {
 
 export function generatePortalKeypair(comment = "pi-durable-web portal"): PortalKeypair {
 	const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-	const privatePem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 	// SPKI DER for ed25519 ends with the 32-byte raw public key.
 	const spki = publicKey.export({ type: "spki", format: "der" });
 	const raw = spki.subarray(spki.length - 32);
+	const jwk = privateKey.export({ format: "jwk" }) as { d?: string };
+	if (!jwk.d) throw new PortalConfigError("could not read the ed25519 seed");
+	const privatePem = openSshPrivatePem(Buffer.from(jwk.d, "base64url"), raw, comment);
 	const publicLine = ed25519OpenSshLine(raw, comment);
 	return { privatePem, publicLine, fingerprint: fingerprintSha256(publicLine) };
 }

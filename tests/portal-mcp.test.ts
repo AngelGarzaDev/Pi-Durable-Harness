@@ -20,34 +20,63 @@ let validToken = "";
 const authSeen: string[] = [];
 const toolNames = (r: ReturnType<typeof createRegistry>) => r.snapshot().tools().map((x) => x.tool.name);
 
+const fixtureHandler: Parameters<typeof createServer>[1] = (req, res) => {
+	let body = "";
+	req.on("data", (c) => (body += c));
+	req.on("end", () => {
+		const auth = req.headers.authorization ?? "";
+		authSeen.push(auth);
+		if (auth !== `Bearer ${validToken}`) { res.writeHead(401).end("unauthorized"); return; }
+		const msg = JSON.parse(body || "{}");
+		if (msg.id === undefined) { res.writeHead(202).end(); return; }
+		const send = (result: unknown) => {
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
+		};
+		if (msg.method === "initialize") return send({ protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "portal-fixture", version: "1.0.0" } });
+		if (msg.method === "tools/list") return send({ tools: TOOLS });
+		if (msg.method === "tools/call") return send({ content: [{ type: "text", text: `ran ${msg.params.arguments.command} on ${msg.params.arguments.host}` }], isError: false });
+		res.writeHead(200, { "content-type": "application/json" });
+		res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "no" } }));
+	});
+};
+
 before(async () => {
 	validToken = "v".repeat(48);
-	server = createServer((req, res) => {
-		let body = "";
-		req.on("data", (c) => (body += c));
-		req.on("end", () => {
-			const auth = req.headers.authorization ?? "";
-			authSeen.push(auth);
-			if (auth !== `Bearer ${validToken}`) { res.writeHead(401).end("unauthorized"); return; }
-			const msg = JSON.parse(body || "{}");
-			if (msg.id === undefined) { res.writeHead(202).end(); return; }
-			const send = (result: unknown) => {
-				res.writeHead(200, { "content-type": "application/json" });
-				res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
-			};
-			if (msg.method === "initialize") return send({ protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "portal-fixture", version: "1.0.0" } });
-			if (msg.method === "tools/list") return send({ tools: TOOLS });
-			if (msg.method === "tools/call") return send({ content: [{ type: "text", text: `ran ${msg.params.arguments.command} on ${msg.params.arguments.host}` }], isError: false });
-			res.writeHead(200, { "content-type": "application/json" });
-			res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "no" } }));
-		});
-	});
+	server = createServer(fixtureHandler);
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
 	url = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
 	dir = mkdtempSync(join(tmpdir(), "portal-mcp-"));
 });
 
 after(() => server?.close());
+
+test("portal that is still starting is retried until it connects", async () => {
+	// Reserve a free port, then close it so nothing listens when the app starts.
+	const probe = createServer();
+	await new Promise<void>((r) => probe.listen(0, "127.0.0.1", () => r()));
+	const port = (probe.address() as { port: number }).port;
+	await new Promise<void>((r) => probe.close(() => r()));
+	const late = join(dir, "late-token");
+	writeFileSync(late, `${validToken}\n`);
+	const path = join(dir, "late-mcp.json");
+	writeFileSync(path, JSON.stringify({ mcpServers: {} }));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, path, "http://127.0.0.1:9", "t".repeat(48), [], { url: `http://127.0.0.1:${port}/mcp`, tokenFile: late });
+	await mcp.start();
+	assert.equal(mcp.list().find((s) => s.name === "portal")?.state, "error");
+	const lateServer = createServer(fixtureHandler);
+	await new Promise<void>((r) => lateServer.listen(port, "127.0.0.1", () => r()));
+	try {
+		const deadline = Date.now() + 25_000;
+		while (Date.now() < deadline && mcp.list().find((s) => s.name === "portal")?.state !== "ready") await new Promise((r) => setTimeout(r, 300));
+		assert.equal(mcp.list().find((s) => s.name === "portal")?.state, "ready");
+		assert.ok(toolNames(registry).includes("mcp__portal__remote_exec"));
+	} finally {
+		await mcp.stopAll();
+		await new Promise<void>((r) => lateServer.close(() => r()));
+	}
+});
 
 function setup(token: string | null, mcpJson: Record<string, unknown> = { mcpServers: {} }) {
 	const tokenFile = join(dir, `token-${Math.random().toString(36).slice(2)}`);
