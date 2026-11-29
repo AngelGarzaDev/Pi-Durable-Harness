@@ -492,3 +492,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live test: test target pi-ssh-test-target-1 (container, no model calls, cost none). Key rotated via GUI (replace:true); old line removed from target authorized_keys. Steps run by /tmp/portal-drive2.mjs (outside repo; reads the app token in-process). Dev-only network links: app and portal joined to network pi-ssh-test_lab after each `docker compose up` (not in compose yet).
 - Result: portal-test lab ok; portal MCP remote_exec on lab exit 0 (`sudo -n whoami` = root). After the final deploy, portal-status shows connected true, hosts [lab].
 - Test suite: 323/323 (`npm run typecheck && npm test`).
+- Push 2026-11-28: origin agent/a-portal-mcp eb62481..287dc3b (5 commits: c169c1d, 9395932, 287dc3b and the earlier 2cd9c9a, 4ecf9cd). Branch only, no force.
