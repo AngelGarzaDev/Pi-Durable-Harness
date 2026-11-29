@@ -13,7 +13,7 @@ FROM deps AS app
 ARG APP_UID=1000
 ARG APP_GID=1000
 # git runs the push from the app (approval-gated; see docs/DESIGN.md). The token is passed per command, never stored.
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates openssh-client && rm -rf /var/lib/apt/lists/*
 COPY tsconfig.json ./
 COPY src ./src
 COPY public ./public

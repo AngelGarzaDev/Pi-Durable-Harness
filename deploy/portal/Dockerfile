@@ -18,4 +18,5 @@ ENV HOME=/state \
 USER ${APP_UID}:${APP_GID}
 EXPOSE 8000
 # The bearer token is read from a secret file, never from the image or the environment of `docker inspect`.
-CMD ["sh", "-c", "PORTAL_AUTH_TOKEN=$(cat /run/secrets/portal_token) exec portal-mcp-server --transport streamable_http --host 0.0.0.0 --port 8000"]
+# Default ssh known_hosts is $HOME/.ssh/known_hosts. Point it at the app-written file so only pinned host keys are trusted.
+CMD ["sh", "-c", "mkdir -p /state/.ssh && ln -sfn /ssh/known_hosts /state/.ssh/known_hosts && PORTAL_AUTH_TOKEN=$(cat /run/secrets/portal_token) exec portal-mcp-server --transport streamable_http --host 0.0.0.0 --port 8000"]

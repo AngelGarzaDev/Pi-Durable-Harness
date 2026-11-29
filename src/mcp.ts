@@ -58,6 +58,15 @@ export class McpManager {
 		return [...errors, ...reserved];
 	}
 
+	// Calls a tool on a ready http server from app code (not from the model). Returns the text of the reply.
+	async callTool(server: string, tool: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
+		const live = this.live.get(server);
+		if (!live || live.status.state !== "ready" || !live.client || live.status.kind !== "http") throw new Error(`${server} is not connected.`);
+		const result = await live.client.callTool(tool, args, { timeoutMs: 60_000 });
+		const text = ((result.content ?? []) as { type?: string; text?: string }[]).map((c) => (c.type === "text" ? c.text ?? "" : "")).join("\n").trim();
+		return { isError: result.isError === true, text };
+	}
+
 	list(): ServerStatus[] {
 		return [...this.live.values()].map((l) => ({ ...l.status }));
 	}

@@ -16,6 +16,8 @@ export interface Config {
 	// portal-mcp-server (remote machines over SSH). Empty portalUrl = the portal tools are off.
 	portalUrl: string;
 	portalTokenFile: string;
+	// Shared with the portal container (hosts.yaml, known_hosts, the app key). Empty = DATA_DIR/portal-ssh.
+	portalSshDir: string;
 }
 
 export function loadConfig(env = process.env): Config {
@@ -32,6 +34,7 @@ export function loadConfig(env = process.env): Config {
 		gitRemoteUrl: env.GIT_REMOTE_URL ?? "",
 		portalUrl: env.PORTAL_URL ?? "",
 		portalTokenFile: env.PORTAL_TOKEN_FILE ?? "/run/secrets/portal_token",
+		portalSshDir: env.PORTAL_SSH_DIR ?? "",
 	};
 }
 
