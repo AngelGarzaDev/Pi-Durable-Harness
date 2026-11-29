@@ -129,8 +129,8 @@ Design (decided here, see NOTES 2026-11-28 portal):
 - Settings panel: public key (copy), generate/regenerate (confirm), hosts list, add host (scan + fingerprint confirm), test connection, remove host.
 Steps:
 - [x] P1 (done 2026-11-28, tests/portal-keys.test.ts) src/portal-keys.ts: ed25519 keygen (OpenSSH public line, PKCS8 PEM private), SHA256 fingerprint, hosts.yaml writer (validated fields, JSON-quoted scalars), known_hosts line. Tests tests/portal-keys.test.ts (verify with ssh-keygen when present).
-- [ ] P2 Compose service `portal` + Dockerfile target `portal`; portal_token secret in scripts/setup-secrets.sh; openssh-client in app image; volumes portal-ssh and portal-state.
-- [ ] P3 McpManager: code-defined http server `portal` (reserved name, reconnect/start/stop), config PORTAL_URL / PORTAL_TOKEN_FILE. Tests with in-process HTTP fixture.
+- [x] P2 (done 2026-11-29: image builds, container healthy-start, bearer check 401/200 verified) Compose service `portal` + Dockerfile target `portal`; portal_token secret in scripts/setup-secrets.sh; openssh-client in app image; volumes portal-ssh and portal-state.
+- [x] P3 (done 2026-11-29, tests/portal-mcp.test.ts 6 pass) McpManager: code-defined http server `portal` (reserved name, reconnect/start/stop), config PORTAL_URL / PORTAL_TOKEN_FILE. Tests with in-process HTTP fixture.
 - [ ] P4 WS messages portal-status, portal-keygen, portal-scan, portal-host-add, portal-host-remove, portal-test (BatchMode ssh test with the app key). Tests tests/portal-ws.test.ts.
 - [ ] P5 Browser panel (settings): key, hosts, scan/confirm, test, remove. Static-file test entry.
 - [ ] P6 Docs: NOTES, DESIGN/SECURITY (new trust boundary: model can run commands on configured hosts), STATE. Dev deploy: docker compose up -d --build, healthz.

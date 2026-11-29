@@ -4,11 +4,17 @@
 import { McpClient, StdioTransport, StreamableHttpTransport, toLlmContent, type McpServerConfig, type Tool } from "@earendil-works/pi-mcp";
 import { defineExtension, defineTool, type Registry } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
+import { readFileSync } from "node:fs";
 import { readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
 
 export type ServerState = "connecting" | "ready" | "error" | "stopped";
 // Built-in servers run in this process (not the runner) and are configured in code, not mcp.json. Their names are reserved.
 export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string };
+// The portal server (portal-mcp-server, remote machines over SSH) is an http server configured in code, not mcp.json.
+// Its bearer token is read from a file at each connect, so a rotated token needs only a reconnect. The token never
+// reaches the browser (mcp-list shows configs from mcp.json only).
+export const PORTAL_SERVER = "portal";
+export type PortalConfig = { url: string; tokenFile: string };
 export type ServerStatus = { name: string; kind: "stdio" | "http" | "builtin"; state: ServerState; toolCount: number; error?: string; exposure: "direct" | "hidden"; description?: string };
 
 type Live = {
@@ -30,17 +36,24 @@ export class McpManager {
 		private readonly runnerUrl: string,
 		private readonly runnerToken: string,
 		builtins: BuiltinServer[] = [],
+		private readonly portal?: PortalConfig,
 	) {
 		for (const b of builtins) this.builtin.set(b.name, b);
+	}
+
+	// Names owned by code: built-in servers, and "portal" when it is configured. mcp.json cannot use them.
+	private isReserved(name: string): boolean {
+		return this.builtin.has(name) || (name === PORTAL_SERVER && this.portal !== undefined);
 	}
 
 	// Loads mcp.json and starts every enabled server. Failures are recorded per server, never thrown.
 	// Built-in servers start first. An mcp.json entry that uses a built-in name is refused.
 	async start(): Promise<string[]> {
 		await Promise.all([...this.builtin.values()].map((b) => this.startBuiltin(b)));
+		if (this.portal) await this.startPortal();
 		const { entries, errors } = readMcpConfig(this.path);
-		const own = entries.filter((e) => !this.builtin.has(e.name));
-		const reserved = entries.filter((e) => this.builtin.has(e.name)).map((e) => `"${e.name}" is a built-in server name; rename the mcp.json entry.`);
+		const own = entries.filter((e) => !this.isReserved(e.name));
+		const reserved = entries.filter((e) => this.isReserved(e.name)).map((e) => `"${e.name}" is a built-in server name; rename the mcp.json entry.`);
 		await Promise.all(own.map((e) => this.startOne(e)));
 		return [...errors, ...reserved];
 	}
@@ -51,7 +64,7 @@ export class McpManager {
 
 	// Adds to mcp.json and starts the server. Returns an error message or undefined.
 	async add(name: string, raw: Record<string, unknown>, replace = false): Promise<string | undefined> {
-		if (this.builtin.has(name)) return `"${name}" is a built-in server name.`;
+		if (this.isReserved(name)) return `"${name}" is a built-in server name.`;
 		const err = addServer(this.path, name, raw, replace);
 		if (err) return err;
 		await this.stopOne(name);
@@ -61,7 +74,7 @@ export class McpManager {
 	}
 
 	async remove(name: string): Promise<string | undefined> {
-		if (this.builtin.has(name)) return `"${name}" is a built-in server; it cannot be removed.`;
+		if (this.isReserved(name)) return `"${name}" is a built-in server; it cannot be removed.`;
 		const err = removeServer(this.path, name);
 		if (err) return err;
 		await this.stopOne(name);
@@ -73,6 +86,7 @@ export class McpManager {
 		if (!l) return `No server named "${name}".`;
 		const b = this.builtin.get(name);
 		if (b) await this.startBuiltin(b);
+		else if (name === PORTAL_SERVER && this.portal) await this.startPortal();
 		else await this.startOne(l.entry);
 		return undefined;
 	}
@@ -92,6 +106,28 @@ export class McpManager {
 			const tools = kind === "stdio" ? await this.runnerStart(entry) : await this.httpConnect(live, entry.config as McpServerConfig & { url: string });
 			live.tools = tools;
 			live.extension = defineExtension({ name: `mcp:${entry.name}`, tools: tools.map((t) => this.toolFor(entry.name, t, exposure, live)) });
+			this.registry.install(live.extension);
+			status.toolCount = tools.length;
+			status.state = "ready";
+		} catch (error) {
+			status.state = "error";
+			status.error = error instanceof Error ? error.message : String(error);
+		}
+	}
+
+	// Connects to the portal server over Streamable HTTP with the bearer token from the token file (read now, not at boot).
+	private async startPortal(): Promise<void> {
+		const cfg = this.portal!;
+		await this.stopOne(PORTAL_SERVER);
+		const status: ServerStatus = { name: PORTAL_SERVER, kind: "http", state: "connecting", toolCount: 0, exposure: "direct", description: "Remote machines over SSH (portal-mcp-server)." };
+		const live: Live = { entry: { name: PORTAL_SERVER, config: { url: cfg.url } } as McpEntry, status, tools: [], extension: defineExtension({ name: `mcp:${PORTAL_SERVER}`, tools: [] }) };
+		this.live.set(PORTAL_SERVER, live);
+		try {
+			const token = readFileSync(cfg.tokenFile, "utf8").trim();
+			if (!token) throw new Error("portal token file is empty");
+			const tools = await this.httpConnect(live, { url: cfg.url, headers: { authorization: `Bearer ${token}` } } as McpServerConfig & { url: string; headers: Record<string, string> }, 120);
+			live.tools = tools;
+			live.extension = defineExtension({ name: `mcp:${PORTAL_SERVER}`, tools: tools.map((t) => this.toolFor(PORTAL_SERVER, t, "direct", live)) });
 			this.registry.install(live.extension);
 			status.toolCount = tools.length;
 			status.state = "ready";
@@ -133,9 +169,9 @@ export class McpManager {
 		if (l.status.kind === "stdio") await this.runner("stop", { name }).catch(() => {});
 	}
 
-	private async httpConnect(live: Live, config: McpServerConfig & { url: string; headers?: Record<string, string> }): Promise<Tool[]> {
+	private async httpConnect(live: Live, config: McpServerConfig & { url: string; headers?: Record<string, string> }, timeoutS?: number): Promise<Tool[]> {
 		const transport = new StreamableHttpTransport({ url: config.url, headers: config.headers });
-		const client = new McpClient({ name: "pi-durable-web", version: "1.0.0", requestTimeoutMs: (config.timeout ?? 60) * 1000 });
+		const client = new McpClient({ name: "pi-durable-web", version: "1.0.0", requestTimeoutMs: (config.timeout ?? timeoutS ?? 60) * 1000 });
 		live.client = client;
 		await client.connect(transport);
 		return client.listTools();
