@@ -123,6 +123,7 @@ runner, which only sees `/workspace`.
 - `portal` container: runs the pinned `portal-mcp-server` (streamable HTTP, bearer token from `secrets/portal_token`).
   It mounts the `portal-ssh` volume read-only: the private key (ed25519, mode 600), `hosts.yaml`, and `known_hosts`.
   It is on `tools` (to be called by `app`) and `egress` (to reach SSH hosts). Read-only root, `cap_drop: [ALL]`.
+  The app retries the portal connection every 10 s while it is down (it can start after the app).
 - `app` container: writes the key and the host files into `portal-ssh` (rw) from the Portal panel. The browser never
   receives the private key or the portal token. The reply carries only the public key and fingerprints.
 - Host keys are pinned. A host is added only after its scanned fingerprint is typed back by the user, and the
@@ -130,6 +131,10 @@ runner, which only sees `/workspace`.
 - Key creation, host add/remove need a fresh app token (same 5-minute window as Secrets). Replacing the key breaks
   every host that trusts the old one, so it asks for confirmation.
 - Audit: `DATA_DIR/portal-audit.log` records host add, host remove and keygen (no key material).
+- The model cannot call `local_exec` (portal tool that runs a shell inside the portal container, where the private key
+  lives). `PORTAL_BLOCKED_TOOLS` in `src/mcp.ts` filters it out; tests/portal-mcp.test.ts checks it.
+- The portal's MCP endpoint accepts Host `portal:*`, `127.0.0.1:*`, `localhost:*` only (`deploy/portal/serve.py`).
+  The app calls `http://portal:8000/mcp`; the library default would refuse it.
 - Current setting (user decision): full access, no command policy. Restricting commands is a later step.
 
 Known limits:

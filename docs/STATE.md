@@ -1,27 +1,28 @@
-# STATE (rewritten 2026-11-28 ~20:50)
+# STATE (rewritten 2026-11-28, after P7)
 
-## Repo location
-/var/home/angel/Pi/durable-web (moved from Pi/host/durable-web). Branch agent/a-portal-mcp.
+## Repo / branch
+/var/home/angel/Pi/durable-web. Branch agent/a-portal-mcp (remote origin, pushes only to this branch; never main, never force).
 
-## Autonomy
-User rule (m00159): once a multi-step plan is approved, finish all its steps. Pause only for issues or needs-user items. See docs/WORKFLOW.md "Autonomy".
+## Summary
+Portal MCP (option 1): separate `portal` container runs the pinned portal-mcp-server 4.0.3 over HTTP; the app manages the SSH key and hosts from a GUI panel (P1-P5); docs and live check (P6-P7) done.
+Live check on the test target pi-ssh-test-target-1 passed: key via GUI, host pinned with fingerprint, portal-test ok, portal MCP remote_exec ok (root via sudo).
+Fixes found by the live check (commits c169c1d, 9395932): OpenSSH key format, portal-ssh volume ownership, healthcheck 401, portal retry, Host allowlist for the app's `portal:8000` name, local_exec blocked for the model.
 
-## Current task (agent_a)
-Portal MCP integration, option 1: GUI key and host management (docs/PLAN.md "Plan: portal-mcp-server as remote-machine tools").
-- Done and committed: P0 test SSH target (deploy/ssh-test), P1 src/portal-keys.ts, P2 deploy/portal container, P3 McpManager portal server.
-- Done, NOT yet committed: P4 src/portal.ts (PortalStore), WS messages in src/server.ts (portal-status/keygen/scan/host-add/host-remove/test), McpManager.callTool, openssh-client in Dockerfile app stage, portal known_hosts symlink in deploy/portal/Dockerfile CMD, tests/portal-ws.test.ts (15 tests). Suite 316/316 passed. Docs (PLAN ticked, NOTES P4 section) written.
-- Next: commit P4; then P5 browser panel (settings UI for key, hosts, scan/confirm, test, remove); P6 docs + dev deploy; P7 live check against pi-ssh-test-target-1 (needs portal container attached to network pi-ssh-test_lab; not yet done).
+## Current task
+Push the branch (docs commit), then stop: the approved plan "Plan: portal-mcp-server as remote-machine tools" is complete.
 
 ## How to run
-- npm run typecheck && npm test (about 3 min)
+- npm run typecheck && npm test (about 3 min, 323 tests)
 - Dev: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz -> ok
-- SSH target: docker compose -f deploy/ssh-test/compose.yaml up -d ; ssh -i secrets/portal_test_key -p 2222 lab@127.0.0.1
-- Portal alone: docker compose up -d portal (bearer from secrets/portal_token)
+- After any `docker compose up`, reattach the test network (dev only): docker network connect pi-ssh-test_lab pi-durable-web-app-1 ; ... pi-durable-web-portal-1
+- SSH test target: docker compose -f deploy/ssh-test/compose.yaml up -d (lab@127.0.0.1:2222, key secrets/portal_test_key)
 
 ## Known failures / open
-- Portal container has tools+egress networks only; to reach pi-ssh-test target it needs `docker network connect pi-ssh-test_lab <portal container>` for P7 (decide and record).
-- Test chats and files in workspace/app-data untouched; do not delete without approval.
-- Prod (pi.thevibeden.uk = 192.168.1.10) not reachable from here; do not touch without user.
+- The test-network attach is manual (not in compose); a real-host deployment would need the host's network route instead.
+- Portal has egress to the internet, unrestricted (DESIGN.md "Remote machines").
+- Earlier test chats and files in workspace/app-data untouched; do not delete without approval.
+- Prod (192.168.1.10) not touched.
 
 ## Needs you
-- Nothing blocking. P7 needs a target host the user names and OK to add the key to its authorized_keys (test target is local and fine).
+- Name a real SSH host for a second live check (needs your OK to add the public key to its authorized_keys).
+- Decide whether to restrict portal commands per host (currently full access, user decision m00104).

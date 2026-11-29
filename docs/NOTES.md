@@ -481,3 +481,14 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Scan shows the fingerprint; the user must type it to add the host, and the server checks it again against the scan.
 - Replace key asks for confirmation: hosts that trust the old key stop accepting the portal.
 - tests/portal-ui.test.ts checks ids, message types and gating (static, no browser).
+
+## P6/P7 portal live check (2026-11-28)
+- Surprise: OpenSSH rejects a PKCS#8 PEM ed25519 private key ("Load key ... invalid format"). `src/portal-keys.ts` now writes the native `openssh-key-v1` format (`openSshPrivatePem`). Test verifies with `ssh-keygen -y`.
+- Surprise: the named volume `portal-ssh` was root-owned, so keygen got EACCES. Dockerfile now creates `/portal-ssh` owned by the app uid. Existing volume chowned once (`docker run --rm --user 0 -v pi-durable-web_portal-ssh:/v busybox chown 1000:1000 /v`).
+- Surprise: portal healthcheck (GET /mcp without token) got 401 and marked the container unhealthy. `deploy/portal/healthcheck.py` treats 401 as up.
+- Surprise: app connected to the portal only at boot, so a slow portal start left it "not connected" forever. `src/mcp.ts` startPortal retries every 10 s.
+- Surprise (main one): FastMCP enables DNS-rebinding protection and only allows Host 127.0.0.1/localhost. The app calls `http://portal:8000/mcp`, so every request got "Invalid Host header: portal:8000" (visible only in portal logs; the app showed "portal is not connected"). Fix: `deploy/portal/serve.py` sets `transport_security.allowed_hosts` = portal:*, 127.0.0.1:*, localhost:*. The unit test used 127.0.0.1, so it passed before. Lesson: test the real Host name.
+- Security: the portal exposes `local_exec` (shell in the key-holding container, with egress). Blocked for the model with `PORTAL_BLOCKED_TOOLS` in `src/mcp.ts`; test added.
+- Live test: test target pi-ssh-test-target-1 (container, no model calls, cost none). Key rotated via GUI (replace:true); old line removed from target authorized_keys. Steps run by /tmp/portal-drive2.mjs (outside repo; reads the app token in-process). Dev-only network links: app and portal joined to network pi-ssh-test_lab after each `docker compose up` (not in compose yet).
+- Result: portal-test lab ok; portal MCP remote_exec on lab exit 0 (`sudo -n whoami` = root). After the final deploy, portal-status shows connected true, hosts [lab].
+- Test suite: 323/323 (`npm run typecheck && npm test`).
