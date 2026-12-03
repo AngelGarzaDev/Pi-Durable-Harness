@@ -1,28 +1,30 @@
-# STATE (rewritten 2026-11-28, after P7)
+# STATE (rewritten 2026-12-02)
 
 ## Repo / branch
-/var/home/angel/Pi/durable-web. Branch agent/a-portal-mcp (remote origin, pushes only to this branch; never main, never force).
+/var/home/angel/Pi/durable-web. Branch agent/a-portal-mcp (origin; pushes only here; never main; never force).
 
 ## Summary
-Portal MCP (option 1): separate `portal` container runs the pinned portal-mcp-server 4.0.3 over HTTP; the app manages the SSH key and hosts from a GUI panel (P1-P5); docs and live check (P6-P7) done.
-Live check on the test target pi-ssh-test-target-1 passed: key via GUI, host pinned with fingerprint, portal-test ok, portal MCP remote_exec ok (root via sudo).
-Fixes found by the live check (commits c169c1d, 9395932): OpenSSH key format, portal-ssh volume ownership, healthcheck 401, portal retry, Host allowlist for the app's `portal:8000` name, local_exec blocked for the model.
+- Portal MCP (option 1) done and merged earlier (PR #12).
+- Voice chat via audio.cpp (AUDIO_URL): V1 client (60a4528), V2 WS messages (3210986), V3 browser UI and V4 docs/compose (this commit range). Live STT+TTS round trip verified on the dev app with local models (free).
+- Browser playback of Read aloud not verified in a normal browser (headless blocked autoplay). Mic not tested end to end.
 
 ## Current task
-Push the branch (docs commit), then stop: the approved plan "Plan: portal-mcp-server as remote-machine tools" is complete.
+Open a PR agent/a-portal-mcp -> main with the voice commits (f1fb872, b6f4100), merge it after tests pass (user m01090 allows PR and merge to main). Then stop.
 
 ## How to run
-- npm run typecheck && npm test (about 3 min, 323 tests)
+- npm run typecheck && npm test (about 3 min, ~341 tests)
 - Dev: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz -> ok
-- After any `docker compose up`, reattach the test network (dev only): docker network connect pi-ssh-test_lab pi-durable-web-app-1 ; ... pi-durable-web-portal-1
-- SSH test target: docker compose -f deploy/ssh-test/compose.yaml up -d (lab@127.0.0.1:2222, key secrets/portal_test_key)
+- Dev test network attach is manual after recreate: docker network connect pi-ssh-test_lab pi-durable-web-app-1 (and -portal-1)
+- Voice on dev: .env has AUDIO_URL=http://192.168.1.10:8085 (local, gitignored)
 
 ## Known failures / open
-- The test-network attach is manual (not in compose); a real-host deployment would need the host's network route instead.
-- Portal has egress to the internet, unrestricted (DESIGN.md "Remote machines").
+- Read aloud playback unverified with sound (see NOTES, Voice V3/V4).
+- Known gap in DESIGN.md "Known gaps" (turn-limit notice, steer test) may be stale; check before editing.
 - Earlier test chats and files in workspace/app-data untouched; do not delete without approval.
-- Prod (192.168.1.10) not touched.
+- Prod (192.168.1.10) not touched by this work.
 
 ## Needs you
-- Name a real SSH host for a second live check (needs your OK to add the public key to its authorized_keys).
-- Decide whether to restrict portal commands per host (currently full access, user decision m00104).
+- Create secrets/portal_token on TrueNAS (deploy failed: bind source missing), then docker compose up -d --build.
+- Name a second real SSH host for a live check (needs your OK).
+- Decide whether to restrict portal commands per host (currently full access).
+- Confirm the Read aloud playback works in your normal browser.

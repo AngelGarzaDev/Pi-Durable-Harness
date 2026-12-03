@@ -501,3 +501,26 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Caution: /tmp/portal-drive2.mjs calls portal-keygen replace:true, which breaks existing installs. Do not rerun it without the key-sync step above.
 - Note: test hosts report their container id as `hostname`, not the name.
 - Push 2026-11-28: origin agent/a-portal-mcp dc3f868..5f1df82 (second test target commit).
+- Merged 2026-11-28: PR #12 (agent/a-portal-mcp -> main) as merge commit d5d72dd, via GitHub API (no gh CLI installed). Suite 323/323 before merge.
+
+- 2026-12-02 unlock-closes-settings report (m00657): not reproduced in headless Chrome (m00789). User reports it no longer occurs (m00798); no code change. Cause unknown.
+
+## Voice (audio.cpp) API probe, 2026-12-02
+- Server http://192.168.1.10:8085 (LAN, no auth seen). It is the prod2 host address; audio.cpp is a separate service there. GET /health ok; /v1/models lists citrinet-asr (asr, not loaded) and chatterbox-turbo (tts, loaded).
+- TTS: POST /v1/audio/speech, JSON {model, input, language, seed, options} -> audio/wav, 24 kHz mono 16-bit. Probe: "Hello from the harness test." (local model, no paid API, ~0 cost).
+- STT: POST /v1/audio/transcriptions, multipart fields model, language, file -> {"text":..., "timing":{...}}. Probe with the TTS wav returned "hello from the harness test" (lowercase, no punctuation).
+- /v1/audio/voices lists demo_1_man, demo_2_man, demo_3_woman, demo_4_woman.
+- No OpenAPI; routes read from the server's own UI bundle (public UI at /).
+- Probe: /v1/audio/speech with a "voice" field returns 500 "Chatterbox Turbo does not support custom voices". Voice field dropped; AUDIO_TTS_VOICE not used.
+- Push 2026-12-02: f353849..60a4528 to agent/a-portal-mcp (voice V1, tests 330/330).
+- V2 decision: WebSocket maxPayload raised 256 KB -> 16 MB, because a 10 MB clip is ~13.4 MB as base64. Surprise: ws closes the socket (no error message) when a frame is over maxPayload, so a limit check inside the handler never runs for big clips.
+
+## Voice V3/V4 (audio.cpp) — browser check and live round trip (2026-12-02)
+- Browser UI on dev: mic button, "Read replies aloud" checkbox and per-reply "Read aloud" render with AUDIO_URL set (html class voice-on).
+- Headless Chrome: Read aloud reached the server (TTS ~1.6 s) but play() was rejected, UI says "The browser blocked playback. Press Read aloud again." Likely autoplay policy in headless; not yet heard in a normal browser. Open.
+- Mic not testable headless (no device, getUserMedia refused -> "Microphone access was refused."). Not verified end to end.
+- Live WS round trip (local models, no paid cost): voice-tts "The quick brown fox jumps over the lazy dog." -> audio/wav, ~1.6 s; voice-stt on that WAV -> "the quick brown fox jumps over the lazy dog" in 0.05 s.
+- Surprise: static-files test caught public/voice-view.js missing from PUBLIC_FILES (src/server.ts). Any new public/*.js module must be added there.
+- agent-browser: `--state` on open did not apply the cookie; `state load <file>` in a batch before `open` did.
+- Push 2026-12-02: 3210986..f1fb872 to origin agent/a-portal-mcp (voice V1-V4; tests 341/341, typecheck clean). No token recorded.
+- User m01090 (2026-12-02): the agent may create its own PRs and merge them to main. Recorded in AGENTS.md and STATE.md. Merge only after typecheck and tests pass on the branch.

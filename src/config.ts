@@ -18,6 +18,10 @@ export interface Config {
 	portalTokenFile: string;
 	// Shared with the portal container (hosts.yaml, known_hosts, the app key). Empty = DATA_DIR/portal-ssh.
 	portalSshDir: string;
+	// audio.cpp server for voice (speech to text, text to speech). Empty audioUrl = voice is off.
+	audioUrl: string;
+	audioSttModel: string;
+	audioTtsModel: string;
 }
 
 export function loadConfig(env = process.env): Config {
@@ -35,6 +39,9 @@ export function loadConfig(env = process.env): Config {
 		portalUrl: env.PORTAL_URL ?? "",
 		portalTokenFile: env.PORTAL_TOKEN_FILE ?? "/run/secrets/portal_token",
 		portalSshDir: env.PORTAL_SSH_DIR ?? "",
+		audioUrl: env.AUDIO_URL ?? "",
+		audioSttModel: env.AUDIO_STT_MODEL ?? "citrinet-asr",
+		audioTtsModel: env.AUDIO_TTS_MODEL ?? "chatterbox-turbo",
 	};
 }
 

@@ -145,6 +145,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-width: 46rem; flex-wrap: wrap; align-items: stretch; }
 #msg { flex: 1; min-width: 12rem; padding: .7rem .9rem; font-size: 1rem; border-radius: 12px; background: var(--panel); }
 #f button { padding: .6rem 1.1rem; border-radius: 12px; }
+.voicebtn.recording { background: #7a2e2e; color: #fff; border-color: transparent; }
+html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
+.speakbtn { margin-top: .35rem; font-size: .8rem; background: transparent; color: var(--muted); }
 #send { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 #send:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
 #steer { background: var(--panel); }
@@ -333,10 +336,15 @@ form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-wi
     <input type="file" id="attachfile" hidden multiple>
     <button type="button" id="attachdir" title="Upload a whole folder into this chat's workspace folder. The folder's path is added to your message.">Folder</button>
     <input type="file" id="attachdirpick" hidden webkitdirectory multiple>
+    <button type="button" id="mic" class="voicebtn" hidden title="Record a message. Press again to stop; the words go into the box for you to check before you send.">Mic</button>
     <button id="send" title="Waits until Claude finishes the current answer">Send</button>
     <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
   </form>
   <div id="actions">
+    <label class="voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
+      <input type="checkbox" id="readaloud"> Read replies aloud
+    </label>
+    <span id="audiomsg" class="voicectl" role="status"></span>
     <label title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
       <input type="checkbox" id="review"> Review answers
     </label>
