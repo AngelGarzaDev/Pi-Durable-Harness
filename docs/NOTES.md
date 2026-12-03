@@ -511,3 +511,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - STT: POST /v1/audio/transcriptions, multipart fields model, language, file -> {"text":..., "timing":{...}}. Probe with the TTS wav returned "hello from the harness test" (lowercase, no punctuation).
 - /v1/audio/voices lists demo_1_man, demo_2_man, demo_3_woman, demo_4_woman.
 - No OpenAPI; routes read from the server's own UI bundle (public UI at /).
+- Probe: /v1/audio/speech with a "voice" field returns 500 "Chatterbox Turbo does not support custom voices". Voice field dropped; AUDIO_TTS_VOICE not used.
