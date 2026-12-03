@@ -525,3 +525,5 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Push 2026-12-02: 3210986..f1fb872 to origin agent/a-portal-mcp (voice V1-V4; tests 341/341, typecheck clean). No token recorded.
 - User m01090 (2026-12-02): the agent may create its own PRs and merge them to main. Recorded in AGENTS.md and STATE.md. Merge only after typecheck and tests pass on the branch.
 - PR #13 (agent/a-portal-mcp -> main) created and merged by merge commit 55f57abc, 2026-12-02. Voice V1-V4 now on main. Pushed branch 8917633.
+- PR #14 agent/a-docs-review -> main (docs/WORKFLOW.md Open section), merged 6e0f0e3, 2026-12-02. Tests 341/341 on the branch.
+- AGENTS.md is gitignored (.gitignore line 13): its edits exist only on this disk. Its push rule now points to docs/WORKFLOW.md.
