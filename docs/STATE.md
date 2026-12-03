@@ -9,7 +9,7 @@
 - Browser playback of Read aloud not verified in a normal browser (headless blocked autoplay). Mic not tested end to end.
 
 ## Current task
-Done: PR #13 merged to main (merge 55f57abc). Next: none approved; ask the user for the next step (open items below).
+Done on branch agent/a-gui-config: architecture rule (DESIGN.md) and AUDIO_URL as a GUI setting (Settings → Voice server). Next: PR to main, merge after tests (user m01090).
 
 ## How to run
 - npm run typecheck && npm test (about 3 min, ~341 tests)

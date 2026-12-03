@@ -356,6 +356,10 @@ function handleMessage(e) {
 	} else if (msg.type === "chats") renderChats(msg.chats, msg.granted);
 	else if (msg.type === "voice") {
 		voiceOn(msg.available);
+		if (audioSaving) {
+			audioSaving = false;
+			audioUrlMsg.textContent = msg.available ? "Saved. Voice is on." : "Saved. Voice is off.";
+		}
 	} else if (msg.type === "voice-text") {
 		voiceBusy = false;
 		setVoiceMsg("");
@@ -368,6 +372,9 @@ function handleMessage(e) {
 	} else if (msg.type === "error" && voiceBusy) {
 		voiceBusy = false;
 		setVoiceMsg(msg.message);
+	} else if (msg.type === "error" && audioSaving) {
+		audioSaving = false;
+		audioUrlMsg.textContent = msg.message;
 	} else if (msg.type === "error") {
 		status.textContent = "error: " + msg.message;
 		newMsg.textContent = msg.message;
@@ -856,6 +863,7 @@ function showSettings(msg) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
 		gitRemoteMsg.textContent = msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.";
 	}
+	if (msg.audioUrl !== undefined && document.activeElement !== audioUrlInput) audioUrlInput.value = msg.audioUrl;
 	modelSelect.textContent = "";
 	for (const m of msg.models) {
 		const o = document.createElement("option");
@@ -893,6 +901,17 @@ gitRemoteForm.onsubmit = (e) => {
 	gitRemoteMsg.textContent = "Saving…";
 	gitRemoteInput.blur();
 	ws.send(JSON.stringify({ type: "git-remote", url: gitRemoteInput.value }));
+};
+// Voice server address (GUI setting; AUDIO_URL is only the default). The server answers with settings and voice status.
+const audioUrlInput = document.getElementById("audiourl");
+const audioUrlMsg = document.getElementById("audiomsg2");
+let audioSaving = false;
+document.getElementById("audioform").onsubmit = (e) => {
+	e.preventDefault();
+	audioSaving = true;
+	audioUrlMsg.textContent = "Saving…";
+	audioUrlInput.blur();
+	ws.send(JSON.stringify({ type: "audio-url", url: audioUrlInput.value }));
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();

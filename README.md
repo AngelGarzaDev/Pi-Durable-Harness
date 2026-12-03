@@ -139,8 +139,10 @@ The runner has internet access by default, so the model can also fetch pages dir
 
 ### Voice
 
-Voice uses an audio.cpp server that you run yourself. Set `AUDIO_URL` to its base URL
-(for example `http://192.168.1.10:8085`). When it is empty, voice is off and no voice controls appear.
+Voice uses an audio.cpp server that you run yourself. Set its base URL in **Settings → Voice server**
+(for example `http://192.168.1.10:8085`). Saving an empty address turns voice off and no voice controls appear.
+The `AUDIO_URL` environment variable is only the default for an install that has never saved an address; a saved
+value (even empty) overrides it. The change takes effect at once, without a restart.
 
 - **Mic** records up to 60 seconds in the browser, sends the clip to the app, and puts the transcript in the
   message box. Nothing is sent until you press Send (or Steer).
@@ -169,7 +171,7 @@ Anthropic key is always read from a file, never from an environment variable.
 | `RUNNER_HOST` | `0.0.0.0` | Runner listen address. |
 | `RUNNER_PORT` | `7000` | Runner listen port. |
 | `WORKSPACE_DIR` | `/workspace` | Directory the runner's tools may use. |
-| `AUDIO_URL` | empty | Base URL of the audio.cpp server. Empty turns voice off. |
+| `AUDIO_URL` | empty | Default voice server address, used until one is saved in Settings → Voice server. Empty turns voice off. |
 | `AUDIO_STT_MODEL` | `citrinet-asr` | Speech-to-text model name on the audio server. |
 | `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
