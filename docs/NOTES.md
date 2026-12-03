@@ -523,3 +523,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: static-files test caught public/voice-view.js missing from PUBLIC_FILES (src/server.ts). Any new public/*.js module must be added there.
 - agent-browser: `--state` on open did not apply the cookie; `state load <file>` in a batch before `open` did.
 - Push 2026-12-02: 3210986..f1fb872 to origin agent/a-portal-mcp (voice V1-V4; tests 341/341, typecheck clean). No token recorded.
+- User m01090 (2026-12-02): the agent may create its own PRs and merge them to main. Recorded in AGENTS.md and STATE.md. Merge only after typecheck and tests pass on the branch.
