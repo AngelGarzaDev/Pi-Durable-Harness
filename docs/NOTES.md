@@ -527,3 +527,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - PR #13 (agent/a-portal-mcp -> main) created and merged by merge commit 55f57abc, 2026-12-02. Voice V1-V4 now on main. Pushed branch 8917633.
 - PR #14 agent/a-docs-review -> main (docs/WORKFLOW.md Open section), merged 6e0f0e3, 2026-12-02. Tests 341/341 on the branch.
 - AGENTS.md is gitignored (.gitignore line 13): its edits exist only on this disk. Its push rule now points to docs/WORKFLOW.md.
+- 2026-12-02 d74b4d0 origin check: author/committer "durable-web agent <agent@localhost>", 2026-11-28 20:48:35 +0000, 3-line .gitignore change, parent 75a5f59 by "pi-durable-web contributor". Matches agent_b's git_push identity (8 commits in history from that identity). Likely agent_b's checkout; unproven, because this checkout's origin/main reflog does not reach 2026-11-28. Note in docs/WORKFLOW.md "Open".
