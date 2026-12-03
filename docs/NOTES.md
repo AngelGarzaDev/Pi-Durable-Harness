@@ -504,3 +504,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Merged 2026-11-28: PR #12 (agent/a-portal-mcp -> main) as merge commit d5d72dd, via GitHub API (no gh CLI installed). Suite 323/323 before merge.
 
 - 2026-12-02 unlock-closes-settings report (m00657): not reproduced in headless Chrome (m00789). User reports it no longer occurs (m00798); no code change. Cause unknown.
+
+## Voice (audio.cpp) API probe, 2026-12-02
+- Server http://192.168.1.10:8085 (LAN, no auth seen). It is the prod2 host address; audio.cpp is a separate service there. GET /health ok; /v1/models lists citrinet-asr (asr, not loaded) and chatterbox-turbo (tts, loaded).
+- TTS: POST /v1/audio/speech, JSON {model, input, language, seed, options} -> audio/wav, 24 kHz mono 16-bit. Probe: "Hello from the harness test." (local model, no paid API, ~0 cost).
+- STT: POST /v1/audio/transcriptions, multipart fields model, language, file -> {"text":..., "timing":{...}}. Probe with the TTS wav returned "hello from the harness test" (lowercase, no punctuation).
+- /v1/audio/voices lists demo_1_man, demo_2_man, demo_3_woman, demo_4_woman.
+- No OpenAPI; routes read from the server's own UI bundle (public UI at /).
