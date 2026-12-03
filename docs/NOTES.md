@@ -534,3 +534,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Tests added: tests/audio-settings.test.ts (5), tests/audio-url-ws.test.ts (via real app + fake audio.cpp). Suite count to be read from npm test.
 - 2026-12-02 live check on dev (free, local audio server, no paid API): WS audio-url set http://192.168.1.10:8085 → voice available true; "ftp://bad" refused with the clear message; "" → voice available false; set again → true. Initial audioUrl came from the AUDIO_URL env default. Deployed with docker compose up -d --build; /healthz ok. Browser screenshot of the settings form not taken (headless; WS path covered).
 - Suite on this branch: typecheck clean, npm test 350/350.
+- PR #15 agent/a-gui-config -> main (GUI voice server setting, architecture rule), merged 145f004, 2026-12-02. Suite 350/350.
