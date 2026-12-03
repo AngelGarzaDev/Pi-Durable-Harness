@@ -1,6 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="pdw-build" content="__BUILD__">
 <title>Pi Durable</title>
 <style>
 :root {
@@ -205,6 +206,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 </aside>
 <div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="256" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
 <div id="main">
+  <div id="updatebar" hidden style="background:#4a3b00;color:#fff3c4;padding:.4rem .75rem;border-radius:4px;margin-bottom:.5rem;display:flex;gap:.75rem;align-items:center">A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
   <div id="top">
     <h1 id="title">Pi Durable</h1>
     <button type="button" id="globalbtn">Settings</button>

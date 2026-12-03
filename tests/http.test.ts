@@ -71,6 +71,7 @@ test("source files under the app directory are never served, even when logged in
 	const app = await fetch(`${BASE}/app.js`, { headers: { cookie } });
 	assert.equal(app.status, 200);
 	assert.match(app.headers.get("content-type") ?? "", /javascript/);
+	assert.equal(app.headers.get("cache-control"), "no-cache", "static files must be revalidated, not reused from a stale cache");
 });
 
 test("logout is POST only and clears the cookie", async () => {
