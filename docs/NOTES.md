@@ -522,3 +522,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live WS round trip (local models, no paid cost): voice-tts "The quick brown fox jumps over the lazy dog." -> audio/wav, ~1.6 s; voice-stt on that WAV -> "the quick brown fox jumps over the lazy dog" in 0.05 s.
 - Surprise: static-files test caught public/voice-view.js missing from PUBLIC_FILES (src/server.ts). Any new public/*.js module must be added there.
 - agent-browser: `--state` on open did not apply the cookie; `state load <file>` in a batch before `open` did.
+- Push 2026-12-02: 3210986..f1fb872 to origin agent/a-portal-mcp (voice V1-V4; tests 341/341, typecheck clean). No token recorded.
