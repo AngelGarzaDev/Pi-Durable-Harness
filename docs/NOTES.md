@@ -524,3 +524,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - agent-browser: `--state` on open did not apply the cookie; `state load <file>` in a batch before `open` did.
 - Push 2026-12-02: 3210986..f1fb872 to origin agent/a-portal-mcp (voice V1-V4; tests 341/341, typecheck clean). No token recorded.
 - User m01090 (2026-12-02): the agent may create its own PRs and merge them to main. Recorded in AGENTS.md and STATE.md. Merge only after typecheck and tests pass on the branch.
+- PR #13 (agent/a-portal-mcp -> main) created and merged by merge commit 55f57abc, 2026-12-02. Voice V1-V4 now on main. Pushed branch 8917633.
