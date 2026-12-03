@@ -23,7 +23,7 @@ import type { Conversation, ConversationId, ConversationRecord, ConversationWatc
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
 import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, readFolderAgents, stripLegacyBlock } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName } from "./uploads.js";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
@@ -53,6 +53,7 @@ type ClientMessage =
 	| { type: "new"; folder?: string }
 	| { type: "list" }
 	| { type: "open"; conversationId: number }
+	| { type: "build"; id: string }
 	| { type: "settings"; modelId: string; contextLimit: number; maxTurns: number }
 	| { type: "chat-instructions"; text: string }
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
@@ -71,6 +72,7 @@ type ClientMessage =
 	| { type: "push-decide"; taskId: number; key: string; approve: boolean }
 	// Anthropic key from the browser. The key is only ever sent TO the server; no message returns it.
 	| { type: "auth-status" }
+	| { type: "build-status" }
 	| { type: "auth-set"; key: string }
 	| { type: "auth-clear" }
 	// MCP servers (goal 8). mcp-add takes one entry in Pi's mcpServers shape; a name already in use is refused.
@@ -247,6 +249,11 @@ const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "publ
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
 const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "chat-width.js", "ws-url.js", "vendor/marked.esm.js", "vendor/purify.es.mjs"]);
+// Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
+// index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
+const hash = createHash("sha256");
+for (const f of [...PUBLIC_FILES].sort()) hash.update(readFileSync(join(publicDir, f)));
+const BUILD_ID = hash.digest("hex").slice(0, 12);
 
 // Only these are reachable without the session cookie: health check, login page and its script.
 const OPEN_PATHS = new Set(["/healthz", "/login", "/login.html", "/login.js"]);
@@ -361,7 +368,8 @@ const server = createServer(async (req, res) => {
 	}
 	if (!PUBLIC_FILES.has(name)) return void res.writeHead(404).end("not found");
 	try {
-		const body = await readFile(join(publicDir, name));
+		let body: string | Buffer = await readFile(join(publicDir, name));
+		if (name === "index.html") body = body.toString("utf8").replace('content="__BUILD__"', `content="${BUILD_ID}"`);
 		// no-cache: the browser must check with the server before reusing a page or script. Without it a stale
 		// index.html or app.js can keep running after a deploy (the settings form then looks broken).
 		res.writeHead(200, { "content-type": TYPES[extname(name)] ?? "application/octet-stream", "cache-control": "no-cache" }).end(body);
@@ -828,6 +836,8 @@ wss.on("connection", async (socket: WebSocket) => {
 				else send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
 			} else if (msg.type === "compact") {
 				await active.compact(typeof msg.instructions === "string" ? msg.instructions : undefined, context);
+			} else if (msg.type === "build-status") {
+				send({ type: "build", id: BUILD_ID });
 			} else if (msg.type === "auth-status") {
 				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
 			} else if (msg.type === "auth-set") {

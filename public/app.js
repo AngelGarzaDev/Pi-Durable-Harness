@@ -12,11 +12,20 @@ import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from 
 // current `ws`, so a new socket takes over without changes at the call sites.
 let ws;
 let retryMs = 1000;
+// This page was loaded from one build; the server may now run another (a deploy). Show a bar so the user reloads.
+const pageBuild = document.querySelector('meta[name="pdw-build"]')?.content ?? "";
+function checkBuild(serverBuild) {
+	if (!pageBuild || pageBuild === "__BUILD__" || pageBuild === serverBuild) return;
+	document.getElementById("updatebar").hidden = false;
+}
+document.getElementById("updatereload").onclick = () => location.reload();
+
 function connect() {
 	ws = new WebSocket(wsUrl(location));
 	ws.onopen = () => {
 		retryMs = 1000;
 		status.textContent = "connected";
+		ws.send(JSON.stringify({ type: "build-status" }));
 		ws.send(JSON.stringify({ type: "auth-status" }));
 		ws.send(JSON.stringify({ type: "mcp-list" }));
 		ws.send(JSON.stringify({ type: "secrets-list" }));
@@ -396,6 +405,7 @@ function handleMessage(e) {
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
 	else if (msg.type === "auth") showKey(msg.anthropic);
+	else if (msg.type === "build") checkBuild(msg.id);
 	else if (msg.type === "mcp") showMcp(msg);
 	else if (msg.type === "secrets") { showSecrets(msg); portalSend({ type: "portal-status" }); }
 	else if (msg.type === "portal") showPortal(msg);
