@@ -362,7 +362,9 @@ const server = createServer(async (req, res) => {
 	if (!PUBLIC_FILES.has(name)) return void res.writeHead(404).end("not found");
 	try {
 		const body = await readFile(join(publicDir, name));
-		res.writeHead(200, { "content-type": TYPES[extname(name)] ?? "application/octet-stream" }).end(body);
+		// no-cache: the browser must check with the server before reusing a page or script. Without it a stale
+		// index.html or app.js can keep running after a deploy (the settings form then looks broken).
+		res.writeHead(200, { "content-type": TYPES[extname(name)] ?? "application/octet-stream", "cache-control": "no-cache" }).end(body);
 	} catch {
 		res.writeHead(404).end("not found");
 	}
