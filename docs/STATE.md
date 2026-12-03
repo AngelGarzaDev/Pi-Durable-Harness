@@ -9,7 +9,7 @@
 - Browser playback of Read aloud not verified in a normal browser (headless blocked autoplay). Mic not tested end to end.
 
 ## Current task
-Open a PR agent/a-portal-mcp -> main with the voice commits (f1fb872, b6f4100), merge it after tests pass (user m01090 allows PR and merge to main). Then stop.
+Done: PR #13 merged to main (merge 55f57abc). Next: none approved; ask the user for the next step (open items below).
 
 ## How to run
 - npm run typecheck && npm test (about 3 min, ~341 tests)
