@@ -27,6 +27,7 @@ services:
       PORTAL_URL: http://portal:8000/mcp
       PORTAL_TOKEN_FILE: /run/secrets/portal_token
       PORTAL_SSH_DIR: /portal-ssh
+      AUDIO_URL: ${AUDIO_URL:-}
     secrets: [anthropic_api_key, app_token, runner_token, master_key, portal_token]
     volumes: ["app-data:/data", "portal-ssh:/portal-ssh"]
     # Listens on all host interfaces by default (LAN access). Set APP_BIND=127.0.0.1 to keep it local only.

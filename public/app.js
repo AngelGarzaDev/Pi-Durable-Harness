@@ -2,6 +2,7 @@
 import { reviewLine, isReviewContinuation } from "./review-view.js";
 import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
 import { answerMessage, questionHint } from "./ask-view.js";
+import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { groupByFolder } from "./chat-order.js";
@@ -20,6 +21,7 @@ function connect() {
 		ws.send(JSON.stringify({ type: "mcp-list" }));
 		ws.send(JSON.stringify({ type: "secrets-list" }));
 		ws.send(JSON.stringify({ type: "portal-status" }));
+		ws.send(JSON.stringify({ type: "voice-status" }));
 		// Return to the chat that was open before the drop.
 		if (openId !== null) ws.send(JSON.stringify({ type: "open", conversationId: openId }));
 	};
@@ -61,7 +63,7 @@ function items(entry) {
 			result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text: blockText(msg.content) });
 		} else {
 			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
-				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text });
+				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
 				else if (b.type === "toolCall") result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}) });
 			}
 		}
@@ -190,6 +192,7 @@ function render(entries) {
 				body.innerHTML = renderMarkdown(it.text);
 				enhanceCode(body);
 				div.append(role, body);
+				if (it.speak) div.append(speakButton(it.text));
 			} else div.textContent = it.cls === "review" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
 			out.appendChild(div);
 		}
@@ -316,6 +319,7 @@ function handleMessage(e) {
 		showNotice(msg.notice);
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
+		maybeReadAloud(msg.view.entries);
 		lastQuestions = msg.questions ?? [];
 		renderQuestions(lastQuestions);
 		lastPushes = msg.pushes ?? [];
@@ -340,6 +344,7 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
+		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
 		titleEl.textContent = msg.title;
@@ -349,7 +354,21 @@ function handleMessage(e) {
 		newMsg.textContent = "";
 		ws.send(JSON.stringify({ type: "list" }));
 	} else if (msg.type === "chats") renderChats(msg.chats, msg.granted);
-	else if (msg.type === "error") {
+	else if (msg.type === "voice") {
+		voiceOn(msg.available);
+	} else if (msg.type === "voice-text") {
+		voiceBusy = false;
+		setVoiceMsg("");
+		input.value = msg.text;
+		input.focus();
+	} else if (msg.type === "voice-audio") {
+		voiceBusy = false;
+		setVoiceMsg("");
+		playWav(msg.audio);
+	} else if (msg.type === "error" && voiceBusy) {
+		voiceBusy = false;
+		setVoiceMsg(msg.message);
+	} else if (msg.type === "error") {
 		status.textContent = "error: " + msg.message;
 		newMsg.textContent = msg.message;
 		settingsMsg.textContent = msg.message;
@@ -402,6 +421,125 @@ document.getElementById("f").onsubmit = (e) => {
 	send("followUp");
 };
 document.getElementById("steer").onclick = () => send("steer");
+
+// Voice (audio.cpp via the app server). Audio is not stored: a clip is sent, its text goes into the input box for
+// checking, and replies are spoken on request or, with "Read replies aloud" on, once each when they arrive.
+const micBtn = document.getElementById("mic");
+const readAloud = document.getElementById("readaloud");
+const audioMsg = document.getElementById("audiomsg");
+const MIC_MAX_MS = 60000;
+let voiceBusy = false;
+let micStop = null;
+let autoRead = { baseline: undefined };
+let audioEl = null;
+let audioUrl = null;
+readAloud.checked = localStorage.getItem("pdw.readaloud") === "1";
+readAloud.onchange = () => localStorage.setItem("pdw.readaloud", readAloud.checked ? "1" : "0");
+
+function voiceOn(available) {
+	document.documentElement.classList.toggle("voice-on", available === true);
+	micBtn.hidden = available !== true;
+}
+function setVoiceMsg(text) {
+	audioMsg.textContent = text;
+}
+function bytesToBase64(bytes) {
+	let s = "";
+	for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return btoa(s);
+}
+function stopSpeech() {
+	if (audioEl) audioEl.pause();
+	audioEl = null;
+	if (audioUrl) URL.revokeObjectURL(audioUrl);
+	audioUrl = null;
+}
+function playWav(b64) {
+	stopSpeech();
+	const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+	audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+	audioEl = new Audio(audioUrl);
+	audioEl.onended = stopSpeech;
+	audioEl.play().catch(() => setVoiceMsg("The browser blocked playback. Press Read aloud again."));
+}
+function speakButton(text) {
+	const b = document.createElement("button");
+	b.type = "button";
+	b.className = "speakbtn";
+	b.textContent = "Read aloud";
+	b.title = "Reads this reply aloud with the local speech server.";
+	b.onclick = () => speakText(text);
+	return b;
+}
+function speakText(text) {
+	const clean = cleanForSpeech(text);
+	if (!clean) return;
+	voiceBusy = true;
+	setVoiceMsg("Reading…");
+	ws.send(JSON.stringify({ type: "voice-tts", text: clean }));
+}
+// The newest reply is the last transcript item when it is assistant text (not a tool step).
+function maybeReadAloud(entries) {
+	const all = entries.flatMap((e) => items(e));
+	const last = all[all.length - 1];
+	const text = last && last.cls === "assistant" ? last.text : null;
+	const step = autoReadStep(autoRead, text);
+	autoRead = step.state;
+	if (step.speak && readAloud.checked && document.documentElement.classList.contains("voice-on")) speakText(text);
+}
+// Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
+async function clipToWavBase64(blob) {
+	const ctx = new AudioContext();
+	const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+	await ctx.close();
+	const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+	const src = off.createBufferSource();
+	src.buffer = decoded;
+	src.connect(off.destination);
+	src.start();
+	const rendered = await off.startRendering();
+	const wav = await encodeWav(rendered.getChannelData(0), 16000).arrayBuffer();
+	return bytesToBase64(new Uint8Array(wav));
+}
+micBtn.onclick = async () => {
+	if (micStop) return micStop();
+	if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return setVoiceMsg("This browser cannot record audio.");
+	let stream;
+	try {
+		stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+	} catch {
+		return setVoiceMsg("Microphone access was refused.");
+	}
+	const chunks = [];
+	const rec = new MediaRecorder(stream);
+	const timer = setTimeout(() => micStop?.(), MIC_MAX_MS);
+	micBtn.classList.add("recording");
+	micBtn.textContent = "Stop";
+	setVoiceMsg("Recording… press Stop when done.");
+	micStop = () => {
+		clearTimeout(timer);
+		micStop = null;
+		micBtn.classList.remove("recording");
+		micBtn.textContent = "Mic";
+		if (rec.state !== "inactive") rec.stop();
+	};
+	rec.ondataavailable = (e) => chunks.push(e.data);
+	rec.onstop = async () => {
+		for (const t of stream.getTracks()) t.stop();
+		const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+		if (blob.size === 0) return setVoiceMsg("Nothing was recorded.");
+		voiceBusy = true;
+		setVoiceMsg("Transcribing…");
+		try {
+			const audio = await clipToWavBase64(blob);
+			ws.send(JSON.stringify({ type: "voice-stt", audio, mime: "audio/wav" }));
+		} catch {
+			voiceBusy = false;
+			setVoiceMsg("This recording could not be decoded in this browser.");
+		}
+	};
+	rec.start();
+};
 
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.
 // A whole folder is limited by its total size, not its file count. Files are still sent one request each.

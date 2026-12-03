@@ -164,6 +164,9 @@ Done:
 - MCP servers from `DATA_DIR/mcp.json`. Local programs run in the runner. Remote URLs are reached from the app.
 - Encrypted secret store with a browser panel (see [README](../README.md#encrypted-secret-store)).
 - OpenAI-compatible API for Home Assistant voice, with API keys created in the web app. Voice tool use is off by default.
+- Voice chat through an audio.cpp server (`AUDIO_URL`): browser mic to transcript in the message box, and read-aloud
+  of replies. Only the app container talks to the audio server; the runner never sees audio. See
+  [README](../README.md#voice).
 
 Known gaps:
 

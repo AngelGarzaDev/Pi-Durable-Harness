@@ -141,6 +141,6 @@ Steps:
 Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT citrinet-asr, TTS chatterbox-turbo.
 - [x] V1 src/voice.ts: VoiceClient (stt multipart /v1/audio/transcriptions, tts JSON /v1/audio/speech -> wav), timeouts, size and text limits. Config AUDIO_URL (empty = voice off), AUDIO_STT_MODEL, AUDIO_TTS_MODEL, AUDIO_TTS_VOICE in src/config.ts. Tests tests/voice.test.ts against a fake HTTP server.
 - [x] V2 WS messages in src/server.ts: voice-status -> voice {available}; voice-stt {audio base64, mime} -> voice-text {text}; voice-tts {text} -> voice-audio {audio base64 wav}. Limits enforced. Tests tests/voice-ws.test.ts.
-- [ ] V3 Browser: mic button (MediaRecorder) fills #msg with transcript for review; "Read replies aloud" toggle; per-reply play button. Static test + agent-browser check on dev (mic can be faked).
-- [ ] V4 Docs: DESIGN.md voice section, NOTES, STATE; compose AUDIO_URL env; deploy dev; live check STT+TTS (local models, no paid API).
+- [x] V3 Browser: mic button (MediaRecorder) fills #msg with transcript for review; "Read replies aloud" toggle; per-reply play button. Static test + agent-browser check on dev (mic can be faked).
+- [x] V4 Docs: DESIGN.md voice section, NOTES, STATE; compose AUDIO_URL env; deploy dev; live check STT+TTS (local models, no paid API).
 - Decisions: audio goes through the app container only (runner never sees it); voice off unless AUDIO_URL set; no audio stored on disk.

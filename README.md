@@ -137,6 +137,18 @@ with a `searxngBaseUrl` value). Keys are read only from that file and are never 
 The runner has internet access by default, so the model can also fetch pages directly. See
 [Networking](#networking).
 
+### Voice
+
+Voice uses an audio.cpp server that you run yourself. Set `AUDIO_URL` to its base URL
+(for example `http://192.168.1.10:8085`). When it is empty, voice is off and no voice controls appear.
+
+- **Mic** records up to 60 seconds in the browser, sends the clip to the app, and puts the transcript in the
+  message box. Nothing is sent until you press Send (or Steer).
+- **Read aloud** on an assistant reply plays it through the TTS model. **Read replies aloud** plays each new
+  reply automatically; the setting is kept in this browser.
+- Code blocks are read as "code omitted". Replies over 4000 characters, and recordings over 10 MB, are refused.
+- The app container calls the audio server. The runner never receives audio. No audio is stored on disk.
+
 ## Configuration
 
 Settings come from environment variables. Defaults are in `src/config.ts` and `runner/server.ts`. The
@@ -157,6 +169,9 @@ Anthropic key is always read from a file, never from an environment variable.
 | `RUNNER_HOST` | `0.0.0.0` | Runner listen address. |
 | `RUNNER_PORT` | `7000` | Runner listen port. |
 | `WORKSPACE_DIR` | `/workspace` | Directory the runner's tools may use. |
+| `AUDIO_URL` | empty | Base URL of the audio.cpp server. Empty turns voice off. |
+| `AUDIO_STT_MODEL` | `citrinet-asr` | Speech-to-text model name on the audio server. |
+| `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
 
 The default context limit for chats is 100,000 tokens.
