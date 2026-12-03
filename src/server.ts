@@ -35,6 +35,7 @@ import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { PortalStore } from "./portal.js";
 import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
+import { checkAudioUrl, loadAudioUrl, saveAudioUrl } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
 
@@ -44,6 +45,7 @@ type ClientMessage =
 	| { type: "voice-status" }
 	| { type: "voice-stt"; audio: string; mime?: string }
 	| { type: "voice-tts"; text: string }
+	| { type: "audio-url"; url: string }
 	| { type: "abort" }
 	| { type: "compact"; instructions?: string }
 	| { type: "reset"; handoff?: string }
@@ -96,8 +98,15 @@ const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
 const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id));
 let settings: ChatSettings = initialSettings;
-// Voice is off unless AUDIO_URL is set. Audio is handled here, never by the runner, and is not stored.
-const voice = new VoiceClient({ baseUrl: config.audioUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel });
+// Voice is off unless an audio server address is set (GUI setting, or AUDIO_URL as the default). Audio is handled here,
+// never by the runner, and is not stored. The client is rebuilt when the GUI setting changes.
+function audioUrlNow(): string {
+	return loadAudioUrl(config.dataDir) ?? config.audioUrl;
+}
+function makeVoice(): VoiceClient {
+	return new VoiceClient({ baseUrl: audioUrlNow(), sttModel: config.audioSttModel, ttsModel: config.audioTtsModel });
+}
+let voice = makeVoice();
 const portalStore = new PortalStore(config.dataDir, config.portalSshDir || join(config.dataDir, "portal-ssh"), {
 	caller: config.portalUrl ? (tool, args) => mcp.callTool(PORTAL_SERVER, tool, args) : undefined,
 });
@@ -362,7 +371,7 @@ const server = createServer(async (req, res) => {
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload() {
 	const info = modelInfo(models, settings.modelId);
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl };
+	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow() };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -922,6 +931,14 @@ wss.on("connection", async (socket: WebSocket) => {
 				else problem = await mcp.reconnect(name);
 				if (problem) return send({ type: "error", message: problem });
 				send(mcpReply());
+			} else if (msg.type === "audio-url") {
+				// The voice server address. Saved with the other settings; the voice client is rebuilt at once.
+				const checked = checkAudioUrl(msg.url);
+				if (!checked.ok) return send({ type: "error", message: checked.error });
+				saveAudioUrl(config.dataDir, checked.url);
+				voice = makeVoice();
+				send(settingsPayload());
+				send({ type: "voice", available: voice.available, maxSpeechChars: MAX_SPEECH_CHARS });
 			} else if (msg.type === "voice-status") {
 				send({ type: "voice", available: voice.available, maxSpeechChars: MAX_SPEECH_CHARS });
 			} else if (msg.type === "voice-stt") {

@@ -22,5 +22,5 @@ A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The
 
 ## Open
 - Pull requests: the github_open tool is not required. PRs are opened and merged through the GitHub API with the push token. Used for PRs #1-#3, #12 and #13 (docs/NOTES.md). The owner merged its own PRs without a separate approval, so the ruleset allows this.
-- Which checkout pushed `d74b4d0` to `main` is still unknown.
+- Origin of `d74b4d0`: closed. The user decided the author does not matter. The commit is on `main` as a direct push, before the PR history. No action needed.
 - Branch names: this checkout uses `agent/a-portal-mcp` (rule 2 pattern is `agent/<agent>-<task>`; the agent name here is `a`).

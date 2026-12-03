@@ -50,6 +50,13 @@ Each decision is stated with its reason.
 
 ## Architecture
 
+**Rule: configuration is set in the web GUI.** A feature that needs settings gets them in the browser, stored in
+`settings.json` under `DATA_DIR`. Environment variables are only the default for an install that has never saved
+a value, so a saved value (even empty) always wins. The app must not need a restart or a file edit to change them.
+Secrets are the exception: they go through the Secrets panel (see Security model), never into `settings.json`.
+Examples: git remote (`gitRemoteUrl`), voice server (`audioUrl`, `src/audio-settings.ts`). The env-only exceptions
+are the ones that must exist before the app starts (listen address, token files, DATA_DIR, runner URL).
+
 ```
 browser (public/)  --WebSocket / HTTP-->  app container (src/)
                                               |  bearer token

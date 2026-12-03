@@ -144,3 +144,8 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [x] V3 Browser: mic button (MediaRecorder) fills #msg with transcript for review; "Read replies aloud" toggle; per-reply play button. Static test + agent-browser check on dev (mic can be faked).
 - [x] V4 Docs: DESIGN.md voice section, NOTES, STATE; compose AUDIO_URL env; deploy dev; live check STT+TTS (local models, no paid API).
 - Decisions: audio goes through the app container only (runner never sees it); voice off unless AUDIO_URL set; no audio stored on disk.
+
+## Plan: GUI-configurable voice server (user m01172, 2026-12-02)
+- [x] C1 Architecture rule in docs/DESIGN.md: features that need config get a GUI setting; env is the default only.
+- [x] C2 src/audio-settings.ts + WS audio-url + Settings → Voice server form; tests/audio-settings.test.ts, tests/audio-url-ws.test.ts (suite 350/350).
+- [x] C3 README config table and voice section updated; dev deploy and live WS check.

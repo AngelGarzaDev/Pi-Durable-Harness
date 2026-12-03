@@ -525,3 +525,12 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Push 2026-12-02: 3210986..f1fb872 to origin agent/a-portal-mcp (voice V1-V4; tests 341/341, typecheck clean). No token recorded.
 - User m01090 (2026-12-02): the agent may create its own PRs and merge them to main. Recorded in AGENTS.md and STATE.md. Merge only after typecheck and tests pass on the branch.
 - PR #13 (agent/a-portal-mcp -> main) created and merged by merge commit 55f57abc, 2026-12-02. Voice V1-V4 now on main. Pushed branch 8917633.
+- PR #14 agent/a-docs-review -> main (docs/WORKFLOW.md Open section), merged 6e0f0e3, 2026-12-02. Tests 341/341 on the branch.
+- AGENTS.md is gitignored (.gitignore line 13): its edits exist only on this disk. Its push rule now points to docs/WORKFLOW.md.
+- 2026-12-02 d74b4d0 origin check: author/committer "durable-web agent <agent@localhost>", 2026-11-28 20:48:35 +0000, 3-line .gitignore change, parent 75a5f59 by "pi-durable-web contributor". Matches agent_b's git_push identity (8 commits in history from that identity). Likely agent_b's checkout; unproven, because this checkout's origin/main reflog does not reach 2026-11-28. Note in docs/WORKFLOW.md "Open".
+- 2026-12-02 user (m01167): d74b4d0 author does not matter; attribution question closed. WORKFLOW.md Open updated to say so.
+- 2026-12-02 (user m01172): architecture rule added to docs/DESIGN.md: features that need config get a GUI setting, env is only the default. AUDIO_URL is now a GUI setting (settings.json "audioUrl", src/audio-settings.ts). Empty saved value = voice off even if AUDIO_URL is set. Changing it rebuilds the VoiceClient in place (no restart).
+- Test note: WHATWG URL accepts "http:///path" (host "path"), so it is not in the refuse list of tests/audio-settings.test.ts. Removed that case; the other refuse cases still apply.
+- Tests added: tests/audio-settings.test.ts (5), tests/audio-url-ws.test.ts (via real app + fake audio.cpp). Suite count to be read from npm test.
+- 2026-12-02 live check on dev (free, local audio server, no paid API): WS audio-url set http://192.168.1.10:8085 → voice available true; "ftp://bad" refused with the clear message; "" → voice available false; set again → true. Initial audioUrl came from the AUDIO_URL env default. Deployed with docker compose up -d --build; /healthz ok. Browser screenshot of the settings form not taken (headless; WS path covered).
+- Suite on this branch: typecheck clean, npm test 350/350.

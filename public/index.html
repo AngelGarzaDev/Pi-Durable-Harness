@@ -219,6 +219,12 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <label>Max tool rounds <input id="maxturns" type="number" min="1" step="1" style="width:6rem"></label>
     <button type="submit">Apply</button> <span id="settings-msg"></span>
   </form>
+  <form id="audioform" class="keyrow">
+    <label>Voice server (audio.cpp) <input id="audiourl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
+    <button type="submit">Save</button>
+    <span id="audiomsg2" class="muted"></span>
+    <span class="muted">Empty turns voice off. Saved here, it overrides the AUDIO_URL default. Takes effect at once.</span>
+  </form>
   <form id="keyform" class="keyrow">
     <span>Anthropic key: <span id="keysource">checking…</span></span>
     <input id="keyinput" type="password" autocomplete="off" placeholder="sk-ant-… (stored in this app's data, never shown again)">
