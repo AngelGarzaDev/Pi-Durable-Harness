@@ -502,3 +502,5 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Note: test hosts report their container id as `hostname`, not the name.
 - Push 2026-11-28: origin agent/a-portal-mcp dc3f868..5f1df82 (second test target commit).
 - Merged 2026-11-28: PR #12 (agent/a-portal-mcp -> main) as merge commit d5d72dd, via GitHub API (no gh CLI installed). Suite 323/323 before merge.
+
+- 2026-12-02 unlock-closes-settings report (m00657): not reproduced in headless Chrome (m00789). User reports it no longer occurs (m00798); no code change. Cause unknown.
