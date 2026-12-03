@@ -513,3 +513,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - No OpenAPI; routes read from the server's own UI bundle (public UI at /).
 - Probe: /v1/audio/speech with a "voice" field returns 500 "Chatterbox Turbo does not support custom voices". Voice field dropped; AUDIO_TTS_VOICE not used.
 - Push 2026-12-02: f353849..60a4528 to agent/a-portal-mcp (voice V1, tests 330/330).
+- V2 decision: WebSocket maxPayload raised 256 KB -> 16 MB, because a 10 MB clip is ~13.4 MB as base64. Surprise: ws closes the socket (no error message) when a frame is over maxPayload, so a limit check inside the handler never runs for big clips.

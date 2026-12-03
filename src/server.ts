@@ -34,11 +34,16 @@ import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorksp
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { PortalStore } from "./portal.js";
+import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
 
 type ClientMessage =
 	| { type: "submit"; content: string; whenBusy?: "steer" | "followUp" }
+	// Voice (audio.cpp). audio is base64 of the browser clip; text is the reply to read aloud.
+	| { type: "voice-status" }
+	| { type: "voice-stt"; audio: string; mime?: string }
+	| { type: "voice-tts"; text: string }
 	| { type: "abort" }
 	| { type: "compact"; instructions?: string }
 	| { type: "reset"; handoff?: string }
@@ -91,6 +96,8 @@ const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
 const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id));
 let settings: ChatSettings = initialSettings;
+// Voice is off unless AUDIO_URL is set. Audio is handled here, never by the runner, and is not stored.
+const voice = new VoiceClient({ baseUrl: config.audioUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel });
 const portalStore = new PortalStore(config.dataDir, config.portalSshDir || join(config.dataDir, "portal-ssh"), {
 	caller: config.portalUrl ? (tool, args) => mcp.callTool(PORTAL_SERVER, tool, args) : undefined,
 });
@@ -235,7 +242,8 @@ const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", 
 // Only these are reachable without the session cookie: health check, login page and its script.
 const OPEN_PATHS = new Set(["/healthz", "/login", "/login.html", "/login.js"]);
 const MAX_LOGIN_BODY = 1024;
-const MAX_WS_MESSAGE = 256 * 1024;
+// 16 MB: a 10 MB voice clip is about 13.4 MB as base64. Only logged-in sockets reach this (verifyClient).
+const MAX_WS_MESSAGE = 16 * 1024 * 1024;
 
 // Sign-in guesses per client address: after 5 wrong tokens the address is refused for 15 minutes.
 const limiter = new LoginLimiter(5, 15 * 60_000);
@@ -914,11 +922,30 @@ wss.on("connection", async (socket: WebSocket) => {
 				else problem = await mcp.reconnect(name);
 				if (problem) return send({ type: "error", message: problem });
 				send(mcpReply());
+			} else if (msg.type === "voice-status") {
+				send({ type: "voice", available: voice.available, maxSpeechChars: MAX_SPEECH_CHARS });
+			} else if (msg.type === "voice-stt") {
+				// Base64 grows the clip by a third, so a string longer than this cannot be under the byte limit.
+				if (typeof msg.audio !== "string" || !msg.audio) return send({ type: "error", message: "No recording was sent." });
+				if (msg.audio.length > Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4) return send({ type: "error", message: "The recording is too large." });
+				const audio = Buffer.from(msg.audio, "base64");
+				const text = await voice.transcribe(audio, typeof msg.mime === "string" ? msg.mime.slice(0, 100) : "", "en").catch(voiceFailure);
+				if (text !== undefined) send({ type: "voice-text", text });
+			} else if (msg.type === "voice-tts") {
+				if (typeof msg.text !== "string") return send({ type: "error", message: "Nothing to read." });
+				const wav = await voice.speak(msg.text).catch(voiceFailure);
+				if (wav !== undefined) send({ type: "voice-audio", audio: wav.toString("base64"), mime: "audio/wav" });
 			} else {
 				send({ type: "error", message: "unknown message" });
 			}
 		} catch (error) {
 			send({ type: "error", message: publicError(error) });
+		}
+		// Voice failures carry a message that is safe to show (VoiceError); everything else is logged and generic.
+		function voiceFailure(error: unknown): undefined {
+			if (error instanceof VoiceError) send({ type: "error", message: error.message });
+			else send({ type: "error", message: publicError(error) });
+			return undefined;
 		}
 	});
 
