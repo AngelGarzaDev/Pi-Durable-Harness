@@ -703,3 +703,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Conclusion: loading it as-is is not possible. A port means reimplementing its hooks on pi-durable, a large separate project, and running third-party code that rewrites every model request inside the app.
 - Possible smaller routes (not built): (a) load a package's skills/ and prompts/ into folder instructions (no code runs); (b) packages that expose an MCP server (like pi-web-access, goal 12) can be registered as an MCP server with a per-folder/per-chat switch, which the existing mcp.json + enabledMcp machinery already supports.
 - Surprise: npm view needs a writable cache (`npm_config_cache=/tmp/npmcache HOME=/tmp`); the npm web page returns 403 to the fetch tool.
+
+## 2026-12-05 billion-context as a pi-durable extension: scoping (agent_b)
+- Read pi-durable 1.6.0 README: Extensions (defineExtension with tools/sections/hooks/wraps/tasks), Hooks (GenerationTask.beforeRequest replaces messages of one request; ToolTask beforeTool/afterTool; onYield), Compaction, Your Own State, configure({extensions:{add,remove}}) per conversation.
+- billion-context-pi 0.1.83 (dist/index.js, ~24.5k lines): core is a `context` transform that rewrites messages each request from a sidecar state (compressed blocks, tiers T1-T3, decompress), plus tools compress, decompress, search_context, acp_status, acp_cache, rule, delegate*. Also strip-images, degeneration detector, subagent fleet (not portable).
+- Plan (not started): Stage A = compress/decompress tools + beforeRequest transform with durable state; Stage B = search_context, status, cache, rule; Stage C (delegate fleet, degeneration) out of scope.
+- Open decisions for user: scope of first version, compressor model (chat model vs haiku-5-5), per-chat switch via configure({extensions}). Feature option 2 (MCP packages) is first.
