@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { freePort } from "./helpers/free-port.ts";
 
 const TOKEN = "w".repeat(40);
 const seen: { path: string; body: Buffer; type: string }[] = [];
@@ -82,8 +83,8 @@ let off: { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] }
 
 before(async () => {
 	await fakeBase();
-	on = await startApp(19300 + Math.floor(Math.random() * 90), fakeUrl);
-	off = await startApp(19400 + Math.floor(Math.random() * 90), "");
+	on = await startApp(await freePort(), fakeUrl);
+	off = await startApp(await freePort(), "");
 });
 
 after(() => {

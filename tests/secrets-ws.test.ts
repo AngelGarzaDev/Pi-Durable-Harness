@@ -8,8 +8,9 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { freePort } from "./helpers/free-port.ts";
 
-const PORT = 19500 + Math.floor(Math.random() * 400);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "s".repeat(40);
 const SECRET_VALUE = "ghp_test_value_do_not_leak_0123456789";

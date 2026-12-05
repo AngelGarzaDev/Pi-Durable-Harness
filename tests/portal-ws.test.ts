@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { PortalStore } from "../src/portal.ts";
 import { PortalConfigError } from "../src/portal-keys.ts";
+import { freePort } from "./helpers/free-port.ts";
 
 const ADMIN_TOKEN = "a".repeat(40);
 const FP = "SHA256:Z9xYfakeFingerprintForTheTestHostKeyAAAAAAAAAAAA";
@@ -190,7 +191,7 @@ test("an unconfigured store refuses every action with a readable message", async
 
 // ── WebSocket check against the real server ─────────────────────────
 
-const PORT = 19900 + Math.floor(Math.random() * 300);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "p".repeat(40);
 let child: ChildProcess;
