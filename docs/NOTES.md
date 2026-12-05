@@ -764,3 +764,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live re-run after PR #50 (dev, claude-haiku-5-5, sbx-alpha, one chat, a few cents): own file OK; `cat ../sbx-beta/secret.txt` now shows "No such file" plus the [sandbox] hint (folder named, use paths inside /workspace); `ls /workspace` shows only mine.txt; `ps` not found. The model then reported the block correctly, with no invented reason. No TypeError.
 - Process note: PR #49's fix commit landed on local main by mistake; moved to agent/a-sandbox-hint-fix (PR #50) and local main reset to origin/main (remote untouched).
 - DECISION (user, 2026-12-05): keep network access for confined bash. Do not add `--unshare-net`. Confined bash can make outbound connections from the runner container (on the egress network). The runner holds no credentials, so this is accepted.
+
+## 2026-12-05 agent_b: sidebar × hidden until hover, placed after the chat title
+- Request (user): hide the chat delete × until the row is hovered; put it right after the text, not at the row's far right edge.
+- Change: `#chats button.chat-del` opacity 0 (fade .12s), shown on row hover or keyboard focus; title button `flex: 0 1 auto` instead of `flex: 1`.
+- Kept keyboard focus visible so the × stays reachable without a mouse. Test: tests/chat-delete-css.test.ts (CSS guards).
+- No browser in the container, so the visual result was not screenshot-checked; please confirm on dev.

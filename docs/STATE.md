@@ -1,5 +1,7 @@
 # STATE (2026-12-05)
 
+agent_b: sidebar × hidden until row hover, placed after the title (branch agent/b-chat-del-hover). Tests: suite passes. Needs a visual check on dev.
+
 ## Current task
 None in progress. Bash sandbox (bubblewrap, confined chats) merged and deployed to dev.
 main = 8efb15f (PRs #45-#50). Dev running from main 8efb15f; healthz ok.
