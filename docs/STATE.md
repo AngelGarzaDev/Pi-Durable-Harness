@@ -1,8 +1,10 @@
 # STATE (2026-12-05)
 
 ## Current task
-None in progress. Bash sandbox (bubblewrap, confined chats) is merged and deployed to dev.
-main = 11a5fff (PR #45 bash sandbox, PR #46 notes). Dev running from main; healthz ok.
+None in progress. Bash sandbox (bubblewrap, confined chats) merged and deployed to dev.
+main = 8efb15f (PRs #45-#50). Dev running from main 8efb15f; healthz ok.
+Last live check (claude-haiku-5-5, folder sbx-alpha, one chat): own file read OK, sibling blocked with a [sandbox] hint, ps not found. Script: scripts/live-sandbox-check.mjs.
+Fixes this session: #49 explains confined-path failures to the agent; #50 fixed a TypeError the hint call caused in the app's bash tool (info.skipped).
 
 ## Done this session (merged)
 - PR #45 (agent/a-bash-confine-fix): b1ed48b bash sandbox + fix: no `--proc`, `--dev-bind /dev /dev` (the runner container refuses proc and devpts mounts; every confined bash failed after deploy). Startup probe now runs the same argv as production (`sandboxArgvForDir`).
