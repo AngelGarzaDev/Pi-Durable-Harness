@@ -22,6 +22,9 @@ const bwrapOk = (() => {
 test("the message says what happened, that nothing ran, what to do instead, and who can change it", () => {
 	const m = SANDBOX_UNAVAILABLE_MESSAGE;
 	assert.match(m, /bash did not run/, "states what happened");
+	assert.match(m, /confined to its own folder/, "says the chat is restricted to its folder");
+	assert.match(m, /not the whole workspace/, "says /workspace is only the folder, not the workspace");
+	assert.match(m, /parent directory are not visible/, "explains why ../ and other folders fail");
 	assert.match(m, /Nothing was executed and no files changed/, "says nothing ran");
 	assert.match(m, /Do not retry bash/, "tells the model not to retry or work around it");
 	assert.match(m, /read, write and edit tools/, "names the tools still available");
