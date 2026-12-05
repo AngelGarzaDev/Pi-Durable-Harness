@@ -27,6 +27,12 @@ and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
 - Test workspace files s1.txt–s3.txt, turnlimit.txt, turn-test.txt are already gone from /workspace.
 - Goal 13.5 partial (see PLAN).
 
+## Open investigation (user m02552, 2026-12-05)
+- Suspected regression from agent b commit 23048de (PR #23): global `[hidden]{display:none !important}` in public/index.html.
+- Findings: only the two `.keyrow` forms (#portalreauth, #secretsform) had an author display rule, so they are now hidden until JS shows them. Previously they were always visible. Their JS gating (app.js ~1104-1105, ~1011) is the intended design. tests/update-bar.test.ts passes.
+- Not yet verified in a logged-in browser (login needs the token; do not type it into transcript).
+- Goal 13.5 live check still NOT run (needs a claude-haiku-5-5 call).
+
 ## Needs you
 - Chat transcript cleanup: approve a method (feature in the app, or manual SQL with the app stopped).
 - Host-name rule message wording: kept the default.

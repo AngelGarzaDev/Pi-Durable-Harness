@@ -163,3 +163,6 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [~] 13.5 Live check on dev (2026-12-05): PARTIAL. Verified: new folders saved enabledMcp []; ssh-lab on saved; lab2/truenas off in the workspace reply. NOT done: running remote_exec on lab from a chat, and confirming the tool disappears when switched off (no model calls were made).
 - [x] 13.6 Dev cleanup (user m02485): removed sshcheck* test folders and their workspace-config entries; app restarted. Chat transcripts kept (see NOTES).
 
+
+## Investigation: agent b UI change (user m02552, 2026-12-05)
+- [ ] Confirm in a logged-in browser that the portal re-auth and secrets forms show/hide as intended after 23048de. Findings and status in docs/STATE.md.
