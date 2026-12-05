@@ -44,3 +44,10 @@ export function withAllowance(allowances: PushAllowances, conversationId: string
 	else delete next[conversationId];
 	return next;
 }
+
+// Whether a push-decide turns the chat's Allow always setting on. Pure, so the server and the tests share one rule.
+// requested: the card's checkbox was ticked. delivered: the decision reached the parked push (the grant is saved only then).
+// main is never granted: pushes to main always get a card.
+export function grantAfterDecision(push: { branch: string }, approve: boolean, requested: boolean, delivered: boolean): boolean {
+	return approve && requested && push.branch !== "main" && delivered;
+}

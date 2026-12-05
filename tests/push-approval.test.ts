@@ -35,7 +35,9 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 	}
 }
 
-// Runs one git_push call with the given decision and returns what happened.
+// Runs one git_push call with the given decision and returns what happened. The helper does not decide whether a card
+// should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
+// allowedIds records every conversation id the allowed callback received.
 async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main") {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
@@ -58,7 +60,11 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(gitPushExtension(service, () => granted, () => "", allowed));
+	const allowedIds: string[] = [];
+	registry.install(gitPushExtension(service, () => granted, () => "", (id) => {
+		allowedIds.push(id);
+		return allowed(id);
+	}));
 	const storage = await openNodeSqliteStorage(join(root, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -73,17 +79,13 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		watch.start(() => {});
 		try {
 			await chat.submit({ type: "input", content: "push my notes", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
-			// allowed(...) is the chat setting: when it is on, the push goes without a card.
-			// Allow always skips the card only for a non-main branch (main always asks).
-			if (!granted || (branch !== "main" && allowed("chat"))) {
-				await waitFor(() => (JSON.stringify(watch.value.entries).includes("Done.") ? true : undefined));
-				return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch };
-			}
-			const card = await waitFor(() => pendingPushes(watch.value.docs)[0]);
+			const done = () => JSON.stringify(watch.value.entries).includes("Done.");
+			const card = await waitFor(() => pendingPushes(watch.value.docs)[0] ?? (done() ? null : undefined));
+			if (card === null) return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id) };
 			const result = await harness.signal(card.taskId as unknown as TaskId, PushDecisionSignal, card.key, { approve: decision === "approve" }, BACKGROUND_CONTEXT);
 			assert.equal(result, "delivered");
-			await waitFor(() => (JSON.stringify(watch.value.entries).includes("Done.") ? true : undefined));
-			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch };
+			await waitFor(() => (done() ? true : undefined));
+			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id) };
 		} finally {
 			await watch.stop();
 		}
@@ -128,15 +130,18 @@ test("Allow always never skips the card for main, even when this chat has the se
 });
 
 test("Allow always on a non-main branch pushes without a card, and the transcript says so", async () => {
-	const r = await run("reject", true, () => true, "agent/notes-1"); 
+	const r = await run("reject", true, () => true, "agent/notes-1");
 	assert.equal(r.card, undefined, "no card for an agent branch when allowed");
+	assert.deepEqual(r.allowedIds, [r.chatId], "the rule was asked for this chat");
 	assert.equal(git(r.origin, ["rev-parse", "agent/notes-1"]), r.tip, "pushed the proposed tip to the agent branch");
 	assert.match(r.entries, /Sent without asking: Allow always is on for this chat, branch agent\/notes-1/);
 });
 
 test("Allow always is per chat: another chat still gets a card", async () => {
-	// The grant is for the chat it was set on. A callback that knows only another chat's id gives no card here.
+	// The grant is for the chat it was set on. The callback is given this chat's id and answers no for it, because
+	// only "some-other-chat" is on. So the card must show, and the id it was asked about must be this chat's.
 	const r = await run("approve", true, (conversationId) => conversationId === "some-other-chat", "agent/notes-1");
+	assert.deepEqual(r.allowedIds, [r.chatId], "the rule was asked for this chat's id");
 	assert.ok(r.card, "card shown for this chat");
 });
 
