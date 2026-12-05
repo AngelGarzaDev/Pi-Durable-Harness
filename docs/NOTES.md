@@ -1078,3 +1078,5 @@ Suggested changes (not made; need user decision):
 - Not covered: built-in MCP servers (web search, portal, ssh) run in the app container, not the runner. Listed as an audit gap.
 - Tests: tests/runner-mcp-sandbox.test.ts (loopback connect refused with ECONNREFUSED from the new network namespace; host file outside workspace unreadable; config validation). tests/runner-mcp.test.ts now copies its fixture into the workspace. Fixture: tests/fixtures/mcp-probe-server.mjs.
 - Lesson: a test that passed only because the server was not started would be wrong; the first failure was "MCP connection closed", traced to the bwrap symlink error via stderr inherit.
+- PR #78 (D1) merged to main as 14e2251 (merge commit) after typecheck and npm test (569 pass) on c9ccff0. Push used a one-off askpass in /tmp (deleted). Not deployed: the dev stack is in the main checkout, which another agent is using.
+- Open decisions still unanswered: D3 (APP_BIND default 127.0.0.1), D5 (API key expiry, later). Orchestrator sandbox deferred by user.
