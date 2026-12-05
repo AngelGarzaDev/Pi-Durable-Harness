@@ -67,7 +67,7 @@ export class FileCredentialStore implements CredentialStore {
 
 // Anthropic key storage with the encrypted store (src/secret-store.ts) when it is on. The browser-entered key goes to
 // the store and any plaintext copy in credentials.json is removed on save. Keys saved before the store existed stay in
-// credentials.json and keep working until the next save, so nothing has to be migrated by hand. Other providers, and
+// credentials.json; migrate() (run at startup) moves them into the store, so no manual step. Other providers, and
 // hosts without a master key, use the file store exactly as before.
 export class LayeredCredentialStore implements CredentialStore {
 	private chain: Promise<unknown> = Promise.resolve();
@@ -116,6 +116,17 @@ export class LayeredCredentialStore implements CredentialStore {
 			await this.file.delete(providerId); // drop any plaintext copy left by an earlier build
 			return next;
 		});
+	}
+
+	// Startup step: moves a plaintext Anthropic key from credentials.json into the store when the store is on and has no key yet.
+	// Without a master key, or with no plaintext key, it does nothing. Returns true when a key was moved.
+	async migrate(): Promise<boolean> {
+		if (this.secrets === undefined || this.secrets.has(ANTHROPIC_SECRET_NAME)) return false;
+		const legacy = await this.file.read("anthropic");
+		if (legacy?.type !== "api_key" || !legacy.key) return false;
+		this.secrets.set(ANTHROPIC_SECRET_NAME, legacy.key);
+		await this.file.delete("anthropic");
+		return true;
 	}
 
 	async delete(providerId: string, options?: AuthOperationOptions): Promise<void> {

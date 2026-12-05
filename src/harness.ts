@@ -56,6 +56,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// The Anthropic key goes to the encrypted store when a master key exists; everything else stays in credentials.json.
 	const secretStore = openSecretStore(config.dataDir, config.masterKeyFile);
 	const credentials = new LayeredCredentialStore(new FileCredentialStore(join(config.dataDir, "credentials.json")), secretStore);
+	await credentials.migrate();
 	const secretKey = readOptionalApiKey(config.apiKeyFile);
 	// pi-ai's Anthropic provider reads ANTHROPIC_API_KEY from the environment; it stays in this process only.
 	if (secretKey) process.env.ANTHROPIC_API_KEY = secretKey;

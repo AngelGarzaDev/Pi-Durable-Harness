@@ -79,3 +79,20 @@ test("openSecretStore is off when the master key file is missing", () => {
 	writeFileSync(keyFile, randomBytes(32).toString("hex") + "\n");
 	assert.ok(openSecretStore(dir, keyFile) instanceof SecretStore);
 });
+
+test("startup migration moves a plaintext key into the store and is a no-op after", async () => {
+	const t = fresh(true, OLD);
+	assert.equal(await t.credentials.migrate(), true, "a legacy key is moved");
+	assert.equal(JSON.parse(readFileSync(t.credPath, "utf8")).anthropic, undefined, "no plaintext copy is left");
+	assert.equal(t.secrets!.read(ANTHROPIC_SECRET_NAME), OLD, "the store holds the key");
+	assert.equal((await t.credentials.read("anthropic"))?.type, "api_key");
+	assert.equal(await t.credentials.migrate(), false, "second run does nothing");
+});
+
+test("startup migration does nothing without a master key or without a legacy key", async () => {
+	const noStore = fresh(false, OLD);
+	assert.equal(await noStore.credentials.migrate(), false);
+	assert.ok(readFileSync(noStore.credPath, "utf8").includes(OLD), "the file store keeps the key");
+	const none = fresh(true);
+	assert.equal(await none.credentials.migrate(), false);
+});
