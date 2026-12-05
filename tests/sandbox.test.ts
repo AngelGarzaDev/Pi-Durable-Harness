@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sandboxArgv, sandboxArgvForDir } from "../runner/sandbox.js";
+import { sandboxArgv, sandboxArgvForDir, sandboxHint } from "../runner/sandbox.js";
 
 const ROOT = "/workspace";
 
@@ -72,4 +72,15 @@ test("a sandboxed command cannot read a sibling folder or list the workspace", {
 	assert.notEqual(run("cat ../beta/theirs.txt").code, 0);
 	assert.notEqual(run("cat /workspace/beta/theirs.txt").code, 0);
 	assert.doesNotMatch(run("ls /workspace").out, /beta/);
+});
+
+test("sandboxHint explains a sibling or parent failure, and nothing for unrelated output", () => {
+	const h = sandboxHint("cat: ../beta/x: No such file or directory\n", "alpha");
+	assert.ok(h, "a hint is returned");
+	assert.match(h, /can only see its own folder/);
+	assert.match(h, /"alpha"/);
+	assert.match(h, /reports "No such file"/);
+	assert.match(sandboxHint("cat: x: Permission denied", "alpha")!, /can only see/);
+	assert.match(sandboxHint("/bin/sh: 1: ps: not found", "alpha")!, /Process information/);
+	assert.equal(sandboxHint("hello\n", "alpha"), undefined);
 });

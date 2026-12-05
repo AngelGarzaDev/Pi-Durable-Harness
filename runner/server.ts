@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
-import { sandboxArgv, sandboxArgvForDir } from "./sandbox.js";
+import { sandboxArgv, sandboxArgvForDir, sandboxHint } from "./sandbox.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
@@ -79,7 +79,12 @@ function insideWorkspace(path: unknown): boolean {
 	return insideRoot(ROOT, toHost(path));
 }
 function refusedOutside(path: string) {
-	return { ok: false, error: { kind: "file", code: "permission_denied", message: `path is outside the workspace: ${path}`, path } };
+	const scope = requestScope.getStore();
+	const confined = scope !== undefined && !scope.orchestrator;
+	const message = confined
+		? `path is outside this chat's folder ${scope.folder}: ${path}. Use a path inside /workspace (this chat's folder is /workspace).`
+		: `path is outside the workspace: ${path}`;
+	return { ok: false, error: { kind: "file", code: "permission_denied", message, path } };
 }
 const PATH_METHODS = new Set(["absolutePath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile"]);
 
@@ -286,7 +291,17 @@ async function runSandboxed(command: string | string[], hostCwd: string, ctx: Co
 	const inside = rel === scope.folder ? "" : rel.startsWith(folderPrefix) ? rel.slice(folderPrefix.length) : "";
 	const sandboxCwd = inside ? `/workspace/${inside}` : "/workspace";
 	const wrapped = [...argv.slice(0, argv.indexOf("--chdir") + 1), sandboxCwd, ...argv.slice(argv.indexOf("--chdir") + 2)];
-	const r = await env.exec(wrapped, { ...options, cwd: "/", onOutput: options.onOutput } as any, ctx);
+	// Keep the tail of the output so a failed command can be explained after it ends (see sandboxHint).
+	let tail = "";
+	const onOutput = (text: string, c: Context, info: unknown) => {
+		tail = (tail + text).slice(-8192);
+		return options.onOutput(text, c, info);
+	};
+	const r = await env.exec(wrapped, { ...options, cwd: "/", onOutput } as any, ctx);
+	if (r.ok && (r.value as { exitCode?: number }).exitCode !== 0) {
+		const hint = sandboxHint(tail, scope.folder);
+		if (hint !== undefined) options.onOutput(`\n${hint}\n`, ctx, undefined);
+	}
 	return r.ok ? { ok: true, value: r.value } : { ok: false, error: encodeError(r.error) };
 }
 
