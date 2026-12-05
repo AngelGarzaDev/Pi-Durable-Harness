@@ -685,6 +685,21 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
 - Verified: typecheck pass; npm test 425/425 on three consecutive runs.
 
+## 2026-12-05 agent_b: user bug report "orchestrator off not respected" (verified)
+- Reproduced against the real runner (temporary probe, removed afterwards): a chat with orchestrator OFF, scope {folder:"alpha",orchestrator:false}, cwd /workspace/alpha.
+  - `cat ../beta/theirs.txt` -> exit 0 (sibling folder readable via bash). `ls /workspace` -> exit 0 (parent listed).
+  - File tools (readTextFile etc.) correctly refuse the same paths (tests/runner-confine.test.ts passes).
+- Cause: x-confine is enforced only on the exec cwd and on file/MCP paths. The bash command text is run by the shell, which is not confined. This matches the documented limit in DESIGN.md ("bash can run any command") but the user reasonably reads the switch as a folder boundary.
+- Not fixed yet: a proper fix needs an OS-level sandbox for bash (per-chat mount namespace or chroot in the runner), which needs container privileges and a design decision. A text filter on commands was rejected: it is easy to bypass (cd, variables, symlinks) and would give false confidence.
+- Decision needed from the user (see STATE.md "Needs you").
+
+## 2026-12-05 agent_b: bash sandbox for confined chats (branch agent/b-bash-confine)
+- Decision (user): option 1A, bubblewrap, with `seccomp=unconfined` on the runner (user approved). Reason: least Docker work for the user; no host bind mounts (bwrap mounts exist only inside the command's namespace).
+- runner/sandbox.ts builds the bwrap argv: only `/workspace/<folder>` is bound (as /workspace), system dirs read-only, private /tmp, pid/ipc/uts unshared, --die-with-parent. Orchestrator scopes are not sandboxed.
+- runner/server.ts: a confined chat's exec runs through bwrap; if bwrap is missing or its probe fails at startup, bash is REFUSED for confined chats (fail closed, never silently unsandboxed).
+- Dockerfile: runner installs `bubblewrap`. compose.yaml: runner gets `security_opt: seccomp=unconfined` (capabilities still dropped, no-new-privileges kept).
+- Dev container cannot run bwrap (no user namespaces, same restrictions as the runner), so the real-process test in tests/sandbox.test.ts skips here and must be run after `docker compose up -d --build`.
+- Surprise: a test asserting the literal `/workspace` is absent was wrong, because the sandbox path `/workspace` is a valid bind target; the assertion now checks bind sources.
 ## 2026-12-05 13.5 live SSH check: PASS (dev)
 - Script: scripts/live-ssh-check.mjs (one claude-haiku-5-5 call, approx cost $0.01, estimate). Folder sshlive-check; enabledMcp ["ssh-lab"] then []. Prompt: run `hostname` on lab with remote_exec.
 - First run failed: tool error "[Errno -2] Name or service not known". Cause: the portal container was on pi-durable-web_egress and tools only, not on pi-ssh-test_lab, so pi-ssh-test-target-1 (hosts.yaml host for ssh-lab) did not resolve. Fix (dev only, per STATE re-attach note): `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`. The portal then resolved it at 172.26.0.3.
@@ -704,3 +719,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Verified in runner container with the same options: only the folder is visible at /workspace, sibling folder `cat` fails, commands run.
 - Accepted: no /proc in the sandbox (ps does not work inside it). Network is not isolated by the sandbox.
 - Lesson: a probe must run the exact argv that production uses, not a simpler one.
+## 2026-12-05 bash sandbox merged (agent_a)
+- PR #45 (branch agent/a-bash-confine-fix, head 293d7fb) merged into main, merge commit 1f819bc. Contains b1ed48b, 5c41bb9 (container /proc and /dev fix), and the probe fix (sandboxArgvForDir, same argv as production).
+- Suite 430/430 on that branch. Dev deployed from main at 1f819bc: healthz ok; runner and app healthy; no "sandbox unavailable" in runner log.
+- Dev test network: after every `docker compose up`, check `docker exec pi-durable-web-portal-1 getent hosts pi-ssh-test-target-1`; if it fails, run `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`.
+- This docs commit (agent_a, branch agent/a-notes-bwrap) restores agent_b's bwrap decision notes, which were lost in an earlier merge of main into the branch.
+- Known flake (agent_a, 2026-12-05): one full `npm test` run failed `tests/preflight.test.ts` "the repository manifest passes" with "secret 'master_key' ... not declared under top-level secrets" (compose.yaml declares master_key). Not reproduced in 4 later full runs or 2 single-file runs. Cause not found; the test was not changed. If it returns, check whether something rewrote compose.yaml during the run.
