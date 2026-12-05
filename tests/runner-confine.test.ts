@@ -6,6 +6,17 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "./helpers/free-port.ts";
+import { execFileSync } from "node:child_process";
+
+// Real bubblewrap is needed for the sandboxed exec test; it skips with a message where bwrap cannot run.
+const bwrapOk = (() => {
+	try {
+		execFileSync("bwrap", ["--unshare-user", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		return true;
+	} catch {
+		return false;
+	}
+})();
 
 const TOKEN = "c".repeat(48);
 const PORT = await freePort();
@@ -90,4 +101,23 @@ test("exec in a folder outside the scope is refused", async () => {
 	});
 	const text = await res.text();
 	assert.match(text, /"ok":false/, text);
+});
+
+test("a confined bash that reads a sibling folder gets a hint, not just ENOENT", { skip: bwrapOk ? false : "bwrap not installed here" }, async () => {
+	const res = await fetch(`${BASE}/v1/exec`, {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, "x-confine": JSON.stringify(ALPHA) },
+		body: JSON.stringify({ command: "cat ../beta/theirs.txt", options: { cwd: "/workspace/alpha" } }),
+	});
+	const text = await res.text();
+	assert.match(text, /\[sandbox\] This chat can only see its own folder/, text);
+});
+
+test("an out-of-folder file path names the chat's folder in its error", async () => {
+	const res = await fetch(`${BASE}/v1/exec`, {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, "x-confine": JSON.stringify(ALPHA) },
+		body: JSON.stringify({ command: "pwd", options: { cwd: "/workspace/beta" } }),
+	});
+	assert.match(await res.text(), /outside this chat's folder alpha/);
 });

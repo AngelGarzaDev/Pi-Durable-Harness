@@ -28,3 +28,19 @@ export function sandboxArgvForDir(folderHost: string, program: string, args: str
 	argv.push("--", program, ...args);
 	return argv;
 }
+
+// A hint for the agent when a confined command failed on a path it cannot see. The sandbox shows only the chat's
+// folder, so a sibling folder or a parent listing fails with ENOENT/EACCES, which looks like a missing file. The hint
+// says what is really going on, so the agent corrects its path instead of guessing. Returns undefined when nothing applies.
+export function sandboxHint(output: string, folder: string): string | undefined {
+	const lines: string[] = [];
+	if (/No such file or directory|Permission denied|Operation not permitted/.test(output))
+		lines.push(
+			`[sandbox] This chat can only see its own folder, which is /workspace here (the folder "${folder}" on the host). ` +
+				`Other folders and the rest of the workspace are not visible from bash, so a path such as ../other or /workspace/other ` +
+				`reports "No such file" even when the file exists elsewhere. Use paths inside /workspace only.`,
+		);
+	if (/(^|\s|:)ps: (not found|command not found)|\/proc\b/.test(output))
+		lines.push("[sandbox] Process information (ps, /proc) is not available in this sandbox. Use files and commands that do not need it.");
+	return lines.length === 0 ? undefined : lines.join("\n");
+}
