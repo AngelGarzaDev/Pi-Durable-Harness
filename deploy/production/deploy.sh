@@ -19,12 +19,18 @@ fi
 docker compose up -d --build
 commit="$(git -C ../.. rev-parse --short HEAD)"
 echo "$commit" > .deployed-commit
+# Address the health check uses. Read from the environment or .env, same values as compose.yaml.
+env_value() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | tr -d '\r'; }
+port="${PROD_PORT:-$(env_value PROD_PORT)}"; port="${port:-8790}"
+check_host="${PROD_CHECK_HOST:-${PROD_BIND:-$(env_value PROD_BIND)}}"; check_host="${check_host:-127.0.0.1}"
+[ "$check_host" = "0.0.0.0" ] && check_host="127.0.0.1"
+url="http://$check_host:$port/healthz"
 for i in $(seq 1 30); do
-  if curl -fsS http://192.168.1.30:8790/healthz >/dev/null 2>&1; then
-    echo "production healthy at 192.168.1.30:8790 (commit $commit)"
+  if curl -fsS "$url" >/dev/null 2>&1; then
+    echo "production healthy at $url (commit $commit)"
     exit 0
   fi
   sleep 2
 done
-echo "production did not answer /healthz on 192.168.1.30:8790 in time; check: docker compose logs app" >&2
+echo "production did not answer $url in time; check: docker compose logs app" >&2
 exit 1

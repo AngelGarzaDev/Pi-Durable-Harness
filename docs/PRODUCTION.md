@@ -10,7 +10,7 @@ repository root `compose.yaml`, port 8787) is separate and can be rebuilt freely
 |---|---|---|
 | Compose file | `deploy/production/compose.yaml` | `compose.yaml` (repository root) |
 | Compose project | `pi-durable-prod` | `pi-durable-web` |
-| URL | `http://<host-ip>:8790` | `http://127.0.0.1:8787` |
+| URL | `http://<PROD_BIND>:<PROD_PORT>` (default `http://127.0.0.1:8790`) | `http://127.0.0.1:8787` |
 | Containers | `pi-durable-prod-app-1`, `pi-durable-prod-runner-1` | `pi-durable-web-app-1`, `pi-durable-web-runner-1` |
 | Chat data (volume) | `pi-durable-prod_app-data` | `pi-durable-web_app-data` |
 | Workspace (volume) | `pi-durable-prod_workspace` | `pi-durable-web_workspace` |
@@ -18,7 +18,15 @@ repository root `compose.yaml`, port 8787) is separate and can be rebuilt freely
 | Model | `claude-haiku-5-5` (set in compose) | Any model, for development |
 
 Production has its own secrets, separate from development: `anthropic_api_key`, `app_token` and `runner_token`, all
-mode 600. `deploy/production/.env` holds `HOST_UID` and `HOST_GID`, so the containers run as your user.
+mode 600. This stack has no portal service, so it needs no portal secrets. See docs/UPGRADING.md before deploying a
+version that adds a secret.
+
+The port and bind address come from `deploy/production/.env` (`PROD_PORT`, `PROD_BIND`). The defaults are port 8790
+and `127.0.0.1`, so the production UI is local only unless you set `PROD_BIND=0.0.0.0`.
+
+Which stack runs where: this runbook describes the `deploy/production` stack (project `pi-durable-prod`, no portal
+service). Other installs, such as a TrueNAS host, may run the repository root `compose.yaml` as project
+`pi-durable-web` (app, runner and portal). Check which project is running with `docker compose ls` before you deploy. `deploy/production/.env` holds `HOST_UID` and `HOST_GID`, so the containers run as your user.
 
 ## Rules
 
@@ -39,12 +47,12 @@ mode 600. `deploy/production/.env` holds `HOST_UID` and `HOST_GID`, so the conta
    deploy/production/deploy.sh
    ```
 
-   It builds and starts the stack, waits for `/healthz` on port 8790, and writes `deploy/production/.deployed-commit`
+   It builds and starts the stack, waits for `/healthz` on `PROD_PORT`, and writes `deploy/production/.deployed-commit`
    with the commit that is running.
 4. Verify:
 
    ```sh
-   curl -s http://<host-ip>:8790/healthz        # prints: ok
+   curl -s http://127.0.0.1:8790/healthz        # prints: ok (use PROD_PORT if you changed it)
    cat deploy/production/.deployed-commit      # the commit you deployed
    cd deploy/production && docker compose ps   # all containers are up
    ```
@@ -87,5 +95,5 @@ Never run `docker compose down -v` on production.
 ## Troubleshooting
 
 - **`EACCES: permission denied, open '/run/secrets/runner_token'`** on an SELinux Enforcing host: the secret files
-  need the `container_file_t` label. `deploy.sh` sets it. Run `chcon -t container_file_t deploy/production/secrets/*`
-  if the label is missing.
+  need the `container_file_t` label on SELinux enforcing hosts (`getenforce`). `deploy.sh` sets it there. Run
+  `chcon -t container_file_t deploy/production/secrets/*` if the label is missing. Other systems do not need it.

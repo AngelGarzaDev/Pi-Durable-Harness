@@ -218,6 +218,8 @@ and devices on your LAN. Use it only when you need it. A host firewall rule is n
 | `app_token` | The sign-in token, 64 hex characters. |
 | `runner_token` | The token shared by the app and the runner. You never type it. |
 | `master_key` | The master key for the encrypted secret store, 64 hex characters. |
+| `portal_token` | The token the app uses to reach the portal's MCP endpoint. |
+| `portal_admin_token` | The token the app uses for the portal admin API (hosts, SSH keys). Required; the portal does not start without it. |
 
 The script also writes `.env` with your user ID and group ID. The containers run as that user, so they can
 read the files. The files are mode 600 and owned by you. The script never overwrites an existing secret, so
@@ -232,11 +234,17 @@ read -rsp "Anthropic API key: " key; echo && printf '%s\n' "$key" > secrets/anth
 openssl rand -hex 32 > secrets/app_token
 openssl rand -hex 32 > secrets/runner_token
 openssl rand -hex 32 > secrets/master_key
+openssl rand -hex 32 > secrets/portal_token
+openssl rand -hex 32 > secrets/portal_admin_token
 chmod 600 secrets/*
 printf 'HOST_UID=%s\nHOST_GID=%s\n' "$(id -u)" "$(id -g)" > .env
 ```
 
 On systems with SELinux in enforcing mode (Fedora, Bazzite, RHEL), also run `chcon -t container_file_t secrets/*`.
+Check with `getenforce`; skip the `chcon` step if it reports `Disabled` or `Permissive`. Other systems do not need it.
+
+After you add a secret to a running stack, recreate the container that reads it. A restart does not re-read secrets:
+`docker compose up -d --force-recreate portal`. `scripts/preflight.sh` checks the secret files before you start.
 
 ### Encrypted secret store
 
@@ -258,7 +266,11 @@ decrypted. Anyone who has both the master key and a copy of `app-data` can read 
 ## Updating
 
 Your chats, folders, settings and keys are kept in the `app-data` volume. Workspace files are kept in the
-`workspace` volume. Updating rebuilds the containers and keeps both volumes. Secret files are not changed.
+`workspace` volume. The portal's SSH key and host list are kept in the `portal-state` volume. Updating rebuilds the
+containers and keeps these volumes. Secret files are not changed.
+
+Before you update, read [docs/UPGRADING.md](docs/UPGRADING.md) for any steps the new version needs (new secrets,
+SSH keys to authorise, changed defaults). Then run `scripts/preflight.sh` and fix every `FAIL` line.
 
 Back up the app data before you update:
 
@@ -270,6 +282,7 @@ Update the code and redeploy:
 
 ```sh
 git pull --ff-only origin main          # or copy the new files over your checkout
+scripts/preflight.sh                    # read-only check of secrets and .env; fix any FAIL first
 docker compose up -d --build            # rebuilds the images and restarts the containers
 curl -s http://127.0.0.1:8787/healthz   # prints: ok
 ```
