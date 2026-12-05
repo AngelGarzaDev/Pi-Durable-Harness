@@ -143,6 +143,16 @@ test("WebSocket: auth-set stores a browser key (format-checked), auth-status nev
 	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
 	const messages: Record<string, unknown>[] = [];
 	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
+	ws.send(JSON.stringify({ type: "secrets-reauth", token: TOKEN }));
+	const unlocked = await new Promise<Record<string, unknown>>((resolve) => {
+		const tick = () => {
+			const i = messages.findIndex((m) => m.type === "secrets");
+			if (i >= 0) return resolve(messages.splice(i, 1)[0]);
+			setTimeout(tick, 20);
+		};
+		tick();
+	});
+	assert.equal(unlocked.reauthed, true);
 	const next = (type: string) => new Promise<Record<string, unknown>>((resolve, reject) => {
 		const end = Date.now() + 5000;
 		const tick = () => {

@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkBranch, checkBundleHeads, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, refFor, type CommitLine, type NameStatus } from "./git-policy.js";
+import { checkBranch, checkBundleHeads, tokenGitConfig, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, refFor, type CommitLine, type NameStatus } from "./git-policy.js";
 
 export const GITHUB_TOKEN_SECRET = "github_repo_token";
 export const NO_TOKEN = `No GitHub token is set. Add it in Secrets as ${GITHUB_TOKEN_SECRET}.`;
@@ -208,14 +208,9 @@ export class GitPushService {
 			GIT_CONFIG_NOSYSTEM: "1",
 			GIT_CONFIG_GLOBAL: "/dev/null",
 		};
-		const remote = this.remote();
-		if (token && /^https?:\/\//.test(remote)) {
-			const origin = new URL(remote).origin + "/";
-			env.GIT_CONFIG_COUNT = "1";
-			env.GIT_CONFIG_KEY_0 = `http.${origin}.extraheader`;
-			env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
-		}
-		return env;
+		// The token goes only to github.com over https (audit H1); tokenGitConfig decides.
+		const config = token ? tokenGitConfig(this.remote(), token) : undefined;
+		return config ? { ...env, ...config } : env;
 	}
 
 	// Removes the token (and its base64 form) from any text that could reach a log or the browser.
