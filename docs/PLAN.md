@@ -1,5 +1,7 @@
 # PLAN
 
+Goals 1–3 verified complete (2026-12-05, agent_b): tests in tests/notice.test.ts, tests/steer.test.ts, tests/review.test.ts. Live checks logged in docs/NOTES.md.
+
 ## Goal 1: turn-limit notice (tests first)
 - [x] 1.0 Add `npm test` (node:test) and a test script; keep typecheck passing.
 - [x] 1.1 Server: when a submission ends `unanswered` with reason `turn_limit`, send a message to the browser. Test with a mock.
@@ -11,7 +13,7 @@
 - [x] 2.1 Test: steer sent during a multi-step run is recorded and acknowledged (mock or haiku live check). Added 2026-11-28 as tests/steer.test.ts (faux model, run parked on ask_user); the earlier tick was made without a test.
 - [x] 2.2 UI tooltip and docs/NOTES.md: steer joins after the current tool step.
 
-## Goal 3: review tasks (design in root PLAN.md "Plan: review tasks")
+## Goal 3: review tasks (design in docs/DESIGN.md "Plan: review tasks")
 - [x] 3.1 Per-chat review setting (off by default), stored in settings.json under "reviews" (NOTES 2026-11-22).
 - [x] 3.4 Per-chat reviewer model (default same as chat), dropdown #reviewer; parser fix; sonnet arithmetic check (NOTES 2026-11-22).
 - [x] 3.2 Reviewer task via onYield hook, same model default, one retry max. Hook tests in tests/review.test.ts.
