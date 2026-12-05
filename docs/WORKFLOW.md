@@ -38,3 +38,7 @@ A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The
 - A pull request must be opened before any change reaches `main`. No direct pushes to `main`.
 - An agent may merge its own PR once `npm run typecheck && npm test` passes on the PR head (merge commit, no force-push).
 - Record the PR number and merge SHA in docs/NOTES.md.
+
+## Rule update (user, 2026-12-05): agent_b merges to main after tests pass
+- agent_b: once `npm run typecheck && npm test` passes on the branch, open a PR into `main` and merge it yourself (merge commit, pinned head sha). No separate approval is needed.
+- Record the PR number and merge SHA in docs/NOTES.md. Do not force-push. If the merge is refused, record the blocker in docs/NOTES.md and docs/STATE.md and stop.
