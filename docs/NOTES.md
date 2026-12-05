@@ -964,3 +964,10 @@ Suggested changes (not made; need user decision):
 - Tests: the anthropicProvider() uses in tests (bc-compaction, anthropic-store, credentials) only read the catalogue or set fake keys; no test calls the real API. Not proven exhaustively.
 - Conclusion: cause not found in this host's data. The 429 must have come from another client on the same org key (other machines, other agents or tools), or a burst not in the app's DB. Only the Anthropic console (Usage/Rate limits, filter by minute and key) can settle it; this agent has no console access. The user needs to check the console for the minute of the 429.
 - Open: no default context-limit change (user decision, 2026-12-05).
+
+## 2026-12-05 full-history resend vs the 429 (agent_a, read-only, no live calls)
+- Hypothesis (user): the app resends the whole history each turn instead of using threads, and that caused the 429.
+- Docs read (platform.claude.com rate-limits; message-threads): ITPM counts uncached input and cache-creation input; cache reads are not counted for most models (rate-limits page). Threads: create sends system+tools once, continue sends only new messages and the previous id; the API "validates and tokenizes" the whole conversation without a thread. The docs do not state whether thread-held context counts toward ITPM. Unknown; needs a measured test.
+- Data check: the app's stored requests (115) show at most about 12.6k input-equivalent in any one request and about 48k per minute (cache reads included). Several requests wrote about 12k cache tokens (cache misses, which do count toward ITPM). Even with no caching, the app's own minutes are far below 500k.
+- So the full resend is a real cost (input tokens, latency, cache misses) but the stored usage does not show it reaching the 500k ITPM limit on this host. The 429 is still unexplained here.
+- Next, if wanted: one measured live pair (same prompt, thread vs no thread) comparing input, cache_creation and cache_read in usage, to see what ITPM would count. Costs a few cents on haiku. Also: the console minute of the 429.
