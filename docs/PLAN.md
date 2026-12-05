@@ -119,6 +119,11 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 ## Sidebar resize (user request)
 - [x] agent_b agent/b-resize-chats: drag the border between the chats bar and the main column to change its width. Width saved in the browser (localStorage), clamped to 12–32 rem, arrow keys work on the handle. Files: public/index.html, public/chat-width.js (pure clamp/parse helpers), public/app.js, tests/chat-width.test.ts. Verify: unit tests for clamp and parse; static-files test serves the new module. (done; not yet browser-tested)
 
+## Plan: portal architecture rework (user m01542, 2026-12-05; review in NOTES)
+- [x] A1 Allowlist: model gets only mcp__portal__remote_exec (src/mcp.ts PORTAL_ALLOWED_TOOLS); hosts and local_exec not installed. Test tests/portal-mcp.test.ts.
+- [ ] A2 Portal owns SSH: admin API in deploy/portal/serve.py (key gen, scan, test, hosts; own admin token); app drops OpenSSH and the portal-ssh volume; private key never in app. Migrate existing key and pins.
+- [ ] A3 Deploy: uid handling (named volumes, no uid pin), dockhand/TrueNAS stack, docs DESIGN.md and PRODUCTION.md.
+
 ## Plan: portal-mcp-server as remote-machine tools (user m00036: option 1 + GUI keys)
 Claimed: agent_a, branch agent/a-portal-mcp. Upstream: TMYTiMidlY/portal-mcp-server 4.0.3 (PyPI, Apache-2.0).
 Design (decided here, see NOTES 2026-11-28 portal):

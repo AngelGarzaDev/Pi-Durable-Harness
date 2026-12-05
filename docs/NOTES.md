@@ -539,3 +539,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - 2026-12-02 stale page cause and fix: static files had no Cache-Control, so browsers reused old index.html/app.js after a deploy (user m01303 confirmed the audio Save report was a stale page). Fix: src/server.ts static responses send cache-control: no-cache; tests/http.test.ts asserts it. Suite 350/350. Deployed dev; /app.js returns no-cache. Users with an old page open still need one reload to get the new code.
 - Further options not done: a build version shown in the page and compared to the server (warn "reload to update"); a service worker (not needed).
 - 2026-12-02 build check (user said yes, m01322): server hashes public/ browser files at start into BUILD_ID (src/server.ts, sha256, first 12 hex). index.html serves it in <meta name="pdw-build">. On WS open the page sends "build-status"; the reply {type:"build", id} is compared in public/app.js checkBuild(); a different id shows #updatebar ("A newer version ... Reload to update"). Tests: tests/build-check.test.ts (2). Suite 352/352. Limit: the bar only checks on connect/reconnect, so a tab that never reconnects will not see it.
+
+## 2026-12-05 agent_a: portal allowlist (architecture step 1)
+- Replaced the portal denylist (`PORTAL_BLOCKED_TOOLS = {local_exec}`) with an allowlist `PORTAL_ALLOWED_TOOLS = {remote_exec}` in src/mcp.ts. Reason: `hosts` was reachable by the model and changes the host list without the app's re-auth, fingerprint confirmation or audit log. Any new portal tool is now off until allowed on purpose.
+- Test: tests/portal-mcp.test.ts fixture adds `hosts`; asserts only mcp__portal__remote_exec is installed.
+- Suite: npm run typecheck && npm test pass (exit 0).
