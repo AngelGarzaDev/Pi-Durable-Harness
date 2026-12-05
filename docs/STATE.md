@@ -1,33 +1,6 @@
-# STATE (2026-12-05)
-
-agent_b: sidebar × hidden until row hover, placed after the title (branch agent/b-chat-del-hover). Tests: suite passes. Needs a visual check on dev.
-
-## Current task
-Billion-context port (phases 1-2) on branch agent/a-billion-context-port: BC1-BC10 all done and committed.
-Merged origin/main (b7cc952, delete-chat and sandbox work) into the branch; resolved docs/STATE.md by rewriting it.
-DONE: PR #53 merged (c6cf6db); notes PR #54 merged (cf8e83d) on main. Dev deployed from main; healthz ok.
-Next: browser check of the Fold context switch and fold lines (not done); then the Needs-you items below.
-
-## What was built (billion-context port)
-- Refs m00001.. derived from transcript order (src/billion-context/refs.ts). Folds are Durable context edits (folds.ts, bc.fold).
-- Tools: compress, decompress (writes bc.unfold), acp_status, search_context (tools.ts, search.ts, kernel tokenizer/stemmer ported).
-- Automatic nudge per request at 60% / 85% of the chat's context limit (nudge.ts); never stored.
-- Per-chat "Fold context" switch (default on). Off = compaction on. Fold and unfold lines in the transcript (public/billion-context-view.js). Credit with link in the page.
-- Deferred: rules (acp_rule), protected ranges, kernel nudge prompts, block ops, cache report. See docs/BILLION-CONTEXT-PORT.md and NOTES.
-- Live check: scripts/bc-live-check.mts (haiku 5.5, one real compress). Results in NOTES.
-
-## How to run
-- npm run typecheck && npm test. Single file: node --import tsx --test tests/<name>.test.ts
-- Dev: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz returns ok.
-- After every docker compose up on dev: docker network connect pi-ssh-test_lab pi-durable-web-portal-1 (else ssh tools fail with DNS error).
-
-## Known / open
-- Recall in the live check does not prove originals left the request; needs request-body capture.
-- Not checked in a real browser (fold line and switch only checked served over HTTP).
-- Refs for a fork whose parent later gains entries: not tested.
-- Flake (not reproduced): tests/preflight.test.ts "repository manifest passes".
-
-## Needs you
-- Chat transcript cleanup method (no delete API in pi-durable 1.6.0).
-- PROD_BIND default 0.0.0.0 (user m03033); set PROD_BIND=127.0.0.1 in deploy/production/.env to keep local.
-- Outbound network for confined bash is kept (user decision, 2026-12-05).
+# STATE (agent_b)
+Task: workspace location in AGENTS.md and model instructions. Branch agent/b-workspace-location.
+Done: autofill AGENTS.md on new chat when missing; location always in instructions; tests in chat-folder and folder-rules.
+Checks: typecheck passes; npm test passes (489, 0 failing, 3 runs).
+Next: commit, push branch as agent/b-workspace-location, then open PR if asked.
+Known: build-check test flaked once and did not reproduce.

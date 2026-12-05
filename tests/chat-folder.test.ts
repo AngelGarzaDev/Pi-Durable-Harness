@@ -33,6 +33,7 @@ let child: ChildProcess;
 let runner: Server;
 let runnerCalls: { command: unknown; cwd: unknown }[] = [];
 let runnerFail = false;
+const runnerWrites: { path: string; text: string }[] = []; // writeFile calls seen by the runner stub
 let agentsText: string | null = null; // the folder's AGENTS.md on the stub runner; null = no file
 let cookie = "";
 let ws: WebSocket;
@@ -58,6 +59,15 @@ function runnerHandler(req: IncomingMessage, res: import("node:http").ServerResp
 			res.writeHead(200, { "content-type": "application/x-ndjson" });
 			res.end(JSON.stringify({ t: "done", result: runnerFail ? { ok: false, error: { name: "FileError", code: "io", message: "fail" } } : { ok: true, value: { exitCode: 0 } } }) + "\n");
 			return;
+		}
+		if (req.url === "/v1/call") {
+			const parsed = JSON.parse(body);
+			if (parsed.method === "writeFile") {
+				runnerWrites.push({ path: parsed.args[0], text: String(parsed.args[1]) });
+				res.writeHead(200, { "content-type": "application/json" });
+				res.end(JSON.stringify({ ok: true, value: undefined }));
+				return;
+			}
 		}
 		res.writeHead(404).end();
 	});
@@ -187,4 +197,32 @@ test("an AGENTS.md longer than the instructions limit is refused before a chat e
 	} finally {
 		agentsText = null;
 	}
+});
+
+// Workspace location: a new chat in a folder without AGENTS.md gets one that names the location; an existing file is kept.
+test("a new chat in a folder without AGENTS.md creates it with the workspace location", async () => {
+	agentsText = null;
+	runnerCalls = [];
+	const opened = await ask({ type: "new", folder: "autofill" }, "open");
+	assert.equal(opened.folder, "autofill");
+	const write = runnerWrites.find((w) => w.path === "/workspace/autofill/AGENTS.md");
+	assert.ok(write, "AGENTS.md was written");
+	assert.match(write.text, /Your workspace for this chat is \/workspace\/autofill\./);
+	assert.match(opened.modelInstructions, /Your workspace for this chat is \/workspace\/autofill\./);
+});
+
+test("a folder that already has AGENTS.md keeps its file (no write)", async () => {
+	agentsText = "Keep me.";
+	runnerWrites.length = 0;
+	try {
+		await ask({ type: "new", folder: "keepfile" }, "open");
+		assert.equal(runnerWrites.some((w) => w.path === "/workspace/keepfile/AGENTS.md"), false);
+	} finally {
+		agentsText = null;
+	}
+});
+
+test("a chat with no folder gets the workspace root as its location", async () => {
+	const opened = await ask({ type: "new" }, "open");
+	assert.match(opened.modelInstructions, /Your workspace for this chat is \/workspace\./);
 });

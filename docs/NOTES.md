@@ -843,3 +843,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05 agent_b: merge rule and PR #56
 - User rule: a PR must be opened before merging to main; an agent may merge its own PR once tests pass. Recorded in docs/WORKFLOW.md.
 - Direct push of the chat-× change to main was refused by GH013 (protect-main). Opened PR #56 from agent/b-chat-del-hover-main (head 7df94c6). Typecheck 0, suite 485 pass / 0 fail.
+
+## agent_b: workspace location in AGENTS.md and instructions
+- New chat in a folder with no AGENTS.md now writes one with a title and the workspace location (`newAgentsFileText`). An existing file is never overwritten; legacy workspace text still migrates first.
+- The location line is also always sent in the system prompt (`composeInstructions(extra, location)`, after the base prompt), so it survives edits to AGENTS.md and compaction.
+- A `npm test` build-check failure seen once during this work did not reproduce: three full runs on this branch and one on main all exit 0 (489 passing).
