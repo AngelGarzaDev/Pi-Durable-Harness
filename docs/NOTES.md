@@ -920,3 +920,10 @@ Suggested changes (not made; need user decision):
 - Show per-chat token usage (input, cache read, output) in the UI so the cost is visible; the transcript already sums usage per message (NOTES 2026-12-05 BC6 live check).
 - Keep review and keep-going off by default (already true); warn in UI that each is an extra call.
 - Trim tool descriptions (edit is largest); small saving (~1k chars).
+
+## 2026-12-05 message-threads bug, trace so far (agent_b)
+- Code: node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js. Threads are on only when compat.supportsMessageThreads is true (default: baseUrl is api.anthropic.com). The app forces it false in src/harness.ts withoutMessageThreads().
+- prepareThreadRequest (~line 243): when the stored prefix hash matches, the request drops `system` and `tools` and sends thread {type:"continue"}. The server is expected to keep the thread's own tools. A changed tool list only shows up through hashThreadPrefix; a server-side mismatch gives thread_fingerprint_mismatch.
+- sendThreadRequest (~line 276): thread rejections are resent once, as a new thread or without thread (then threads are turned off for the session). Any other error is thrown.
+- Not yet reproduced. Next: a faux-provider test of the second request in a conversation, checking whether `tools` is in the request body. Faux bypasses the Anthropic payload builder, so the test may need a fake Anthropic HTTP endpoint instead (Anthropic SDK baseURL) to see the body.
+- Cost: no live calls so far.
