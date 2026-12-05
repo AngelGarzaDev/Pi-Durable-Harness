@@ -1,5 +1,6 @@
 // Bash sandbox for confined chats. A command from a chat with the orchestrator switch OFF runs inside bubblewrap
-// (bwrap), where the only workspace path that exists is that chat's own folder, mounted at /workspace.
+// (bwrap), where the only workspace path that exists is that chat's own folder, mounted at its virtual path
+// /workspace/<folder>: the same path the file tools and the model's location line use (one name everywhere).
 // Nothing is added to the container's volumes: the mounts exist only inside the command's private namespace.
 // Pure argv construction here; the process is started by runner/server.ts.
 import type { Scope } from "./confine.js";
@@ -14,17 +15,18 @@ const SYSTEM_RO = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"];
 // The bwrap argv that runs `program args...` with the chat's folder as the only visible workspace.
 // `root` is the real host workspace directory. Returns undefined for an invalid scope or an orchestrator scope
 // (orchestrators are not sandboxed; they keep the workspace-wide behaviour).
-export function sandboxArgv(root: string, scope: Scope, program: string, args: string[], bwrap = "bwrap"): string[] | undefined {
+export function sandboxArgv(root: string, scope: Scope, program: string, args: string[], bwrap = "bwrap", virtualRoot = "/workspace"): string[] | undefined {
 	if (!validScope(scope) || scope.orchestrator) return undefined;
-	return sandboxArgvForDir(`${root}/${scope.folder}`, program, args, bwrap);
+	return sandboxArgvForDir(`${root}/${scope.folder}`, program, args, bwrap, `${virtualRoot}/${scope.folder}`);
 }
 
-// The same bwrap argv for any host directory bound as /workspace. Production uses it through sandboxArgv; the runner's
-// startup probe uses it too, so the probe runs exactly the flags a real command gets (see NOTES 2026-12-05).
-export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap"): string[] {
+// The same bwrap argv for any host directory bound at `mount` (default /workspace) and used as the working directory.
+// Production uses it through sandboxArgv; the runner's startup probe uses it too, so the probe runs exactly the flags
+// a real command gets (see NOTES 2026-12-05).
+export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap", mount = "/workspace"): string[] {
 	const argv = [bwrap, "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--new-session", "--dev-bind", "/dev", "/dev", "--tmpfs", "/tmp"];
 	for (const dir of SYSTEM_RO) argv.push("--ro-bind-try", dir, dir);
-	argv.push("--bind", folderHost, "/workspace", "--chdir", "/workspace");
+	argv.push("--bind", folderHost, mount, "--chdir", mount);
 	argv.push("--", program, ...args);
 	return argv;
 }
@@ -33,12 +35,13 @@ export function sandboxArgvForDir(folderHost: string, program: string, args: str
 // folder, so a sibling folder or a parent listing fails with ENOENT/EACCES, which looks like a missing file. The hint
 // says what is really going on, so the agent corrects its path instead of guessing. Returns undefined when nothing applies.
 export function sandboxHint(output: string, folder: string): string | undefined {
+	const where = `/workspace/${folder}`;
 	const lines: string[] = [];
 	if (/No such file or directory|Permission denied|Operation not permitted/.test(output))
 		lines.push(
-			`[sandbox] This chat can only see its own folder, which is /workspace here (the folder "${folder}" on the host). ` +
+			`[sandbox] This chat can only see its own folder, ${where} (the folder "${folder}" on the host). ` +
 				`Other folders and the rest of the workspace are not visible from bash, so a path such as ../other or /workspace/other ` +
-				`reports "No such file" even when the file exists elsewhere. Use paths inside /workspace only.`,
+				`reports "No such file" even when the file exists elsewhere. Use paths inside ${where} only.`,
 		);
 	if (/(^|\s|:)ps: (not found|command not found)|\/proc\b/.test(output))
 		lines.push("[sandbox] Process information (ps, /proc) is not available in this sandbox. Use files and commands that do not need it.");

@@ -283,13 +283,13 @@ async function runSandboxed(command: string | string[], hostCwd: string, ctx: Co
 	const argvInner = typeof command === "string" ? [...shell, command] : command;
 	const [program, ...args] = argvInner;
 	if (program === undefined) return { ok: false, error: { kind: "exec", code: "spawn_error", message: "Empty argv: no program to run" } };
-	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN);
+	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT);
 	if (!argv) return { ok: false, error: { kind: "exec", code: "invalid", message: "sandbox refused the scope" } };
 	// cwd inside the sandbox: the folder itself, or a subdirectory of it. Host cwd is already checked to be inside the folder.
 	const rel = hostCwd.startsWith(ROOT + "/") ? hostCwd.slice(ROOT.length + 1) : "";
 	const folderPrefix = scope.folder + "/";
 	const inside = rel === scope.folder ? "" : rel.startsWith(folderPrefix) ? rel.slice(folderPrefix.length) : "";
-	const sandboxCwd = inside ? `/workspace/${inside}` : "/workspace";
+	const sandboxCwd = `${VIRTUAL_ROOT}/${scope.folder}` + (inside ? `/${inside}` : "");
 	const wrapped = [...argv.slice(0, argv.indexOf("--chdir") + 1), sandboxCwd, ...argv.slice(argv.indexOf("--chdir") + 2)];
 	// Keep the tail of the output so a failed command can be explained after it ends (see sandboxHint).
 	let tail = "";

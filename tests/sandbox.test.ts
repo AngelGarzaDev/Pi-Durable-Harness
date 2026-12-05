@@ -10,16 +10,17 @@ import { sandboxArgv, sandboxArgvForDir, sandboxHint } from "../runner/sandbox.j
 
 const ROOT = "/workspace";
 
-test("sandboxArgv binds only the chat's folder as /workspace", () => {
+test("sandboxArgv binds only the chat's folder at its virtual path /workspace/<folder>", () => {
 	const argv = sandboxArgv(ROOT, { folder: "alpha", orchestrator: false }, "/bin/sh", ["-c", "ls"], "bwrap")!;
 	assert.ok(argv);
 	const bind = argv.indexOf("--bind");
 	assert.equal(argv[bind + 1], "/workspace/alpha");
-	assert.equal(argv[bind + 2], "/workspace");
-	assert.equal(argv[argv.indexOf("--chdir") + 1], "/workspace");
+	assert.equal(argv[bind + 2], "/workspace/alpha");
+	assert.equal(argv[argv.indexOf("--chdir") + 1], "/workspace/alpha");
 	// Only one bind, and its source is the folder, never the parent workspace.
 	const binds = argv.flatMap((a, i) => (a === "--bind" || a === "--ro-bind" || a === "--ro-bind-try" ? [argv[i + 1]] : []));
 	assert.ok(!binds.includes("/workspace"), "the parent workspace is not a bind source");
+	assert.ok(!argv.includes("/workspace"), "no bare /workspace in the argv: the folder is mounted only at its own path");
 	assert.ok(binds.includes("/workspace/alpha"), "the folder is a bind source");
 	assert.equal(argv[argv.indexOf("--") + 1], "/bin/sh");
 });
@@ -35,7 +36,7 @@ test("sandboxArgv mounts no fresh /proc and binds /dev from the host (container-
 
 test("the startup probe uses the same argv as a real confined command", () => {
 	const real = sandboxArgv(ROOT, { folder: "alpha", orchestrator: false }, "/bin/sh", ["-c", "ls"], "bwrap")!;
-	const probeLike = sandboxArgvForDir("/workspace/alpha", "/bin/sh", ["-c", "ls"], "bwrap");
+	const probeLike = sandboxArgvForDir("/workspace/alpha", "/bin/sh", ["-c", "ls"], "bwrap", "/workspace/alpha");
 	assert.deepEqual(probeLike, real);
 });
 
@@ -69,6 +70,9 @@ test("a sandboxed command cannot read a sibling folder or list the workspace", {
 		}
 	};
 	assert.equal(run("cat mine.txt").out, "alpha-own");
+	// The path the model is told (the location line) is the path bash really sees.
+	assert.equal(run("pwd").out, "/workspace/alpha\n");
+	assert.equal(run("cat /workspace/alpha/mine.txt").out, "alpha-own");
 	assert.notEqual(run("cat ../beta/theirs.txt").code, 0);
 	assert.notEqual(run("cat /workspace/beta/theirs.txt").code, 0);
 	assert.doesNotMatch(run("ls /workspace").out, /beta/);
@@ -77,7 +81,7 @@ test("a sandboxed command cannot read a sibling folder or list the workspace", {
 test("sandboxHint explains a sibling or parent failure, and nothing for unrelated output", () => {
 	const h = sandboxHint("cat: ../beta/x: No such file or directory\n", "alpha");
 	assert.ok(h, "a hint is returned");
-	assert.match(h, /can only see its own folder/);
+	assert.match(h, /can only see its own folder, \/workspace\/alpha/);
 	assert.match(h, /"alpha"/);
 	assert.match(h, /reports "No such file"/);
 	assert.match(sandboxHint("cat: x: Permission denied", "alpha")!, /can only see/);
