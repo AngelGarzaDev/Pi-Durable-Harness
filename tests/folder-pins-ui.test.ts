@@ -24,3 +24,10 @@ test("the server accepts folder-pin and folder-move and sends the pinned list", 
 	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"/);
 	assert.match(server, /pinned: folderPins/);
 });
+
+test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colour 📌 emoji", () => {
+	assert.doesNotMatch(js, /u\{1F4CC\}/);
+	assert.match(js, /pin\.append\(svg\)/);
+	const css = readFileSync(join(root, "public/index.html"), "utf8");
+	assert.match(css, /#chats button\.folder-pin svg \{[^}]*stroke: currentColor/);
+});

@@ -1083,3 +1083,4 @@ Suggested changes (not made; need user decision):
 - Fix: display flex moved under `#globaldlg[open]`. Regression test: tests/settings-dialog-hidden.test.ts. Verified live in the browser (closed: display none; Settings opens; Close hides).
 - Dev app was also stale (built before PR #75); rebuilt with `docker compose up -d --build`.
 - 2026-12-05 agent_a: pushed agent/a-fix-main (2325234, fast-forward, rebased on origin/main 14e2251). Opened PR #79 and merged it into main with a merge commit, sha 44cfa1bafb19db80dcb762b3c34ae072b2738248. Tests before merge: typecheck clean, npm test 570 pass.
+- 2026-12-05 agent_a: folder pin icon. 📌 emoji rendered in colour, unlike the monochrome ⚙ and + glyphs. Replaced with an inline SVG pushpin (currentColor, 1em) in public/app.js and CSS in public/index.html. Test: tests/folder-pins-ui.test.ts. Verified in the browser.
