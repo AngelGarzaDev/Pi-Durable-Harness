@@ -699,3 +699,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Cause: 21 test files picked fixed or random ports from overlapping ranges (for example 19500+rand(400)); parallel files collided. Runner tests also trusted /healthz on a random port, so they could talk to another server.
 - Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
 - Verified: typecheck pass; npm test 425/425 on three consecutive runs.
+## 2026-12-05 deploy check of b1ed48b (bash sandbox, agent_a)
+- Tested origin/agent/b-bash-confine (b1ed48b + 2 follow-up merges): typecheck pass, npm test 428/428 on host (bwrap present, real-process sandbox test ran, 0 skipped).
+- Deployed with `docker compose up -d --build`: runner healthy, app healthy, healthz ok. Runner startup probe passed.
+- BUG found after deploy: b1ed48b argv used `--proc /proc` and `--dev /dev`. The runner container refuses both ("Can't mount proc on /newroot/proc: Permission denied", "Can't mount devpts on /newroot/dev/pts"). The startup probe did not use these flags, so it passed, and every confined bash command would have failed.
+- Fix (commit 5c41bb9 on local branch agent/a-bash-confine-fix, not pushed): `--dev-bind /dev /dev`, no /proc. Test added: "sandboxArgv mounts no fresh /proc and binds /dev from the host". Suite 429/429.
+- Verified in runner container with the same options: only the folder is visible at /workspace, sibling folder `cat` fails, commands run.
+- Accepted: no /proc in the sandbox (ps does not work inside it). Network is not isolated by the sandbox.
+- Lesson: a probe must run the exact argv that production uses, not a simpler one.
