@@ -1,4 +1,4 @@
-// github_merge: refuses without a grant (no network call), refuses merges into main, forks, unpinned or unclean pulls, merges with a merge commit pinned to the checked head, redacts the token.
+// github_merge: refuses without a grant (no network call), refuses forks, unpinned or unclean pulls, merges with a merge commit pinned to the checked head, redacts the token.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { githubMerge, checkPullForMerge, parsePullNumber, parseExpectedSha, commitTitle, type GithubMergeOptions } from "../src/github-merge.ts";
@@ -78,17 +78,22 @@ test("a pull request that is not open, merged, a draft, or not from an agent bra
 	}
 });
 
-test("base main is refused: merges into main are done by the person", async () => {
+test("base main is allowed: a clean, pinned agent branch merges into main with a merge commit (owner decision 31 revised)", async () => {
 	const calls: Call[] = [];
 	const pull = { ...OPEN_PULL, base: { ref: "main", repo: { full_name: "acme/widgets" } } };
 	const r = await githubMerge(opts({ pull, calls }), "7", input());
-	assert.equal(r.isError, true);
-	assert.match(r.output, /Merges into main are refused by this tool\. The person merges into main\./);
-	assert.equal(calls.some((c) => c.method === "PUT"), false);
+	assert.equal(r.isError, false);
+	const put = calls.find((c) => c.method === "PUT");
+	assert.ok(put, "expected a PUT merge call");
 });
 
-test("a base ref that is not main but differs only in case is not main, and a missing base is refused", () => {
-	assert.equal(checkPullForMerge({ ...OPEN_PULL, base: { ref: "Main", repo: { full_name: "acme/widgets" } } } as never, SHA), undefined);
+test("a PR into main is still refused unless its head sha is pinned and clean", () => {
+	const main = { ...OPEN_PULL, base: { ref: "main", repo: { full_name: "acme/widgets" } } };
+	assert.match(checkPullForMerge(main as never, undefined) ?? "", /sha/);
+	assert.match(checkPullForMerge({ ...main, mergeable_state: "blocked" } as never, SHA) ?? "", /clean|mergeable/);
+});
+
+test("a missing base is refused", () => {
 	assert.match(checkPullForMerge({ ...OPEN_PULL, base: undefined } as never, SHA) ?? "", /no base branch/);
 });
 

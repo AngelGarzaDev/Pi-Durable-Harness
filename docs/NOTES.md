@@ -672,3 +672,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Full suite run (agent_b, folder confinement): 406 tests, 403 pass, 0 fail, 3 skipped. The skips are tests/portal-keys.test.ts (needs ssh-keygen and python3 with pyyaml, not installed in this container); they predate this branch.
 - Push (agent_b): branch agent/b-folder-confinement, commit a28e1fb, approved by user, via git_push. PR #36 opened (agent_b). Not merged: no merge tool available to agent_b; mergeable=true, mergeable_state=clean at open time.
 - Merge attempt (agent_b): github_merge refused PR #36 with "Merges into main are refused by this tool. The person merges into main." Head sha 63f6afe, mergeable clean. Waiting for the person to merge on GitHub.
+
+## 2026-12-05 owner decision 31 revised: github_merge may merge into main
+- Why: agent_b's PR #36 could not be merged by the tool (refused as base main), and the user (m02874) said the merge tool should be able to merge to main. Asked whether to add an approval card for main merges; user chose the option without one (m02877 "Yes, YEs").
+- Kept gates: caller sha pinned to head.sha (40 hex), GitHub mergeable_state clean, forks refused, head must be agent/<name>-<task>, merge commit only. Removed: the base-main refusal (src/github-merge.ts, MERGE_INTO_MAIN_REFUSAL removed).
+- Accepted risk: an agent can merge its own clean PR into main without a person's approval card. Revisit if this goes wrong.
+- Tests: tests/github-merge.test.ts "base main is allowed" and "still refused unless its head sha is pinned and clean".
