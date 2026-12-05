@@ -104,10 +104,10 @@ Phase 3 (optional): block ops (retire/restore/rewrite), absorb, cache report, mu
 - Licence: MIT with an attribution requirement (upstream README "Attribution requirement (one term on top of MIT)"). Read that section before copying code.
 - Durable is experimental (1.6.0). Pin it, and record surprises in docs/NOTES.md.
 
-## 6. Decisions needed from you
+## 6. Decisions (user, 2026-12-05)
 
-1. Scope: full port of the four tools (phase 1-2), or phase 1 only first?
-2. Default: on for every chat, or off per chat (like review and keep-going)?
-3. Keep Durable's automatic compaction alongside folding, or replace it?
-4. License attribution: do you accept copying MIT kernel code with an attribution header, or should the port be written from scratch from the docs?
-5. Upstream block ops, absorb and cache report: drop, or port later?
+1. Scope: phases 1 and 2 (fold tools, search_context, rules, protected ranges, automatic folding).
+2. Default: ON for every chat. The user can turn it off per chat (Durable `configure(... extensions: { remove })`).
+3. Automatic compaction: REPLACED by folding. Verify in Durable how to disable `pi.compaction` per chat or globally before phase 1 ends.
+4. Licence: accepted. Copy MIT kernel code with an attribution header, and show the billion-context attribution with link on the app's About/Credits page or in docs (the upstream term requires it for user-facing products).
+5. Block ops (`acp_retire`, `acp_restore`, `acp_rewrite`), `absorb`, and the cache report: OPEN, to discuss. Not in phases 1-2.
