@@ -138,7 +138,7 @@ test("WebSocket: an answer to a question that is not open is refused, not delive
 	ws.close();
 });
 
-test("WebSocket: auth-set stores a browser key (format-checked), auth-status never returns it, auth-clear falls back", async () => {
+test("WebSocket: auth-set is refused without the master key (D4: browser keys are encrypted only); auth-status still shows the Docker secret", async () => {
 	const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, origin: `http://127.0.0.1:${PORT}` } });
 	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
 	const messages: Record<string, unknown>[] = [];
@@ -174,13 +174,12 @@ test("WebSocket: auth-set stores a browser key (format-checked), auth-status nev
 	assert.match(String(bad.message), /sk-ant-/);
 
 	ws.send(JSON.stringify({ type: "auth-set", key: BROWSER_KEY }));
+	const refused = await next("error");
+	assert.match(String(refused.message), /master key/);
+	assert.ok(!JSON.stringify(refused).includes(BROWSER_KEY), "the key must not be echoed back");
+	ws.send(JSON.stringify({ type: "auth-status" }));
 	reply = await next("auth");
-	assert.deepEqual(reply.anthropic, { source: "browser", hint: "…9876" });
-	assert.ok(!JSON.stringify(reply).includes(BROWSER_KEY), "the key must not be echoed back");
-
-	ws.send(JSON.stringify({ type: "auth-clear" }));
-	reply = await next("auth");
-	assert.deepEqual(reply.anthropic, { source: "secret" });
+	assert.deepEqual(reply.anthropic, { source: "secret" }, "nothing was stored in plaintext");
 	ws.close();
 });
 

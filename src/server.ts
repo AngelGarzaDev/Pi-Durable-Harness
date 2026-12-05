@@ -975,6 +975,11 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const key = typeof msg.key === "string" ? msg.key.trim() : "";
 				const problem = checkKeyFormat(key);
 				if (problem) return send({ type: "error", message: problem });
+				// D4: a browser-entered key is only stored encrypted. Without the master key the store is off, so refuse.
+				if (!secretStore) {
+					auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "store off" });
+					return send({ type: "error", message: "Browser keys are stored encrypted, and the master key file is missing on this host. Use the Docker secret instead." });
+				}
 				await setAnthropicKey(models, key);
 				auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "ok" });
 				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
