@@ -556,3 +556,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live check (dev, no model calls, cost none): admin /status returns the imported key and the existing hosts (lab, lab2 test targets).
 - A3: the app image no longer installs openssh-client or creates /portal-ssh; the Dockerfile uid pin remains for the local volumes (named volumes, owned by APP_UID). Dockhand stack (deploy/dockhand/compose.yaml) has no portal service yet; add it before using the remote tools there.
 - Open: review items from /tmp/review-findings.md (2-15) not yet folded (see STATE.md).
+- 2026-12-05 agent_a: pushed agent/a-portal-admin (commits 2253464, 741bccc), opened PR #19 and merged it to main as merge commit 1abae904 via the GitHub API after typecheck + npm test passed. Review item 5 (keygen audit) fixed in the same PR.
