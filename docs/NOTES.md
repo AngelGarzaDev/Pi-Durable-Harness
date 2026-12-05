@@ -1057,3 +1057,10 @@ Suggested changes (not made; need user decision):
   Flex column: title fixed, form/details scroll, Close pinned at bottom. Under 40rem wide uses 100dvh minus margin.
 - Branch was cut from origin/main with only this commit; earlier agent/b-truenas-ssh-bug commits left out of this PR.
 - Verify: npm run typecheck && npm test on the branch (see below). Browser visual check not done by agent.
+
+## 2026-12-05 push and merge (agent/a-threads-live)
+- Pushed range 1e4c02f..06c397d to origin/agent/a-threads-live (askpass in /tmp, deleted; token not logged).
+- Merged main into the branch (conflicts in docs only: NOTES kept both sides, STATE rewritten, PLAN taken from main). Suite on the merged branch: typecheck ok, npm test 566 pass, 0 fail.
+- PR #76 created (base main, head agent/a-threads-live) and merged by merge commit 1994a3c00f6c4a789241fec3d5d5287814cfa9c7. Permission: AGENTS.md (user m01090) and user "Yes" (m00333).
+- Not deployed (docker compose not run).
+- Fix (agent/a-fix-main): merge of PR #76 had replaced docs/STATE.md with agent_a's status, dropping the sandbox-path, scroll-follow and settings-page entries from main. Restored from d28f036 with the threads section added.
