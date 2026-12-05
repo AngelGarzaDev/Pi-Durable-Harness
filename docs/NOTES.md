@@ -591,3 +591,15 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Suite 367/367 and typecheck clean on 7aef2b3 before the push.
 - PR #23 opened via the API with the push token (the token that agent_b's github_open call lacked is the one with PR write), then merged with a merge commit as 77b8b08. The 403 blocker in the entry above is therefore resolved by the token in secrets/github_repo_api_key; agent_b's token may still lack pull_requests:write.
 - Surprise: the shared checkout /var/home/angel/Pi/durable-web changed branch under a running test (agent/a-upgrade-preflight to agent/a-ssh-toggle) while tests ran. Test work was moved to a worktree at /tmp/b-fix.
+
+## 2026-12-05 per-host SSH toggles and folder defaults (m02073)
+- Decision: one MCP server per portal host, `ssh-<host>`, tool `mcp__ssh-<host>__remote_exec`, host fixed in the server. Reason: the switches in the folder MCP list work per server name, so per-host switches needed no new UI concept; a host argument the model chooses would also bypass a per-host switch.
+- Decision: per-folder `enabledMcp` allowlist; a folder created by its first chat gets `[]`. Reason: the request said new workspaces start with no MCP servers. Existing folders keep `disabledMcp` (legacy) so nothing turns on or off unexpectedly.
+- Decision: the host list is re-read on host add/remove (`mcp.refreshHosts()`), and a failed read keeps the current servers. Reason: the admin API may be down; dropping every SSH server then would look like a host loss.
+- Bug caught in review: the long-host check subtracted the prefix length twice (42 vs 38 host characters). Test: tests/ssh-hosts.test.ts (43-character host → error).
+- Test note: `tests/ssh-hosts.test.ts` runs under `node --import tsx --test` (the npm script); plain `node --test` fails on TypeScript parameter properties in src/mcp.ts.
+- Test fixes (not weakened): tests/portal-mcp.test.ts now asserts the `ssh-lab` tool and checks the model schema has no `host`; tests/workspace-config.test.ts bad-defaults case asserts the folder default `{enabledMcp: []}`.
+- Decision: a folder saved with `{}` returns to global (all servers on). That is the documented behaviour in docs/UPGRADING.md.
+- Live check (dev, 2026-12-05, no model calls, no tokens printed): WebSocket login and workspace-config save. Portal hosts seen: lab, lab2, truenas. New folders in workspace-config.json: enabledMcp []. Toggle test folder: enabledMcp ["ssh-lab"] → ssh-lab disabled false; ssh-lab2 and ssh-truenas disabled true. Test folders left on dev: sshcheck80183, sshcheck3317, sshcheck29031 (test data, not deleted; ask before removing).
+- Script: /tmp/sshcheck/check.mjs (outside repo, reads secrets/app_token in-process). Reply types: "workspace" carries the mcp switch list; "mcp" carries the server list (src/server.ts mcpReply).
+

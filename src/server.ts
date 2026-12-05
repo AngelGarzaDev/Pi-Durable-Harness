@@ -30,7 +30,7 @@ import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
-import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
+import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { PortalStore } from "./portal.js";
@@ -100,6 +100,8 @@ const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
 const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id));
 let settings: ChatSettings = initialSettings;
+// When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
+mcp.onChange = () => void applyToAll(settings).catch(() => {});
 // Voice is off unless an audio server address is set (GUI setting, or AUDIO_URL as the default). Audio is handled here,
 // never by the runner, and is not stored. The client is rebuilt when the GUI setting changes.
 function audioUrlNow(): string {
@@ -153,7 +155,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		instructions: effectiveInstructions(id),
 		cwd: folder ? folderPath(folder) : undefined,
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
-		disabledMcp: isVoiceChat(id) && !voiceToolsOn(folder) ? mcp.list().map((s) => s.name) : folder ? workspaceConfigs[folder]?.disabledMcp : undefined,
+		disabledMcp: isVoiceChat(id) && !voiceToolsOn(folder) ? mcp.list().map((s) => s.name) : folder ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined,
 		noTools: isVoiceChat(id) && !voiceToolsOn(folder),
 		keepGoing: keepGoing.isOn(Number(id)),
 	});
@@ -571,7 +573,8 @@ async function workspaceReply(folder: string) {
 		effective: { modelId: effective.modelId, contextLimit: effective.contextLimit, maxTurns: effective.maxTurns },
 		warning: effective.warning ?? null,
 		voiceTools: cfg.voiceTools === true,
-		mcp: mcp.list().map((s) => ({ name: s.name, state: s.state, disabled: (cfg.disabledMcp ?? []).includes(s.name) })),
+		// The portal's own entry only holds the connection; switches are on its ssh-<host> entries.
+		mcp: mcp.list().filter((s) => s.name !== PORTAL_SERVER).map((s) => ({ name: s.name, kind: s.kind, state: s.state, disabled: mcpDisabledFor(cfg, mcp.list().map((x) => x.name)).includes(s.name) })),
 	};
 }
 
@@ -705,6 +708,11 @@ wss.on("connection", async (socket: WebSocket) => {
 				if (folder) {
 					const problem = await refreshFolder(folder);
 					if (problem) return send({ type: "error", message: problem });
+				}
+				// A new folder starts with no MCP servers on. Existing folders keep their settings.
+				if (folder && !Object.values(chatFolders).includes(folder) && !workspaceConfigs[folder]) {
+					workspaceConfigs[folder] = { enabledMcp: [] };
+					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				}
 				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 				titles[String(conv.id)] = "Chat";
@@ -913,6 +921,7 @@ wss.on("connection", async (socket: WebSocket) => {
 						auditPortal(config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
 						if (removed.warning) send({ type: "error", message: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
 					}
+					await mcp.refreshHosts();
 				} catch (error) {
 					return send({ type: "error", message: userMessage(error) });
 				}

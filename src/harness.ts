@@ -19,6 +19,7 @@ import { askExtension } from "./ask.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
 import { McpManager } from "./mcp.js";
+import { PortalStore } from "./portal.js";
 import { webSearchServer } from "./web-search.js";
 import { GitPushService, GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { githubReadExtension } from "./github-read.js";
@@ -81,7 +82,19 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
-	const portal = config.portalUrl ? { url: config.portalUrl, tokenFile: config.portalTokenFile } : undefined;
+	// Each portal host becomes its own ssh-<host> server. The host list comes from the portal's admin API; an error keeps the current servers.
+	const portalAdmin = new PortalStore(config.portalAdminUrl, config.portalAdminTokenFile);
+	const portal = config.portalUrl
+		? {
+				url: config.portalUrl,
+				tokenFile: config.portalTokenFile,
+				hosts: async () => {
+					const status = await portalAdmin.status();
+					if (status.error) throw new Error(status.error);
+					return status.hosts.map((h) => h.name);
+				},
+			}
+		: undefined;
 	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir)], portal);
 	const mcpErrors = await mcp.start();
 	const harness = await Harness.open(storage, {

@@ -82,6 +82,19 @@ docker compose up -d --build
 curl -s http://127.0.0.1:8787/healthz      # prints: ok
 ```
 
+### Per-host SSH servers and new folders start with no MCP servers
+
+- Each SSH host in the portal now appears as its own MCP server, `ssh-<host>`, with one tool,
+  `mcp__ssh-<host>__remote_exec`. The old `mcp__portal__remote_exec` tool is no longer installed. Anything that
+  refers to the old name (saved chat instructions, notes) must use the new one. The host argument is fixed by the
+  server, so the model cannot pick a different host.
+- Each `ssh-<host>` server has an on/off switch in the folder's MCP list, like other servers. Turn it on per folder.
+- A folder created by its first chat now starts with no MCP servers on (`enabledMcp: []`). Folders that already
+  exist keep their settings. Use the folder defaults to turn servers on again.
+- Host names longer than 42 characters cannot become a tool name. Such a host shows as an error on its server; rename
+  the host on the portal side (the name must match the portal's host list).
+- Clearing a folder's defaults (saving an empty set) returns it to the global default, which is all servers on.
+
 ## Earlier versions
 
 No upgrade notes exist before this file. Older installs: read the git history of `compose.yaml` for the secret list.

@@ -140,7 +140,8 @@ test("bad defaults are refused and nothing is saved", async () => {
 	await ask({ type: "new", folder: "cfgws" }, "open");
 	const reply = await ask({ type: "workspace-config", folder: "cfgws", config: { maxTurns: 0 } }, "error");
 	assert.match(reply.message, /Max tool rounds/);
-	assert.equal(loadWorkspaceConfigs(join(dataDir, "data")).cfgws, undefined);
+	// The folder was created by its first chat, which starts with no MCP servers on. The bad defaults were not saved.
+	assert.deepEqual(loadWorkspaceConfigs(join(dataDir, "data")).cfgws, { enabledMcp: [] });
 });
 
 test("defaults are saved, reported as effective values, and disable MCP names", async () => {

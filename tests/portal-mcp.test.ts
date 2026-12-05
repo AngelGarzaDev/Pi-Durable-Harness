@@ -1,5 +1,6 @@
 // The portal server is an http MCP server configured in code. Checks: it connects with the bearer token from the file,
-// its tools appear as mcp__portal__<tool>, a rotated token works after reconnect, a bad or missing token is an error,
+// the portal entry only holds the connection; each host in its host list becomes an ssh-<host> server whose only tool is
+// mcp__ssh-<host>__remote_exec (host argument fixed), a rotated token works after reconnect, a bad or missing token is an error,
 // and mcp.json cannot take the name "portal" while the portal is configured.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ let dir = "";
 let validToken = "";
 const authSeen: string[] = [];
 const toolNames = (r: ReturnType<typeof createRegistry>) => r.snapshot().tools().map((x) => x.tool.name);
+const HOSTS = async () => ["lab"];
 
 const fixtureHandler: Parameters<typeof createServer>[1] = (req, res) => {
 	let body = "";
@@ -64,7 +66,7 @@ test("portal that is still starting is retried until it connects", async () => {
 	const path = join(dir, "late-mcp.json");
 	writeFileSync(path, JSON.stringify({ mcpServers: {} }));
 	const registry = createRegistry();
-	const mcp = new McpManager(registry, path, "http://127.0.0.1:9", "t".repeat(48), [], { url: `http://127.0.0.1:${port}/mcp`, tokenFile: late });
+	const mcp = new McpManager(registry, path, "http://127.0.0.1:9", "t".repeat(48), [], { url: `http://127.0.0.1:${port}/mcp`, tokenFile: late, hosts: HOSTS });
 	await mcp.start();
 	assert.equal(mcp.list().find((s) => s.name === "portal")?.state, "error");
 	const lateServer = createServer(fixtureHandler);
@@ -73,7 +75,7 @@ test("portal that is still starting is retried until it connects", async () => {
 		const deadline = Date.now() + 25_000;
 		while (Date.now() < deadline && mcp.list().find((s) => s.name === "portal")?.state !== "ready") await new Promise((r) => setTimeout(r, 300));
 		assert.equal(mcp.list().find((s) => s.name === "portal")?.state, "ready");
-		assert.ok(toolNames(registry).includes("mcp__portal__remote_exec"));
+		assert.ok(toolNames(registry).includes("mcp__ssh-lab__remote_exec"));
 	} finally {
 		await mcp.stopAll();
 		await new Promise<void>((r) => lateServer.close(() => r()));
@@ -86,20 +88,24 @@ function setup(token: string | null, mcpJson: Record<string, unknown> = { mcpSer
 	const path = join(dir, `mcp-${Math.random().toString(36).slice(2)}.json`);
 	writeFileSync(path, JSON.stringify(mcpJson));
 	const registry = createRegistry();
-	const mcp = new McpManager(registry, path, "http://127.0.0.1:9", "t".repeat(48), [], { url, tokenFile });
+	const mcp = new McpManager(registry, path, "http://127.0.0.1:9", "t".repeat(48), [], { url, tokenFile, hosts: HOSTS });
 	return { registry, mcp, tokenFile, path };
 }
 
-test("portal connects with the token file, its tools appear as mcp__portal__<tool>, and calls reach the server", async () => {
+test("portal connects with the token file; each host gets ssh-<host> with remote_exec, and calls reach the server with that host", async () => {
 	const { registry, mcp } = setup(validToken);
 	assert.deepEqual(await mcp.start(), []);
 	const status = mcp.list().find((s) => s.name === "portal")!;
 	assert.equal(status.state, "ready", status.error);
 	assert.equal(status.kind, "http");
 	assert.equal(status.toolCount, 1);
-	assert.ok(toolNames(registry).includes("mcp__portal__remote_exec"));
-	const tool = registry.snapshot().tools().find((x) => x.tool.name === "mcp__portal__remote_exec")!.tool as any;
-	const result = await tool.execute({ host: "lab", command: "whoami" }, {} as any);
+	const ssh = mcp.list().find((s) => s.name === "ssh-lab")!;
+	assert.equal(ssh.kind, "ssh");
+	assert.equal(ssh.state, "ready", ssh.error);
+	assert.ok(toolNames(registry).includes("mcp__ssh-lab__remote_exec"));
+	const tool = registry.snapshot().tools().find((x) => x.tool.name === "mcp__ssh-lab__remote_exec")!.tool as any;
+	assert.equal("host" in (tool.parameters?.properties ?? {}), false, "the model must not choose the host");
+	const result = await tool.execute({ command: "whoami" }, {} as any);
 	assert.equal(result.isError, false);
 	assert.match(JSON.stringify(result.output), /ran whoami on lab/);
 	assert.ok(authSeen.includes(`Bearer ${validToken}`));
@@ -162,12 +168,13 @@ test("without a portal config, an mcp.json entry named portal is an ordinary ser
 	await mcp.stopAll();
 });
 
-test("portal exposes only the allowlisted remote_exec (local_exec and hosts are never installed for the model)", async () => {
+test("portal exposes only the allowlisted remote_exec, and only under ssh-<host> (local_exec and hosts are never installed)", async () => {
 	const { registry, mcp } = setup(validToken);
 	await mcp.start();
 	try {
-		const names = toolNames(registry).filter((n) => n.startsWith("mcp__portal__"));
-		assert.deepEqual(names, ["mcp__portal__remote_exec"]);
+		assert.deepEqual(toolNames(registry).filter((n) => n.startsWith("mcp__portal__")), []);
+		const names = toolNames(registry).filter((n) => n.startsWith("mcp__ssh-"));
+		assert.deepEqual(names, ["mcp__ssh-lab__remote_exec"]);
 	} finally {
 		await mcp.stopAll();
 	}
