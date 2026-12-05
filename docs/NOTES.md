@@ -905,3 +905,14 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 
 - 2026-12-05 (agent_a, user request m00016): PR #67 closed as stale (old base; its commit re-landed in PR #68). PR #60 closed, not merged: About dialog already in main via PR #61 (6eb8b65); the rest of the branch would revert ~400 lines of later work. No PRs open after this.
 - 2026-12-05 (agent_a, user m00054): docs synced to main via PR #70 (merge 8779fea, head 5e04b08). Rule: NOTES and STATE changes go through a PR, never left uncommitted. Tests on branch: 516 pass.
+
+## Security audit fixes (agent/security-audit-fixes, 2026-12-05)
+- Scope: H1 (git token leak to other hosts) and the re-auth gates from the security audit (report kept outside the repo in .audit-tools/kit, which is gitignored). Accepted risks in SECURITY.md were not re-reported.
+- Decision: re-auth window stays 5 min per WebSocket connection (secret-store.ts REAUTH_WINDOW_MS). A reconnect locks again. The server sends reauthLeftMs, not an absolute time, so a skewed browser clock cannot extend the window.
+- Decision: the Settings dialog shows one unlock bar. Gated areas sit in fieldset[data-gated] and are disabled while locked. Chat-level controls (per-chat instructions, push-allow) are not moved.
+- Decision: "Lock now" button removed. A client-only lock would look like real locking while the server window stays open.
+- Decision: unlock errors ("That is not the app token.", "Too many tries…", reauth:true) show only in the unlock bar. Other errors still show in their own area.
+- Surprise: `pkill -f <pattern>` matched the agent's own shell and killed it (exit 143). Find the PID with `ss -ltnp | grep :PORT`.
+- Surprise: agent-browser batch does not expand `$(cat file)`; the literal text was typed into the field.
+- Test run: npm run typecheck && npm test → 526 pass, 0 fail (before merge).
+- Prod: not deployed. Prod stack (pi-durable-prod) not on this host; 192.168.1.10:8790 closed. Prod risks: non-github.com git remote fails pushes; gated actions ask for the app token. Deploy from main only (WORKFLOW.md rule 8), after the owner's go.
