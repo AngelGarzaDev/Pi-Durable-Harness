@@ -679,3 +679,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Cause: x-confine is enforced only on the exec cwd and on file/MCP paths. The bash command text is run by the shell, which is not confined. This matches the documented limit in DESIGN.md ("bash can run any command") but the user reasonably reads the switch as a folder boundary.
 - Not fixed yet: a proper fix needs an OS-level sandbox for bash (per-chat mount namespace or chroot in the runner), which needs container privileges and a design decision. A text filter on commands was rejected: it is easy to bypass (cd, variables, symlinks) and would give false confidence.
 - Decision needed from the user (see STATE.md "Needs you").
+
+## 2026-12-05 agent_b: bash sandbox for confined chats (branch agent/b-bash-confine)
+- Decision (user): option 1A, bubblewrap, with `seccomp=unconfined` on the runner (user approved). Reason: least Docker work for the user; no host bind mounts (bwrap mounts exist only inside the command's namespace).
+- runner/sandbox.ts builds the bwrap argv: only `/workspace/<folder>` is bound (as /workspace), system dirs read-only, private /tmp, pid/ipc/uts unshared, --die-with-parent. Orchestrator scopes are not sandboxed.
+- runner/server.ts: a confined chat's exec runs through bwrap; if bwrap is missing or its probe fails at startup, bash is REFUSED for confined chats (fail closed, never silently unsandboxed).
+- Dockerfile: runner installs `bubblewrap`. compose.yaml: runner gets `security_opt: seccomp=unconfined` (capabilities still dropped, no-new-privileges kept).
+- Dev container cannot run bwrap (no user namespaces, same restrictions as the runner), so the real-process test in tests/sandbox.test.ts skips here and must be run after `docker compose up -d --build`.
+- Surprise: a test asserting the literal `/workspace` is absent was wrong, because the sandbox path `/workspace` is a valid bind target; the assertion now checks bind sources.

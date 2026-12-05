@@ -31,7 +31,8 @@ COPY tsconfig.json ./
 COPY runner ./runner
 ENV NODE_ENV=production
 # git lets the model clone and commit inside /workspace. Installed as root, before switching to the app user.
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+# bubblewrap sandboxes bash for confined chats (runner/sandbox.ts). Needs seccomp=unconfined in compose.yaml.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap \
 	&& rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
 USER ${APP_UID}:${APP_GID}
