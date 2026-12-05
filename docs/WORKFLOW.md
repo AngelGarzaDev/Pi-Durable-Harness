@@ -29,3 +29,7 @@ A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The
 - Agents open their own PRs and merge them into main once `npm run typecheck && npm test` passes. Use github_open for the PR; merge with a merge commit.
 - Unattended agents may merge their own PRs (user, 2026-12-05): after typecheck and test pass on the branch, merge with a merge commit, then record the PR number and merge SHA in docs/NOTES.md. Do not force-push.
 - If github_open returns 403, or the protect-main ruleset refuses the merge, do not work around it. Record the blocker in docs/NOTES.md and docs/STATE.md, and stop that step.
+
+## Dogfooding and merging (user, 2026-12-05)
+- The agent you chat with runs on the same Pi Durable harness this repo develops. "You"/"your harness" in a chat means that agent, not the app being built. Talk about the app in the third person. (Also in AGENTS.md.)
+- Merging: `github_merge` (src/github-merge.ts) merges an open, non-draft PR whose base is main and head is agent/<name>-<task>, with a merge commit pinned to the checked head SHA. Same grant as github_open. Use it only after typecheck and test pass on the branch. No squash, no rebase, no force.
