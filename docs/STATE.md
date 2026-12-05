@@ -3,6 +3,9 @@
 agent_b: sidebar × hidden until row hover merged to main (PR #56, 18312a8e). Not yet deployed; needs visual check on dev.
 
 ## Current task
+About section (branch agent/b-about-dialog): About button + dialog with code attributions; bottom credit line removed. Tests pass (490/0). Committed; push pending.
+
+## Previous task
 Billion-context port (phases 1-2) on branch agent/a-billion-context-port: BC1-BC10 all done and committed.
 Merged origin/main (b7cc952, delete-chat and sandbox work) into the branch; resolved docs/STATE.md by rewriting it.
 DONE: PR #53 merged (c6cf6db); notes PR #54 merged (cf8e83d) on main. Dev deployed from main; healthz ok.

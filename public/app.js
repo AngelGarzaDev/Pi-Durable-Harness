@@ -782,6 +782,11 @@ document.getElementById("globalbtn").onclick = () => {
 	ws.send(JSON.stringify({ type: "api-keys-get" }));
 };
 
+// About dialog: the app's attributions (code credits and licences). Opened from the top bar.
+const aboutDlg = document.getElementById("aboutdlg");
+document.getElementById("aboutbtn").onclick = () => aboutDlg.showModal();
+document.getElementById("aboutclose").onclick = () => aboutDlg.close();
+
 // Home Assistant voice keys (in the global settings dialog). The plain key appears once, in voicenew.
 const voiceKeys = document.getElementById("voicekeys");
 const voiceForm = document.getElementById("voicekeyform");
