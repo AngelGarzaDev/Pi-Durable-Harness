@@ -1,7 +1,7 @@
 # STATE (rewritten 2026-12-05)
 
 ## Repo / branch
-/var/home/angel/Pi/durable-web. Branch agent/a-portal-admin (from origin/main, which has PR #17 and #18). Never push to main directly; PR then merge (docs/WORKFLOW.md).
+/var/home/angel/Pi/durable-web. Branch agent/a-state-pr19 (from origin/main; PR #19 and #20 merged). Never push to main directly; PR then merge (docs/WORKFLOW.md).
 
 ## Summary
 - Portal architecture rework (user m01542). Plan in docs/PLAN.md "Plan: portal architecture rework".
@@ -9,10 +9,10 @@
 - A2 done: portal container owns SSH key, host pins and hosts. Admin API deploy/portal/admin.py on :8001 (own token secrets/portal_admin_token). App calls it over HTTP (src/portal.ts) and no longer has an SSH client. Legacy key and pins are imported once on start (deploy/portal/start.sh).
 - A3 done: docs (DESIGN.md, NOTES.md), Dockerfile and compose cleanup (no portal-ssh volume in the app).
 - Keygen is now audited (src/server.ts, portal-audit.log), with a test.
-- Dev deploy verified 2026-12-05: /healthz ok; admin /status returns the imported key and hosts; deploy/portal/run-tests.sh 22 OK; npm run typecheck && npm test 352/352.
+- Dev deploy verified 2026-12-05 (also after the SELinux fix): /healthz ok; admin /status returns the imported key and hosts; deploy/portal/run-tests.sh 22 OK; npm run typecheck && npm test 352/352.
 
 ## Current task
-Open PR agent/a-portal-admin -> main, merge it (merge commit), then report to the user.
+None. A2/A3 merged (PR #19, merge 1abae90). Next: the review items above (optional, LOW) or the Needs-you items.
 
 ## How to run
 - npm run typecheck && npm test
