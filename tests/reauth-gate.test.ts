@@ -107,6 +107,7 @@ test("after the token is re-entered, the gated change goes through", async () =>
 	app.ws.send(JSON.stringify({ type: "secrets-reauth", token: TOKEN }));
 	const s = await waitFor(app.messages, "secrets");
 	assert.equal(s.reauthed, true);
+	assert.ok(s.reauthLeftMs > 0 && s.reauthLeftMs <= 5 * 60_000, "the time left is sent (not a clock time) so the page can count down");
 	app.messages.length = 0;
 	app.ws.send(JSON.stringify({ type: "api-key-create", label: "gate ok" }));
 	const created = await waitFor(app.messages, "api-key-created");

@@ -25,7 +25,7 @@ import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./
 import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
-import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.js";
+import { ANTHROPIC_SECRET_NAME, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
@@ -697,7 +697,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	const secretsReply = () => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set(["", ...knownFolders(), ...Object.keys(grants)])];
-		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => s.name !== ANTHROPIC_SECRET_NAME) ?? [], reauthed: isReauthed(reauthAt, Date.now()), folders, grants };
+		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => s.name !== ANTHROPIC_SECRET_NAME) ?? [], reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
 	};
 
 	socket.on("message", async (raw) => {
