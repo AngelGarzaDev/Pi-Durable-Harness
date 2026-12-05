@@ -1,0 +1,138 @@
+// billion-context tools for Pi Durable: compress, decompress, acp_status (BC5).
+// Ported from billion-context (acp-kernel) compress-tools.ts, MIT, https://github.com/ranxianglei/billion-context
+// PORT: folds are Durable entries with edits (folds.ts). Decompress writes a later "bc.unfold" entry whose edits
+// restore the originals: Durable keeps one edit per target, the last one in the transcript wins, so earlier
+// folds are never rewritten. Everything runs inside one commit (tx), so refs and folds are read consistently.
+import { defineTool, type ContextEdit, type EntryDraft, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
+import { obj, str } from "@earendil-works/pi-schema";
+import { assignEntryRefs } from "./refs.js";
+import { FOLD_KIND, planFold, type FoldData } from "./folds.js";
+import { parseCompressArgs } from "./parse-compress-input.js";
+
+export const COMPRESS_TOOL_NAME = "compress";
+export const DECOMPRESS_TOOL_NAME = "decompress";
+export const ACP_STATUS_TOOL_NAME = "acp_status";
+export const UNFOLD_KIND = "bc.unfold";
+const SCAN_PAGE = 500;
+
+export type UnfoldData = { fold: string; refs: string[] };
+
+/** Every transcript entry, oldest first (reads through the commit's transaction). */
+async function allEntries(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
+	const out: EntryRecord[] = [];
+	let cursor: Awaited<ReturnType<Tx["scanEntries"]>>["next"];
+	for (;;) {
+		const page = await tx.scanEntries({ conversationId, order: "ascending" }, SCAN_PAGE, cursor);
+		out.push(...page.items);
+		if (!page.next || page.items.length === 0) return out;
+		cursor = page.next;
+	}
+}
+
+/** Folds still in force: a fold is undone when an unfold entry names it. */
+export function activeFolds(entries: readonly EntryRecord[]): { id: string; data: FoldData }[] {
+	const undone = new Set<string>();
+	for (const e of entries) if (e.kind === UNFOLD_KIND && e.data) undone.add((e.data as unknown as UnfoldData).fold);
+	return entries
+		.filter((e) => e.kind === FOLD_KIND && e.data && !undone.has(String(e.id)))
+		.map((e) => ({ id: String(e.id), data: e.data as unknown as FoldData }));
+}
+
+export type StatusSummary = { modelEntries: number; lastRef: string | undefined; folds: number; foldedRefs: number };
+
+export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
+	const refs = assignEntryRefs(entries);
+	const folds = activeFolds(entries);
+	const foldedRefs = new Set(folds.flatMap((f) => f.data.refs));
+	const last = refs.ordered.at(-1);
+	return {
+		modelEntries: refs.ordered.length,
+		lastRef: last ? refs.refOf.get(last.id) : undefined,
+		folds: folds.length,
+		foldedRefs: foldedRefs.size,
+	};
+}
+
+function text(t: string, isError = false) {
+	return { output: [{ type: "text" as const, text: t }], isError };
+}
+
+export const compressTool = defineTool({
+	name: COMPRESS_TOOL_NAME,
+	description:
+		"Replace consumed conversation ranges with self-contained summaries you write, identified by their refs. " +
+		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
+		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them.",
+	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
+	async execute(args, api, context) {
+		const parsed = parseCompressArgs({ content: args.content });
+		if (parsed.ranges.length === 0) return text(`No valid ranges (${parsed.diagnostics.kind}). Use: m00150–m00220 topic, then the summary.`, true);
+		const conversationId = api.conversationId;
+		const result = await api.commit(async (tx) => {
+			const entries = await allEntries(tx, conversationId);
+			const refs = assignEntryRefs(entries);
+			const alreadyFolded = new Set(activeFolds(entries).flatMap((f) => f.data.refs));
+			const batch = new Set<string>();
+			const drafts: EntryDraft[] = [];
+			const lines: string[] = [];
+			for (const range of parsed.ranges) {
+				const plan = planFold(entries, range.startRef, range.endRef, range.summary);
+				if (!plan.ok) {
+					lines.push(`skipped ${range.startRef}–${range.endRef}: ${plan.error}`);
+					continue;
+				}
+				const clash = plan.refs.find((r) => alreadyFolded.has(r) || batch.has(r));
+				if (clash) {
+					lines.push(`skipped ${range.startRef}–${range.endRef}: ${clash} is already folded or in this call`);
+					continue;
+				}
+				plan.refs.forEach((r) => batch.add(r));
+				drafts.push(plan.draft);
+				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)`);
+			}
+			for (const d of drafts) await tx.appendEntry(conversationId, d);
+			return { folded: drafts.length, lines };
+		}, context);
+		return text(result.lines.join("\n") + (result.folded ? "" : "\nNothing folded."), result.folded === 0);
+	},
+});
+
+export const decompressTool = defineTool({
+	name: DECOMPRESS_TOOL_NAME,
+	description:
+		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150). Use search before decompressing to find the right ref.",
+	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }) }),
+	async execute(args, api, context) {
+		const conversationId = api.conversationId;
+		const result = await api.commit(async (tx) => {
+			const entries = await allEntries(tx, conversationId);
+			const refs = assignEntryRefs(entries);
+			const fold = activeFolds(entries).find((f) => f.data.refs.includes(args.ref.toLowerCase()));
+			if (!fold) return { error: `${args.ref} is not inside an active fold.` };
+			const edits: ContextEdit[] = [];
+			for (const ref of fold.data.refs) {
+				const original = refs.entryOf.get(ref);
+				if (original?.model) edits.push({ target: original.id, action: "replace", messages: original.model });
+			}
+			const data: UnfoldData = { fold: fold.id, refs: fold.data.refs };
+			await tx.appendEntry(conversationId, { kind: UNFOLD_KIND, data: data as unknown as EntryDraft["data"], edits });
+			return { refs: fold.data.refs };
+		}, context);
+		if (result.error !== undefined) return text(result.error, true);
+		return text(`Restored ${result.refs[0]}–${result.refs.at(-1)} (${result.refs.length} entries).`);
+	},
+});
+
+export const acpStatusTool = defineTool({
+	name: ACP_STATUS_TOOL_NAME,
+	description: "Show how many transcript entries have refs, how many folds are active, and the newest ref.",
+	parameters: obj({}),
+	replay: "safe",
+	async execute(_args, api, context) {
+		const conversationId = api.conversationId;
+		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId)), context);
+		return text(
+			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Active folds: ${s.folds}, refs folded: ${s.foldedRefs}.`,
+		);
+	},
+});

@@ -40,6 +40,7 @@ export function assignEntryRefs(entries: readonly EntryRecord[]): RefMap {
 	const ordered: EntryRecord[] = [];
 	for (const entry of entries) {
 		if (!entry.model || entry.model.length === 0) continue;
+		if (entry.kind === "pi.system") continue; // the system prompt is not conversation; it is never folded or numbered
 		const ref = indexToRef(ordered.length + 1);
 		refOf.set(entry.id, ref);
 		entryOf.set(ref, entry);

@@ -771,3 +771,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: faux provider response factories receive a TranscriptContext with `messages`; the test reads them to see what Durable sent.
 - Live haiku call: none. Faux provider covers the fold path. Cost 0.
 - Tests: tests/bc-view.test.ts (5). Full suite 462/462, typecheck clean.
+
+## BC5 billion-context tools (2026-12-05)
+- Decision: compress/decompress/acp_status are defineTool tools in src/billion-context/tools.ts. decompress appends a bc.unfold entry with edits restoring each originally folded entry's model messages. Reason: Durable keeps one edit per target and the last entry in the transcript wins (pi-durable context.js deriveRange), so undo needs no history rewrite. Earlier note that "edits cannot be undone" was wrong.
+- Surprise: the open compress tool call is itself the newest model entry, so no "open tool call" guard is needed. planFold already refuses ranges whose tool call has its result outside the range.
+- Surprise: the summary text also appears in the compress call's arguments, so tests match `"text":"<summary>"` to see the fold message only.
+- Surprise: registering tools makes Durable write a pi.system entry with model messages. Refs now skip pi.system (src/billion-context/refs.ts), which also keeps the system prompt from being folded.
+- Fixed: a tool-result type narrowing error, by `result.error !== undefined`.
+- Suite: `npm test` 465/465, typecheck clean. No live API calls.
