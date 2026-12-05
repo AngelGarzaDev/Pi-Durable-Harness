@@ -887,3 +887,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - New chat in a folder with no AGENTS.md now writes one with a title and the workspace location (`newAgentsFileText`). An existing file is never overwritten; legacy workspace text still migrates first.
 - The location line is also always sent in the system prompt (`composeInstructions(extra, location)`, after the base prompt), so it survives edits to AGENTS.md and compaction.
 - A `npm test` build-check failure seen once during this work did not reproduce: three full runs on this branch and one on main all exit 0 (489 passing).
+
+## Sandbox path matches the prompt (2026-12-05, agent_a, branch agent/a-sandbox-path)
+- Problem: the prompt and location line said the workspace is /workspace/<folder>, but bash in a folder chat was bind-mounted at /workspace (runner/sandbox.ts) and its hint said "/workspace here". File tools used /workspace/<folder>. Model saw two names.
+- Decision: bind the folder at its virtual path /workspace/<folder> and --chdir there (sandboxArgv takes virtualRoot; sandboxArgvForDir takes mount, default /workspace for the startup probe). Other folders stay invisible, so /workspace/other still fails. Chats with no folder are unchanged.
+- src/prompt.ts names no path; the per-chat location line (workspaceLocationText) is the only place. Root chat now always gets the location line (src/server.ts applyChat, not only when it has instructions).
+- Tests: tests/sandbox.test.ts (argv binds /workspace/alpha; real bwrap: pwd is /workspace/alpha; sibling refused); tests/prompt-workspace.test.ts (base prompt has no /workspace; folder prompt has one path). npm test 516 pass.
+- Live check (scripts/live-sandbox-check.mjs, claude-haiku-5-5, limit 100000, 6 rounds, about 0.05 USD, dev deploy): `cat mine.txt` ok; `cat ../sbx-beta/secret.txt` -> "No such file or directory" with the sandbox hint naming /workspace/sbx-alpha; `ls /workspace` -> sbx-alpha only. `ps` not in the runner image (pre-existing).

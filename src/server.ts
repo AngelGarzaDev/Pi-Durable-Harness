@@ -260,7 +260,8 @@ async function handleOpenAi(req: import("node:http").IncomingMessage, res: impor
 	if (result.status !== 200) return send(result.status, errorBody(result.content, "server_error"));
 	return send(200, completionBody(parsed.model, result.content));
 }
-if (effectiveInstructions(root.id)) await applyChat(root, root.id);
+// Always: the workspace location is part of every chat's instructions, even with no instructions of its own.
+await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
