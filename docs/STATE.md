@@ -51,3 +51,7 @@ Waiting for: merge of PR #36 (merge commit). No merge tool is available to agent
 - Merged to main: PR #29 Allow always (fe0e168), PR #34 NOTES (merge), PR #35 github_merge only into non-main branches, pinned to sha (7c0f2b8). Closed #27 and #31 (superseded).
 - Open: PR #36 (agent_b, workspace confinement), not ours.
 - Waiting on user: goal 13.5 live check (one claude-haiku-5-5 call, needs OK); TrueNAS pull+rebuild for 502 fix (needs OK); 36 old test chats (no delete API); PROD_BIND default in deploy/production.
+
+## Update 2026-12-05 (agent_a, later)
+- github_merge may now merge into main (owner decision 31 revised, user m02877). Gates: pinned head sha, clean mergeable_state, no forks. No approval card. Merged PR #38 (merge commit on main, head 4c087cb). Suite 425/425 on main.
+- Open: 13.5 live SSH check (needs one claude-haiku-5-5 call, user OK); TrueNAS pull+rebuild for the 502 fix (user OK); 36 old test chats (no delete API); PROD_BIND default in deploy/production.
