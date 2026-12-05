@@ -725,3 +725,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Dev test network: after every `docker compose up`, check `docker exec pi-durable-web-portal-1 getent hosts pi-ssh-test-target-1`; if it fails, run `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`.
 - This docs commit (agent_a, branch agent/a-notes-bwrap) restores agent_b's bwrap decision notes, which were lost in an earlier merge of main into the branch.
 - Known flake (agent_a, 2026-12-05): one full `npm test` run failed `tests/preflight.test.ts` "the repository manifest passes" with "secret 'master_key' ... not declared under top-level secrets" (compose.yaml declares master_key). Not reproduced in 4 later full runs or 2 single-file runs. Cause not found; the test was not changed. If it returns, check whether something rewrote compose.yaml during the run.
+
+## RULE (user, 2026-12-05): never trigger a credential prompt
+- Never run `git push`, `git fetch` or `git pull` against GitHub without the one-off askpass script and `GIT_TERMINAL_PROMPT=0`. Without them git falls back to the desktop askpass (`/usr/libexec/openssh/gnome-ssh-askpass`) or asks for a Username in a window, which can halt the whole unattended run when the user is not present.
+- Seen 2026-12-05: a `git push` without GIT_ASKPASS failed with "unable to read askpass response from gnome-ssh-askpass" and "could not read Username". It did no harm, but it could have blocked.
+- Pattern to use: write the askpass script to /tmp, `chmod 700`, run `GIT_ASKPASS=/tmp/askpass-a.sh GIT_TERMINAL_PROMPT=0 timeout 120 git push ...`, then `rm -f` the script. If the push still prompts or fails, stop and record it in STATE.md; do not retry with a different prompt method.
