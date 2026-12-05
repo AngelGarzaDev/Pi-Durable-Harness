@@ -940,3 +940,10 @@ Suggested changes (not made; need user decision):
 - Default context limit 100,000 tokens (src/settings.ts DEFAULT_CONTEXT_LIMIT).
 - Fixed overhead for a fresh chat is therefore roughly 1,300 tokens. The token-limit hit is most likely history growth across a long session, not the first request.
 - No model calls made.
+
+## 2026-12-05 threads step 1 result (agent_b)
+- tests/threads-tools.test.ts: fake Anthropic endpoint, no live calls, cost 0.
+- pi-ai reads tools only from transcript system messages (toolsAdded), not context.tools. An earlier version of the test passed tools the wrong way and proved nothing.
+- Result: first request = create, carries tools; second = continue, omits tools by design. The test proves the omission, not that the real server keeps tools. That needs one live call (step 3).
+- Import path: @earendil-works/pi-ai/api/anthropic-messages (the dist/ path is blocked by the exports map).
+- Full suite: 523 pass, 0 fail, 6 skipped (bwrap/ssh-keygen/python missing here). One intermittent failure in delete-chat-ws did not recur.
