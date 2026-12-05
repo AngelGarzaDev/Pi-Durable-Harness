@@ -1,10 +1,19 @@
 // Approval card for git_push. Pure functions, so tests can load this file without a browser.
 
 // The WebSocket message that decides a push. Returns null when the push has no id to decide.
-export function pushDecisionMessage(push, approve) {
+// allowAlways only counts with an approval: a rejection never saves a standing permission.
+export function pushDecisionMessage(push, approve, allowAlways = false) {
 	if (!push || typeof push.taskId !== "number" || typeof push.key !== "string") return null;
-	return { type: "push-decide", taskId: push.taskId, key: push.key, approve: approve === true };
+	const ok = approve === true;
+	return { type: "push-decide", taskId: push.taskId, key: push.key, approve: ok, allowAlways: ok && allowAlways === true };
 }
+
+// The three choices on a push card. Allow always is listed last and says what it covers.
+export const PUSH_CHOICES = [
+	["Approve push", true, false],
+	["Allow always for this chat", true, true],
+	["Reject", false, false],
+];
 
 // Heading line: what is pushed, how many commits, and how many files, with the cut-off noted.
 export function pushSummaryLine(push) {

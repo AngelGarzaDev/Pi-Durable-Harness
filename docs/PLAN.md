@@ -162,3 +162,5 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [x] 13.4 Docs: docs/UPGRADING.md (rename, folder default), docs/DESIGN.md, docs/NOTES.md, README.
 - [x] 13.5 Live check on dev (done 2026-12-05: new folders saved enabledMcp []; ssh-lab toggled on; lab2/truenas off): add/see ssh-lab toggle in folder, run remote_exec on lab (test target), turn off, confirm tool gone.
 
+## Plan: Allow always for pushes (agent_b, 2026-12-05)
+- [x] AA1 "Pushes without asking" is a per-chat setting: when on, git_push from that chat skips the approval card (the fast-forward check and transcript result still run). Approve card gets an "Allow always for this chat" choice (approve only, a rejection never turns it on). Turning it on or off needs the app token window; audited. Stored in DATA_DIR/push-allow.json (fail closed). Files: src/push-allowlist.ts, src/push-approval.ts, src/harness.ts, src/server.ts, public/push-view.js, public/app.js, public/index.html. Tests: tests/push-approval.test.ts (4 new). Branch agent/b-push-allow-always.

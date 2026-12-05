@@ -35,5 +35,5 @@ Branch: agent/a-ssh-toggle (commit 752d6e0). Next: push, PR, merge.
 
 ## agent_b: Allow always for pushes (PR #27)
 - Per-chat "Pushes without asking" switch (push-allow.json, fail closed). Card choice "Allow always for this chat" (approve only). Re-auth + audit. PLAN AA1.
-- Branch agent/b-push-allow-always. PR #27 was open but conflicted with main (docs only); rebased and resolved here.
-- Next: push, confirm PR is mergeable, merge with a merge commit after typecheck+test. Host redeploy of update-bar fix + this change still needs the user (`docker compose up -d --build`).
+- Branch agent/b-push-allow-always. PR #27 conflicted with main (docs only); rebased and resolved.
+- Next: push, confirm PR mergeable, merge with a merge commit after typecheck+test. Host redeploy of update-bar fix + this change still needs the user (`docker compose up -d --build`).
