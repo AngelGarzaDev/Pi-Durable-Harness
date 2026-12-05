@@ -557,3 +557,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - A3: the app image no longer installs openssh-client or creates /portal-ssh; the Dockerfile uid pin remains for the local volumes (named volumes, owned by APP_UID). Dockhand stack (deploy/dockhand/compose.yaml) has no portal service yet; add it before using the remote tools there.
 - Open: review items from /tmp/review-findings.md (2-15) not yet folded (see STATE.md).
 - 2026-12-05 agent_a: pushed agent/a-portal-admin (commits 2253464, 741bccc), opened PR #19 and merged it to main as merge commit 1abae904 via the GitHub API after typecheck + npm test passed. Review item 5 (keygen audit) fixed in the same PR.
+
+## 2026-12-03 agent_b: update bar stayed visible (fix on agent/b-fix-update-bar)
+- Bug: "A newer version of Pi Durable is running. Reload to update." showed even when the build matched.
+  Cause: the bar had an inline `style="display:flex"`, which beats the `hidden` attribute.
+- Fix: display moved into a `#updatebar` CSS rule; `[hidden]{display:none !important}` added. Tests: tests/update-bar.test.ts (2).
+- No browser runs in the test suite, so the test checks the served markup and CSS, not the rendered pixels.
