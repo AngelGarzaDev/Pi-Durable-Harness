@@ -833,3 +833,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Tokens reported in transcript usage: input 18, output 123 (summed from assistant messages, cache counts not included). Cost approx. a few cents; haiku pricing not checked offline, so not computed exactly.
 - Caveat: the recall check does not prove the originals were removed from the request; a stricter check needs a request-body capture (not done).
 - Surprise: the model's first compress attempt used the right tool name without help; no retries needed.
+- Push/PR (2026-12-05, agent a): branch agent/a-billion-context-port pushed (range b7cc952..3d3fe8d incl. merge of origin/main), PR #53 opened and merged with merge commit c6cf6db into main. Tests 488/488 before push. Token via one-off askpass, deleted; no token written to disk.
