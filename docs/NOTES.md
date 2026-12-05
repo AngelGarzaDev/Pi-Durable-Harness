@@ -653,3 +653,6 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Lesson: changing a default in a deployed stack is breaking even when the change is "safer". The upgrade note alone did not stop the 502.
 - Check: dev `docker compose up -d --build app` -> 0.0.0.0:8787; `curl http://<enp6s0 address>:8787/healthz` returns 200. No model calls.
 - PROD_BIND in deploy/production still defaults to 127.0.0.1 (separate stack, not changed; ask if wanted).
+
+## 2026-12-05 agent_a: merged PR #29 (Allow always) — merge commit fe0e168
+- Branch agent/b-push-allow-always-v2 at 2 fixes (ac3d320, 105f7aa) + merge of origin/main (conflicts in NOTES/PLAN/STATE resolved by keeping both sides; stale "APP_BIND defaults to 127.0.0.1" line dropped). Suite 384/384 before merge. Merged with a merge commit via API (no force-push). PR #27 closed earlier.
