@@ -200,3 +200,9 @@ Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope
 - [x] BC9 Live check with claude-haiku-5-5 (context limit 100000): scripts/bc-live-check.mts, 4 turns, one real compress; fold created (m00001-m00004), later answer recalled both words. Cost: a few cents (see NOTES).
 - [x] BC10 Docs: README (Fold context section), BILLION-CONTEXT-PORT status, NOTES, STATE; typecheck + test; PR and merge (see NOTES for PR number).
 Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: absorb, cache report.
+
+## Feature request: pin folders (agent_b, 2026-12-05, branch agent/b-pin-folders)
+- [x] PF1 Storage and ordering helpers: src/folder-pins.ts, public/folder-pins.js. Tests tests/folder-pins.test.ts (9).
+- [x] PF2 Server: folder-pin and folder-move messages, pinned list in chats message, folder-pins.js on the static allowlist. Tests tests/folder-pins-ui.test.ts (3).
+- [x] PF3 Browser: pin button per folder, up/down arrows on pinned folders, pinned folders at the top.
+- [ ] PF4 Browser check on dev (needs sign-in; not done by agent).

@@ -894,3 +894,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - src/prompt.ts names no path; the per-chat location line (workspaceLocationText) is the only place. Root chat now always gets the location line (src/server.ts applyChat, not only when it has instructions).
 - Tests: tests/sandbox.test.ts (argv binds /workspace/alpha; real bwrap: pwd is /workspace/alpha; sibling refused); tests/prompt-workspace.test.ts (base prompt has no /workspace; folder prompt has one path). npm test 516 pass.
 - Live check (scripts/live-sandbox-check.mjs, claude-haiku-5-5, limit 100000, 6 rounds, about 0.05 USD, dev deploy): `cat mine.txt` ok; `cat ../sbx-beta/secret.txt` -> "No such file or directory" with the sandbox hint naming /workspace/sbx-alpha; `ls /workspace` -> sbx-alpha only. `ps` not in the runner image (pre-existing).
+
+## 2026-12-05 agent_b: pinned folders (branch agent/b-pin-folders)
+- Pins are stored on the server (DATA_DIR/folder-pins.json, ordered list of folder names), not in the browser, so every browser sees the same top of the sidebar. Only names that look like folder names are kept.
+- Pin button sits beside the gear and + buttons (same size and style, same place as the delete control's row); pinned folders get up/down arrows to reorder pins. Arrows instead of drag-and-drop: they work with the keyboard and on touch screens.
+- A pin is only accepted for a folder some chat uses (same rule as workspace-config). The no-folder group cannot be pinned.
+- Pinned folders keep the saved pin order at the top; unpinned folders keep the newest-first order below.
+- public/folder-pins.js is pure (no DOM); src/folder-pins.ts mirrors pinnedSet/pinnedMove for the server; the test checks both agree.

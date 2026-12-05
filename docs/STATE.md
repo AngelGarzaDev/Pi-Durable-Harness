@@ -1,18 +1,18 @@
 # STATE (2026-12-05)
 
-agent_a: sandbox path consistency (branch agent/a-sandbox-path). Bash in a folder chat now runs at /workspace/<folder>, the same path the file tools and the location line use. Prompt names no path; only the location line does.
+agent_b: pinned folders (branch agent/b-pin-folders, from origin/main dc01a52).
+Pin button per folder in the sidebar; pinned folders go to the top and reorder with up/down arrows. Stored server-side in DATA_DIR/folder-pins.json.
 
 ## Current task
-Commit, push the branch, open PR into main, merge with a merge commit once `npm run typecheck && npm test` passes on the head. Record PR number and merge SHA in docs/NOTES.md.
+Commit, push to origin (agent/b-pin-folders), open a PR. Merge only after tests pass.
 
 ## How to run
-- npm run typecheck && npm test
+- npm run typecheck && npm test (528 tests; 6 skipped by design)
 - Dev deploy: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz returns ok.
-- Live sandbox check: scripts/live-sandbox-check.mjs (see NOTES 2026-12-05).
 
 ## Known / open
-- Scroll-follow (agent/scroll-follow, PR #66 merged) not checked in a real browser.
-- `ps` missing in runner image (pre-existing, harmless).
+- Browser check of pin and arrows not done (needs sign-in). Check: pin a folder, reorder, reload page, pins stay.
+- Working tree was on agent/b-workspace-location when this started; that branch is untouched.
 
 ## Needs you
-- Nothing blocking.
+- Deploy dev to see the pin buttons.

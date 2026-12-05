@@ -33,6 +33,7 @@ import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chat
 import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
+import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
 import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
@@ -67,6 +68,9 @@ type ClientMessage =
 	// Workspace (folder) settings. The folder's rules are its AGENTS.md; the folder must be one a chat uses.
 	| { type: "workspace-get"; folder: string }
 	| { type: "workspace-config"; folder: string; config: unknown }
+	// Pinned folders (sidebar): pin or unpin one folder, or move a pinned folder up/down.
+	| { type: "folder-pin"; folder: string; pinned: boolean }
+	| { type: "folder-move"; folder: string; dir: number }
 	| { type: "workspace-agents-get"; folder: string }
 	| { type: "workspace-agents-save"; folder: string; text: string }
 	| { type: "review"; on?: boolean; reviewerModel?: string }
@@ -265,7 +269,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "chat-width.js", "scroll-follow.js", "ws-url.js", "vendor/marked.esm.js", "vendor/purify.es.mjs"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "scroll-follow.js", "ws-url.js", "vendor/marked.esm.js", "vendor/purify.es.mjs"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -409,7 +413,9 @@ async function allConversations(): Promise<ConversationRecord[]> {
 
 // All chats in the harness, with titles and the fork parent. The root chat is listed too.
 // granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[]; granted: string[]; mainId: number }> {
+let folderPins: string[] = loadFolderPins(config.dataDir);
+
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[]; granted: string[]; pinned: string[]; mainId: number }> {
 	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)));
 	const chats = records.map((r) => ({
 		id: r.id,
@@ -419,7 +425,7 @@ async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: 
 	}));
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
-	return { type: "chats", chats, granted, mainId: root.id };
+	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id };
 }
 
 // Creates /workspace/<name> on the runner (mkdir -p). Returns false when the runner refuses or cannot be reached.
@@ -866,6 +872,14 @@ wss.on("connection", async (socket: WebSocket) => {
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				send(await workspaceReply(folder));
+			} else if (msg.type === "folder-pin" || msg.type === "folder-move") {
+				// Sidebar pins. The folder must be one a chat uses (or the no-folder group, which cannot be pinned).
+				const folder = typeof msg.folder === "string" ? msg.folder : "";
+				if (!folder || !Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
+				if (msg.type === "folder-pin") folderPins = pinnedSet(folderPins, folder, msg.pinned === true);
+				else if (folderPins.includes(folder)) folderPins = pinnedMove(folderPins, folder, msg.dir === -1 ? -1 : 1);
+				saveFolderPins(config.dataDir, folderPins);
+				send(await chatList());
 			} else if (msg.type === "workspace-config") {
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
