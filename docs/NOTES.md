@@ -883,3 +883,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Text lives in runner/sandbox.ts as SANDBOX_UNAVAILABLE_MESSAGE (not runner/server.ts: importing server.ts starts the listener on port 7000, which broke the test).
 - Test: tests/sandbox-unavailable.test.ts (wording check always runs; end-to-end check runs where bwrap is absent, skips here where it works).
 - Revised per user: the message now leads with the folder restriction ("/workspace is only this chat's folder, not the whole workspace; the parent directory and other folders are not visible"), then the missing bwrap, then the fix (Orchestrator or operator). Same test file, extra wording checks.
+- Shortened per user: the hint is one line, "bash is limited to /workspace/<folder>. ...", built by sandboxUnavailableMessage(folder) in runner/sandbox.ts.

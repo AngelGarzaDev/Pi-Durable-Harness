@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
-import { sandboxArgv, sandboxArgvForDir, sandboxHint, SANDBOX_UNAVAILABLE_MESSAGE } from "./sandbox.js";
+import { sandboxArgv, sandboxArgvForDir, sandboxHint, sandboxUnavailableMessage } from "./sandbox.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
@@ -277,7 +277,7 @@ async function handleReaderOp(body: { handle: string; op: string; args: any[] })
 // Only string commands run through the shell; argv commands are passed to bwrap directly (no shell parsing).
 async function runSandboxed(command: string | string[], hostCwd: string, ctx: Context, options: any, scope: Scope): Promise<unknown> {
 	if (!BWRAP_AVAILABLE) {
-		return { ok: false, error: { kind: "exec", code: "sandbox_unavailable", message: SANDBOX_UNAVAILABLE_MESSAGE } };
+		return { ok: false, error: { kind: "exec", code: "sandbox_unavailable", message: sandboxUnavailableMessage(scope.folder) } };
 	}
 	const shell = ["/bin/sh", "-c"];
 	const argvInner = typeof command === "string" ? [...shell, command] : command;

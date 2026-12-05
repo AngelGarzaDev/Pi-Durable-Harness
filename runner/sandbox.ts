@@ -45,12 +45,8 @@ export function sandboxHint(output: string, folder: string): string | undefined 
 	return lines.length === 0 ? undefined : lines.join("\n");
 }
 
-// Tool-result text for a confined chat when bwrap is missing. It is read by the model. It names the folder
-// restriction first, because that is why the chat cannot see more: /workspace here is only this chat's folder.
-export const SANDBOX_UNAVAILABLE_MESSAGE =
-	"bash did not run. This chat is confined to its own folder: /workspace is only that folder, not the whole workspace, " +
-	"so other folders and the parent directory are not visible here. The runner also cannot start the sandbox (bwrap) that enforces this, " +
-	"so the command was refused. Nothing was executed and no files changed. Do not retry bash or try to reach other folders. " +
-	"Use the read, write and edit tools on files inside /workspace. " +
-	"To run shell commands or see the whole workspace, the user must turn on Orchestrator for this folder (folder settings), " +
-	"or ask the operator to enable the sandbox on the runner.";
+// Short hint for the model when a confined chat's bash cannot run (bwrap missing). It names the chat's folder,
+// because that is the limit the model is hitting.
+export function sandboxUnavailableMessage(folder: string): string {
+	return `bash is limited to /workspace/${folder}. The sandbox is unavailable, so this command did not run. Use read, write and edit, or ask the user to turn on Orchestrator for this folder.`;
+}
