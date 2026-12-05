@@ -37,3 +37,15 @@ export async function readFolderAgents(env: Pick<RemoteExecutionEnv, "exec">, fo
 	if (text.length > AGENTS_MAX_CHARS) return { error: `${AGENTS_FILE} is longer than ${AGENTS_MAX_CHARS} characters. Shorten it or paste the part you need.` };
 	return { found: true, text };
 }
+
+// The workspace location line. Written into a new folder's AGENTS.md and always added to the model's instructions,
+// so the model knows where it works even if the file is edited or compacted away. A chat with no folder uses the root.
+export function workspaceLocationText(folder: string | undefined, workspaceRoot = "/workspace"): string {
+	const where = folder ? `${workspaceRoot}/${folder}` : workspaceRoot;
+	return `Your workspace for this chat is ${where}. Read and write files there; bash starts there.`;
+}
+
+// The AGENTS.md written for a folder that has none yet: a title and the location line. Users can edit it freely.
+export function newAgentsFileText(folder: string, workspaceRoot = "/workspace"): string {
+	return `# ${folder}\n\n${workspaceLocationText(folder, workspaceRoot)}\n`;
+}

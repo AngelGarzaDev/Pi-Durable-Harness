@@ -248,11 +248,16 @@ test("saving the rules writes AGENTS.md in the folder and the model sees it on t
 	assert.equal(next.instructions, "");
 });
 
-test("a folder with no AGENTS.md has no rules, and the dialog says so", async () => {
+test("a folder with no AGENTS.md gets the autofilled file on a new chat; the dialog shows it", async () => {
 	await ask({ type: "new", folder: "barefolder" }, "open");
 	const got = await ask({ type: "workspace-agents-get", folder: "barefolder" }, "workspace-agents");
-	assert.equal(got.found, false);
-	assert.equal(got.text, "");
+	assert.equal(got.found, true);
+	assert.match(got.text, /Your workspace for this chat is \/workspace\/barefolder\./);
+});
+
+test("the rules dialog refuses a folder no chat uses (no AGENTS.md is read for it)", async () => {
+	const reply = await ask({ type: "workspace-agents-get", folder: "neverused" }, "error");
+	assert.match(reply.message, /No chat uses that folder/);
 });
 
 test("old workspace text is moved into AGENTS.md the first time the folder is used", async () => {

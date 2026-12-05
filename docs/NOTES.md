@@ -883,3 +883,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - No "working" flag is needed: the rule applies on every render, because outside a run nothing new arrives, so it only matters while the answer streams. Idle renders no longer yank a reader who scrolled up.
 - render() clears the transcript, so it restores the old scrollTop with behavior "instant" when not following (a smooth scroll would animate from 0).
 - Tests: tests/scroll-follow.test.ts (pure rule). Browser behaviour not checked interactively; dev deploy done with docker compose up -d --build (healthz ok).
+## agent_b: workspace location in AGENTS.md and instructions
+- New chat in a folder with no AGENTS.md now writes one with a title and the workspace location (`newAgentsFileText`). An existing file is never overwritten; legacy workspace text still migrates first.
+- The location line is also always sent in the system prompt (`composeInstructions(extra, location)`, after the base prompt), so it survives edits to AGENTS.md and compaction.
+- A `npm test` build-check failure seen once during this work did not reproduce: three full runs on this branch and one on main all exit 0 (489 passing).

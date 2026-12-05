@@ -27,10 +27,13 @@ export function saveChatInstructions(dataDir: string, map: ChatInstructions): vo
 }
 
 // The text sent to the model: the base prompt, then this chat's extra instructions if there are any.
-export function composeInstructions(extra: string | undefined): string {
+// The workspace location (see workspaceLocationText) is a system rule, so it sits after the base prompt, not in the
+// person's block. The person's own text, if any, follows.
+export function composeInstructions(extra: string | undefined, location?: string): string {
+	const base = location ? `${INSTRUCTIONS}\n\n${location}` : INSTRUCTIONS;
 	const text = (extra ?? "").trim();
-	if (!text) return INSTRUCTIONS;
-	return `${INSTRUCTIONS}\n\nInstructions from the person for this chat. Follow them unless they conflict with the rules above:\n${text}`;
+	if (!text) return base;
+	return `${base}\n\nInstructions from the person for this chat. Follow them unless they conflict with the rules above:\n${text}`;
 }
 
 // Returns an error message, or undefined when the text is acceptable.
