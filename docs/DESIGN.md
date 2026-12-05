@@ -121,6 +121,15 @@ Known limits:
   workspace contents could be. An allowlist proxy is not built.
 - Anything written to `/workspace` is visible to any later process that mounts that volume.
 
+## Per-folder confinement (agent_b)
+A chat in folder F may only read, write, stage and run commands (exec cwd, MCP cwd) under /workspace/F. Each folder has
+an "orchestrator" switch (default off, `orchestrator` in workspace-config.json). When on, chats in F may use the whole
+/workspace (the parent and every subfolder). The app sends the scope on every runner call as the `x-confine` JSON
+header ({folder, orchestrator}), read live per call so a change applies at the next tool call. The runner is the
+enforcer: `runner/confine.ts` decides, and `insideWorkspace` in `runner/server.ts` applies it per request through
+AsyncLocalStorage. A malformed scope is refused with 400, never widened. Chats with no folder keep the old behaviour.
+Limit: bash can run any command, so enforcement covers the cwd of exec and MCP, not what the command itself reads.
+
 ## Remote machines (portal)
 
 Trust boundary added with the `portal` container (see NOTES P0-P5). The model can run commands on any SSH host the user

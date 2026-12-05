@@ -1,6 +1,7 @@
 // App-side ExecutionEnv that forwards file and shell operations to the runner container over HTTP.
 // Only the operations the coding tools use are implemented; the rest return a not_supported error.
 import type { Context } from "@earendil-works/chord/context";
+import type { ConfineScope } from "../confine.js";
 import {
 	err, ok, ExecutionError, FileError, type BinaryReader, type ExecutionEnv, type FileInfo,
 	type Result, type ShellExecOptions, type ShellExecResult, type LineScan,
@@ -35,9 +36,15 @@ const notSupported = (name: string) => async (..._args: any[]): Promise<any> =>
 export class RemoteExecutionEnv implements ExecutionEnv {
 	readonly id: string;
 	cwd: string;
-	constructor(private readonly baseUrl: string, private readonly token: string, cwd = "/workspace") {
+	// scope: the chat's confinement, sent as x-confine on every runner request (see runner/confine.ts). Undefined means
+	// the workspace-wide behaviour. Read at each call, so a folder setting change applies at the next tool call.
+	constructor(private readonly baseUrl: string, private readonly token: string, cwd = "/workspace", private readonly scope: () => ConfineScope | undefined = () => undefined) {
 		this.id = `runner:${baseUrl}`;
 		this.cwd = cwd;
+	}
+	private headers(): Record<string, string> {
+		const scope = this.scope();
+		return { "content-type": "application/json", authorization: `Bearer ${this.token}`, ...(scope ? { "x-confine": JSON.stringify(scope) } : {}) };
 	}
 
 	private async post<T>(path: string, body: unknown, context?: Context): Promise<Wire<T>> {
@@ -45,7 +52,7 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 		const timeout = AbortSignal.timeout(30_000);
 		const response = await fetch(`${this.baseUrl}${path}`, {
 			method: "POST",
-			headers: { "content-type": "application/json", authorization: `Bearer ${this.token}` },
+			headers: this.headers(),
 			body: JSON.stringify(body),
 			signal: context?.abortSignal ? AbortSignal.any([context.abortSignal, timeout]) : timeout,
 		});
@@ -90,7 +97,7 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 		try {
 			const response = await fetch(`${this.baseUrl}/v1/exec`, {
 				method: "POST",
-				headers: { "content-type": "application/json", authorization: `Bearer ${this.token}` },
+				headers: this.headers(),
 				body: JSON.stringify({ command, options: { ...rest, onOutput: undefined } }),
 				signal: controller.signal,
 			});

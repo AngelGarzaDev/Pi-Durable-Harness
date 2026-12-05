@@ -656,3 +656,16 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 
 ## 2026-12-05 agent_a: merged PR #29 (Allow always) — merge commit fe0e168
 - Branch agent/b-push-allow-always-v2 at 2 fixes (ac3d320, 105f7aa) + merge of origin/main (conflicts in NOTES/PLAN/STATE resolved by keeping both sides; stale "APP_BIND defaults to 127.0.0.1" line dropped). Suite 384/384 before merge. Merged with a merge commit via API (no force-push). PR #27 closed earlier.
+- 2026-12-05 agent_b: github_merge tool added (src/github-merge.ts, wired in src/harness.ts, grant-gated like github_open). Merges only an open, non-draft PR into main whose head is agent/<name>-<task>, with merge_method "merge" and the checked head SHA pinned. Tests: tests/github-merge.test.ts (8). Full suite 382 pass, 0 fail, 3 skipped. Not yet live-tested against GitHub (needs a merge-able PR; agent_a is merging #29).
+- 2026-12-05 agent_b: docs now state the dogfooding rule (the chat agent runs on this harness; "you" means that agent) in docs/WORKFLOW.md, not only AGENTS.md.
+- 2026-12-05 agent_b: PUSH agent/b-github-merge-v2 (6 commits, rebased on origin/main 5f6090a). First push agent/b-github-merge (7f9126a) was pre-rebase and could not fast-forward; not force-pushed. PR #31 opened. PR #31 overlaps PR #29 (includes its commits); merge #29 first, then #31 with a merge commit.
+
+## Per-folder confinement (agent_b, branch agent/b-folder-confinement)
+- Scope is sent as an `x-confine` JSON header and enforced in the runner; the runner keeps the workspace check as the outer boundary. Reason: the runner holds the files and runs the commands, so it is the only place a check cannot be bypassed from the app.
+- Per-request scope uses AsyncLocalStorage, because the runner serves requests concurrently and a global would race between chats.
+- A malformed x-confine is refused with 400, never widened to the workspace (fail closed).
+- Orchestrator default off. Read live per tool call (the env getter), so toggling in the dialog takes effect at the next tool call without re-applying the chat.
+- Surprise: the runner's `route` splice left stray braces and a catch without try; fixed by moving the error handler into `handleError`.
+- Limit: bash runs arbitrary commands; only the cwd of exec/MCP is confined.
+- Tests (all no live API calls, no model cost): tests/confine.test.ts (9), tests/runner-confine.test.ts (6, real runner process), tests/confine-app.test.ts (4, stub runner), tests/orchestrator-ui.test.ts (2), tests/workspace-config.test.ts (extended).
+- Full suite run (agent_b, folder confinement): 406 tests, 403 pass, 0 fail, 3 skipped. The skips are tests/portal-keys.test.ts (needs ssh-keygen and python3 with pyyaml, not installed in this container); they predate this branch.

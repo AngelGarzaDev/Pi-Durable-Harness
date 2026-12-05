@@ -44,6 +44,10 @@ test("voice tools: a boolean, off unless the folder turns it on", () => {
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: true }, global, lookup), { config: { voiceTools: true } });
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: false }, global, lookup), { config: { voiceTools: false } });
 	assert.match((checkWorkspaceConfig({ voiceTools: "yes" }, global, lookup) as { error: string }).error, /on or off/);
+	// Orchestrator defaults to off (absent) and is kept only as a real boolean.
+	assert.deepEqual(checkWorkspaceConfig({ orchestrator: true }, global, lookup), { config: { orchestrator: true } });
+	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "no orchestrator field means confined");
+	assert.match((checkWorkspaceConfig({ orchestrator: "yes" }, global, lookup) as { error: string }).error, /Orchestrator must be on or off/);
 });
 
 test("store: save and load round-trip; bad entries dropped", () => {

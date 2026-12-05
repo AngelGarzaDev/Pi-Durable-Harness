@@ -1,6 +1,11 @@
 # STATE (2026-12-05)
 
 ## Current task
+Per-folder workspace confinement (PLAN "per-folder workspace confinement", C1-C6). Branch agent/b-folder-confinement.
+C1-C6 done. Full suite: 403 pass, 0 fail, 3 skipped (env: ssh-keygen/python3). Next: commit, rebase on origin/main, PR, merge.
+
+Exact next step: commit, rebase on origin/main, push agent/b-folder-confinement, open PR, merge with a merge commit.
+
 None open. Goal 13 (per-host SSH MCP toggles, folder defaults) is merged (PR #25, merge 50e5664). Docs cleanup
 and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
 

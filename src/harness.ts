@@ -6,6 +6,7 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { createRegistry, defineExtension, Harness, type Conversation } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
+import type { ConfineScope } from "./confine.js";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
@@ -44,7 +45,7 @@ function withoutMessageThreads<T extends Provider<"anthropic-messages">>(base: T
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
-export async function openHarness(config: Config, folderOf: (conversationId: string) => string) {
+export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// A key entered in the browser (stored in the data dir) wins over the Docker secret, so the secret is optional
@@ -104,7 +105,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		models,
 		registry,
 		// Each conversation runs its tools in its own folder (agent cwd); the default is the workspace root.
-		env: ({ cwd }) => new RemoteExecutionEnv(config.runnerUrl, runnerToken, cwd ?? WORKSPACE_ROOT),
+		env: ({ cwd, conversationId }) => new RemoteExecutionEnv(config.runnerUrl, runnerToken, cwd ?? WORKSPACE_ROOT, () => scopeOf(String(conversationId))),
 	}, context);
 	// Saved settings win over the env default. An unusable saved setting falls back to the default.
 	const saved = loadSettings(config.dataDir);
