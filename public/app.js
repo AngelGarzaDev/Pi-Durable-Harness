@@ -7,6 +7,7 @@ import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { groupByFolder } from "./chat-order.js";
+import { orderFolderGroups, setPinned, movePinned } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
@@ -282,16 +283,22 @@ splitEl.addEventListener("keydown", (e) => {
 
 let lastChats = [];
 let lastGranted = [];
-function renderChats(chats, granted) {
+let lastPinned = [];
+function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
+	if (pinned) lastPinned = pinned;
 	chatList.textContent = "";
-	for (const group of groupByFolder(lastChats)) {
+	const groups = orderFolderGroups(groupByFolder(lastChats), lastPinned);
+	for (const group of groups) {
 		const hasFolder = group.folder !== "";
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
+			const pinIndex = lastPinned.indexOf(group.folder);
+			const isPinned = pinIndex >= 0;
+			if (isPinned) row.classList.add("pinned");
 			const h = document.createElement("button");
 			h.type = "button";
 			h.className = "folder";
@@ -325,7 +332,33 @@ function renderChats(chats, granted) {
 			plus.title = "New chat in /workspace/" + group.folder;
 			plus.setAttribute("aria-label", "New chat in " + group.folder);
 			plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
-			row.append(h, gear, plus);
+			// Pin: same place and look as the other row buttons. Pinned rows also get up/down arrows to reorder the pins.
+			const pin = document.createElement("button");
+			pin.type = "button";
+			pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
+			pin.textContent = "\u{1F4CC}";
+			pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
+			pin.setAttribute("aria-label", pin.title);
+			pin.setAttribute("aria-pressed", String(isPinned));
+			pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
+			row.append(h, pin, gear, plus);
+			if (isPinned) {
+				const mk = (label, dir, disabled) => {
+					const b = document.createElement("button");
+					b.type = "button";
+					b.className = "folder-plus folder-move";
+					b.textContent = label;
+					b.disabled = disabled;
+					b.title = (dir < 0 ? "Move up" : "Move down") + " in the pinned list";
+					b.setAttribute("aria-label", b.title + " (" + group.folder + ")");
+					b.onclick = () => ws.send(JSON.stringify({ type: "folder-move", folder: group.folder, dir }));
+					return b;
+				};
+				const moves = document.createElement("span");
+				moves.className = "folder-moves";
+				moves.append(mk("\u25B2", -1, pinIndex === 0), mk("\u25BC", 1, pinIndex === lastPinned.length - 1));
+				row.append(moves);
+			}
 			chatList.appendChild(row);
 		}
 		if (isCollapsed) continue;
@@ -409,7 +442,7 @@ function handleMessage(e) {
 		ws.send(JSON.stringify({ type: "list" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
-		renderChats(msg.chats, msg.granted);
+		renderChats(msg.chats, msg.granted, msg.pinned);
 	}
 	else if (msg.type === "voice") {
 		voiceOn(msg.available);

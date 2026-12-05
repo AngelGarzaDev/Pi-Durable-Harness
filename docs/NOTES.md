@@ -894,6 +894,121 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - src/prompt.ts names no path; the per-chat location line (workspaceLocationText) is the only place. Root chat now always gets the location line (src/server.ts applyChat, not only when it has instructions).
 - Tests: tests/sandbox.test.ts (argv binds /workspace/alpha; real bwrap: pwd is /workspace/alpha; sibling refused); tests/prompt-workspace.test.ts (base prompt has no /workspace; folder prompt has one path). npm test 516 pass.
 - Live check (scripts/live-sandbox-check.mjs, claude-haiku-5-5, limit 100000, 6 rounds, about 0.05 USD, dev deploy): `cat mine.txt` ok; `cat ../sbx-beta/secret.txt` -> "No such file or directory" with the sandbox hint naming /workspace/sbx-alpha; `ls /workspace` -> sbx-alpha only. `ps` not in the runner image (pre-existing).
+
+## 2026-12-05 agent_b: pinned folders (branch agent/b-pin-folders)
+- Pins are stored on the server (DATA_DIR/folder-pins.json, ordered list of folder names), not in the browser, so every browser sees the same top of the sidebar. Only names that look like folder names are kept.
+- Pin button sits beside the gear and + buttons (same size and style, same place as the delete control's row); pinned folders get up/down arrows to reorder pins. Arrows instead of drag-and-drop: they work with the keyboard and on touch screens.
+- A pin is only accepted for a folder some chat uses (same rule as workspace-config). The no-folder group cannot be pinned.
+- Pinned folders keep the saved pin order at the top; unpinned folders keep the newest-first order below.
+- public/folder-pins.js is pure (no DOM); src/folder-pins.ts mirrors pinnedSet/pinnedMove for the server; the test checks both agree.
+
+## 2026-12-05 token-usage design review (agent_b, read-only, no live calls)
+Question from user: the app seems to use an abnormal amount of tokens. Reviewed the design; no code changed.
+Measured (no model call; faux provider and registry probe, throwaway script removed):
+- Fixed overhead per request: 9 tool schemas about 4,600 chars (~1,150 tokens) + system instructions 1,650 chars (~410 tokens). About 1,600 tokens before any chat history. Largest tools: edit (~1,150 chars), read (~650), compress (~550), bash (~520), ask_user (~510).
+- Surprise: pi-durable's beforeRequest hook sees only messages; tools are added later. Payload capture needs beforeProviderRequest, and the faux provider gives an empty payload, so a wire-size measurement needs a live call.
+Findings (cost drivers, most to least likely to matter):
+1. Full history resent every turn. src/harness.ts withoutMessageThreads() turns off pi-ai's message threads (Anthropic server-side continuation) on purpose, so every request carries the whole transcript. Cost is cache-read priced only if the prefix stays byte-identical; prompt caching is applied to the last user/tool-result block (pi-ai anthropic-messages.js ~line 1407).
+2. Chat length grows without bound until the context limit. Default contextLimit is 100,000 tokens (src/settings.ts). Every turn in a long chat pays for up to that many input tokens (cache read) plus the new tokens. Lowering the default is the single biggest lever.
+3. Extra model calls per answer: Review (src/review.ts) makes a second full call on every answer when on, plus one retry on FAIL (up to 3 calls per answer). Keep-going (src/keep-going-hook.ts) runs up to 5 extra continues (cap 20) per request, each a full-context call. Both are off by default.
+4. Tool results are re-sent on every later turn. read/bash outputs stay in history until folded or compacted. billion-context folding replaces compaction by default (BC6), so a long chat is only shrunk by folding, which relies on the model calling compress (nudge at 60%/85%).
+5. Max tool rounds (maxTurns, default 50) multiplies cost: each tool round is a full request. A runaway loop costs up to 50 full-context calls.
+6. Minor: estimateTokens (JSON length / 4) runs per request in CPU only, no token cost. The per-request nudge is appended at the end, so it does not break the cache prefix.
+Suggested changes (not made; need user decision):
+- Lower the default contextLimit (e.g. 30-40k) or make it a per-folder choice; fewer tokens re-sent per turn.
+- Turn on message threads for api.anthropic.com only if the endpoint supports `continue` reliably; measure before changing (the previous behaviour was reverted because tools disappeared, see comment in harness.ts).
+- Show per-chat token usage (input, cache read, output) in the UI so the cost is visible; the transcript already sums usage per message (NOTES 2026-12-05 BC6 live check).
+- Keep review and keep-going off by default (already true); warn in UI that each is an extra call.
+- Trim tool descriptions (edit is largest); small saving (~1k chars).
+
+## 2026-12-05 message-threads bug, trace so far (agent_b)
+- Code: node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js. Threads are on only when compat.supportsMessageThreads is true (default: baseUrl is api.anthropic.com). The app forces it false in src/harness.ts withoutMessageThreads().
+- prepareThreadRequest (~line 243): when the stored prefix hash matches, the request drops `system` and `tools` and sends thread {type:"continue"}. The server is expected to keep the thread's own tools. A changed tool list only shows up through hashThreadPrefix; a server-side mismatch gives thread_fingerprint_mismatch.
+- sendThreadRequest (~line 276): thread rejections are resent once, as a new thread or without thread (then threads are turned off for the session). Any other error is thrown.
+- Not yet reproduced. Next: a faux-provider test of the second request in a conversation, checking whether `tools` is in the request body. Faux bypasses the Anthropic payload builder, so the test may need a fake Anthropic HTTP endpoint instead (Anthropic SDK baseURL) to see the body.
+- Cost: no live calls so far.
+
+## 2026-12-05 threads check result (agent_b)
+- Read-only check: src/harness.ts:41 forces supportsMessageThreads=false on every model. pi-ai only sets messageThreads when compat.supportsMessageThreads is true (anthropic-messages.js:626). So this app never sends a `thread` field, and the continue/tools-drop path in prepareThreadRequest is unreachable here.
+- Conclusion: threads are not the cause of the lost-tools or token-limit symptoms. The cost is the designed full-history resend. No test for the threads path is needed; a test would cover code the app never runs.
+- Open question for the user: if the token-limit hit needs a root cause, look at history size and context limit (see 2026-12-05 token-usage review), not threads.
+
+## 2026-12-05 read-only size check (agent_b)
+- Coding tools (read, write, edit, bash) from createCodingTools(): 3,417 bytes of JSON, roughly 850-900 tokens (estimate; bytes measured, not tokens).
+- Earlier review estimated 1,150 tokens for tool schemas. The measured figure is lower.
+- System prompt src/prompt.ts: 1,778 bytes, roughly 400 tokens.
+- Default context limit 100,000 tokens (src/settings.ts DEFAULT_CONTEXT_LIMIT).
+- Fixed overhead for a fresh chat is therefore roughly 1,300 tokens. The token-limit hit is most likely history growth across a long session, not the first request.
+- No model calls made.
+
+## 2026-12-05 threads step 1 result (agent_b)
+- tests/threads-tools.test.ts: fake Anthropic endpoint, no live calls, cost 0.
+- pi-ai reads tools only from transcript system messages (toolsAdded), not context.tools. An earlier version of the test passed tools the wrong way and proved nothing.
+- Result: first request = create, carries tools; second = continue, omits tools by design. The test proves the omission, not that the real server keeps tools. That needs one live call (step 3).
+- Import path: @earendil-works/pi-ai/api/anthropic-messages (the dist/ path is blocked by the exports map).
+- Full suite: 523 pass, 0 fail, 6 skipped (bwrap/ssh-keygen/python missing here). One intermittent failure in delete-chat-ws did not recur.
+
+## 2026-12-05 threads step 2 live result (agent_a)
+- scripts/threads-live-check.mts: real api.anthropic.com, claude-haiku-5-5, maxTokens 80, two turns, threads on (compat.supportsMessageThreads true). Key: the workspace's secrets/anthropic_api_key, read into the env, never printed.
+- Turn 1: request thread=create, tools=1 (text reply, stop). Turn 2: request thread=continue, tools absent by design; reply stop_reason=toolUse with toolCall:read.
+- Result: the server kept the tools across the continue. Step 2 done. App behaviour unchanged: threads stay off (src/harness.ts withoutMessageThreads), so this does not change the token-usage plan.
+- Cost: about 790 tokens total (377+6 and 411+53), roughly zero dollars at haiku prices. One live call only.
+
+## 2026-12-05 pushes (agent_a)
+- Pushed agent/a-threads-live (ac5274c, threads step 2 live check) to origin, new branch. Token via one-off askpass, script deleted.
+
+## 2026-12-05 429 investigation on claude-haiku-5-5 (agent_a, read-only)
+- Limit reported at the time: 500,000 input tokens per minute, org-wide (the key's org, not this app).
+- Now (one haiku call, max_tokens 5, 10 input tokens): HTTP 200. Headers: input-tokens-limit 500000, remaining 500000; tokens-limit 580000; requests-limit 1000; output-tokens-limit 80000. The bucket is full.
+- App's own load (src/ session.sqlite in app-data, 115 model responses, 2026-11-22..2026-12-05): busiest minute 2026-12-05T10:29 had 4 requests and 48,331 input-equivalent tokens (input + cacheWrite + cacheRead). Largest single request about 12.6k. So the app alone does not come near 500k per minute.
+- Tests: the anthropicProvider() uses in tests (bc-compaction, anthropic-store, credentials) only read the catalogue or set fake keys; no test calls the real API. Not proven exhaustively.
+- Conclusion: cause not found in this host's data. The 429 must have come from another client on the same org key (other machines, other agents or tools), or a burst not in the app's DB. Only the Anthropic console (Usage/Rate limits, filter by minute and key) can settle it; this agent has no console access. The user needs to check the console for the minute of the 429.
+- Open: no default context-limit change (user decision, 2026-12-05).
+
+## 2026-12-05 full-history resend vs the 429 (agent_a, read-only, no live calls)
+- Hypothesis (user): the app resends the whole history each turn instead of using threads, and that caused the 429.
+- Docs read (platform.claude.com rate-limits; message-threads): ITPM counts uncached input and cache-creation input; cache reads are not counted for most models (rate-limits page). Threads: create sends system+tools once, continue sends only new messages and the previous id; the API "validates and tokenizes" the whole conversation without a thread. The docs do not state whether thread-held context counts toward ITPM. Unknown; needs a measured test.
+- Data check: the app's stored requests (115) show at most about 12.6k input-equivalent in any one request and about 48k per minute (cache reads included). Several requests wrote about 12k cache tokens (cache misses, which do count toward ITPM). Even with no caching, the app's own minutes are far below 500k.
+- So the full resend is a real cost (input tokens, latency, cache misses) but the stored usage does not show it reaching the 500k ITPM limit on this host. The 429 is still unexplained here.
+- Next, if wanted: one measured live pair (same prompt, thread vs no thread) comparing input, cache_creation and cache_read in usage, to see what ITPM would count. Costs a few cents on haiku. Also: the console minute of the 429.
+- 2026-12-05 (agent_a): pushed agent/a-sandbox-path (1aea8f8). PR #69 opened and merged into main with merge commit dc01a52 (pinned head 1aea8f8). Token via one-off askpass in /tmp, deleted.
+
+## 2026-12-05 measured pair: thread vs full-history resend (scripts/threads-pair-check.mjs)
+- Live, claude-haiku-5-5, maxTokens 8, 3 turns, ~3.7k input tokens per request (docs/templates/long-filler.txt). 12 requests, about a few cents. Approved by user ("Go").
+- Cache off: no-thread turns in=3728/3742/3757; thread turns in=3728/3742/3757. Identical. The usage field reports the full prompt for thread requests too.
+- Cache on: no-thread run wrote the prefix then read it (cacheRead 3724/3738); thread run read the same prefix (cacheRead 3724/3738/3753). Caching already covers the resend. Cache reads are not in ITPM for most models (rate-limit docs).
+- Conclusion: the thread does not reduce the input token count the API reports, and with caching on the resent history is mostly cache reads. The full resend is a latency and cost issue, not a demonstrated ITPM cause. Threads may still reduce server-side processing time; not measured here.
+- itpm-remaining header: 499000 then 500000 (coarse, 1k granularity); cannot separate the arms.
+- Console check for the 429 minute: not possible from here (no console access). Still open.
+
+## 2026-12-05 message threads on by default (src/message-threads.ts, branch agent/a-threads-live)
+- Change: harness no longer forces `supportsMessageThreads: false`. Threads are on for api.anthropic.com. Rollback: `PI_MESSAGE_THREADS=off` (full history each request, old behaviour).
+- Old comment in harness.ts said "in practice the model sees no tools" after a continue. Not reproduced: live haiku run (below) and the fake-endpoint test both show tools kept. The old comment is removed; treat it as unverified history.
+- Tools (pi-ai, read from node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js):
+  - create carries tools; continue strips `system` and `tools` (prepareThreadRequest).
+  - hashThreadPrefix covers system, tools, thinking, output_config, tool_choice, betas, fallbacks and the prefix messages. Any change -> new create with the current tools. Tools added mid-chat are covered by this check.
+  - thread_not_found / thread_already_continued / thread_continue_in_flight / thread_fingerprint_mismatch -> one replay as create (tools and full history).
+  - Per-process in-memory state only; restart -> create.
+- Tests: tests/threads-tools.test.ts (5 tests, fake endpoint, no live calls): continue keeps tools and omits system/tools; tool list change -> create; thread_not_found -> replay with tools and full history; PI_MESSAGE_THREADS=off -> no thread field; env parsing.
+- Live: scripts/threads-tools-live.mts, claude-haiku-5-5, 3 requests (create, continue with tool_result, continue). Results: turn1 toolCall:read (create, tools read|bash|write|edit); turn2 text after the tool result (continue, tools absent); turn3 toolCall:bash (continue, tools absent). About one cent.
+- Drawbacks (from docs/message-threads, read 2026-12-05):
+  - Beta header `message-threads-2026-08-12` on every request. Not ZDR-eligible: thread contents are held in memory, encrypted, deleted at most 1 hour after last use (not written to durable storage).
+  - Thread lifetime is short (plan for ~5 min). Idle chats replay the full history on the next message, i.e. the old cost, plus one rejected request.
+  - Fixed fields (model, thinking, output_config, tool_choice, betas, top-level cache_control, fallbacks) must match on every request. Otherwise thread_fingerprint_mismatch -> replay.
+  - Each reply can be continued once; thread is append-only. Edits, forks and compaction start a new thread (handled by the prefix-hash check).
+  - Measured: input token counts are identical with and without threads (scripts/threads-pair-check.mjs). Benefit is latency and server work, not a lower ITPM count. Caching already covers the resend.
+  - Thread state is not cached across restarts; each restart costs one full create.
+- Not done: no deploy; not merged to main. Full suite on branch: typecheck ok, npm test 533 pass, 0 fail, 0 skipped.
+
+## 2026-12-05 long live test: threads + tool change + idle + restart (scripts/threads-long-live.mts)
+- Live, claude-haiku-5-5, about 22 requests per full run (phase A 14 turns + idle + 2 turns; phase B 1 turn). Costs a few cents.
+- FIRST RUN FAILED: after a mid-chat tool addition (grep, via a new system message with toolsAdded), every request returned HTTP 400: `messages.4.content.0: Invalid signature in thinking block. The block is bound to a different conversation. Remove the block, or set thinking.block_binding.prefix_mismatch_behavior to "drop_block". That setting requires the thinking-binding-controls-2026-08-01 value in the anthropic-beta header.` Same with threads off (not thread-specific). Cause: thinking signatures are bound to the tool list / system prompt; a tool change makes earlier thinking blocks invalid.
+- FIX (src/message-threads.ts): dropThinkingBeforeToolChange drops thinking and redacted_thinking from assistant messages before the last system message when there are 2+ system messages; withToolChangeThinkingGuard wraps the provider (harness.ts). Stateless, so it survives restarts. Rejected alternative: the beta `thinking-binding-controls` drop_block option (needs an extra beta header; not verified). Unit tests: tests/thinking-guard.test.ts (4 tests).
+- Guard was first not applied in the script (script called pi-ai directly); fixed by calling the same function in the script.
+- Passing run (f,g): phase A checks all pass: read tool 3 times; grep added mid-chat still callable; bash after idle gap; codeword recalled. Requests: create with tools, continues with tools absent. Thread created again after tool change (req#10 create tools=read|bash|grep).
+- Idle 360s: req#19 continue returned HTTP 404 `not_found_error` "No thread state was found for the requested ..." (thread expired). pi-ai replayed once as create with full history (req#20, 42 messages, tools present). Handled, not an error to the user.
+- Phase B (new process, --resume): first request a single create with tools (messages=50); codeword recalled.
+- Not tested: thread_fingerprint_mismatch from a model or effort change; a second long run; concurrency. Idle test used 360 s on one run only.
 - 2026-12-05 (agent_a): pushed agent/a-sandbox-path (1aea8f8). PR #69 opened and merged into main with merge commit dc01a52 (pinned head 1aea8f8). Token via one-off askpass in /tmp, deleted.
 
 ## Prod bash refused: bwrap probe fails without seccomp=unconfined (2026-12-05, agent_a)
@@ -940,3 +1055,16 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Pushed agent/security-audit-decisions (ac8d76c..846edb6, includes ae3c60b D2 and 4cfadcf/a922dfc). No token in this record.
 - PR #74 "Security audit: D6 upload cap, D4 encrypted Anthropic key, D2 sandbox network" merged into main as 5cd9481 (merge commit). Suite on head: 545 pass.
 - Not deployed: the worktree is not the compose project checkout, and the main checkout belongs to another agent. Deploy check still to do.
+## 2026-12-05 agent_b: taller global settings dialog (branch agent/b-settings-height-clean)
+- Request: make the settings page taller and let it shrink on small screens.
+- Change: public/index.html CSS for #globaldlg only. Desktop height min(90vh, 60rem), width min(56rem, 94vw).
+  Flex column: title fixed, form/details scroll, Close pinned at bottom. Under 40rem wide uses 100dvh minus margin.
+- Branch was cut from origin/main with only this commit; earlier agent/b-truenas-ssh-bug commits left out of this PR.
+- Verify: npm run typecheck && npm test on the branch (see below). Browser visual check not done by agent.
+
+## 2026-12-05 push and merge (agent/a-threads-live)
+- Pushed range 1e4c02f..06c397d to origin/agent/a-threads-live (askpass in /tmp, deleted; token not logged).
+- Merged main into the branch (conflicts in docs only: NOTES kept both sides, STATE rewritten, PLAN taken from main). Suite on the merged branch: typecheck ok, npm test 566 pass, 0 fail.
+- PR #76 created (base main, head agent/a-threads-live) and merged by merge commit 1994a3c00f6c4a789241fec3d5d5287814cfa9c7. Permission: AGENTS.md (user m01090) and user "Yes" (m00333).
+- Not deployed (docker compose not run).
+- Fix (agent/a-fix-main): merge of PR #76 had replaced docs/STATE.md with agent_a's status, dropping the sandbox-path, scroll-follow and settings-page entries from main. Restored from d28f036 with the threads section added.
