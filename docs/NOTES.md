@@ -838,3 +838,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Change: `#chats button.chat-del` opacity 0 (fade .12s), shown on row hover or keyboard focus; title button `flex: 0 1 auto` instead of `flex: 1`.
 - Kept keyboard focus visible so the × stays reachable without a mouse. Test: tests/chat-delete-css.test.ts (CSS guards).
 - No browser in the container, so the visual result was not screenshot-checked; please confirm on dev.
+- Push/PR (2026-12-05, agent a): branch agent/a-billion-context-port pushed (range b7cc952..3d3fe8d incl. merge of origin/main), PR #53 opened and merged with merge commit c6cf6db into main. Tests 488/488 before push. Token via one-off askpass, deleted; no token written to disk.
