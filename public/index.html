@@ -213,6 +213,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <button type="button" id="new">+ New chat</button>
   <div id="newmsg" class="muted"></div>
   <div id="chatlist"></div>
+  <p class="muted credit" id="bccredit">Built on <a href="https://github.com/ranxianglei/billion-context" rel="noopener">billion-context</a> (MIT) by ranxianglei.</p>
 </aside>
 <div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="256" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
 <div id="main">
@@ -384,6 +385,5 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>
 </div>
-<p class="muted credit" id="bccredit">Built on <a href="https://github.com/ranxianglei/billion-context" rel="noopener">billion-context</a> (MIT) by ranxianglei.</p>
 <script type="module" src="chat-width.js"></script>
 <script type="module" src="app.js"></script>

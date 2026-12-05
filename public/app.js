@@ -376,7 +376,7 @@ function handleMessage(e) {
 		showReview(msg);
 		settingsMsg.textContent = msg.on ? "Review is on for this chat." : "Review is off for this chat.";
 	} else if (msg.type === "billioncontext") {
-		showBillionContext(msg);
+		showBillionContext(msg.on);
 		settingsMsg.textContent = msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).";
 	} else if (msg.type === "keepgoing") {
 		showKeepGoing(msg);

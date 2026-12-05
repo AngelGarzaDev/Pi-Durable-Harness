@@ -834,3 +834,12 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Caveat: the recall check does not prove the originals were removed from the request; a stricter check needs a request-body capture (not done).
 - Surprise: the model's first compress attempt used the right tool name without help; no retries needed.
 - Push/PR (2026-12-05, agent a): branch agent/a-billion-context-port pushed (range b7cc952..3d3fe8d incl. merge of origin/main), PR #53 opened and merged with merge commit c6cf6db into main. Tests 488/488 before push. Token via one-off askpass, deleted; no token written to disk.
+
+## Browser test of the BC8 UI (2026-12-05, agent-browser on dev)
+- Method: agent-browser CLI with the session cookie copied from a login (token never printed). Test chat: new chat, real claude-haiku-5-5 turns (one compress, one decompress), limit 100000.
+- Fold: transcript shows the compress call, then "Folded m00001–m00004 (4 entries). Summary: ..." and "result compress: folded ...". Model replied DONE. Screenshot looked right.
+- Unfold: decompress m00001 gave "Unfolded m00001–m00004: the original messages are back in view." and "Restored m00001–m00004 (4 entries)". Model replied RESTORED.
+- Bug found and fixed: public/app.js ws "billioncontext" reply called showBillionContext(msg) with the whole message, so the box always showed checked. Fixed to showBillionContext(msg.on). Regression test added to tests/billion-context-view.test.ts (6 pass). Verified after redeploy: off shows "folding is off (compaction is on)", on shows "folding is on".
+- Credit line moved from the page grid (it sat at x=1019 beside the chat) into the sidebar under the chat list (public/index.html).
+- Cost: 3 more live haiku turns in the browser (short), a few cents.
+- Left over: chat 805 was switched off by my clicks before the fix; its stored value is {"on": false}. Turn it back on from that chat if you want the default.
