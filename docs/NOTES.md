@@ -620,3 +620,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05: agent b UI change review (user m02552)
 - 23048de adds global `[hidden]{display:none !important}`. Effect limited to `.keyrow` forms #portalreauth and #secretsform (author display:flex used to beat hidden, so they were always visible). Their JS gating is the intended behaviour. Test: tests/update-bar.test.ts passes.
 - Goal 13.5 live check not run: the first attempt script (/tmp/sshcheck/live13.mjs) hit the 600 s command timeout; it needs a model call with claude-haiku-5-5, cost to be recorded.
+
+## 2026-12-05: APP_BIND default back to 0.0.0.0 (user m02610)
+- Decision: compose publishes the app on `${APP_BIND:-0.0.0.0}`. The 127.0.0.1 default from PR #22 broke LAN access on TrueNAS (502 from a proxy). User asked for LAN access by default; loopback stays one env var away (APP_BIND=127.0.0.1).
+- Preflight no longer warns on 0.0.0.0, because that is now the default; it prints an ok line. Test: tests/preflight.test.ts "APP_BIND defaults to 0.0.0.0 ...".
+- Lesson: changing a default in a deployed stack is breaking even when the change is "safer". The upgrade note alone did not stop the 502.
+- Check: dev `docker compose up -d --build app` -> 0.0.0.0:8787; `curl http://<enp6s0 address>:8787/healthz` returns 200. No model calls.
+- PROD_BIND in deploy/production still defaults to 127.0.0.1 (separate stack, not changed; ask if wanted).

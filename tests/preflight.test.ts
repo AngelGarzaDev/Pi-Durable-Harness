@@ -112,11 +112,12 @@ test("a correct secret passes, and the app reports its bind address", () => {
 	assert.match(r.out, /Preflight passed/);
 });
 
-test("APP_BIND=0.0.0.0 in .env is a warning, not a failure", () => {
+test("APP_BIND defaults to 0.0.0.0 and that is not a failure or a warning", () => {
 	const dir = makeDir(COMPOSE, `HOST_UID=${process.getuid?.() ?? 1000}\nAPP_BIND=0.0.0.0\n`);
-	writeFileSync(join(dir, "compose.yaml"), `${COMPOSE}services:\n  web:\n    ports: ["\${APP_BIND:-127.0.0.1}:8787:8787"]\n`);
+	writeFileSync(join(dir, "compose.yaml"), `${COMPOSE}services:\n  web:\n    ports: ["\${APP_BIND:-0.0.0.0}:8787:8787"]\n`);
 	writeSecret(dir, "app_token", "x".repeat(64));
 	const r = run([dir]);
 	assert.equal(r.code, 0, r.out);
-	assert.match(r.out, /warn: APP_BIND is 0.0.0.0/);
+	assert.match(r.out, /ok: +APP_BIND is 0.0.0.0 \(default\)/);
+	assert.doesNotMatch(r.out, /warn: APP_BIND/);
 });

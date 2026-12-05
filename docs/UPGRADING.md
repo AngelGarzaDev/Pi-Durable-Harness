@@ -50,17 +50,17 @@ key type first (for example `ssh-ed25519 AAAA... name`). Check permissions: `~/.
 owned by that user. Then re-add the host in the Hosts panel (scan, check the fingerprint, confirm). Hosts from
 the old app-side store are imported once on start; check each one still appears in the Hosts panel.
 
-### 3. The app listens on 127.0.0.1 by default
+### 3. The app is published on 0.0.0.0 by default (LAN access)
 
-`compose.yaml` now binds the app to `${APP_BIND:-127.0.0.1}`. Before this version the default was all interfaces,
-so the app was reachable from the LAN. If you use the app from other devices, set this in `.env`:
+`compose.yaml` binds the app to `${APP_BIND:-0.0.0.0}`. This reverts the `127.0.0.1` default from PR #22, which broke LAN access (502 from a proxy) on the TrueNAS install. Other devices
+on your network can reach it on port 8787 unless you restrict it. To keep the app on this machine only, set this in `.env`:
 
 ```sh
-APP_BIND=0.0.0.0
+APP_BIND=127.0.0.1
 ```
 
-and run `scripts/preflight.sh`. It warns when `APP_BIND` is `0.0.0.0`, so you can confirm that the exposure is
-intended. Keep the sign-in token private either way.
+Then run `docker compose up -d`. `scripts/preflight.sh` reports the address it finds. Keep the sign-in token private
+either way.
 
 ### 4. Production stack (`deploy/production`)
 
