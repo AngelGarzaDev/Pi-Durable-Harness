@@ -10,7 +10,7 @@ repository root `compose.yaml`, port 8787) is separate and can be rebuilt freely
 |---|---|---|
 | Compose file | `deploy/production/compose.yaml` | `compose.yaml` (repository root) |
 | Compose project | `pi-durable-prod` | `pi-durable-web` |
-| URL | `http://<PROD_BIND>:<PROD_PORT>` (default `http://127.0.0.1:8790`) | `http://127.0.0.1:8787` |
+| URL | `http://<PROD_BIND>:<PROD_PORT>` (default `http://0.0.0.0:8790`, reachable on the LAN) | `http://127.0.0.1:8787` |
 | Containers | `pi-durable-prod-app-1`, `pi-durable-prod-runner-1` | `pi-durable-web-app-1`, `pi-durable-web-runner-1` |
 | Chat data (volume) | `pi-durable-prod_app-data` | `pi-durable-web_app-data` |
 | Workspace (volume) | `pi-durable-prod_workspace` | `pi-durable-web_workspace` |
@@ -22,7 +22,7 @@ mode 600. This stack has no portal service, so it needs no portal secrets. See d
 version that adds a secret.
 
 The port and bind address come from `deploy/production/.env` (`PROD_PORT`, `PROD_BIND`). The defaults are port 8790
-and `127.0.0.1`, so the production UI is local only unless you set `PROD_BIND=0.0.0.0`.
+and `0.0.0.0` (all interfaces, LAN reachable). Set `PROD_BIND=127.0.0.1` to keep it local only.
 
 Which stack runs where: this runbook describes the `deploy/production` stack (project `pi-durable-prod`, no portal
 service). Other installs, such as a TrueNAS host, may run the repository root `compose.yaml` as project

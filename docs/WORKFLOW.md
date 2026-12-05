@@ -17,6 +17,9 @@ Once the user approves a multi-step PLAN, finish every step before pausing. Paus
 8. Deploys (dev and prod) run from `main` only.
 9. Each agent records its pushes in docs/NOTES.md with the agent name.
 
+## Credentials (user, 2026-12-05)
+- Never use a credential prompt (GUI askpass window, Username prompt). Every git network command runs with the one-off askpass script and `GIT_TERMINAL_PROMPT=0` (see docs/NOTES.md, RULE 2026-12-05). A prompt can halt the run when the user is away.
+
 ## Why
 A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The non-fast-forward rejection cost a rebase. Branches keep each agent's unfinished work from landing on `main` by accident.
 
