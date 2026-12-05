@@ -3,10 +3,11 @@
 ## Current
 - Port of billion-context to Pi Durable. Phases 1-2 (per user m00099). Plan: docs/PLAN.md "Plan: billion-context port"; design: docs/BILLION-CONTEXT-PORT.md.
 - Done: BC1 parser, BC2 tool pairs + turn integrity, BC3 extension shell with per-chat switch, BC4 refs + folds (Durable edits), BC5 tools compress/decompress/acp_status, BC6 compaction off when folding is on, BC7 search_context + automatic nudge (rules and protected ranges deferred, see PLAN/NOTES), BC8 UI switch, fold lines and credit (deployed, healthz ok).
+- BC9 live check done (scripts/bc-live-check.mts, see NOTES).
 - Suite: 478/478, `npm run typecheck` clean.
 
-## Next step (BC9)
-- Live check with claude-haiku-5-5 (context limit <= 100000): one compress + next answer; record cost in NOTES. Then BC10 docs and PR/merge.
+## Next step (BC10)
+- Docs (README/NOTES/STATE, attribution), typecheck + test, PR to main, merge commit (user m01090 permits after typecheck+test).
 
 ## How to run
 - `npm run typecheck && npm test` (node --import tsx --test tests/*.test.ts).

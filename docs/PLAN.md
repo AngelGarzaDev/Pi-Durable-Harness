@@ -195,6 +195,6 @@ Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope
 - [x] BC6 Compaction off when folding is on (applySettings sets compaction.enabled = billionContext === false). Tests: tests/bc-compaction.test.ts (2, real harness + faux). Risk: long chats have no automatic fold until BC7.
 - [x] BC7 search_context (src/billion-context/search.ts, kernel tokenizer/stemmer ported) and automatic nudge (src/billion-context/nudge.ts: per-request note at 60% and 85% of the chat's context limit, never stored). Tests: tests/bc-search-nudge.test.ts (6). DEFERRED to a later step: rules (acp_rule, rules.ts), protected ranges (protected.ts), kernel-style search algorithms; see NOTES.
 - [x] BC8 UI: "Fold context" per-chat switch (ws type billioncontext), fold/unfold transcript lines (public/billion-context-view.js), credit line with link (public/index.html #bccredit). Tests: tests/billion-context-view.test.ts (5). Browser visual check not done; served check via login + curl done.
-- [ ] BC9 Live check with claude-haiku-5-5 (context limit <=100000), cost recorded in NOTES.
+- [x] BC9 Live check with claude-haiku-5-5 (context limit 100000): scripts/bc-live-check.mts, 4 turns, one real compress; fold created (m00001-m00004), later answer recalled both words. Cost: a few cents (see NOTES).
 - [ ] BC10 Docs: NOTES, STATE, README; typecheck + test; PR and merge.
 Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: absorb, cache report.

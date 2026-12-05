@@ -803,3 +803,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Checked after deploy (docker compose up -d --build, healthz ok): logged in with the app token via curl (token read from file, not printed): / contains the billioncontext switch and the billion-context link; /billion-context-view.js served 200 to a signed-in session.
 - Not done: visual check in a real browser; the fold line only appears after a compress call (no live call made).
 - Tests: 478/478, typecheck clean.
+
+## BC9: live check (2026-12-05)
+- Live call: scripts/bc-live-check.mts (not in npm test). Model claude-haiku-5-5, contextLimit 100000, 4 short user turns, the model called compress once with a 4-entry range m00001-m00004. Result: bc.fold entry written (range m00001-m00004), tool-result and final turns ok, final answer "ALPHA and BRAVO." (recalled from the summary).
+- Tokens reported in transcript usage: input 18, output 123 (summed from assistant messages, cache counts not included). Cost approx. a few cents; haiku pricing not checked offline, so not computed exactly.
+- Caveat: the recall check does not prove the originals were removed from the request; a stricter check needs a request-body capture (not done).
+- Surprise: the model's first compress attempt used the right tool name without help; no retries needed.
