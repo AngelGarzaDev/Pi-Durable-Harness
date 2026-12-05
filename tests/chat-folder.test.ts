@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { checkFolderName, folderPath, loadChatFolders, saveChatFolders } from "../src/chat-folder.js";
+import { freePort } from "./helpers/free-port.ts";
 
 test("folder names: plain single names only", () => {
 	for (const ok of ["notes", "my-project", "a.b_c", "2026", "A1"]) assert.equal(checkFolderName(ok), undefined, ok);
@@ -25,7 +26,7 @@ test("folder map: save and load round-trip; bad entries dropped", () => {
 	assert.deepEqual(loadChatFolders(dir), { "3": "notes" });
 });
 
-const PORT = 19600 + Math.floor(Math.random() * 300);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "f".repeat(40);
 let child: ChildProcess;

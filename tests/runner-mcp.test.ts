@@ -5,9 +5,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { freePort } from "./helpers/free-port.ts";
 
 const TOKEN = "m".repeat(48);
-const PORT = 18000 + Math.floor(Math.random() * 1000);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const FIXTURE = join(import.meta.dirname, "fixtures", "mcp-echo-server.mjs");
 let child: ChildProcess;

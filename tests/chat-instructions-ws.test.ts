@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { writeFileSync } from "node:fs";
+import { freePort } from "./helpers/free-port.ts";
 
-const PORT = 19500 + Math.floor(Math.random() * 400);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "c".repeat(40);
 let child: ChildProcess;

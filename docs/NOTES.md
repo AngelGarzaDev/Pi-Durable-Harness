@@ -653,6 +653,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Lesson: changing a default in a deployed stack is breaking even when the change is "safer". The upgrade note alone did not stop the 502.
 - Check: dev `docker compose up -d --build app` -> 0.0.0.0:8787; `curl http://<enp6s0 address>:8787/healthz` returns 200. No model calls.
 - PROD_BIND in deploy/production still defaults to 127.0.0.1 (separate stack, not changed; ask if wanted).
+- 2026-12-05 agent_b (github_merge v3, branch agent/b-github-merge-v3): origin/main had no github_merge tool, so src/github-merge.ts and tests/github-merge.test.ts were copied from 35d07c6 and the tool was wired in src/harness.ts. Interpretation of owner decision 31 "Should only merge to branches": base ref main is refused with the exact owner message; fork PRs refused; caller sha (40 hex) must equal PR head.sha and a missing head.sha is refused; mergeable must be true and mergeable_state "clean"; control characters in the commit title become spaces; fetch exceptions redacted. github_read returns the raw pulls/N JSON (up to 20000 chars), so head.sha is visible to the model there. Tests: tests/github-merge.test.ts, no live GitHub calls.
 
 ## 2026-12-05 agent_a: merged PR #29 (Allow always) — merge commit fe0e168
 - Branch agent/b-push-allow-always-v2 at 2 fixes (ac3d320, 105f7aa) + merge of origin/main (conflicts in NOTES/PLAN/STATE resolved by keeping both sides; stale "APP_BIND defaults to 127.0.0.1" line dropped). Suite 384/384 before merge. Merged with a merge commit via API (no force-push). PR #27 closed earlier.
@@ -687,3 +688,14 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Dockerfile: runner installs `bubblewrap`. compose.yaml: runner gets `security_opt: seccomp=unconfined` (capabilities still dropped, no-new-privileges kept).
 - Dev container cannot run bwrap (no user namespaces, same restrictions as the runner), so the real-process test in tests/sandbox.test.ts skips here and must be run after `docker compose up -d --build`.
 - Surprise: a test asserting the literal `/workspace` is absent was wrong, because the sandbox path `/workspace` is a valid bind target; the assertion now checks bind sources.
+## 2026-12-05 owner decision 31 revised: github_merge may merge into main
+- Why: agent_b's PR #36 could not be merged by the tool (refused as base main), and the user (m02874) said the merge tool should be able to merge to main. Asked whether to add an approval card for main merges; user chose the option without one (m02877 "Yes, YEs").
+- Kept gates: caller sha pinned to head.sha (40 hex), GitHub mergeable_state clean, forks refused, head must be agent/<name>-<task>, merge commit only. Removed: the base-main refusal (src/github-merge.ts, MERGE_INTO_MAIN_REFUSAL removed).
+- Accepted risk: an agent can merge its own clean PR into main without a person's approval card. Revisit if this goes wrong.
+- Tests: tests/github-merge.test.ts "base main is allowed" and "still refused unless its head sha is pinned and clean".
+
+## 2026-12-05 test port collisions (fixed)
+- Symptom: full `npm test` on main failed intermittently (run 1: 6 fails in runner-confine with "unauthorized"; run 2: 4 fails in static-files with EADDRINUSE 127.0.0.1:19625).
+- Cause: 21 test files picked fixed or random ports from overlapping ranges (for example 19500+rand(400)); parallel files collided. Runner tests also trusted /healthz on a random port, so they could talk to another server.
+- Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
+- Verified: typecheck pass; npm test 425/425 on three consecutive runs.

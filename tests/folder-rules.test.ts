@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/agents-md.js";
 import { FolderRules, loadLegacyRules, type LegacyRules } from "../src/folder-rules.js";
+import { freePort } from "./helpers/free-port.ts";
 
 // ---- unit ----
 
@@ -122,7 +123,7 @@ test("legacy: loading ignores bad and empty entries", () => {
 });
 
 // ---- WebSocket path ----
-const PORT = 19950 + Math.floor(Math.random() * 300);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "w".repeat(40);
 let child: ChildProcess;
