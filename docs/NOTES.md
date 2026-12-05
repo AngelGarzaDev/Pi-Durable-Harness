@@ -545,3 +545,14 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Test: tests/portal-mcp.test.ts fixture adds `hosts`; asserts only mcp__portal__remote_exec is installed.
 - Suite: npm run typecheck && npm test pass (exit 0).
 - 2026-12-05 agent_a: pushed agent/a-portal-allowlist, PR #17 merged (merge commit) to main after typecheck+npm test pass.
+
+## 2026-12-05 agent_a: portal admin API (architecture step 2, A2/A3)
+- Decision: the portal container owns the SSH key, host pins and host list. The app is UI, re-auth, fingerprint confirmation, audit, and talks HTTP to the admin API (src/portal.ts). Reason: the old OpenSSH-in-app path failed on TrueNAS because the runtime uid (3013) has no passwd entry; asyncssh (in the portal image) does not look up passwd.
+- The admin API is stdlib http.server on :8001 (deploy/portal/admin.py), bearer token from secrets/portal_admin_token. Routes: GET /status, POST /keygen {replace}, POST /scan, POST /hosts {scanId,name,user,confirmFingerprint}, DELETE /hosts/<name>, POST /test/<name>.
+- Migration: deploy/portal/start.sh runs `portal-admin.py --import-only` before the MCP server starts. It copies the legacy key and pins from the old portal-ssh volume (mounted read-only at /legacy only for that first start; the mount has since been removed from compose.yaml). Same key, so TrueNAS authorized_keys is unchanged.
+- Surprise: the new secret file was created with SELinux label user_home_t, so the container got EACCES on /run/secrets/portal_admin_token. Fix: `chcon -t container_file_t secrets/portal_admin_token` on the host. Dev hosts need this for any secret created by hand. Check with `ls -Z secrets/`.
+- Surprise: `docker compose up -d` did not restart the portal container after the first failed start; the admin thread was dead until `docker compose restart portal`.
+- Tests: deploy/portal/run-tests.sh (22 Python tests, run in the portal image; bind mounts unreadable there, so the script uses docker cp). tests/portal-ws.test.ts (15 tests; a stateful fake admin server in-process; no real hosts contacted).
+- Live check (dev, no model calls, cost none): admin /status returns the imported key and the existing hosts (lab, lab2 test targets).
+- A3: the app image no longer installs openssh-client or creates /portal-ssh; the Dockerfile uid pin remains for the local volumes (named volumes, owned by APP_UID). Dockhand stack (deploy/dockhand/compose.yaml) has no portal service yet; add it before using the remote tools there.
+- Open: review items from /tmp/review-findings.md (2-15) not yet folded (see STATE.md).

@@ -16,8 +16,9 @@ export interface Config {
 	// portal-mcp-server (remote machines over SSH). Empty portalUrl = the portal tools are off.
 	portalUrl: string;
 	portalTokenFile: string;
-	// Shared with the portal container (hosts.yaml, known_hosts, the app key). Empty = DATA_DIR/portal-ssh.
-	portalSshDir: string;
+	// Admin API of the portal container (keygen, scan, host list). Empty = remote access is not configured.
+	portalAdminUrl: string;
+	portalAdminTokenFile: string;
 	// audio.cpp server for voice (speech to text, text to speech). Empty audioUrl = voice is off.
 	audioUrl: string;
 	audioSttModel: string;
@@ -38,7 +39,8 @@ export function loadConfig(env = process.env): Config {
 		gitRemoteUrl: env.GIT_REMOTE_URL ?? "",
 		portalUrl: env.PORTAL_URL ?? "",
 		portalTokenFile: env.PORTAL_TOKEN_FILE ?? "/run/secrets/portal_token",
-		portalSshDir: env.PORTAL_SSH_DIR ?? "",
+		portalAdminUrl: env.PORTAL_ADMIN_URL ?? "",
+		portalAdminTokenFile: env.PORTAL_ADMIN_TOKEN_FILE ?? "/run/secrets/portal_admin_token",
 		audioUrl: env.AUDIO_URL ?? "",
 		audioSttModel: env.AUDIO_STT_MODEL ?? "citrinet-asr",
 		audioTtsModel: env.AUDIO_TTS_MODEL ?? "chatterbox-turbo",

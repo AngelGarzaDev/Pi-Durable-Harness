@@ -26,10 +26,11 @@ services:
       MASTER_KEY_FILE: /run/secrets/master_key
       PORTAL_URL: http://portal:8000/mcp
       PORTAL_TOKEN_FILE: /run/secrets/portal_token
-      PORTAL_SSH_DIR: /portal-ssh
+      PORTAL_ADMIN_URL: http://portal:8001
+      PORTAL_ADMIN_TOKEN_FILE: /run/secrets/portal_admin_token
       AUDIO_URL: ${AUDIO_URL:-}
-    secrets: [anthropic_api_key, app_token, runner_token, master_key, portal_token]
-    volumes: ["app-data:/data", "portal-ssh:/portal-ssh"]
+    secrets: [anthropic_api_key, app_token, runner_token, master_key, portal_token, portal_admin_token]
+    volumes: ["app-data:/data"]
     # Listens on all host interfaces by default (LAN access). Set APP_BIND=127.0.0.1 to keep it local only.
     ports: ["${APP_BIND:-0.0.0.0}:8787:8787"]
     networks: [edge, tools]
@@ -42,8 +43,9 @@ services:
       timeout: 5s
       retries: 3
 
-  # Remote-machine tools (portal-mcp-server, pinned). Holds the SSH key; no model credentials.
-  # Only the app reaches it (tools network). Egress is needed to reach SSH hosts. See deploy/portal/Dockerfile.
+  # Remote-machine tools (portal-mcp-server, pinned). Holds the SSH key and host pins; no model credentials.
+  # The app reaches it on the tools network: MCP on :8000 (portal_token) and the admin API on :8001 (portal_admin_token).
+  # Egress is needed to reach SSH hosts. See deploy/portal/Dockerfile and docs/PRODUCTION.md.
   portal:
     build:
       context: deploy/portal
@@ -54,8 +56,10 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
-    secrets: [portal_token]
-    volumes: ["portal-ssh:/ssh:ro", "portal-state:/state"]
+    environment:
+      PORTAL_ADMIN_TOKEN_FILE: /run/secrets/portal_admin_token
+    secrets: [portal_token, portal_admin_token]
+    volumes: ["portal-state:/state"]
     networks: [tools, egress]
     healthcheck:
       test: ["CMD", "python3", "/usr/local/bin/portal-healthcheck.py"]
@@ -104,9 +108,11 @@ secrets:
     file: ./secrets/master_key
   portal_token:
     file: ./secrets/portal_token
+  portal_admin_token:
+    file: ./secrets/portal_admin_token
 
 volumes:
   app-data: {}
   workspace: {}
-  portal-ssh: {}           # written by the app (GUI key and hosts), read-only in portal
-  portal-state: {}
+  portal-ssh: {}           # legacy: the pre-A2 key and hosts, imported once into portal-state (see deploy/portal/admin.py)
+  portal-state: {}         # the portal's SSH key, known_hosts and hosts.yaml

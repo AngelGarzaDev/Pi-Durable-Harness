@@ -127,19 +127,25 @@ Trust boundary added with the `portal` container (see NOTES P0-P5). The model ca
 configures, because the portal's tools are exposed to chats as `mcp__portal__*`. This is a much larger reach than the
 runner, which only sees `/workspace`.
 
-- `portal` container: runs the pinned `portal-mcp-server` (streamable HTTP, bearer token from `secrets/portal_token`).
-  It mounts the `portal-ssh` volume read-only: the private key (ed25519, mode 600), `hosts.yaml`, and `known_hosts`.
+- `portal` container (A2, 2026-12-05): two processes. (1) the pinned `portal-mcp-server` on :8000 (streamable HTTP, bearer
+  token from `secrets/portal_token`), which the chats call; (2) `deploy/portal/admin.py`, the admin API on :8001 (bearer
+  token from `secrets/portal_admin_token`), which only the app calls. The portal owns the SSH key, `known_hosts` and
+  `hosts.yaml` in the `portal-state` volume (`/state/ssh`). Nothing outside the portal holds the private key.
   It is on `tools` (to be called by `app`) and `egress` (to reach SSH hosts). Read-only root, `cap_drop: [ALL]`.
+  SSH is done by asyncssh in the portal, not OpenSSH, so the app image no longer needs `openssh-client`.
   The app retries the portal connection every 10 s while it is down (it can start after the app).
-- `app` container: writes the key and the host files into `portal-ssh` (rw) from the Portal panel. The browser never
-  receives the private key or the portal token. The reply carries only the public key and fingerprints.
+- `app` container: no SSH and no key. The Portal panel sends requests to the admin API (`PORTAL_ADMIN_URL`) with the
+  admin token. The browser never receives the private key or either portal token. The reply carries only the public
+  key and fingerprints.
+- Legacy: the pre-A2 `portal-ssh` volume (written by the app) was imported once on the first start of the new portal
+  (same key, so existing `authorized_keys` stay valid). The volume is kept until the user approves deleting it.
 - Host keys are pinned. A host is added only after its scanned fingerprint is typed back by the user, and the
   server compares it with the scan (single use, 10-minute expiry). `known_hosts` holds only pinned keys.
 - Key creation, host add/remove need a fresh app token (same 5-minute window as Secrets). Replacing the key breaks
   every host that trusts the old one, so it asks for confirmation.
 - Audit: `DATA_DIR/portal-audit.log` records host add, host remove and keygen (no key material).
-- The model cannot call `local_exec` (portal tool that runs a shell inside the portal container, where the private key
-  lives). `PORTAL_BLOCKED_TOOLS` in `src/mcp.ts` filters it out; tests/portal-mcp.test.ts checks it.
+- The model can call only `remote_exec` from the portal. `PORTAL_ALLOWED_TOOLS` in `src/mcp.ts` is an allowlist
+  (A1, PR #17); tests/portal-mcp.test.ts checks it. `local_exec` and `hosts` are not exposed.
 - The portal's MCP endpoint accepts Host `portal:*`, `127.0.0.1:*`, `localhost:*` only (`deploy/portal/serve.py`).
   The app calls `http://portal:8000/mcp`; the library default would refuse it.
 - Current setting (user decision): full access, no command policy. Restricting commands is a later step.
