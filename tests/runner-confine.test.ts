@@ -121,3 +121,14 @@ test("an out-of-folder file path names the chat's folder in its error", async ()
 	});
 	assert.match(await res.text(), /outside this chat's folder alpha/);
 });
+
+test("the hint is delivered as a stream chunk without breaking the command result", { skip: bwrapOk ? false : "bwrap not installed here" }, async () => {
+	const res = await fetch(`${BASE}/v1/exec`, {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, "x-confine": JSON.stringify(ALPHA) },
+		body: JSON.stringify({ command: "cat ../beta/theirs.txt", options: { cwd: "/workspace/alpha" } }),
+	});
+	const text = await res.text();
+	assert.doesNotMatch(text, /TypeError|"ok":false/, text);
+	assert.match(text, /"exitCode":1/, text);
+});

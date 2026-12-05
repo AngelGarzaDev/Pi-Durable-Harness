@@ -300,7 +300,7 @@ async function runSandboxed(command: string | string[], hostCwd: string, ctx: Co
 	const r = await env.exec(wrapped, { ...options, cwd: "/", onOutput } as any, ctx);
 	if (r.ok && (r.value as { exitCode?: number }).exitCode !== 0) {
 		const hint = sandboxHint(tail, scope.folder);
-		if (hint !== undefined) options.onOutput(`\n${hint}\n`, ctx, undefined);
+		if (hint !== undefined) options.onOutput(`\n${hint}\n`, ctx, { stream: "stderr" });
 	}
 	return r.ok ? { ok: true, value: r.value } : { ok: false, error: encodeError(r.error) };
 }
