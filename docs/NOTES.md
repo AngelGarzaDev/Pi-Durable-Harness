@@ -863,3 +863,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live check (scripts/bc-live-decompress-check.mts, claude-haiku-5-5, limit 100000, ~20 in / ~200 out tokens per run, a few cents): fix 1 alone: model did NOT call decompress (2 runs). With fix 2: decompress called on 2 of 2 runs.
 - Test changed: tests/bc-tools.test.ts assertion matched `"text":"SUMMARY-OF-FIRST-TURN"` with a closing quote; the fold text now continues after the summary, so the match is the prefix. Behaviour unchanged. (Test was wrong after the fold text change, not a regression.)
 - Surprise: search_context returns folded originals too, a second path to the original text that bypasses decompress.
+
+## Loose ends closed (2026-12-05)
+- Fork (tests/bc-fork.test.ts, faux, no live calls): a fork keeps the parent's refs for the copied prefix after the parent gains entries (parent's new entry is m00005; fork does not see it). Folds in a fork and its parent stay independent.
+- Request-body proof (scripts/bc-live-decompress-check.mts, haiku-5-5, limit 100000, about 22 in / 237 out tokens, a few cents): payloads recorded with a beforeProviderRequest hook. Requests after the fold (3 and 4) contain the summary and NOT the original marker; the request after decompress (5) contains the marker again. Fold works on the real wire format.
