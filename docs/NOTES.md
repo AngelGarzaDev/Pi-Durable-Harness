@@ -833,6 +833,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Tokens reported in transcript usage: input 18, output 123 (summed from assistant messages, cache counts not included). Cost approx. a few cents; haiku pricing not checked offline, so not computed exactly.
 - Caveat: the recall check does not prove the originals were removed from the request; a stricter check needs a request-body capture (not done).
 - Surprise: the model's first compress attempt used the right tool name without help; no retries needed.
+## 2026-12-05 agent_b: sidebar × hidden until hover, placed after the chat title
+- Request (user): hide the chat delete × until the row is hovered; put it right after the text, not at the row's far right edge.
+- Change: `#chats button.chat-del` opacity 0 (fade .12s), shown on row hover or keyboard focus; title button `flex: 0 1 auto` instead of `flex: 1`.
+- Kept keyboard focus visible so the × stays reachable without a mouse. Test: tests/chat-delete-css.test.ts (CSS guards).
+- No browser in the container, so the visual result was not screenshot-checked; please confirm on dev.
 - Push/PR (2026-12-05, agent a): branch agent/a-billion-context-port pushed (range b7cc952..3d3fe8d incl. merge of origin/main), PR #53 opened and merged with merge commit c6cf6db into main. Tests 488/488 before push. Token via one-off askpass, deleted; no token written to disk.
 
 ## Browser test of the BC8 UI (2026-12-05, agent-browser on dev)
@@ -843,3 +848,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Credit line moved from the page grid (it sat at x=1019 beside the chat) into the sidebar under the chat list (public/index.html).
 - Cost: 3 more live haiku turns in the browser (short), a few cents.
 - Left over: chat 805 was switched off by my clicks before the fix; its stored value is {"on": false}. Turn it back on from that chat if you want the default.
+## 2026-12-05 agent_b: merge rule and PR #56
+- User rule: a PR must be opened before merging to main; an agent may merge its own PR once tests pass. Recorded in docs/WORKFLOW.md.
+- Direct push of the chat-× change to main was refused by GH013 (protect-main). Opened PR #56 from agent/b-chat-del-hover-main (head 7df94c6). Typecheck 0, suite 485 pass / 0 fail.
+
+## 2026-12-05 agent_b: PR #56 merged (user rule applied)
+- Merged PR #56 (agent/b-chat-del-hover-main) into main, merge commit 18312a8e, head 21e2024 (tests: typecheck 0, 485 pass / 0 fail). Merged by agent_b under the user's rule that an agent may merge its own PR once tests pass.
+- Not yet deployed to dev; needs `docker compose up -d --build` and a visual check.

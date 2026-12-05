@@ -1,5 +1,7 @@
 # STATE (2026-12-05)
 
+agent_b: sidebar × hidden until row hover merged to main (PR #56, 18312a8e). Not yet deployed; needs visual check on dev.
+
 ## Current task
 Billion-context port (phases 1-2) on branch agent/a-billion-context-port: BC1-BC10 all done and committed.
 Merged origin/main (b7cc952, delete-chat and sandbox work) into the branch; resolved docs/STATE.md by rewriting it.

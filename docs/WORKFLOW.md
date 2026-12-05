@@ -33,3 +33,8 @@ A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The
 - github_merge may merge into main (owner decision 31 revised, user m02877, 2026-12-05): gates are the pinned head sha, a clean mergeable state, and no forks. No approval card is asked for merges (accepted risk, user decision).
 - Unattended agents may merge their own PRs (user, 2026-12-05): after typecheck and test pass on the branch, merge with a merge commit, then record the PR number and merge SHA in docs/NOTES.md. Do not force-push.
 - If github_open returns 403, or the protect-main ruleset refuses the merge, do not work around it. Record the blocker in docs/NOTES.md and docs/STATE.md, and stop that step.
+
+## Rule update (user, 2026-12-05): PR before any merge to main
+- A pull request must be opened before any change reaches `main`. No direct pushes to `main`.
+- An agent may merge its own PR once `npm run typecheck && npm test` passes on the PR head (merge commit, no force-push).
+- Record the PR number and merge SHA in docs/NOTES.md.
