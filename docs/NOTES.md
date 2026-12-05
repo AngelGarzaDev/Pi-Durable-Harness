@@ -932,3 +932,11 @@ Suggested changes (not made; need user decision):
 - Read-only check: src/harness.ts:41 forces supportsMessageThreads=false on every model. pi-ai only sets messageThreads when compat.supportsMessageThreads is true (anthropic-messages.js:626). So this app never sends a `thread` field, and the continue/tools-drop path in prepareThreadRequest is unreachable here.
 - Conclusion: threads are not the cause of the lost-tools or token-limit symptoms. The cost is the designed full-history resend. No test for the threads path is needed; a test would cover code the app never runs.
 - Open question for the user: if the token-limit hit needs a root cause, look at history size and context limit (see 2026-12-05 token-usage review), not threads.
+
+## 2026-12-05 read-only size check (agent_b)
+- Coding tools (read, write, edit, bash) from createCodingTools(): 3,417 bytes of JSON, roughly 850-900 tokens (estimate; bytes measured, not tokens).
+- Earlier review estimated 1,150 tokens for tool schemas. The measured figure is lower.
+- System prompt src/prompt.ts: 1,778 bytes, roughly 400 tokens.
+- Default context limit 100,000 tokens (src/settings.ts DEFAULT_CONTEXT_LIMIT).
+- Fixed overhead for a fresh chat is therefore roughly 1,300 tokens. The token-limit hit is most likely history growth across a long session, not the first request.
+- No model calls made.
