@@ -16,3 +16,6 @@ Rebased onto origin/main (0053a9b). Conflicts resolved: index.html keeps the Abo
 
 ## Needs you
 - Deploy the app from main to check the About button.
+
+## agent_b: workspace location (PR #67)
+New chats autofill AGENTS.md with the workspace location when missing; the location is always in model instructions. Tests in chat-folder and folder-rules. Merged via PR #67 after rebase onto main.

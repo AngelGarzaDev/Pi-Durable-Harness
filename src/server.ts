@@ -22,7 +22,7 @@ import { checkSettings, loadGitRemote, saveGitRemote, saveSettings, type ChatSet
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
-import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, readFolderAgents, stripLegacyBlock } from "./agents-md.js";
+import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
 import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.js";
@@ -148,6 +148,10 @@ function effectiveInstructions(id: unknown): string {
 	const folder = chatFolders[key];
 	return combineInstructions(folder ? folderRules.get(folder) : undefined, chatInstructions[key]);
 }
+// The workspace location for a chat (always sent, so editing AGENTS.md cannot remove it).
+function locationFor(id: unknown): string {
+	return workspaceLocationText(chatFolders[String(id)]);
+}
 // Settings a chat really runs with: the global ones, overridden by its folder's workspace config (if any).
 const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 function folderOf(id: unknown): string {
@@ -162,6 +166,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	const folder = folderOf(id);
 	await applySettings(conv, models, settingsFor(id, global), {
 		instructions: effectiveInstructions(id),
+		location: locationFor(id),
 		cwd: folder ? folderPath(folder) : undefined,
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
 		disabledMcp: isVoiceChat(id) && !voiceToolsOn(folder) ? mcp.list().map((s) => s.name) : folder ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined,
@@ -423,6 +428,19 @@ async function readAgents(name: string) {
 		return await readFolderAgents(env, folderPath(name), context);
 	} catch {
 		return { error: "Could not reach the runner." } as const;
+	}
+}
+// Creates the folder's AGENTS.md with the workspace location, only when the folder has none. An existing file is never
+// overwritten. False when the runner refused or could not be reached.
+async function ensureAgentsFile(name: string): Promise<boolean> {
+	const env = new RemoteExecutionEnv(runnerUrl, runnerToken, WORKSPACE_ROOT);
+	try {
+		const probe = await env.exec(["test", "-e", AGENTS_FILE], { cwd: folderPath(name) }, context);
+		if (!probe.ok) return false;
+		if (probe.value.exitCode === 0) return true;
+		return (await env.writeFile(`${folderPath(name)}/${AGENTS_FILE}`, newAgentsFileText(name), context)).ok;
+	} catch {
+		return false;
 	}
 }
 // Writes the folder's AGENTS.md on the runner. False when it was refused or the runner could not be reached.
@@ -733,7 +751,10 @@ wss.on("connection", async (socket: WebSocket) => {
 					if (!(await makeFolder(folder))) return send({ type: "error", message: "Could not create that folder on the runner." });
 				}
 				// A folder's AGENTS.md is read before the chat exists, so a refusal leaves no chat behind.
+				// A folder with no AGENTS.md gets one that names the workspace location (an existing file is left alone).
 				if (folder) {
+					// Old workspace text (legacy) moves into AGENTS.md inside refresh, so the autofill only runs without it.
+					if (folderRules.legacyText(folder) === undefined && !(await ensureAgentsFile(folder))) return send({ type: "error", message: "Could not create AGENTS.md in that folder on the runner." });
 					const problem = await refreshFolder(folder);
 					if (problem) return send({ type: "error", message: problem });
 				}

@@ -147,7 +147,7 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; contextLimits?: Map<number, number> } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; contextLimits?: Map<number, number> } = {},
 ) {
 	const info = modelInfo(models, s.modelId);
 	if (!info) throw new Error(`Unknown model ${s.modelId}`);
@@ -162,7 +162,7 @@ export async function applySettings(
 	await conversation.configure({
 		model: { provider: "anthropic", modelId: s.modelId },
 		// Keep-going chats also get the DONE rule (see src/keep-going.ts).
-		instructions: composeInstructions(options.instructions) + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
+		instructions: composeInstructions(options.instructions, options.location) + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
 		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.
 		compaction: { ...compactionFor(s, info), enabled: options.billionContext === false },
 		maxTurns: s.maxTurns,
