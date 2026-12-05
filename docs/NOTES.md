@@ -935,3 +935,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Decision: 1 GiB per file, enforced at the app (src/server.ts) and the runner (runner/server.ts); 413 before the body is read when Content-Length is over the limit, and a stream check otherwise.
 - Test lesson: fetch rejects a mismatched content-length; use node:http for the declared-size test.
 
+
+## 2026-12-05 agent_b: taller global settings dialog (branch agent/b-settings-height-clean)
+- Request: make the settings page taller and let it shrink on small screens.
+- Change: public/index.html CSS for #globaldlg only. Desktop height min(90vh, 60rem), width min(56rem, 94vw).
+  Flex column: title fixed, form/details scroll, Close pinned at bottom. Under 40rem wide uses 100dvh minus margin.
+- Branch was cut from origin/main with only this commit; earlier agent/b-truenas-ssh-bug commits left out of this PR.
+- Verify: npm run typecheck && npm test on the branch (see below). Browser visual check not done by agent.

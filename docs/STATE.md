@@ -16,3 +16,7 @@ Commit, push the branch, open PR into main, merge with a merge commit once `npm 
 
 ## Needs you
 - Prod runner (pi-durable-prod-runner-1): bash is refused because deploy/production/compose.yaml lacks seccomp=unconfined. Approve adding it and a prod redeploy (docs/PRODUCTION.md). Details in docs/NOTES.md 2026-12-05 prod bash entry.
+
+## agent_b: taller settings page (branch agent/b-settings-height-clean)
+- Global settings dialog CSS (public/index.html) is taller and shrinks on small screens. Suite run on this branch before PR.
+- Browser visual check still open (needs sign-in).

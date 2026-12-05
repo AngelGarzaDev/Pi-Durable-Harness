@@ -206,3 +206,7 @@ Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: abs
 - [x] SA2 Re-auth gates (app token, 5 min window per socket) on git-remote, auth-set/clear, api-key-create/revoke, portal-scan, mcp-add/update/remove, audio-url, secrets, grants. Tests: tests/reauth-gate.test.ts.
 - [x] SA3 Settings GUI: one unlock bar, left-hand sections, gated areas disabled while locked; unlock errors only in the unlock bar. Test: tests/settings-gui.test.ts. Browser-checked on a throwaway server.
 - [ ] SA4 Audit decisions D1–D6 (stdio MCP sandbox, confined bash network, app port default, Anthropic key encryption, API key expiry, upload cap). Need user decisions; see docs/NOTES.md.
+
+## Feature request: taller settings page (agent_b, 2026-12-05, branch agent/b-settings-height-clean)
+- [x] SH1 Global settings dialog: taller on desktop, scrolls inside and shrinks on small screens (public/index.html CSS).
+- [ ] SH2 Browser visual check on dev (needs sign-in).
