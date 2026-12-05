@@ -336,7 +336,18 @@ function renderChats(chats, granted, pinned) {
 			const pin = document.createElement("button");
 			pin.type = "button";
 			pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
-			pin.textContent = "\u{1F4CC}";
+			// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the 📌 emoji rendered in colour).
+			const svgNs = "http://www.w3.org/2000/svg";
+			const svg = document.createElementNS(svgNs, "svg");
+			svg.setAttribute("viewBox", "0 0 24 24");
+			svg.setAttribute("aria-hidden", "true");
+			svg.setAttribute("focusable", "false");
+			for (const d of ["M8 3h8l-1.5 6 2.5 3H7l2.5-3z", "M12 12v9"]) {
+				const path = document.createElementNS(svgNs, "path");
+				path.setAttribute("d", d);
+				svg.append(path);
+			}
+			pin.append(svg);
 			pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
 			pin.setAttribute("aria-label", pin.title);
 			pin.setAttribute("aria-pressed", String(isPinned));
