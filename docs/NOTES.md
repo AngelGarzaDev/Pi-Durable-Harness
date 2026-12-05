@@ -917,3 +917,21 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Test run: npm run typecheck && npm test → 526 pass, 0 fail (before merge).
 - Prod: not deployed. Prod stack (pi-durable-prod) not on this host; 192.168.1.10:8790 closed. Prod risks: non-github.com git remote fails pushes; gated actions ask for the app token. Deploy from main only (WORKFLOW.md rule 8), after the owner's go.
 - 2026-12-05 (agent_c, user m00541 "Continue till it's all merged to main"): PR #72 opened from agent/security-audit-fixes (head 52cf821) and merged into main with a merge commit, merge SHA 3b65cbf (head pinned, mergeable clean). Tests on head: 526 pass. Prod not deployed; deploy only from main with the owner's go-ahead.
+
+## D2 sandbox network (2026-12-05, branch agent/security-audit-decisions)
+- Decision: sandboxed bash always runs with `--unshare-net`. Internet is a per-folder switch (`internet` in workspace config, off by default), not per chat: the sandbox scope is the folder and the existing orchestrator switch is per folder. User asked per chat (m00589); record for review.
+- Decision: internet on = runner-side proxy on a unix socket (runner/egress.ts), bound into the sandbox at /run/pdw-egress, plus a node bridge on 127.0.0.1:3128 started in the sandbox. Ports 80/443 only; every resolved address must be public; the checked address is dialled. Plain http:// through the proxy is refused (CONNECT only).
+- Surprise: Node's `BlockList` matches an IPv4 address against an IPv6 `::ffff:0:0/96` rule, so the mapped rule blocked every IPv4 address. Mapped addresses are now checked as IPv4 (`mappedIPv4`).
+- Surprise: `spawnSync` in a test blocks the in-process proxy's event loop; the test looked like a proxy failure. Use async spawn.
+- Surprise: `/bin/sh` (dash) has no `/dev/tcp`; tests that probe ports use /bin/bash.
+- Verified on the host (host bwrap, --unshare-net): internet off, example.com does not resolve and 127.0.0.1:8787 refused. Internet on: example.com 200 via proxy; 127.0.0.1:8787, localhost:443, [fd00::1] refused 403.
+- Not verified: the runner container itself (bwrap inside Docker with --unshare-net). The runner startup probe runs the same argv, so a failure shows there.
+- Orchestrator chats remain unsandboxed with the runner's network (can reach app and portal). Open for the user.
+
+## D4 Anthropic key stored encrypted only (2026-12-05)
+- Decision: a browser-entered Anthropic key is stored only in the encrypted store. With no master key file, the app refuses the entry (message says to use the Docker secret). Legacy plaintext keys are still read and migrated when the store is on. Reason: one storage path for keys; the 0600 file was the only plaintext copy.
+
+## D6 upload cap (2026-12-05)
+- Decision: 1 GiB per file, enforced at the app (src/server.ts) and the runner (runner/server.ts); 413 before the body is read when Content-Length is over the limit, and a stream check otherwise.
+- Test lesson: fetch rejects a mismatched content-length; use node:http for the declared-size test.
+
