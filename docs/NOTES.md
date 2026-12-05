@@ -557,3 +557,14 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - A3: the app image no longer installs openssh-client or creates /portal-ssh; the Dockerfile uid pin remains for the local volumes (named volumes, owned by APP_UID). Dockhand stack (deploy/dockhand/compose.yaml) has no portal service yet; add it before using the remote tools there.
 - Open: review items from /tmp/review-findings.md (2-15) not yet folded (see STATE.md).
 - 2026-12-05 agent_a: pushed agent/a-portal-admin (commits 2253464, 741bccc), opened PR #19 and merged it to main as merge commit 1abae904 via the GitHub API after typecheck + npm test passed. Review item 5 (keygen audit) fixed in the same PR.
+
+## Delete chat (soft delete), agent_b
+- Decision: soft delete only. Pi Durable 1.6.0 has no conversation delete API; direct SQLite deletion would touch
+  conversations, entries, tasks, submissions, documents and record_ids and risks the commit state. A deleted chat
+  is recorded in `hidden-chats.json` (DATA_DIR), hidden from `chats`, and its history stays in `session.sqlite`.
+  Hard delete waits for user confirmation.
+- The root "Main chat" cannot be deleted (server refuses; UI hides the × button). `chats` now sends `mainId`.
+- Test pitfall: the server pushes extra `chats` lists (e.g. after `new`), so a test reading the next `chats`
+  gets a stale one. The test helper clears the queue before each request.
+- Tests: tests/hidden-chats.test.ts (unit), tests/delete-chat-ws.test.ts (WS end to end, no model calls).
+  Full suite: 359 pass, 0 fail, 3 skipped.

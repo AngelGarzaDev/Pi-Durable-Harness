@@ -30,3 +30,8 @@ None. A2/A3 merged (PR #19, merge 1abae90). Next: the review items above (option
 - TrueNAS: create secrets/portal_admin_token there (and portal_token if missing), then redeploy with the portal service.
 - Host-name rule: keep current message (default) or allow leading -/_?
 - Delete /tmp/truenas/portal_key.pub on htpc (it holds the dev portal key).
+
+## Delete chat (agent_b)
+- Soft delete implemented on agent/b-delete-chat: hidden-chats.json, × button in sidebar, WS "delete".
+- Tests: unit + WS e2e; suite 359 pass / 0 fail.
+- Next: open PR, then hard-delete decision (needs user confirmation).

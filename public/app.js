@@ -47,6 +47,7 @@ const status = document.getElementById("status");
 const titleEl = document.getElementById("title");
 const chatList = document.getElementById("chatlist");
 let openId = null;
+let mainChatId = null;
 
 function blockText(content) {
 	if (typeof content === "string") return content;
@@ -311,12 +312,30 @@ function renderChats(chats, granted) {
 		}
 		if (isCollapsed) continue;
 		for (const [c, child] of group.chats) {
+			const row = document.createElement("div");
+			row.className = "chat-row";
 			const b = document.createElement("button");
 			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "");
 			b.textContent = (child ? "↳ " : "") + c.title;
 			b.title = c.title;
 			b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));
-			chatList.appendChild(b);
+			row.appendChild(b);
+			// The main chat has no delete button (the server refuses it too).
+			if (c.id !== mainChatId) {
+				const del = document.createElement("button");
+				del.type = "button";
+				del.className = "chat-del";
+				del.textContent = "\u00d7";
+				del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
+				del.setAttribute("aria-label", "Delete chat " + c.title);
+				del.onclick = (e) => {
+					e.stopPropagation();
+					if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
+					ws.send(JSON.stringify({ type: "delete", conversationId: c.id }));
+				};
+				row.appendChild(del);
+			}
+			chatList.appendChild(row);
 		}
 	}
 }
@@ -362,7 +381,10 @@ function handleMessage(e) {
 		status.textContent = msg.folder ? "connected · folder " + msg.folder : "connected";
 		newMsg.textContent = "";
 		ws.send(JSON.stringify({ type: "list" }));
-	} else if (msg.type === "chats") renderChats(msg.chats, msg.granted);
+	} else if (msg.type === "chats") {
+		mainChatId = msg.mainId;
+		renderChats(msg.chats, msg.granted);
+	}
 	else if (msg.type === "voice") {
 		voiceOn(msg.available);
 		if (audioSaving) {
