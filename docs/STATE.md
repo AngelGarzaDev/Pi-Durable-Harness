@@ -1,58 +1,35 @@
 # STATE (2026-12-05)
 
 ## Current task
-Per-folder confinement (PLAN C1-C6) is complete and pushed. PR #36 is open, clean and mergeable against main.
-Waiting for: merge of PR #36 (merge commit). No merge tool is available to agent_b; a person merges it on GitHub.
+None in progress. Last finished: goal 13.5 live SSH check PASS (PR #42, merged d4c8cf1).
+main = d4c8cf1 (plus this docs PR), clean. typecheck exit 0, npm test 425/425.
 
-## Done
-- Each portal host is an MCP server `ssh-<host>` with tool `mcp__ssh-<host>__remote_exec` (host fixed by the server). src/mcp.ts.
-- Per-folder `enabledMcp` allowlist; new folders start with `[]`. src/workspace-config.ts, src/server.ts.
-- Tests: tests/ssh-hosts.test.ts (new), tests/portal-mcp.test.ts, tests/workspace-config.test.ts. Suite 373/373.
-- Upgrade safety (PR #22): preflight script, fail-fast portal, APP_BIND default now 0.0.0.0 (see NOTES 2026-12-05), docs/UPGRADING.md.
-- Dev: app/portal/runner healthy, healthz ok. Dev test folders sshcheck* removed.
-- htpc: /tmp/truenas/portal_key.pub deleted.
+## Done (recent, all merged to main)
+- Per-host SSH toggle: each portal host is MCP server `ssh-<host>`; folder `enabledMcp` allowlist, new folders `[]`. src/mcp.ts, src/workspace-config.ts, src/server.ts.
+- 13.5 live check PASS: remote_exec on lab returned `f994709147ad`, exit 0. Script scripts/live-ssh-check.mjs. One claude-haiku-5-5 call (~$0.01 est.).
+- github_merge may merge into main (decision 31 revised, PR #38): gates pinned head sha, clean, no forks; no approval card.
+- PR #36 folder confinement (agent_b) merged 7fd9511. PR #29 Allow always merged fe0e168.
+- Test flake fixed (PR #40): tests/helpers/free-port.ts freePort() replaces random port ranges in 21 files.
+- APP_BIND default 0.0.0.0 (PR #33, fixes TrueNAS 502 once deployed).
 
 ## Next step
-1. Merge agent/a-docs-cleanup (PR, merge commit) after typecheck and test pass.
-2. Goal 13.5 still partial: run remote_exec from a chat on ssh-lab (test target) and confirm the tool disappears when switched off. Needs a model call (claude-haiku-5-5 only; record cost in NOTES).
-3. Decide how to remove old chat transcripts (see NOTES 2026-12-05 cleanup).
+1. Nothing blocking.
+2. After every `docker compose up` on dev, re-run: `docker network connect pi-ssh-test_lab pi-durable-web-portal-1` (else ssh tools fail with DNS error).
 
 ## How to run
-- npm run typecheck && npm test (about 3 min). Single file: `node --import tsx --test tests/ssh-hosts.test.ts`.
+- npm run typecheck && npm test (about 3 min). Single file: `node --import tsx --test tests/<name>.test.ts`.
 - Dev: `docker compose up -d --build`; `curl -s http://127.0.0.1:8787/healthz` returns ok.
-- Chat data (dev): app container /data (chats.json titles, chat-folders.json, workspace-config.json, session.sqlite).
+- Live check: `APP_TOKEN_FILE=secrets/app_token node scripts/live-ssh-check.mjs` (one model call).
 
 ## Known
-- 36 chat transcripts remain on dev, including test chats. No delete API in pi-durable 1.6.0 and no delete UI in the app.
-- Test workspace files s1.txt–s3.txt, turnlimit.txt, turn-test.txt are already gone from /workspace.
-- Goal 13.5 partial (see PLAN).
-
-## Open investigation (user m02552, 2026-12-05)
-- Suspected regression from agent b commit 23048de (PR #23): global `[hidden]{display:none !important}` in public/index.html.
-- Findings: only the two `.keyrow` forms (#portalreauth, #secretsform) had an author display rule, so they are now hidden until JS shows them. Previously they were always visible. Their JS gating (app.js ~1104-1105, ~1011) is the intended design. tests/update-bar.test.ts passes.
-- Not yet verified in a logged-in browser (login needs the token; do not type it into transcript).
-- Goal 13.5 live check still NOT run (needs a claude-haiku-5-5 call).
+- 36 chat transcripts remain on dev (test chats). No delete API in pi-durable 1.6.0, no delete UI.
+- Test workspace files s1.txt-s3.txt, turnlimit.txt, turn-test.txt already gone from /workspace.
+- Unverified (user m02552): suspected regression from PR #23 global `[hidden]{display:none !important}` hiding `.keyrow` forms (#portalreauth, #secretsform). Not checked in a logged-in browser.
+- Second model call to prove the tool list drops ssh-lab when switched off was not run (reply shows disabled:true).
 
 ## Needs you
-- BUG (user, orchestrator off): bash could reach sibling folders. Fix in progress on agent/b-bash-confine: bwrap sandbox for confined chats (NOTES 2026-12-05). Needs `docker compose up -d --build` to verify the real sandbox (tests/sandbox.test.ts).
-- Chat transcript cleanup: approve a method (feature in the app, or manual SQL with the app stopped).
+- TrueNAS pull+rebuild: dropped by user (m03033).
+- Chat transcript cleanup: approve a method (app feature or manual SQL with app stopped).
+- PROD_BIND default changed to 0.0.0.0 (user m03033). Set PROD_BIND=127.0.0.1 in deploy/production/.env to keep local.
 - Host-name rule message wording: kept the default.
 - Audio URL Save closes dialog (m01255): not reproduced.
-- Older agent_b STATE content was replaced by this file.
-
-## agent_b: Allow always for pushes (PR #29) — fixed by agent_a 2026-12-05: main always asks, grant saved after delivery, checkbox revert, tests 378/378
-- Per-chat "Pushes without asking" switch (push-allow.json, fail closed). Card choice "Allow always for this chat" (approve only). Re-auth + audit. PLAN AA1.
-- Review r2 fixes (agent_b, 2026-12-05): per-chat id asserted, grantAfterDecision pure fn + tests, push-allow broadcast to all tabs of a chat (see NOTES).
-- Branch agent/b-push-allow-always-v2 (a63964e). Supersedes PR #27 (old branch not fast-forwardable; not force-pushed).
-- GitHub permissions fixed by user; PR #29 open and mergeable clean.
-- Next: merge PR #29 with a merge commit (user or agent_b), close #27. Host redeploy of update-bar fix + this change still needs the user (`docker compose up -d --build`).
-- APP_BIND defaults to 0.0.0.0 again (user m02610). Set APP_BIND=127.0.0.1 in .env to keep local.
-
-## Update 2026-12-05 (agent_a)
-- Merged to main: PR #29 Allow always (fe0e168), PR #34 NOTES (merge), PR #35 github_merge only into non-main branches, pinned to sha (7c0f2b8). Closed #27 and #31 (superseded).
-- Open: PR #36 (agent_b, workspace confinement), not ours.
-- Waiting on user: goal 13.5 live check (one claude-haiku-5-5 call, needs OK); TrueNAS pull+rebuild for 502 fix (needs OK); 36 old test chats (no delete API); PROD_BIND default in deploy/production.
-
-## Update 2026-12-05 (agent_a, later)
-- github_merge may now merge into main (owner decision 31 revised, user m02877). Gates: pinned head sha, clean mergeable_state, no forks. No approval card. Merged PR #38 (merge commit on main, head 4c087cb). Suite 425/425 on main.
-- Open: 13.5 live SSH check (needs one claude-haiku-5-5 call, user OK); TrueNAS pull+rebuild for the 502 fix (user OK); 36 old test chats (no delete API); PROD_BIND default in deploy/production.

@@ -673,21 +673,6 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Push (agent_b): branch agent/b-folder-confinement, commit a28e1fb, approved by user, via git_push. PR #36 opened (agent_b). Not merged: no merge tool available to agent_b; mergeable=true, mergeable_state=clean at open time.
 - Merge attempt (agent_b): github_merge refused PR #36 with "Merges into main are refused by this tool. The person merges into main." Head sha 63f6afe, mergeable clean. Waiting for the person to merge on GitHub.
 
-## 2026-12-05 agent_b: user bug report "orchestrator off not respected" (verified)
-- Reproduced against the real runner (temporary probe, removed afterwards): a chat with orchestrator OFF, scope {folder:"alpha",orchestrator:false}, cwd /workspace/alpha.
-  - `cat ../beta/theirs.txt` -> exit 0 (sibling folder readable via bash). `ls /workspace` -> exit 0 (parent listed).
-  - File tools (readTextFile etc.) correctly refuse the same paths (tests/runner-confine.test.ts passes).
-- Cause: x-confine is enforced only on the exec cwd and on file/MCP paths. The bash command text is run by the shell, which is not confined. This matches the documented limit in DESIGN.md ("bash can run any command") but the user reasonably reads the switch as a folder boundary.
-- Not fixed yet: a proper fix needs an OS-level sandbox for bash (per-chat mount namespace or chroot in the runner), which needs container privileges and a design decision. A text filter on commands was rejected: it is easy to bypass (cd, variables, symlinks) and would give false confidence.
-- Decision needed from the user (see STATE.md "Needs you").
-
-## 2026-12-05 agent_b: bash sandbox for confined chats (branch agent/b-bash-confine)
-- Decision (user): option 1A, bubblewrap, with `seccomp=unconfined` on the runner (user approved). Reason: least Docker work for the user; no host bind mounts (bwrap mounts exist only inside the command's namespace).
-- runner/sandbox.ts builds the bwrap argv: only `/workspace/<folder>` is bound (as /workspace), system dirs read-only, private /tmp, pid/ipc/uts unshared, --die-with-parent. Orchestrator scopes are not sandboxed.
-- runner/server.ts: a confined chat's exec runs through bwrap; if bwrap is missing or its probe fails at startup, bash is REFUSED for confined chats (fail closed, never silently unsandboxed).
-- Dockerfile: runner installs `bubblewrap`. compose.yaml: runner gets `security_opt: seccomp=unconfined` (capabilities still dropped, no-new-privileges kept).
-- Dev container cannot run bwrap (no user namespaces, same restrictions as the runner), so the real-process test in tests/sandbox.test.ts skips here and must be run after `docker compose up -d --build`.
-- Surprise: a test asserting the literal `/workspace` is absent was wrong, because the sandbox path `/workspace` is a valid bind target; the assertion now checks bind sources.
 ## 2026-12-05 owner decision 31 revised: github_merge may merge into main
 - Why: agent_b's PR #36 could not be merged by the tool (refused as base main), and the user (m02874) said the merge tool should be able to merge to main. Asked whether to add an approval card for main merges; user chose the option without one (m02877 "Yes, YEs").
 - Kept gates: caller sha pinned to head.sha (40 hex), GitHub mergeable_state clean, forks refused, head must be agent/<name>-<task>, merge commit only. Removed: the base-main refusal (src/github-merge.ts, MERGE_INTO_MAIN_REFUSAL removed).
@@ -699,6 +684,18 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Cause: 21 test files picked fixed or random ports from overlapping ranges (for example 19500+rand(400)); parallel files collided. Runner tests also trusted /healthz on a random port, so they could talk to another server.
 - Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
 - Verified: typecheck pass; npm test 425/425 on three consecutive runs.
+
+## 2026-12-05 13.5 live SSH check: PASS (dev)
+- Script: scripts/live-ssh-check.mjs (one claude-haiku-5-5 call, approx cost $0.01, estimate). Folder sshlive-check; enabledMcp ["ssh-lab"] then []. Prompt: run `hostname` on lab with remote_exec.
+- First run failed: tool error "[Errno -2] Name or service not known". Cause: the portal container was on pi-durable-web_egress and tools only, not on pi-ssh-test_lab, so pi-ssh-test-target-1 (hosts.yaml host for ssh-lab) did not resolve. Fix (dev only, per STATE re-attach note): `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`. The portal then resolved it at 172.26.0.3.
+- Second run: remote_exec returned stdout "f994709147ad", exit 0. Switching off: workspace reply shows ssh-lab disabled:true. Not verified: a second model call proving the tool is absent from the model's tool list (plan said no extra call).
+- Lesson: after every `docker compose up` for the harness, re-run `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`, or SSH tools fail with DNS errors.
+
+## 2026-12-05 PROD_BIND default is 0.0.0.0 (user m03033)
+- Decision: production publishes on all interfaces by default, like APP_BIND (PR #33), so the LAN can reach it. Set PROD_BIND=127.0.0.1 to keep it local.
+- Changed: deploy/production/compose.yaml (`${PROD_BIND:-0.0.0.0}`), docs/PRODUCTION.md, docs/UPGRADING.md. deploy.sh already maps 0.0.0.0 to 127.0.0.1 for its health check, so no script change.
+- Not deployed to production: the user has not asked for a prod deploy. The next prod deploy will bind 0.0.0.0 unless PROD_BIND is set in deploy/production/.env.
+- TrueNAS pull and rebuild dropped at user request (m03033). No delete API for chats is planned by agent_b.
 ## 2026-12-05 deploy check of b1ed48b (bash sandbox, agent_a)
 - Tested origin/agent/b-bash-confine (b1ed48b + 2 follow-up merges): typecheck pass, npm test 428/428 on host (bwrap present, real-process sandbox test ran, 0 skipped).
 - Deployed with `docker compose up -d --build`: runner healthy, app healthy, healthz ok. Runner startup probe passed.
