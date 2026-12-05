@@ -65,14 +65,14 @@ either way.
 ### 4. Production stack (`deploy/production`)
 
 The production port is no longer hard-coded to a LAN address. `deploy/production/compose.yaml` publishes
-`${PROD_BIND:-127.0.0.1}:${PROD_PORT:-8790}`. To keep serving the LAN, set in `deploy/production/.env`:
+`${PROD_BIND:-0.0.0.0}:${PROD_PORT:-8790}` (default changed 2026-12-05 from 127.0.0.1). To keep it local only, set in `deploy/production/.env`:
 
 ```sh
-PROD_BIND=0.0.0.0
+PROD_BIND=127.0.0.1
 ```
 
 `deploy/production/deploy.sh` reads `PROD_PORT` and `PROD_BIND` from that file. `PROD_CHECK_HOST` overrides the
-host it uses for the health check (default `127.0.0.1`).
+host it uses for the health check (default `127.0.0.1`; `0.0.0.0` is mapped to `127.0.0.1` for the check).
 
 ### 5. Check and start
 
