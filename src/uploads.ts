@@ -1,7 +1,28 @@
 // File uploads into a chat's workspace folder. The browser posts raw bytes; the app picks a safe name and the
 // runner writes the file (exclusive create, so it never overwrites). See docs/NOTES.md for the design.
+import { Transform } from "node:stream";
+
 export const UPLOAD_MAX_NAME = 100;
 export const UPLOAD_MAX_TRIES = 50;
+// One file may be at most 1 GiB (security audit D6). Checked by the app and by the runner (runner/server.ts repeats it).
+export const UPLOAD_MAX_BYTES = 1024 * 1024 * 1024;
+
+// A pass-through that counts bytes and fails with "upload too large" once more than `max` have passed. Pipe the body
+// through it; `exceeded()` tells the caller whether the failure was the size limit.
+export function uploadLimit(max = UPLOAD_MAX_BYTES): { stream: Transform; exceeded: () => boolean } {
+	let size = 0;
+	let over = false;
+	const stream = new Transform({
+		transform(chunk: Buffer, _encoding, callback) {
+			size += chunk.length;
+			if (size > max) {
+				over = true;
+				callback(new Error("upload too large"));
+			} else callback(null, chunk);
+		},
+	});
+	return { stream, exceeded: () => over };
+}
 
 // Keeps only the last path part, replaces anything outside a safe set, and drops leading dots (no hidden or "..") files.
 // Returns undefined when nothing usable is left.

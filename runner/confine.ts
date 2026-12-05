@@ -3,7 +3,9 @@
 // symlink-aware check delegated to insideRoot.
 import { insideRoot } from "./guard.ts";
 
-export type Scope = { folder: string; orchestrator: boolean };
+// `internet` (optional, absent = off) lets a sandboxed command reach the internet through the filtered proxy
+// (runner/egress.ts). It has no effect on an orchestrator, which is not sandboxed.
+export type Scope = { folder: string; orchestrator: boolean; internet?: boolean };
 
 // The folder name is a plain single name (same rule as the app). Anything else is refused.
 const FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -11,7 +13,7 @@ const FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export function validScope(scope: unknown): scope is Scope {
 	if (!scope || typeof scope !== "object") return false;
 	const s = scope as Record<string, unknown>;
-	return typeof s.folder === "string" && FOLDER_RE.test(s.folder) && !s.folder.includes("..") && typeof s.orchestrator === "boolean";
+	return typeof s.folder === "string" && FOLDER_RE.test(s.folder) && !s.folder.includes("..") && typeof s.orchestrator === "boolean" && (s.internet === undefined || typeof s.internet === "boolean");
 }
 
 // The host directory a scope may reach: the folder itself, or the workspace root for an orchestrator.

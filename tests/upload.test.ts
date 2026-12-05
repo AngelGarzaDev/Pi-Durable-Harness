@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { candidateName, sanitizeRelativePath, sanitizeUploadName, newStageId, STAGE_ID_RE } from "../src/uploads.ts";
+import { candidateName, sanitizeRelativePath, sanitizeUploadName, newStageId, STAGE_ID_RE, uploadLimit } from "../src/uploads.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 const PORT = await freePort();
@@ -173,11 +173,39 @@ test("path tricks in the file name stay inside the target folder", async () => {
 	assert.equal(r.path, "/workspace/uploads/passwd");
 });
 
-test("a file over 15 MB is accepted: there is no per-file size limit", async () => {
+test("a file over 15 MB is still accepted (the limit is 1 GiB now, see D6)", async () => {
 	const big = Buffer.alloc(16 * 1024 * 1024 + 1, 97);
 	const r = await upload("folder=proj", "big.bin", big);
 	assert.equal(r.status, 200);
 	assert.equal(stored.get("/workspace/proj/big.bin")?.length, big.length);
+});
+
+test("uploadLimit passes bytes up to the max and fails the stream after it", async () => {
+	const { Readable } = await import("node:stream");
+	const { pipeline } = await import("node:stream/promises");
+	const ok = uploadLimit(10);
+	const got: Buffer[] = [];
+	await pipeline(Readable.from([Buffer.alloc(6, 1), Buffer.alloc(4, 2)]), ok.stream, async function* (src: AsyncIterable<Buffer>) { for await (const c of src) got.push(c); });
+	assert.equal(Buffer.concat(got).length, 10);
+	assert.equal(ok.exceeded(), false);
+	const over = uploadLimit(10);
+	await assert.rejects(pipeline(Readable.from([Buffer.alloc(6, 1), Buffer.alloc(5, 2)]), over.stream, async function* (src: AsyncIterable<Buffer>) { for await (const _ of src) void _; }), /upload too large/);
+	assert.equal(over.exceeded(), true);
+});
+
+test("a declared body over 1 GiB is refused with 413 before any bytes are read", async () => {
+	const { request } = await import("node:http");
+	const status = await new Promise<{ status?: number; body: string }>((resolve, reject) => {
+		const req = request(`${BASE}/upload?folder=proj`, { method: "POST", headers: { cookie, "x-file-name": "huge.bin", "content-length": String(1024 * 1024 * 1024 + 1), "content-type": "application/octet-stream" } }, (res) => {
+			let body = "";
+			res.on("data", (c) => (body += c));
+			res.on("end", () => resolve({ status: res.statusCode, body }));
+		});
+		req.on("error", reject);
+		req.end();
+	});
+	assert.equal(status.status, 413);
+	assert.match(status.body, /1 GiB/);
 });
 
 test("sanitizeRelativePath keeps folders and the file, and refuses unsafe paths", () => {

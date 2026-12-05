@@ -467,14 +467,24 @@ function handleMessage(e) {
 		audioUrlMsg.textContent = msg.message;
 	} else if (msg.type === "error") {
 		status.textContent = "error: " + msg.message;
-		newMsg.textContent = msg.message;
-		settingsMsg.textContent = msg.message;
-		keyMsg.textContent = msg.message;
-		mcpMsg.textContent = msg.message;
-		portalMsg.textContent = msg.message;
-		secretsMsg.textContent = msg.message;
-		if (msg.message.startsWith("Enter the app token") || msg.message.startsWith("That is not")) secretsNote.textContent = msg.message;
-		instrMsg.textContent = msg.message;
+		// Unlock problems belong to the unlock bar only; other errors go to the area that caused them.
+		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(msg.message);
+		if (unlockProblem) {
+			unlockMsg.textContent = msg.message;
+			if (msg.reauth) {
+				// The window closed (or was never open): show the lock, and say so where the user is looking.
+				setUnlockLeft(0);
+				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.");
+			}
+		} else {
+			newMsg.textContent = msg.message;
+			settingsMsg.textContent = msg.message;
+			keyMsg.textContent = msg.message;
+			mcpMsg.textContent = msg.message;
+			portalMsg.textContent = msg.message;
+			secretsMsg.textContent = msg.message;
+		}
+		if (!unlockProblem) instrMsg.textContent = msg.message;
 		if (wsdlg.open) {
 			wsCfgMsg.textContent = msg.message;
 			wsAgentsMsg.textContent = msg.message;
@@ -830,6 +840,58 @@ document.getElementById("globalbtn").onclick = () => {
 	ws.send(JSON.stringify({ type: "api-keys-get" }));
 };
 
+// Unlock: one app-token check opens every gated area (<fieldset data-gated>) for 5 minutes. The server keeps its own
+// window per connection and sends the time left (reauthLeftMs) with each secrets reply; the page only mirrors it.
+const unlockBar = document.getElementById("unlockbar");
+const unlockState = document.getElementById("unlockstate");
+const unlockForm = document.getElementById("unlockform");
+const unlockTokenInput = document.getElementById("unlocktoken");
+const unlockMsg = document.getElementById("unlockmsg");
+let unlockUntil = 0; // page clock, ms; 0 means locked
+let unlockWasOpen = false;
+const isUnlocked = () => unlockUntil > Date.now();
+function fmtLeft(ms) {
+	const s = Math.max(0, Math.ceil(ms / 1000));
+	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+function setUnlockLeft(leftMs) {
+	unlockUntil = leftMs > 0 ? Date.now() + leftMs : 0;
+	applyUnlock();
+}
+function applyUnlock() {
+	const open = isUnlocked();
+	for (const fs of document.querySelectorAll("fieldset[data-gated]")) fs.disabled = !open;
+	unlockBar.classList.toggle("open", open);
+	unlockForm.hidden = open;
+	unlockState.textContent = open ? `Unlocked. ${fmtLeft(unlockUntil - Date.now())} left.` : "Locked. Enter your app token to change keys, servers, hosts or secrets.";
+	// Row buttons outside the fieldsets depend on the unlock too: refresh them when it opens or closes.
+	if (open !== unlockWasOpen && ws?.readyState === 1) {
+		ws.send(JSON.stringify({ type: "mcp-list" }));
+		ws.send(JSON.stringify({ type: "portal-status" }));
+	}
+	unlockWasOpen = open;
+}
+setInterval(() => {
+	if (!unlockUntil) return;
+	if (isUnlocked()) applyUnlock();
+	else setUnlockLeft(0);
+}, 1000);
+unlockForm.onsubmit = (e) => {
+	e.preventDefault();
+	const token = unlockTokenInput.value;
+	unlockTokenInput.value = "";
+	unlockMsg.textContent = "Checking…";
+	ws.send(JSON.stringify({ type: "secrets-reauth", token }));
+};
+
+// Settings sections: one panel shown at a time, chosen from the left column.
+const settingsNav = document.querySelectorAll(".settings-nav button");
+function showSettingsSection(name) {
+	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
+	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
+}
+for (const b of settingsNav) b.onclick = () => showSettingsSection(b.dataset.section);
+
 // About dialog: the app's attributions (code credits and licences). Opened from the top bar.
 const aboutDlg = document.getElementById("aboutdlg");
 document.getElementById("aboutbtn").onclick = () => aboutDlg.showModal();
@@ -885,6 +947,7 @@ const wsMcp = document.getElementById("wsmcp");
 const wsCfgMsg = document.getElementById("wscfgmsg");
 const wsVoice = document.getElementById("wsvoice");
 const wsOrch = document.getElementById("wsorch");
+const wsInternet = document.getElementById("wsinternet");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
 let wsFolder = "";
@@ -917,6 +980,7 @@ function showWorkspace(msg) {
 	wsMaxTurns.placeholder = current ? "global " + current.settings.maxTurns : "global";
 	wsVoice.checked = cfg.voiceTools === true;
 	wsOrch.checked = cfg.orchestrator === true;
+	wsInternet.checked = cfg.internet === true;
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
@@ -955,6 +1019,7 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		disabledMcp: null,
 		voiceTools: wsVoice.checked,
 		orchestrator: wsOrch.checked,
+		internet: wsInternet.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";
 	ws.send(JSON.stringify({ type: "workspace-config", folder: wsFolder, config }));
@@ -1057,7 +1122,6 @@ const secretsForm = document.getElementById("secretsform");
 // ── Remote machines (portal) ─────────────────────────────────────────
 const portalMsg = document.getElementById("portalmsg");
 const portalStatusLine = document.getElementById("portalstatus");
-const portalReauth = document.getElementById("portalreauth");
 const portalHosts = document.getElementById("portalhosts");
 const portalAdd = document.getElementById("portaladd");
 const portalTestOut = document.getElementById("portaltestout");
@@ -1070,12 +1134,6 @@ document.getElementById("portalkeygen").onclick = () => {
 	portalSend({ type: "portal-keygen", replace: replacing });
 };
 document.getElementById("portalreplace").onclick = () => document.getElementById("portalkeygen").click();
-portalReauth.onsubmit = (e) => {
-	e.preventDefault();
-	const token = document.getElementById("portaltoken").value;
-	document.getElementById("portaltoken").value = "";
-	portalSend({ type: "secrets-reauth", token });
-};
 document.getElementById("portalscanform").onsubmit = (e) => {
 	e.preventDefault();
 	const host = document.getElementById("portalscanhost").value.trim();
@@ -1104,7 +1162,6 @@ function showPortal(info) {
 	document.getElementById("portalkeygen").disabled = !info.reauthed;
 	document.getElementById("portalreplace").hidden = !hasKey;
 	document.getElementById("portalreplace").disabled = !info.reauthed;
-	portalReauth.hidden = info.reauthed === true;
 	const parts = [];
 	parts.push(info.configured ? (info.connected ? "portal connected" : "portal not connected") : "portal not configured on this host (PORTAL_URL unset)");
 	if (info.error) parts.push(info.error);
@@ -1136,7 +1193,7 @@ function showPortal(info) {
 	}
 	document.getElementById("portalscanform").querySelector("button").disabled = !hasKey;
 	document.getElementById("portaladdsubmit").disabled = !info.reauthed;
-	if (!info.reauthed) portalMsg.textContent = "Creating a key, adding or removing a host needs the app token (within 5 minutes).";
+	if (!info.reauthed) portalMsg.textContent = "Creating a key, scanning, adding or removing a host needs the app token. Unlock at the top of Settings.";
 	else portalMsg.textContent = "";
 }
 function showPortalScan(scan) {
@@ -1149,7 +1206,6 @@ function showPortalScan(scan) {
 }
 const secretsMsg = document.getElementById("secretsmsg");
 const secretsNote = document.getElementById("secretsnote");
-const secretsReauth = document.getElementById("secretsreauth");
 const grantList = document.getElementById("grantlist");
 const grantsBox = document.getElementById("grantsbox");
 const GRANT_SECRET = "github_repo_token";
@@ -1175,14 +1231,16 @@ function renderGrants(info) {
 	}
 }
 function showSecrets(info) {
+	setUnlockLeft(info.reauthed ? info.reauthLeftMs : 0);
+	unlockMsg.textContent = "";
 	secretsList.replaceChildren();
 	renderGrants(info);
 	if (!info.available) {
 		secretsNote.textContent = "The secret store is off on this host: the master key file is missing. Run the one-time host setup (docs/DESIGN.md).";
-		secretsReauth.hidden = true;
 		secretsForm.hidden = true;
 		return;
 	}
+	secretsForm.hidden = false;
 	for (const s of info.names) {
 		const li = document.createElement("li");
 		li.textContent = `${s.name}  (set ${new Date(s.updatedAt).toLocaleString()})`;
@@ -1197,9 +1255,7 @@ function showSecrets(info) {
 		li.append(" ", del);
 		secretsList.append(li);
 	}
-	secretsReauth.hidden = info.reauthed;
-	secretsForm.hidden = !info.reauthed;
-	secretsNote.textContent = info.reauthed ? "Unlocked. Changes allowed until the window closes." : "Enter the app token to change secrets. Changes need a fresh token within 5 minutes.";
+	secretsNote.textContent = info.reauthed ? "Unlocked. Changes allowed for a few minutes." : "Names and dates only. Changing a secret needs your app token.";
 	secretsMsg.textContent = "";
 }
 // Per-chat "Pushes without asking" checkbox. Changing it needs the app token window, like secret changes.
@@ -1207,12 +1263,6 @@ const pushAllowBox = document.getElementById("pushallow");
 pushAllowBox.onchange = () => {
 	const want = pushAllowBox.checked;
 	ws.send(JSON.stringify({ type: "push-allow-set", on: want }));
-};
-secretsReauth.onsubmit = (e) => {
-	e.preventDefault();
-	const token = document.getElementById("secretstoken").value;
-	document.getElementById("secretstoken").value = "";
-	ws.send(JSON.stringify({ type: "secrets-reauth", token }));
 };
 secretsForm.onsubmit = (e) => {
 	e.preventDefault();
@@ -1273,6 +1323,7 @@ function showMcp(info) {
 		remove.onclick = () => {
 			if (confirm(`Remove MCP server "${s.name}"?`)) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
 		};
+		edit.disabled = remove.disabled = !isUnlocked();
 		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
 		li.append(text, state, ...buttons);
 		mcpList.appendChild(li);

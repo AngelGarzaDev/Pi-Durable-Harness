@@ -44,7 +44,46 @@ button.linkish:hover { color: var(--text); background: none; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; width: min(48rem, 92vw); max-height: 88vh; }
+/* Settings dialog: unlock bar on top, sections in a left column. Gated areas are disabled while locked. */
+#globaldlg { width: min(60rem, 94vw); text-align: left; }
+.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.settings-head h2 { margin: 0; }
+.settings-intro { margin: .4rem 0 .75rem; }
+.unlockbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .6rem .75rem; margin-bottom: .75rem; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; }
+.unlockbar.open { border-color: #3d6b4f; background: #17251d; }
+.unlock-text { flex: 1 1 18rem; display: flex; flex-direction: column; gap: .15rem; font-size: .9rem; }
+.unlockbar .keyrow { margin: 0; }
+.settings-body { display: flex; gap: 1rem; min-height: 0; }
+.settings-nav { display: flex; flex-direction: column; gap: .25rem; flex: 0 0 11rem; }
+.settings-nav button { text-align: left; background: transparent; border-color: transparent; color: var(--muted); }
+.settings-nav button.active { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+.settings-panels { flex: 1 1 auto; min-width: 0; overflow-y: auto; max-height: 62vh; padding-right: .25rem; }
+.settings-panel h3 { font-size: .95rem; margin: .25rem 0 .5rem; }
+.settings-panel h4 { font-size: .85rem; margin: .75rem 0 .35rem; }
+.settings-panel .hint { font-size: .85rem; margin: .25rem 0 .6rem; }
+.settings-form { display: flex; flex-direction: column; gap: .5rem; margin: 0 0 .75rem; }
+.settings-form label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.settings-form .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.gated-box, fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset:disabled { opacity: .5; }
+fieldset:disabled button, fieldset:disabled input { cursor: not-allowed; }
+.item-list { list-style: none; padding: 0; margin: 0 0 .6rem; }
+.item-list li { padding: .3rem 0; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.newkey { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; margin-top: .5rem; }
+@media (max-width: 760px) {
+  .settings-body { flex-direction: column; }
+  .settings-nav { flex-direction: row; flex-wrap: wrap; flex-basis: auto; }
+  .settings-panels { max-height: none; }
+}
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
+/* Global settings: tall on desktop, shrinks with the viewport on small screens.
+   The header and Close button stay put; the middle scrolls. */
+#globaldlg { height: min(90vh, 60rem); max-height: calc(100dvh - 1.5rem); width: min(56rem, 94vw); display: flex; flex-direction: column; padding: 1rem 1.2rem; box-sizing: border-box; }
+#globaldlg[open] { display: flex; }
+#globaldlg > h2, #globaldlg > .muted { flex: 0 0 auto; }
+#globaldlg > form, #globaldlg > details { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#globaldlg > p:last-child { flex: 0 0 auto; margin: .6rem 0 0; text-align: right; }
+@media (max-width: 40rem) { #globaldlg { height: calc(100dvh - 1.5rem); width: 96vw; padding: .8rem; } }
 dialog h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 #wsfooter { position: sticky; bottom: -1rem; margin: 1rem -1rem -1rem; padding: .75rem 1rem; background: var(--panel); border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 #wsfooter .muted { font-size: .85rem; }
@@ -196,6 +235,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
     <label><input type="checkbox" id="wsvoice"> Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</label>
     <label><input type="checkbox" id="wsorch"> Orchestrator: chats in this folder may use the whole workspace (the parent folder and every other folder). Off (default): a chat sees only its own folder.</label>
+    <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers.</label>
     <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
   </form>
   <form id="wsagentsform">
@@ -234,121 +274,173 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <button type="button" id="globalbtn">Settings</button>
     <span id="status">connecting… · <button id="logout" type="button" class="linkish">sign out</button></span>
   </div>
-  <dialog id="globaldlg">
-  <h2>Global settings</h2>
-  <p class="muted">These apply to every chat. Workspace settings are on each workspace's gear button.</p>
-  <form id="settings">
-    <label>Model <select id="model"></select></label>
-    <label>Compact at <input id="limit" type="number" step="1000"> tokens</label>
-    <label>Max tool rounds <input id="maxturns" type="number" min="1" step="1" style="width:6rem"></label>
-    <button type="submit">Apply</button> <span id="settings-msg"></span>
-  </form>
-  <form id="audioform" class="keyrow">
-    <label>Voice server (audio.cpp) <input id="audiourl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
-    <button type="submit">Save</button>
-    <span id="audiomsg2" class="muted"></span>
-    <span class="muted">Empty turns voice off. Saved here, it overrides the AUDIO_URL default. Takes effect at once.</span>
-  </form>
-  <form id="keyform" class="keyrow">
-    <span>Anthropic key: <span id="keysource">checking…</span></span>
-    <input id="keyinput" type="password" autocomplete="off" placeholder="sk-ant-… (stored in this app's data, never shown again)">
-    <button type="submit">Save key</button>
-    <button type="button" id="keyclear" title="Remove the key entered here. The Docker secret, if any, is used again.">Remove browser key</button>
-    <span id="keymsg"></span>
-  </form>
-  <details id="mcp">
-    <summary>MCP servers <span id="mcpcount"></span></summary>
-    <ul id="mcplist"></ul>
-    <div id="mcperrors"></div>
-    <form id="mcpform">
-      <input id="mcpname" placeholder="name (letters, digits, - _)" size="18" autocomplete="off">
-      <input id="mcptarget" placeholder="https://… (remote) or program, e.g. node" size="30" autocomplete="off">
-      <input id="mcpargs" placeholder="arguments (program only, space-separated)" size="26" autocomplete="off">
-      <button type="submit" id="mcpsubmit" title="Local programs run inside the runner, which has no credentials. Remote URLs are reached from the app.">Add server</button>
-      <button type="button" id="mcpcancel" hidden>Cancel edit</button>
-      <span id="mcpmsg"></span>
-    </form>
-  </details>
-  <details id="gitremotebox">
-    <summary>Git remote <span class="muted">(where git_push sends approved commits)</span></summary>
-    <p class="muted">Enter the https address of the GitHub repository. Nothing is pushed until you approve a push in the chat. The GitHub token is a secret, entered under Secrets as github_repo_token.</p>
-    <form id="gitremote" class="keyrow">
-      <input id="gitremoteurl" placeholder="https://github.com/owner/repo.git" size="40" autocomplete="off">
-      <button type="submit">Save remote</button>
-      <span id="gitremotemsg"></span>
-    </form>
-  </details>
-  <details id="portal">
-    <summary>Remote machines <span class="muted">(SSH hosts the model can reach through the portal)</span></summary>
-    <p class="muted" id="portalnote">Create a key, then add each host. Add a host only after you have compared its fingerprint with the server's own host key. The private key never leaves the portal container.</p>
-    <p id="portalstatus" class="muted"></p>
-    <div id="portalkeybox">
-      <p>Public key (install in <code>~/.ssh/authorized_keys</code> on each host): <code id="portalpub"></code></p>
-      <p class="muted">Fingerprint: <code id="portalfp"></code></p>
-      <button type="button" id="portalkeygen">Create key</button>
-      <button type="button" id="portalreplace" hidden>Replace key…</button>
+  <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
+  <div class="settings-head">
+    <h2 id="globaldlg-title">Settings</h2>
+    <button type="button" id="globalclose">Close</button>
+  </div>
+  <p class="muted settings-intro">These apply to every chat. Workspace settings are on each workspace's gear button.</p>
+  <section id="unlockbar" class="unlockbar" aria-live="polite">
+    <div class="unlock-text">
+      <strong id="unlockstate">Locked.</strong>
+      <span class="muted">Changing keys, servers, hosts, secrets or the GitHub remote needs your app token. Unlock lasts 5 minutes.</span>
     </div>
-    <form id="portalreauth" class="keyrow" hidden>
-      <input id="portaltoken" type="password" autocomplete="off" placeholder="app token">
-      <button type="submit">Unlock for 5 minutes</button>
+    <form id="unlockform" class="keyrow">
+      <input id="unlocktoken" type="password" autocomplete="off" placeholder="app token" aria-label="App token">
+      <button type="submit">Unlock</button>
     </form>
-    <h3>Hosts</h3>
-    <ul id="portalhosts"></ul>
-    <form id="portalscanform" class="keyrow">
-      <input id="portalscanhost" placeholder="host or IP" size="24" autocomplete="off">
-      <input id="portalscanport" placeholder="port" value="22" size="5" autocomplete="off">
-      <button type="submit" title="Reads the host's public key from the network. Nothing is saved yet.">Scan host key</button>
-    </form>
-    <div id="portaladd" hidden>
-      <p id="portalscanresult" class="muted"></p>
-      <form id="portaladdform" class="keyrow">
-        <input id="portalname" placeholder="name, e.g. web-1" size="14" autocomplete="off">
-        <input id="portaluser" placeholder="login user" size="12" autocomplete="off">
-        <input id="portalconfirm" placeholder="type the fingerprint to confirm" size="36" autocomplete="off">
-        <button type="submit" id="portaladdsubmit">Add host</button>
-      </form>
+    <span id="unlockmsg" class="muted" role="status"></span>
+  </section>
+  <div class="settings-body">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <button type="button" data-section="general" class="active">General</button>
+      <button type="button" data-section="voice">Voice and Home Assistant</button>
+      <button type="button" data-section="ai">AI key</button>
+      <button type="button" data-section="git">GitHub remote</button>
+      <button type="button" data-section="machines">Remote machines</button>
+      <button type="button" data-section="mcp">MCP servers</button>
+      <button type="button" data-section="secrets">Secrets</button>
+    </nav>
+    <div class="settings-panels">
+      <section class="settings-panel" data-panel="general">
+        <h3>Model and limits</h3>
+        <form id="settings" class="settings-form">
+          <label>Model <select id="model"></select></label>
+          <label>Compact at <input id="limit" type="number" step="1000"> tokens</label>
+          <label>Max tool rounds <input id="maxturns" type="number" min="1" step="1" style="width:6rem"></label>
+          <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
+        </form>
+      </section>
+      <section class="settings-panel" data-panel="voice" hidden>
+        <h3>Voice server</h3>
+        <form id="audioform" class="settings-form">
+          <fieldset data-gated disabled>
+            <label>Voice server (audio.cpp) <input id="audiourl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
+            <div class="row"><button type="submit">Save</button> <span id="audiomsg2" class="muted"></span></div>
+          </fieldset>
+          <p class="muted hint">Empty turns voice off. Saved here, it overrides the AUDIO_URL default. Takes effect at once.</p>
+        </form>
+        <h3>Home Assistant keys</h3>
+        <p class="muted hint">Home Assistant sends one of these keys with each request to Pi Durable. A key is shown once, when created. Revoking a key stops every Home Assistant install that uses it.</p>
+        <form id="voicekeyform" class="settings-form">
+          <fieldset data-gated disabled>
+            <ul id="voicekeys" class="item-list"></ul>
+            <label>New key label <input id="voicelabel" maxlength="60" placeholder="e.g. Home Assistant (kitchen)" size="30" autocomplete="off"></label>
+            <div class="row"><button type="submit">Create key</button> <span id="voicemsg" class="muted"></span></div>
+          </fieldset>
+        </form>
+        <div id="voicenew" hidden class="newkey">
+          <p>New key. Copy it into Home Assistant now; it is not shown again.</p>
+          <input id="voicekey" readonly size="60">
+          <button type="button" id="voicecopy">Copy</button>
+          <button type="button" id="voicehide">Done</button>
+        </div>
+      </section>
+      <section class="settings-panel" data-panel="ai" hidden>
+        <h3>Anthropic key</h3>
+        <p class="muted hint">Current key: <span id="keysource">checking…</span>. The key is never shown again.</p>
+        <form id="keyform" class="settings-form">
+          <fieldset data-gated disabled>
+            <div class="row">
+              <input id="keyinput" type="password" autocomplete="off" placeholder="sk-ant-… (stored in this app's data)" aria-label="Anthropic key">
+              <button type="submit">Save key</button>
+              <button type="button" id="keyclear" title="Remove the key entered here. The Docker secret, if any, is used again.">Remove browser key</button>
+            </div>
+            <span id="keymsg" class="muted"></span>
+          </fieldset>
+        </form>
+      </section>
+      <section class="settings-panel" data-panel="git" hidden>
+        <h3>GitHub remote</h3>
+        <p class="muted hint">Where git_push sends approved commits. Enter the https address of the GitHub repository. Nothing is pushed until you approve a push in the chat. The GitHub token is a secret, entered under Secrets as github_repo_token.</p>
+        <form id="gitremote" class="settings-form">
+          <fieldset data-gated disabled>
+            <div class="row">
+              <input id="gitremoteurl" placeholder="https://github.com/owner/repo.git" size="40" autocomplete="off" aria-label="GitHub repository address">
+              <button type="submit">Save remote</button>
+            </div>
+            <span id="gitremotemsg" class="muted"></span>
+          </fieldset>
+        </form>
+      </section>
+      <section class="settings-panel" data-panel="machines" hidden>
+        <h3>Remote machines</h3>
+        <p class="muted hint">SSH hosts the model can reach through the portal. <span id="portalnote">Create a key, then add each host. Add a host only after you have compared its fingerprint with the server's own host key. The private key never leaves the portal container.</span></p>
+        <p id="portalstatus" class="muted"></p>
+        <fieldset data-gated disabled class="gated-box">
+          <div id="portalkeybox">
+            <p>Public key (install in <code>~/.ssh/authorized_keys</code> on each host): <code id="portalpub"></code></p>
+            <p class="muted">Fingerprint: <code id="portalfp"></code></p>
+            <button type="button" id="portalkeygen">Create key</button>
+            <button type="button" id="portalreplace" hidden>Replace key…</button>
+          </div>
+          <form id="portalscanform" class="settings-form">
+            <div class="row">
+              <input id="portalscanhost" placeholder="host or IP" size="24" autocomplete="off" aria-label="Host or IP">
+              <input id="portalscanport" placeholder="port" value="22" size="5" autocomplete="off" aria-label="Port">
+              <button type="submit" title="Reads the host's public key from the network. Nothing is saved yet.">Scan host key</button>
+            </div>
+          </form>
+          <div id="portaladd" hidden>
+            <p id="portalscanresult" class="muted"></p>
+            <form id="portaladdform" class="settings-form">
+              <div class="row">
+                <input id="portalname" placeholder="name, e.g. web-1" size="14" autocomplete="off" aria-label="Host name">
+                <input id="portaluser" placeholder="login user" size="12" autocomplete="off" aria-label="Login user">
+                <input id="portalconfirm" placeholder="type the fingerprint to confirm" size="36" autocomplete="off" aria-label="Fingerprint to confirm">
+                <button type="submit" id="portaladdsubmit">Add host</button>
+              </div>
+            </form>
+          </div>
+        </fieldset>
+        <h4>Hosts</h4>
+        <ul id="portalhosts" class="item-list"></ul>
+        <p id="portalmsg" class="muted"></p>
+        <pre id="portaltestout" hidden></pre>
+      </section>
+      <section class="settings-panel" data-panel="mcp" hidden>
+        <h3>MCP servers <span id="mcpcount" class="muted"></span></h3>
+        <p class="muted hint">Tools served by MCP servers. Reconnect is always available; adding, editing and removing need your app token.</p>
+        <ul id="mcplist" class="item-list"></ul>
+        <div id="mcperrors"></div>
+        <fieldset data-gated disabled class="gated-box">
+          <form id="mcpform" class="settings-form">
+            <div class="row">
+              <input id="mcpname" placeholder="name (letters, digits, - _)" size="18" autocomplete="off" aria-label="Server name">
+              <input id="mcptarget" placeholder="https://… (remote) or program, e.g. node" size="30" autocomplete="off" aria-label="URL or program">
+              <input id="mcpargs" placeholder="arguments (program only, space-separated)" size="26" autocomplete="off" aria-label="Arguments">
+            </div>
+            <div class="row">
+              <button type="submit" id="mcpsubmit" title="Local programs run inside the runner, which has no credentials. Remote URLs are reached from the app.">Add server</button>
+              <button type="button" id="mcpcancel" hidden>Cancel edit</button>
+              <span id="mcpmsg" class="muted"></span>
+            </div>
+          </form>
+        </fieldset>
+      </section>
+      <section class="settings-panel" data-panel="secrets" hidden>
+        <h3>Secrets <span class="muted">(write-only; values are never shown)</span></h3>
+        <p class="muted hint" id="secretsnote">Names and dates only. Changing a secret needs your app token.</p>
+        <fieldset data-gated disabled class="gated-box">
+          <ul id="secretslist" class="item-list"></ul>
+          <div id="grantsbox" hidden>
+            <h4>Folder access to github_repo_token</h4>
+            <p class="muted hint">Off by default. A folder can use the token only when its box is ticked: the git push and GitHub read tools refuse otherwise.</p>
+            <ul id="grantlist" class="item-list"></ul>
+          </div>
+          <form id="secretsform" class="settings-form">
+            <div class="row">
+              <input id="secretname" placeholder="name, e.g. github_token" size="18" autocomplete="off" aria-label="Secret name">
+              <input id="secretvalue" type="password" placeholder="value (stored encrypted, never shown again)" size="30" autocomplete="off" aria-label="Secret value">
+              <button type="submit">Save secret</button>
+            </div>
+            <span id="secretsmsg" class="muted"></span>
+          </form>
+        </fieldset>
+      </section>
     </div>
-    <p id="portalmsg" class="muted"></p>
-    <pre id="portaltestout" hidden></pre>
-  </details>
-  <details id="secrets">
-    <summary>Secrets <span class="muted">(write-only; values are never shown)</span></summary>
-    <p class="muted" id="secretsnote">Enter the app token to change secrets. Changes need a fresh token within 5 minutes.</p>
-    <form id="secretsreauth" class="keyrow">
-      <input id="secretstoken" type="password" autocomplete="off" placeholder="app token">
-      <button type="submit">Unlock for 5 minutes</button>
-    </form>
-    <ul id="secretslist"></ul>
-    <div id="grantsbox" hidden>
-      <h3>Folder access to github_repo_token</h3>
-      <p class="muted">Off by default. A folder can use the token only when its box is ticked: the git push and GitHub read tools refuse otherwise.</p>
-      <ul id="grantlist"></ul>
-    </div>
-    <form id="secretsform" class="keyrow" hidden>
-      <input id="secretname" placeholder="name, e.g. github_token" size="18" autocomplete="off">
-      <input id="secretvalue" type="password" placeholder="value (stored encrypted, never shown again)" size="30" autocomplete="off">
-      <button type="submit">Save secret</button>
-      <span id="secretsmsg"></span>
-    </form>
-  </details>
-  <p><button type="button" id="globalclose">Close</button></p>
+  </div>
   </dialog>
-  <details id="voice">
-    <summary>Home Assistant voice keys</summary>
-    <p class="muted">Home Assistant sends one of these keys with each request to Pi Durable. A key is shown once, when created. Revoking a key stops every Home Assistant install that uses it.</p>
-    <ul id="voicekeys"></ul>
-    <form id="voicekeyform">
-      <input id="voicelabel" maxlength="60" placeholder="label, e.g. Home Assistant (kitchen)" size="30" autocomplete="off">
-      <button type="submit">Create key</button>
-      <span id="voicemsg"></span>
-    </form>
-    <div id="voicenew" hidden>
-      <p>New key. Copy it into Home Assistant now; it is not shown again.</p>
-      <input id="voicekey" readonly size="60">
-      <button type="button" id="voicecopy">Copy</button>
-      <button type="button" id="voicehide">Done</button>
-    </div>
-  </details>
   <details id="instr">
     <summary>Chat instructions</summary>
     <form id="instrform">

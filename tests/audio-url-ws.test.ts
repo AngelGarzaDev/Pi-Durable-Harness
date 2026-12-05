@@ -44,6 +44,9 @@ async function startApp(port: number, audioUrl: string): Promise<App> {
 	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
 	const messages: Record<string, any>[] = [];
 	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
+	// Voice address changes are gated: unlock this socket first.
+	ws.send(JSON.stringify({ type: "secrets-reauth", token: TOKEN }));
+	await waitFor(messages, "secrets");
 	return { child, ws, messages };
 }
 

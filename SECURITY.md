@@ -29,15 +29,17 @@ These are known and not fixed.
 
 - **Sessions do not expire, and signing out does not revoke them.** The session cookie is derived from the
   sign-in token. The only way to revoke access is to change `secrets/app_token` and restart the app.
-- **The model can run any shell command inside the runner.** That is the purpose of the app. Its reach is limited
-  to the runner container and `/workspace`, plus the internet (on by default; see the runner networks in
-  `compose.yaml`).
+- **The model can run any shell command inside the runner.** That is the purpose of the app. A sandboxed chat
+  (orchestrator off) sees only its folder and has no network unless the folder's Internet switch is on; with it on,
+  it reaches public web ports 80/443 through the runner's filtered proxy (`runner/egress.ts`) and nothing else.
+  An orchestrator chat is not sandboxed: it sees the whole workspace and keeps the runner's network, which can reach
+  the other containers.
 - **Plain HTTP by default.** Put HTTPS in front of the app and set `SECURE_COOKIES=1` before you expose it beyond
   localhost.
 - **Prompt injection.** Text the model reads (web pages, files) can instruct it to run commands. Review what you
   let it do.
-- **Runner network access can move data out.** The runner has no credentials, so the token cannot be sent out. Its
-  workspace files can still be sent to the internet. No allowlist proxy is in place.
+- **Internet access can move data out.** The runner has no credentials, so the token cannot be sent out. A sandboxed
+  chat with Internet on can still send its folder's files to any public host on ports 80/443. No domain allowlist is in place.
 
 ## Reporting a problem
 

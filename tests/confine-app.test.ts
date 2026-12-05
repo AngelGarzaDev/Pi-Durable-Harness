@@ -26,6 +26,9 @@ const ctx = {} as Context;
 test("scopeFor: a folder is confined by default; the workspace root has no scope", () => {
 	assert.deepEqual(scopeFor("alpha", undefined), { folder: "alpha", orchestrator: false });
 	assert.deepEqual(scopeFor("alpha", false), { folder: "alpha", orchestrator: false });
+	// Internet is passed to the runner only when the folder turns it on.
+	assert.deepEqual(scopeFor("alpha", false, true), { folder: "alpha", orchestrator: false, internet: true });
+	assert.deepEqual(scopeFor("alpha", false, false), { folder: "alpha", orchestrator: false });
 	assert.deepEqual(scopeFor("alpha", true), { folder: "alpha", orchestrator: true });
 	assert.equal(scopeFor("", true), undefined, "root chat keeps the workspace-wide behaviour");
 });

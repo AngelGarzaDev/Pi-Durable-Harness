@@ -894,7 +894,6 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - src/prompt.ts names no path; the per-chat location line (workspaceLocationText) is the only place. Root chat now always gets the location line (src/server.ts applyChat, not only when it has instructions).
 - Tests: tests/sandbox.test.ts (argv binds /workspace/alpha; real bwrap: pwd is /workspace/alpha; sibling refused); tests/prompt-workspace.test.ts (base prompt has no /workspace; folder prompt has one path). npm test 516 pass.
 - Live check (scripts/live-sandbox-check.mjs, claude-haiku-5-5, limit 100000, 6 rounds, about 0.05 USD, dev deploy): `cat mine.txt` ok; `cat ../sbx-beta/secret.txt` -> "No such file or directory" with the sandbox hint naming /workspace/sbx-alpha; `ls /workspace` -> sbx-alpha only. `ps` not in the runner image (pre-existing).
-<<<<<<< HEAD
 
 ## 2026-12-05 agent_b: pinned folders (branch agent/b-pin-folders)
 - Pins are stored on the server (DATA_DIR/folder-pins.json, ordered list of folder names), not in the browser, so every browser sees the same top of the sidebar. Only names that look like folder names are kept.
@@ -972,7 +971,6 @@ Suggested changes (not made; need user decision):
 - Data check: the app's stored requests (115) show at most about 12.6k input-equivalent in any one request and about 48k per minute (cache reads included). Several requests wrote about 12k cache tokens (cache misses, which do count toward ITPM). Even with no caching, the app's own minutes are far below 500k.
 - So the full resend is a real cost (input tokens, latency, cache misses) but the stored usage does not show it reaching the 500k ITPM limit on this host. The 429 is still unexplained here.
 - Next, if wanted: one measured live pair (same prompt, thread vs no thread) comparing input, cache_creation and cache_read in usage, to see what ITPM would count. Costs a few cents on haiku. Also: the console minute of the 429.
-=======
 - 2026-12-05 (agent_a): pushed agent/a-sandbox-path (1aea8f8). PR #69 opened and merged into main with merge commit dc01a52 (pinned head 1aea8f8). Token via one-off askpass in /tmp, deleted.
 
 ## 2026-12-05 measured pair: thread vs full-history resend (scripts/threads-pair-check.mjs)
@@ -982,7 +980,6 @@ Suggested changes (not made; need user decision):
 - Conclusion: the thread does not reduce the input token count the API reports, and with caching on the resent history is mostly cache reads. The full resend is a latency and cost issue, not a demonstrated ITPM cause. Threads may still reduce server-side processing time; not measured here.
 - itpm-remaining header: 499000 then 500000 (coarse, 1k granularity); cannot separate the arms.
 - Console check for the 429 minute: not possible from here (no console access). Still open.
->>>>>>> 53ce9e6 (agent_a: measured thread vs full-resend pair (haiku, 12 requests); usage counts identical with threads)
 
 ## 2026-12-05 message threads on by default (src/message-threads.ts, branch agent/a-threads-live)
 - Change: harness no longer forces `supportsMessageThreads: false`. Threads are on for api.anthropic.com. Rollback: `PI_MESSAGE_THREADS=off` (full history each request, old behaviour).
@@ -1012,3 +1009,51 @@ Suggested changes (not made; need user decision):
 - Idle 360s: req#19 continue returned HTTP 404 `not_found_error` "No thread state was found for the requested ..." (thread expired). pi-ai replayed once as create with full history (req#20, 42 messages, tools present). Handled, not an error to the user.
 - Phase B (new process, --resume): first request a single create with tools (messages=50); codeword recalled.
 - Not tested: thread_fingerprint_mismatch from a model or effort change; a second long run; concurrency. Idle test used 360 s on one run only.
+- 2026-12-05 (agent_a): pushed agent/a-sandbox-path (1aea8f8). PR #69 opened and merged into main with merge commit dc01a52 (pinned head 1aea8f8). Token via one-off askpass in /tmp, deleted.
+
+## Prod bash refused: bwrap probe fails without seccomp=unconfined (2026-12-05, agent_a)
+- Symptom (user, chat in /workspace/qwen4): bash returns "bash is unavailable in this folder: the sandbox (bwrap) is not available in the runner" (runner/server.ts:280, BWRAP_AVAILABLE false).
+- Not dev: /workspace/qwen4 does not exist on the dev runner. The chat is on production (http://192.168.1.10:8790 / pi.thevibeden.uk).
+- Cause (inferred from the repo, prod not inspected): compose.yaml:81 (dev) sets security_opt ["no-new-privileges:true", "seccomp=unconfined"] (b1ed48b). deploy/production/compose.yaml:50 has only ["no-new-privileges:true"], so bwrap cannot create user namespaces and the startup probe fails.
+- Dev check: the same probe argv passes in the dev runner (OK), and bwrap works for the live sandbox check.
+- Fix proposed, NOT applied: add "seccomp=unconfined" to the prod runner security_opt, same as dev, then redeploy prod. Needs owner approval (docs/PRODUCTION.md: do not restart prod unless the owner asks). Alternative: Orchestrator on the folder (no sandbox, whole-workspace access), which the owner did not choose.
+
+- 2026-12-05 (agent_a, user request m00016): PR #67 closed as stale (old base; its commit re-landed in PR #68). PR #60 closed, not merged: About dialog already in main via PR #61 (6eb8b65); the rest of the branch would revert ~400 lines of later work. No PRs open after this.
+- 2026-12-05 (agent_a, user m00054): docs synced to main via PR #70 (merge 8779fea, head 5e04b08). Rule: NOTES and STATE changes go through a PR, never left uncommitted. Tests on branch: 516 pass.
+
+## Security audit fixes (agent/security-audit-fixes, 2026-12-05)
+- Scope: H1 (git token leak to other hosts) and the re-auth gates from the security audit (report kept outside the repo in .audit-tools/kit, which is gitignored). Accepted risks in SECURITY.md were not re-reported.
+- Decision: re-auth window stays 5 min per WebSocket connection (secret-store.ts REAUTH_WINDOW_MS). A reconnect locks again. The server sends reauthLeftMs, not an absolute time, so a skewed browser clock cannot extend the window.
+- Decision: the Settings dialog shows one unlock bar. Gated areas sit in fieldset[data-gated] and are disabled while locked. Chat-level controls (per-chat instructions, push-allow) are not moved.
+- Decision: "Lock now" button removed. A client-only lock would look like real locking while the server window stays open.
+- Decision: unlock errors ("That is not the app token.", "Too many tries…", reauth:true) show only in the unlock bar. Other errors still show in their own area.
+- Surprise: `pkill -f <pattern>` matched the agent's own shell and killed it (exit 143). Find the PID with `ss -ltnp | grep :PORT`.
+- Surprise: agent-browser batch does not expand `$(cat file)`; the literal text was typed into the field.
+- Test run: npm run typecheck && npm test → 526 pass, 0 fail (before merge).
+- Prod: not deployed. Prod stack (pi-durable-prod) not on this host; 192.168.1.10:8790 closed. Prod risks: non-github.com git remote fails pushes; gated actions ask for the app token. Deploy from main only (WORKFLOW.md rule 8), after the owner's go.
+- 2026-12-05 (agent_c, user m00541 "Continue till it's all merged to main"): PR #72 opened from agent/security-audit-fixes (head 52cf821) and merged into main with a merge commit, merge SHA 3b65cbf (head pinned, mergeable clean). Tests on head: 526 pass. Prod not deployed; deploy only from main with the owner's go-ahead.
+
+## D2 sandbox network (2026-12-05, branch agent/security-audit-decisions)
+- Decision: sandboxed bash always runs with `--unshare-net`. Internet is a per-folder switch (`internet` in workspace config, off by default), not per chat: the sandbox scope is the folder and the existing orchestrator switch is per folder. User asked per chat (m00589); record for review.
+- Decision: internet on = runner-side proxy on a unix socket (runner/egress.ts), bound into the sandbox at /run/pdw-egress, plus a node bridge on 127.0.0.1:3128 started in the sandbox. Ports 80/443 only; every resolved address must be public; the checked address is dialled. Plain http:// through the proxy is refused (CONNECT only).
+- Surprise: Node's `BlockList` matches an IPv4 address against an IPv6 `::ffff:0:0/96` rule, so the mapped rule blocked every IPv4 address. Mapped addresses are now checked as IPv4 (`mappedIPv4`).
+- Surprise: `spawnSync` in a test blocks the in-process proxy's event loop; the test looked like a proxy failure. Use async spawn.
+- Surprise: `/bin/sh` (dash) has no `/dev/tcp`; tests that probe ports use /bin/bash.
+- Verified on the host (host bwrap, --unshare-net): internet off, example.com does not resolve and 127.0.0.1:8787 refused. Internet on: example.com 200 via proxy; 127.0.0.1:8787, localhost:443, [fd00::1] refused 403.
+- Not verified: the runner container itself (bwrap inside Docker with --unshare-net). The runner startup probe runs the same argv, so a failure shows there.
+- Orchestrator chats remain unsandboxed with the runner's network (can reach app and portal). Open for the user.
+
+## D4 Anthropic key stored encrypted only (2026-12-05)
+- Decision: a browser-entered Anthropic key is stored only in the encrypted store. With no master key file, the app refuses the entry (message says to use the Docker secret). Legacy plaintext keys are still read and migrated when the store is on. Reason: one storage path for keys; the 0600 file was the only plaintext copy.
+
+## D6 upload cap (2026-12-05)
+- Decision: 1 GiB per file, enforced at the app (src/server.ts) and the runner (runner/server.ts); 413 before the body is read when Content-Length is over the limit, and a stream check otherwise.
+- Test lesson: fetch rejects a mismatched content-length; use node:http for the declared-size test.
+
+
+## 2026-12-05 agent_b: taller global settings dialog (branch agent/b-settings-height-clean)
+- Request: make the settings page taller and let it shrink on small screens.
+- Change: public/index.html CSS for #globaldlg only. Desktop height min(90vh, 60rem), width min(56rem, 94vw).
+  Flex column: title fixed, form/details scroll, Close pinned at bottom. Under 40rem wide uses 100dvh minus margin.
+- Branch was cut from origin/main with only this commit; earlier agent/b-truenas-ssh-bug commits left out of this PR.
+- Verify: npm run typecheck && npm test on the branch (see below). Browser visual check not done by agent.

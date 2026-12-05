@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { ConversationBusy } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
@@ -23,9 +24,9 @@ import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
 import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
-import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName } from "./uploads.js";
+import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
-import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.js";
+import { ANTHROPIC_SECRET_NAME, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
@@ -109,7 +110,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator));
+const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet));
 let settings: ChatSettings = initialSettings;
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
 mcp.onChange = () => void applyToAll(settings).catch(() => {});
@@ -486,6 +487,10 @@ async function handleUpload(req: import("node:http").IncomingMessage, res: impor
 		req.resume();
 		return void res.writeHead(target.status, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: target.error }));
 	}
+	if (Number(req.headers["content-length"] ?? 0) > UPLOAD_MAX_BYTES) {
+		req.resume();
+		return void res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ ok: false, error: "The file is larger than 1 GiB." }));
+	}
 	let decoded: string;
 	try {
 		decoded = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
@@ -528,14 +533,17 @@ async function handleUpload(req: import("node:http").IncomingMessage, res: impor
 	// The body streams straight through to the runner, which tries the names itself (x-upload-tries) and never overwrites.
 	const path = `${base}${folders}/${name}`;
 	let r: Response;
+	const limit = uploadLimit();
+	pipeline(req, limit.stream, () => {});
 	try {
 		r = await fetch(`${runnerUrl}/v1/upload`, {
 			method: "POST",
 			duplex: "half",
 			headers: { authorization: `Bearer ${runnerToken}`, "x-upload-path": path, "x-upload-tries": String(tries), "content-type": "application/octet-stream" },
-			body: Readable.toWeb(req) as ReadableStream,
+			body: Readable.toWeb(limit.stream) as ReadableStream,
 		} as RequestInit & { duplex: "half" });
 	} catch {
+		if (limit.exceeded()) return void res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ ok: false, error: "The file is larger than 1 GiB." }));
 		return void res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: "Could not reach the runner." }));
 	}
 	if (r.status === 409) {
@@ -639,6 +647,8 @@ async function applyToAll(next: ChatSettings) {
 }
 
 // WebSocket: the server pushes the full view of the open chat on every change. Each socket has one open chat.
+// Failed re-entries of the app token, per address (same limit as the login form: 5 tries, then 15 minutes).
+const reauthLimiter = new LoginLimiter(5, 15 * 60_000);
 // Ping interval for open WebSockets (see the keepalive in the connection handler).
 const WS_PING_MS = Number(process.env.WS_PING_MS ?? 25_000);
 const wss = new WebSocketServer({
@@ -660,7 +670,7 @@ function leaveChat(conversationId: string | undefined, socket: WebSocket): void 
 	members?.delete(socket);
 	if (members?.size === 0) chatSockets.delete(conversationId);
 }
-wss.on("connection", async (socket: WebSocket) => {
+wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
 	let watch: ConversationWatch | undefined;
 	let joined: string | undefined;
@@ -695,11 +705,13 @@ wss.on("connection", async (socket: WebSocket) => {
 
 	// Re-entering the app token opens a 5 minute window for secret changes. It is per socket, so a new login starts closed.
 	let reauthAt: number | undefined;
+	// Refusal for a change that needs the app token again. reauth:true tells the browser to show the unlock prompt.
+	const reauthRefusal = (what: string) => ({ type: "error", reauth: true, message: `Enter the app token again to ${what}.` });
 	// folders: the workspace root ("") plus every chat folder, and any folder that still holds a grant, so it can be revoked.
 	const secretsReply = () => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set(["", ...knownFolders(), ...Object.keys(grants)])];
-		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => s.name !== ANTHROPIC_SECRET_NAME) ?? [], reauthed: isReauthed(reauthAt, Date.now()), folders, grants };
+		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => s.name !== ANTHROPIC_SECRET_NAME) ?? [], reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
 	};
 
 	socket.on("message", async (raw) => {
@@ -822,6 +834,7 @@ wss.on("connection", async (socket: WebSocket) => {
 				send(settingsPayload());
 			} else if (msg.type === "git-remote") {
 				// The push target. Saved with the other settings; changing it needs no re-entry of the app token (it is not a secret).
+				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the git remote"));
 				const checked = checkRemoteUrl(msg.url);
 				if (!checked.ok) return send({ type: "error", message: checked.error });
 				saveGitRemote(config.dataDir, checked.url);
@@ -859,12 +872,14 @@ wss.on("connection", async (socket: WebSocket) => {
 			} else if (msg.type === "api-keys-get") {
 				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
 			} else if (msg.type === "api-key-create") {
+				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("create a Home Assistant voice key"));
 				const problem = checkLabel(msg.label);
 				if (problem) return send({ type: "api-key-error", message: problem });
 				const created = createApiKey(config.dataDir, msg.label);
 				send({ type: "api-key-created", key: created.key, record: { id: created.record.id, label: created.record.label, createdAt: created.record.createdAt } });
 				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
 			} else if (msg.type === "api-key-revoke") {
+				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("revoke a Home Assistant voice key"));
 				if (!revokeApiKey(config.dataDir, String(msg.id))) return send({ type: "api-key-error", message: "No key with that id." });
 				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
 			} else if (msg.type === "workspace-get") {
@@ -967,25 +982,42 @@ wss.on("connection", async (socket: WebSocket) => {
 			} else if (msg.type === "auth-status") {
 				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
 			} else if (msg.type === "auth-set") {
+				if (!isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "not re-authenticated" });
+					return send(reauthRefusal("change the Anthropic key"));
+				}
 				const key = typeof msg.key === "string" ? msg.key.trim() : "";
 				const problem = checkKeyFormat(key);
 				if (problem) return send({ type: "error", message: problem });
+				// D4: a browser-entered key is only stored encrypted. Without the master key the store is off, so refuse.
+				if (!secretStore) {
+					auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "store off" });
+					return send({ type: "error", message: "Browser keys are stored encrypted, and the master key file is missing on this host. Use the Docker secret instead." });
+				}
 				await setAnthropicKey(models, key);
 				auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "ok" });
 				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
 			} else if (msg.type === "auth-clear") {
+				if (!isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: "remove", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "not re-authenticated" });
+					return send(reauthRefusal("remove the Anthropic key"));
+				}
 				await clearAnthropicKey(models);
 				auditSecret(config.dataDir, { action: "remove", name: ANTHROPIC_SECRET_NAME, outcome: "ok" });
 				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
 			} else if (msg.type === "secrets-list") {
 				send(secretsReply());
 			} else if (msg.type === "secrets-reauth") {
+				// Same per-address limit as the login form, so the app token cannot be guessed over the socket.
+				const wait = reauthLimiter.begin(clientKey(req));
+				if (wait > 0) return send({ type: "error", message: `Too many tries. Wait ${wait} seconds and try again.` });
 				const given = typeof msg.token === "string" ? msg.token.trim() : "";
 				if (!tokenMatches(given, accessToken)) {
 					auditSecret(config.dataDir, { action: "reauth", outcome: "refused" });
 					return send({ type: "error", message: "That is not the app token." });
 				}
 				reauthAt = Date.now();
+				reauthLimiter.succeeded(clientKey(req));
 				auditSecret(config.dataDir, { action: "reauth", outcome: "ok" });
 				send(secretsReply());
 			} else if (msg.type === "secrets-set" || msg.type === "secrets-remove") {
@@ -1047,6 +1079,7 @@ wss.on("connection", async (socket: WebSocket) => {
 				}
 				send(await portalReply(isReauthed(reauthAt, Date.now())));
 			} else if (msg.type === "portal-scan") {
+				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("scan a host for its key"));
 				try {
 					const scan = await portalStore.scan(String(msg.host ?? ""), msg.port === undefined ? 22 : Number(msg.port));
 					send({ type: "portal-scan", ...scan });
@@ -1063,6 +1096,8 @@ wss.on("connection", async (socket: WebSocket) => {
 			} else if (msg.type === "mcp-list") {
 				send(mcpReply());
 			} else if (msg.type === "mcp-add" || msg.type === "mcp-update" || msg.type === "mcp-remove" || msg.type === "mcp-reconnect") {
+				// Reconnect only restarts a server that is already configured, so it stays open.
+				if (msg.type !== "mcp-reconnect" && !isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change MCP servers"));
 				const name = typeof msg.name === "string" ? msg.name : "";
 				let problem: string | undefined;
 				if (msg.type === "mcp-add" || msg.type === "mcp-update") {
@@ -1076,6 +1111,7 @@ wss.on("connection", async (socket: WebSocket) => {
 				send(mcpReply());
 			} else if (msg.type === "audio-url") {
 				// The voice server address. Saved with the other settings; the voice client is rebuilt at once.
+				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the voice server address"));
 				const checked = checkAudioUrl(msg.url);
 				if (!checked.ok) return send({ type: "error", message: checked.error });
 				saveAudioUrl(config.dataDir, checked.url);

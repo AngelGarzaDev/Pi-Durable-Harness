@@ -201,8 +201,12 @@ Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope
 - [x] BC10 Docs: README (Fold context section), BILLION-CONTEXT-PORT status, NOTES, STATE; typecheck + test; PR and merge (see NOTES for PR number).
 Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: absorb, cache report.
 
-## Feature request: pin folders (agent_b, 2026-12-05, branch agent/b-pin-folders)
-- [x] PF1 Storage and ordering helpers: src/folder-pins.ts, public/folder-pins.js. Tests tests/folder-pins.test.ts (9).
-- [x] PF2 Server: folder-pin and folder-move messages, pinned list in chats message, folder-pins.js on the static allowlist. Tests tests/folder-pins-ui.test.ts (3).
-- [x] PF3 Browser: pin button per folder, up/down arrows on pinned folders, pinned folders at the top.
-- [ ] PF4 Browser check on dev (needs sign-in; not done by agent).
+## Security audit fixes (agent/security-audit-fixes, 2026-12-05)
+- [x] SA1 H1: git token only sent to https://github.com; other git remote hosts refused (src/git-policy.ts, src/git-push.ts). Tests: tests/git-policy.test.ts, tests/git-push.test.ts.
+- [x] SA2 Re-auth gates (app token, 5 min window per socket) on git-remote, auth-set/clear, api-key-create/revoke, portal-scan, mcp-add/update/remove, audio-url, secrets, grants. Tests: tests/reauth-gate.test.ts.
+- [x] SA3 Settings GUI: one unlock bar, left-hand sections, gated areas disabled while locked; unlock errors only in the unlock bar. Test: tests/settings-gui.test.ts. Browser-checked on a throwaway server.
+- [ ] SA4 Audit decisions D1–D6 (stdio MCP sandbox, confined bash network, app port default, Anthropic key encryption, API key expiry, upload cap). Need user decisions; see docs/NOTES.md.
+
+## Feature request: taller settings page (agent_b, 2026-12-05, branch agent/b-settings-height-clean)
+- [x] SH1 Global settings dialog: taller on desktop, scrolls inside and shrinks on small screens (public/index.html CSS).
+- [ ] SH2 Browser visual check on dev (needs sign-in).

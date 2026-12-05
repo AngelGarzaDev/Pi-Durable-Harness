@@ -1,21 +1,23 @@
 # STATE (2026-12-05)
 
-agent_b: branch agent/b-truenas-ssh-bug. Threads investigation: step 1 done, step 2 waiting on the user.
+agent_a: branch agent/a-threads-live. Message threads on by default, with a tool-change thinking guard.
 
 ## Current task
-Threads plan (see docs/NOTES.md, "threads step 1 result"). Step 1 done (fb0b231): fake-endpoint test shows a continue omits tools by design. Step 2 (live check that the server keeps tools across a continue) needs one paid call on claude-haiku-5-5. Waiting for the user's go-ahead.
+Merge agent/a-threads-live into main (PR, merge commit) after typecheck and tests pass on the branch.
+
+## What was built (this branch)
+- Threads on by default (src/message-threads.ts; rollback PI_MESSAGE_THREADS=off). Tests: tests/threads-tools.test.ts (fake endpoint).
+- Mid-chat tool change caused HTTP 400 "Invalid signature in thinking block". Fix: dropThinkingBeforeToolChange / withToolChangeThinkingGuard (src/harness.ts). Tests: tests/thinking-guard.test.ts.
+- Live: scripts/threads-long-live.mts passes (14 turns, tool added mid-chat, idle 360s expiry via 404 replay, restart). Notes in docs/NOTES.md (2026-12-05 sections).
 
 ## How to run
-- npm run typecheck && npm test (529 tests; 523 pass, 6 skipped: bwrap, ssh-keygen, python3 missing here)
-- Threads test alone: node --import tsx --test tests/threads-tools.test.ts
-- Dev deploy: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz returns ok.
+- npm run typecheck && npm test
+- Live (paid, haiku only): ANTHROPIC_API_KEY="$(cat secrets/anthropic_api_key)" node --import tsx scripts/threads-long-live.mts, then --resume.
 
 ## Known / open
-- Threads are OFF in the app (src/harness.ts:41). Not the cause of the token-limit hit. Growth comes from full-history resend.
-- One intermittent failure in delete-chat-ws seen once in full suite; did not recur in two runs.
-- Not pushed. Branch has commits from this session (eb115d3 .. fb0b231).
+- 429 on haiku (500k ITPM) cause still unknown; needs Anthropic console.
+- Threads: no measured token saving (input counts identical); latency only. ZDR not eligible.
+- Not deployed to docker yet.
 
 ## Needs you
-- Go-ahead for the one live call (step 2), or say no and I will stop at step 1.
-- Whether to push the branch to origin.
-- Whether to lower the context limit for heavily used chats (settings bar).
+- Prod runner bash refused: deploy/production/compose.yaml lacks seccomp=unconfined (see docs/NOTES.md 2026-12-05 prod bash entry).

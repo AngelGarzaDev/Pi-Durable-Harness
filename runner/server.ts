@@ -2,13 +2,15 @@
 // Runs in its own container in production; the app reaches it over an internal network only.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createWriteStream, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { Transform } from "node:stream";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
-import { sandboxArgv, sandboxArgvForDir, sandboxHint } from "./sandbox.js";
+import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from "./sandbox.js";
+import { startEgress } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
@@ -24,6 +26,8 @@ const HOST = process.env.RUNNER_HOST ?? "0.0.0.0";
 const env = new NodeExecutionEnv({ cwd: WORKSPACE });
 const HANDLE_IDLE_MS = 60_000;
 const MAX_BODY = 16 * 1024 * 1024;
+// One uploaded file at most 1 GiB (security audit D6). Same value as src/uploads.ts UPLOAD_MAX_BYTES.
+const UPLOAD_MAX_BYTES = 1024 * 1024 * 1024;
 // Shared secret with the app. Without it any container on the internal network could run shell commands.
 const RUNNER_TOKEN = readFileSync(process.env.RUNNER_TOKEN_FILE ?? "/run/secrets/runner_token", "utf8").trim();
 if (RUNNER_TOKEN.length < 32) throw new Error("runner token file is missing or too short (need at least 32 characters)");
@@ -165,6 +169,10 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 		req.resume();
 		return send(res, 400, { ok: false, error: `path is outside the workspace: ${String(path)}` });
 	}
+	if (Number(req.headers["content-length"] ?? 0) > UPLOAD_MAX_BYTES) {
+		req.resume();
+		return send(res, 413, { ok: false, error: "file too large" });
+	}
 	const host = toHost(path);
 	const dir = dirname(host);
 	const base = basename(host);
@@ -174,7 +182,21 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 	// Clean up the temp file before replying, so a client that reads the reply can rely on nothing being left behind.
 	let reply: { status: number; body: object };
 	try {
-		await pipeline(req, createWriteStream(tmp, { flags: "wx" }));
+		// Counts the bytes as they arrive, so a body without a Content-Length is also capped at 1 GiB.
+		let size = 0;
+		const limit = new Transform({
+			transform(chunk: Buffer, _encoding, callback) {
+				size += chunk.length;
+				if (size > UPLOAD_MAX_BYTES) callback(new Error("upload too large"));
+				else callback(null, chunk);
+			},
+		});
+		try {
+			await pipeline(req, limit, createWriteStream(tmp, { flags: "wx" }));
+		} catch (error) {
+			if (size <= UPLOAD_MAX_BYTES) throw error;
+			return send(res, 413, { ok: false, error: "file too large" });
+		}
 		reply = { status: 409, body: { ok: false, error: "exists" } };
 		for (let n = 1; n <= tries; n++) {
 			const candidate = candidateName(base, n);
@@ -273,6 +295,13 @@ async function handleReaderOp(body: { handle: string; op: string; args: any[] })
 
 // Streams shell output as NDJSON lines: {t:"out",text,info} ..., then {t:"done",result}.
 // If the app disconnects, the command is aborted.
+// The filtered proxy for sandboxed commands with internet on (runner/egress.ts). Started on first use, once per process.
+let egressReady: Promise<EgressSetup> | undefined;
+function egressSetup(): Promise<EgressSetup> {
+	egressReady ??= startEgress(join(tmpdir(), `pdw-egress-${process.pid}`)).then((e) => ({ socketDir: e.dir, node: process.execPath }));
+	return egressReady;
+}
+
 // Runs a confined chat's command inside bubblewrap (see runner/sandbox.ts). Refuses when bwrap is not available.
 // Only string commands run through the shell; argv commands are passed to bwrap directly (no shell parsing).
 async function runSandboxed(command: string | string[], hostCwd: string, ctx: Context, options: any, scope: Scope): Promise<unknown> {
@@ -283,7 +312,8 @@ async function runSandboxed(command: string | string[], hostCwd: string, ctx: Co
 	const argvInner = typeof command === "string" ? [...shell, command] : command;
 	const [program, ...args] = argvInner;
 	if (program === undefined) return { ok: false, error: { kind: "exec", code: "spawn_error", message: "Empty argv: no program to run" } };
-	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT);
+	const egress = scope.internet === true ? await egressSetup() : undefined;
+	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT, egress);
 	if (!argv) return { ok: false, error: { kind: "exec", code: "invalid", message: "sandbox refused the scope" } };
 	// cwd inside the sandbox: the folder itself, or a subdirectory of it. Host cwd is already checked to be inside the folder.
 	const rel = hostCwd.startsWith(ROOT + "/") ? hostCwd.slice(ROOT.length + 1) : "";

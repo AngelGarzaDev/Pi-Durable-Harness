@@ -60,6 +60,10 @@ before(async () => {
 	ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, origin: BASE } });
 	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
 	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
+	// Server changes and voice keys are gated: unlock this socket once for the file.
+	ws.send(JSON.stringify({ type: "secrets-reauth", token: TOKEN }));
+	const end = Date.now() + 10_000;
+	while (!messages.some((m) => m.type === "secrets") && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
 });
 
 after(() => { ws?.close(); child?.kill(); fixture?.close(); });
