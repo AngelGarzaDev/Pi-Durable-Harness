@@ -22,15 +22,39 @@ export function nudgeText(estimate: number, limit: number): string | undefined {
 	return undefined;
 }
 
+/** Active folds visible in this request, found by their restore hint (the fold message text, see folds.ts). */
+export function activeFolds(messages: readonly Message[]): { first: string; last: string }[] {
+	const out: { first: string; last: string }[] = [];
+	for (const m of messages) {
+		if (m.role !== "user") continue;
+		for (const b of m.content as any[]) {
+			if (b?.type !== "text") continue;
+			const hit = /\[billion-context\] Folded (m\d+)–(m\d+) /.exec(b.text ?? "");
+			if (hit) out.push({ first: hit[1]!, last: hit[2]! });
+		}
+	}
+	return out;
+}
+
 export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined) {
 	return [
 		hook(GenerationTask, {
 			beforeRequest: async (request, api) => {
+				const parts: string[] = [];
+				const folds = activeFolds(request.messages);
+				if (folds.length) {
+					const list = folds.map((f) => `${f.first}–${f.last}`).join(", ");
+					parts.push(
+						`Folded ranges in this context: ${list}. If the user asks for the exact earlier wording, or you need a folded detail, call decompress with ref set to the first ref of that range before answering.`,
+					);
+				}
 				const limit = contextLimit(Number(api.conversationId));
-				if (limit === undefined || limit <= 0) return undefined;
-				const text = nudgeText(estimateTokens(request.messages), limit);
-				if (text === undefined) return undefined;
-				const note: Message = { role: "user", content: [{ type: "text", text: `[billion-context] ${text}` }], timestamp: Date.now() };
+				if (limit !== undefined && limit > 0) {
+					const text = nudgeText(estimateTokens(request.messages), limit);
+					if (text !== undefined) parts.push(text);
+				}
+				if (parts.length === 0) return undefined;
+				const note: Message = { role: "user", content: [{ type: "text", text: `[billion-context] ${parts.join(" ")}` }], timestamp: Date.now() };
 				return { messages: [...request.messages, note] };
 			},
 		}),

@@ -117,3 +117,23 @@ test("Durable applies a fold to the next request: the folded turn is replaced, t
 	assert.ok(final.includes("FIRST-QUESTION-TEXT"), "the transcript still holds the original turn");
 	assert.ok(final.includes(FOLD_KIND), "the fold is an entry in the transcript");
 });
+
+// Regression (decompress never used): the model must see the folded range and a restore hint in the fold itself.
+test("the fold summary names its range and the decompress ref", () => {
+	const plan = planFold([entry(1, "pi.user", "user"), entry(2, "pi.assistant", "assistant"), entry(3, "pi.user", "user")], "m00001", "m00002", "SUMMARY");
+	assert.ok(plan.ok);
+	const shown = (plan.draft.edits![0] as { messages: { content: { text: string }[] }[] }).messages[0]!.content[0]!.text;
+	assert.ok(shown.startsWith("SUMMARY"), "summary first");
+	assert.ok(shown.includes("Folded m00001–m00002 (2 entries)"), "range shown");
+	assert.ok(shown.includes('decompress(ref: "m00001")'), "restore hint shown");
+	assert.ok(shown.includes("do not guess from the summary"), "the hint says when to use it");
+});
+
+test("the per-request note lists active folds found in the request", async () => {
+	const { activeFolds } = await import("../src/billion-context/nudge.ts");
+	const msgs = [
+		{ role: "user", content: [{ type: "text", text: "S\n\n[billion-context] Folded m00001–m00004 (4 entries). To see the exact original wording, call decompress(ref: \"m00001\") first." }], timestamp: 0 },
+		{ role: "user", content: [{ type: "text", text: "plain" }], timestamp: 0 },
+	] as any;
+	assert.deepEqual(activeFolds(msgs), [{ first: "m00001", last: "m00004" }]);
+});
