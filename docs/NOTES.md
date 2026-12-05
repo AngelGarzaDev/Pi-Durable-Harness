@@ -883,3 +883,5 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - No "working" flag is needed: the rule applies on every render, because outside a run nothing new arrives, so it only matters while the answer streams. Idle renders no longer yank a reader who scrolled up.
 - render() clears the transcript, so it restores the old scrollTop with behavior "instant" when not following (a smooth scroll would animate from 0).
 - Tests: tests/scroll-follow.test.ts (pure rule). Browser behaviour not checked interactively; dev deploy done with docker compose up -d --build (healthz ok).
+- 2026-12-05 Pushed origin agent/scroll-follow 5c25fff..4025007 (auto-scroll). Token via temporary askpass, script deleted. Tests on rebased branch: 509 pass.
+- 2026-12-05 PR #66 opened (head 4025007) and merged into main with a merge commit, sha 8a0b6ca. Agent: a (scroll-follow).
