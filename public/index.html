@@ -55,6 +55,11 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats button.chat.in-folder { padding-left: 1.25rem; }
 #chats .grant-badge { font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
+#chats .chat-row { display: flex; align-items: center; gap: .1rem; }
+#chats .chat-row button.chat { flex: 1; min-width: 0; }
+#chats button.chat-del { flex: none; width: 1.6rem; padding: 0; border: 1px solid transparent; background: none; color: var(--muted); font-size: 1rem; line-height: 1; opacity: .5; }
+#chats .chat-row:hover button.chat-del, #chats button.chat-del:focus-visible { opacity: 1; }
+#chats button.chat-del:hover:not(:disabled) { color: #e06c75; border-color: transparent; background: none; }
 #chats button.chat.active { background: var(--panel-2); border-color: var(--border); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
 
 /* resize handle between the chats bar and the main column: drag, or focus and use the arrow keys */

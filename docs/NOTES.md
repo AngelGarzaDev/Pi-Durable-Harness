@@ -558,6 +558,16 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Open: review items from /tmp/review-findings.md (2-15) not yet folded (see STATE.md).
 - 2026-12-05 agent_a: pushed agent/a-portal-admin (commits 2253464, 741bccc), opened PR #19 and merged it to main as merge commit 1abae904 via the GitHub API after typecheck + npm test passed. Review item 5 (keygen audit) fixed in the same PR.
 
+## Delete chat (soft delete), agent_b
+- Decision: soft delete only. Pi Durable 1.6.0 has no conversation delete API; direct SQLite deletion would touch
+  conversations, entries, tasks, submissions, documents and record_ids and risks the commit state. A deleted chat
+  is recorded in `hidden-chats.json` (DATA_DIR), hidden from `chats`, and its history stays in `session.sqlite`.
+  Hard delete waits for user confirmation.
+- The root "Main chat" cannot be deleted (server refuses; UI hides the × button). `chats` now sends `mainId`.
+- Test pitfall: the server pushes extra `chats` lists (e.g. after `new`), so a test reading the next `chats`
+  gets a stale one. The test helper clears the queue before each request.
+- Tests: tests/hidden-chats.test.ts (unit), tests/delete-chat-ws.test.ts (WS end to end, no model calls).
+  Full suite: 359 pass, 0 fail, 3 skipped.
 ## 2026-12-03 agent_b: update bar stayed visible (fix on agent/b-fix-update-bar)
 - Bug: "A newer version of Pi Durable is running. Reload to update." showed even when the build matched.
   Cause: the bar had an inline `style="display:flex"`, which beats the `hidden` attribute.
@@ -685,6 +695,20 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
 - Verified: typecheck pass; npm test 425/425 on three consecutive runs.
 
+## 2026-12-05 Pi packages compatibility: investigation (agent_b, feature request)
+- Request: "pi install npm:billion-context" from global settings, toggled per folder or per chat.
+- Pi package docs (docs.pi.dev/latest/packages): a package can ship extensions/, skills/, prompts/, themes/ and `pi.extensions` TypeScript modules. Packages are installed by the Pi CLI (`pi install`), which writes ~/.pi/agent/settings.json.
+- This app runs pi-durable 1.6.0, a different runtime with its own extension API (defineExtension, defineTool, hooks). `@earendil-works/pi-coding-agent` is NOT installed.
+- billion-context (npm 0.1.218) and billion-context-pi (0.1.83) are Pi CLI extensions. billion-context-pi imports `@earendil-works/pi-coding-agent` and uses pi.on(tool_call | tool_result | input | session_before_compact | before_provider_request), pi.registerTool, pi.appendEntry, pi.sendMessage and SessionManager. These are Pi CLI session internals with no pi-durable equivalent.
+- Conclusion: loading it as-is is not possible. A port means reimplementing its hooks on pi-durable, a large separate project, and running third-party code that rewrites every model request inside the app.
+- Possible smaller routes (not built): (a) load a package's skills/ and prompts/ into folder instructions (no code runs); (b) packages that expose an MCP server (like pi-web-access, goal 12) can be registered as an MCP server with a per-folder/per-chat switch, which the existing mcp.json + enabledMcp machinery already supports.
+- Surprise: npm view needs a writable cache (`npm_config_cache=/tmp/npmcache HOME=/tmp`); the npm web page returns 403 to the fetch tool.
+
+## 2026-12-05 billion-context as a pi-durable extension: scoping (agent_b)
+- Read pi-durable 1.6.0 README: Extensions (defineExtension with tools/sections/hooks/wraps/tasks), Hooks (GenerationTask.beforeRequest replaces messages of one request; ToolTask beforeTool/afterTool; onYield), Compaction, Your Own State, configure({extensions:{add,remove}}) per conversation.
+- billion-context-pi 0.1.83 (dist/index.js, ~24.5k lines): core is a `context` transform that rewrites messages each request from a sidecar state (compressed blocks, tiers T1-T3, decompress), plus tools compress, decompress, search_context, acp_status, acp_cache, rule, delegate*. Also strip-images, degeneration detector, subagent fleet (not portable).
+- Plan (not started): Stage A = compress/decompress tools + beforeRequest transform with durable state; Stage B = search_context, status, cache, rule; Stage C (delegate fleet, degeneration) out of scope.
+- Open decisions for user: scope of first version, compressor model (chat model vs haiku-5-5), per-chat switch via configure({extensions}). Feature option 2 (MCP packages) is first.
 ## 2026-12-05 agent_b: user bug report "orchestrator off not respected" (verified)
 - Reproduced against the real runner (temporary probe, removed afterwards): a chat with orchestrator OFF, scope {folder:"alpha",orchestrator:false}, cwd /workspace/alpha.
   - `cat ../beta/theirs.txt` -> exit 0 (sibling folder readable via bash). `ls /workspace` -> exit 0 (parent listed).

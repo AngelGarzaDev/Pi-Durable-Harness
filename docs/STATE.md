@@ -1,21 +1,30 @@
-# STATE (pi-durable-web, branch agent/a-billion-context-port)
+# STATE (2026-12-05)
 
-## Current
-- Port of billion-context to Pi Durable. Phases 1-2 (per user m00099). Plan: docs/PLAN.md "Plan: billion-context port"; design: docs/BILLION-CONTEXT-PORT.md.
-- Done: BC1 parser, BC2 tool pairs + turn integrity, BC3 extension shell with per-chat switch, BC4 refs + folds (Durable edits), BC5 tools compress/decompress/acp_status, BC6 compaction off when folding is on, BC7 search_context + automatic nudge (rules and protected ranges deferred, see PLAN/NOTES), BC8 UI switch, fold lines and credit (deployed, healthz ok).
-- BC9 live check done (scripts/bc-live-check.mts, see NOTES).
-- Suite: 478/478, `npm run typecheck` clean.
+## Current task
+Billion-context port (phases 1-2) on branch agent/a-billion-context-port: BC1-BC10 all done and committed.
+Merged origin/main (b7cc952, delete-chat and sandbox work) into the branch; resolved docs/STATE.md by rewriting it.
+Next: push branch, open PR into main, run tests on the branch, merge with a merge commit, record PR number and SHA in docs/NOTES.md.
 
-## Next step (BC10)
-- Docs (README/NOTES/STATE, attribution), typecheck + test, PR to main, merge commit (user m01090 permits after typecheck+test).
+## What was built (billion-context port)
+- Refs m00001.. derived from transcript order (src/billion-context/refs.ts). Folds are Durable context edits (folds.ts, bc.fold).
+- Tools: compress, decompress (writes bc.unfold), acp_status, search_context (tools.ts, search.ts, kernel tokenizer/stemmer ported).
+- Automatic nudge per request at 60% / 85% of the chat's context limit (nudge.ts); never stored.
+- Per-chat "Fold context" switch (default on). Off = compaction on. Fold and unfold lines in the transcript (public/billion-context-view.js). Credit with link in the page.
+- Deferred: rules (acp_rule), protected ranges, kernel nudge prompts, block ops, cache report. See docs/BILLION-CONTEXT-PORT.md and NOTES.
+- Live check: scripts/bc-live-check.mts (haiku 5.5, one real compress). Results in NOTES.
 
 ## How to run
-- `npm run typecheck && npm test` (node --import tsx --test tests/*.test.ts).
-- Single file: `node --import tsx --test tests/bc-tools.test.ts`.
+- npm run typecheck && npm test. Single file: node --import tsx --test tests/<name>.test.ts
+- Dev: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz returns ok.
+- After every docker compose up on dev: docker network connect pi-ssh-test_lab pi-durable-web-portal-1 (else ssh tools fail with DNS error).
 
-## Known failures
-- Earlier transient failures in the suite (2 once, clean on rerun, m00 notes in NOTES.md).
-- Workspace test files s1.txt–s3.txt, turnlimit.txt, turn-test.txt: do not delete without approval.
+## Known / open
+- Recall in the live check does not prove originals left the request; needs request-body capture.
+- Not checked in a real browser (fold line and switch only checked served over HTTP).
+- Refs for a fork whose parent later gains entries: not tested.
+- Flake (not reproduced): tests/preflight.test.ts "repository manifest passes".
 
 ## Needs you
-- Nothing blocking. Live haiku tests not yet run for billion-context (none needed so far).
+- Chat transcript cleanup method (no delete API in pi-durable 1.6.0).
+- PROD_BIND default 0.0.0.0 (user m03033); set PROD_BIND=127.0.0.1 in deploy/production/.env to keep local.
+- Outbound network for confined bash is kept (user decision, 2026-12-05).

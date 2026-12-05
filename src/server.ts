@@ -29,6 +29,7 @@ import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.j
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
+import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
 import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
@@ -52,6 +53,7 @@ type ClientMessage =
 	| { type: "compact"; instructions?: string }
 	| { type: "reset"; handoff?: string }
 	| { type: "fork"; entryId: number }
+	| { type: "delete"; conversationId: number | string }
 	| { type: "new"; folder?: string }
 	| { type: "list" }
 	| { type: "open"; conversationId: number }
@@ -121,6 +123,8 @@ const portalStore = new PortalStore(config.portalAdminUrl, config.portalAdminTok
 const titles: Titles = loadTitles(config.dataDir);
 const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir);
 const chatFolders: ChatFolders = loadChatFolders(config.dataDir);
+// Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
+const hiddenChats = loadHiddenChats(config.dataDir);
 // Old copies of AGENTS.md in chat boxes (step 3) are removed; the file is read again for every request instead.
 for (const key of Object.keys(chatInstructions)) {
 	if (!chatInstructions[key]!.includes(AGENTS_HEADER)) continue;
@@ -399,8 +403,8 @@ async function allConversations(): Promise<ConversationRecord[]> {
 
 // All chats in the harness, with titles and the fork parent. The root chat is listed too.
 // granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[]; granted: string[] }> {
-	const records = await allConversations();
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[]; granted: string[]; mainId: number }> {
+	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)));
 	const chats = records.map((r) => ({
 		id: r.id,
 		title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
@@ -409,7 +413,7 @@ async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: 
 	}));
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
-	return { type: "chats", chats, granted };
+	return { type: "chats", chats, granted, mainId: root.id };
 }
 
 // Creates /workspace/<name> on the runner (mkdir -p). Returns false when the runner refuses or cannot be reached.
@@ -752,6 +756,28 @@ wss.on("connection", async (socket: WebSocket) => {
 				const conv = await harness.conversation(msg.conversationId as unknown as ConversationId, context);
 				if (!conv) return send({ type: "error", message: "Chat not found." });
 				await openChat(conv);
+				send(await chatList());
+			} else if (msg.type === "delete") {
+				// Hides a chat from the sidebar. History stays in storage. The socket moves to another visible chat,
+				// or a new one is created when none is left.
+				const id = String(msg.conversationId);
+				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
+				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
+				hiddenChats.add(id);
+				saveHiddenChats(config.dataDir, hiddenChats);
+				if (String(active.id) === id) {
+					const visible = (await allConversations()).map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
+					const next = nextVisibleChat(visible, id);
+					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
+					if (target) await openChat(target);
+					else {
+						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+						titles[String(conv.id)] = "Chat";
+						saveTitles(config.dataDir, titles);
+						await applyChat(conv, conv.id);
+						await openChat(conv);
+					}
+				}
 				send(await chatList());
 			} else if (msg.type === "list") {
 				send(await chatList());
