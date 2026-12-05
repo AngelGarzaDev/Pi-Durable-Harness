@@ -2,6 +2,7 @@
 // Runs in its own container in production; the app reaches it over an internal network only.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createWriteStream, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { Transform } from "node:stream";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -24,6 +25,8 @@ const HOST = process.env.RUNNER_HOST ?? "0.0.0.0";
 const env = new NodeExecutionEnv({ cwd: WORKSPACE });
 const HANDLE_IDLE_MS = 60_000;
 const MAX_BODY = 16 * 1024 * 1024;
+// One uploaded file at most 1 GiB (security audit D6). Same value as src/uploads.ts UPLOAD_MAX_BYTES.
+const UPLOAD_MAX_BYTES = 1024 * 1024 * 1024;
 // Shared secret with the app. Without it any container on the internal network could run shell commands.
 const RUNNER_TOKEN = readFileSync(process.env.RUNNER_TOKEN_FILE ?? "/run/secrets/runner_token", "utf8").trim();
 if (RUNNER_TOKEN.length < 32) throw new Error("runner token file is missing or too short (need at least 32 characters)");
@@ -165,6 +168,10 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 		req.resume();
 		return send(res, 400, { ok: false, error: `path is outside the workspace: ${String(path)}` });
 	}
+	if (Number(req.headers["content-length"] ?? 0) > UPLOAD_MAX_BYTES) {
+		req.resume();
+		return send(res, 413, { ok: false, error: "file too large" });
+	}
 	const host = toHost(path);
 	const dir = dirname(host);
 	const base = basename(host);
@@ -174,7 +181,21 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 	// Clean up the temp file before replying, so a client that reads the reply can rely on nothing being left behind.
 	let reply: { status: number; body: object };
 	try {
-		await pipeline(req, createWriteStream(tmp, { flags: "wx" }));
+		// Counts the bytes as they arrive, so a body without a Content-Length is also capped at 1 GiB.
+		let size = 0;
+		const limit = new Transform({
+			transform(chunk: Buffer, _encoding, callback) {
+				size += chunk.length;
+				if (size > UPLOAD_MAX_BYTES) callback(new Error("upload too large"));
+				else callback(null, chunk);
+			},
+		});
+		try {
+			await pipeline(req, limit, createWriteStream(tmp, { flags: "wx" }));
+		} catch (error) {
+			if (size <= UPLOAD_MAX_BYTES) throw error;
+			return send(res, 413, { ok: false, error: "file too large" });
+		}
 		reply = { status: 409, body: { ok: false, error: "exists" } };
 		for (let n = 1; n <= tries; n++) {
 			const candidate = candidateName(base, n);

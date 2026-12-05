@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "./helpers/free-port.ts";
@@ -77,16 +77,30 @@ test("unknown methods are refused, including prototype names", async () => {
 	assert.equal(body.ok, false);
 });
 
-// /v1/upload streams the body to disk and picks the name itself; it never overwrites and has no size limit.
+// /v1/upload streams the body to disk and picks the name itself; it never overwrites. Files over 1 GiB are refused (D6).
 const up = (path: string, tries: number, body: Buffer | string) =>
 	fetch(`${BASE}/v1/upload`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-upload-path": path, "x-upload-tries": String(tries) }, body });
 
-test("upload streams a 20 MB file with no size limit and writes the exact bytes", async () => {
+test("upload streams a 20 MB file and writes the exact bytes", async () => {
 	const big = Buffer.alloc(20 * 1024 * 1024, 7);
 	const res = await up("/workspace/up/big.bin", 1, big);
 	assert.equal(res.status, 200);
 	assert.deepEqual(await res.json(), { ok: true, name: "big.bin", path: "/workspace/up/big.bin" });
 	assert.equal(readFileSync(join(workspace, "up", "big.bin")).length, big.length);
+});
+
+test("upload declared over 1 GiB is refused with 413 before the body is read", async () => {
+	const { request } = await import("node:http");
+	const status = await new Promise<number | undefined>((resolve, reject) => {
+		const req = request(`${BASE}/v1/upload`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-upload-path": "/workspace/up/huge.bin", "x-upload-tries": "1", "content-length": String(1024 * 1024 * 1024 + 1) } }, (res) => {
+			res.resume();
+			res.on("end", () => resolve(res.statusCode));
+		});
+		req.on("error", reject);
+		req.end();
+	});
+	assert.equal(status, 413);
+	assert.equal(existsSync(join(workspace, "up", "huge.bin")), false);
 });
 
 test("upload takes the next free name when allowed to try more, and never overwrites", async () => {

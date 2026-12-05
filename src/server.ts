@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { ConversationBusy } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
@@ -23,7 +24,7 @@ import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
 import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
-import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName } from "./uploads.js";
+import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
 import { ANTHROPIC_SECRET_NAME, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
@@ -480,6 +481,10 @@ async function handleUpload(req: import("node:http").IncomingMessage, res: impor
 		req.resume();
 		return void res.writeHead(target.status, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: target.error }));
 	}
+	if (Number(req.headers["content-length"] ?? 0) > UPLOAD_MAX_BYTES) {
+		req.resume();
+		return void res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ ok: false, error: "The file is larger than 1 GiB." }));
+	}
 	let decoded: string;
 	try {
 		decoded = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
@@ -522,14 +527,17 @@ async function handleUpload(req: import("node:http").IncomingMessage, res: impor
 	// The body streams straight through to the runner, which tries the names itself (x-upload-tries) and never overwrites.
 	const path = `${base}${folders}/${name}`;
 	let r: Response;
+	const limit = uploadLimit();
+	pipeline(req, limit.stream, () => {});
 	try {
 		r = await fetch(`${runnerUrl}/v1/upload`, {
 			method: "POST",
 			duplex: "half",
 			headers: { authorization: `Bearer ${runnerToken}`, "x-upload-path": path, "x-upload-tries": String(tries), "content-type": "application/octet-stream" },
-			body: Readable.toWeb(req) as ReadableStream,
+			body: Readable.toWeb(limit.stream) as ReadableStream,
 		} as RequestInit & { duplex: "half" });
 	} catch {
+		if (limit.exceeded()) return void res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ ok: false, error: "The file is larger than 1 GiB." }));
 		return void res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: "Could not reach the runner." }));
 	}
 	if (r.status === 409) {
