@@ -740,3 +740,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live re-run after PR #50 (dev, claude-haiku-5-5, sbx-alpha, one chat, a few cents): own file OK; `cat ../sbx-beta/secret.txt` now shows "No such file" plus the [sandbox] hint (folder named, use paths inside /workspace); `ls /workspace` shows only mine.txt; `ps` not found. The model then reported the block correctly, with no invented reason. No TypeError.
 - Process note: PR #49's fix commit landed on local main by mistake; moved to agent/a-sandbox-hint-fix (PR #50) and local main reset to origin/main (remote untouched).
 - DECISION (user, 2026-12-05): keep network access for confined bash. Do not add `--unshare-net`. Confined bash can make outbound connections from the runner container (on the egress network). The runner holds no credentials, so this is accepted.
+
+## 2026-12-05 billion-context port BC1 (agent_a, branch agent/a-billion-context-port)
+- Copied kernel parse-compress-input.ts verbatim to src/billion-context/parse-compress-input.ts (only the two imports changed, marked "PORT:"). Its only deps were clampPrefix (truncate.ts) and CompressRangeSpec (types.ts); both now in src/billion-context/kernel-types.ts.
+- MIT licence copy at THIRD_PARTY/billion-context-LICENSE (attribution term per upstream LICENSE "Additional Term"; app credit page is BC8).
+- Refs (refs.ts, render-refs.ts) are NOT ported yet: they depend on CoreMessage/CompressionState; they arrive with BC4.
+- Tests: tests/bc-parse.test.ts, 10 cases, all pass first run (fenced, trailing comma, double-stringified, single quotes, single-entry object, truncated, invalid entries). Suite 444/444; typecheck clean.
