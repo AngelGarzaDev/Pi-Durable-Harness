@@ -557,3 +557,20 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - A3: the app image no longer installs openssh-client or creates /portal-ssh; the Dockerfile uid pin remains for the local volumes (named volumes, owned by APP_UID). Dockhand stack (deploy/dockhand/compose.yaml) has no portal service yet; add it before using the remote tools there.
 - Open: review items from /tmp/review-findings.md (2-15) not yet folded (see STATE.md).
 - 2026-12-05 agent_a: pushed agent/a-portal-admin (commits 2253464, 741bccc), opened PR #19 and merged it to main as merge commit 1abae904 via the GitHub API after typecheck + npm test passed. Review item 5 (keygen audit) fixed in the same PR.
+
+## 2026-12-05: upgrade safety (breaking-change prevention)
+
+- Failure chain on TrueNAS: `secrets/portal_admin_token` was created empty (0 bytes); the portal logged
+  `admin token missing` but kept serving MCP, so the app's Create key action failed silently. Fix: `start.sh`
+  exits 1 on a missing or empty secret, `healthcheck.py` also checks the admin API, `scripts/preflight.sh`
+  checks every secret the compose file declares (missing, empty, mode, owner HOST_UID, SELinux label).
+- Decision: the app binds `${APP_BIND:-127.0.0.1}` (was 0.0.0.0). Secure default for other users; a breaking
+  change for LAN users, documented in docs/UPGRADING.md step 3.
+- Decision: no hard-coded LAN addresses. Production port is `${PROD_BIND:-127.0.0.1}:${PROD_PORT:-8790}`
+  (was 192.168.1.30:8790). `deploy.sh` reads both from `deploy/production/.env`.
+- Surprise: the running TrueNAS install is the repo-root compose project `pi-durable-web` (app, runner, portal),
+  not `deploy/production` (`pi-durable-prod`, no portal). docs/PRODUCTION.md now says to check with `docker compose ls`.
+- Surprise: the SELinux check in preflight fails on this host (Enforcing) for temp files. Tests set
+  `PREFLIGHT_SELINUX=Disabled` so they do not depend on host state; the check itself is unchanged.
+- Live check: `deploy/portal/run-tests.sh` 22/22 OK (portal image). `npm run typecheck && npm test` 365/365 OK.
+- Not unit-tested: `deploy/portal/healthcheck.py` (checked by the container health status after deploy).
