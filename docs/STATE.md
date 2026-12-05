@@ -34,6 +34,7 @@ Waiting for: merge of PR #36 (merge commit). No merge tool is available to agent
 - Goal 13.5 live check still NOT run (needs a claude-haiku-5-5 call).
 
 ## Needs you
+- BUG (user, orchestrator off): bash can read sibling folders and /workspace even with orchestrator OFF. Verified live (NOTES 2026-12-05 agent_b). Choose: (a) OS-level sandbox for bash per chat (needs runner privileges, bigger change), (b) accept as documented limit and make the UI say so, (c) block bash for confined chats.
 - Chat transcript cleanup: approve a method (feature in the app, or manual SQL with the app stopped).
 - Host-name rule message wording: kept the default.
 - Audio URL Save closes dialog (m01255): not reproduced.

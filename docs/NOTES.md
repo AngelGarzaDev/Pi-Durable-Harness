@@ -671,3 +671,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Full suite run (agent_b, folder confinement): 406 tests, 403 pass, 0 fail, 3 skipped. The skips are tests/portal-keys.test.ts (needs ssh-keygen and python3 with pyyaml, not installed in this container); they predate this branch.
 - Push (agent_b): branch agent/b-folder-confinement, commit a28e1fb, approved by user, via git_push. PR #36 opened (agent_b). Not merged: no merge tool available to agent_b; mergeable=true, mergeable_state=clean at open time.
 - Merge attempt (agent_b): github_merge refused PR #36 with "Merges into main are refused by this tool. The person merges into main." Head sha 63f6afe, mergeable clean. Waiting for the person to merge on GitHub.
+
+## 2026-12-05 agent_b: user bug report "orchestrator off not respected" (verified)
+- Reproduced against the real runner (temporary probe, removed afterwards): a chat with orchestrator OFF, scope {folder:"alpha",orchestrator:false}, cwd /workspace/alpha.
+  - `cat ../beta/theirs.txt` -> exit 0 (sibling folder readable via bash). `ls /workspace` -> exit 0 (parent listed).
+  - File tools (readTextFile etc.) correctly refuse the same paths (tests/runner-confine.test.ts passes).
+- Cause: x-confine is enforced only on the exec cwd and on file/MCP paths. The bash command text is run by the shell, which is not confined. This matches the documented limit in DESIGN.md ("bash can run any command") but the user reasonably reads the switch as a folder boundary.
+- Not fixed yet: a proper fix needs an OS-level sandbox for bash (per-chat mount namespace or chroot in the runner), which needs container privileges and a design decision. A text filter on commands was rejected: it is easy to bypass (cd, variables, symlinks) and would give false confidence.
+- Decision needed from the user (see STATE.md "Needs you").
