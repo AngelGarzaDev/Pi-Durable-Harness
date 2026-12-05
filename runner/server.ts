@@ -14,7 +14,7 @@ import { startEgress } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
-import { callTool, listTools, startServer, stopServer, stopAll } from "./mcp.js";
+import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -373,7 +373,11 @@ async function handleMcp(op: string, body: any): Promise<unknown> {
 			// A relative cwd is taken from the workspace root. Anything else must resolve inside the workspace.
 			const requested = body.cwd === undefined ? undefined : String(body.cwd).startsWith("/") ? String(body.cwd) : `${VIRTUAL_ROOT}/${body.cwd}`;
 			if (requested !== undefined && !insideWorkspace(requested)) return { ok: false, error: { message: "cwd is outside the workspace" } };
-			const { tools } = await startServer({ name: body.name, command: body.command, args: body.args, env: body.env, cwd: requested === undefined ? undefined : toHost(requested) }, ROOT);
+			// Stdio servers always run in the sandbox. If bwrap is missing, the server is refused, not started unconfined.
+			if (!BWRAP_AVAILABLE) return { ok: false, error: { message: MCP_SANDBOX_UNAVAILABLE } };
+			const egress = body.internet === true ? await egressSetup() : undefined;
+			const sandbox = { bwrap: BWRAP_BIN, root: ROOT, virtualRoot: VIRTUAL_ROOT, egress };
+			const { tools } = await startServer({ name: body.name, command: body.command, args: body.args, env: body.env, internet: body.internet === true, cwd: requested === undefined ? undefined : toHost(requested) }, ROOT, sandbox);
 			return { ok: true, tools: tools.map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema })) };
 		}
 		if (op === "stop") {

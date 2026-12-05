@@ -1284,7 +1284,10 @@ function setMcpEditing(name) {
 	document.getElementById("mcpname").readOnly = !!name;
 	document.getElementById("mcpsubmit").textContent = name ? "Save changes" : "Add server";
 	document.getElementById("mcpcancel").hidden = !name;
-	if (!name) for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
+	if (!name) {
+		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
+		document.getElementById("mcpinternet").checked = false;
+	}
 }
 document.getElementById("mcpcancel").onclick = () => { setMcpEditing(null); mcpMsg.textContent = ""; };
 function editMcp(name) {
@@ -1293,6 +1296,7 @@ function editMcp(name) {
 	document.getElementById("mcpname").value = name;
 	document.getElementById("mcptarget").value = cfg.url ?? cfg.command ?? "";
 	document.getElementById("mcpargs").value = Array.isArray(cfg.args) ? cfg.args.join(" ") : "";
+	document.getElementById("mcpinternet").checked = cfg.internet === true;
 	mcpMsg.textContent = "Editing. Headers and env are kept as they are.";
 	document.getElementById("mcptarget").focus();
 }
@@ -1307,6 +1311,7 @@ function showMcp(info) {
 		const state = document.createElement("span");
 		state.className = "state-" + s.state;
 		state.textContent = s.state + (s.error ? `: ${s.error}` : "");
+		if (mcpConfigs[s.name]?.internet === true) text.textContent += "internet on · ";
 		// ssh-<host> entries follow the portal's host list, and the portal entry is built in: neither can be edited or removed here.
 		const managed = s.kind === "ssh" || s.name === "portal";
 		const edit = document.createElement("button");
@@ -1341,12 +1346,17 @@ document.getElementById("mcpform").onsubmit = (e) => {
 	const isUrl = /^https?:\/\//.test(target);
 	// When editing, keep the other fields (headers, env, flags) and replace only the target and arguments.
 	const base = mcpEditing ? { ...(mcpConfigs[mcpEditing] ?? {}) } : {};
-	delete base.url; delete base.command; delete base.args;
+	delete base.url; delete base.command; delete base.args; delete base.internet;
+	// Internet access applies to local programs only; it is stored per server in mcp.json.
+	const internet = document.getElementById("mcpinternet").checked && !isUrl;
 	const config = isUrl
 		? { ...base, url: target }
-		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}) };
+		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
 	mcpMsg.textContent = mcpEditing ? "Saving…" : "Connecting…";
 	ws.send(JSON.stringify({ type: mcpEditing ? "mcp-update" : "mcp-add", name, config }));
 	if (mcpEditing) setMcpEditing(null);
-	else for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
+	else {
+		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
+		document.getElementById("mcpinternet").checked = false;
+	}
 };

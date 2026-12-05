@@ -17,6 +17,8 @@ export function checkServer(name: string, raw: unknown): { entry: McpEntry } | {
 	const hasCommand = "command" in obj;
 	const hasUrl = "url" in obj;
 	if (hasCommand === hasUrl) return { error: `Server "${name}" needs exactly one of "command" (local program) or "url" (remote).` };
+	if ("internet" in obj && typeof obj.internet !== "boolean") return { error: `Server "${name}": internet must be true or false.` };
+	if (hasUrl && obj.internet === true) return { error: `Server "${name}": internet applies only to local programs (command), not remote URLs.` };
 	const result = validateMcpServerConfig(name, raw);
 	if (result.kind === "invalid") return { error: `Server "${name}": ${result.error}` };
 	return { entry: { name, config: result.config } };

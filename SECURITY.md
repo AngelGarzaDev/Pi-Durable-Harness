@@ -34,6 +34,10 @@ These are known and not fixed.
   it reaches public web ports 80/443 through the runner's filtered proxy (`runner/egress.ts`) and nothing else.
   An orchestrator chat is not sandboxed: it sees the whole workspace and keeps the runner's network, which can reach
   the other containers.
+- **MCP stdio servers run in the same sandbox as bash.** Each one has no network unless its `internet` flag is on in
+  Settings > MCP (then the same filtered proxy as above). They see only the workspace and the system read-only paths.
+  If bwrap is unavailable the runner refuses to start them. Built-in servers (web search, portal, ssh) still run in
+  the app container and are not covered by this.
 - **Plain HTTP by default.** Put HTTPS in front of the app and set `SECURE_COOKIES=1` before you expose it beyond
   localhost.
 - **Prompt injection.** Text the model reads (web pages, files) can instruct it to run commands. Review what you
