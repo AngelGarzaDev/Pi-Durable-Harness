@@ -36,3 +36,11 @@ test("the credit line names billion-context with its link", () => {
 	assert.ok(html.includes('href="https://github.com/ranxianglei/billion-context"'), "index.html links to billion-context");
 	assert.ok(html.includes('id="billioncontext"'), "the Fold context switch is in the page");
 });
+
+// Regression: the ws "billioncontext" reply passed the whole message to showBillionContext(on), so the box
+// was always checked (an object is never === false). The reply must pass the boolean msg.on.
+test("the switch reply passes the boolean on, not the message", () => {
+	const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+	assert.ok(app.includes("showBillionContext(msg.on)"), "app.js passes msg.on to showBillionContext");
+	assert.ok(!app.includes("showBillionContext(msg);"), "app.js does not pass the whole message");
+});

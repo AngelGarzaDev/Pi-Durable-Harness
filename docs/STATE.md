@@ -6,7 +6,7 @@ agent_b: sidebar × hidden until row hover merged to main (PR #56, 18312a8e). No
 Billion-context port (phases 1-2) on branch agent/a-billion-context-port: BC1-BC10 all done and committed.
 Merged origin/main (b7cc952, delete-chat and sandbox work) into the branch; resolved docs/STATE.md by rewriting it.
 DONE: PR #53 merged (c6cf6db); notes PR #54 merged (cf8e83d) on main. Dev deployed from main; healthz ok.
-Next: browser check of the Fold context switch and fold lines (not done); then the Needs-you items below.
+Browser check done (see NOTES, 2026-12-05): fold, unfold and the switch work on dev. Fixed app.js switch bug. Changes are uncommitted on branch agent/a-billion-context-browser.
 
 ## What was built (billion-context port)
 - Refs m00001.. derived from transcript order (src/billion-context/refs.ts). Folds are Durable context edits (folds.ts, bc.fold).
