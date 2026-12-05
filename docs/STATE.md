@@ -8,7 +8,7 @@ and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
 - Each portal host is an MCP server `ssh-<host>` with tool `mcp__ssh-<host>__remote_exec` (host fixed by the server). src/mcp.ts.
 - Per-folder `enabledMcp` allowlist; new folders start with `[]`. src/workspace-config.ts, src/server.ts.
 - Tests: tests/ssh-hosts.test.ts (new), tests/portal-mcp.test.ts, tests/workspace-config.test.ts. Suite 373/373.
-- Upgrade safety (PR #22): preflight script, fail-fast portal, LAN-safe defaults (APP_BIND 127.0.0.1), docs/UPGRADING.md.
+- Upgrade safety (PR #22): preflight script, fail-fast portal, APP_BIND default now 0.0.0.0 (see NOTES 2026-12-05), docs/UPGRADING.md.
 - Dev: app/portal/runner healthy, healthz ok. Dev test folders sshcheck* removed.
 - htpc: /tmp/truenas/portal_key.pub deleted.
 
@@ -37,4 +37,4 @@ and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
 - Chat transcript cleanup: approve a method (feature in the app, or manual SQL with the app stopped).
 - Host-name rule message wording: kept the default.
 - Audio URL Save closes dialog (m01255): not reproduced.
-- LAN users must set APP_BIND=0.0.0.0 in .env (docs/UPGRADING.md).
+- APP_BIND defaults to 0.0.0.0 again (user m02610). Set APP_BIND=127.0.0.1 in .env to keep local.

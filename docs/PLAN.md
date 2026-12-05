@@ -166,3 +166,6 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 
 ## Investigation: agent b UI change (user m02552, 2026-12-05)
 - [ ] Confirm in a logged-in browser that the portal re-auth and secrets forms show/hide as intended after 23048de. Findings and status in docs/STATE.md.
+
+## Goal: app binds 0.0.0.0 by default (user m02610, 2026-12-05)
+- [x] compose.yaml app port `${APP_BIND:-0.0.0.0}`; preflight default 0.0.0.0 as an ok line (not warn); tests/preflight.test.ts updated; UPGRADING section 3 rewritten. Suite 373/373. Dev redeployed: 0.0.0.0:8787, healthz ok, LAN address returns 200.
