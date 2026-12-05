@@ -159,7 +159,8 @@ export async function applySettings(
 		model: { provider: "anthropic", modelId: s.modelId },
 		// Keep-going chats also get the DONE rule (see src/keep-going.ts).
 		instructions: composeInstructions(options.instructions) + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
-		compaction: compactionFor(s, info),
+		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.
+		compaction: { ...compactionFor(s, info), enabled: options.billionContext === false },
 		maxTurns: s.maxTurns,
 		extensions: remove.length === 0 ? null : { remove },
 		...(options.cwd === undefined ? {} : { cwd: options.cwd }),

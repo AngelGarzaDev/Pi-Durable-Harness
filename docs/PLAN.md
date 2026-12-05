@@ -192,7 +192,7 @@ Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope
 - [x] BC3 Extension shell "billion-context" (src/billion-context/extension.ts, settings.ts), default on, per-chat off via extensions.remove, harness.ts/server.ts wiring. Test: tests/bc-extension.test.ts (5). defineDoc bc.folds moves to BC4.
 - [x] BC4 Refs + folds (src/billion-context/refs.ts, folds.ts). Folds are Durable entries with `edits` (kind bc.fold, FOLD_KIND), so Durable applies them to each request; no custom beforeRequest hook. Refs are per model-bearing entry, m00001 by transcript order. Tests: tests/bc-view.test.ts (5), faux provider, no live call (haiku not needed).
 - [x] BC5 Tools compress, decompress, acp_status (src/billion-context/tools.ts, wired in extension.ts). Unfold = bc.unfold entry whose edits restore originals (later edit per target wins). Tests: tests/bc-tools.test.ts (3, faux). Structured output/details not used yet.
-- [ ] BC6 Compaction off when folding is on (root.configure). Test.
+- [x] BC6 Compaction off when folding is on (applySettings sets compaction.enabled = billionContext === false). Tests: tests/bc-compaction.test.ts (2, real harness + faux). Risk: long chats have no automatic fold until BC7.
 - [ ] BC7 search_context and rules (acp_rule), protected ranges, automatic folding threshold (phase 2).
 - [ ] BC8 UI: transcript notice when a range is folded; settings toggle; About/Credits attribution to billion-context with link.
 - [ ] BC9 Live check with claude-haiku-5-5 (context limit <=100000), cost recorded in NOTES.

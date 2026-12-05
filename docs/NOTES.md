@@ -779,3 +779,13 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: registering tools makes Durable write a pi.system entry with model messages. Refs now skip pi.system (src/billion-context/refs.ts), which also keeps the system prompt from being folded.
 - Fixed: a tool-result type narrowing error, by `result.error !== undefined`.
 - Suite: `npm test` 465/465, typecheck clean. No live API calls.
+
+## billion-context port: BC5 tools, BC6 compaction (2026-12-05)
+- Durable edits CAN be superseded: deriveRange (pi-durable harness/context.js:134-141) keeps one edit per target and the later entry wins. So decompress writes a bc.unfold entry with edits restoring the originals. Earlier note that edits cannot be undone was wrong.
+- Surprise: Tx.scanEntries is what tools use inside api.commit; ToolExecutionApi has no entries().
+- Fix: in tools.ts, `if (result.error !== undefined)` narrows the commit union; `"error" in result` did not (TS2345).
+- Refs skip pi.system entries (the system prompt has model messages but is not conversation). Found by bc-view test: a 3rd ref was numbered for it.
+- BC6: harness applySettings sets compaction.enabled = (billionContext === false). Default and on = compaction off; the chat's off switch keeps compaction on. Reason: user decision "compaction is replaced by folding".
+- Surprise: createModels() with only faux has no anthropic catalogue; modelInfo returns undefined. Tests add anthropicProvider() to get claude-haiku-5-5.
+- Risk: with compaction off and no automatic fold yet, a long chat has no automatic size control until BC7.
+- Tests so far: 467/467, typecheck clean. No live haiku calls yet.
