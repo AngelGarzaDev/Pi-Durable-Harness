@@ -184,3 +184,17 @@ subdirectories. Chats with no folder keep the workspace root. The runner is the 
 - [x] C4 app: send the scope with every runner call from the chat's folder setting (src/tools/remote-env.ts, src/harness.ts). Tests.
 - [x] C5 browser: "Orchestrator" checkbox in the workspace dialog, with a one-line explanation. Static test.
 - [ ] C6 docs: DESIGN.md trust boundary, NOTES, STATE. Typecheck + test, commit, PR, merge.
+
+## Plan: billion-context port to Pi Durable (user request m00001, decisions m00099/m00104, 2026-12-05)
+Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope: phases 1-2. Default on per chat (can be turned off). Replaces Durable compaction (`root.configure({compaction:{enabled:false}})`). Block ops deferred.
+- [ ] BC1 Port pure parsing: compress-input parser, ref parsing/rendering, range validation, from kernel/src (MIT, attribution header). Files: src/billion-context/parse.ts (new). Tests: tests/bc-parse.test.ts.
+- [ ] BC2 Tool-pair and turn integrity checks (kernel tool-pairs.ts, turn-integrity.ts). Tests: tests/bc-integrity.test.ts.
+- [ ] BC3 Durable extension shell: defineExtension "billion-context", defineDoc bc.folds (fork "asOf"), default on, per-chat switch. Files: src/billion-context/extension.ts. Test: tests/bc-extension.test.ts.
+- [ ] BC4 beforeRequest view builder: folded ranges shown as summaries, stable mNNNNN refs per entry, cache-safe (only appends). Tests: tests/bc-view.test.ts.
+- [ ] BC5 Tools compress, decompress, acp_status (defineTool, structuredOutput + details). Tests with the faux provider.
+- [ ] BC6 Compaction off when folding is on (root.configure). Test.
+- [ ] BC7 search_context and rules (acp_rule), protected ranges, automatic folding threshold (phase 2).
+- [ ] BC8 UI: transcript notice when a range is folded; settings toggle; About/Credits attribution to billion-context with link.
+- [ ] BC9 Live check with claude-haiku-5-5 (context limit <=100000), cost recorded in NOTES.
+- [ ] BC10 Docs: NOTES, STATE, README; typecheck + test; PR and merge.
+Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: absorb, cache report.

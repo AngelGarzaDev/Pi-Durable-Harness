@@ -108,6 +108,6 @@ Phase 3 (optional): block ops (retire/restore/rewrite), absorb, cache report, mu
 
 1. Scope: phases 1 and 2 (fold tools, search_context, rules, protected ranges, automatic folding).
 2. Default: ON for every chat. The user can turn it off per chat (Durable `configure(... extensions: { remove })`).
-3. Automatic compaction: REPLACED by folding. Verify in Durable how to disable `pi.compaction` per chat or globally before phase 1 ends.
+3. Automatic compaction: REPLACED by folding. Verified in pi-durable README (Compaction, line ~744): `root.configure({ compaction: { enabled: false } }, context)` turns it off per conversation; manual `compact()` still works. Set it off per chat when folding is on (or harness-wide if we drop compaction entirely).
 4. Licence: accepted. Copy MIT kernel code with an attribution header, and show the billion-context attribution with link on the app's About/Credits page or in docs (the upstream term requires it for user-facing products).
-5. Block ops (`acp_retire`, `acp_restore`, `acp_rewrite`), `absorb`, and the cache report: OPEN, to discuss. Not in phases 1-2.
+5. Block ops (`acp_retire`, `acp_restore`, `acp_rewrite`): DEFERRED to later (user, 2026-12-05). `absorb` and the cache report: not in phases 1-2; revisit with the block ops.
