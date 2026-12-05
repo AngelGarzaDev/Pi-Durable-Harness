@@ -544,3 +544,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Replaced the portal denylist (`PORTAL_BLOCKED_TOOLS = {local_exec}`) with an allowlist `PORTAL_ALLOWED_TOOLS = {remote_exec}` in src/mcp.ts. Reason: `hosts` was reachable by the model and changes the host list without the app's re-auth, fingerprint confirmation or audit log. Any new portal tool is now off until allowed on purpose.
 - Test: tests/portal-mcp.test.ts fixture adds `hosts`; asserts only mcp__portal__remote_exec is installed.
 - Suite: npm run typecheck && npm test pass (exit 0).
+- 2026-12-05 agent_a: pushed agent/a-portal-allowlist, PR #17 merged (merge commit) to main after typecheck+npm test pass.
