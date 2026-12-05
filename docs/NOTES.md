@@ -904,3 +904,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Fix proposed, NOT applied: add "seccomp=unconfined" to the prod runner security_opt, same as dev, then redeploy prod. Needs owner approval (docs/PRODUCTION.md: do not restart prod unless the owner asks). Alternative: Orchestrator on the folder (no sandbox, whole-workspace access), which the owner did not choose.
 
 - 2026-12-05 (agent_a, user request m00016): PR #67 closed as stale (old base; its commit re-landed in PR #68). PR #60 closed, not merged: About dialog already in main via PR #61 (6eb8b65); the rest of the branch would revert ~400 lines of later work. No PRs open after this.
+- 2026-12-05 (agent_a, user m00054): docs synced to main via PR #70 (merge 8779fea, head 5e04b08). Rule: NOTES and STATE changes go through a PR, never left uncommitted. Tests on branch: 516 pass.
