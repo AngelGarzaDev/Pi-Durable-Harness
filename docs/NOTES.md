@@ -947,3 +947,9 @@ Suggested changes (not made; need user decision):
 - Result: first request = create, carries tools; second = continue, omits tools by design. The test proves the omission, not that the real server keeps tools. That needs one live call (step 3).
 - Import path: @earendil-works/pi-ai/api/anthropic-messages (the dist/ path is blocked by the exports map).
 - Full suite: 523 pass, 0 fail, 6 skipped (bwrap/ssh-keygen/python missing here). One intermittent failure in delete-chat-ws did not recur.
+
+## 2026-12-05 threads step 2 live result (agent_a)
+- scripts/threads-live-check.mts: real api.anthropic.com, claude-haiku-5-5, maxTokens 80, two turns, threads on (compat.supportsMessageThreads true). Key: the workspace's secrets/anthropic_api_key, read into the env, never printed.
+- Turn 1: request thread=create, tools=1 (text reply, stop). Turn 2: request thread=continue, tools absent by design; reply stop_reason=toolUse with toolCall:read.
+- Result: the server kept the tools across the continue. Step 2 done. App behaviour unchanged: threads stay off (src/harness.ts withoutMessageThreads), so this does not change the token-usage plan.
+- Cost: about 790 tokens total (377+6 and 411+53), roughly zero dollars at haiku prices. One live call only.
