@@ -8,8 +8,9 @@ import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { candidateName, sanitizeRelativePath, sanitizeUploadName, newStageId, STAGE_ID_RE } from "../src/uploads.ts";
+import { freePort } from "./helpers/free-port.ts";
 
-const PORT = 20100 + Math.floor(Math.random() * 400);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "u".repeat(40);
 const RUNNER_TOKEN = "r".repeat(48);

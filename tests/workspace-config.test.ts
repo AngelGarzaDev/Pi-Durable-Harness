@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "../src/workspace-config.js";
 import type { ModelInfo } from "../src/settings.js";
+import { freePort } from "./helpers/free-port.ts";
 
 const models: Record<string, ModelInfo> = {
 	big: { id: "big", name: "Big", contextWindow: 200000 },
@@ -61,7 +62,7 @@ test("store: save and load round-trip; bad entries dropped", () => {
 });
 
 // ---- WebSocket path ----
-const PORT = 20300 + Math.floor(Math.random() * 300);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "c".repeat(40);
 let child: ChildProcess;

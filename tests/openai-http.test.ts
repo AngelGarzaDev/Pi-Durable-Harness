@@ -9,8 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { createApiKey } from "../src/api-keys.js";
+import { freePort } from "./helpers/free-port.ts";
 
-const PORT = 20300 + Math.floor(Math.random() * 300);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "h".repeat(40);
 let child: ChildProcess;

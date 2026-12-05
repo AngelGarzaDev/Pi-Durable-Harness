@@ -678,3 +678,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Kept gates: caller sha pinned to head.sha (40 hex), GitHub mergeable_state clean, forks refused, head must be agent/<name>-<task>, merge commit only. Removed: the base-main refusal (src/github-merge.ts, MERGE_INTO_MAIN_REFUSAL removed).
 - Accepted risk: an agent can merge its own clean PR into main without a person's approval card. Revisit if this goes wrong.
 - Tests: tests/github-merge.test.ts "base main is allowed" and "still refused unless its head sha is pinned and clean".
+
+## 2026-12-05 test port collisions (fixed)
+- Symptom: full `npm test` on main failed intermittently (run 1: 6 fails in runner-confine with "unauthorized"; run 2: 4 fails in static-files with EADDRINUSE 127.0.0.1:19625).
+- Cause: 21 test files picked fixed or random ports from overlapping ranges (for example 19500+rand(400)); parallel files collided. Runner tests also trusted /healthz on a random port, so they could talk to another server.
+- Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
+- Verified: typecheck pass; npm test 425/425 on three consecutive runs.
