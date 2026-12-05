@@ -32,7 +32,7 @@ Fixes this session: #49 explains confined-path failures to the agent; #50 fixed 
 - Second model call to prove the tool list drops ssh-lab when switched off was not run.
 
 ## Needs you
-- Sandbox network: allow outbound from confined bash (current) or isolate it with `--unshare-net`?
+- DECIDED (user, 2026-12-05): keep outbound network for confined bash. No `--unshare-net`.
 - TrueNAS pull+rebuild: dropped by user (m03033).
 - Chat transcript cleanup: approve a method (app feature or manual SQL with app stopped).
 - PROD_BIND default 0.0.0.0 (user m03033). Set PROD_BIND=127.0.0.1 in deploy/production/.env to keep local.
