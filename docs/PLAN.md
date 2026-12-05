@@ -121,8 +121,8 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 
 ## Plan: portal architecture rework (user m01542, 2026-12-05; review in NOTES)
 - [x] A1 Allowlist: model gets only mcp__portal__remote_exec (src/mcp.ts PORTAL_ALLOWED_TOOLS); hosts and local_exec not installed. Test tests/portal-mcp.test.ts.
-- [ ] A2 Portal owns SSH: admin API in deploy/portal/serve.py (key gen, scan, test, hosts; own admin token); app drops OpenSSH and the portal-ssh volume; private key never in app. Migrate existing key and pins.
-- [ ] A3 Deploy: uid handling (named volumes, no uid pin), dockhand/TrueNAS stack, docs DESIGN.md and PRODUCTION.md.
+- [x] A2 (done 2026-12-05) Portal owns SSH: deploy/portal/admin.py admin API on :8001 (keygen, scan, add/remove host, test; own admin token secret); app talks HTTP to it (src/portal.ts), drops openssh-client and the portal-ssh mount; legacy key and pins imported once on start (deploy/portal/start.sh). Tests: deploy/portal/test_admin.py (22, via run-tests.sh), tests/portal-ws.test.ts (15, fake admin server). Dev deploy verified.
+- [x] A3 (done 2026-12-05) Deploy: no uid pin needed for SSH any more (asyncssh does not look up passwd); volumes stay named; docs DESIGN.md updated. Dockhand stack has no portal service yet (see NOTES 2026-12-05).
 
 ## Plan: portal-mcp-server as remote-machine tools (user m00036: option 1 + GUI keys)
 Claimed: agent_a, branch agent/a-portal-mcp. Upstream: TMYTiMidlY/portal-mcp-server 4.0.3 (PyPI, Apache-2.0).

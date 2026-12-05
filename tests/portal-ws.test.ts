@@ -1,157 +1,191 @@
-// Remote-machine access (P4): PortalStore behaviour with fake ssh-keyscan, ssh and portal calls, plus a WebSocket check
-// against the real server (re-authentication gate, status without secrets). Nothing here contacts a real host.
+// Remote-machine access: PortalStore as a client of the portal admin API, plus WebSocket checks against the real server
+// (re-authentication gate, status without secrets). The admin API is a stateful fake running in this process; the
+// real one is deploy/portal/admin.py (tested by deploy/portal/test_admin.py). Nothing here contacts a real host.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { PortalStore, type PortalCaller } from "../src/portal.ts";
-import { generatePortalKeypair, PortalConfigError } from "../src/portal-keys.ts";
+import { PortalStore } from "../src/portal.ts";
+import { PortalConfigError } from "../src/portal-keys.ts";
 
-// A real ed25519 host key body, so fingerprints are computed properly.
-const hostKp = generatePortalKeypair("test host");
-const hostKeyBody = hostKp.publicLine.split(" ")[1];
-const keyscanOutput = (host: string, port = 22) => `${port === 22 ? host : `[${host}]:${port}`} ssh-ed25519 ${hostKeyBody}\n`;
+const ADMIN_TOKEN = "a".repeat(40);
+const FP = "SHA256:Z9xYfakeFingerprintForTheTestHostKeyAAAAAAAAAAAA";
 
-function makeStore(opts: { caller?: PortalCaller; now?: () => number; ssh?: (...a: any[]) => Promise<string> } = {}) {
-	const dir = mkdtempSync(join(tmpdir(), "pdw-portal-"));
-	const store = new PortalStore(join(dir, "data"), join(dir, "ssh"), {
-		keyscan: async (host, port) => keyscanOutput(host, port),
-		ssh: opts.ssh as any,
-		caller: opts.caller,
-		now: opts.now,
-	});
-	return { store, dir, sshDir: join(dir, "ssh") };
+// A stateful stand-in for deploy/portal/admin.py. It records calls so tests can check what the app asked for.
+interface FakeAdmin {
+	url: string;
+	calls: { method: string; path: string; body: any }[];
+	hosts: string[];
+	keyPresent: boolean;
+	close(): Promise<void>;
 }
 
-test("keygen writes the key files and refuses to replace without replace=true", () => {
-	const { store, sshDir } = makeStore();
-	const status = store.keygen(false);
-	assert.equal(status.keyPresent, true);
-	assert.match(status.publicKey, /^ssh-ed25519 /);
-	assert.match(status.fingerprint, /^SHA256:/);
-	assert.equal(existsSync(join(sshDir, "id_ed25519")), true);
-	assert.equal(existsSync(join(sshDir, "known_hosts")), true, "known_hosts exists even with no hosts");
-	assert.equal(existsSync(join(sshDir, "hosts.yaml")), true);
-	assert.throws(() => store.keygen(false), PortalConfigError);
-	const replaced = store.keygen(true);
-	assert.notEqual(replaced.publicKey, status.publicKey);
+async function startFakeAdmin(): Promise<FakeAdmin> {
+	const fake = { keyPresent: false, hosts: [] as string[], calls: [] as FakeAdmin["calls"] };
+	let scanCount = 0;
+	const scans = new Map<string, { host: string; port: number; fingerprint: string }>();
+	const send = (res: ServerResponse, status: number, body: unknown) => {
+		res.writeHead(status, { "content-type": "application/json" });
+		res.end(JSON.stringify(body));
+	};
+	const status = () => ({
+		keyPresent: fake.keyPresent,
+		fingerprint: fake.keyPresent ? "SHA256:key" : "",
+		publicKey: fake.keyPresent ? "ssh-ed25519 AAAAfake portal" : "",
+		hosts: fake.hosts.map((name) => ({ name, host: `${name}.lan`, port: 22, user: "lab", fingerprint: FP })),
+	});
+	const server: Server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+		if (req.headers.authorization !== `Bearer ${ADMIN_TOKEN}`) return send(res, 401, { error: "unauthorised" });
+		let raw = "";
+		for await (const chunk of req) raw += chunk;
+		const body = raw ? JSON.parse(raw) : undefined;
+		const path = req.url ?? "";
+		fake.calls.push({ method: req.method ?? "", path, body });
+		if (req.method === "GET" && path === "/status") return send(res, 200, status());
+		if (req.method === "POST" && path === "/keygen") {
+			if (fake.keyPresent && body?.replace !== true) return send(res, 409, { error: "A key already exists. Replacing it stops logins that use the old key." });
+			fake.keyPresent = true;
+			return send(res, 200, status());
+		}
+		if (req.method === "POST" && path === "/scan") {
+			if (body.host === "closed.test") return send(res, 502, { error: "Could not reach closed.test:22." });
+			const scanId = `scan-${++scanCount}`;
+			scans.set(scanId, { host: body.host, port: body.port, fingerprint: FP });
+			return send(res, 200, { scanId, host: body.host, port: body.port, keyType: "ssh-ed25519", fingerprint: FP });
+		}
+		if (req.method === "POST" && path === "/hosts") {
+			const scan = scans.get(body.scanId);
+			if (!scan) return send(res, 400, { error: "The scan expired or was already used. Scan the host again." });
+			scans.delete(body.scanId);
+			if (body.confirmFingerprint !== scan.fingerprint) return send(res, 400, { error: "The fingerprint does not match the scanned key. Nothing was saved." });
+			if (fake.hosts.includes(body.name)) return send(res, 409, { error: `A host named "${body.name}" already exists.` });
+			fake.hosts.push(body.name);
+			return send(res, 200, { name: body.name, user: body.user, host: scan.host, port: scan.port, fingerprint: scan.fingerprint, warning: null });
+		}
+		const del = path.match(/^\/hosts\/(.+)$/);
+		if (req.method === "DELETE" && del) {
+			const name = decodeURIComponent(del[1]);
+			if (!fake.hosts.includes(name)) return send(res, 404, { error: `No host named "${name}".` });
+			fake.hosts = fake.hosts.filter((h) => h !== name);
+			return send(res, 200, { removed: name, warning: null });
+		}
+		const test = path.match(/^\/test\/(.+)$/);
+		if (req.method === "POST" && test) {
+			const name = decodeURIComponent(test[1]);
+			if (!fake.hosts.includes(name)) return send(res, 404, { error: `No host named "${name}".` });
+			return send(res, 200, { output: "pi-durable-web-ok" });
+		}
+		return send(res, 404, { error: "not found" });
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+	const port = (server.address() as { port: number }).port;
+	return {
+		url: `http://127.0.0.1:${port}`,
+		calls: fake.calls,
+		get hosts() { return fake.hosts; },
+		get keyPresent() { return fake.keyPresent; },
+		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+	};
+}
+
+function tokenFile(content: string): string {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-portal-tok-"));
+	const file = join(dir, "admin_token");
+	writeFileSync(file, content + "\n");
+	return file;
+}
+
+// ── PortalStore against the fake admin API ──────────────────────────
+
+const admin: FakeAdmin = await startFakeAdmin();
+after(async () => { await admin.close(); });
+
+function store(url = () => admin.url, token = ADMIN_TOKEN): PortalStore {
+	return new PortalStore(url(), tokenFile(token));
+}
+
+test("status reports the key and hosts; it never carries private key material", async () => {
+	const s = store();
+	const status = await s.status(true);
+	assert.equal(typeof status.keyPresent, "boolean");
+	assert.equal(status.connected, true);
+	assert.equal(JSON.stringify(status).includes("PRIVATE KEY"), false);
 });
 
-test("status never includes the private key", () => {
-	const { store, sshDir } = makeStore();
-	store.keygen(false);
-	const priv = readFileSync(join(sshDir, "id_ed25519"), "utf8");
-	const text = JSON.stringify(store.status());
-	assert.equal(text.includes("PRIVATE KEY"), false);
-	assert.equal(text.includes(priv.split("\n")[1]), false);
+test("keygen refuses to replace an existing key unless replace is true", async () => {
+	const s = store();
+	await s.keygen(true);
+	await assert.rejects(s.keygen(false), /already exists/);
+	const replaced = await s.keygen(true);
+	assert.equal(replaced.keyPresent, true);
 });
 
-test("scan returns the fingerprint; add needs the matching fingerprint", async () => {
-	const { store } = makeStore();
-	store.keygen(false);
-	const scan = await store.scan("lab.example", 22);
-	assert.equal(scan.fingerprint, hostKp.fingerprint, "fingerprint matches the scanned host key");
-	assert.match(scan.fingerprint, /^SHA256:/);
+test("scan validates the host and port on the client before calling the admin API", async () => {
+	const s = store();
+	const before = admin.calls.length;
+	await assert.rejects(s.scan("-oProxyCommand=evil", 22), PortalConfigError);
+	await assert.rejects(s.scan("bad host;rm", 22), PortalConfigError);
+	await assert.rejects(s.scan("lab.example", 70000), /Port must be/);
+	assert.equal(admin.calls.length, before, "no request for invalid input");
+});
+
+test("scan then add: the fingerprint must match the scanned key", async () => {
+	const s = store();
+	const scan = await s.scan("lab.example", 22);
+	assert.equal(scan.fingerprint, FP);
 	await assert.rejects(
-		store.addHost({ scanId: scan.scanId, name: "lab", user: "lab", confirmFingerprint: "SHA256:wrong" }),
+		s.addHost({ scanId: scan.scanId, name: "lab", user: "lab", confirmFingerprint: "SHA256:wrong" }),
 		/does not match/,
 	);
-	assert.deepEqual(store.loadHosts(), [], "nothing saved after a wrong fingerprint");
-	// The scan survives a wrong attempt, so the right fingerprint still works.
-	const added = await store.addHost({ scanId: scan.scanId, name: "lab", user: "lab", confirmFingerprint: scan.fingerprint });
-	assert.equal(added.name, "lab");
-	assert.equal(store.loadHosts().length, 1);
 });
 
-test("add writes hosts.yaml and a pinned known_hosts line with the scanned key", async () => {
-	const { store, sshDir } = makeStore();
-	store.keygen(false);
-	const scan = await store.scan("10.1.2.3", 2222);
-	await store.addHost({ scanId: scan.scanId, name: "box-1", user: "deploy", confirmFingerprint: scan.fingerprint });
-	const yaml = readFileSync(join(sshDir, "hosts.yaml"), "utf8");
-	assert.match(yaml, /"box-1":/);
-	assert.match(yaml, /host: "10\.1\.2\.3"/);
-	assert.match(yaml, /port: 2222/);
-	assert.match(yaml, /key: "\/ssh\/id_ed25519"/);
-	assert.match(yaml, /strict_host_key_checking: true/);
-	const kh = readFileSync(join(sshDir, "known_hosts"), "utf8");
-	assert.equal(kh, `[10.1.2.3]:2222 ssh-ed25519 ${hostKeyBody}\n`);
+test("add a host, then the scan id cannot be reused", async () => {
+	const s = store();
+	const scan = await s.scan("lab.example", 22);
+	const added = await s.addHost({ scanId: scan.scanId, name: "lab2", user: "lab", confirmFingerprint: scan.fingerprint });
+	assert.equal(added.name, "lab2");
+	assert.equal(added.fingerprint, FP);
+	await assert.rejects(
+		s.addHost({ scanId: scan.scanId, name: "lab3", user: "lab", confirmFingerprint: scan.fingerprint }),
+		/expired|already used/,
+	);
 });
 
-test("a scan expires after 10 minutes", async () => {
-	let now = 1_000;
-	const { store } = makeStore({ now: () => now });
-	store.keygen(false);
-	const scan = await store.scan("lab.example", 22);
-	now += 10 * 60 * 1000 + 1;
-	await assert.rejects(store.addHost({ scanId: scan.scanId, name: "lab", user: "lab", confirmFingerprint: scan.fingerprint }), /expired/);
+test("test runs a login through the admin API and returns the output", async () => {
+	const s = store();
+	assert.equal(await s.test("lab2"), "pi-durable-web-ok");
+	await assert.rejects(s.test("nope"), /No host named/);
 });
 
-test("duplicate names and bad names are refused", async () => {
-	const { store } = makeStore();
-	store.keygen(false);
-	const a = await store.scan("lab.example", 22);
-	await store.addHost({ scanId: a.scanId, name: "lab", user: "lab", confirmFingerprint: a.fingerprint });
-	const b = await store.scan("other.example", 22);
-	await assert.rejects(store.addHost({ scanId: b.scanId, name: "lab", user: "lab", confirmFingerprint: b.fingerprint }), /already exists/);
-	await assert.rejects(store.addHost({ scanId: b.scanId, name: "Bad Name", user: "lab", confirmFingerprint: b.fingerprint }), PortalConfigError);
+test("remove calls DELETE with the encoded name", async () => {
+	const s = store();
+	await s.removeHost("lab2");
+	assert.equal(admin.hosts.includes("lab2"), false);
+	assert.equal(admin.calls.at(-1)?.method, "DELETE");
+	await assert.rejects(s.removeHost("ghost"), /No host named "ghost"/);
 });
 
-test("scan refuses option-like and invalid host input", async () => {
-	const { store } = makeStore();
-	await assert.rejects(store.scan("-oProxyCommand=x", 22), PortalConfigError);
-	await assert.rejects(store.scan("bad host;rm", 22), PortalConfigError);
-	await assert.rejects(store.scan("lab.example", 70000), PortalConfigError);
+test("a wrong admin token is reported as a token problem, not a generic failure", async () => {
+	const s = store(() => admin.url, "wrong-token");
+	const status = await s.status(false);
+	assert.match(status.error ?? "", /rejected the admin token/);
 });
 
-test("add registers the host with the live portal; a refusal is a warning, the host is still saved", async () => {
-	const calls: { tool: string; args: Record<string, unknown> }[] = [];
-	const { store } = makeStore({
-		caller: async (tool, args) => { calls.push({ tool, args }); return { isError: false, text: "ok" }; },
-	});
-	store.keygen(false);
-	const scan = await store.scan("lab.example", 22);
-	await store.addHost({ scanId: scan.scanId, name: "lab", user: "lab", confirmFingerprint: scan.fingerprint });
-	assert.deepEqual(calls[0], {
-		tool: "hosts",
-		args: { action: "register", name: "lab", host: "lab.example", user: "lab", port: 22, key_path: "/ssh/id_ed25519" },
-	});
-
-	const refusing = makeStore({ caller: async () => ({ isError: true, text: "policy denied" }) });
-	refusing.store.keygen(false);
-	const s2 = await refusing.store.scan("lab.example", 22);
-	const added = await refusing.store.addHost({ scanId: s2.scanId, name: "lab", user: "lab", confirmFingerprint: s2.fingerprint });
-	assert.match(added.warning ?? "", /policy denied/);
-	assert.equal(refusing.store.loadHosts().length, 1);
+test("an unreachable admin API is reported readably and status still returns", async () => {
+	const s = store(() => "http://127.0.0.1:9");
+	const status = await s.status(false);
+	assert.match(status.error ?? "", /not reachable/);
+	assert.equal(status.keyPresent, false);
 });
 
-test("remove deletes the host from state, files and the live portal", async () => {
-	const calls: string[] = [];
-	const { store, sshDir } = makeStore({ caller: async (_t, args) => { calls.push(String(args.action)); return { isError: false, text: "" }; } });
-	store.keygen(false);
-	const scan = await store.scan("lab.example", 22);
-	await store.addHost({ scanId: scan.scanId, name: "lab", user: "lab", confirmFingerprint: scan.fingerprint });
-	await store.removeHost("lab");
-	assert.deepEqual(store.loadHosts(), []);
-	assert.match(readFileSync(join(sshDir, "hosts.yaml"), "utf8"), /hosts: \{\}/);
-	assert.deepEqual(calls, ["register", "remove"]);
-	await assert.rejects(store.removeHost("lab"), /No host named/);
-});
-
-test("test runs the app key login with the pinned known_hosts and returns the output", async () => {
-	let seen: unknown[] = [];
-	const { store, sshDir } = makeStore({
-		ssh: async (...args: unknown[]) => { seen = args; return "pi-durable-web-ok"; },
-	});
-	store.keygen(false);
-	const scan = await store.scan("lab.example", 22);
-	await store.addHost({ scanId: scan.scanId, name: "lab", user: "lab", confirmFingerprint: scan.fingerprint });
-	assert.equal(await store.test("lab"), "pi-durable-web-ok");
-	assert.deepEqual(seen, ["lab.example", 22, "lab", join(sshDir, "known_hosts"), join(sshDir, "id_ed25519")]);
-	await assert.rejects(store.test("nope"), /No host named/);
+test("an unconfigured store refuses every action with a readable message", async () => {
+	const s = store(() => "");
+	assert.equal(s.configured, false);
+	await assert.rejects(s.keygen(false), /Remote access is not configured/);
 });
 
 // ── WebSocket check against the real server ─────────────────────────
@@ -161,18 +195,22 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "p".repeat(40);
 let child: ChildProcess;
 let ws: WebSocket;
+let dataDir = "";
 const messages: Record<string, any>[] = [];
 
 before(async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-portal-ws-"));
+	dataDir = join(dir, "data");
 	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dir, "token"), TOKEN + "\n");
 	writeFileSync(join(dir, "runner_token"), "r".repeat(48) + "\n");
 	writeFileSync(join(dir, "master_key"), "ab".repeat(32) + "\n");
+	writeFileSync(join(dir, "admin_token"), ADMIN_TOKEN + "\n");
 	child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
 		cwd: join(import.meta.dirname, ".."),
 		env: {
-			...process.env, HOST: "127.0.0.1", PORT: String(PORT), DATA_DIR: join(dir, "data"), PORTAL_SSH_DIR: join(dir, "ssh"),
+			...process.env, HOST: "127.0.0.1", PORT: String(PORT), DATA_DIR: dataDir,
+			PORTAL_ADMIN_URL: admin.url, PORTAL_ADMIN_TOKEN_FILE: join(dir, "admin_token"),
 			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"),
 			MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
 		},
@@ -205,26 +243,30 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 	throw new Error("no " + type);
 }
 
-test("portal-status reports no key and no portal when nothing is set up", async () => {
+test("portal-status is configured through the admin URL and reports no secrets", async () => {
 	const reply = await ask({ type: "portal-status" }, "portal");
-	assert.equal(reply.configured, false);
-	assert.equal(reply.keyPresent, false);
-	assert.deepEqual(reply.hosts, []);
+	assert.equal(reply.configured, true);
+	assert.equal(JSON.stringify(reply).includes("PRIVATE KEY"), false);
 });
 
-test("keygen needs the app token again", async () => {
+test("keygen needs the app token again; nothing is created", async () => {
+	const keysBefore = admin.calls.filter((c) => c.path === "/keygen").length;
 	const reply = await ask({ type: "portal-keygen" }, "error");
 	assert.match(reply.message, /Enter the app token again/);
-	const status = await ask({ type: "portal-status" }, "portal");
-	assert.equal(status.keyPresent, false);
+	assert.equal(admin.calls.filter((c) => c.path === "/keygen").length, keysBefore);
 });
 
 test("after re-authentication keygen creates the key; the reply carries only the public key", async () => {
 	await ask({ type: "secrets-reauth", token: TOKEN }, "secrets");
-	const reply = await ask({ type: "portal-keygen" }, "portal");
+	const reply = await ask({ type: "portal-keygen", replace: true }, "portal");
 	assert.equal(reply.keyPresent, true);
 	assert.match(reply.publicKey, /^ssh-ed25519 /);
 	assert.equal(JSON.stringify(reply).includes("PRIVATE KEY"), false);
+	const audit = readFileSync(join(dataDir, "portal-audit.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+	const keygen = audit.find((e) => e.action === "keygen");
+	assert.ok(keygen, "keygen is audited");
+	assert.equal(keygen.replaced, true);
+	assert.equal(JSON.stringify(audit).includes("PRIVATE KEY"), false);
 });
 
 test("a host-remove for an unknown host is refused with a readable message", async () => {
@@ -232,7 +274,8 @@ test("a host-remove for an unknown host is refused with a readable message", asy
 	assert.match(reply.message, /No host named "ghost"/);
 });
 
-test("a scan of a closed local port fails with a readable message, not a generic error", async () => {
-	const reply = await ask({ type: "portal-scan", host: "127.0.0.1", port: 9 }, "error");
+test("a scan of a host that cannot be reached fails with a readable message, not a generic error", async () => {
+	const reply = await ask({ type: "portal-scan", host: "closed.test", port: 22 }, "error");
+	assert.match(reply.message, /Could not reach closed\.test/);
 	assert.doesNotMatch(reply.message, /Something went wrong/);
 });

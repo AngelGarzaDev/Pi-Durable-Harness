@@ -109,9 +109,7 @@ function makeVoice(): VoiceClient {
 	return new VoiceClient({ baseUrl: audioUrlNow(), sttModel: config.audioSttModel, ttsModel: config.audioTtsModel });
 }
 let voice = makeVoice();
-const portalStore = new PortalStore(config.dataDir, config.portalSshDir || join(config.dataDir, "portal-ssh"), {
-	caller: config.portalUrl ? (tool, args) => mcp.callTool(PORTAL_SERVER, tool, args) : undefined,
-});
+const portalStore = new PortalStore(config.portalAdminUrl, config.portalAdminTokenFile);
 // The root chat is configured at startup without its own instructions, so apply them here if it has any.
 const titles: Titles = loadTitles(config.dataDir);
 const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir);
@@ -898,23 +896,27 @@ wss.on("connection", async (socket: WebSocket) => {
 				send(secretsReply());
 				send(await chatList());
 			} else if (msg.type === "portal-status") {
-				send(portalReply(isReauthed(reauthAt, Date.now())));
+				send(await portalReply(isReauthed(reauthAt, Date.now())));
 			} else if (msg.type === "portal-keygen" || msg.type === "portal-host-add" || msg.type === "portal-host-remove") {
 				if (!isReauthed(reauthAt, Date.now())) return send({ type: "error", message: "Enter the app token again to change remote access." });
 				try {
-					if (msg.type === "portal-keygen") portalStore.keygen(msg.replace === true);
+					if (msg.type === "portal-keygen") {
+						const made = await portalStore.keygen(msg.replace === true);
+						auditPortal(config.dataDir, { action: "keygen", replaced: msg.replace === true, fingerprint: made.fingerprint });
+					}
 					else if (msg.type === "portal-host-add") {
 						const added = await portalStore.addHost({ scanId: String(msg.scanId ?? ""), name: String(msg.name ?? ""), user: String(msg.user ?? ""), confirmFingerprint: String(msg.confirmFingerprint ?? "") });
 						auditPortal(config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
 						if (added.warning) send({ type: "error", message: `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.` });
 					} else {
-						await portalStore.removeHost(String(msg.name ?? ""));
+						const removed = await portalStore.removeHost(String(msg.name ?? ""));
 						auditPortal(config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
+						if (removed.warning) send({ type: "error", message: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
 					}
 				} catch (error) {
 					return send({ type: "error", message: userMessage(error) });
 				}
-				send(portalReply(isReauthed(reauthAt, Date.now())));
+				send(await portalReply(isReauthed(reauthAt, Date.now())));
 			} else if (msg.type === "portal-scan") {
 				try {
 					const scan = await portalStore.scan(String(msg.host ?? ""), msg.port === undefined ? 22 : Number(msg.port));
@@ -1008,10 +1010,10 @@ process.on("unhandledRejection", (reason) => console.error("unhandled rejection:
 const mcpPath = join(config.dataDir, "mcp.json");
 
 // Remote access state for the browser: fingerprint and public key only. The private key is never sent.
-function portalReply(reauthed: boolean) {
+async function portalReply(reauthed: boolean) {
 	const connected = mcp.list().some((s) => s.name === PORTAL_SERVER && s.state === "ready");
-	const configured = config.portalUrl !== "";
-	return { type: "portal", configured, reauthed, ...portalStore.status(connected) };
+	const configured = portalStore.configured;
+	return { type: "portal", configured, reauthed, ...(await portalStore.status(connected)) };
 }
 
 // Audit of changes to remote access: names, hosts and fingerprints only, never key material.
