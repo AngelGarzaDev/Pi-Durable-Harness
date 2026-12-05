@@ -762,3 +762,12 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Verified in a live Durable conversation (tests/bc-extension.test.ts): remove is stored in the "pi.agent" doc as extensions.remove ["billion-context"]; configure({extensions:null}) restores it.
 - Compaction NOT changed yet (still Durable's). BC6 switches it off; I'm keeping it until folding has tools, so context is not left unmanaged.
 - Tests: tests/bc-extension.test.ts (5). Suite 457/457, typecheck clean.
+
+## 2026-12-05 BC4 refs and folds
+- Design: a fold is one `write` submission whose entry has kind "bc.fold" and `edits` (Durable ContextEdit): first covered entry action "replace" with a user-text summary, rest "omit". Durable builds the model context from these, so no beforeRequest hook is needed. Reason: edits are stored, survive fork, and are the same mechanism compaction uses (pi-durable harness/context.js).
+- Refs: m + 5-digit index over model-bearing entries in transcript order (refs.ts). Kernel's mutable ledger map is replaced by this derivation, because the transcript is append-only and a fork copies its prefix. Unverified: refs for a fork whose parent later gains entries; forks keep a prefix, so this should hold.
+- planFold refuses ranges that start at a tool result, or end at a tool call whose result follows outside the range (keeps pairs whole; kernel rule from tool-pairs.ts).
+- Surprise: Message type is exported from @earendil-works/pi-ai, not pi-durable. Import from pi-ai.
+- Surprise: faux provider response factories receive a TranscriptContext with `messages`; the test reads them to see what Durable sent.
+- Live haiku call: none. Faux provider covers the fold path. Cost 0.
+- Tests: tests/bc-view.test.ts (5). Full suite 462/462, typecheck clean.

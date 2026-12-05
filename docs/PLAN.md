@@ -190,7 +190,7 @@ Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope
 - [x] BC1 Port compress-input parser (src/billion-context/parse-compress-input.ts + kernel-types.ts, MIT header, THIRD_PARTY/billion-context-LICENSE). Tests: tests/bc-parse.test.ts (10). Refs moved to BC4 (they need CoreMessage types).
 - [x] BC2 Tool-pair and turn integrity checks (src/billion-context/tool-pairs.ts, turn-integrity.ts). Tests: tests/bc-integrity.test.ts (8).
 - [x] BC3 Extension shell "billion-context" (src/billion-context/extension.ts, settings.ts), default on, per-chat off via extensions.remove, harness.ts/server.ts wiring. Test: tests/bc-extension.test.ts (5). defineDoc bc.folds moves to BC4.
-- [ ] BC4 beforeRequest view builder: folded ranges shown as summaries, stable mNNNNN refs per entry, cache-safe (only appends). Tests: tests/bc-view.test.ts.
+- [x] BC4 Refs + folds (src/billion-context/refs.ts, folds.ts). Folds are Durable entries with `edits` (kind bc.fold, FOLD_KIND), so Durable applies them to each request; no custom beforeRequest hook. Refs are per model-bearing entry, m00001 by transcript order. Tests: tests/bc-view.test.ts (5), faux provider, no live call (haiku not needed).
 - [ ] BC5 Tools compress, decompress, acp_status (defineTool, structuredOutput + details). Tests with the faux provider.
 - [ ] BC6 Compaction off when folding is on (root.configure). Test.
 - [ ] BC7 search_context and rules (acp_rule), protected ranges, automatic folding threshold (phase 2).
