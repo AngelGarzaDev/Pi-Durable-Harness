@@ -935,3 +935,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Decision: 1 GiB per file, enforced at the app (src/server.ts) and the runner (runner/server.ts); 413 before the body is read when Content-Length is over the limit, and a stream check otherwise.
 - Test lesson: fetch rejects a mismatched content-length; use node:http for the declared-size test.
 
+
+## Push and merge record (2026-12-05)
+- Pushed agent/security-audit-decisions (ac8d76c..846edb6, includes ae3c60b D2 and 4cfadcf/a922dfc). No token in this record.
+- PR #74 "Security audit: D6 upload cap, D4 encrypted Anthropic key, D2 sandbox network" merged into main as 5cd9481 (merge commit). Suite on head: 545 pass.
+- Not deployed: the worktree is not the compose project checkout, and the main checkout belongs to another agent. Deploy check still to do.
