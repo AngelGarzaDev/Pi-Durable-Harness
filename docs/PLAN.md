@@ -184,3 +184,17 @@ subdirectories. Chats with no folder keep the workspace root. The runner is the 
 - [x] C4 app: send the scope with every runner call from the chat's folder setting (src/tools/remote-env.ts, src/harness.ts). Tests.
 - [x] C5 browser: "Orchestrator" checkbox in the workspace dialog, with a one-line explanation. Static test.
 - [ ] C6 docs: DESIGN.md trust boundary, NOTES, STATE. Typecheck + test, commit, PR, merge.
+
+## Plan: billion-context port to Pi Durable (user request m00001, decisions m00099/m00104, 2026-12-05)
+Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope: phases 1-2. Default on per chat (can be turned off). Replaces Durable compaction (`root.configure({compaction:{enabled:false}})`). Block ops deferred.
+- [x] BC1 Port compress-input parser (src/billion-context/parse-compress-input.ts + kernel-types.ts, MIT header, THIRD_PARTY/billion-context-LICENSE). Tests: tests/bc-parse.test.ts (10). Refs moved to BC4 (they need CoreMessage types).
+- [x] BC2 Tool-pair and turn integrity checks (src/billion-context/tool-pairs.ts, turn-integrity.ts). Tests: tests/bc-integrity.test.ts (8).
+- [x] BC3 Extension shell "billion-context" (src/billion-context/extension.ts, settings.ts), default on, per-chat off via extensions.remove, harness.ts/server.ts wiring. Test: tests/bc-extension.test.ts (5). defineDoc bc.folds moves to BC4.
+- [x] BC4 Refs + folds (src/billion-context/refs.ts, folds.ts). Folds are Durable entries with `edits` (kind bc.fold, FOLD_KIND), so Durable applies them to each request; no custom beforeRequest hook. Refs are per model-bearing entry, m00001 by transcript order. Tests: tests/bc-view.test.ts (5), faux provider, no live call (haiku not needed).
+- [x] BC5 Tools compress, decompress, acp_status (src/billion-context/tools.ts, wired in extension.ts). Unfold = bc.unfold entry whose edits restore originals (later edit per target wins). Tests: tests/bc-tools.test.ts (3, faux). Structured output/details not used yet.
+- [x] BC6 Compaction off when folding is on (applySettings sets compaction.enabled = billionContext === false). Tests: tests/bc-compaction.test.ts (2, real harness + faux). Risk: long chats have no automatic fold until BC7.
+- [x] BC7 search_context (src/billion-context/search.ts, kernel tokenizer/stemmer ported) and automatic nudge (src/billion-context/nudge.ts: per-request note at 60% and 85% of the chat's context limit, never stored). Tests: tests/bc-search-nudge.test.ts (6). DEFERRED to a later step: rules (acp_rule, rules.ts), protected ranges (protected.ts), kernel-style search algorithms; see NOTES.
+- [x] BC8 UI: "Fold context" per-chat switch (ws type billioncontext), fold/unfold transcript lines (public/billion-context-view.js), credit line with link (public/index.html #bccredit). Tests: tests/billion-context-view.test.ts (5). Browser visual check not done; served check via login + curl done.
+- [x] BC9 Live check with claude-haiku-5-5 (context limit 100000): scripts/bc-live-check.mts, 4 turns, one real compress; fold created (m00001-m00004), later answer recalled both words. Cost: a few cents (see NOTES).
+- [x] BC10 Docs: README (Fold context section), BILLION-CONTEXT-PORT status, NOTES, STATE; typecheck + test; PR and merge (see NOTES for PR number).
+Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: absorb, cache report.

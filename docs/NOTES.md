@@ -764,3 +764,72 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live re-run after PR #50 (dev, claude-haiku-5-5, sbx-alpha, one chat, a few cents): own file OK; `cat ../sbx-beta/secret.txt` now shows "No such file" plus the [sandbox] hint (folder named, use paths inside /workspace); `ls /workspace` shows only mine.txt; `ps` not found. The model then reported the block correctly, with no invented reason. No TypeError.
 - Process note: PR #49's fix commit landed on local main by mistake; moved to agent/a-sandbox-hint-fix (PR #50) and local main reset to origin/main (remote untouched).
 - DECISION (user, 2026-12-05): keep network access for confined bash. Do not add `--unshare-net`. Confined bash can make outbound connections from the runner container (on the egress network). The runner holds no credentials, so this is accepted.
+
+## 2026-12-05 billion-context port BC1 (agent_a, branch agent/a-billion-context-port)
+- Copied kernel parse-compress-input.ts verbatim to src/billion-context/parse-compress-input.ts (only the two imports changed, marked "PORT:"). Its only deps were clampPrefix (truncate.ts) and CompressRangeSpec (types.ts); both now in src/billion-context/kernel-types.ts.
+- MIT licence copy at THIRD_PARTY/billion-context-LICENSE (attribution term per upstream LICENSE "Additional Term"; app credit page is BC8).
+- Refs (refs.ts, render-refs.ts) are NOT ported yet: they depend on CoreMessage/CompressionState; they arrive with BC4.
+- Tests: tests/bc-parse.test.ts, 10 cases, all pass first run (fenced, trailing comma, double-stringified, single quotes, single-entry object, truncated, invalid entries). Suite 444/444; typecheck clean.
+
+## 2026-12-05 billion-context port BC2 (agent_a)
+- Ported kernel tool-pairs.ts and turn-integrity.ts verbatim (imports rewired) to src/billion-context/. CoreMessage is a subset in kernel-types.ts (id, role, contentType, text, toolName, toolCallId, thinkingTokens, summaryOfBlockId); the full kernel type has more fields, added when BC4 needs them.
+- Tests tests/bc-integrity.test.ts (8 cases): pair widening both directions, chained interleaved pairs, turn groups, pair split withdrawn, whole pair allowed. All pass first run.
+
+## 2026-12-05 billion-context port BC2 (agent_a)
+- Copied kernel tool-pairs.ts and turn-integrity.ts into src/billion-context/ (imports -> kernel-types.ts). kernel-types.ts now also holds MessageRole, MessageContentType, CoreMessage (subset: id, role, contentType, text, toolName, toolCallId, thinkingTokens, summaryOfBlockId).
+- Tests: tests/bc-integrity.test.ts (8 cases). Kernel rule learned: compress calls (toolName "compress") are never seed points for pair widening, so a range holding only a compress call is not widened. First draft of the test assumed otherwise; corrected the expectation to the kernel behaviour (not a weakened test).
+- Suite once showed 2 failures in an earlier run; two reruns were clean (452/452). Unrelated to BC2; watch for flakiness in timing-based tests.
+
+## 2026-12-05 billion-context BC3 extension shell (agent_a)
+- Extension "billion-context" (src/billion-context/extension.ts) installed in harness.ts for all chats; empty tools for now.
+- Per-chat switch in settings.json key "billionContext" ({ "<id>": { on: bool } }), default ON (src/billion-context/settings.ts). Off = applySettings adds billionContextOffStub() to conversation `extensions.remove`, the same mechanism as mcpStub.
+- Verified in a live Durable conversation (tests/bc-extension.test.ts): remove is stored in the "pi.agent" doc as extensions.remove ["billion-context"]; configure({extensions:null}) restores it.
+- Compaction NOT changed yet (still Durable's). BC6 switches it off; I'm keeping it until folding has tools, so context is not left unmanaged.
+- Tests: tests/bc-extension.test.ts (5). Suite 457/457, typecheck clean.
+
+## 2026-12-05 BC4 refs and folds
+- Design: a fold is one `write` submission whose entry has kind "bc.fold" and `edits` (Durable ContextEdit): first covered entry action "replace" with a user-text summary, rest "omit". Durable builds the model context from these, so no beforeRequest hook is needed. Reason: edits are stored, survive fork, and are the same mechanism compaction uses (pi-durable harness/context.js).
+- Refs: m + 5-digit index over model-bearing entries in transcript order (refs.ts). Kernel's mutable ledger map is replaced by this derivation, because the transcript is append-only and a fork copies its prefix. Unverified: refs for a fork whose parent later gains entries; forks keep a prefix, so this should hold.
+- planFold refuses ranges that start at a tool result, or end at a tool call whose result follows outside the range (keeps pairs whole; kernel rule from tool-pairs.ts).
+- Surprise: Message type is exported from @earendil-works/pi-ai, not pi-durable. Import from pi-ai.
+- Surprise: faux provider response factories receive a TranscriptContext with `messages`; the test reads them to see what Durable sent.
+- Live haiku call: none. Faux provider covers the fold path. Cost 0.
+- Tests: tests/bc-view.test.ts (5). Full suite 462/462, typecheck clean.
+
+## BC5 billion-context tools (2026-12-05)
+- Decision: compress/decompress/acp_status are defineTool tools in src/billion-context/tools.ts. decompress appends a bc.unfold entry with edits restoring each originally folded entry's model messages. Reason: Durable keeps one edit per target and the last entry in the transcript wins (pi-durable context.js deriveRange), so undo needs no history rewrite. Earlier note that "edits cannot be undone" was wrong.
+- Surprise: the open compress tool call is itself the newest model entry, so no "open tool call" guard is needed. planFold already refuses ranges whose tool call has its result outside the range.
+- Surprise: the summary text also appears in the compress call's arguments, so tests match `"text":"<summary>"` to see the fold message only.
+- Surprise: registering tools makes Durable write a pi.system entry with model messages. Refs now skip pi.system (src/billion-context/refs.ts), which also keeps the system prompt from being folded.
+- Fixed: a tool-result type narrowing error, by `result.error !== undefined`.
+- Suite: `npm test` 465/465, typecheck clean. No live API calls.
+
+## billion-context port: BC5 tools, BC6 compaction (2026-12-05)
+- Durable edits CAN be superseded: deriveRange (pi-durable harness/context.js:134-141) keeps one edit per target and the later entry wins. So decompress writes a bc.unfold entry with edits restoring the originals. Earlier note that edits cannot be undone was wrong.
+- Surprise: Tx.scanEntries is what tools use inside api.commit; ToolExecutionApi has no entries().
+- Fix: in tools.ts, `if (result.error !== undefined)` narrows the commit union; `"error" in result` did not (TS2345).
+- Refs skip pi.system entries (the system prompt has model messages but is not conversation). Found by bc-view test: a 3rd ref was numbered for it.
+- BC6: harness applySettings sets compaction.enabled = (billionContext === false). Default and on = compaction off; the chat's off switch keeps compaction on. Reason: user decision "compaction is replaced by folding".
+- Surprise: createModels() with only faux has no anthropic catalogue; modelInfo returns undefined. Tests add anthropicProvider() to get claude-haiku-5-5.
+- Risk: with compaction off and no automatic fold yet, a long chat has no automatic size control until BC7.
+- Tests so far: 467/467, typecheck clean. No live haiku calls yet.
+
+## BC7: search and automatic nudge (2026-12-05)
+- search_context: stemmed term counts over every model-bearing entry, folded ones included, so the model can find what to decompress. Score = min(count,3) per term / sqrt(tokens+1). Fixed scorer; kernel's registered algorithms not ported.
+- Automatic size control: compaction is off when folding is on, so the nudge is the only automatic pressure. Per request only: a "[billion-context] ..." user note at 60% (gentle) or 85% (emergency) of the chat's context limit, appended at the END of the request, so the cached prefix is unchanged. Token estimate = JSON length / 4 (no offline tokenizer). The limit comes from applySettings via a Map (harness.ts contextLimits); server.ts passes it.
+- Surprise: Conversation.id is a field (conversation.id), so applySettings can record the limit without extra plumbing.
+- Deferred (phase 2 leftovers): rules (acp_rule, kernel rules.ts), protected ranges (protected.ts 813 lines), kernel nudge prompts (nudge-text.ts). They need design time; not in this step.
+- Tests: 473/473, typecheck clean. No live calls.
+
+## BC8: UI (2026-12-05)
+- Surprise: src/server.ts PUBLIC_FILES is an allowlist; a new public/*.js must be added or the page fails (tests/static-files.test.ts catches it).
+- Surprise: the ClientMessage union in server.ts must include the new ws type, or a comparison becomes TS2367 and the switch is never reached.
+- Checked after deploy (docker compose up -d --build, healthz ok): logged in with the app token via curl (token read from file, not printed): / contains the billioncontext switch and the billion-context link; /billion-context-view.js served 200 to a signed-in session.
+- Not done: visual check in a real browser; the fold line only appears after a compress call (no live call made).
+- Tests: 478/478, typecheck clean.
+
+## BC9: live check (2026-12-05)
+- Live call: scripts/bc-live-check.mts (not in npm test). Model claude-haiku-5-5, contextLimit 100000, 4 short user turns, the model called compress once with a 4-entry range m00001-m00004. Result: bc.fold entry written (range m00001-m00004), tool-result and final turns ok, final answer "ALPHA and BRAVO." (recalled from the summary).
+- Tokens reported in transcript usage: input 18, output 123 (summed from assistant messages, cache counts not included). Cost approx. a few cents; haiku pricing not checked offline, so not computed exactly.
+- Caveat: the recall check does not prove the originals were removed from the request; a stricter check needs a request-body capture (not done).
+- Surprise: the model's first compress attempt used the right tool name without help; no retries needed.

@@ -1,0 +1,102 @@
+// billion-context BC5: the compress, decompress and acp_status tools, run through a real Harness with the faux provider.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME } from "../src/billion-context/tools.ts";
+
+async function setup() {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-tools-"));
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(billionContextExtension());
+	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	const model = faux.getModel();
+	const conv = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+	const seen: string[] = [];
+	const record = (answer: ReturnType<typeof fauxAssistantMessage>) => (ctx: { messages: unknown[] }) => {
+		seen.push(ctx.messages.map((m) => JSON.stringify(m)).join("\n"));
+		return answer;
+	};
+	const tool = (name: string, args: Record<string, unknown>, id: string) =>
+		record(fauxAssistantMessage([fauxToolCall(name, args, { id })], { stopReason: "toolUse" }));
+	const say = (text: string) => record(fauxAssistantMessage(text));
+	const send = async (content: string) => {
+		const s = await conv.submit({ type: "input", content }, BACKGROUND_CONTEXT);
+		await s.wait(BACKGROUND_CONTEXT);
+	};
+	const transcript = async () => {
+		const watch = await conv.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		await new Promise((r) => setTimeout(r, 100));
+		const out = JSON.stringify(watch.value.entries);
+		watch.stop?.();
+		return out;
+	};
+	return { faux, conv, seen, tool, say, send, transcript };
+}
+
+test("compress folds a range from the model's own tool call; the next request sees the summary, the transcript keeps the turn", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-OF-FIRST-TURN" }, "c1"),
+		h.say("compressed"),
+		h.say("answer three"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	const t = await h.transcript();
+	assert.ok(t.includes("folded m00001"), "the tool reports the folded range");
+	await h.send("THIRD-QUESTION-TEXT");
+	const last = h.seen.at(-1)!;
+	// The summary also sits in the compress call's arguments, so match the message text form only.
+	assert.ok(last.includes('"text":"SUMMARY-OF-FIRST-TURN"'), "the model sees the summary as a message");
+	assert.equal(last.includes("FIRST-QUESTION-TEXT"), false, "the folded question is gone from the request");
+	assert.ok((await h.transcript()).includes("FIRST-QUESTION-TEXT"), "the transcript keeps the original");
+});
+
+test("decompress restores a folded range, and acp_status reports folds", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONLY" }, "c1"),
+		h.say("compressed"),
+		h.tool(ACP_STATUS_TOOL_NAME, {}, "s1"),
+		h.say("status shown"),
+		h.tool(DECOMPRESS_TOOL_NAME, { ref: "m00001" }, "d1"),
+		h.say("restored"),
+		h.say("answer after restore"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	await h.send("THIRD-QUESTION-TEXT");
+	assert.ok(h.seen.some((s) => s.includes("Active folds: 1")), "acp_status reports the fold");
+	await h.send("FOURTH-QUESTION-TEXT");
+	const last = h.seen.at(-1)!;
+	assert.ok(last.includes("FIRST-QUESTION-TEXT"), "after decompress the original turn is back in the request");
+	assert.equal(last.includes('"text":"SUMMARY-ONLY"'), false, "the summary is no longer sent");
+});
+
+test("compress refuses a range that is not in the transcript and reports it", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00090–m00091 nothing\nX" }, "c1"),
+		h.say("done"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	assert.ok((await h.transcript()).includes("skipped m00090"), "the skipped range is reported");
+});

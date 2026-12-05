@@ -1,0 +1,95 @@
+// billion-context BC7: search_context ranking (pure) and the automatic nudge (thresholds, and what the model receives).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createRegistry, Harness, type EntryRecord } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { createModels } from "@earendil-works/pi-ai/models";
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { searchEntries, formatHits } from "../src/billion-context/search.ts";
+import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT } from "../src/billion-context/nudge.ts";
+import { billionContextExtension } from "../src/billion-context/extension.ts";
+
+function msg(id: number, kind: string, role: "user" | "assistant", text: string): EntryRecord {
+	return { id, conversationId: 1, kind, model: [{ role, content: [{ type: "text", text }], timestamp: 0 }] } as unknown as EntryRecord;
+}
+
+test("search finds the entry that mentions the query, by stemmed words, and ranks the best match first", () => {
+	const entries = [
+		msg(1, "pi.user", "user", "How do I configure the Redis cache timeout?"),
+		msg(2, "pi.assistant", "assistant", "Set cache timeouts in the config file."),
+		msg(3, "pi.user", "user", "What is the weather in Lisbon?"),
+	];
+	const hits = searchEntries(entries, "cache timeouts");
+	assert.deepEqual(hits.map((h) => h.ref), ["m00002", "m00001"]);
+	assert.equal(searchEntries(entries, "lisbon")[0]!.ref, "m00003");
+	assert.match(formatHits(hits), /^m00002: /);
+});
+
+test("search reports nothing for an empty query and for words that appear nowhere", () => {
+	const entries = [msg(1, "pi.user", "user", "hello there")];
+	assert.deepEqual(searchEntries(entries, "   "), []);
+	assert.equal(formatHits(searchEntries(entries, "zebra")), "No matches.");
+});
+
+test("search still finds folded originals and says which fold holds them", () => {
+	const entries = [
+		msg(1, "pi.user", "user", "the password rotation policy is ninety days"),
+		msg(2, "pi.assistant", "assistant", "noted"),
+		{
+			id: 3,
+			conversationId: 1,
+			kind: "bc.fold",
+			data: { startRef: "m00001", endRef: "m00002", summary: "policy summary", refs: ["m00001", "m00002"] },
+			edits: [{ target: 1, action: "replace", messages: [] }, { target: 2, action: "omit" }],
+		} as unknown as EntryRecord,
+	];
+	const hits = searchEntries(entries, "rotation policy");
+	assert.equal(hits[0]!.ref, "m00001");
+	assert.equal(hits[0]!.folded, "m00001–m00002");
+	assert.match(formatHits(hits), /folded in m00001–m00002, decompress to read/);
+});
+
+test("nudge: nothing below the gentle threshold, a gentle note at it, an emergency note near the limit", () => {
+	const limit = 1000;
+	assert.equal(nudgeText(GENTLE_AT * limit - 1, limit), undefined);
+	assert.match(nudgeText(GENTLE_AT * limit, limit) ?? "", /filling up/);
+	assert.match(nudgeText(EMERGENCY_AT * limit, limit) ?? "", /nearly full/);
+});
+
+test("estimateTokens grows with the size of the messages", () => {
+	const small = estimateTokens([{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: 0 }] as never);
+	const big = estimateTokens([{ role: "user", content: [{ type: "text", text: "x".repeat(4000) }], timestamp: 0 }] as never);
+	assert.ok(big > small * 10);
+});
+
+test("with a small context limit the model's next request carries the nudge; the transcript does not", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-nudge-"));
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(billionContextExtension({ contextLimit: () => 200 }));
+	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	const model = faux.getModel();
+	const conv = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+	const seen: string[] = [];
+	faux.setResponses([
+		(ctx: { messages: unknown[] }) => {
+			seen.push(JSON.stringify(ctx.messages));
+			return fauxAssistantMessage("ok");
+		},
+	]);
+	const s = await conv.submit({ type: "input", content: "PADDING ".repeat(200) }, BACKGROUND_CONTEXT);
+	await s.wait(BACKGROUND_CONTEXT);
+	assert.match(seen[0]!, /\[billion-context\] The context is nearly full/);
+	const watch = await conv.watch(BACKGROUND_CONTEXT);
+	watch.start(() => {});
+	await new Promise((r) => setTimeout(r, 100));
+	assert.equal(JSON.stringify(watch.value.entries).includes("[billion-context]"), false, "the nudge is not stored");
+});

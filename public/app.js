@@ -1,6 +1,7 @@
 // Browser client: chat list, transcript, settings, and chat actions (send, steer, fork, reset, compact).
 import { reviewLine, isReviewContinuation } from "./review-view.js";
 import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
+import { billionContextLine } from "./billion-context-view.js";
 import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
@@ -61,6 +62,8 @@ function items(entry) {
 	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry)) return [];
 	const stop = keepGoingLine(entry);
 	if (stop) return [{ cls: "review", label: "", text: stop }];
+	const fold = billionContextLine(entry);
+	if (fold) return [{ cls: "review", label: "", text: fold }];
 	const msgs = Array.isArray(entry.model) ? entry.model : [];
 	if (msgs.length === 0) return [{ cls: "other", label: entry.kind, text: "" }];
 	const result = [];
@@ -349,6 +352,7 @@ function handleMessage(e) {
 		showNotice(msg.notice);
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
+		showBillionContext(msg.billionContext);
 		maybeReadAloud(msg.view.entries);
 		lastQuestions = msg.questions ?? [];
 		renderQuestions(lastQuestions);
@@ -371,6 +375,9 @@ function handleMessage(e) {
 	} else if (msg.type === "review") {
 		showReview(msg);
 		settingsMsg.textContent = msg.on ? "Review is on for this chat." : "Review is off for this chat.";
+	} else if (msg.type === "billioncontext") {
+		showBillionContext(msg);
+		settingsMsg.textContent = msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).";
 	} else if (msg.type === "keepgoing") {
 		showKeepGoing(msg);
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
@@ -741,6 +748,12 @@ const keepBox = document.getElementById("keepgoing");
 const keepMax = document.getElementById("keepmax");
 keepBox.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", on: keepBox.checked }));
 keepMax.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", maxContinues: Number(keepMax.value) }));
+// Billion-context folding: per chat, on by default (server sends billionContext with each view).
+const bcBox = document.getElementById("billioncontext");
+bcBox.onchange = () => ws.send(JSON.stringify({ type: "billioncontext", on: bcBox.checked }));
+function showBillionContext(on) {
+	bcBox.checked = on !== false;
+}
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
 	keepMax.value = String(k?.maxContinues ?? 5);
