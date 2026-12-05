@@ -694,3 +694,12 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Cause: 21 test files picked fixed or random ports from overlapping ranges (for example 19500+rand(400)); parallel files collided. Runner tests also trusted /healthz on a random port, so they could talk to another server.
 - Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
 - Verified: typecheck pass; npm test 425/425 on three consecutive runs.
+
+## 2026-12-05 Pi packages compatibility: investigation (agent_b, feature request)
+- Request: "pi install npm:billion-context" from global settings, toggled per folder or per chat.
+- Pi package docs (docs.pi.dev/latest/packages): a package can ship extensions/, skills/, prompts/, themes/ and `pi.extensions` TypeScript modules. Packages are installed by the Pi CLI (`pi install`), which writes ~/.pi/agent/settings.json.
+- This app runs pi-durable 1.6.0, a different runtime with its own extension API (defineExtension, defineTool, hooks). `@earendil-works/pi-coding-agent` is NOT installed.
+- billion-context (npm 0.1.218) and billion-context-pi (0.1.83) are Pi CLI extensions. billion-context-pi imports `@earendil-works/pi-coding-agent` and uses pi.on(tool_call | tool_result | input | session_before_compact | before_provider_request), pi.registerTool, pi.appendEntry, pi.sendMessage and SessionManager. These are Pi CLI session internals with no pi-durable equivalent.
+- Conclusion: loading it as-is is not possible. A port means reimplementing its hooks on pi-durable, a large separate project, and running third-party code that rewrites every model request inside the app.
+- Possible smaller routes (not built): (a) load a package's skills/ and prompts/ into folder instructions (no code runs); (b) packages that expose an MCP server (like pi-web-access, goal 12) can be registered as an MCP server with a per-folder/per-chat switch, which the existing mcp.json + enabledMcp machinery already supports.
+- Surprise: npm view needs a writable cache (`npm_config_cache=/tmp/npmcache HOME=/tmp`); the npm web page returns 403 to the fetch tool.
