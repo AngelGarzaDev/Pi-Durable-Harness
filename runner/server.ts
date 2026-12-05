@@ -9,7 +9,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
-import { sandboxArgv, sandboxArgvForDir, sandboxHint } from "./sandbox.js";
+import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from "./sandbox.js";
+import { startEgress } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
@@ -294,6 +295,13 @@ async function handleReaderOp(body: { handle: string; op: string; args: any[] })
 
 // Streams shell output as NDJSON lines: {t:"out",text,info} ..., then {t:"done",result}.
 // If the app disconnects, the command is aborted.
+// The filtered proxy for sandboxed commands with internet on (runner/egress.ts). Started on first use, once per process.
+let egressReady: Promise<EgressSetup> | undefined;
+function egressSetup(): Promise<EgressSetup> {
+	egressReady ??= startEgress(join(tmpdir(), `pdw-egress-${process.pid}`)).then((e) => ({ socketDir: e.dir, node: process.execPath }));
+	return egressReady;
+}
+
 // Runs a confined chat's command inside bubblewrap (see runner/sandbox.ts). Refuses when bwrap is not available.
 // Only string commands run through the shell; argv commands are passed to bwrap directly (no shell parsing).
 async function runSandboxed(command: string | string[], hostCwd: string, ctx: Context, options: any, scope: Scope): Promise<unknown> {
@@ -304,7 +312,8 @@ async function runSandboxed(command: string | string[], hostCwd: string, ctx: Co
 	const argvInner = typeof command === "string" ? [...shell, command] : command;
 	const [program, ...args] = argvInner;
 	if (program === undefined) return { ok: false, error: { kind: "exec", code: "spawn_error", message: "Empty argv: no program to run" } };
-	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT);
+	const egress = scope.internet === true ? await egressSetup() : undefined;
+	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT, egress);
 	if (!argv) return { ok: false, error: { kind: "exec", code: "invalid", message: "sandbox refused the scope" } };
 	// cwd inside the sandbox: the folder itself, or a subdirectory of it. Host cwd is already checked to be inside the folder.
 	const rel = hostCwd.startsWith(ROOT + "/") ? hostCwd.slice(ROOT.length + 1) : "";
