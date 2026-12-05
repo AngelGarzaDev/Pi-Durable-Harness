@@ -843,3 +843,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05 agent_b: merge rule and PR #56
 - User rule: a PR must be opened before merging to main; an agent may merge its own PR once tests pass. Recorded in docs/WORKFLOW.md.
 - Direct push of the chat-× change to main was refused by GH013 (protect-main). Opened PR #56 from agent/b-chat-del-hover-main (head 7df94c6). Typecheck 0, suite 485 pass / 0 fail.
+
+## 2026-12-05 agent_b: PR #56 merged (user rule applied)
+- Merged PR #56 (agent/b-chat-del-hover-main) into main, merge commit 18312a8e, head 21e2024 (tests: typecheck 0, 485 pass / 0 fail). Merged by agent_b under the user's rule that an agent may merge its own PR once tests pass.
+- Not yet deployed to dev; needs `docker compose up -d --build` and a visual check.
