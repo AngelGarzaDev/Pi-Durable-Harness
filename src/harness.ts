@@ -10,7 +10,7 @@ import type { ConfineScope } from "./confine.js";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
-import { messageThreadsEnabled, withMessageThreadsSetting } from "./message-threads.js";
+import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "./chat-folder.js";
 import { checkSettings, compactionFor, defaultSettings, loadGitRemote, loadSettings, type ChatSettings, type ModelInfo } from "./settings.js";
 import { readApiKey, readOptionalApiKey, readRunnerToken } from "./config.js";
@@ -51,7 +51,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	if (secretKey) process.env.ANTHROPIC_API_KEY = secretKey;
 	else if (!(await credentials.read("anthropic"))) readApiKey(config.apiKeyFile); // throws with a clear message
 	const models = createModels({ credentials });
-	models.setProvider(withMessageThreadsSetting(anthropicProvider(), messageThreadsEnabled()));
+	models.setProvider(withToolChangeThinkingGuard(withMessageThreadsSetting(anthropicProvider(), messageThreadsEnabled())));
 	const storage = await openNodeSqliteStorage(join(config.dataDir, "session.sqlite"));
 	const registry = createRegistry();
 	registry.install(createCodingTools());

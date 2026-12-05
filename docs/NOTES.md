@@ -1002,3 +1002,13 @@ Suggested changes (not made; need user decision):
   - Measured: input token counts are identical with and without threads (scripts/threads-pair-check.mjs). Benefit is latency and server work, not a lower ITPM count. Caching already covers the resend.
   - Thread state is not cached across restarts; each restart costs one full create.
 - Not done: no deploy; not merged to main. Full suite on branch: typecheck ok, npm test 533 pass, 0 fail, 0 skipped.
+
+## 2026-12-05 long live test: threads + tool change + idle + restart (scripts/threads-long-live.mts)
+- Live, claude-haiku-5-5, about 22 requests per full run (phase A 14 turns + idle + 2 turns; phase B 1 turn). Costs a few cents.
+- FIRST RUN FAILED: after a mid-chat tool addition (grep, via a new system message with toolsAdded), every request returned HTTP 400: `messages.4.content.0: Invalid signature in thinking block. The block is bound to a different conversation. Remove the block, or set thinking.block_binding.prefix_mismatch_behavior to "drop_block". That setting requires the thinking-binding-controls-2026-08-01 value in the anthropic-beta header.` Same with threads off (not thread-specific). Cause: thinking signatures are bound to the tool list / system prompt; a tool change makes earlier thinking blocks invalid.
+- FIX (src/message-threads.ts): dropThinkingBeforeToolChange drops thinking and redacted_thinking from assistant messages before the last system message when there are 2+ system messages; withToolChangeThinkingGuard wraps the provider (harness.ts). Stateless, so it survives restarts. Rejected alternative: the beta `thinking-binding-controls` drop_block option (needs an extra beta header; not verified). Unit tests: tests/thinking-guard.test.ts (4 tests).
+- Guard was first not applied in the script (script called pi-ai directly); fixed by calling the same function in the script.
+- Passing run (f,g): phase A checks all pass: read tool 3 times; grep added mid-chat still callable; bash after idle gap; codeword recalled. Requests: create with tools, continues with tools absent. Thread created again after tool change (req#10 create tools=read|bash|grep).
+- Idle 360s: req#19 continue returned HTTP 404 `not_found_error` "No thread state was found for the requested ..." (thread expired). pi-ai replayed once as create with full history (req#20, 42 messages, tools present). Handled, not an error to the user.
+- Phase B (new process, --resume): first request a single create with tools (messages=50); codeword recalled.
+- Not tested: thread_fingerprint_mismatch from a model or effort change; a second long run; concurrency. Idle test used 360 s on one run only.
