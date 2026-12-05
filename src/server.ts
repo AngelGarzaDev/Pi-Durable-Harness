@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { ConversationBusy } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
@@ -23,7 +24,7 @@ import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
 import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
-import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName } from "./uploads.js";
+import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
 import { ANTHROPIC_SECRET_NAME, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
@@ -105,7 +106,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator));
+const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet));
 let settings: ChatSettings = initialSettings;
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
 mcp.onChange = () => void applyToAll(settings).catch(() => {});
@@ -480,6 +481,10 @@ async function handleUpload(req: import("node:http").IncomingMessage, res: impor
 		req.resume();
 		return void res.writeHead(target.status, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: target.error }));
 	}
+	if (Number(req.headers["content-length"] ?? 0) > UPLOAD_MAX_BYTES) {
+		req.resume();
+		return void res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ ok: false, error: "The file is larger than 1 GiB." }));
+	}
 	let decoded: string;
 	try {
 		decoded = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
@@ -522,14 +527,17 @@ async function handleUpload(req: import("node:http").IncomingMessage, res: impor
 	// The body streams straight through to the runner, which tries the names itself (x-upload-tries) and never overwrites.
 	const path = `${base}${folders}/${name}`;
 	let r: Response;
+	const limit = uploadLimit();
+	pipeline(req, limit.stream, () => {});
 	try {
 		r = await fetch(`${runnerUrl}/v1/upload`, {
 			method: "POST",
 			duplex: "half",
 			headers: { authorization: `Bearer ${runnerToken}`, "x-upload-path": path, "x-upload-tries": String(tries), "content-type": "application/octet-stream" },
-			body: Readable.toWeb(req) as ReadableStream,
+			body: Readable.toWeb(limit.stream) as ReadableStream,
 		} as RequestInit & { duplex: "half" });
 	} catch {
+		if (limit.exceeded()) return void res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ ok: false, error: "The file is larger than 1 GiB." }));
 		return void res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: "Could not reach the runner." }));
 	}
 	if (r.status === 409) {
@@ -967,6 +975,11 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const key = typeof msg.key === "string" ? msg.key.trim() : "";
 				const problem = checkKeyFormat(key);
 				if (problem) return send({ type: "error", message: problem });
+				// D4: a browser-entered key is only stored encrypted. Without the master key the store is off, so refuse.
+				if (!secretStore) {
+					auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "store off" });
+					return send({ type: "error", message: "Browser keys are stored encrypted, and the master key file is missing on this host. Use the Docker secret instead." });
+				}
 				await setAnthropicKey(models, key);
 				auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "ok" });
 				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });

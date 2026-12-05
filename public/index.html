@@ -222,6 +222,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
     <label><input type="checkbox" id="wsvoice"> Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</label>
     <label><input type="checkbox" id="wsorch"> Orchestrator: chats in this folder may use the whole workspace (the parent folder and every other folder). Off (default): a chat sees only its own folder.</label>
+    <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers.</label>
     <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
   </form>
   <form id="wsagentsform">

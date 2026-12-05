@@ -914,6 +914,7 @@ const wsMcp = document.getElementById("wsmcp");
 const wsCfgMsg = document.getElementById("wscfgmsg");
 const wsVoice = document.getElementById("wsvoice");
 const wsOrch = document.getElementById("wsorch");
+const wsInternet = document.getElementById("wsinternet");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
 let wsFolder = "";
@@ -946,6 +947,7 @@ function showWorkspace(msg) {
 	wsMaxTurns.placeholder = current ? "global " + current.settings.maxTurns : "global";
 	wsVoice.checked = cfg.voiceTools === true;
 	wsOrch.checked = cfg.orchestrator === true;
+	wsInternet.checked = cfg.internet === true;
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
@@ -984,6 +986,7 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		disabledMcp: null,
 		voiceTools: wsVoice.checked,
 		orchestrator: wsOrch.checked,
+		internet: wsInternet.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";
 	ws.send(JSON.stringify({ type: "workspace-config", folder: wsFolder, config }));

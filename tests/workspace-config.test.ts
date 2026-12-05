@@ -41,6 +41,13 @@ test("check: null means inherit and is dropped; the combination is checked", () 
 	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} });
 });
 
+test("internet: a boolean, off unless the folder turns it on (security audit D2)", () => {
+	assert.deepEqual(checkWorkspaceConfig({ internet: true }, global, lookup), { config: { internet: true } });
+	assert.deepEqual(checkWorkspaceConfig({ internet: false }, global, lookup), { config: { internet: false } });
+	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "no internet field means no network");
+	assert.match((checkWorkspaceConfig({ internet: "yes" }, global, lookup) as { error: string }).error, /Internet access must be on or off/);
+});
+
 test("voice tools: a boolean, off unless the folder turns it on", () => {
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: true }, global, lookup), { config: { voiceTools: true } });
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: false }, global, lookup), { config: { voiceTools: false } });
