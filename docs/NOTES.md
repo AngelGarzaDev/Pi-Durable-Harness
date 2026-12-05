@@ -916,3 +916,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: agent-browser batch does not expand `$(cat file)`; the literal text was typed into the field.
 - Test run: npm run typecheck && npm test → 526 pass, 0 fail (before merge).
 - Prod: not deployed. Prod stack (pi-durable-prod) not on this host; 192.168.1.10:8790 closed. Prod risks: non-github.com git remote fails pushes; gated actions ask for the app token. Deploy from main only (WORKFLOW.md rule 8), after the owner's go.
+- 2026-12-05 (agent_c, user m00541 "Continue till it's all merged to main"): PR #72 opened from agent/security-audit-fixes (head 52cf821) and merged into main with a merge commit, merge SHA 3b65cbf (head pinned, mergeable clean). Tests on head: 526 pass. Prod not deployed; deploy only from main with the owner's go-ahead.
