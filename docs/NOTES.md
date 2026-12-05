@@ -616,3 +616,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Already absent on dev: s1.txt–s3.txt, turnlimit.txt, turn-test.txt (find across /workspace found none). Nothing to delete.
 - Goal 13.5 is partial: the toggle state was checked in the workspace reply only. remote_exec from a chat was not run.
 - Dev status: app/portal/runner healthy; healthz ok after restart.
+## 2026-12-05 agent_b: update-bar fix merged
+- PR #23 (agent/b-fix-update-bar, commit 23048de) merged into main by agent_a (merge 77b8b08). agent_a recorded it in NOTES (0903af5).
+- Verified on origin/main: `#updatebar` has no inline style and tests/update-bar.test.ts is present.
+- Still open: host redeploy (`docker compose up -d --build`) and healthz check; not run from agent_b's container.
