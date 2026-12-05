@@ -1,5 +1,7 @@
 # STATE (2026-12-05)
 
+agent_b: sidebar × hidden until row hover, placed after the title (branch agent/b-chat-del-hover). Tests: suite passes. Needs a visual check on dev.
+
 ## Current task
 Billion-context port (phases 1-2) on branch agent/a-billion-context-port: BC1-BC10 all done and committed.
 Merged origin/main (b7cc952, delete-chat and sandbox work) into the branch; resolved docs/STATE.md by rewriting it.
