@@ -40,10 +40,12 @@ export function sandboxArgv(root: string, scope: Scope, program: string, args: s
 // Production uses it through sandboxArgv; the runner's startup probe uses it too, so the probe runs exactly the flags
 // a real command gets (see NOTES 2026-12-05). With `egress` set (internet on), the command runs through the bridge
 // described above; without it the command has no network at all.
-export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap", mount = "/workspace", egress?: EgressSetup): string[] {
+// `chdir` (default: the mount) is the working directory inside the sandbox; `extraRo` adds read-only paths (MCP servers
+// need /usr/local, where the runner image keeps node).
+export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap", mount = "/workspace", egress?: EgressSetup, chdir = mount, extraRo: string[] = []): string[] {
 	const argv = [bwrap, "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net", "--new-session", "--dev-bind", "/dev", "/dev", "--tmpfs", "/tmp"];
-	for (const dir of SYSTEM_RO) argv.push("--ro-bind-try", dir, dir);
-	argv.push("--bind", folderHost, mount, "--chdir", mount);
+	for (const dir of [...SYSTEM_RO, ...extraRo]) argv.push("--ro-bind-try", dir, dir);
+	argv.push("--bind", folderHost, mount, "--chdir", chdir);
 	if (egress) {
 		const nodeDir = dirname(egress.node);
 		argv.push("--ro-bind", nodeDir, nodeDir, "--ro-bind", egress.socketDir, EGRESS_SANDBOX_DIR);

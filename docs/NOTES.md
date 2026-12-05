@@ -1068,3 +1068,13 @@ Suggested changes (not made; need user decision):
 - PR #76 created (base main, head agent/a-threads-live) and merged by merge commit 1994a3c00f6c4a789241fec3d5d5287814cfa9c7. Permission: AGENTS.md (user m01090) and user "Yes" (m00333).
 - Not deployed (docker compose not run).
 - Fix (agent/a-fix-main): merge of PR #76 had replaced docs/STATE.md with agent_a's status, dropping the sandbox-path, scroll-follow and settings-page entries from main. Restored from d28f036 with the threads section added.
+
+## Security audit D1: stdio MCP servers run in bwrap (branch agent/security-audit-decisions)
+- Decision (user m00889, "A. Go"): every stdio MCP server runs inside the same bubblewrap sandbox as bash, with the workspace bound at /workspace and cwd there. Fail closed: if bwrap is missing the runner refuses the start (MCP_SANDBOX_UNAVAILABLE). Reason: the runner had no sandbox for MCP, so one mcp.json entry gave an unconfined shell.
+- Per-server "internet" flag in mcp.json (default off), set by a checkbox in Settings > MCP. Off: no network. On: the runner's filtered egress proxy (ports 80/443, private ranges refused), same as confined bash with Internet on. Validated in src/mcp-config.ts (boolean only; not allowed on remote URL servers).
+- Extra read-only binds for MCP only: /usr/local and the node install dir (runner/mcp.ts NODE_RO). Only real directories are bound: bwrap cannot mount on a symlink, and /usr/local is a symlink on this host.
+- Consequence: stdio MCP programs and their arguments must live in the workspace or in system paths. Host paths outside the workspace are not visible.
+- Prod risk: the runner needs bwrap to start any stdio MCP server. Prod runner has seccomp unconfined; bwrap may need the same before MCP stdio works there. Not checked (no prod access). Record under Needs you.
+- Not covered: built-in MCP servers (web search, portal, ssh) run in the app container, not the runner. Listed as an audit gap.
+- Tests: tests/runner-mcp-sandbox.test.ts (loopback connect refused with ECONNREFUSED from the new network namespace; host file outside workspace unreadable; config validation). tests/runner-mcp.test.ts now copies its fixture into the workspace. Fixture: tests/fixtures/mcp-probe-server.mjs.
+- Lesson: a test that passed only because the server was not started would be wrong; the first failure was "MCP connection closed", traced to the bwrap symlink error via stderr inherit.

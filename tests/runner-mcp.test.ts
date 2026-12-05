@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "./helpers/free-port.ts";
@@ -10,7 +10,10 @@ import { freePort } from "./helpers/free-port.ts";
 const TOKEN = "m".repeat(48);
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
-const FIXTURE = join(import.meta.dirname, "fixtures", "mcp-echo-server.mjs");
+// The server runs inside the sandbox, which sees only the workspace, so the fixture is copied there and
+// referenced by its sandbox path (/workspace/...). Host paths would not exist inside the sandbox.
+const FIXTURE_SRC = join(import.meta.dirname, "fixtures", "mcp-echo-server.mjs");
+const FIXTURE = "/workspace/mcp-echo-server.mjs";
 let child: ChildProcess;
 let workspace = "";
 
@@ -23,6 +26,7 @@ before(async () => {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdw-runner-mcp-")));
 	workspace = join(base, "workspace");
 	mkdirSync(join(workspace, "sub"), { recursive: true });
+	copyFileSync(FIXTURE_SRC, join(workspace, "mcp-echo-server.mjs"));
 	const tokenFile = join(base, "runner_token");
 	const { writeFileSync } = await import("node:fs");
 	writeFileSync(tokenFile, TOKEN + "\n");

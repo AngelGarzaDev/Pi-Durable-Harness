@@ -409,6 +409,9 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
               <input id="mcpname" placeholder="name (letters, digits, - _)" size="18" autocomplete="off" aria-label="Server name">
               <input id="mcptarget" placeholder="https://… (remote) or program, e.g. node" size="30" autocomplete="off" aria-label="URL or program">
               <input id="mcpargs" placeholder="arguments (program only, space-separated)" size="26" autocomplete="off" aria-label="Arguments">
+              <label class="check" title="Local programs only. Off: the program runs in the sandbox with no network. On: it can reach public web addresses on ports 80 and 443 through the runner's filter, and nothing else. Other containers are never reachable.">
+                <input type="checkbox" id="mcpinternet"> Internet access
+              </label>
             </div>
             <div class="row">
               <button type="submit" id="mcpsubmit" title="Local programs run inside the runner, which has no credentials. Remote URLs are reached from the app.">Add server</button>

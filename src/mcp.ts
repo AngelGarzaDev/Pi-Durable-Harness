@@ -282,8 +282,9 @@ export class McpManager {
 	}
 
 	private async runnerStart(entry: McpEntry): Promise<Tool[]> {
-		const c = entry.config as McpServerConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string };
-		const reply = await this.runner("start", { name: entry.name, command: c.command, args: c.args, env: c.env, cwd: c.cwd });
+		const c = entry.config as McpServerConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean };
+		// internet: per-server switch (mcp.json, set in Settings). Off means the server has no network in the runner's sandbox.
+		const reply = await this.runner("start", { name: entry.name, command: c.command, args: c.args, env: c.env, cwd: c.cwd, internet: c.internet === true });
 		return reply.tools ?? [];
 	}
 
