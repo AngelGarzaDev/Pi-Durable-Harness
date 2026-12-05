@@ -48,6 +48,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 dialog h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 #wsfooter { position: sticky; bottom: -1rem; margin: 1rem -1rem -1rem; padding: .75rem 1rem; background: var(--panel); border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 #wsfooter .muted { font-size: .85rem; }
+.credit { font-size: .8rem; opacity: .7; text-align: center; margin: 1rem 0 .5rem; }
 dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; font: inherit; }
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: var(--border); }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: transparent; }
@@ -364,6 +365,9 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <input type="checkbox" id="review"> Review answers
     </label>
     <select id="reviewer" title="Model that checks each answer when review is on. Same as chat uses this chat's model."></select>
+    <label title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
+      <input type="checkbox" id="billioncontext" checked> Fold context
+    </label>
     <label title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
       <input type="checkbox" id="keepgoing"> Keep going
     </label>
@@ -375,5 +379,6 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>
 </div>
+<p class="muted credit" id="bccredit">Built on <a href="https://github.com/ranxianglei/billion-context" rel="noopener">billion-context</a> (MIT) by ranxianglei.</p>
 <script type="module" src="chat-width.js"></script>
 <script type="module" src="app.js"></script>

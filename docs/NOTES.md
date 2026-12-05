@@ -796,3 +796,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: Conversation.id is a field (conversation.id), so applySettings can record the limit without extra plumbing.
 - Deferred (phase 2 leftovers): rules (acp_rule, kernel rules.ts), protected ranges (protected.ts 813 lines), kernel nudge prompts (nudge-text.ts). They need design time; not in this step.
 - Tests: 473/473, typecheck clean. No live calls.
+
+## BC8: UI (2026-12-05)
+- Surprise: src/server.ts PUBLIC_FILES is an allowlist; a new public/*.js must be added or the page fails (tests/static-files.test.ts catches it).
+- Surprise: the ClientMessage union in server.ts must include the new ws type, or a comparison becomes TS2367 and the switch is never reached.
+- Checked after deploy (docker compose up -d --build, healthz ok): logged in with the app token via curl (token read from file, not printed): / contains the billioncontext switch and the billion-context link; /billion-context-view.js served 200 to a signed-in session.
+- Not done: visual check in a real browser; the fold line only appears after a compress call (no live call made).
+- Tests: 478/478, typecheck clean.

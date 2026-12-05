@@ -69,6 +69,7 @@ type ClientMessage =
 	| { type: "workspace-agents-save"; folder: string; text: string }
 	| { type: "review"; on?: boolean; reviewerModel?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
+	| { type: "billioncontext"; on?: boolean }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
 	| { type: "answer"; taskId: number; key: string; text: string }
 	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
@@ -254,7 +255,7 @@ if (effectiveInstructions(root.id)) await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "chat-width.js", "ws-url.js", "vendor/marked.esm.js", "vendor/purify.es.mjs"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "chat-width.js", "ws-url.js", "vendor/marked.esm.js", "vendor/purify.es.mjs"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -647,10 +648,10 @@ wss.on("connection", async (socket: WebSocket) => {
 		members.add(socket);
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
@@ -837,7 +838,13 @@ wss.on("connection", async (socket: WebSocket) => {
 					patch.reviewerModel = id === "" ? null : id;
 				}
 				send({ type: "review", conversationId: active.id, ...reviews.update(active.id, patch) });
-			} else if (msg.type === "keepgoing") {
+			} else if (msg.type === "billioncontext") {
+				// Per chat. Folding off gives the chat Pi Durable's compaction back (applySettings); takes effect on the next request.
+				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Billion-context switch needs on: true or false." });
+				const on = billionContext.update(active.id, msg.on);
+				await applyChat(active, active.id);
+				send({ type: "billioncontext", conversationId: active.id, on });
+						} else if (msg.type === "keepgoing") {
 				// Per chat. Takes effect on the next answer (the instructions change with the switch).
 				const patch: { on?: boolean; maxContinues?: number | null } = {};
 				if (msg.on !== undefined) patch.on = msg.on === true;
