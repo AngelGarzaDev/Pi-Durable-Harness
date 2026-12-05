@@ -24,6 +24,15 @@ test("sandboxArgv binds only the chat's folder as /workspace", () => {
 	assert.equal(argv[argv.indexOf("--") + 1], "/bin/sh");
 });
 
+test("sandboxArgv mounts no fresh /proc and binds /dev from the host (container-safe)", () => {
+	const argv = sandboxArgv(ROOT, { folder: "alpha", orchestrator: false }, "/bin/sh", ["-c", "ls"], "bwrap")!;
+	assert.ok(!argv.includes("--proc"), "no --proc: the runner container refuses it");
+	assert.ok(!argv.includes("--dev"), "no --dev: the runner container refuses devpts");
+	const dd = argv.indexOf("--dev-bind");
+	assert.equal(argv[dd + 1], "/dev");
+	assert.equal(argv[dd + 2], "/dev");
+});
+
 test("sandboxArgv is not used for an orchestrator or an invalid scope", () => {
 	assert.equal(sandboxArgv(ROOT, { folder: "alpha", orchestrator: true }, "sh", []), undefined);
 	assert.equal(sandboxArgv(ROOT, { folder: "../etc", orchestrator: false } as any, "sh", []), undefined);
