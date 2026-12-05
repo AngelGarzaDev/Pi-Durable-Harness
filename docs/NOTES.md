@@ -604,3 +604,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Script: /tmp/sshcheck/check.mjs (outside repo, reads secrets/app_token in-process). Reply types: "workspace" carries the mcp switch list; "mcp" carries the server list (src/server.ts mcpReply).
 - Push/PR (2026-12-05): pushed agent/a-ssh-toggle (752d6e0, 1c683ee) via askpass; opened PR #25; merged with merge commit 50e5664 into main. No token written to disk; askpass and API scripts deleted.
 
+
+## 2026-12-05: PR #26 push and merge
+- PR #26 (branch agent/a-notes-pr25, docs only) pushed and merged by merge commit 4cbfdad9a8133831184295e36b233a4232215201. Range 50e5664..4cbfdad. Token via one-off askpass, deleted.
+- Mistake caught before push: a NOTES commit (b3d830a) landed on local main; the push to main was rejected. Moved to branch agent/a-notes-pr25; local main reset to origin/main. Rule: never commit to main (docs/WORKFLOW.md).
