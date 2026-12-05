@@ -764,3 +764,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Live re-run after PR #50 (dev, claude-haiku-5-5, sbx-alpha, one chat, a few cents): own file OK; `cat ../sbx-beta/secret.txt` now shows "No such file" plus the [sandbox] hint (folder named, use paths inside /workspace); `ls /workspace` shows only mine.txt; `ps` not found. The model then reported the block correctly, with no invented reason. No TypeError.
 - Process note: PR #49's fix commit landed on local main by mistake; moved to agent/a-sandbox-hint-fix (PR #50) and local main reset to origin/main (remote untouched).
 - DECISION (user, 2026-12-05): keep network access for confined bash. Do not add `--unshare-net`. Confined bash can make outbound connections from the runner container (on the egress network). The runner holds no credentials, so this is accepted.
+
+## 2026-12-05 agent_b: delete-chat button merged (PR #41)
+- Bug "Delete this chat button missing": the × button existed only on agent/b-delete-chat, not main. Merged PR #41 into main (merge commit b7cc952) with head a46ac60 (main merged in, docs conflicts resolved, suite 438 pass / 0 fail).
+- Not yet redeployed to dev: run `docker compose up -d --build` to see the button in the running app.
