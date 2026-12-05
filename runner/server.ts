@@ -5,7 +5,9 @@ import { createWriteStream, existsSync, linkSync, mkdirSync, readFileSync, realp
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomUUID } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, insideRoot } from "./guard.js";
+import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
 import { callTool, listTools, startServer, stopServer, stopAll } from "./mcp.js";
@@ -45,8 +47,20 @@ function toHost(path: string): string {
 	if (path.startsWith(VIRTUAL_ROOT + "/")) return ROOT + path.slice(VIRTUAL_ROOT.length);
 	return path;
 }
+// The chat's scope for the current request (from the x-confine header). Each request runs in its own async context,
+// so concurrent chats cannot see each other's scope.
+const requestScope = new AsyncLocalStorage<Scope | undefined>();
+// The directory a path is taken relative to (the chat folder, or the workspace root for an orchestrator).
+function scopeBase(scope: Scope): string {
+	return scopeRoot(ROOT, scope) ?? ROOT;
+}
+// True when a virtual path may be used by the current request. With a confinement scope the path must stay inside
+// the chat folder (or the workspace for an orchestrator); with no scope the workspace boundary applies as before.
 function insideWorkspace(path: unknown): boolean {
-	return typeof path === "string" && insideRoot(ROOT, toHost(path));
+	if (typeof path !== "string") return false;
+	const scope = requestScope.getStore();
+	if (scope) return allowedUnderScope(ROOT, scope, scopeBase(scope), toHost(path));
+	return insideRoot(ROOT, toHost(path));
 }
 function refusedOutside(path: string) {
 	return { ok: false, error: { kind: "file", code: "permission_denied", message: `path is outside the workspace: ${path}`, path } };
@@ -294,6 +308,17 @@ createServer(async (req, res) => {
 		if (req.method === "GET" && url.pathname === "/healthz") return send(res, 200, { ok: true });
 		if (!bearerMatches(req.headers.authorization, RUNNER_TOKEN)) return send(res, 401, { error: "unauthorized" });
 		if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
+		// Each chat sends its scope (x-confine). A malformed scope is refused, never widened to the workspace.
+		const scoped = scopeFromHeader(req.headers["x-confine"]);
+		if (!scoped.ok) return send(res, 400, { ok: false, error: "malformed x-confine scope" });
+		return await requestScope.run(scoped.scope, () => route(url, req, res));
+	} catch (error) {
+		return handleError(error, req, res);
+	}
+}).listen(PORT, HOST, () => console.log(`runner listening on ${HOST}:${PORT}, workspace ${WORKSPACE}`));
+
+async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promise<void> {
+	{
 		if (url.pathname === "/v1/upload") return await handleUpload(req, res);
 		if (url.pathname === "/v1/stage/commit") return send(res, 200, stageReply(handleStageCommit(await readBody(req))));
 		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(handleStageDiscard(await readBody(req))));
@@ -304,18 +329,20 @@ createServer(async (req, res) => {
 		if (url.pathname === "/v1/exec") return await handleExec(await readBody(req), req, res);
 		if (url.pathname.startsWith("/v1/mcp/")) return send(res, 200, await handleMcp(url.pathname.slice("/v1/mcp/".length), await readBody(req)));
 		return send(res, 404, { error: "not found" });
-	} catch (error) {
-		if (error instanceof Error && error.message === "body too large") {
-			// Close the connection: the rest of the oversized upload is not read.
-			if (!res.headersSent) res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ error: "body too large" }));
-			req.destroy();
-			return;
-		}
-		console.error("runner error:", error);
-		if (!res.headersSent) send(res, 500, { ok: false, error: { kind: "file", code: "unknown", message: "runner error" } });
-		else res.end();
 	}
-}).listen(PORT, HOST, () => console.log(`runner listening on ${HOST}:${PORT}, workspace ${WORKSPACE}`));
+}
+
+function handleError(error: unknown, req: IncomingMessage, res: ServerResponse) {
+	if (error instanceof Error && error.message === "body too large") {
+		// Close the connection: the rest of the oversized upload is not read.
+		if (!res.headersSent) res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ error: "body too large" }));
+		req.destroy();
+		return;
+	}
+	console.error("runner error:", error);
+	if (!res.headersSent) send(res, 500, { ok: false, error: { kind: "file", code: "unknown", message: "runner error" } });
+	else res.end();
+}
 
 // Remove abandoned staging folders (a tab closed mid-upload) at start and then hourly.
 sweepStaging(ROOT);

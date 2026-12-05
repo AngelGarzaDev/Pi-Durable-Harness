@@ -8,15 +8,32 @@ export type WorkspaceConfig = {
 	modelId?: string;
 	contextLimit?: number;
 	maxTurns?: number;
-	// MCP server names that are switched off for chats in this folder.
+	// MCP server names that are ON for chats in this folder (an allowlist). A folder with this field gets only these servers.
+	// New folders start with [] (none on). Folders created before this field keep using disabledMcp.
+	enabledMcp?: string[];
+	// Legacy switch-off list, used only when enabledMcp is not set. MCP server names that are switched off for chats in this folder.
 	disabledMcp?: string[];
 	// Lets the voice chat of this folder (Home Assistant) use the folder's tools. Off by default: voice chats get no tools.
 	voiceTools?: boolean;
+	// "Orchestrator": chats in this folder may use the whole workspace (the parent and its subdirectories).
+	// Off by default: a chat is confined to /workspace/<folder>. Enforced by the runner (runner/confine.ts).
+	orchestrator?: boolean;
 };
 
 export type WorkspaceConfigs = Record<string, WorkspaceConfig>;
 
-const FIELDS = ["modelId", "contextLimit", "maxTurns", "disabledMcp", "voiceTools"] as const;
+const FIELDS = ["modelId", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator"] as const;
+
+// The names of MCP servers that are switched off for a chat in a folder with this config (`names` = every server name).
+// enabledMcp, when present, wins: every server not in it is off. Otherwise the legacy disabledMcp list applies.
+export function mcpDisabledFor(cfg: WorkspaceConfig | undefined, names: string[]): string[] {
+	if (cfg?.enabledMcp) return names.filter((n) => !cfg.enabledMcp!.includes(n));
+	return cfg?.disabledMcp ?? [];
+}
+
+function uniqueNames(list: unknown[]): string[] {
+	return [...new Set(list.filter((n): n is string => typeof n === "string" && n !== ""))];
+}
 
 // Keeps only known fields with the right types. A bad entry is dropped, not repaired.
 function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
@@ -27,8 +44,10 @@ function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	if (Number.isInteger(r.contextLimit)) out.contextLimit = r.contextLimit as number;
 	if (Number.isInteger(r.maxTurns)) out.maxTurns = r.maxTurns as number;
 	if (typeof r.voiceTools === "boolean") out.voiceTools = r.voiceTools;
+	if (typeof r.orchestrator === "boolean") out.orchestrator = r.orchestrator;
+	if (Array.isArray(r.enabledMcp)) out.enabledMcp = uniqueNames(r.enabledMcp);
 	if (Array.isArray(r.disabledMcp)) {
-		const names = [...new Set(r.disabledMcp.filter((n): n is string => typeof n === "string" && n !== ""))];
+		const names = uniqueNames(r.disabledMcp);
 		if (names.length > 0) out.disabledMcp = names;
 	}
 	return Object.keys(out).length > 0 ? out : undefined;
@@ -74,8 +93,12 @@ export function checkWorkspaceConfig(
 	if (out.contextLimit !== undefined && typeof out.contextLimit !== "number") return { error: "Context limit must be a number." };
 	if (out.maxTurns !== undefined && typeof out.maxTurns !== "number") return { error: "Max tool rounds must be a number." };
 	if (out.voiceTools !== undefined && typeof out.voiceTools !== "boolean") return { error: "Voice tools must be on or off." };
+	if (out.orchestrator !== undefined && typeof out.orchestrator !== "boolean") return { error: "Orchestrator must be on or off." };
 	if (out.disabledMcp !== undefined && (!Array.isArray(out.disabledMcp) || out.disabledMcp.some((n) => typeof n !== "string"))) {
 		return { error: "Disabled MCP servers must be a list of names." };
+	}
+	if (out.enabledMcp !== undefined && (!Array.isArray(out.enabledMcp) || out.enabledMcp.some((n) => typeof n !== "string"))) {
+		return { error: "Enabled MCP servers must be a list of names." };
 	}
 	const cleaned = cleanConfig(out) ?? {};
 	// Check the combination the folder would really run with, not each field alone.

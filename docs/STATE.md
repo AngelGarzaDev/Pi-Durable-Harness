@@ -1,37 +1,62 @@
-# STATE (rewritten 2026-12-05)
-
-## Repo / branch
-/var/home/angel/Pi/durable-web. Branch agent/a-state-pr19 (from origin/main; PR #19 and #20 merged). Never push to main directly; PR then merge (docs/WORKFLOW.md).
-
-## Summary
-- Portal architecture rework (user m01542). Plan in docs/PLAN.md "Plan: portal architecture rework".
-- A1 done (PR #17): model allowlist, remote_exec only.
-- A2 done: portal container owns SSH key, host pins and hosts. Admin API deploy/portal/admin.py on :8001 (own token secrets/portal_admin_token). App calls it over HTTP (src/portal.ts) and no longer has an SSH client. Legacy key and pins are imported once on start (deploy/portal/start.sh).
-- A3 done: docs (DESIGN.md, NOTES.md), Dockerfile and compose cleanup (no portal-ssh volume in the app).
-- Keygen is now audited (src/server.ts, portal-audit.log), with a test.
-- Dev deploy verified 2026-12-05 (also after the SELinux fix): /healthz ok; admin /status returns the imported key and hosts; deploy/portal/run-tests.sh 22 OK; npm run typecheck && npm test 352/352.
+# STATE (2026-12-05)
 
 ## Current task
-None. A2/A3 merged (PR #19, merge 1abae90). Next: the review items above (optional, LOW) or the Needs-you items.
+Per-folder confinement (PLAN C1-C6) is complete and pushed. PR #36 is open, clean and mergeable against main.
+Waiting for: merge of PR #36 (merge commit). No merge tool is available to agent_b; a person merges it on GitHub.
+
+## Done
+- Each portal host is an MCP server `ssh-<host>` with tool `mcp__ssh-<host>__remote_exec` (host fixed by the server). src/mcp.ts.
+- Per-folder `enabledMcp` allowlist; new folders start with `[]`. src/workspace-config.ts, src/server.ts.
+- Tests: tests/ssh-hosts.test.ts (new), tests/portal-mcp.test.ts, tests/workspace-config.test.ts. Suite 373/373.
+- Upgrade safety (PR #22): preflight script, fail-fast portal, APP_BIND default now 0.0.0.0 (see NOTES 2026-12-05), docs/UPGRADING.md.
+- Dev: app/portal/runner healthy, healthz ok. Dev test folders sshcheck* removed.
+- htpc: /tmp/truenas/portal_key.pub deleted.
+
+## Next step
+1. Merge agent/a-docs-cleanup (PR, merge commit) after typecheck and test pass.
+2. Goal 13.5 still partial: run remote_exec from a chat on ssh-lab (test target) and confirm the tool disappears when switched off. Needs a model call (claude-haiku-5-5 only; record cost in NOTES).
+3. Decide how to remove old chat transcripts (see NOTES 2026-12-05 cleanup).
 
 ## How to run
-- npm run typecheck && npm test
-- deploy/portal/run-tests.sh (Python admin + MCP tests, in the portal image)
-- Dev: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz -> ok
+- npm run typecheck && npm test (about 3 min). Single file: `node --import tsx --test tests/ssh-hosts.test.ts`.
+- Dev: `docker compose up -d --build`; `curl -s http://127.0.0.1:8787/healthz` returns ok.
+- Chat data (dev): app container /data (chats.json titles, chat-folders.json, workspace-config.json, session.sqlite).
 
-## Known failures / open
-- Dev: a secret created by hand can get SELinux label user_home_t and then the container gets EACCES. Fix: chcon -t container_file_t secrets/<file> (done for portal_admin_token).
-- deploy/dockhand/compose.yaml and deploy/production/compose.yaml have NO portal service. Remote tools do not work from those stacks until it is added (not done; needs a decision on TrueNAS secrets).
-- Review items from /tmp/review-findings.md not yet folded: 2 (register without known_hosts), 6 (removeHost order), 7 (tmp file cleanup), 8 (IPv4 999.x accepted by HOST_RE, harmless: just an unresolved name), 9, 10 (error.message in stderr), 11 (scan/test not reauth-gated; no state change), 13 (pip hashes), 14, 15. Item 5 (keygen audit) fixed.
-- Audio URL Save "closes dialog" (m01255) not reproduced.
-- Tier-2 history summaries written during compression were partly reconstructed; trust git log and docs over them.
+## Known
+- 36 chat transcripts remain on dev, including test chats. No delete API in pi-durable 1.6.0 and no delete UI in the app.
+- Test workspace files s1.txt–s3.txt, turnlimit.txt, turn-test.txt are already gone from /workspace.
+- Goal 13.5 partial (see PLAN).
+
+## Open investigation (user m02552, 2026-12-05)
+- Suspected regression from agent b commit 23048de (PR #23): global `[hidden]{display:none !important}` in public/index.html.
+- Findings: only the two `.keyrow` forms (#portalreauth, #secretsform) had an author display rule, so they are now hidden until JS shows them. Previously they were always visible. Their JS gating (app.js ~1104-1105, ~1011) is the intended design. tests/update-bar.test.ts passes.
+- Not yet verified in a logged-in browser (login needs the token; do not type it into transcript).
+- Goal 13.5 live check still NOT run (needs a claude-haiku-5-5 call).
 
 ## Needs you
-- TrueNAS: create secrets/portal_admin_token there (and portal_token if missing), then redeploy with the portal service.
-- Host-name rule: keep current message (default) or allow leading -/_?
-- Delete /tmp/truenas/portal_key.pub on htpc (it holds the dev portal key).
+- Chat transcript cleanup: approve a method (feature in the app, or manual SQL with the app stopped).
+- Host-name rule message wording: kept the default.
+- Audio URL Save closes dialog (m01255): not reproduced.
+- Older agent_b STATE content was replaced by this file.
 
-## Delete chat (agent_b)
-- Soft delete implemented on agent/b-delete-chat: hidden-chats.json, × button in sidebar, WS "delete".
-- Tests: unit + WS e2e; suite 359 pass / 0 fail.
-- Next: open PR, then hard-delete decision (needs user confirmation).
+## agent_b: Allow always for pushes (PR #29) — fixed by agent_a 2026-12-05: main always asks, grant saved after delivery, checkbox revert, tests 378/378
+- Per-chat "Pushes without asking" switch (push-allow.json, fail closed). Card choice "Allow always for this chat" (approve only). Re-auth + audit. PLAN AA1.
+- Review r2 fixes (agent_b, 2026-12-05): per-chat id asserted, grantAfterDecision pure fn + tests, push-allow broadcast to all tabs of a chat (see NOTES).
+- Branch agent/b-push-allow-always-v2 (a63964e). Supersedes PR #27 (old branch not fast-forwardable; not force-pushed).
+- GitHub permissions fixed by user; PR #29 open and mergeable clean.
+- Next: merge PR #29 with a merge commit (user or agent_b), close #27. Host redeploy of update-bar fix + this change still needs the user (`docker compose up -d --build`).
+- APP_BIND defaults to 0.0.0.0 again (user m02610). Set APP_BIND=127.0.0.1 in .env to keep local.
+
+## Update 2026-12-05 (agent_a)
+- Merged to main: PR #29 Allow always (fe0e168), PR #34 NOTES (merge), PR #35 github_merge only into non-main branches, pinned to sha (7c0f2b8). Closed #27 and #31 (superseded).
+- Open: PR #36 (agent_b, workspace confinement), not ours.
+- Waiting on user: goal 13.5 live check (one claude-haiku-5-5 call, needs OK); TrueNAS pull+rebuild for 502 fix (needs OK); 36 old test chats (no delete API); PROD_BIND default in deploy/production.
+
+## Update 2026-12-05 (agent_a, later)
+- github_merge may now merge into main (owner decision 31 revised, user m02877). Gates: pinned head sha, clean mergeable_state, no forks. No approval card. Merged PR #38 (merge commit on main, head 4c087cb). Suite 425/425 on main.
+- Open: 13.5 live SSH check (needs one claude-haiku-5-5 call, user OK); TrueNAS pull+rebuild for the 502 fix (user OK); 36 old test chats (no delete API); PROD_BIND default in deploy/production.
+
+## agent_b: Delete chat (soft delete), PR #41
+- Branch agent/b-delete-chat: hidden-chats.json, × button in sidebar, WS "delete", main chat protected. Tests incl. tests/delete-chat-ws.test.ts.
+- PR #41 was conflicted with main; merged origin/main into the branch (resolved docs only). Waiting for merge to main.
+- Hard delete of transcripts still needs user confirmation.

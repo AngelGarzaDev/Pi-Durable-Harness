@@ -13,7 +13,8 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { GitPushService } from "../src/git-push.ts";
 import { PUSH_TOOL, PushDecisionSignal, gitPushExtension, pendingPushes } from "../src/push-approval.ts";
-import { pushDecisionMessage, pushSummaryLine } from "../public/push-view.js";
+import { pushDecisionMessage, pushSummaryLine, PUSH_CHOICES } from "../public/push-view.js";
+import { isAllowed, loadAllowances, saveAllowances, withAllowance } from "../src/push-allowlist.ts";
 
 const ident = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"];
 const git = (cwd: string, args: string[]) => execFileSync("git", [...ident, ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim();
@@ -34,18 +35,23 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 	}
 }
 
-// Runs one git_push call with the given decision and returns what happened.
-async function run(decision: "approve" | "reject", granted = true) {
+// Runs one git_push call with the given decision and returns what happened. The helper does not decide whether a card
+// should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
+// allowedIds records every conversation id the allowed callback received.
+async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main") {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
 	const work = join(root, "work");
 	execFileSync("git", ["init", "-q", "-b", "main", work]);
 	const tip = commit(work, "notes.md", "hello", "add notes");
+	if (branch !== "main") git(work, ["branch", branch]);
 
-	const fetchImpl = (async () => {
+	// The runner serves a bundle of exactly the branch asked for, as the real runner does.
+	const fetchImpl = (async (_url: string, init?: { body?: string }) => {
 		const file = join(root, "served.bundle");
-		git(work, ["bundle", "create", file, "refs/heads/main"]);
+		const wanted = JSON.parse(init?.body ?? "{}").branch ?? "main";
+		git(work, ["bundle", "create", file, `refs/heads/${wanted}`]);
 		return new Response(readFileSync(file), { status: 200 });
 	}) as typeof fetch;
 	const service = new GitPushService({ dataDir: join(root, "data"), runnerUrl: "http://runner.test", runnerToken: "r".repeat(32), remoteUrl: origin, getToken: () => "test-token", fetchImpl });
@@ -54,7 +60,11 @@ async function run(decision: "approve" | "reject", granted = true) {
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(gitPushExtension(service, () => granted, () => ""));
+	const allowedIds: string[] = [];
+	registry.install(gitPushExtension(service, () => granted, () => "", (id) => {
+		allowedIds.push(id);
+		return allowed(id);
+	}));
 	const storage = await openNodeSqliteStorage(join(root, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -62,22 +72,20 @@ async function run(decision: "approve" | "reject", granted = true) {
 		const model = faux.getModel();
 		const chat = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall(PUSH_TOOL, { reason: "Save my notes" }, { id: "p1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall(PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		const watch = await chat.watch(BACKGROUND_CONTEXT);
 		watch.start(() => {});
 		try {
 			await chat.submit({ type: "input", content: "push my notes", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
-			if (!granted) {
-				await waitFor(() => (JSON.stringify(watch.value.entries).includes("Done.") ? true : undefined));
-				return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch };
-			}
-			const card = await waitFor(() => pendingPushes(watch.value.docs)[0]);
+			const done = () => JSON.stringify(watch.value.entries).includes("Done.");
+			const card = await waitFor(() => pendingPushes(watch.value.docs)[0] ?? (done() ? null : undefined));
+			if (card === null) return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id) };
 			const result = await harness.signal(card.taskId as unknown as TaskId, PushDecisionSignal, card.key, { approve: decision === "approve" }, BACKGROUND_CONTEXT);
 			assert.equal(result, "delivered");
-			await waitFor(() => (JSON.stringify(watch.value.entries).includes("Done.") ? true : undefined));
-			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch };
+			await waitFor(() => (done() ? true : undefined));
+			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id) };
 		} finally {
 			await watch.stop();
 		}
@@ -114,10 +122,54 @@ test("no grant for the folder: no approval card, nothing pushed, the model is to
 	assert.match(r.entries, /This folder has no access to github_repo_token/);
 });
 
+test("Allow always never skips the card for main, even when this chat has the setting on", async () => {
+	const r = await run("reject", true, () => true);
+	assert.ok(r.card, "approval card shown for main");
+	assert.equal(r.card.branch, "main");
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "reject: nothing pushed to main");
+});
+
+test("Allow always on a non-main branch pushes without a card, and the transcript says so", async () => {
+	const r = await run("reject", true, () => true, "agent/notes-1");
+	assert.equal(r.card, undefined, "no card for an agent branch when allowed");
+	assert.deepEqual(r.allowedIds, [r.chatId], "the rule was asked for this chat");
+	assert.equal(git(r.origin, ["rev-parse", "agent/notes-1"]), r.tip, "pushed the proposed tip to the agent branch");
+	assert.match(r.entries, /Sent without asking: Allow always is on for this chat, branch agent\/notes-1/);
+});
+
+test("Allow always is per chat: another chat still gets a card", async () => {
+	// The grant is for the chat it was set on. The callback is given this chat's id and answers no for it, because
+	// only "some-other-chat" is on. So the card must show, and the id it was asked about must be this chat's.
+	const r = await run("approve", true, (conversationId) => conversationId === "some-other-chat", "agent/notes-1");
+	assert.deepEqual(r.allowedIds, [r.chatId], "the rule was asked for this chat's id");
+	assert.ok(r.card, "card shown for this chat");
+});
+
+test("allow always file: on, off, unknown chat and bad file fail closed", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-allow-"));
+	assert.deepEqual(loadAllowances(dir), {}, "missing file means none");
+	const on = withAllowance({}, "chat-a", true);
+	assert.equal(isAllowed(on, "chat-a"), true);
+	assert.equal(isAllowed(on, "chat-b"), false, "other chat not covered");
+	assert.deepEqual(withAllowance(on, "chat-a", false), {}, "off removes the chat");
+	saveAllowances(dir, on);
+	assert.deepEqual(loadAllowances(dir), on);
+	writeFileSync(join(dir, "push-allow.json"), "not json");
+	assert.deepEqual(loadAllowances(dir), {}, "unreadable file means none");
+});
+
+test("the card choices: Allow always is an approval only, and a rejection never turns it on", () => {
+	const push = { taskId: 4, key: "k" };
+	const labels = PUSH_CHOICES.map(([label]) => label);
+	assert.ok(labels.includes("Allow always for this chat"));
+	assert.deepEqual(pushDecisionMessage(push, true, true), { type: "push-decide", taskId: 4, key: "k", approve: true, allowAlways: true });
+	assert.deepEqual(pushDecisionMessage(push, false, true), { type: "push-decide", taskId: 4, key: "k", approve: false, allowAlways: false });
+});
+
 test("the card helpers build the decision message and the summary line", () => {
 	const push = { taskId: 4, key: "k", commitCount: 2, filesTotal: 301, files: new Array(300).fill({ status: "M", path: "x" }) };
-	assert.deepEqual(pushDecisionMessage(push, true), { type: "push-decide", taskId: 4, key: "k", approve: true });
-	assert.deepEqual(pushDecisionMessage(push, false), { type: "push-decide", taskId: 4, key: "k", approve: false });
+	assert.deepEqual(pushDecisionMessage(push, true), { type: "push-decide", taskId: 4, key: "k", approve: true, allowAlways: false });
+	assert.deepEqual(pushDecisionMessage(push, false), { type: "push-decide", taskId: 4, key: "k", approve: false, allowAlways: false });
 	assert.equal(pushDecisionMessage({ taskId: "x", key: "k" }, true), null);
 	assert.equal(pushSummaryLine(push), "Push main to origin: 2 commits, 301 files (first 300 shown).");
 	assert.equal(pushSummaryLine({ commitCount: 1, files: [{ status: "A", path: "a" }] }), "Push main to origin: 1 commit, 1 file.");

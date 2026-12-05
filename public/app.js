@@ -3,7 +3,7 @@ import { reviewLine, isReviewContinuation } from "./review-view.js";
 import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
 import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
-import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine } from "./push-view.js";
+import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { groupByFolder } from "./chat-order.js";
 import { wsUrl } from "./ws-url.js";
@@ -118,12 +118,14 @@ function renderPushes(pushes) {
 		card.appendChild(list);
 		const row = document.createElement("div");
 		row.className = "question-options";
-		for (const [label, approve] of [["Approve push", true], ["Reject", false]]) {
+		for (const [label, approve, allowAlways] of PUSH_CHOICES) {
+			if (allowAlways && p.branch === "main") continue; // main always asks: no Allow always choice
 			const b = document.createElement("button");
 			b.type = "button";
 			b.textContent = label;
+			if (allowAlways) b.title = "Later pushes from this chat to branches other than main are sent without a card. Main always asks. Revoke under Secrets, Push permissions.";
 			b.onclick = () => {
-				const msg = pushDecisionMessage(p, approve);
+				const msg = pushDecisionMessage(p, approve, allowAlways);
 				if (!msg) return;
 				decided.add(p.key);
 				ws.send(JSON.stringify(msg));
@@ -352,6 +354,8 @@ function handleMessage(e) {
 		renderQuestions(lastQuestions);
 		lastPushes = msg.pushes ?? [];
 		renderPushes(lastPushes);
+	} else if (msg.type === "push-allow") {
+		if (msg.conversationId === openId) pushAllowBox.checked = msg.on === true;
 	} else if (msg.type === "push-result") {
 		if (!msg.ok) {
 			decided.delete(msg.key);
@@ -376,6 +380,7 @@ function handleMessage(e) {
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
 		titleEl.textContent = msg.title;
+		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = "";
 		status.textContent = msg.folder ? "connected · folder " + msg.folder : "connected";
@@ -813,6 +818,7 @@ const wsMaxTurns = document.getElementById("wsmaxturns");
 const wsMcp = document.getElementById("wsmcp");
 const wsCfgMsg = document.getElementById("wscfgmsg");
 const wsVoice = document.getElementById("wsvoice");
+const wsOrch = document.getElementById("wsorch");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
 let wsFolder = "";
@@ -844,7 +850,7 @@ function showWorkspace(msg) {
 	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
 	wsMaxTurns.placeholder = current ? "global " + current.settings.maxTurns : "global";
 	wsVoice.checked = cfg.voiceTools === true;
-	const off = new Set(cfg.disabledMcp ?? []);
+	wsOrch.checked = cfg.orchestrator === true;
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
@@ -854,7 +860,8 @@ function showWorkspace(msg) {
 		const box = document.createElement("input");
 		box.type = "checkbox";
 		box.value = s.name;
-		box.checked = !off.has(s.name);
+		// On/off comes from the server (s.disabled), which knows the folder's allowlist or legacy list.
+		box.checked = !s.disabled;
 		label.append(box, " " + s.name + " (" + s.state + ")");
 		wsMcp.appendChild(label);
 	}
@@ -872,13 +879,16 @@ document.getElementById("wssaveall").onclick = () => {
 };
 document.getElementById("wscfgform").onsubmit = (e) => {
 	e.preventDefault();
-	const disabledMcp = [...wsMcp.querySelectorAll("input[type=checkbox]")].filter((b) => !b.checked).map((b) => b.value);
+	// Saves an allowlist (enabledMcp) and clears the legacy disabledMcp list.
+	const enabledMcp = [...wsMcp.querySelectorAll("input[type=checkbox]")].filter((b) => b.checked).map((b) => b.value);
 	const config = {
 		modelId: wsModel.value || null,
 		contextLimit: wsLimit.value === "" ? null : Number(wsLimit.value),
 		maxTurns: wsMaxTurns.value === "" ? null : Number(wsMaxTurns.value),
-		disabledMcp,
+		enabledMcp,
+		disabledMcp: null,
 		voiceTools: wsVoice.checked,
+		orchestrator: wsOrch.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";
 	ws.send(JSON.stringify({ type: "workspace-config", folder: wsFolder, config }));
@@ -1126,6 +1136,12 @@ function showSecrets(info) {
 	secretsNote.textContent = info.reauthed ? "Unlocked. Changes allowed until the window closes." : "Enter the app token to change secrets. Changes need a fresh token within 5 minutes.";
 	secretsMsg.textContent = "";
 }
+// Per-chat "Pushes without asking" checkbox. Changing it needs the app token window, like secret changes.
+const pushAllowBox = document.getElementById("pushallow");
+pushAllowBox.onchange = () => {
+	const want = pushAllowBox.checked;
+	ws.send(JSON.stringify({ type: "push-allow-set", on: want }));
+};
 secretsReauth.onsubmit = (e) => {
 	e.preventDefault();
 	const token = document.getElementById("secretstoken").value;
@@ -1175,6 +1191,8 @@ function showMcp(info) {
 		const state = document.createElement("span");
 		state.className = "state-" + s.state;
 		state.textContent = s.state + (s.error ? `: ${s.error}` : "");
+		// ssh-<host> entries follow the portal's host list, and the portal entry is built in: neither can be edited or removed here.
+		const managed = s.kind === "ssh" || s.name === "portal";
 		const edit = document.createElement("button");
 		edit.type = "button";
 		edit.textContent = "Edit";
@@ -1189,7 +1207,8 @@ function showMcp(info) {
 		remove.onclick = () => {
 			if (confirm(`Remove MCP server "${s.name}"?`)) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
 		};
-		li.append(text, state, edit, reconnect, remove);
+		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
+		li.append(text, state, ...buttons);
 		mcpList.appendChild(li);
 	}
 	if (!info.servers.length) mcpList.textContent = "No servers yet.";

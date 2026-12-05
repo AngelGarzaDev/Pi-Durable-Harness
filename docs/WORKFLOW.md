@@ -24,3 +24,9 @@ A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The
 - Pull requests: the github_open tool is not required. PRs are opened and merged through the GitHub API with the push token. Used for PRs #1-#3, #12 and #13 (docs/NOTES.md). The owner merged its own PRs without a separate approval, so the ruleset allows this.
 - Origin of `d74b4d0`: closed. The user decided the author does not matter. The commit is on `main` as a direct push, before the PR history. No action needed.
 - Branch names: this checkout uses `agent/a-portal-mcp` (rule 2 pattern is `agent/<agent>-<task>`; the agent name here is `a`).
+
+## Unattended mode (user, 2026-12-05)
+- Agents open their own PRs and merge them into main once `npm run typecheck && npm test` passes. Use github_open for the PR; merge with a merge commit.
+- github_merge may merge into main (owner decision 31 revised, user m02877, 2026-12-05): gates are the pinned head sha, a clean mergeable state, and no forks. No approval card is asked for merges (accepted risk, user decision).
+- Unattended agents may merge their own PRs (user, 2026-12-05): after typecheck and test pass on the branch, merge with a merge commit, then record the PR number and merge SHA in docs/NOTES.md. Do not force-push.
+- If github_open returns 403, or the protect-main ruleset refuses the merge, do not work around it. Record the blocker in docs/NOTES.md and docs/STATE.md, and stop that step.

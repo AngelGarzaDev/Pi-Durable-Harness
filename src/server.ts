@@ -17,6 +17,7 @@ import { anthropicStatus, checkKeyFormat, clearAnthropicKey, setAnthropicKey } f
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
+import { scopeFor } from "./confine.js";
 import { checkSettings, loadGitRemote, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
@@ -26,12 +27,13 @@ import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativ
 import { createHash, randomBytes } from "node:crypto";
 import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
+import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
 import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
-import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
+import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { PortalStore } from "./portal.js";
@@ -71,7 +73,9 @@ type ClientMessage =
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
 	| { type: "answer"; taskId: number; key: string; text: string }
-	| { type: "push-decide"; taskId: number; key: string; approve: boolean }
+	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
+	// Allow always for pushes (src/push-allowlist.ts). Changing or removing one needs the app token again, like secrets.
+	| { type: "push-allow-set"; on: boolean }
 	// Anthropic key from the browser. The key is only ever sent TO the server; no message returns it.
 	| { type: "auth-status" }
 	| { type: "build-status" }
@@ -100,8 +104,10 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id));
+const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator));
 let settings: ChatSettings = initialSettings;
+// When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
+mcp.onChange = () => void applyToAll(settings).catch(() => {});
 // Voice is off unless an audio server address is set (GUI setting, or AUDIO_URL as the default). Audio is handled here,
 // never by the runner, and is not stored. The client is rebuilt when the GUI setting changes.
 function audioUrlNow(): string {
@@ -157,7 +163,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		instructions: effectiveInstructions(id),
 		cwd: folder ? folderPath(folder) : undefined,
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
-		disabledMcp: isVoiceChat(id) && !voiceToolsOn(folder) ? mcp.list().map((s) => s.name) : folder ? workspaceConfigs[folder]?.disabledMcp : undefined,
+		disabledMcp: isVoiceChat(id) && !voiceToolsOn(folder) ? mcp.list().map((s) => s.name) : folder ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined,
 		noTools: isVoiceChat(id) && !voiceToolsOn(folder),
 		keepGoing: keepGoing.isOn(Number(id)),
 	});
@@ -575,7 +581,8 @@ async function workspaceReply(folder: string) {
 		effective: { modelId: effective.modelId, contextLimit: effective.contextLimit, maxTurns: effective.maxTurns },
 		warning: effective.warning ?? null,
 		voiceTools: cfg.voiceTools === true,
-		mcp: mcp.list().map((s) => ({ name: s.name, state: s.state, disabled: (cfg.disabledMcp ?? []).includes(s.name) })),
+		// The portal's own entry only holds the connection; switches are on its ssh-<host> entries.
+		mcp: mcp.list().filter((s) => s.name !== PORTAL_SERVER).map((s) => ({ name: s.name, kind: s.kind, state: s.state, disabled: mcpDisabledFor(cfg, mcp.list().map((x) => x.name)).includes(s.name) })),
 	};
 }
 
@@ -614,15 +621,32 @@ const wss = new WebSocketServer({
 	verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) =>
 		originAllowed(req.headers.origin, req.headers.host) && isAuthed(req.headers.cookie, accessToken),
 });
+// Open sockets per chat (conversation id), so a change made in one tab reaches the other tabs showing that chat.
+const chatSockets = new Map<string, Set<WebSocket>>();
+function broadcastToChat(conversationId: string, payload: unknown): void {
+	for (const socket of chatSockets.get(conversationId) ?? []) if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
+}
+function leaveChat(conversationId: string | undefined, socket: WebSocket): void {
+	if (conversationId === undefined) return;
+	const members = chatSockets.get(conversationId);
+	members?.delete(socket);
+	if (members?.size === 0) chatSockets.delete(conversationId);
+}
 wss.on("connection", async (socket: WebSocket) => {
 	let active: Conversation = root;
 	let watch: ConversationWatch | undefined;
+	let joined: string | undefined;
 	const send = (payload: unknown) => {
 		if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
 	};
 	const openChat = async (conv: Conversation) => {
 		await watch?.stop();
 		active = conv;
+		leaveChat(joined, socket);
+		joined = String(conv.id);
+		let members = chatSockets.get(joined);
+		if (members === undefined) chatSockets.set(joined, (members = new Set()));
+		members.add(socket);
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
 			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
@@ -631,7 +655,7 @@ wss.on("connection", async (socket: WebSocket) => {
 		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
-		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "" });
+		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
 	};
 	try {
 		await openChat(root);
@@ -709,6 +733,11 @@ wss.on("connection", async (socket: WebSocket) => {
 				if (folder) {
 					const problem = await refreshFolder(folder);
 					if (problem) return send({ type: "error", message: problem });
+				}
+				// A new folder starts with no MCP servers on. Existing folders keep their settings.
+				if (folder && !Object.values(chatFolders).includes(folder) && !workspaceConfigs[folder]) {
+					workspaceConfigs[folder] = { enabledMcp: [] };
+					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				}
 				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 				titles[String(conv.id)] = "Chat";
@@ -855,9 +884,37 @@ wss.on("connection", async (socket: WebSocket) => {
 				const open = pendingPushes(watch?.value.docs);
 				const push = open.find((p) => p.taskId === msg.taskId && p.key === msg.key);
 				if (!push) return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That push is no longer waiting for approval." });
-				const result = await harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve: msg.approve === true }, context);
-				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve: msg.approve === true });
+				// Allow always turns on this chat's setting. It is saved only with an approval, needs the app token window,
+				// and is audited. A rejection never turns it on.
+				// Allow always never covers main: pushes to main always get a card.
+				const approve = msg.approve === true;
+				const requested = msg.allowAlways === true;
+				// Refusal check: would this decision grant (if delivered) and is the app token window open?
+				if (grantAfterDecision(push, approve, requested, true) && !isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+					return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "Enter the app token again to allow pushes always." });
+				}
+				const result = await harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve }, context);
+				// The grant is saved only after the decision is delivered, so a stale card cannot turn it on.
+				const allowAlways = grantAfterDecision(push, approve, requested, result === "delivered");
+				if (allowAlways) {
+					saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), true));
+					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for chat ${active.id}, branch ${push.branch}` });
+				}
+				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve, allowAlways });
 				else send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
+			} else if (msg.type === "push-allow-set") {
+				// The chat's Allow always setting, changed from the chat. Needs the app token window, like secret changes.
+				const on = msg.on === true;
+				if (!isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+					// Resend the real state so the checkbox goes back to what is saved.
+					broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on: isAllowed(loadAllowances(config.dataDir), String(active.id)) });
+					return send({ type: "error", message: "Enter the app token again to change push permissions." });
+				}
+				saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), on));
+				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for chat ${active.id}` });
+				broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on });
 			} else if (msg.type === "compact") {
 				await active.compact(typeof msg.instructions === "string" ? msg.instructions : undefined, context);
 			} else if (msg.type === "build-status") {
@@ -939,6 +996,7 @@ wss.on("connection", async (socket: WebSocket) => {
 						auditPortal(config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
 						if (removed.warning) send({ type: "error", message: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
 					}
+					await mcp.refreshHosts();
 				} catch (error) {
 					return send({ type: "error", message: userMessage(error) });
 				}
@@ -1017,6 +1075,7 @@ wss.on("connection", async (socket: WebSocket) => {
 	}, WS_PING_MS);
 	socket.on("close", async () => {
 		clearInterval(heartbeat);
+		leaveChat(joined, socket);
 		try {
 			await watch?.stop();
 		} catch (error) {

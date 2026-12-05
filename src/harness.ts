@@ -6,6 +6,7 @@ import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { createRegistry, defineExtension, Harness, type Conversation } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
+import type { ConfineScope } from "./confine.js";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
@@ -19,12 +20,15 @@ import { askExtension } from "./ask.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
 import { McpManager } from "./mcp.js";
+import { PortalStore } from "./portal.js";
 import { webSearchServer } from "./web-search.js";
 import { GitPushService, GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { githubReadExtension } from "./github-read.js";
 import { githubOpenExtension } from "./github-write.js";
+import { githubMergeExtension } from "./github-merge.js";
 import { hasGrant, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
+import { isAllowed, loadAllowances } from "./push-allowlist.js";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -42,7 +46,7 @@ function withoutMessageThreads<T extends Provider<"anthropic-messages">>(base: T
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
-export async function openHarness(config: Config, folderOf: (conversationId: string) => string) {
+export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// A key entered in the browser (stored in the data dir) wins over the Docker secret, so the secret is optional
@@ -77,18 +81,33 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
 	});
 	const granted = (conversationId: string) => hasGrant(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
-	registry.install(gitPushExtension(gitPush, granted, folderOf));
+	// Allow always: a chat the person has set to push without a card (src/push-allowlist.ts).
+	const allowed = (conversationId: string) => isAllowed(loadAllowances(config.dataDir), conversationId);
+	registry.install(gitPushExtension(gitPush, granted, folderOf, allowed));
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubMergeExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
-	const portal = config.portalUrl ? { url: config.portalUrl, tokenFile: config.portalTokenFile } : undefined;
+	// Each portal host becomes its own ssh-<host> server. The host list comes from the portal's admin API; an error keeps the current servers.
+	const portalAdmin = new PortalStore(config.portalAdminUrl, config.portalAdminTokenFile);
+	const portal = config.portalUrl
+		? {
+				url: config.portalUrl,
+				tokenFile: config.portalTokenFile,
+				hosts: async () => {
+					const status = await portalAdmin.status();
+					if (status.error) throw new Error(status.error);
+					return status.hosts.map((h) => h.name);
+				},
+			}
+		: undefined;
 	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir)], portal);
 	const mcpErrors = await mcp.start();
 	const harness = await Harness.open(storage, {
 		models,
 		registry,
 		// Each conversation runs its tools in its own folder (agent cwd); the default is the workspace root.
-		env: ({ cwd }) => new RemoteExecutionEnv(config.runnerUrl, runnerToken, cwd ?? WORKSPACE_ROOT),
+		env: ({ cwd, conversationId }) => new RemoteExecutionEnv(config.runnerUrl, runnerToken, cwd ?? WORKSPACE_ROOT, () => scopeOf(String(conversationId))),
 	}, context);
 	// Saved settings win over the env default. An unusable saved setting falls back to the default.
 	const saved = loadSettings(config.dataDir);

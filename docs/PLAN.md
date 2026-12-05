@@ -154,3 +154,33 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [x] C1 Architecture rule in docs/DESIGN.md: features that need config get a GUI setting; env is the default only.
 - [x] C2 src/audio-settings.ts + WS audio-url + Settings → Voice server form; tests/audio-settings.test.ts, tests/audio-url-ws.test.ts (suite 350/350).
 - [x] C3 README config table and voice section updated; dev deploy and live WS check.
+
+## Goal 13: per-host SSH MCP toggles and folder defaults (user m02073, 2026-12-05)
+- [x] 13.1 Each portal host is an MCP server `ssh-<host>` (tool `mcp__ssh-<host>__remote_exec`, host fixed). src/mcp.ts. Tests: tests/portal-mcp.test.ts, tests/ssh-hosts.test.ts.
+- [x] 13.2 Per-folder `enabledMcp` allowlist; new folders start with `[]`. src/workspace-config.ts (mcpDisabledFor), src/server.ts ("new" handler). Tests: tests/workspace-config.test.ts, tests/ssh-hosts.test.ts.
+- [x] 13.3 Host list refresh on portal host add/remove; ssh-<host> cannot be removed via mcp.json. Test: tests/ssh-hosts.test.ts.
+- [x] 13.4 Docs: docs/UPGRADING.md (rename, folder default), docs/DESIGN.md, docs/NOTES.md, README.
+- [~] 13.5 Live check on dev (2026-12-05): PARTIAL. Verified: new folders saved enabledMcp []; ssh-lab on saved; lab2/truenas off in the workspace reply. NOT done: running remote_exec on lab from a chat, and confirming the tool disappears when switched off (no model calls were made).
+- [x] 13.6 Dev cleanup (user m02485): removed sshcheck* test folders and their workspace-config entries; app restarted. Chat transcripts kept (see NOTES).
+
+## Plan: Allow always for pushes (agent_b, 2026-12-05)
+- [x] AA1 "Pushes without asking" is a per-chat setting: when on, git_push from that chat skips the approval card (the fast-forward check and transcript result still run). Approve card gets an "Allow always for this chat" choice (approve only, a rejection never turns it on). Turning it on or off needs the app token window; audited. Stored in DATA_DIR/push-allow.json (fail closed). Files: src/push-allowlist.ts, src/push-approval.ts, src/harness.ts, src/server.ts, public/push-view.js, public/app.js, public/index.html. Tests: tests/push-approval.test.ts (4 new). Branch agent/b-push-allow-always.
+
+## Investigation: agent b UI change (user m02552, 2026-12-05)
+- [ ] Confirm in a logged-in browser that the portal re-auth and secrets forms show/hide as intended after 23048de. Findings and status in docs/STATE.md.
+
+## Goal: app binds 0.0.0.0 by default (user m02610, 2026-12-05)
+- [x] compose.yaml app port `${APP_BIND:-0.0.0.0}`; preflight default 0.0.0.0 as an ok line (not warn); tests/preflight.test.ts updated; UPGRADING section 3 rewritten. Suite 373/373. Dev redeployed: 0.0.0.0:8787, healthz ok, LAN address returns 200.
+- [x] MG1 github_merge tool: merges an open agent/<name>-<task> PR into main with a merge commit pinned to the checked head SHA; grant-gated; refuses drafts, closed/merged PRs, non-main bases, bad heads. Files: src/github-merge.ts, src/harness.ts, tests/github-merge.test.ts (8). Branch agent/b-github-merge.
+
+## Plan: per-folder workspace confinement (user request, agent_b)
+Claimed: agent_b, branch agent/b-folder-confinement.
+Rule: a chat in folder F can use only /workspace/F (files and bash cwd). A per-folder switch "orchestrator"
+(default off in workspace-config.json, field `orchestrator`) lets chats in F see the parent /workspace and all its
+subdirectories. Chats with no folder keep the workspace root. The runner is the enforcer; the app sends the scope.
+- [x] C1 runner/confine.ts: pure decision (scope + candidate path -> allowed/refused), symlinks followed. Tests tests/confine.test.ts.
+- [x] C2 workspace-config: `orchestrator` boolean field (clean + check). Tests in tests/workspace-config.test.ts.
+- [x] C3 runner/server.ts: x-confine header (folder, orchestrator) checked on file ops, staging and exec cwd. Tests tests/runner-confine.test.ts.
+- [x] C4 app: send the scope with every runner call from the chat's folder setting (src/tools/remote-env.ts, src/harness.ts). Tests.
+- [x] C5 browser: "Orchestrator" checkbox in the workspace dialog, with a one-line explanation. Static test.
+- [ ] C6 docs: DESIGN.md trust boundary, NOTES, STATE. Typecheck + test, commit, PR, merge.

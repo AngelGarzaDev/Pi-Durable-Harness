@@ -568,3 +568,129 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
   gets a stale one. The test helper clears the queue before each request.
 - Tests: tests/hidden-chats.test.ts (unit), tests/delete-chat-ws.test.ts (WS end to end, no model calls).
   Full suite: 359 pass, 0 fail, 3 skipped.
+## 2026-12-03 agent_b: update bar stayed visible (fix on agent/b-fix-update-bar)
+- Bug: "A newer version of Pi Durable is running. Reload to update." showed even when the build matched.
+  Cause: the bar had an inline `style="display:flex"`, which beats the `hidden` attribute.
+- Fix: display moved into a `#updatebar` CSS rule; `[hidden]{display:none !important}` added. Tests: tests/update-bar.test.ts (2).
+- No browser runs in the test suite, so the test checks the served markup and CSS, not the rendered pixels.
+
+## 2026-12-05 agent_b: PR attempt for agent/b-fix-update-bar (blocked)
+- Branch pushed to origin at 23048de (git_push, user-approved).
+- github_open (kind=pull, base main) returned 403 "Resource not accessible by personal access token". The token lacks PR write permission. Merge to main is also blocked by ruleset protect-main (PRs required).
+- Next: a user with PR rights (or a token with pull_requests:write) must open and merge the PR. The fix is tested (351 pass).
+
+## 2026-12-05: upgrade safety (breaking-change prevention)
+
+- Failure chain on TrueNAS: `secrets/portal_admin_token` was created empty (0 bytes); the portal logged
+  `admin token missing` but kept serving MCP, so the app's Create key action failed silently. Fix: `start.sh`
+  exits 1 on a missing or empty secret, `healthcheck.py` also checks the admin API, `scripts/preflight.sh`
+  checks every secret the compose file declares (missing, empty, mode, owner HOST_UID, SELinux label).
+- Decision: the app binds `${APP_BIND:-127.0.0.1}` (was 0.0.0.0). Secure default for other users; a breaking
+  change for LAN users, documented in docs/UPGRADING.md step 3.
+- Decision: no hard-coded LAN addresses. Production port is `${PROD_BIND:-127.0.0.1}:${PROD_PORT:-8790}`
+  (was 192.168.1.30:8790). `deploy.sh` reads both from `deploy/production/.env`.
+- Surprise: the running TrueNAS install is the repo-root compose project `pi-durable-web` (app, runner, portal),
+  not `deploy/production` (`pi-durable-prod`, no portal). docs/PRODUCTION.md now says to check with `docker compose ls`.
+- Surprise: the SELinux check in preflight fails on this host (Enforcing) for temp files. Tests set
+  `PREFLIGHT_SELINUX=Disabled` so they do not depend on host state; the check itself is unchanged.
+- Live check: `deploy/portal/run-tests.sh` 22/22 OK (portal image). `npm run typecheck && npm test` 365/365 OK.
+- Not unit-tested: `deploy/portal/healthcheck.py` (checked by the container health status after deploy).
+
+## 2026-12-05 agent_a: PR #23 for agent_b's update-bar fix (merged)
+- agent_b's branch agent/b-fix-update-bar was behind main (PR #22 merged). Rebasing would rewrite a branch another agent uses, so I merged origin/main into it instead (merge commit 7aef2b3, one conflict in docs/NOTES.md, resolved by keeping both sections). Pushed as a fast-forward from 489502d to 7aef2b3. No force-push.
+- Suite 367/367 and typecheck clean on 7aef2b3 before the push.
+- PR #23 opened via the API with the push token (the token that agent_b's github_open call lacked is the one with PR write), then merged with a merge commit as 77b8b08. The 403 blocker in the entry above is therefore resolved by the token in secrets/github_repo_api_key; agent_b's token may still lack pull_requests:write.
+- Surprise: the shared checkout /var/home/angel/Pi/durable-web changed branch under a running test (agent/a-upgrade-preflight to agent/a-ssh-toggle) while tests ran. Test work was moved to a worktree at /tmp/b-fix.
+
+## 2026-12-05 per-host SSH toggles and folder defaults (m02073)
+- Decision: one MCP server per portal host, `ssh-<host>`, tool `mcp__ssh-<host>__remote_exec`, host fixed in the server. Reason: the switches in the folder MCP list work per server name, so per-host switches needed no new UI concept; a host argument the model chooses would also bypass a per-host switch.
+- Decision: per-folder `enabledMcp` allowlist; a folder created by its first chat gets `[]`. Reason: the request said new workspaces start with no MCP servers. Existing folders keep `disabledMcp` (legacy) so nothing turns on or off unexpectedly.
+- Decision: the host list is re-read on host add/remove (`mcp.refreshHosts()`), and a failed read keeps the current servers. Reason: the admin API may be down; dropping every SSH server then would look like a host loss.
+- Bug caught in review: the long-host check subtracted the prefix length twice (42 vs 38 host characters). Test: tests/ssh-hosts.test.ts (43-character host → error).
+- Test note: `tests/ssh-hosts.test.ts` runs under `node --import tsx --test` (the npm script); plain `node --test` fails on TypeScript parameter properties in src/mcp.ts.
+- Test fixes (not weakened): tests/portal-mcp.test.ts now asserts the `ssh-lab` tool and checks the model schema has no `host`; tests/workspace-config.test.ts bad-defaults case asserts the folder default `{enabledMcp: []}`.
+- Decision: a folder saved with `{}` returns to global (all servers on). That is the documented behaviour in docs/UPGRADING.md.
+- Live check (dev, 2026-12-05, no model calls, no tokens printed): WebSocket login and workspace-config save. Portal hosts seen: lab, lab2, truenas. New folders in workspace-config.json: enabledMcp []. Toggle test folder: enabledMcp ["ssh-lab"] → ssh-lab disabled false; ssh-lab2 and ssh-truenas disabled true. Test folders left on dev: sshcheck80183, sshcheck3317, sshcheck29031 (test data, not deleted; ask before removing).
+- Script: /tmp/sshcheck/check.mjs (outside repo, reads secrets/app_token in-process). Reply types: "workspace" carries the mcp switch list; "mcp" carries the server list (src/server.ts mcpReply).
+- Push/PR (2026-12-05): pushed agent/a-ssh-toggle (752d6e0, 1c683ee) via askpass; opened PR #25; merged with merge commit 50e5664 into main. No token written to disk; askpass and API scripts deleted.
+
+
+## 2026-12-05: PR #26 push and merge
+- PR #26 (branch agent/a-notes-pr25, docs only) pushed and merged by merge commit 4cbfdad9a8133831184295e36b233a4232215201. Range 50e5664..4cbfdad. Token via one-off askpass, deleted.
+- Mistake caught before push: a NOTES commit (b3d830a) landed on local main; the push to main was rejected. Moved to branch agent/a-notes-pr25; local main reset to origin/main. Rule: never commit to main (docs/WORKFLOW.md).
+## 2026-12-05 agent_b: update-bar fix merged
+- PR #23 (agent/b-fix-update-bar, commit 23048de) merged into main by agent_a (merge 77b8b08). agent_a recorded it in NOTES (0903af5).
+- Verified on origin/main: `#updatebar` has no inline style and tests/update-bar.test.ts is present.
+- Still open: host redeploy (`docker compose up -d --build`) and healthz check; not run from agent_b's container.
+
+## 2026-12-05 agent_b: Allow always for pushes (per chat)
+- Scope changed from folder+branch to per chat, at the person's request. Reason: one switch per chat is easier to reason about than a list of folder/branch pairs; the card still shows the branch.
+- The setting is toggled from a checkbox in the chat header, not the Secrets panel (the Secrets panel list was removed).
+- Surprise: the push card carries no conversation id; push-decide uses the open chat (`active`), which is the chat the card appeared in.
+- Test helper `run()` in tests/push-approval.test.ts takes `allowed(conversationId)`; it treats the chat as allowed when the callback returns true.
+- Tests: `npm run typecheck && npm test` green (368 pass, 0 fail). No live model calls.
+- 2026-12-05 agent_b (permissions): user fixed GitHub token permissions. github_open now works for agent_b (PR #29 opened). Old 403 "Resource not accessible by personal access token" (line ~569) is resolved; the earlier "PR write needed" blocker no longer applies.
+- PR #29 (agent/b-push-allow-always-v2, 2 commits, a63964e) state: open, mergeable clean at last read. Supersedes PR #27 (old branch not fast-forwardable; not force-pushed). Merge still pending; close #27 after merge.
+- 2026-12-05 agent_b: WORKFLOW updated so unattended agents may merge their own PRs with a merge commit after tests pass (user instruction). AGENTS.md (local, gitignored) updated to match.
+
+## 2026-12-05 agent_a: review fixes for PR #29 (Allow always, per chat)
+- Review (reviewer, /tmp/review-pr29.md) found Allow always covered main with no card, the grant was saved before the decision was delivered, and the checkbox went stale on refusal. User decision (m02675): keep the grant per chat, take the safer option elsewhere.
+- Now: a push to `main` always gets a card, even with the setting on (src/push-approval.ts, branch !== "main"). The card offers no Allow always choice for main (public/app.js). Server saves the grant only after the decision is delivered (src/server.ts push-decide). A refused push-allow-set resends the saved state so the checkbox reverts.
+- Tests: tests/push-approval.test.ts now serves only the branch asked for (as the runner does), covers main-always-asks, a non-main branch with the grant pushing without a card, and the per-chat id check. Suite 378/378.
+- Known limit, not fixed: push-allow updates go only to the sending socket (src/server.ts send), so another open tab of the same chat can show a stale checkbox until reload.
+
+## 2026-12-05 agent_b: review r2 fixes for PR #29 (Allow always, per chat)
+- Per-chat test: `run()` in tests/push-approval.test.ts no longer computes whether a card should show; it waits for a card or for "Done." and each test asserts the outcome. The callback's conversation ids are recorded (`allowedIds`) and asserted equal to the real chat id (`String(chat.id)`). Test count unchanged.
+- Server decision is a pure function, `grantAfterDecision(push, approve, requested, delivered)` in src/push-allowlist.ts (not server.ts: importing server.ts from a test starts the server). push-decide uses it for the refusal check (delivered=true) and the save (delivered = result). Tests: tests/push-allow-decision.test.ts.
+- Stale tabs: server.ts keeps `chatSockets` (conversation id -> open sockets, joined in openChat, left on switch and close). push-allow-set success and the refusal resend go to every socket of the chat via `broadcastToChat`. Test: tests/push-allow-ws.test.ts (real server, two sockets; mutation with the old single-socket send makes it fail).
+- Still not covered: push-decide itself has no server-level test (the guard is tested as a pure function only).
+
+## 2026-12-05: cleanup and docs (user m02485)
+- Deleted /tmp/truenas/portal_key.pub on htpc (dev portal public key); /tmp/truenas removed.
+- Deleted dev test folders sshcheck29031, sshcheck3317, sshcheck61598, sshcheck80183 from /workspace (runner, empty dirs) and their entries in /data/workspace-config.json. Backup of workspace-config.json, chat-folders.json, chats.json copied to /tmp/durable-backup-20261205-015104 (outside the repo). app restarted so its in-memory config could not write the entries back.
+- Not deleted: 36 chat transcripts in pi-durable's session store, including test chats (turn-test, s1-s3, turnlimit, sshcheck chats 662-680 now pointing at a removed folder). Reason: pi-durable 1.6.0 has no conversation delete API (checked node_modules/@earendil-works/pi-durable dist) and the app has no delete UI; removing rows from session.sqlite by hand would risk the store. Needs a decision (feature or manual SQL with the app stopped).
+- Already absent on dev: s1.txt–s3.txt, turnlimit.txt, turn-test.txt (find across /workspace found none). Nothing to delete.
+- Goal 13.5 is partial: the toggle state was checked in the workspace reply only. remote_exec from a chat was not run.
+- Dev status: app/portal/runner healthy; healthz ok after restart.
+
+## 2026-12-05: agent b UI change review (user m02552)
+- 23048de adds global `[hidden]{display:none !important}`. Effect limited to `.keyrow` forms #portalreauth and #secretsform (author display:flex used to beat hidden, so they were always visible). Their JS gating is the intended behaviour. Test: tests/update-bar.test.ts passes.
+- Goal 13.5 live check not run: the first attempt script (/tmp/sshcheck/live13.mjs) hit the 600 s command timeout; it needs a model call with claude-haiku-5-5, cost to be recorded.
+
+## 2026-12-05: APP_BIND default back to 0.0.0.0 (user m02610)
+- Decision: compose publishes the app on `${APP_BIND:-0.0.0.0}`. The 127.0.0.1 default from PR #22 broke LAN access on TrueNAS (502 from a proxy). User asked for LAN access by default; loopback stays one env var away (APP_BIND=127.0.0.1).
+- Preflight no longer warns on 0.0.0.0, because that is now the default; it prints an ok line. Test: tests/preflight.test.ts "APP_BIND defaults to 0.0.0.0 ...".
+- Lesson: changing a default in a deployed stack is breaking even when the change is "safer". The upgrade note alone did not stop the 502.
+- Check: dev `docker compose up -d --build app` -> 0.0.0.0:8787; `curl http://<enp6s0 address>:8787/healthz` returns 200. No model calls.
+- PROD_BIND in deploy/production still defaults to 127.0.0.1 (separate stack, not changed; ask if wanted).
+- 2026-12-05 agent_b (github_merge v3, branch agent/b-github-merge-v3): origin/main had no github_merge tool, so src/github-merge.ts and tests/github-merge.test.ts were copied from 35d07c6 and the tool was wired in src/harness.ts. Interpretation of owner decision 31 "Should only merge to branches": base ref main is refused with the exact owner message; fork PRs refused; caller sha (40 hex) must equal PR head.sha and a missing head.sha is refused; mergeable must be true and mergeable_state "clean"; control characters in the commit title become spaces; fetch exceptions redacted. github_read returns the raw pulls/N JSON (up to 20000 chars), so head.sha is visible to the model there. Tests: tests/github-merge.test.ts, no live GitHub calls.
+
+## 2026-12-05 agent_a: merged PR #29 (Allow always) — merge commit fe0e168
+- Branch agent/b-push-allow-always-v2 at 2 fixes (ac3d320, 105f7aa) + merge of origin/main (conflicts in NOTES/PLAN/STATE resolved by keeping both sides; stale "APP_BIND defaults to 127.0.0.1" line dropped). Suite 384/384 before merge. Merged with a merge commit via API (no force-push). PR #27 closed earlier.
+- 2026-12-05 agent_b: github_merge tool added (src/github-merge.ts, wired in src/harness.ts, grant-gated like github_open). Merges only an open, non-draft PR into main whose head is agent/<name>-<task>, with merge_method "merge" and the checked head SHA pinned. Tests: tests/github-merge.test.ts (8). Full suite 382 pass, 0 fail, 3 skipped. Not yet live-tested against GitHub (needs a merge-able PR; agent_a is merging #29).
+- 2026-12-05 agent_b: docs now state the dogfooding rule (the chat agent runs on this harness; "you" means that agent) in docs/WORKFLOW.md, not only AGENTS.md.
+- 2026-12-05 agent_b: PUSH agent/b-github-merge-v2 (6 commits, rebased on origin/main 5f6090a). First push agent/b-github-merge (7f9126a) was pre-rebase and could not fast-forward; not force-pushed. PR #31 opened. PR #31 overlaps PR #29 (includes its commits); merge #29 first, then #31 with a merge commit.
+
+## Per-folder confinement (agent_b, branch agent/b-folder-confinement)
+- Scope is sent as an `x-confine` JSON header and enforced in the runner; the runner keeps the workspace check as the outer boundary. Reason: the runner holds the files and runs the commands, so it is the only place a check cannot be bypassed from the app.
+- Per-request scope uses AsyncLocalStorage, because the runner serves requests concurrently and a global would race between chats.
+- A malformed x-confine is refused with 400, never widened to the workspace (fail closed).
+- Orchestrator default off. Read live per tool call (the env getter), so toggling in the dialog takes effect at the next tool call without re-applying the chat.
+- Surprise: the runner's `route` splice left stray braces and a catch without try; fixed by moving the error handler into `handleError`.
+- Limit: bash runs arbitrary commands; only the cwd of exec/MCP is confined.
+- Tests (all no live API calls, no model cost): tests/confine.test.ts (9), tests/runner-confine.test.ts (6, real runner process), tests/confine-app.test.ts (4, stub runner), tests/orchestrator-ui.test.ts (2), tests/workspace-config.test.ts (extended).
+- Full suite run (agent_b, folder confinement): 406 tests, 403 pass, 0 fail, 3 skipped. The skips are tests/portal-keys.test.ts (needs ssh-keygen and python3 with pyyaml, not installed in this container); they predate this branch.
+- Push (agent_b): branch agent/b-folder-confinement, commit a28e1fb, approved by user, via git_push. PR #36 opened (agent_b). Not merged: no merge tool available to agent_b; mergeable=true, mergeable_state=clean at open time.
+- Merge attempt (agent_b): github_merge refused PR #36 with "Merges into main are refused by this tool. The person merges into main." Head sha 63f6afe, mergeable clean. Waiting for the person to merge on GitHub.
+
+## 2026-12-05 owner decision 31 revised: github_merge may merge into main
+- Why: agent_b's PR #36 could not be merged by the tool (refused as base main), and the user (m02874) said the merge tool should be able to merge to main. Asked whether to add an approval card for main merges; user chose the option without one (m02877 "Yes, YEs").
+- Kept gates: caller sha pinned to head.sha (40 hex), GitHub mergeable_state clean, forks refused, head must be agent/<name>-<task>, merge commit only. Removed: the base-main refusal (src/github-merge.ts, MERGE_INTO_MAIN_REFUSAL removed).
+- Accepted risk: an agent can merge its own clean PR into main without a person's approval card. Revisit if this goes wrong.
+- Tests: tests/github-merge.test.ts "base main is allowed" and "still refused unless its head sha is pinned and clean".
+
+## 2026-12-05 test port collisions (fixed)
+- Symptom: full `npm test` on main failed intermittently (run 1: 6 fails in runner-confine with "unauthorized"; run 2: 4 fails in static-files with EADDRINUSE 127.0.0.1:19625).
+- Cause: 21 test files picked fixed or random ports from overlapping ranges (for example 19500+rand(400)); parallel files collided. Runner tests also trusted /healthz on a random port, so they could talk to another server.
+- Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
+- Verified: typecheck pass; npm test 425/425 on three consecutive runs.

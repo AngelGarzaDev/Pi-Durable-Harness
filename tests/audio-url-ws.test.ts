@@ -8,6 +8,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { freePort } from "./helpers/free-port.ts";
 
 const TOKEN = "u".repeat(40);
 let fake: Server;
@@ -69,7 +70,7 @@ before(async () => {
 	const addr = fake.address();
 	fakeUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
 	// The env default is off (empty). The GUI turns it on.
-	app = await startApp(19500 + Math.floor(Math.random() * 90), "");
+	app = await startApp(await freePort(), "");
 });
 
 after(() => { app?.ws.close(); app?.child.kill(); fake?.close(); });

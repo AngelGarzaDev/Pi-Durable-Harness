@@ -31,7 +31,7 @@ services:
       AUDIO_URL: ${AUDIO_URL:-}
     secrets: [anthropic_api_key, app_token, runner_token, master_key, portal_token, portal_admin_token]
     volumes: ["app-data:/data"]
-    # Listens on all host interfaces by default (LAN access). Set APP_BIND=127.0.0.1 to keep it local only.
+    # Published on all interfaces by default (LAN access). Set APP_BIND=127.0.0.1 in .env to keep it on this machine only.
     ports: ["${APP_BIND:-0.0.0.0}:8787:8787"]
     networks: [edge, tools]
     depends_on:

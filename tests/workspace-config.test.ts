@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "../src/workspace-config.js";
 import type { ModelInfo } from "../src/settings.js";
+import { freePort } from "./helpers/free-port.ts";
 
 const models: Record<string, ModelInfo> = {
 	big: { id: "big", name: "Big", contextWindow: 200000 },
@@ -44,6 +45,10 @@ test("voice tools: a boolean, off unless the folder turns it on", () => {
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: true }, global, lookup), { config: { voiceTools: true } });
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: false }, global, lookup), { config: { voiceTools: false } });
 	assert.match((checkWorkspaceConfig({ voiceTools: "yes" }, global, lookup) as { error: string }).error, /on or off/);
+	// Orchestrator defaults to off (absent) and is kept only as a real boolean.
+	assert.deepEqual(checkWorkspaceConfig({ orchestrator: true }, global, lookup), { config: { orchestrator: true } });
+	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "no orchestrator field means confined");
+	assert.match((checkWorkspaceConfig({ orchestrator: "yes" }, global, lookup) as { error: string }).error, /Orchestrator must be on or off/);
 });
 
 test("store: save and load round-trip; bad entries dropped", () => {
@@ -57,7 +62,7 @@ test("store: save and load round-trip; bad entries dropped", () => {
 });
 
 // ---- WebSocket path ----
-const PORT = 20300 + Math.floor(Math.random() * 300);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "c".repeat(40);
 let child: ChildProcess;
@@ -140,7 +145,8 @@ test("bad defaults are refused and nothing is saved", async () => {
 	await ask({ type: "new", folder: "cfgws" }, "open");
 	const reply = await ask({ type: "workspace-config", folder: "cfgws", config: { maxTurns: 0 } }, "error");
 	assert.match(reply.message, /Max tool rounds/);
-	assert.equal(loadWorkspaceConfigs(join(dataDir, "data")).cfgws, undefined);
+	// The folder was created by its first chat, which starts with no MCP servers on. The bad defaults were not saved.
+	assert.deepEqual(loadWorkspaceConfigs(join(dataDir, "data")).cfgws, { enabledMcp: [] });
 });
 
 test("defaults are saved, reported as effective values, and disable MCP names", async () => {

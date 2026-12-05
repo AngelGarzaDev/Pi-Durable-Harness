@@ -21,8 +21,19 @@ export const PORTAL_SERVER = "portal";
  * re-auth, fingerprint confirmation or audit log).
  */
 export const PORTAL_ALLOWED_TOOLS: ReadonlySet<string> = new Set(["remote_exec"]);
-export type PortalConfig = { url: string; tokenFile: string };
-export type ServerStatus = { name: string; kind: "stdio" | "http" | "builtin"; state: ServerState; toolCount: number; error?: string; exposure: "direct" | "hidden"; description?: string };
+// hosts() lists the host names the portal knows. Each one becomes its own server, ssh-<host>, so it can be switched on or off.
+export type PortalConfig = { url: string; tokenFile: string; hosts?: () => Promise<string[]> };
+export const SSH_PREFIX = "ssh-";
+// The remote_exec schema without the host argument: the host is fixed per ssh-<host> server.
+function sshSchema(input: unknown): Record<string, unknown> {
+	const schema = structuredClone((input ?? { type: "object", properties: {} }) as Record<string, any>);
+	if (schema.properties) delete schema.properties.host;
+	if (Array.isArray(schema.required)) schema.required = schema.required.filter((r: string) => r !== "host");
+	return schema;
+}
+// Model tool names are limited to 64 characters: mcp__<server>__<tool>.
+const MAX_TOOL_NAME = 64;
+export type ServerStatus = { name: string; kind: "stdio" | "http" | "builtin" | "ssh"; state: ServerState; toolCount: number; error?: string; exposure: "direct" | "hidden"; description?: string };
 
 type Live = {
 	entry: McpEntry;
@@ -38,6 +49,8 @@ export class McpManager {
 	private live = new Map<string, Live>();
 	private portalRetry?: NodeJS.Timeout;
 	private readonly builtin = new Map<string, BuiltinServer>();
+	// Runs when the set of servers changes (a server or portal host added, removed or connected), so chats can be re-applied.
+	onChange?: () => void;
 	constructor(
 		private readonly registry: Registry<any>,
 		private readonly path: string,
@@ -49,9 +62,9 @@ export class McpManager {
 		for (const b of builtins) this.builtin.set(b.name, b);
 	}
 
-	// Names owned by code: built-in servers, and "portal" when it is configured. mcp.json cannot use them.
+	// Names owned by code: built-in servers, "portal" and the ssh-<host> names when the portal is configured. mcp.json cannot use them.
 	private isReserved(name: string): boolean {
-		return this.builtin.has(name) || (name === PORTAL_SERVER && this.portal !== undefined);
+		return this.builtin.has(name) || (this.portal !== undefined && (name === PORTAL_SERVER || name.startsWith(SSH_PREFIX)));
 	}
 
 	// Loads mcp.json and starts every enabled server. Failures are recorded per server, never thrown.
@@ -87,14 +100,17 @@ export class McpManager {
 		await this.stopOne(name);
 		const checked = readMcpConfig(this.path).entries.find((e) => e.name === name);
 		if (checked) await this.startOne(checked);
+		this.onChange?.();
 		return undefined;
 	}
 
 	async remove(name: string): Promise<string | undefined> {
+		if (this.live.get(name)?.status.kind === "ssh") return `"${name}" follows the portal's host list; remove the host under Remote access.`;
 		if (this.isReserved(name)) return `"${name}" is a built-in server; it cannot be removed.`;
 		const err = removeServer(this.path, name);
 		if (err) return err;
 		await this.stopOne(name);
+		this.onChange?.();
 		return undefined;
 	}
 
@@ -104,7 +120,9 @@ export class McpManager {
 		const b = this.builtin.get(name);
 		if (b) await this.startBuiltin(b);
 		else if (name === PORTAL_SERVER && this.portal) await this.startPortal();
+		else if (l.status.kind === "ssh") { await this.stopOne(name); await this.refreshHosts(); }
 		else await this.startOne(l.entry);
+		this.onChange?.();
 		return undefined;
 	}
 
@@ -138,7 +156,8 @@ export class McpManager {
 		const cfg = this.portal!;
 		clearTimeout(this.portalRetry);
 		await this.stopOne(PORTAL_SERVER);
-		const status: ServerStatus = { name: PORTAL_SERVER, kind: "http", state: "connecting", toolCount: 0, exposure: "direct", description: "Remote machines over SSH (portal-mcp-server)." };
+		// The portal entry only holds the connection. Its tools are used through the per-host ssh-<host> servers.
+		const status: ServerStatus = { name: PORTAL_SERVER, kind: "http", state: "connecting", toolCount: 0, exposure: "direct", description: "Remote machines over SSH (portal-mcp-server). Switch each host on or off under its ssh-<host> entry." };
 		const live: Live = { entry: { name: PORTAL_SERVER, config: { url: cfg.url } } as McpEntry, status, tools: [], extension: defineExtension({ name: `mcp:${PORTAL_SERVER}`, tools: [] }) };
 		this.live.set(PORTAL_SERVER, live);
 		try {
@@ -147,17 +166,79 @@ export class McpManager {
 			const tools = await this.httpConnect(live, { url: cfg.url, headers: { authorization: `Bearer ${token}` } } as McpServerConfig & { url: string; headers: Record<string, string> }, 120);
 			const allowed = tools.filter((t) => PORTAL_ALLOWED_TOOLS.has(t.name));
 			live.tools = allowed;
-			live.extension = defineExtension({ name: `mcp:${PORTAL_SERVER}`, tools: allowed.map((t) => this.toolFor(PORTAL_SERVER, t, "direct", live)) });
-			this.registry.install(live.extension);
 			status.toolCount = allowed.length;
 			status.state = "ready";
+			await this.refreshHosts();
+			this.onChange?.();
 		} catch (error) {
 			status.state = "error";
 			status.error = error instanceof Error ? error.message : String(error);
+			await this.refreshHosts();
 			// The portal container may still be starting: retry every 10 s until it connects or is reconfigured.
 			this.portalRetry = setTimeout(() => void this.startPortal(), 10_000);
 			this.portalRetry.unref();
 		}
+	}
+
+	// Brings the ssh-<host> servers in line with the portal's host list. Hosts that disappear are removed; new hosts start.
+	// While the portal is not ready, no ssh-<host> servers exist. A failed host list keeps the current servers.
+	async refreshHosts(): Promise<void> {
+		const portal = this.live.get(PORTAL_SERVER);
+		let hosts: string[] = [];
+		if (portal?.status.state === "ready" && this.portal?.hosts) {
+			try { hosts = await this.portal.hosts(); } catch { return; }
+		}
+		let changed = false;
+		for (const name of [...this.live.keys()]) {
+			if (this.live.get(name)?.status.kind !== "ssh") continue;
+			if (!hosts.includes(name.slice(SSH_PREFIX.length))) { await this.stopOne(name); changed = true; }
+		}
+		for (const host of hosts) {
+			if (this.live.has(SSH_PREFIX + host)) continue;
+			await this.startSsh(host, portal!);
+			changed = true;
+		}
+		if (changed) this.onChange?.();
+	}
+
+	// One server per portal host. Its only tool is remote_exec with the host argument fixed to this host, so the model cannot pick another host.
+	private async startSsh(host: string, portal: Live): Promise<void> {
+		const name = SSH_PREFIX + host;
+		const status: ServerStatus = { name, kind: "ssh", state: "connecting", toolCount: 0, exposure: "direct", description: `Run commands on ${host} over SSH.` };
+		const live: Live = { entry: { name, config: {} } as McpEntry, status, tools: [], extension: defineExtension({ name: `mcp:${name}`, tools: [] }) };
+		this.live.set(name, live);
+		const remote = portal.tools.find((t) => t.name === "remote_exec");
+		if (!remote) { status.state = "error"; status.error = "The portal does not offer remote_exec."; return; }
+		const toolName = `mcp__${name}__${remote.name}`;
+		if (toolName.length > MAX_TOOL_NAME) {
+			status.state = "error";
+			// The host is the only variable part of the tool name, so this is the longest host that fits.
+			const max = MAX_TOOL_NAME - `mcp__${SSH_PREFIX}__${remote.name}`.length;
+			status.error = `Host name is too long for a model tool name (max ${max} characters).`;
+			return;
+		}
+		const tool = { ...remote, name: remote.name, inputSchema: sshSchema(remote.inputSchema) } as Tool;
+		const def = defineTool({
+			name: toolName,
+			description: `Run a command on ${host}. ${remote.description ?? ""}`.trim(),
+			parameters: unsafe<Record<string, unknown>>((tool.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>),
+			callers: ["model"],
+			execute: async (args: Record<string, unknown>) => {
+				const client = this.live.get(PORTAL_SERVER)?.client;
+				if (!client) return { output: [{ type: "text", text: "The portal is not connected." }] as any, isError: true };
+				try {
+					const result = await client.callTool("remote_exec", { ...args, host }, { timeoutMs: 60_000 });
+					return { output: toLlmContent(result) as any, isError: result.isError === true };
+				} catch (error) {
+					return { output: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] as any, isError: true };
+				}
+			},
+		} as any);
+		live.tools = [tool];
+		live.extension = defineExtension({ name: `mcp:${name}`, tools: [def] });
+		this.registry.install(live.extension);
+		status.toolCount = 1;
+		status.state = "ready";
 	}
 
 	// Starts a built-in server as a local stdio child with a minimal environment (nothing is inherited, so no API key).
