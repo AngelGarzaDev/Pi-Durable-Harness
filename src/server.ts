@@ -26,6 +26,7 @@ import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativ
 import { createHash, randomBytes } from "node:crypto";
 import { ANTHROPIC_SECRET_NAME, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
+import { isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
@@ -69,7 +70,9 @@ type ClientMessage =
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
 	| { type: "answer"; taskId: number; key: string; text: string }
-	| { type: "push-decide"; taskId: number; key: string; approve: boolean }
+	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
+	// Allow always for pushes (src/push-allowlist.ts). Changing or removing one needs the app token again, like secrets.
+	| { type: "push-allow-set"; on: boolean }
 	// Anthropic key from the browser. The key is only ever sent TO the server; no message returns it.
 	| { type: "auth-status" }
 	| { type: "build-status" }
@@ -627,7 +630,7 @@ wss.on("connection", async (socket: WebSocket) => {
 		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
-		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "" });
+		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
 	};
 	try {
 		await openChat(root);
@@ -829,9 +832,31 @@ wss.on("connection", async (socket: WebSocket) => {
 				const open = pendingPushes(watch?.value.docs);
 				const push = open.find((p) => p.taskId === msg.taskId && p.key === msg.key);
 				if (!push) return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That push is no longer waiting for approval." });
-				const result = await harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve: msg.approve === true }, context);
-				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve: msg.approve === true });
+				// Allow always turns on this chat's setting. It is saved only with an approval, needs the app token window,
+				// and is audited. A rejection never turns it on.
+				const approve = msg.approve === true;
+				const allowAlways = approve && msg.allowAlways === true;
+				if (allowAlways) {
+					if (!isReauthed(reauthAt, Date.now())) {
+						auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+						return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "Enter the app token again to allow pushes always." });
+					}
+					saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), true));
+					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for chat ${active.id}` });
+				}
+				const result = await harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve }, context);
+				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve, allowAlways });
 				else send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
+			} else if (msg.type === "push-allow-set") {
+				// The chat's Allow always setting, changed from the chat. Needs the app token window, like secret changes.
+				const on = msg.on === true;
+				if (!isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+					return send({ type: "error", message: "Enter the app token again to change push permissions." });
+				}
+				saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), on));
+				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for chat ${active.id}` });
+				send({ type: "push-allow", conversationId: String(active.id), on });
 			} else if (msg.type === "compact") {
 				await active.compact(typeof msg.instructions === "string" ? msg.instructions : undefined, context);
 			} else if (msg.type === "build-status") {

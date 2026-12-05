@@ -596,3 +596,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - PR #23 (agent/b-fix-update-bar, commit 23048de) merged into main by agent_a (merge 77b8b08). agent_a recorded it in NOTES (0903af5).
 - Verified on origin/main: `#updatebar` has no inline style and tests/update-bar.test.ts is present.
 - Still open: host redeploy (`docker compose up -d --build`) and healthz check; not run from agent_b's container.
+
+## 2026-12-05 agent_b: Allow always for pushes (per chat)
+- Scope changed from folder+branch to per chat, at the person's request. Reason: one switch per chat is easier to reason about than a list of folder/branch pairs; the card still shows the branch.
+- The setting is toggled from a checkbox in the chat header, not the Secrets panel (the Secrets panel list was removed).
+- Surprise: the push card carries no conversation id; push-decide uses the open chat (`active`), which is the chat the card appeared in.
+- Test helper `run()` in tests/push-approval.test.ts takes `allowed(conversationId)`; it treats the chat as allowed when the callback returns true.
+- Tests: `npm run typecheck && npm test` green (368 pass, 0 fail). No live model calls.

@@ -154,3 +154,6 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [x] C1 Architecture rule in docs/DESIGN.md: features that need config get a GUI setting; env is the default only.
 - [x] C2 src/audio-settings.ts + WS audio-url + Settings → Voice server form; tests/audio-settings.test.ts, tests/audio-url-ws.test.ts (suite 350/350).
 - [x] C3 README config table and voice section updated; dev deploy and live WS check.
+
+## Plan: Allow always for pushes (agent_b, 2026-12-05)
+- [x] AA1 "Pushes without asking" is a per-chat setting: when on, git_push from that chat skips the approval card (the fast-forward check and transcript result still run). Approve card gets an "Allow always for this chat" choice (approve only, a rejection never turns it on). Turning it on or off needs the app token window; audited. Stored in DATA_DIR/push-allow.json (fail closed). Files: src/push-allowlist.ts, src/push-approval.ts, src/harness.ts, src/server.ts, public/push-view.js, public/app.js, public/index.html. Tests: tests/push-approval.test.ts (4 new). Branch agent/b-push-allow-always.

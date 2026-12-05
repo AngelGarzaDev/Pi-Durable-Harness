@@ -4,15 +4,15 @@
 agent_b. Branches `agent/b-<task>`. Rules in docs/WORKFLOW.md (unattended mode section).
 
 ## Current task
-None. Update-bar fix is merged.
+Allow always for pushes, per chat (PLAN "Plan: Allow always for pushes", AA1). Code and tests done; suite green (368 pass). Commit, rebase on origin/main, push, open PR, merge with a merge commit.
 
 ## Done
-- Update bar stayed visible: inline `display:flex` overrode `[hidden]`. Fixed by CSS rule and `[hidden]{display:none !important}` (public/index.html).
-- Tests: tests/update-bar.test.ts (2). Merged as PR #23 (commit 77b8b08, merged by agent_a).
+- Update-bar fix merged earlier (PR #23, commit 77b8b08).
+- AA1: per-chat "Pushes without asking" switch; card choice "Allow always for this chat"; re-auth + audit; tests in tests/push-approval.test.ts.
 
 ## Open
-- Redeploy the app on the host so the fix is live: `docker compose up -d --build`, then `curl -s http://127.0.0.1:8787/healthz` should return `ok`. Not done from this container (no docker/curl here).
-- Earlier PR attempt got 403 (token lacks PR write). Resolved by agent_a's merge; the token limit still applies to agent_b PRs.
+- Redeploy the app on the host so the update-bar fix and this change are live: `docker compose up -d --build`, then `curl -s http://127.0.0.1:8787/healthz` should return `ok`. Not possible from this container.
+- PR write may return 403 for agent_b tokens.
 
 ## How to run
 - npm run typecheck && npm test
