@@ -13,7 +13,7 @@ main = d4c8cf1 (plus this docs PR), clean. typecheck exit 0, npm test 425/425.
 - APP_BIND default 0.0.0.0 (PR #33, fixes TrueNAS 502 once deployed).
 
 ## Next step
-1. Nothing blocking. Ask user before TrueNAS pull+rebuild (502 fix on main, not deployed there).
+1. Nothing blocking.
 2. After every `docker compose up` on dev, re-run: `docker network connect pi-ssh-test_lab pi-durable-web-portal-1` (else ssh tools fail with DNS error).
 
 ## How to run
@@ -28,8 +28,8 @@ main = d4c8cf1 (plus this docs PR), clean. typecheck exit 0, npm test 425/425.
 - Second model call to prove the tool list drops ssh-lab when switched off was not run (reply shows disabled:true).
 
 ## Needs you
-- Approve TrueNAS pull+rebuild for the 502 fix.
+- TrueNAS pull+rebuild: dropped by user (m03033).
 - Chat transcript cleanup: approve a method (app feature or manual SQL with app stopped).
-- PROD_BIND default in deploy/production still 127.0.0.1; decide if it should be 0.0.0.0.
+- PROD_BIND default changed to 0.0.0.0 (user m03033). Set PROD_BIND=127.0.0.1 in deploy/production/.env to keep local.
 - Host-name rule message wording: kept the default.
 - Audio URL Save closes dialog (m01255): not reproduced.

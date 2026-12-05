@@ -690,3 +690,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - First run failed: tool error "[Errno -2] Name or service not known". Cause: the portal container was on pi-durable-web_egress and tools only, not on pi-ssh-test_lab, so pi-ssh-test-target-1 (hosts.yaml host for ssh-lab) did not resolve. Fix (dev only, per STATE re-attach note): `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`. The portal then resolved it at 172.26.0.3.
 - Second run: remote_exec returned stdout "f994709147ad", exit 0. Switching off: workspace reply shows ssh-lab disabled:true. Not verified: a second model call proving the tool is absent from the model's tool list (plan said no extra call).
 - Lesson: after every `docker compose up` for the harness, re-run `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`, or SSH tools fail with DNS errors.
+
+## 2026-12-05 PROD_BIND default is 0.0.0.0 (user m03033)
+- Decision: production publishes on all interfaces by default, like APP_BIND (PR #33), so the LAN can reach it. Set PROD_BIND=127.0.0.1 to keep it local.
+- Changed: deploy/production/compose.yaml (`${PROD_BIND:-0.0.0.0}`), docs/PRODUCTION.md, docs/UPGRADING.md. deploy.sh already maps 0.0.0.0 to 127.0.0.1 for its health check, so no script change.
+- Not deployed to production: the user has not asked for a prod deploy. The next prod deploy will bind 0.0.0.0 unless PROD_BIND is set in deploy/production/.env.
+- TrueNAS pull and rebuild dropped at user request (m03033). No delete API for chats is planned by agent_b.
