@@ -901,3 +901,22 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - A pin is only accepted for a folder some chat uses (same rule as workspace-config). The no-folder group cannot be pinned.
 - Pinned folders keep the saved pin order at the top; unpinned folders keep the newest-first order below.
 - public/folder-pins.js is pure (no DOM); src/folder-pins.ts mirrors pinnedSet/pinnedMove for the server; the test checks both agree.
+
+## 2026-12-05 token-usage design review (agent_b, read-only, no live calls)
+Question from user: the app seems to use an abnormal amount of tokens. Reviewed the design; no code changed.
+Measured (no model call; faux provider and registry probe, throwaway script removed):
+- Fixed overhead per request: 9 tool schemas about 4,600 chars (~1,150 tokens) + system instructions 1,650 chars (~410 tokens). About 1,600 tokens before any chat history. Largest tools: edit (~1,150 chars), read (~650), compress (~550), bash (~520), ask_user (~510).
+- Surprise: pi-durable's beforeRequest hook sees only messages; tools are added later. Payload capture needs beforeProviderRequest, and the faux provider gives an empty payload, so a wire-size measurement needs a live call.
+Findings (cost drivers, most to least likely to matter):
+1. Full history resent every turn. src/harness.ts withoutMessageThreads() turns off pi-ai's message threads (Anthropic server-side continuation) on purpose, so every request carries the whole transcript. Cost is cache-read priced only if the prefix stays byte-identical; prompt caching is applied to the last user/tool-result block (pi-ai anthropic-messages.js ~line 1407).
+2. Chat length grows without bound until the context limit. Default contextLimit is 100,000 tokens (src/settings.ts). Every turn in a long chat pays for up to that many input tokens (cache read) plus the new tokens. Lowering the default is the single biggest lever.
+3. Extra model calls per answer: Review (src/review.ts) makes a second full call on every answer when on, plus one retry on FAIL (up to 3 calls per answer). Keep-going (src/keep-going-hook.ts) runs up to 5 extra continues (cap 20) per request, each a full-context call. Both are off by default.
+4. Tool results are re-sent on every later turn. read/bash outputs stay in history until folded or compacted. billion-context folding replaces compaction by default (BC6), so a long chat is only shrunk by folding, which relies on the model calling compress (nudge at 60%/85%).
+5. Max tool rounds (maxTurns, default 50) multiplies cost: each tool round is a full request. A runaway loop costs up to 50 full-context calls.
+6. Minor: estimateTokens (JSON length / 4) runs per request in CPU only, no token cost. The per-request nudge is appended at the end, so it does not break the cache prefix.
+Suggested changes (not made; need user decision):
+- Lower the default contextLimit (e.g. 30-40k) or make it a per-folder choice; fewer tokens re-sent per turn.
+- Turn on message threads for api.anthropic.com only if the endpoint supports `continue` reliably; measure before changing (the previous behaviour was reverted because tools disappeared, see comment in harness.ts).
+- Show per-chat token usage (input, cache read, output) in the UI so the cost is visible; the transcript already sums usage per message (NOTES 2026-12-05 BC6 live check).
+- Keep review and keep-going off by default (already true); warn in UI that each is an extra call.
+- Trim tool descriptions (edit is largest); small saving (~1k chars).
