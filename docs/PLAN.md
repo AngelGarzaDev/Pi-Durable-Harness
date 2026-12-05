@@ -171,3 +171,16 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 
 ## Goal: app binds 0.0.0.0 by default (user m02610, 2026-12-05)
 - [x] compose.yaml app port `${APP_BIND:-0.0.0.0}`; preflight default 0.0.0.0 as an ok line (not warn); tests/preflight.test.ts updated; UPGRADING section 3 rewritten. Suite 373/373. Dev redeployed: 0.0.0.0:8787, healthz ok, LAN address returns 200.
+- [x] MG1 github_merge tool: merges an open agent/<name>-<task> PR into main with a merge commit pinned to the checked head SHA; grant-gated; refuses drafts, closed/merged PRs, non-main bases, bad heads. Files: src/github-merge.ts, src/harness.ts, tests/github-merge.test.ts (8). Branch agent/b-github-merge.
+
+## Plan: per-folder workspace confinement (user request, agent_b)
+Claimed: agent_b, branch agent/b-folder-confinement.
+Rule: a chat in folder F can use only /workspace/F (files and bash cwd). A per-folder switch "orchestrator"
+(default off in workspace-config.json, field `orchestrator`) lets chats in F see the parent /workspace and all its
+subdirectories. Chats with no folder keep the workspace root. The runner is the enforcer; the app sends the scope.
+- [x] C1 runner/confine.ts: pure decision (scope + candidate path -> allowed/refused), symlinks followed. Tests tests/confine.test.ts.
+- [x] C2 workspace-config: `orchestrator` boolean field (clean + check). Tests in tests/workspace-config.test.ts.
+- [x] C3 runner/server.ts: x-confine header (folder, orchestrator) checked on file ops, staging and exec cwd. Tests tests/runner-confine.test.ts.
+- [x] C4 app: send the scope with every runner call from the chat's folder setting (src/tools/remote-env.ts, src/harness.ts). Tests.
+- [x] C5 browser: "Orchestrator" checkbox in the workspace dialog, with a one-line explanation. Static test.
+- [ ] C6 docs: DESIGN.md trust boundary, NOTES, STATE. Typecheck + test, commit, PR, merge.

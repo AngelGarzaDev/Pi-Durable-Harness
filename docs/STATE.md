@@ -1,8 +1,8 @@
 # STATE (2026-12-05)
 
 ## Current task
-None open. Goal 13 (per-host SSH MCP toggles, folder defaults) is merged (PR #25, merge 50e5664). Docs cleanup
-and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
+Per-folder confinement (PLAN C1-C6) is complete and pushed. PR #36 is open, clean and mergeable against main.
+Waiting for: merge of PR #36 (merge commit). No merge tool is available to agent_b; a person merges it on GitHub.
 
 ## Done
 - Each portal host is an MCP server `ssh-<host>` with tool `mcp__ssh-<host>__remote_exec` (host fixed by the server). src/mcp.ts.

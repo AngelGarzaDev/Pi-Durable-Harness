@@ -1,0 +1,92 @@
+// Starts the real runner and checks that the x-confine scope limits file operations and exec cwd per chat.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const TOKEN = "c".repeat(48);
+const PORT = 18000 + Math.floor(Math.random() * 1000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const ALPHA = { folder: "alpha", orchestrator: false };
+const ORCH = { folder: "alpha", orchestrator: true };
+let child: ChildProcess;
+
+before(async () => {
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdw-runner-confine-")));
+	const workspace = join(base, "workspace");
+	mkdirSync(join(workspace, "alpha"), { recursive: true });
+	mkdirSync(join(workspace, "beta"));
+	writeFileSync(join(workspace, "notes.txt"), "parent-note");
+	writeFileSync(join(workspace, "alpha", "mine.txt"), "alpha-own");
+	writeFileSync(join(workspace, "beta", "theirs.txt"), "beta-secret");
+	const tokenFile = join(base, "runner_token");
+	writeFileSync(tokenFile, TOKEN + "\n");
+	child = spawn(process.execPath, ["--import", "tsx", "runner/server.ts"], {
+		cwd: join(import.meta.dirname, ".."),
+		env: { ...process.env, RUNNER_HOST: "127.0.0.1", RUNNER_PORT: String(PORT), WORKSPACE_DIR: workspace, RUNNER_TOKEN_FILE: tokenFile },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	for (let i = 0; i < 100; i++) {
+		try {
+			if ((await fetch(`${BASE}/healthz`)).ok) return;
+		} catch {}
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	throw new Error("runner did not start");
+});
+after(() => child?.kill());
+
+// scope: a JSON object for x-confine, or undefined for no header (the old behaviour).
+const call = (body: unknown, scope?: unknown, raw?: string) =>
+	fetch(`${BASE}/v1/call`, {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			authorization: `Bearer ${TOKEN}`,
+			...(scope !== undefined ? { "x-confine": JSON.stringify(scope) } : {}),
+			...(raw !== undefined ? { "x-confine": raw } : {}),
+		},
+		body: JSON.stringify(body),
+	});
+const read = (path: string, scope?: unknown) =>
+	call({ method: "readTextFile", args: [path] }, scope).then(async (r) => ({ status: r.status, body: (await r.json()) as any }));
+
+test("a confined chat reads its own folder", async () => {
+	const r = await read("/workspace/alpha/mine.txt", ALPHA);
+	assert.equal(r.body.ok, true);
+	assert.equal(r.body.value, "alpha-own");
+});
+
+test("a confined chat cannot read the parent workspace or a sibling folder", async () => {
+	assert.equal((await read("/workspace/notes.txt", ALPHA)).body.ok, false, "parent file");
+	assert.equal((await read("/workspace/beta/theirs.txt", ALPHA)).body.ok, false, "sibling folder");
+	assert.equal((await read("/workspace/alpha/../notes.txt", ALPHA)).body.ok, false, "dotdot escape");
+});
+
+test("an orchestrator reads the parent and sibling folders", async () => {
+	assert.equal((await read("/workspace/notes.txt", ORCH)).body.value, "parent-note");
+	assert.equal((await read("/workspace/beta/theirs.txt", ORCH)).body.value, "beta-secret");
+});
+
+test("a request with no scope keeps the workspace-wide behaviour", async () => {
+	assert.equal((await read("/workspace/beta/theirs.txt")).body.ok, true);
+});
+
+test("a malformed scope is refused, never widened to the workspace", async () => {
+	const bad = await call({ method: "readTextFile", args: ["/workspace/notes.txt"] }, undefined, "{not json");
+	assert.equal(bad.status, 400);
+	const wrongShape = await call({ method: "readTextFile", args: ["/workspace/notes.txt"] }, { folder: "../x", orchestrator: true });
+	assert.equal(wrongShape.status, 400);
+});
+
+test("exec in a folder outside the scope is refused", async () => {
+	const res = await fetch(`${BASE}/v1/exec`, {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, "x-confine": JSON.stringify(ALPHA) },
+		body: JSON.stringify({ command: "pwd", options: { cwd: "/workspace/beta" } }),
+	});
+	const text = await res.text();
+	assert.match(text, /"ok":false/, text);
+});

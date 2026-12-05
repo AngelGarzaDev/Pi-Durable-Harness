@@ -17,6 +17,7 @@ import { anthropicStatus, checkKeyFormat, clearAnthropicKey, setAnthropicKey } f
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
+import { scopeFor } from "./confine.js";
 import { checkSettings, loadGitRemote, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
@@ -101,7 +102,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id));
+const { harness, root, models, settings: initialSettings, reviews, keepGoing, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator));
 let settings: ChatSettings = initialSettings;
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
 mcp.onChange = () => void applyToAll(settings).catch(() => {});
