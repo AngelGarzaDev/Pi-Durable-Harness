@@ -87,8 +87,26 @@ export function parseLog(text: string): CommitLine[] {
 // Human summary of what a push would send, for the approval card.
 export type PushSummary = { branch: string; tip: string; remoteTip: string | undefined; commits: CommitLine[]; commitCount: number; files: NameStatus[] };
 
-// The GitHub remote the app pushes to, typed in the browser. Empty clears it. Only https is accepted: the token is
-// sent as an HTTP header, so a plain-text or ssh remote could never authenticate with it.
+// The git settings that send the GitHub token, for one remote. Only https to github.com gets the token: any other host
+// (including a remote saved before the pin) gets no credentials at all. Pure, so the rule is tested without git.
+export function tokenGitConfig(remote: string, token: string): Record<string, string> | undefined {
+	let parsed: URL;
+	try {
+		parsed = new URL(remote);
+	} catch {
+		return undefined;
+	}
+	if (parsed.protocol !== "https:" || parsed.hostname !== GITHUB_HOST || parsed.username || parsed.password) return undefined;
+	return {
+		GIT_CONFIG_COUNT: "1",
+		GIT_CONFIG_KEY_0: `http.${parsed.origin}/.extraheader`,
+		GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
+	};
+}
+
+// The GitHub remote the app pushes to, typed in the browser. Empty clears it. Only https to github.com is accepted: the
+// token is sent as an HTTP header to the remote's host, so any other host would receive the GitHub token (audit H1).
+export const GITHUB_HOST = "github.com";
 export function checkRemoteUrl(url: unknown): { ok: true; url: string } | { ok: false; error: string } {
 	if (typeof url !== "string") return { ok: false, error: "The remote must be text." };
 	const value = url.trim();
@@ -103,5 +121,6 @@ export function checkRemoteUrl(url: unknown): { ok: true; url: string } | { ok: 
 	if (parsed.protocol !== "https:" || !parsed.host || parsed.username || parsed.password) {
 		return { ok: false, error: "The remote must be https with no user name or password in the address." };
 	}
+	if (parsed.hostname !== GITHUB_HOST) return { ok: false, error: `The remote must be on ${GITHUB_HOST}, for example https://github.com/owner/repo.git.` };
 	return { ok: true, url: value };
 }

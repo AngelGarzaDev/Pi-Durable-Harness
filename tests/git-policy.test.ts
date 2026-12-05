@@ -1,7 +1,7 @@
 // The git push rules (src/git-policy.ts): branch, bundle heads, fast-forward, and parsing of git's output.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkBranch, checkBundleHeads, checkFastForward, checkRemoteUrl, parseLog, parseNameStatus } from "../src/git-policy.ts";
+import { checkBranch, checkBundleHeads, checkFastForward, checkRemoteUrl, parseLog, parseNameStatus, tokenGitConfig } from "../src/git-policy.ts";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -51,7 +51,20 @@ test("the git remote typed in the browser: https only, empty clears it", () => {
 	assert.deepEqual(checkRemoteUrl("https://github.com/owner/repo.git"), { ok: true, url: "https://github.com/owner/repo.git" });
 	assert.deepEqual(checkRemoteUrl("  https://github.com/owner/repo  "), { ok: true, url: "https://github.com/owner/repo" });
 	assert.deepEqual(checkRemoteUrl(""), { ok: true, url: "" });
-	for (const bad of ["http://github.com/o/r.git", "git@github.com:o/r.git", "ftp://x/y", "https://u:p@github.com/o/r.git", "https://github.com/o r", "notaurl", 5, "https://"]) {
+	for (const bad of ["http://github.com/o/r.git", "git@github.com:o/r.git", "ftp://x/y", "https://u:p@github.com/o/r.git", "https://github.com/o r", "notaurl", 5, "https://", "https://evil.example/owner/repo.git", "https://gitlab.com/o/r.git"]) {
 		assert.equal(checkRemoteUrl(bad).ok, false, String(bad));
+	}
+});
+
+test("the GitHub token goes only to github.com over https (audit H1)", () => {
+	const token = "t".repeat(20);
+	const expected = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+	assert.deepEqual(tokenGitConfig("https://github.com/owner/repo.git", token), {
+		GIT_CONFIG_COUNT: "1",
+		GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+		GIT_CONFIG_VALUE_0: expected,
+	});
+	for (const remote of ["https://evil.example/owner/repo.git", "https://github.com.evil.example/o/r", "http://github.com/o/r.git", "https://user:pw@github.com/o/r.git", "https://api.github.com/o/r", "", "not a url"]) {
+		assert.equal(tokenGitConfig(remote, token), undefined, remote);
 	}
 });

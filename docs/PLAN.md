@@ -200,3 +200,9 @@ Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope
 - [x] BC9 Live check with claude-haiku-5-5 (context limit 100000): scripts/bc-live-check.mts, 4 turns, one real compress; fold created (m00001-m00004), later answer recalled both words. Cost: a few cents (see NOTES).
 - [x] BC10 Docs: README (Fold context section), BILLION-CONTEXT-PORT status, NOTES, STATE; typecheck + test; PR and merge (see NOTES for PR number).
 Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: absorb, cache report.
+
+## Security audit fixes (agent/security-audit-fixes, 2026-12-05)
+- [x] SA1 H1: git token only sent to https://github.com; other git remote hosts refused (src/git-policy.ts, src/git-push.ts). Tests: tests/git-policy.test.ts, tests/git-push.test.ts.
+- [x] SA2 Re-auth gates (app token, 5 min window per socket) on git-remote, auth-set/clear, api-key-create/revoke, portal-scan, mcp-add/update/remove, audio-url, secrets, grants. Tests: tests/reauth-gate.test.ts.
+- [x] SA3 Settings GUI: one unlock bar, left-hand sections, gated areas disabled while locked; unlock errors only in the unlock bar. Test: tests/settings-gui.test.ts. Browser-checked on a throwaway server.
+- [ ] SA4 Audit decisions D1–D6 (stdio MCP sandbox, confined bash network, app port default, Anthropic key encryption, API key expiry, upload cap). Need user decisions; see docs/NOTES.md.
