@@ -895,3 +895,12 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Tests: tests/sandbox.test.ts (argv binds /workspace/alpha; real bwrap: pwd is /workspace/alpha; sibling refused); tests/prompt-workspace.test.ts (base prompt has no /workspace; folder prompt has one path). npm test 516 pass.
 - Live check (scripts/live-sandbox-check.mjs, claude-haiku-5-5, limit 100000, 6 rounds, about 0.05 USD, dev deploy): `cat mine.txt` ok; `cat ../sbx-beta/secret.txt` -> "No such file or directory" with the sandbox hint naming /workspace/sbx-alpha; `ls /workspace` -> sbx-alpha only. `ps` not in the runner image (pre-existing).
 - 2026-12-05 (agent_a): pushed agent/a-sandbox-path (1aea8f8). PR #69 opened and merged into main with merge commit dc01a52 (pinned head 1aea8f8). Token via one-off askpass in /tmp, deleted.
+
+## Prod bash refused: bwrap probe fails without seccomp=unconfined (2026-12-05, agent_a)
+- Symptom (user, chat in /workspace/qwen4): bash returns "bash is unavailable in this folder: the sandbox (bwrap) is not available in the runner" (runner/server.ts:280, BWRAP_AVAILABLE false).
+- Not dev: /workspace/qwen4 does not exist on the dev runner. The chat is on production (http://192.168.1.10:8790 / pi.thevibeden.uk).
+- Cause (inferred from the repo, prod not inspected): compose.yaml:81 (dev) sets security_opt ["no-new-privileges:true", "seccomp=unconfined"] (b1ed48b). deploy/production/compose.yaml:50 has only ["no-new-privileges:true"], so bwrap cannot create user namespaces and the startup probe fails.
+- Dev check: the same probe argv passes in the dev runner (OK), and bwrap works for the live sandbox check.
+- Fix proposed, NOT applied: add "seccomp=unconfined" to the prod runner security_opt, same as dev, then redeploy prod. Needs owner approval (docs/PRODUCTION.md: do not restart prod unless the owner asks). Alternative: Orchestrator on the folder (no sandbox, whole-workspace access), which the owner did not choose.
+
+- 2026-12-05 (agent_a, user request m00016): PR #67 closed as stale (old base; its commit re-landed in PR #68). PR #60 closed, not merged: About dialog already in main via PR #61 (6eb8b65); the rest of the branch would revert ~400 lines of later work. No PRs open after this.

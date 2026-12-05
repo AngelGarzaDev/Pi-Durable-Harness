@@ -15,4 +15,4 @@ Commit, push the branch, open PR into main, merge with a merge commit once `npm 
 - `ps` missing in runner image (pre-existing, harmless).
 
 ## Needs you
-- Nothing blocking.
+- Prod runner (pi-durable-prod-runner-1): bash is refused because deploy/production/compose.yaml lacks seccomp=unconfined. Approve adding it and a prod redeploy (docs/PRODUCTION.md). Details in docs/NOTES.md 2026-12-05 prod bash entry.
