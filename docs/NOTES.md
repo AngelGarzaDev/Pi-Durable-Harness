@@ -877,3 +877,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Browser check on dev (agent-browser, cookie session, no token printed): About dialog opens with attributions (billion-context MIT, marked); secrets panel shows the re-auth form ("Unlock for 5 minutes"). Not checked: unlocked per-folder checkboxes (needs the app token typed in the browser), chat 805 switch.
 
 - 2026-12-05 (agent_b): PR #60 (agent/b-about-dialog) was refused with mergeable_state dirty after main moved. Its branch could not fast-forward after the rebase, and force-push is not allowed, so the rebased work went to agent/b-about-dialog-2 and PR #61 (head 70d0059). Merged by agent_b into main: merge commit d652b90 (PR #61). Tests before merge: typecheck ok, npm test 493 pass, 0 fail. Not deployed (no docker in the agent container).
+
+## 2026-12-05 agent_b: clearer sandbox-unavailable message for the model
+- The bash error a confined chat gets when bwrap is missing is read by the model, so it now says: bash did not run, nothing executed or changed, do not retry or work around it, read/write/edit still work in the folder, and the user can turn on Orchestrator or the operator can enable the sandbox.
+- Text lives in runner/sandbox.ts as SANDBOX_UNAVAILABLE_MESSAGE (not runner/server.ts: importing server.ts starts the listener on port 7000, which broke the test).
+- Test: tests/sandbox-unavailable.test.ts (wording check always runs; end-to-end check runs where bwrap is absent, skips here where it works).

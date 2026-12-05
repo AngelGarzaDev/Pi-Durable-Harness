@@ -44,3 +44,11 @@ export function sandboxHint(output: string, folder: string): string | undefined 
 		lines.push("[sandbox] Process information (ps, /proc) is not available in this sandbox. Use files and commands that do not need it.");
 	return lines.length === 0 ? undefined : lines.join("\n");
 }
+
+// Tool-result text for a confined chat when bwrap is missing. It is read by the model, so it says what happened,
+// that bash cannot be fixed from inside the chat, what to do instead, and who can change it.
+export const SANDBOX_UNAVAILABLE_MESSAGE =
+	"bash did not run: this chat is confined to its own folder, and the runner cannot start the sandbox (bwrap) that enforces that, so the command was refused. " +
+	"Nothing was executed and no files changed. Do not retry bash or try to work around it. " +
+	"You can still use the read, write and edit tools on files inside this chat's folder. " +
+	"To run shell commands, the user must either turn on Orchestrator for this folder (folder settings), or ask the operator to enable the sandbox on the runner.";
