@@ -106,14 +106,14 @@ while IFS=$'\t' read -r name file; do
   ok "$name: $file (mode $mode, uid $owner, non-empty)"
 done <<< "$declared"
 
-# 4. Exposure: APP_BIND (environment or .env) sets the address the app is published on. Compose defaults to 127.0.0.1.
+# 4. Exposure: APP_BIND (environment or .env) sets the address the app is published on. Compose defaults to 0.0.0.0.
 if grep -q 'APP_BIND' compose.yaml; then
   bind="${APP_BIND:-$(sed -n 's/^APP_BIND=//p' .env 2>/dev/null | tail -1 | tr -d '\r')}"
-  bind="${bind:-127.0.0.1}"
+  bind="${bind:-0.0.0.0}"
   if [ "$bind" = "0.0.0.0" ]; then
-    warn "APP_BIND is 0.0.0.0: the app is reachable from every device on your network. Intended? See docs/UPGRADING.md."
+    ok "APP_BIND is 0.0.0.0 (default): the app is reachable from your network. Set 127.0.0.1 to keep it local."
   else
-    ok "APP_BIND is $bind"
+    ok "APP_BIND is $bind (local only if 127.0.0.1)"
   fi
 fi
 

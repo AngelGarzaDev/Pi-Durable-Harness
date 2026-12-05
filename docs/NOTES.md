@@ -634,3 +634,22 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Server decision is a pure function, `grantAfterDecision(push, approve, requested, delivered)` in src/push-allowlist.ts (not server.ts: importing server.ts from a test starts the server). push-decide uses it for the refusal check (delivered=true) and the save (delivered = result). Tests: tests/push-allow-decision.test.ts.
 - Stale tabs: server.ts keeps `chatSockets` (conversation id -> open sockets, joined in openChat, left on switch and close). push-allow-set success and the refusal resend go to every socket of the chat via `broadcastToChat`. Test: tests/push-allow-ws.test.ts (real server, two sockets; mutation with the old single-socket send makes it fail).
 - Still not covered: push-decide itself has no server-level test (the guard is tested as a pure function only).
+
+## 2026-12-05: cleanup and docs (user m02485)
+- Deleted /tmp/truenas/portal_key.pub on htpc (dev portal public key); /tmp/truenas removed.
+- Deleted dev test folders sshcheck29031, sshcheck3317, sshcheck61598, sshcheck80183 from /workspace (runner, empty dirs) and their entries in /data/workspace-config.json. Backup of workspace-config.json, chat-folders.json, chats.json copied to /tmp/durable-backup-20261205-015104 (outside the repo). app restarted so its in-memory config could not write the entries back.
+- Not deleted: 36 chat transcripts in pi-durable's session store, including test chats (turn-test, s1-s3, turnlimit, sshcheck chats 662-680 now pointing at a removed folder). Reason: pi-durable 1.6.0 has no conversation delete API (checked node_modules/@earendil-works/pi-durable dist) and the app has no delete UI; removing rows from session.sqlite by hand would risk the store. Needs a decision (feature or manual SQL with the app stopped).
+- Already absent on dev: s1.txt–s3.txt, turnlimit.txt, turn-test.txt (find across /workspace found none). Nothing to delete.
+- Goal 13.5 is partial: the toggle state was checked in the workspace reply only. remote_exec from a chat was not run.
+- Dev status: app/portal/runner healthy; healthz ok after restart.
+
+## 2026-12-05: agent b UI change review (user m02552)
+- 23048de adds global `[hidden]{display:none !important}`. Effect limited to `.keyrow` forms #portalreauth and #secretsform (author display:flex used to beat hidden, so they were always visible). Their JS gating is the intended behaviour. Test: tests/update-bar.test.ts passes.
+- Goal 13.5 live check not run: the first attempt script (/tmp/sshcheck/live13.mjs) hit the 600 s command timeout; it needs a model call with claude-haiku-5-5, cost to be recorded.
+
+## 2026-12-05: APP_BIND default back to 0.0.0.0 (user m02610)
+- Decision: compose publishes the app on `${APP_BIND:-0.0.0.0}`. The 127.0.0.1 default from PR #22 broke LAN access on TrueNAS (502 from a proxy). User asked for LAN access by default; loopback stays one env var away (APP_BIND=127.0.0.1).
+- Preflight no longer warns on 0.0.0.0, because that is now the default; it prints an ok line. Test: tests/preflight.test.ts "APP_BIND defaults to 0.0.0.0 ...".
+- Lesson: changing a default in a deployed stack is breaking even when the change is "safer". The upgrade note alone did not stop the 502.
+- Check: dev `docker compose up -d --build app` -> 0.0.0.0:8787; `curl http://<enp6s0 address>:8787/healthz` returns 200. No model calls.
+- PROD_BIND in deploy/production still defaults to 127.0.0.1 (separate stack, not changed; ask if wanted).

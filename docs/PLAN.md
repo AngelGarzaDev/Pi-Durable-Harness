@@ -160,7 +160,14 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [x] 13.2 Per-folder `enabledMcp` allowlist; new folders start with `[]`. src/workspace-config.ts (mcpDisabledFor), src/server.ts ("new" handler). Tests: tests/workspace-config.test.ts, tests/ssh-hosts.test.ts.
 - [x] 13.3 Host list refresh on portal host add/remove; ssh-<host> cannot be removed via mcp.json. Test: tests/ssh-hosts.test.ts.
 - [x] 13.4 Docs: docs/UPGRADING.md (rename, folder default), docs/DESIGN.md, docs/NOTES.md, README.
-- [x] 13.5 Live check on dev (done 2026-12-05: new folders saved enabledMcp []; ssh-lab toggled on; lab2/truenas off): add/see ssh-lab toggle in folder, run remote_exec on lab (test target), turn off, confirm tool gone.
+- [~] 13.5 Live check on dev (2026-12-05): PARTIAL. Verified: new folders saved enabledMcp []; ssh-lab on saved; lab2/truenas off in the workspace reply. NOT done: running remote_exec on lab from a chat, and confirming the tool disappears when switched off (no model calls were made).
+- [x] 13.6 Dev cleanup (user m02485): removed sshcheck* test folders and their workspace-config entries; app restarted. Chat transcripts kept (see NOTES).
 
 ## Plan: Allow always for pushes (agent_b, 2026-12-05)
 - [x] AA1 "Pushes without asking" is a per-chat setting: when on, git_push from that chat skips the approval card (the fast-forward check and transcript result still run). Approve card gets an "Allow always for this chat" choice (approve only, a rejection never turns it on). Turning it on or off needs the app token window; audited. Stored in DATA_DIR/push-allow.json (fail closed). Files: src/push-allowlist.ts, src/push-approval.ts, src/harness.ts, src/server.ts, public/push-view.js, public/app.js, public/index.html. Tests: tests/push-approval.test.ts (4 new). Branch agent/b-push-allow-always.
+
+## Investigation: agent b UI change (user m02552, 2026-12-05)
+- [ ] Confirm in a logged-in browser that the portal re-auth and secrets forms show/hide as intended after 23048de. Findings and status in docs/STATE.md.
+
+## Goal: app binds 0.0.0.0 by default (user m02610, 2026-12-05)
+- [x] compose.yaml app port `${APP_BIND:-0.0.0.0}`; preflight default 0.0.0.0 as an ok line (not warn); tests/preflight.test.ts updated; UPGRADING section 3 rewritten. Suite 373/373. Dev redeployed: 0.0.0.0:8787, healthz ok, LAN address returns 200.
