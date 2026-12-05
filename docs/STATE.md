@@ -46,3 +46,8 @@ and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
 - GitHub permissions fixed by user; PR #29 open and mergeable clean.
 - Next: merge PR #29 with a merge commit (user or agent_b), close #27. Host redeploy of update-bar fix + this change still needs the user (`docker compose up -d --build`).
 - APP_BIND defaults to 0.0.0.0 again (user m02610). Set APP_BIND=127.0.0.1 in .env to keep local.
+
+## Update 2026-12-05 (agent_a)
+- Merged to main: PR #29 Allow always (fe0e168), PR #34 NOTES (merge), PR #35 github_merge only into non-main branches, pinned to sha (7c0f2b8). Closed #27 and #31 (superseded).
+- Open: PR #36 (agent_b, workspace confinement), not ours.
+- Waiting on user: goal 13.5 live check (one claude-haiku-5-5 call, needs OK); TrueNAS pull+rebuild for 502 fix (needs OK); 36 old test chats (no delete API); PROD_BIND default in deploy/production.
