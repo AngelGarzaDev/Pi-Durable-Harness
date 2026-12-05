@@ -118,10 +118,11 @@ function renderPushes(pushes) {
 		const row = document.createElement("div");
 		row.className = "question-options";
 		for (const [label, approve, allowAlways] of PUSH_CHOICES) {
+			if (allowAlways && p.branch === "main") continue; // main always asks: no Allow always choice
 			const b = document.createElement("button");
 			b.type = "button";
 			b.textContent = label;
-			if (allowAlways) b.title = "Later pushes of this branch from this folder are sent without a card. Revoke under Secrets, Push permissions.";
+			if (allowAlways) b.title = "Later pushes from this chat to branches other than main are sent without a card. Main always asks. Revoke under Secrets, Push permissions.";
 			b.onclick = () => {
 				const msg = pushDecisionMessage(p, approve, allowAlways);
 				if (!msg) return;

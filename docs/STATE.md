@@ -33,7 +33,7 @@ Branch: agent/a-ssh-toggle (commit 752d6e0). Next: push, PR, merge.
 - Upgrade note for LAN users: APP_BIND now defaults to 127.0.0.1 (docs/UPGRADING.md).
 - Older agent_b STATE content was replaced by this file.
 
-## agent_b: Allow always for pushes (PR #29)
+## agent_b: Allow always for pushes (PR #29) — fixed by agent_a 2026-12-05: main always asks, grant saved after delivery, checkbox revert, tests 378/378
 - Per-chat "Pushes without asking" switch (push-allow.json, fail closed). Card choice "Allow always for this chat" (approve only). Re-auth + audit. PLAN AA1.
 - Branch agent/b-push-allow-always-v2 (a63964e). Supersedes PR #27 (old branch not fast-forwardable; not force-pushed).
 - GitHub permissions fixed by user; PR #29 open and mergeable clean.

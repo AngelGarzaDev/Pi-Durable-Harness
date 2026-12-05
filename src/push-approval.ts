@@ -72,12 +72,12 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			const proposed = await service.propose(id, branch, folderOf(String(api.conversationId)));
 			if (!proposed.ok) return text(proposed.error === NO_TOKEN ? proposed.error : `Cannot propose a push: ${proposed.error}`, true);
 			const p = proposed.proposal;
-			// Allow always: this chat's setting approves the push without a card. The same checks run (fast-forward
-			// against origin) and the result still goes into the transcript.
-			if (allowed(String(api.conversationId))) {
+			// Allow always: this chat's setting approves a push to a non-main branch without a card. The same checks run
+			// (fast-forward against origin) and the result still goes into the transcript. Main always asks.
+			if (branch !== "main" && allowed(String(api.conversationId))) {
 				const pushed = await service.push(id);
 				return pushed.ok
-					? text(`${pushed.message} (Sent without asking: this folder and branch are set to Allow always for this chat.)`)
+					? text(`${pushed.message} (Sent without asking: Allow always is on for this chat, branch ${branch}.)`)
 					: text(`The push failed: ${pushed.error}`, true);
 			}
 			const details: PushDetails = {

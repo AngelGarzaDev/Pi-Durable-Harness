@@ -36,17 +36,20 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 }
 
 // Runs one git_push call with the given decision and returns what happened.
-async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false) {
+async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main") {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
 	const work = join(root, "work");
 	execFileSync("git", ["init", "-q", "-b", "main", work]);
 	const tip = commit(work, "notes.md", "hello", "add notes");
+	if (branch !== "main") git(work, ["branch", branch]);
 
-	const fetchImpl = (async () => {
+	// The runner serves a bundle of exactly the branch asked for, as the real runner does.
+	const fetchImpl = (async (_url: string, init?: { body?: string }) => {
 		const file = join(root, "served.bundle");
-		git(work, ["bundle", "create", file, "refs/heads/main"]);
+		const wanted = JSON.parse(init?.body ?? "{}").branch ?? "main";
+		git(work, ["bundle", "create", file, `refs/heads/${wanted}`]);
 		return new Response(readFileSync(file), { status: 200 });
 	}) as typeof fetch;
 	const service = new GitPushService({ dataDir: join(root, "data"), runnerUrl: "http://runner.test", runnerToken: "r".repeat(32), remoteUrl: origin, getToken: () => "test-token", fetchImpl });
@@ -63,7 +66,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		const model = faux.getModel();
 		const chat = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall(PUSH_TOOL, { reason: "Save my notes" }, { id: "p1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall(PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		const watch = await chat.watch(BACKGROUND_CONTEXT);
@@ -71,7 +74,8 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		try {
 			await chat.submit({ type: "input", content: "push my notes", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
 			// allowed(...) is the chat setting: when it is on, the push goes without a card.
-			if (!granted || allowed("chat")) {
+			// Allow always skips the card only for a non-main branch (main always asks).
+			if (!granted || (branch !== "main" && allowed("chat"))) {
 				await waitFor(() => (JSON.stringify(watch.value.entries).includes("Done.") ? true : undefined));
 				return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch };
 			}
@@ -116,15 +120,23 @@ test("no grant for the folder: no approval card, nothing pushed, the model is to
 	assert.match(r.entries, /This folder has no access to github_repo_token/);
 });
 
-test("Allow always: a chat with the setting on pushes without a card, with the same checks, and says so in the transcript", async () => {
+test("Allow always never skips the card for main, even when this chat has the setting on", async () => {
 	const r = await run("reject", true, () => true);
-	assert.equal(r.card, undefined, "no approval card when allowed");
-	assert.equal(git(r.origin, ["rev-parse", "main"]), r.tip, "pushed the proposed tip");
-	assert.match(r.entries, /Sent without asking: this folder and branch are set to Allow always for this chat/);
+	assert.ok(r.card, "approval card shown for main");
+	assert.equal(r.card.branch, "main");
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "reject: nothing pushed to main");
+});
+
+test("Allow always on a non-main branch pushes without a card, and the transcript says so", async () => {
+	const r = await run("reject", true, () => true, "agent/notes-1"); 
+	assert.equal(r.card, undefined, "no card for an agent branch when allowed");
+	assert.equal(git(r.origin, ["rev-parse", "agent/notes-1"]), r.tip, "pushed the proposed tip to the agent branch");
+	assert.match(r.entries, /Sent without asking: Allow always is on for this chat, branch agent\/notes-1/);
 });
 
 test("Allow always is per chat: another chat still gets a card", async () => {
-	const r = await run("approve", true, (conversationId) => conversationId === "some-other-chat");
+	// The grant is for the chat it was set on. A callback that knows only another chat's id gives no card here.
+	const r = await run("approve", true, (conversationId) => conversationId === "some-other-chat", "agent/notes-1");
 	assert.ok(r.card, "card shown for this chat");
 });
 

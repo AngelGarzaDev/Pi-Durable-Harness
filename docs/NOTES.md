@@ -622,3 +622,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - 2026-12-05 agent_b (permissions): user fixed GitHub token permissions. github_open now works for agent_b (PR #29 opened). Old 403 "Resource not accessible by personal access token" (line ~569) is resolved; the earlier "PR write needed" blocker no longer applies.
 - PR #29 (agent/b-push-allow-always-v2, 2 commits, a63964e) state: open, mergeable clean at last read. Supersedes PR #27 (old branch not fast-forwardable; not force-pushed). Merge still pending; close #27 after merge.
 - 2026-12-05 agent_b: WORKFLOW updated so unattended agents may merge their own PRs with a merge commit after tests pass (user instruction). AGENTS.md (local, gitignored) updated to match.
+
+## 2026-12-05 agent_a: review fixes for PR #29 (Allow always, per chat)
+- Review (reviewer, /tmp/review-pr29.md) found Allow always covered main with no card, the grant was saved before the decision was delivered, and the checkbox went stale on refusal. User decision (m02675): keep the grant per chat, take the safer option elsewhere.
+- Now: a push to `main` always gets a card, even with the setting on (src/push-approval.ts, branch !== "main"). The card offers no Allow always choice for main (public/app.js). Server saves the grant only after the decision is delivered (src/server.ts push-decide). A refused push-allow-set resends the saved state so the checkbox reverts.
+- Tests: tests/push-approval.test.ts now serves only the branch asked for (as the runner does), covers main-always-asks, a non-main branch with the grant pushing without a card, and the per-chat id check. Suite 378/378.
+- Known limit, not fixed: push-allow updates go only to the sending socket (src/server.ts send), so another open tab of the same chat can show a stale checkbox until reload.

@@ -842,17 +842,19 @@ wss.on("connection", async (socket: WebSocket) => {
 				if (!push) return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That push is no longer waiting for approval." });
 				// Allow always turns on this chat's setting. It is saved only with an approval, needs the app token window,
 				// and is audited. A rejection never turns it on.
+				// Allow always never covers main: pushes to main always get a card.
 				const approve = msg.approve === true;
-				const allowAlways = approve && msg.allowAlways === true;
-				if (allowAlways) {
-					if (!isReauthed(reauthAt, Date.now())) {
-						auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
-						return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "Enter the app token again to allow pushes always." });
-					}
-					saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), true));
-					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for chat ${active.id}` });
+				const allowAlways = approve && msg.allowAlways === true && push.branch !== "main";
+				if (allowAlways && !isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+					return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "Enter the app token again to allow pushes always." });
 				}
 				const result = await harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve }, context);
+				// The grant is saved only after the decision is delivered, so a stale card cannot turn it on.
+				if (result === "delivered" && allowAlways) {
+					saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), true));
+					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for chat ${active.id}, branch ${push.branch}` });
+				}
 				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve, allowAlways });
 				else send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
 			} else if (msg.type === "push-allow-set") {
@@ -860,6 +862,8 @@ wss.on("connection", async (socket: WebSocket) => {
 				const on = msg.on === true;
 				if (!isReauthed(reauthAt, Date.now())) {
 					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+					// Resend the real state so the checkbox goes back to what is saved.
+					send({ type: "push-allow", conversationId: String(active.id), on: isAllowed(loadAllowances(config.dataDir), String(active.id)) });
 					return send({ type: "error", message: "Enter the app token again to change push permissions." });
 				}
 				saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), on));
