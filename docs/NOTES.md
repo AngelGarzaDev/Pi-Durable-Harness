@@ -927,3 +927,8 @@ Suggested changes (not made; need user decision):
 - sendThreadRequest (~line 276): thread rejections are resent once, as a new thread or without thread (then threads are turned off for the session). Any other error is thrown.
 - Not yet reproduced. Next: a faux-provider test of the second request in a conversation, checking whether `tools` is in the request body. Faux bypasses the Anthropic payload builder, so the test may need a fake Anthropic HTTP endpoint instead (Anthropic SDK baseURL) to see the body.
 - Cost: no live calls so far.
+
+## 2026-12-05 threads check result (agent_b)
+- Read-only check: src/harness.ts:41 forces supportsMessageThreads=false on every model. pi-ai only sets messageThreads when compat.supportsMessageThreads is true (anthropic-messages.js:626). So this app never sends a `thread` field, and the continue/tools-drop path in prepareThreadRequest is unreachable here.
+- Conclusion: threads are not the cause of the lost-tools or token-limit symptoms. The cost is the designed full-history resend. No test for the threads path is needed; a test would cover code the app never runs.
+- Open question for the user: if the token-limit hit needs a root cause, look at history size and context limit (see 2026-12-05 token-usage review), not threads.
