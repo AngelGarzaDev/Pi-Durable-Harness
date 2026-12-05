@@ -102,7 +102,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator));
+const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator));
 let settings: ChatSettings = initialSettings;
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
 mcp.onChange = () => void applyToAll(settings).catch(() => {});
@@ -163,6 +163,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		noTools: isVoiceChat(id) && !voiceToolsOn(folder),
 		keepGoing: keepGoing.isOn(Number(id)),
 		billionContext: billionContext.isOn(Number(id)),
+		contextLimits,
 	});
 }
 // One voice chat per folder, for the OpenAI-compatible API. Stored in DATA_DIR/voice-chats.json (folder -> conversation id).

@@ -73,7 +73,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	registry.install(keepGoingExtension(keepGoing));
 	// billion-context folding: installed for all chats, default on; a chat switches it off (settings.json "billionContext").
 	const billionContext = new BillionContextSettings(config.dataDir);
-	registry.install(billionContextExtension());
+	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).
+	const contextLimits = new Map<number, number>();
+	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id) }));
 	// ask_user: the model asks the person a question; the browser answers (see src/ask.ts).
 	registry.install(askExtension);
 	// git_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
@@ -125,7 +127,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	});
 	await applySettings(root, models, settings);
 	harness.resume(); // continue any run the last process left unfinished
-	return { harness, root, models, settings, reviews, keepGoing, billionContext, credentials, secretStore, secretKey: secretKey !== undefined, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
+	return { harness, root, models, settings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog.
@@ -144,10 +146,11 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean } = {},
+	options: { instructions?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; contextLimits?: Map<number, number> } = {},
 ) {
 	const info = modelInfo(models, s.modelId);
 	if (!info) throw new Error(`Unknown model ${s.modelId}`);
+	options.contextLimits?.set(Number(conversation.id), s.contextLimit);
 	const off = options.disabledMcp ?? [];
 	// noTools (voice chats): the coding tools (bash, read, write, edit) are removed as well as the MCP servers listed.
 	const remove = [

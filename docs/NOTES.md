@@ -789,3 +789,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: createModels() with only faux has no anthropic catalogue; modelInfo returns undefined. Tests add anthropicProvider() to get claude-haiku-5-5.
 - Risk: with compaction off and no automatic fold yet, a long chat has no automatic size control until BC7.
 - Tests so far: 467/467, typecheck clean. No live haiku calls yet.
+
+## BC7: search and automatic nudge (2026-12-05)
+- search_context: stemmed term counts over every model-bearing entry, folded ones included, so the model can find what to decompress. Score = min(count,3) per term / sqrt(tokens+1). Fixed scorer; kernel's registered algorithms not ported.
+- Automatic size control: compaction is off when folding is on, so the nudge is the only automatic pressure. Per request only: a "[billion-context] ..." user note at 60% (gentle) or 85% (emergency) of the chat's context limit, appended at the END of the request, so the cached prefix is unchanged. Token estimate = JSON length / 4 (no offline tokenizer). The limit comes from applySettings via a Map (harness.ts contextLimits); server.ts passes it.
+- Surprise: Conversation.id is a field (conversation.id), so applySettings can record the limit without extra plumbing.
+- Deferred (phase 2 leftovers): rules (acp_rule, kernel rules.ts), protected ranges (protected.ts 813 lines), kernel nudge prompts (nudge-text.ts). They need design time; not in this step.
+- Tests: 473/473, typecheck clean. No live calls.

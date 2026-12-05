@@ -18,7 +18,7 @@ const SCAN_PAGE = 500;
 export type UnfoldData = { fold: string; refs: string[] };
 
 /** Every transcript entry, oldest first (reads through the commit's transaction). */
-async function allEntries(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
+export async function allEntries(tx: Tx, conversationId: ConversationId): Promise<EntryRecord[]> {
 	const out: EntryRecord[] = [];
 	let cursor: Awaited<ReturnType<Tx["scanEntries"]>>["next"];
 	for (;;) {
