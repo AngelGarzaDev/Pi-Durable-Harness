@@ -876,3 +876,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - S2 (Anthropic key into encrypted store): added startup LayeredCredentialStore.migrate() (src/credentials.ts), called from openHarness (src/harness.ts). Moves a plaintext anthropic key from credentials.json into the store only when a master key exists and the store has no key. No-op otherwise, so not breaking. Tests: tests/anthropic-store.test.ts (2 new). PR #63 merged as 3c1a9e6. Dev has no credentials.json, so nothing moved on dev.
 - Browser check on dev (agent-browser, cookie session, no token printed): About dialog opens with attributions (billion-context MIT, marked); secrets panel shows the re-auth form ("Unlock for 5 minutes"). Not checked: unlocked per-folder checkboxes (needs the app token typed in the browser), chat 805 switch.
 - 2026-12-05 Staged folder upload item closed in docs/PLAN.md (it was implemented 2026-11-28; the open line was stale). User m01047: yes.
+
+## Transcript auto-scroll stops when the reader scrolls up (2026-12-05, branch agent/scroll-follow)
+- Request: while the agent is still working, auto-scroll should stop if the user scrolls up.
+- Rule in public/scroll-follow.js: follow the newest text until a scroll moves up (scrollTop below the last seen value) and the reader is not within 40 px of the bottom. Following resumes at the bottom, on send, or on opening a chat.
+- No "working" flag is needed: the rule applies on every render, because outside a run nothing new arrives, so it only matters while the answer streams. Idle renders no longer yank a reader who scrolled up.
+- render() clears the transcript, so it restores the old scrollTop with behavior "instant" when not following (a smooth scroll would animate from 0).
+- Tests: tests/scroll-follow.test.ts (pure rule). Browser behaviour not checked interactively; dev deploy done with docker compose up -d --build (healthz ok).

@@ -8,6 +8,7 @@ import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICE
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { groupByFolder } from "./chat-order.js";
 import { wsUrl } from "./ws-url.js";
+import { followAfterScroll } from "./scroll-follow.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
@@ -192,7 +193,16 @@ function renderQuestions(questions) {
 	}
 }
 
+// Auto-scroll: the transcript follows the newest text until the person scrolls up (public/scroll-follow.js).
+let follow = true;
+let lastTop = 0;
+out.addEventListener("scroll", () => {
+	follow = followAfterScroll(follow, { lastTop, scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
+	lastTop = out.scrollTop;
+});
+
 function render(entries) {
+	const top = out.scrollTop;
 	out.textContent = "";
 	for (const e of entries) {
 		for (const it of items(e)) {
@@ -222,7 +232,10 @@ function render(entries) {
 			out.lastChild.appendChild(b);
 		}
 	}
-	out.scrollTop = out.scrollHeight;
+	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
+	if (follow) out.scrollTop = out.scrollHeight;
+	else out.scrollTo({ top, behavior: "instant" });
+	lastTop = out.scrollTop;
 }
 
 // Folders the person has collapsed in the sidebar (kept in this browser only).
@@ -383,6 +396,7 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
+		follow = true; // a newly opened chat starts at its newest message
 		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
@@ -466,6 +480,7 @@ const send = (whenBusy) => {
 	if (!text) return;
 	ws.send(JSON.stringify({ type: "submit", content: text, whenBusy }));
 	input.value = "";
+	follow = true; // sending is a clear sign the person wants to see the answer
 };
 document.getElementById("f").onsubmit = (e) => {
 	e.preventDefault();
