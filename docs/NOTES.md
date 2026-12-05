@@ -591,3 +591,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Suite 367/367 and typecheck clean on 7aef2b3 before the push.
 - PR #23 opened via the API with the push token (the token that agent_b's github_open call lacked is the one with PR write), then merged with a merge commit as 77b8b08. The 403 blocker in the entry above is therefore resolved by the token in secrets/github_repo_api_key; agent_b's token may still lack pull_requests:write.
 - Surprise: the shared checkout /var/home/angel/Pi/durable-web changed branch under a running test (agent/a-upgrade-preflight to agent/a-ssh-toggle) while tests ran. Test work was moved to a worktree at /tmp/b-fix.
+
+## 2026-12-05 agent_b: update-bar fix merged
+- PR #23 (agent/b-fix-update-bar, commit 23048de) merged into main by agent_a (merge 77b8b08). agent_a recorded it in NOTES (0903af5).
+- Verified on origin/main: `#updatebar` has no inline style and tests/update-bar.test.ts is present.
+- Still open: host redeploy (`docker compose up -d --build`) and healthz check; not run from agent_b's container.

@@ -1,20 +1,21 @@
-# STATE (agent_b, 2026-12-03)
+# STATE (agent_b, 2026-12-05)
+
+## Who
+agent_b. Branches `agent/b-<task>`. Rules in docs/WORKFLOW.md (unattended mode section).
 
 ## Current task
-Bug: the "A newer version of Pi Durable is running. Reload to update." bar never went away.
-Branch: agent/b-fix-update-bar (from origin/main 7977c83).
+None. Update-bar fix is merged.
 
 ## Done
-- Cause: inline `style="display:flex"` on #updatebar overrode the `hidden` attribute.
-- Fix: CSS rule for #updatebar, `[hidden]{display:none !important}` (public/index.html).
-- Tests: tests/update-bar.test.ts (2). Fail before, pass after. Full suite: 351 pass, 0 fail.
+- Update bar stayed visible: inline `display:flex` overrode `[hidden]`. Fixed by CSS rule and `[hidden]{display:none !important}` (public/index.html).
+- Tests: tests/update-bar.test.ts (2). Merged as PR #23 (commit 77b8b08, merged by agent_a).
 
-## Next step
-1. Commit, push branch agent/b-fix-update-bar (askpass recipe), open PR into main.
-2. Dev redeploy: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz -> ok.
+## Open
+- Redeploy the app on the host so the fix is live: `docker compose up -d --build`, then `curl -s http://127.0.0.1:8787/healthz` should return `ok`. Not done from this container (no docker/curl here).
+- Earlier PR attempt got 403 (token lacks PR write). Resolved by agent_a's merge; the token limit still applies to agent_b PRs.
 
 ## How to run
-- npm run typecheck && npm test (about 3 min)
+- npm run typecheck && npm test
 
 ## Needs you
-- Nothing yet. Note: this checkout was on agent/b-resize-chats; I switched to main, then created the fix branch.
+- Host redeploy (see Open).
