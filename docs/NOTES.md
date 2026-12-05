@@ -1144,3 +1144,4 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 
 - Thinking levels (2026-12-05, agent_a, branch agent/a-thinking, user request m00517): the app previously had no thinking setting (pi-durable defaults to off). Added three layers, clamped to the model's supported levels via pi-ai clampThinkingLevel/getSupportedThinkingLevels: (1) global default in Settings (ChatSettings.thinkingLevel, default off, saved settings.json); (2) workspace-folder override (WorkspaceConfig.thinkingLevel); (3) per-chat override in the chat action bar (src/thinking.ts, settings.json "thinking" map, empty = inherit as "Global (x)"). Unsupported levels are disabled in the selects. Browser caching note: after deploy, a hard reload was needed to pick up the new public/ files in the agent browser.
 
+- Merged: PR #75 into main, merge commit d28f036 (head 8341ab1). Tests 537 pass before merge.
