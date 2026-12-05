@@ -822,7 +822,6 @@ function showWorkspace(msg) {
 	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
 	wsMaxTurns.placeholder = current ? "global " + current.settings.maxTurns : "global";
 	wsVoice.checked = cfg.voiceTools === true;
-	const off = new Set(cfg.disabledMcp ?? []);
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
@@ -832,7 +831,8 @@ function showWorkspace(msg) {
 		const box = document.createElement("input");
 		box.type = "checkbox";
 		box.value = s.name;
-		box.checked = !off.has(s.name);
+		// On/off comes from the server (s.disabled), which knows the folder's allowlist or legacy list.
+		box.checked = !s.disabled;
 		label.append(box, " " + s.name + " (" + s.state + ")");
 		wsMcp.appendChild(label);
 	}
@@ -850,12 +850,14 @@ document.getElementById("wssaveall").onclick = () => {
 };
 document.getElementById("wscfgform").onsubmit = (e) => {
 	e.preventDefault();
-	const disabledMcp = [...wsMcp.querySelectorAll("input[type=checkbox]")].filter((b) => !b.checked).map((b) => b.value);
+	// Saves an allowlist (enabledMcp) and clears the legacy disabledMcp list.
+	const enabledMcp = [...wsMcp.querySelectorAll("input[type=checkbox]")].filter((b) => b.checked).map((b) => b.value);
 	const config = {
 		modelId: wsModel.value || null,
 		contextLimit: wsLimit.value === "" ? null : Number(wsLimit.value),
 		maxTurns: wsMaxTurns.value === "" ? null : Number(wsMaxTurns.value),
-		disabledMcp,
+		enabledMcp,
+		disabledMcp: null,
 		voiceTools: wsVoice.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";
@@ -1153,6 +1155,8 @@ function showMcp(info) {
 		const state = document.createElement("span");
 		state.className = "state-" + s.state;
 		state.textContent = s.state + (s.error ? `: ${s.error}` : "");
+		// ssh-<host> entries follow the portal's host list, and the portal entry is built in: neither can be edited or removed here.
+		const managed = s.kind === "ssh" || s.name === "portal";
 		const edit = document.createElement("button");
 		edit.type = "button";
 		edit.textContent = "Edit";
@@ -1167,7 +1171,8 @@ function showMcp(info) {
 		remove.onclick = () => {
 			if (confirm(`Remove MCP server "${s.name}"?`)) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
 		};
-		li.append(text, state, edit, reconnect, remove);
+		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
+		li.append(text, state, ...buttons);
 		mcpList.appendChild(li);
 	}
 	if (!info.servers.length) mcpList.textContent = "No servers yet.";

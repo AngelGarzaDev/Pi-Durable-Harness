@@ -124,7 +124,7 @@ Known limits:
 ## Remote machines (portal)
 
 Trust boundary added with the `portal` container (see NOTES P0-P5). The model can run commands on any SSH host the user
-configures, because the portal's tools are exposed to chats as `mcp__portal__*`. This is a much larger reach than the
+configures, because each portal host is exposed to chats as its own MCP server `ssh-<host>` with the tool `mcp__ssh-<host>__remote_exec`. This is a much larger reach than the
 runner, which only sees `/workspace`.
 
 - `portal` container (A2, 2026-12-05): two processes. (1) the pinned `portal-mcp-server` on :8000 (streamable HTTP, bearer
@@ -146,6 +146,10 @@ runner, which only sees `/workspace`.
 - Audit: `DATA_DIR/portal-audit.log` records host add, host remove and keygen (no key material).
 - The model can call only `remote_exec` from the portal. `PORTAL_ALLOWED_TOOLS` in `src/mcp.ts` is an allowlist
   (A1, PR #17); tests/portal-mcp.test.ts checks it. `local_exec` and `hosts` are not exposed.
+- Per host (2026-12-05): the portal's host list (admin API `GET /status`) becomes one MCP server per host, `ssh-<host>`.
+  The host is fixed in the server (the model's schema has no `host` argument). Each server toggles per folder like the
+  other MCP servers (`enabledMcp` allowlist in `workspace-config.json`; a new folder starts with `[]`). The host list is
+  re-read when the Portal panel adds or removes a host. Tests: tests/ssh-hosts.test.ts.
 - The portal's MCP endpoint accepts Host `portal:*`, `127.0.0.1:*`, `localhost:*` only (`deploy/portal/serve.py`).
   The app calls `http://portal:8000/mcp`; the library default would refuse it.
 - Current setting (user decision): full access, no command policy. Restricting commands is a later step.
