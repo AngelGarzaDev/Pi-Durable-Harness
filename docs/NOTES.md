@@ -608,3 +608,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05: PR #26 push and merge
 - PR #26 (branch agent/a-notes-pr25, docs only) pushed and merged by merge commit 4cbfdad9a8133831184295e36b233a4232215201. Range 50e5664..4cbfdad. Token via one-off askpass, deleted.
 - Mistake caught before push: a NOTES commit (b3d830a) landed on local main; the push to main was rejected. Moved to branch agent/a-notes-pr25; local main reset to origin/main. Rule: never commit to main (docs/WORKFLOW.md).
+## 2026-12-05 agent_b: update-bar fix merged
+- PR #23 (agent/b-fix-update-bar, commit 23048de) merged into main by agent_a (merge 77b8b08). agent_a recorded it in NOTES (0903af5).
+- Verified on origin/main: `#updatebar` has no inline style and tests/update-bar.test.ts is present.
+- Still open: host redeploy (`docker compose up -d --build`) and healthz check; not run from agent_b's container.
