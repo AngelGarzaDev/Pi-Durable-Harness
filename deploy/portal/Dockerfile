@@ -1,6 +1,9 @@
 # portal-mcp-server (pinned) as a streamable-HTTP MCP server for pi-durable-web.
-# It holds the SSH key (mounted read-only from the portal-ssh volume) and reaches SSH hosts.
-# The app container is its only client (internal network, bearer token). No model credentials here.
+# It owns the SSH key, the host pins and the host list (volume portal-state, /state/ssh). Remote logins go through
+# asyncssh here, not OpenSSH, so the container can run as any uid. Two listeners, both on the tools network:
+#   :8000  portal-mcp-server (MCP; the model reaches it only via remote_exec)
+#   :8001  admin.py (the app's panel API: keygen, scan, add/remove host, test). Bearer token from a secret.
+# No model credentials here.
 FROM python:3.12-slim
 ARG APP_UID=1000
 ARG APP_GID=1000
@@ -12,13 +15,15 @@ RUN pip install "portal-mcp-server==${PORTAL_VERSION}" \
 ENV HOME=/state \
     XDG_CONFIG_HOME=/state/config \
     XDG_STATE_HOME=/state \
-    PORTAL_HOSTS_YAML=/ssh/hosts.yaml \
+    PORTAL_STATE_DIR=/state/ssh \
+    PORTAL_HOSTS_YAML=/state/ssh/hosts.yaml \
     PORTAL_SSH_CONFIG=none \
     PORTAL_LOG_DIR=/state/logs
 COPY healthcheck.py /usr/local/bin/portal-healthcheck.py
 COPY serve.py /usr/local/bin/portal-serve.py
+COPY admin.py /usr/local/bin/portal-admin.py
+COPY start.sh /usr/local/bin/portal-start.sh
 USER ${APP_UID}:${APP_GID}
 EXPOSE 8000
-# The bearer token is read from a secret file, never from the image or the environment of `docker inspect`.
-# Default ssh known_hosts is $HOME/.ssh/known_hosts. Point it at the app-written file so only pinned host keys are trusted.
-CMD ["sh", "-c", "mkdir -p /state/.ssh && ln -sfn /ssh/known_hosts /state/.ssh/known_hosts && PORTAL_AUTH_TOKEN=$(cat /run/secrets/portal_token) exec python3 /usr/local/bin/portal-serve.py --transport streamable_http --host 0.0.0.0 --port 8000"]
+# start.sh: import once, start the admin API, then exec portal-mcp-server. Tokens come from secret files.
+CMD ["/usr/local/bin/portal-start.sh"]
