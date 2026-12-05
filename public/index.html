@@ -212,6 +212,9 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <div id="updatebar" hidden>A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
   <div id="top">
     <h1 id="title">Pi Durable</h1>
+    <label id="pushallowlabel" class="muted" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">
+      <input type="checkbox" id="pushallow"> Pushes without asking
+    </label>
     <button type="button" id="globalbtn">Settings</button>
     <span id="status">connecting… · <button id="logout" type="button" class="linkish">sign out</button></span>
   </div>
