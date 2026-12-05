@@ -942,3 +942,4 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
   Flex column: title fixed, form/details scroll, Close pinned at bottom. Under 40rem wide uses 100dvh minus margin.
 - Branch was cut from origin/main with only this commit; earlier agent/b-truenas-ssh-bug commits left out of this PR.
 - Verify: npm run typecheck && npm test on the branch (see below). Browser visual check not done by agent.
+- Merged: PR #75 into main, merge commit d28f036 (head 8341ab1). Tests 537 pass before merge.
