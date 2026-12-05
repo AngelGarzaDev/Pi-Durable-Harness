@@ -627,3 +627,5 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Surprise: the push card carries no conversation id; push-decide uses the open chat (`active`), which is the chat the card appeared in.
 - Test helper `run()` in tests/push-approval.test.ts takes `allowed(conversationId)`; it treats the chat as allowed when the callback returns true.
 - Tests: `npm run typecheck && npm test` green (368 pass, 0 fail). No live model calls.
+- 2026-12-05 agent_b (permissions): user fixed GitHub token permissions. github_open now works for agent_b (PR #29 opened). Old 403 "Resource not accessible by personal access token" (line ~569) is resolved; the earlier "PR write needed" blocker no longer applies.
+- PR #29 (agent/b-push-allow-always-v2, 2 commits, a63964e) state: open, mergeable clean at last read. Supersedes PR #27 (old branch not fast-forwardable; not force-pushed). Merge still pending; close #27 after merge.
