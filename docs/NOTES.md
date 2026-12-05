@@ -953,3 +953,14 @@ Suggested changes (not made; need user decision):
 - Turn 1: request thread=create, tools=1 (text reply, stop). Turn 2: request thread=continue, tools absent by design; reply stop_reason=toolUse with toolCall:read.
 - Result: the server kept the tools across the continue. Step 2 done. App behaviour unchanged: threads stay off (src/harness.ts withoutMessageThreads), so this does not change the token-usage plan.
 - Cost: about 790 tokens total (377+6 and 411+53), roughly zero dollars at haiku prices. One live call only.
+
+## 2026-12-05 pushes (agent_a)
+- Pushed agent/a-threads-live (ac5274c, threads step 2 live check) to origin, new branch. Token via one-off askpass, script deleted.
+
+## 2026-12-05 429 investigation on claude-haiku-5-5 (agent_a, read-only)
+- Limit reported at the time: 500,000 input tokens per minute, org-wide (the key's org, not this app).
+- Now (one haiku call, max_tokens 5, 10 input tokens): HTTP 200. Headers: input-tokens-limit 500000, remaining 500000; tokens-limit 580000; requests-limit 1000; output-tokens-limit 80000. The bucket is full.
+- App's own load (src/ session.sqlite in app-data, 115 model responses, 2026-11-22..2026-12-05): busiest minute 2026-12-05T10:29 had 4 requests and 48,331 input-equivalent tokens (input + cacheWrite + cacheRead). Largest single request about 12.6k. So the app alone does not come near 500k per minute.
+- Tests: the anthropicProvider() uses in tests (bc-compaction, anthropic-store, credentials) only read the catalogue or set fake keys; no test calls the real API. Not proven exhaustively.
+- Conclusion: cause not found in this host's data. The 429 must have come from another client on the same org key (other machines, other agents or tools), or a burst not in the app's DB. Only the Anthropic console (Usage/Rate limits, filter by minute and key) can settle it; this agent has no console access. The user needs to check the console for the minute of the 429.
+- Open: no default context-limit change (user decision, 2026-12-05).
