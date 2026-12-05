@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sandboxArgv } from "../runner/sandbox.js";
+import { sandboxArgv, sandboxArgvForDir } from "../runner/sandbox.js";
 
 const ROOT = "/workspace";
 
@@ -31,6 +31,12 @@ test("sandboxArgv mounts no fresh /proc and binds /dev from the host (container-
 	const dd = argv.indexOf("--dev-bind");
 	assert.equal(argv[dd + 1], "/dev");
 	assert.equal(argv[dd + 2], "/dev");
+});
+
+test("the startup probe uses the same argv as a real confined command", () => {
+	const real = sandboxArgv(ROOT, { folder: "alpha", orchestrator: false }, "/bin/sh", ["-c", "ls"], "bwrap")!;
+	const probeLike = sandboxArgvForDir("/workspace/alpha", "/bin/sh", ["-c", "ls"], "bwrap");
+	assert.deepEqual(probeLike, real);
 });
 
 test("sandboxArgv is not used for an orchestrator or an invalid scope", () => {

@@ -16,7 +16,12 @@ const SYSTEM_RO = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"];
 // (orchestrators are not sandboxed; they keep the workspace-wide behaviour).
 export function sandboxArgv(root: string, scope: Scope, program: string, args: string[], bwrap = "bwrap"): string[] | undefined {
 	if (!validScope(scope) || scope.orchestrator) return undefined;
-	const folderHost = `${root}/${scope.folder}`;
+	return sandboxArgvForDir(`${root}/${scope.folder}`, program, args, bwrap);
+}
+
+// The same bwrap argv for any host directory bound as /workspace. Production uses it through sandboxArgv; the runner's
+// startup probe uses it too, so the probe runs exactly the flags a real command gets (see NOTES 2026-12-05).
+export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap"): string[] {
 	const argv = [bwrap, "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--new-session", "--dev-bind", "/dev", "/dev", "--tmpfs", "/tmp"];
 	for (const dir of SYSTEM_RO) argv.push("--ro-bind-try", dir, dir);
 	argv.push("--bind", folderHost, "/workspace", "--chdir", "/workspace");

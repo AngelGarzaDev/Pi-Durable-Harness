@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
-import { sandboxArgv } from "./sandbox.js";
+import { sandboxArgv, sandboxArgvForDir } from "./sandbox.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
@@ -46,7 +46,9 @@ const ROOT = realpathSync(WORKSPACE);
 const BWRAP_BIN = process.env.BWRAP_BIN ?? "bwrap";
 const BWRAP_AVAILABLE = (() => {
 	try {
-		execFileSync(BWRAP_BIN, ["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		// Same argv as a real confined command (sandboxArgvForDir), run against the workspace root.
+		const [bin, ...rest] = sandboxArgvForDir(ROOT, "/bin/sh", ["-c", "test -d /workspace"], BWRAP_BIN);
+		execFileSync(bin!, rest, { stdio: "ignore", timeout: 5000 });
 		return true;
 	} catch {
 		console.error("runner: bubblewrap sandbox unavailable; bash is refused for confined chats");
