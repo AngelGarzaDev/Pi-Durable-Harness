@@ -684,3 +684,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Cause: 21 test files picked fixed or random ports from overlapping ranges (for example 19500+rand(400)); parallel files collided. Runner tests also trusted /healthz on a random port, so they could talk to another server.
 - Fix: tests/helpers/free-port.ts freePort() asks the OS for a free port (listen on 0); all test files use `await freePort()`. No test was weakened or removed.
 - Verified: typecheck pass; npm test 425/425 on three consecutive runs.
+
+## 2026-12-05 13.5 live SSH check: PASS (dev)
+- Script: scripts/live-ssh-check.mjs (one claude-haiku-5-5 call, approx cost $0.01, estimate). Folder sshlive-check; enabledMcp ["ssh-lab"] then []. Prompt: run `hostname` on lab with remote_exec.
+- First run failed: tool error "[Errno -2] Name or service not known". Cause: the portal container was on pi-durable-web_egress and tools only, not on pi-ssh-test_lab, so pi-ssh-test-target-1 (hosts.yaml host for ssh-lab) did not resolve. Fix (dev only, per STATE re-attach note): `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`. The portal then resolved it at 172.26.0.3.
+- Second run: remote_exec returned stdout "f994709147ad", exit 0. Switching off: workspace reply shows ssh-lab disabled:true. Not verified: a second model call proving the tool is absent from the model's tool list (plan said no extra call).
+- Lesson: after every `docker compose up` for the harness, re-run `docker network connect pi-ssh-test_lab pi-durable-web-portal-1`, or SSH tools fail with DNS errors.
