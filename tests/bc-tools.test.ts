@@ -62,7 +62,7 @@ test("compress folds a range from the model's own tool call; the next request se
 	await h.send("THIRD-QUESTION-TEXT");
 	const last = h.seen.at(-1)!;
 	// The summary also sits in the compress call's arguments, so match the message text form only.
-	assert.ok(last.includes('"text":"SUMMARY-OF-FIRST-TURN"'), "the model sees the summary as a message");
+	assert.ok(last.includes('"text":"SUMMARY-OF-FIRST-TURN'), "the model sees the summary as a message (the fold text also carries the restore hint)");
 	assert.equal(last.includes("FIRST-QUESTION-TEXT"), false, "the folded question is gone from the request");
 	assert.ok((await h.transcript()).includes("FIRST-QUESTION-TEXT"), "the transcript keeps the original");
 });

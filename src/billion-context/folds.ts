@@ -39,13 +39,22 @@ export function planFold(entries: readonly EntryRecord[], startRef: string, endR
 	if (after && after.model?.[0]?.role === "toolResult" && last.model?.at(-1)?.role === "assistant") {
 		return { ok: false, error: `range ends at a tool call whose result follows (${endRef}); include the result` };
 	}
-	const summaryMessage: Message = { role: "user", content: [{ type: "text", text: summary }], timestamp: Date.now() };
+	// The model sees the range and how to restore it, so it can call decompress without being told the refs.
+	const shown = `${summary}\n\n[billion-context] Folded ${refs0(covered, map)}–${refs1(covered, map)} (${covered.length} entries). To see the exact original wording, call decompress(ref: "${refs0(covered, map)}") first; do not guess from the summary.`;
+	const summaryMessage: Message = { role: "user", content: [{ type: "text", text: shown }], timestamp: Date.now() };
 	const edits: ContextEdit[] = covered.map((entry, i) =>
 		i === 0 ? { target: entry.id, action: "replace", messages: [summaryMessage] } : { target: entry.id, action: "omit" },
 	);
 	const refs = covered.map((e) => map.refOf.get(e.id)!);
 	const data: FoldData = { startRef: refs[0]!, endRef: refs[refs.length - 1]!, summary, refs };
 	return { ok: true, refs, draft: { kind: FOLD_KIND, data: data as unknown as EntryDraft["data"], edits } };
+}
+
+function refs0(covered: readonly EntryRecord[], map: ReturnType<typeof assignEntryRefs>): string {
+	return map.refOf.get(covered[0]!.id)!;
+}
+function refs1(covered: readonly EntryRecord[], map: ReturnType<typeof assignEntryRefs>): string {
+	return map.refOf.get(covered[covered.length - 1]!.id)!;
 }
 
 /** Folds in the transcript, oldest first: their covered refs and summary. */

@@ -855,3 +855,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05 agent_b: PR #56 merged (user rule applied)
 - Merged PR #56 (agent/b-chat-del-hover-main) into main, merge commit 18312a8e, head 21e2024 (tests: typecheck 0, 485 pass / 0 fail). Merged by agent_b under the user's rule that an agent may merge its own PR once tests pass.
 - Not yet deployed to dev; needs `docker compose up -d --build` and a visual check.
+
+## Decompress non-use fix (2026-12-05, docs/bugs/decompress-not-used.md)
+- Cause: refs were never shown to the model and the fold text had no range or restore hint.
+- Fix 1: planFold's fold message text adds "[billion-context] Folded mA–mB (n entries). To see the exact original wording, call decompress(ref: "mA") first; do not guess from the summary." (src/billion-context/folds.ts).
+- Fix 2: nudge.ts beforeRequest lists active folds found in the request messages ("Folded ranges in this context: …") on every request, ephemeral (not stored), at the end of the prompt.
+- Live check (scripts/bc-live-decompress-check.mts, claude-haiku-5-5, limit 100000, ~20 in / ~200 out tokens per run, a few cents): fix 1 alone: model did NOT call decompress (2 runs). With fix 2: decompress called on 2 of 2 runs.
+- Test changed: tests/bc-tools.test.ts assertion matched `"text":"SUMMARY-OF-FIRST-TURN"` with a closing quote; the fold text now continues after the summary, so the match is the prefix. Behaviour unchanged. (Test was wrong after the fold text change, not a regression.)
+- Surprise: search_context returns folded originals too, a second path to the original text that bypasses decompress.
