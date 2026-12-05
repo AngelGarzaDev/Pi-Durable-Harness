@@ -35,6 +35,7 @@ Branch: agent/a-ssh-toggle (commit 752d6e0). Next: push, PR, merge.
 
 ## agent_b: Allow always for pushes (PR #29) — fixed by agent_a 2026-12-05: main always asks, grant saved after delivery, checkbox revert, tests 378/378
 - Per-chat "Pushes without asking" switch (push-allow.json, fail closed). Card choice "Allow always for this chat" (approve only). Re-auth + audit. PLAN AA1.
+- Review r2 fixes (agent_b, 2026-12-05): per-chat id asserted, grantAfterDecision pure fn + tests, push-allow broadcast to all tabs of a chat (see NOTES).
 - Branch agent/b-push-allow-always-v2 (a63964e). Supersedes PR #27 (old branch not fast-forwardable; not force-pushed).
 - GitHub permissions fixed by user; PR #29 open and mergeable clean.
 - Next: merge PR #29 with a merge commit (user or agent_b), close #27. Host redeploy of update-bar fix + this change still needs the user (`docker compose up -d --build`).
