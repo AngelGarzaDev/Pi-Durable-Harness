@@ -14,6 +14,7 @@ a separate runner container that holds no credentials. Built on
 - Keep going: the model continues an answer until it reports the task as done.
 - Optional answer review: a second model call checks each answer and retries once.
 - A turn limit for each run and optional web search.
+- Fold context: the model compresses older ranges of a chat into summaries (ported from billion-context, MIT). Per chat, on by default.
 
 ## Contents
 
@@ -112,6 +113,15 @@ model continues, up to the limit. The loop stops when:
 
 The transcript shows a "Keep going stopped" line with the reason. The count starts again each time you send a
 message. The maximum tool rounds limit still applies to each run.
+
+### Fold context
+
+Billion-context folding is on by default for each chat; the "Fold context" switch turns it off for that chat (then
+compaction runs as before). The model can call `compress` to replace a range of older entries with a summary, `decompress`
+to restore one, `search_context` to find entries by keyword, and `acp_status` to see the ranges. Each entry is labelled
+`m00001`, `m00002`, ... in transcript order. The transcript keeps the original messages; only the requests change. When a
+chat gets near its context limit, a short note is added to that request (never stored) asking the model to compress.
+Credit and licence: [billion-context](https://github.com/ranxianglei/billion-context) (MIT, see `THIRD_PARTY/billion-context-LICENSE`).
 
 ### Answer review
 

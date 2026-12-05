@@ -1,6 +1,6 @@
 # Porting billion-context to Pi Durable: design (step 1)
 
-Status: research and proposal, 2026-12-05. No code yet. Decisions needed are listed at the end.
+Status: research and proposal (2026-12-05). Phases 1-2 are built on branch agent/a-billion-context-port: BC1-BC9 (see docs/PLAN.md, docs/NOTES.md). Deferred: rules (acp_rule), protected ranges, kernel nudge prompts, block operations (absorb, acp_retire/restore/rewrite), cache report.
 Sources: Pi Durable 1.6.0 README and `dist/**/*.d.ts` in `node_modules/@earendil-works/pi-durable`;
 billion-context 0.1.218 (MIT, github.com/ranxianglei/billion-context), cloned read-only to /tmp/bc.
 
