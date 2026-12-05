@@ -894,6 +894,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - src/prompt.ts names no path; the per-chat location line (workspaceLocationText) is the only place. Root chat now always gets the location line (src/server.ts applyChat, not only when it has instructions).
 - Tests: tests/sandbox.test.ts (argv binds /workspace/alpha; real bwrap: pwd is /workspace/alpha; sibling refused); tests/prompt-workspace.test.ts (base prompt has no /workspace; folder prompt has one path). npm test 516 pass.
 - Live check (scripts/live-sandbox-check.mjs, claude-haiku-5-5, limit 100000, 6 rounds, about 0.05 USD, dev deploy): `cat mine.txt` ok; `cat ../sbx-beta/secret.txt` -> "No such file or directory" with the sandbox hint naming /workspace/sbx-alpha; `ls /workspace` -> sbx-alpha only. `ps` not in the runner image (pre-existing).
+<<<<<<< HEAD
 
 ## 2026-12-05 agent_b: pinned folders (branch agent/b-pin-folders)
 - Pins are stored on the server (DATA_DIR/folder-pins.json, ordered list of folder names), not in the browser, so every browser sees the same top of the sidebar. Only names that look like folder names are kept.
@@ -971,3 +972,33 @@ Suggested changes (not made; need user decision):
 - Data check: the app's stored requests (115) show at most about 12.6k input-equivalent in any one request and about 48k per minute (cache reads included). Several requests wrote about 12k cache tokens (cache misses, which do count toward ITPM). Even with no caching, the app's own minutes are far below 500k.
 - So the full resend is a real cost (input tokens, latency, cache misses) but the stored usage does not show it reaching the 500k ITPM limit on this host. The 429 is still unexplained here.
 - Next, if wanted: one measured live pair (same prompt, thread vs no thread) comparing input, cache_creation and cache_read in usage, to see what ITPM would count. Costs a few cents on haiku. Also: the console minute of the 429.
+=======
+- 2026-12-05 (agent_a): pushed agent/a-sandbox-path (1aea8f8). PR #69 opened and merged into main with merge commit dc01a52 (pinned head 1aea8f8). Token via one-off askpass in /tmp, deleted.
+
+## 2026-12-05 measured pair: thread vs full-history resend (scripts/threads-pair-check.mjs)
+- Live, claude-haiku-5-5, maxTokens 8, 3 turns, ~3.7k input tokens per request (docs/templates/long-filler.txt). 12 requests, about a few cents. Approved by user ("Go").
+- Cache off: no-thread turns in=3728/3742/3757; thread turns in=3728/3742/3757. Identical. The usage field reports the full prompt for thread requests too.
+- Cache on: no-thread run wrote the prefix then read it (cacheRead 3724/3738); thread run read the same prefix (cacheRead 3724/3738/3753). Caching already covers the resend. Cache reads are not in ITPM for most models (rate-limit docs).
+- Conclusion: the thread does not reduce the input token count the API reports, and with caching on the resent history is mostly cache reads. The full resend is a latency and cost issue, not a demonstrated ITPM cause. Threads may still reduce server-side processing time; not measured here.
+- itpm-remaining header: 499000 then 500000 (coarse, 1k granularity); cannot separate the arms.
+- Console check for the 429 minute: not possible from here (no console access). Still open.
+>>>>>>> 53ce9e6 (agent_a: measured thread vs full-resend pair (haiku, 12 requests); usage counts identical with threads)
+
+## 2026-12-05 message threads on by default (src/message-threads.ts, branch agent/a-threads-live)
+- Change: harness no longer forces `supportsMessageThreads: false`. Threads are on for api.anthropic.com. Rollback: `PI_MESSAGE_THREADS=off` (full history each request, old behaviour).
+- Old comment in harness.ts said "in practice the model sees no tools" after a continue. Not reproduced: live haiku run (below) and the fake-endpoint test both show tools kept. The old comment is removed; treat it as unverified history.
+- Tools (pi-ai, read from node_modules/@earendil-works/pi-ai/dist/api/anthropic-messages.js):
+  - create carries tools; continue strips `system` and `tools` (prepareThreadRequest).
+  - hashThreadPrefix covers system, tools, thinking, output_config, tool_choice, betas, fallbacks and the prefix messages. Any change -> new create with the current tools. Tools added mid-chat are covered by this check.
+  - thread_not_found / thread_already_continued / thread_continue_in_flight / thread_fingerprint_mismatch -> one replay as create (tools and full history).
+  - Per-process in-memory state only; restart -> create.
+- Tests: tests/threads-tools.test.ts (5 tests, fake endpoint, no live calls): continue keeps tools and omits system/tools; tool list change -> create; thread_not_found -> replay with tools and full history; PI_MESSAGE_THREADS=off -> no thread field; env parsing.
+- Live: scripts/threads-tools-live.mts, claude-haiku-5-5, 3 requests (create, continue with tool_result, continue). Results: turn1 toolCall:read (create, tools read|bash|write|edit); turn2 text after the tool result (continue, tools absent); turn3 toolCall:bash (continue, tools absent). About one cent.
+- Drawbacks (from docs/message-threads, read 2026-12-05):
+  - Beta header `message-threads-2026-08-12` on every request. Not ZDR-eligible: thread contents are held in memory, encrypted, deleted at most 1 hour after last use (not written to durable storage).
+  - Thread lifetime is short (plan for ~5 min). Idle chats replay the full history on the next message, i.e. the old cost, plus one rejected request.
+  - Fixed fields (model, thinking, output_config, tool_choice, betas, top-level cache_control, fallbacks) must match on every request. Otherwise thread_fingerprint_mismatch -> replay.
+  - Each reply can be continued once; thread is append-only. Edits, forks and compaction start a new thread (handled by the prefix-hash check).
+  - Measured: input token counts are identical with and without threads (scripts/threads-pair-check.mjs). Benefit is latency and server work, not a lower ITPM count. Caching already covers the resend.
+  - Thread state is not cached across restarts; each restart costs one full create.
+- Not done: no deploy; not merged to main. Full suite on branch: typecheck ok, npm test 533 pass, 0 fail, 0 skipped.

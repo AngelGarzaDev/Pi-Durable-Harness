@@ -10,6 +10,7 @@ import type { ConfineScope } from "./confine.js";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
+import { messageThreadsEnabled, withMessageThreadsSetting } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "./chat-folder.js";
 import { checkSettings, compactionFor, defaultSettings, loadGitRemote, loadSettings, type ChatSettings, type ModelInfo } from "./settings.js";
 import { readApiKey, readOptionalApiKey, readRunnerToken } from "./config.js";
@@ -34,18 +35,6 @@ import { isAllowed, loadAllowances } from "./push-allowlist.js";
 
 export const context = BACKGROUND_CONTEXT;
 
-// pi-ai continues Anthropic "message threads" by omitting `tools` after the first request, trusting the server to
-// remember them. In practice the model then sees no tools, so we send the full request every time (more input
-// tokens per turn, but tools are always offered).
-function withoutMessageThreads<T extends Provider<"anthropic-messages">>(base: T): T {
-	const disable = <M extends { compat?: object }>(model: M): M => ({ ...model, compat: { ...model.compat, supportsMessageThreads: false } });
-	return {
-		...base,
-		stream: (model, ctx, options) => base.stream(disable(model), ctx, options),
-		streamSimple: (model, ctx, options) => base.streamSimple(disable(model), ctx, options),
-	};
-}
-
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
 export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined) {
@@ -62,7 +51,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	if (secretKey) process.env.ANTHROPIC_API_KEY = secretKey;
 	else if (!(await credentials.read("anthropic"))) readApiKey(config.apiKeyFile); // throws with a clear message
 	const models = createModels({ credentials });
-	models.setProvider(withoutMessageThreads(anthropicProvider()));
+	models.setProvider(withMessageThreadsSetting(anthropicProvider(), messageThreadsEnabled()));
 	const storage = await openNodeSqliteStorage(join(config.dataDir, "session.sqlite"));
 	const registry = createRegistry();
 	registry.install(createCodingTools());
