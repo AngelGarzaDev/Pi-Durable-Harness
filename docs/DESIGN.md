@@ -256,7 +256,8 @@ Implemented in `src/review.ts`, with `src/keep-going-hook.ts` as the hook point.
 - Changing a grant is security-relevant: it needs the same 5-minute app-token re-auth as secret edits, and it is audited (auditSecret, action "grant" / "revoke").
 - The Secrets panel gets a folder picker; the list shows each secret with a checkbox for that folder.
 - Enforcement today: only app-side use exists (git push, github_repo_token). The push tool must check the grant for the chat's folder. Open: tool execute context does not carry the conversation id yet; needs a way to find it (pi-durable context API, or a per-chat tool instance).
-- Not built, needs a decision: exposing granted secrets to bash tool runs (as env vars). Any granted secret would then be readable by the model via its own commands, so this is opt-in only if the user confirms.
+- Decided no (user, 2026-12-05): granted secrets are NOT exposed to bash tool runs. Nothing currently depends on it; the secrets panel grants do not reach bash. Revisit only with a new explicit decision.
+- Previously: exposing granted secrets to bash tool runs (as env vars). Any granted secret would then be readable by the model via its own commands, so this is opt-in only if the user confirms.
 
 ## Decided (user m01478): grants for app-side GitHub tools
 - B: refuse, do not hide. Tool stays visible; a call without a grant returns "This folder has no access to <secret>. Ask the user to grant it under Secrets."
