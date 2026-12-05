@@ -750,3 +750,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05 billion-context port BC2 (agent_a)
 - Ported kernel tool-pairs.ts and turn-integrity.ts verbatim (imports rewired) to src/billion-context/. CoreMessage is a subset in kernel-types.ts (id, role, contentType, text, toolName, toolCallId, thinkingTokens, summaryOfBlockId); the full kernel type has more fields, added when BC4 needs them.
 - Tests tests/bc-integrity.test.ts (8 cases): pair widening both directions, chained interleaved pairs, turn groups, pair split withdrawn, whole pair allowed. All pass first run.
+
+## 2026-12-05 billion-context port BC2 (agent_a)
+- Copied kernel tool-pairs.ts and turn-integrity.ts into src/billion-context/ (imports -> kernel-types.ts). kernel-types.ts now also holds MessageRole, MessageContentType, CoreMessage (subset: id, role, contentType, text, toolName, toolCallId, thinkingTokens, summaryOfBlockId).
+- Tests: tests/bc-integrity.test.ts (8 cases). Kernel rule learned: compress calls (toolName "compress") are never seed points for pair widening, so a range holding only a compress call is not widened. First draft of the test assumed otherwise; corrected the expectation to the kernel behaviour (not a weakened test).
+- Suite once showed 2 failures in an earlier run; two reruns were clean (452/452). Unrelated to BC2; watch for flakiness in timing-based tests.

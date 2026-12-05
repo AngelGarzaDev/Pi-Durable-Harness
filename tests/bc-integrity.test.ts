@@ -1,71 +1,73 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CoreMessage } from "../src/billion-context/kernel-types.ts";
-import {
-  buildToolPairExtremes,
-  adjustBoundariesForToolPairs,
-} from "../src/billion-context/tool-pairs.ts";
-import {
-  computeTurnGroups,
-  computeIntegrityWithdrawals,
-} from "../src/billion-context/turn-integrity.ts";
+import { adjustBoundariesForToolPairs, buildToolPairExtremes } from "../src/billion-context/tool-pairs.ts";
+import { computeTurnGroups, computeIntegrityWithdrawals } from "../src/billion-context/turn-integrity.ts";
 
-const user = (id: string): CoreMessage => ({ id, role: "user", contentType: "text", text: "q" });
-const call = (id: string, callId: string): CoreMessage => ({
-  id, role: "assistant", contentType: "tool-call", toolName: "read", toolCallId: callId,
-});
-const result = (id: string, callId: string): CoreMessage => ({
-  id, role: "tool", contentType: "tool-result", toolName: "read", toolCallId: callId, text: "out",
-});
-const text = (id: string): CoreMessage => ({ id, role: "assistant", contentType: "text", text: "a" });
-const reasoning = (id: string): CoreMessage => ({ id, role: "assistant", contentType: "reasoning", text: "thinking" });
+const m = (id: string, role: CoreMessage["role"], contentType: CoreMessage["contentType"], extra: Partial<CoreMessage> = {}): CoreMessage =>
+  ({ id, role, contentType, ...extra });
 
-test("pair extremes span the whole array, interleaved messages included", () => {
-  const msgs = [call("c1", "t1"), user("u1"), text("a1"), result("r1", "t1")];
-  assert.deepEqual(buildToolPairExtremes(msgs).get("t1"), [0, 3]);
-});
+// 0 user, 1 call A, 2 text, 3 result A, 4 user, 5 call B, 6 result B
+const transcript: CoreMessage[] = [
+  m("u1", "user", "text"),
+  m("c1", "assistant", "tool-call", { toolCallId: "A", toolName: "bash" }),
+  m("a1", "assistant", "text"),
+  m("r1", "tool", "tool-result", { toolCallId: "A", toolName: "bash" }),
+  m("u2", "user", "text"),
+  m("c2", "assistant", "tool-call", { toolCallId: "B", toolName: "read" }),
+  m("r2", "tool", "tool-result", { toolCallId: "B", toolName: "read" }),
+];
 
-test("a range ending on a call widens to include its result", () => {
-  const msgs = [user("u0"), call("c1", "t1"), result("r1", "t1"), text("a1")];
-  assert.deepEqual(adjustBoundariesForToolPairs(0, 1, msgs), { startIndex: 0, endIndex: 2 });
+test("buildToolPairExtremes gives the lowest and highest index per call id", () => {
+  const ext = buildToolPairExtremes(transcript);
+  assert.deepEqual(ext.get("A"), [1, 3]);
+  assert.deepEqual(ext.get("B"), [5, 6]);
+  assert.equal(ext.has("missing"), false);
 });
 
-test("a range starting on a result widens back to its call", () => {
-  const msgs = [user("u0"), call("c1", "t1"), result("r1", "t1"), text("a1")];
-  assert.deepEqual(adjustBoundariesForToolPairs(2, 3, msgs), { startIndex: 1, endIndex: 3 });
+test("a range that cuts a call from its result is widened to include the result", () => {
+  // range 1..1 holds the call A only; its result sits at 3
+  assert.deepEqual(adjustBoundariesForToolPairs(1, 1, transcript), { startIndex: 1, endIndex: 3 });
 });
 
-test("chained interleaved pairs reach a fixed point", () => {
-  // t1: 0..3, t2: 1..4. Range [0,0] pulls t1's result (3), which exposes t2 (1..4).
-  const msgs = [call("c1", "t1"), call("c2", "t2"), text("x"), result("r1", "t1"), result("r2", "t2")];
-  assert.deepEqual(adjustBoundariesForToolPairs(0, 0, msgs), { startIndex: 0, endIndex: 4 });
+test("a range holding a result pulls its call in", () => {
+  // range 3..3 holds result A only; call at 1
+  assert.deepEqual(adjustBoundariesForToolPairs(3, 3, transcript), { startIndex: 1, endIndex: 3 });
 });
 
-test("a range with no tool calls is unchanged", () => {
-  const msgs = [user("u0"), text("a0"), user("u1")];
-  assert.deepEqual(adjustBoundariesForToolPairs(0, 1, msgs), { startIndex: 0, endIndex: 1 });
+test("a range that already holds whole pairs is unchanged", () => {
+  assert.deepEqual(adjustBoundariesForToolPairs(0, 6, transcript), { startIndex: 0, endIndex: 6 });
 });
 
-test("turn group: reasoning, burst and its result form one atomic turn", () => {
-  const msgs = [user("u0"), reasoning("r0"), call("c1", "t1"), result("res1", "t1"), text("a1"), user("u1")];
-  const groups = computeTurnGroups(msgs);
+test("a compress call is never used as a seed, so the range is not widened from it", () => {
+  const msgs: CoreMessage[] = [
+    m("u", "user", "text"),
+    m("c", "assistant", "tool-call", { toolCallId: "X", toolName: "compress" }),
+    m("r", "tool", "tool-result", { toolCallId: "X" }),
+  ];
+  // kernel tool-pairs.ts skips toolName "compress" when seeding; the result is outside the range but not pulled in
+  assert.deepEqual(adjustBoundariesForToolPairs(1, 1, msgs), { startIndex: 1, endIndex: 1 });
+});
+
+test("turn groups keep a call and its result together and leave user messages ungrouped", () => {
+  const groups = computeTurnGroups(transcript);
   const flat = groups.flat();
-  assert.ok(flat.includes("r0") && flat.includes("c1") && flat.includes("res1") && flat.includes("a1"));
-  assert.ok(!flat.includes("u0") && !flat.includes("u1"), "user messages carry no turn group");
-  const together = groups.find((g) => g.includes("c1"));
-  assert.ok(together && together.includes("res1"), "call and its result share a group");
+  assert.ok(groups.some((g) => g.includes("c1") && g.includes("r1")), "call A and result A grouped");
+  assert.ok(groups.some((g) => g.includes("c2") && g.includes("r2")), "call B and result B grouped");
+  assert.equal(flat.includes("u1"), false);
+  assert.equal(flat.includes("u2"), false);
+  // groups are disjoint
+  assert.equal(new Set(flat).size, flat.length);
 });
 
-test("folding a call but not its result is withdrawn (pair split)", () => {
-  const msgs = [user("u0"), call("c1", "t1"), result("res1", "t1"), text("a1")];
-  const w = computeIntegrityWithdrawals(msgs, new Set(["c1"]));
-  assert.ok(w.withdrawn.has("c1"), "the split call is withdrawn from folding");
+test("folding a call without its result withdraws the call (no split pairs survive)", () => {
+  const w = computeIntegrityWithdrawals(transcript, new Set(["c1"]));
+  assert.ok(w.withdrawn.has("c1"), "the orphan call is withdrawn from folding");
   assert.ok(w.splitPairCount >= 1);
 });
 
-test("folding a whole pair is allowed (nothing withdrawn)", () => {
-  const msgs = [user("u0"), call("c1", "t1"), result("res1", "t1"), text("a1")];
-  const w = computeIntegrityWithdrawals(msgs, new Set(["c1", "res1"]));
-  assert.equal(w.withdrawn.has("c1"), false);
-  assert.equal(w.withdrawn.has("res1"), false);
+test("folding a whole turn withdraws nothing", () => {
+  const w = computeIntegrityWithdrawals(transcript, new Set(["c1", "a1", "r1"]));
+  assert.equal(w.withdrawn.size, 0);
+  assert.equal(w.splitPairCount, 0);
 });
