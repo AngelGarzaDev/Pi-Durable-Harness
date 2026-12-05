@@ -1082,3 +1082,4 @@ Suggested changes (not made; need user decision):
 - Cause: `#globaldlg { display: flex }` (added in 8341ab1, PR #75) is an unscoped author rule, so it beats the UA `dialog:not([open]) {display:none}`. Closed dialog rendered in the page; Close only called close(), so it looked stuck.
 - Fix: display flex moved under `#globaldlg[open]`. Regression test: tests/settings-dialog-hidden.test.ts. Verified live in the browser (closed: display none; Settings opens; Close hides).
 - Dev app was also stale (built before PR #75); rebuilt with `docker compose up -d --build`.
+- 2026-12-05 agent_a: pushed agent/a-fix-main (2325234, fast-forward, rebased on origin/main 14e2251). Opened PR #79 and merged it into main with a merge commit, sha 44cfa1bafb19db80dcb762b3c34ae072b2738248. Tests before merge: typecheck clean, npm test 570 pass.
