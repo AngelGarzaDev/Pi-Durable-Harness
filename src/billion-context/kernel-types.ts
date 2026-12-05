@@ -1,6 +1,22 @@
 // Ported from billion-context (acp-kernel), https://github.com/ranxianglei/billion-context
 // Copyright (c) 2026 ranxianglei, MIT License. PORT: only the pieces the parser needs.
 
+export type MessageRole = "user" | "assistant" | "system" | "tool";
+
+export type MessageContentType = "text" | "tool-call" | "tool-result" | "reasoning";
+
+/** One transcript message as the fold engine sees it (kernel types.ts CoreMessage, subset). */
+export interface CoreMessage {
+  id: string;
+  role: MessageRole;
+  contentType: MessageContentType;
+  text?: string;
+  toolName?: string;
+  toolCallId?: string;
+  thinkingTokens?: number;
+  summaryOfBlockId?: string;
+}
+
 /** One range to fold, as the model wrote it (kernel types.ts CompressRangeSpec). */
 export interface CompressRangeSpec {
   startRef: string;

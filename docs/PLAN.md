@@ -188,7 +188,7 @@ subdirectories. Chats with no folder keep the workspace root. The runner is the 
 ## Plan: billion-context port to Pi Durable (user request m00001, decisions m00099/m00104, 2026-12-05)
 Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope: phases 1-2. Default on per chat (can be turned off). Replaces Durable compaction (`root.configure({compaction:{enabled:false}})`). Block ops deferred.
 - [x] BC1 Port compress-input parser (src/billion-context/parse-compress-input.ts + kernel-types.ts, MIT header, THIRD_PARTY/billion-context-LICENSE). Tests: tests/bc-parse.test.ts (10). Refs moved to BC4 (they need CoreMessage types).
-- [ ] BC2 Tool-pair and turn integrity checks (kernel tool-pairs.ts, turn-integrity.ts). Tests: tests/bc-integrity.test.ts.
+- [x] BC2 Tool-pair and turn integrity checks (src/billion-context/tool-pairs.ts, turn-integrity.ts). Tests: tests/bc-integrity.test.ts (8).
 - [ ] BC3 Durable extension shell: defineExtension "billion-context", defineDoc bc.folds (fork "asOf"), default on, per-chat switch. Files: src/billion-context/extension.ts. Test: tests/bc-extension.test.ts.
 - [ ] BC4 beforeRequest view builder: folded ranges shown as summaries, stable mNNNNN refs per entry, cache-safe (only appends). Tests: tests/bc-view.test.ts.
 - [ ] BC5 Tools compress, decompress, acp_status (defineTool, structuredOutput + details). Tests with the faux provider.

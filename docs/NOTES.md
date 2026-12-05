@@ -746,3 +746,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - MIT licence copy at THIRD_PARTY/billion-context-LICENSE (attribution term per upstream LICENSE "Additional Term"; app credit page is BC8).
 - Refs (refs.ts, render-refs.ts) are NOT ported yet: they depend on CoreMessage/CompressionState; they arrive with BC4.
 - Tests: tests/bc-parse.test.ts, 10 cases, all pass first run (fenced, trailing comma, double-stringified, single quotes, single-entry object, truncated, invalid entries). Suite 444/444; typecheck clean.
+
+## 2026-12-05 billion-context port BC2 (agent_a)
+- Ported kernel tool-pairs.ts and turn-integrity.ts verbatim (imports rewired) to src/billion-context/. CoreMessage is a subset in kernel-types.ts (id, role, contentType, text, toolName, toolCallId, thinkingTokens, summaryOfBlockId); the full kernel type has more fields, added when BC4 needs them.
+- Tests tests/bc-integrity.test.ts (8 cases): pair widening both directions, chained interleaved pairs, turn groups, pair split withdrawn, whole pair allowed. All pass first run.
