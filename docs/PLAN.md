@@ -160,5 +160,5 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [x] 13.2 Per-folder `enabledMcp` allowlist; new folders start with `[]`. src/workspace-config.ts (mcpDisabledFor), src/server.ts ("new" handler). Tests: tests/workspace-config.test.ts, tests/ssh-hosts.test.ts.
 - [x] 13.3 Host list refresh on portal host add/remove; ssh-<host> cannot be removed via mcp.json. Test: tests/ssh-hosts.test.ts.
 - [x] 13.4 Docs: docs/UPGRADING.md (rename, folder default), docs/DESIGN.md, docs/NOTES.md, README.
-- [ ] 13.5 Live check on dev: add/see ssh-lab toggle in folder, run remote_exec on lab (test target), turn off, confirm tool gone.
+- [x] 13.5 Live check on dev (done 2026-12-05: new folders saved enabledMcp []; ssh-lab toggled on; lab2/truenas off): add/see ssh-lab toggle in folder, run remote_exec on lab (test target), turn off, confirm tool gone.
 

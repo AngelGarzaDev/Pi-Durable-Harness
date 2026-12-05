@@ -1,20 +1,34 @@
-# STATE (agent_b, 2026-12-03)
+# STATE (2026-12-05)
 
 ## Current task
-Bug: the "A newer version of Pi Durable is running. Reload to update." bar never went away.
-Branch: agent/b-fix-update-bar (from origin/main 7977c83).
+Goal 13: per-host SSH MCP toggles and folder defaults (user m02073). Code, tests, docs and live check are done.
+Branch: agent/a-ssh-toggle (commit 752d6e0). Next: push, PR, merge.
 
 ## Done
-- Cause: inline `style="display:flex"` on #updatebar overrode the `hidden` attribute.
-- Fix: CSS rule for #updatebar, `[hidden]{display:none !important}` (public/index.html).
-- Tests: tests/update-bar.test.ts (2). Fail before, pass after. Full suite: 351 pass, 0 fail.
+- Each portal host is an MCP server `ssh-<host>` with tool `mcp__ssh-<host>__remote_exec` (host fixed by server). src/mcp.ts.
+- Per-folder `enabledMcp` allowlist; new folders start with `[]` (set on first chat). src/workspace-config.ts, src/server.ts.
+- Tests: tests/ssh-hosts.test.ts (6, new); tests/portal-mcp.test.ts and tests/workspace-config.test.ts updated. Suite 373/373.
+- Docs: docs/UPGRADING.md (rename, folder default), docs/DESIGN.md, docs/NOTES.md (2026-12-05 entries), docs/PLAN.md goal 13.
+- Upgrade safety (PR #22, merged b8235fc): preflight, fail-fast portal, LAN-safe defaults, UPGRADING.md.
+- Dev redeployed (docker compose up -d --build): app/portal/runner healthy; healthz ok.
+- Live check on dev (no model calls): see NOTES.
 
 ## Next step
-1. Commit, push branch agent/b-fix-update-bar (askpass recipe), open PR into main.
-2. Dev redeploy: docker compose up -d --build; curl -s http://127.0.0.1:8787/healthz -> ok.
+1. Push agent/a-ssh-toggle via the /tmp askpass recipe (AGENTS.md); delete the script after.
+2. Open PR into main, merge with a merge commit after typecheck+test on the branch.
+3. Record push/PR in docs/NOTES.md (no token).
 
 ## How to run
-- npm run typecheck && npm test (about 3 min)
+- npm run typecheck && npm test (about 3 min). Single file: `node --import tsx --test tests/ssh-hosts.test.ts`.
+- Dev: `docker compose up -d --build`; `curl -s http://127.0.0.1:8787/healthz` → ok.
+
+## Known / to clean up (need user OK)
+- Test folders on dev chat data: sshcheck80183, sshcheck3317, sshcheck29031 (created by the live check). Not deleted.
+- Older test data: s1.txt–s3.txt, turnlimit.txt, turn-test.txt in workspace.
+- /tmp/truenas/portal_key.pub on htpc holds the dev portal public key; delete when convenient.
 
 ## Needs you
-- Nothing yet. Note: this checkout was on agent/b-resize-chats; I switched to main, then created the fix branch.
+- Host-name rule message wording: kept the default.
+- Audio URL Save closes dialog (m01255): not reproduced.
+- Upgrade note for LAN users: APP_BIND now defaults to 127.0.0.1 (docs/UPGRADING.md).
+- Older agent_b STATE content was replaced by this file.
