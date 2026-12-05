@@ -32,3 +32,7 @@ and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
 - Host-name rule message wording: kept the default.
 - Audio URL Save closes dialog (m01255): not reproduced.
 - LAN users must set APP_BIND=0.0.0.0 in .env (docs/UPGRADING.md).
+
+## agent_b: github_merge tool (branch agent/b-github-merge)
+- Added github_merge (src/github-merge.ts): merges an open agent/<name>-<task> PR into main with a merge commit, pinned to the checked head SHA. Tests tests/github-merge.test.ts (8). PLAN MG1.
+- Pending: PR open and merge; host redeploy still needed.
