@@ -616,3 +616,7 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Already absent on dev: s1.txt–s3.txt, turnlimit.txt, turn-test.txt (find across /workspace found none). Nothing to delete.
 - Goal 13.5 is partial: the toggle state was checked in the workspace reply only. remote_exec from a chat was not run.
 - Dev status: app/portal/runner healthy; healthz ok after restart.
+
+## 2026-12-05: agent b UI change review (user m02552)
+- 23048de adds global `[hidden]{display:none !important}`. Effect limited to `.keyrow` forms #portalreauth and #secretsform (author display:flex used to beat hidden, so they were always visible). Their JS gating is the intended behaviour. Test: tests/update-bar.test.ts passes.
+- Goal 13.5 live check not run: the first attempt script (/tmp/sshcheck/live13.mjs) hit the 600 s command timeout; it needs a model call with claude-haiku-5-5, cost to be recorded.
