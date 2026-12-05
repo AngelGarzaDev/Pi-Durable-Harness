@@ -8,6 +8,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
+import { sandboxArgv, sandboxArgvForDir } from "./sandbox.js";
+import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
 import { callTool, listTools, startServer, stopServer, stopAll } from "./mcp.js";
@@ -39,6 +41,20 @@ const CALLS: Record<string, (...args: any[]) => Promise<Result<unknown, unknown>
 
 // Defense in depth: file paths must resolve inside WORKSPACE (symlinks followed). The container mount is the real boundary.
 const ROOT = realpathSync(WORKSPACE);
+// Bubblewrap for confined chats' bash (runner/sandbox.ts). Checked once at start by really running it, so a
+// missing binary or a seccomp block shows up here, not as a silent unsandboxed run. Set BWRAP_BIN to override.
+const BWRAP_BIN = process.env.BWRAP_BIN ?? "bwrap";
+const BWRAP_AVAILABLE = (() => {
+	try {
+		// Same argv as a real confined command (sandboxArgvForDir), run against the workspace root.
+		const [bin, ...rest] = sandboxArgvForDir(ROOT, "/bin/sh", ["-c", "test -d /workspace"], BWRAP_BIN);
+		execFileSync(bin!, rest, { stdio: "ignore", timeout: 5000 });
+		return true;
+	} catch {
+		console.error("runner: bubblewrap sandbox unavailable; bash is refused for confined chats");
+		return false;
+	}
+})();
 // The app and the agent always say "/workspace" (VIRTUAL_ROOT); map it onto the real directory here. In the container
 // both are the same path, so this is a no-op there.
 const VIRTUAL_ROOT = process.env.WORKSPACE_VIRTUAL ?? "/workspace";
@@ -252,6 +268,28 @@ async function handleReaderOp(body: { handle: string; op: string; args: any[] })
 
 // Streams shell output as NDJSON lines: {t:"out",text,info} ..., then {t:"done",result}.
 // If the app disconnects, the command is aborted.
+// Runs a confined chat's command inside bubblewrap (see runner/sandbox.ts). Refuses when bwrap is not available.
+// Only string commands run through the shell; argv commands are passed to bwrap directly (no shell parsing).
+async function runSandboxed(command: string | string[], hostCwd: string, ctx: Context, options: any, scope: Scope): Promise<unknown> {
+	if (!BWRAP_AVAILABLE) {
+		return { ok: false, error: { kind: "exec", code: "sandbox_unavailable", message: "bash is unavailable in this folder: the sandbox (bwrap) is not available in the runner. Turn on Orchestrator for this folder, or ask the operator to enable the sandbox." } };
+	}
+	const shell = ["/bin/sh", "-c"];
+	const argvInner = typeof command === "string" ? [...shell, command] : command;
+	const [program, ...args] = argvInner;
+	if (program === undefined) return { ok: false, error: { kind: "exec", code: "spawn_error", message: "Empty argv: no program to run" } };
+	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN);
+	if (!argv) return { ok: false, error: { kind: "exec", code: "invalid", message: "sandbox refused the scope" } };
+	// cwd inside the sandbox: the folder itself, or a subdirectory of it. Host cwd is already checked to be inside the folder.
+	const rel = hostCwd.startsWith(ROOT + "/") ? hostCwd.slice(ROOT.length + 1) : "";
+	const folderPrefix = scope.folder + "/";
+	const inside = rel === scope.folder ? "" : rel.startsWith(folderPrefix) ? rel.slice(folderPrefix.length) : "";
+	const sandboxCwd = inside ? `/workspace/${inside}` : "/workspace";
+	const wrapped = [...argv.slice(0, argv.indexOf("--chdir") + 1), sandboxCwd, ...argv.slice(argv.indexOf("--chdir") + 2)];
+	const r = await env.exec(wrapped, { ...options, cwd: "/", onOutput: options.onOutput } as any, ctx);
+	return r.ok ? { ok: true, value: r.value } : { ok: false, error: encodeError(r.error) };
+}
+
 async function handleExec(body: { command: string | string[]; options?: Record<string, unknown> }, req: IncomingMessage, res: ServerResponse) {
 	const controller = new AbortController();
 	res.on("close", () => { if (!res.writableEnded) controller.abort(); });
@@ -266,6 +304,15 @@ async function handleExec(body: { command: string | string[]; options?: Record<s
 	}
 	if (!(typeof body.command === "string" || (Array.isArray(body.command) && body.command.every((c) => typeof c === "string")))) {
 		res.end(JSON.stringify({ t: "done", result: { ok: false, error: { kind: "exec", code: "invalid", message: "command must be a string or an array of strings" } } }) + "\n");
+		return;
+	}
+	const scope = requestScope.getStore();
+	// A confined chat (orchestrator off) runs its shell inside bubblewrap, where only its own folder exists.
+	// If bwrap is missing or cannot start, the command is refused: never run unsandboxed for a confined chat.
+	if (scope && !scope.orchestrator) {
+		const r = await runSandboxed(body.command, cwd, ctx, options as any, scope);
+		res.end(JSON.stringify({ t: "done", result: r }) + "\n");
+		void req;
 		return;
 	}
 	const r = await env.exec(body.command, options as any, ctx);

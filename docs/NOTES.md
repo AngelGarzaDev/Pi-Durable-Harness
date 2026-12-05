@@ -696,3 +696,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Changed: deploy/production/compose.yaml (`${PROD_BIND:-0.0.0.0}`), docs/PRODUCTION.md, docs/UPGRADING.md. deploy.sh already maps 0.0.0.0 to 127.0.0.1 for its health check, so no script change.
 - Not deployed to production: the user has not asked for a prod deploy. The next prod deploy will bind 0.0.0.0 unless PROD_BIND is set in deploy/production/.env.
 - TrueNAS pull and rebuild dropped at user request (m03033). No delete API for chats is planned by agent_b.
+## 2026-12-05 deploy check of b1ed48b (bash sandbox, agent_a)
+- Tested origin/agent/b-bash-confine (b1ed48b + 2 follow-up merges): typecheck pass, npm test 428/428 on host (bwrap present, real-process sandbox test ran, 0 skipped).
+- Deployed with `docker compose up -d --build`: runner healthy, app healthy, healthz ok. Runner startup probe passed.
+- BUG found after deploy: b1ed48b argv used `--proc /proc` and `--dev /dev`. The runner container refuses both ("Can't mount proc on /newroot/proc: Permission denied", "Can't mount devpts on /newroot/dev/pts"). The startup probe did not use these flags, so it passed, and every confined bash command would have failed.
+- Fix (commit 5c41bb9 on local branch agent/a-bash-confine-fix, not pushed): `--dev-bind /dev /dev`, no /proc. Test added: "sandboxArgv mounts no fresh /proc and binds /dev from the host". Suite 429/429.
+- Verified in runner container with the same options: only the folder is visible at /workspace, sibling folder `cat` fails, commands run.
+- Accepted: no /proc in the sandbox (ps does not work inside it). Network is not isolated by the sandbox.
+- Lesson: a probe must run the exact argv that production uses, not a simpler one.
