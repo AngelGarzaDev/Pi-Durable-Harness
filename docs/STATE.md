@@ -37,3 +37,7 @@ Fixes this session: #49 explains confined-path failures to the agent; #50 fixed 
 - Chat transcript cleanup: approve a method (app feature or manual SQL with app stopped).
 - PROD_BIND default 0.0.0.0 (user m03033). Set PROD_BIND=127.0.0.1 in deploy/production/.env to keep local.
 - Audio URL Save closes dialog (m01255): not reproduced.
+
+## agent_b: Delete chat (PR #41)
+- Soft delete (× button per chat, hidden-chats.json, main chat protected). Branch agent/b-delete-chat.
+- Bug report "delete button missing": the feature was only on the unmerged branch, so main had no button. Merging PR #41 fixes it; a redeploy is needed to show it on dev.
