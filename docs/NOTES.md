@@ -563,3 +563,8 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
   Cause: the bar had an inline `style="display:flex"`, which beats the `hidden` attribute.
 - Fix: display moved into a `#updatebar` CSS rule; `[hidden]{display:none !important}` added. Tests: tests/update-bar.test.ts (2).
 - No browser runs in the test suite, so the test checks the served markup and CSS, not the rendered pixels.
+
+## 2026-12-05 agent_b: PR attempt for agent/b-fix-update-bar (blocked)
+- Branch pushed to origin at 23048de (git_push, user-approved).
+- github_open (kind=pull, base main) returned 403 "Resource not accessible by personal access token". The token lacks PR write permission. Merge to main is also blocked by ruleset protect-main (PRs required).
+- Next: a user with PR rights (or a token with pull_requests:write) must open and merge the PR. The fix is tested (351 pass).
