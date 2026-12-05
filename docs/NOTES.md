@@ -608,3 +608,11 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05: PR #26 push and merge
 - PR #26 (branch agent/a-notes-pr25, docs only) pushed and merged by merge commit 4cbfdad9a8133831184295e36b233a4232215201. Range 50e5664..4cbfdad. Token via one-off askpass, deleted.
 - Mistake caught before push: a NOTES commit (b3d830a) landed on local main; the push to main was rejected. Moved to branch agent/a-notes-pr25; local main reset to origin/main. Rule: never commit to main (docs/WORKFLOW.md).
+
+## 2026-12-05: cleanup and docs (user m02485)
+- Deleted /tmp/truenas/portal_key.pub on htpc (dev portal public key); /tmp/truenas removed.
+- Deleted dev test folders sshcheck29031, sshcheck3317, sshcheck61598, sshcheck80183 from /workspace (runner, empty dirs) and their entries in /data/workspace-config.json. Backup of workspace-config.json, chat-folders.json, chats.json copied to /tmp/durable-backup-20261205-015104 (outside the repo). app restarted so its in-memory config could not write the entries back.
+- Not deleted: 36 chat transcripts in pi-durable's session store, including test chats (turn-test, s1-s3, turnlimit, sshcheck chats 662-680 now pointing at a removed folder). Reason: pi-durable 1.6.0 has no conversation delete API (checked node_modules/@earendil-works/pi-durable dist) and the app has no delete UI; removing rows from session.sqlite by hand would risk the store. Needs a decision (feature or manual SQL with the app stopped).
+- Already absent on dev: s1.txt–s3.txt, turnlimit.txt, turn-test.txt (find across /workspace found none). Nothing to delete.
+- Goal 13.5 is partial: the toggle state was checked in the workspace reply only. remote_exec from a chat was not run.
+- Dev status: app/portal/runner healthy; healthz ok after restart.

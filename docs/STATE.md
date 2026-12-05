@@ -1,34 +1,34 @@
 # STATE (2026-12-05)
 
 ## Current task
-Goal 13: per-host SSH MCP toggles and folder defaults (user m02073). Code, tests, docs and live check are done.
-Branch: agent/a-ssh-toggle (commit 752d6e0). Next: push, PR, merge.
+None open. Goal 13 (per-host SSH MCP toggles, folder defaults) is merged (PR #25, merge 50e5664). Docs cleanup
+and dev cleanup (user m02485) are on branch agent/a-docs-cleanup.
 
 ## Done
-- Each portal host is an MCP server `ssh-<host>` with tool `mcp__ssh-<host>__remote_exec` (host fixed by server). src/mcp.ts.
-- Per-folder `enabledMcp` allowlist; new folders start with `[]` (set on first chat). src/workspace-config.ts, src/server.ts.
-- Tests: tests/ssh-hosts.test.ts (6, new); tests/portal-mcp.test.ts and tests/workspace-config.test.ts updated. Suite 373/373.
-- Docs: docs/UPGRADING.md (rename, folder default), docs/DESIGN.md, docs/NOTES.md (2026-12-05 entries), docs/PLAN.md goal 13.
-- Upgrade safety (PR #22, merged b8235fc): preflight, fail-fast portal, LAN-safe defaults, UPGRADING.md.
-- Dev redeployed (docker compose up -d --build): app/portal/runner healthy; healthz ok.
-- Live check on dev (no model calls): see NOTES.
+- Each portal host is an MCP server `ssh-<host>` with tool `mcp__ssh-<host>__remote_exec` (host fixed by the server). src/mcp.ts.
+- Per-folder `enabledMcp` allowlist; new folders start with `[]`. src/workspace-config.ts, src/server.ts.
+- Tests: tests/ssh-hosts.test.ts (new), tests/portal-mcp.test.ts, tests/workspace-config.test.ts. Suite 373/373.
+- Upgrade safety (PR #22): preflight script, fail-fast portal, LAN-safe defaults (APP_BIND 127.0.0.1), docs/UPGRADING.md.
+- Dev: app/portal/runner healthy, healthz ok. Dev test folders sshcheck* removed.
+- htpc: /tmp/truenas/portal_key.pub deleted.
 
 ## Next step
-1. Push agent/a-ssh-toggle via the /tmp askpass recipe (AGENTS.md); delete the script after.
-2. Open PR into main, merge with a merge commit after typecheck+test on the branch.
-3. Record push/PR in docs/NOTES.md (no token).
+1. Merge agent/a-docs-cleanup (PR, merge commit) after typecheck and test pass.
+2. Goal 13.5 still partial: run remote_exec from a chat on ssh-lab (test target) and confirm the tool disappears when switched off. Needs a model call (claude-haiku-5-5 only; record cost in NOTES).
+3. Decide how to remove old chat transcripts (see NOTES 2026-12-05 cleanup).
 
 ## How to run
 - npm run typecheck && npm test (about 3 min). Single file: `node --import tsx --test tests/ssh-hosts.test.ts`.
-- Dev: `docker compose up -d --build`; `curl -s http://127.0.0.1:8787/healthz` → ok.
+- Dev: `docker compose up -d --build`; `curl -s http://127.0.0.1:8787/healthz` returns ok.
+- Chat data (dev): app container /data (chats.json titles, chat-folders.json, workspace-config.json, session.sqlite).
 
-## Known / to clean up (need user OK)
-- Test folders on dev chat data: sshcheck80183, sshcheck3317, sshcheck29031 (created by the live check). Not deleted.
-- Older test data: s1.txt–s3.txt, turnlimit.txt, turn-test.txt in workspace.
-- /tmp/truenas/portal_key.pub on htpc holds the dev portal public key; delete when convenient.
+## Known
+- 36 chat transcripts remain on dev, including test chats. No delete API in pi-durable 1.6.0 and no delete UI in the app.
+- Test workspace files s1.txt–s3.txt, turnlimit.txt, turn-test.txt are already gone from /workspace.
+- Goal 13.5 partial (see PLAN).
 
 ## Needs you
+- Chat transcript cleanup: approve a method (feature in the app, or manual SQL with the app stopped).
 - Host-name rule message wording: kept the default.
 - Audio URL Save closes dialog (m01255): not reproduced.
-- Upgrade note for LAN users: APP_BIND now defaults to 127.0.0.1 (docs/UPGRADING.md).
-- Older agent_b STATE content was replaced by this file.
+- LAN users must set APP_BIND=0.0.0.0 in .env (docs/UPGRADING.md).
