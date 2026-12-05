@@ -1078,3 +1078,7 @@ Suggested changes (not made; need user decision):
 - Not covered: built-in MCP servers (web search, portal, ssh) run in the app container, not the runner. Listed as an audit gap.
 - Tests: tests/runner-mcp-sandbox.test.ts (loopback connect refused with ECONNREFUSED from the new network namespace; host file outside workspace unreadable; config validation). tests/runner-mcp.test.ts now copies its fixture into the workspace. Fixture: tests/fixtures/mcp-probe-server.mjs.
 - Lesson: a test that passed only because the server was not started would be wrong; the first failure was "MCP connection closed", traced to the bwrap symlink error via stderr inherit.
+## 2026-12-05: Settings dialog showed when closed
+- Cause: `#globaldlg { display: flex }` (added in 8341ab1, PR #75) is an unscoped author rule, so it beats the UA `dialog:not([open]) {display:none}`. Closed dialog rendered in the page; Close only called close(), so it looked stuck.
+- Fix: display flex moved under `#globaldlg[open]`. Regression test: tests/settings-dialog-hidden.test.ts. Verified live in the browser (closed: display none; Settings opens; Close hides).
+- Dev app was also stale (built before PR #75); rebuilt with `docker compose up -d --build`.

@@ -78,8 +78,9 @@ fieldset:disabled button, fieldset:disabled input { cursor: not-allowed; }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
 /* Global settings: tall on desktop, shrinks with the viewport on small screens.
    The header and Close button stay put; the middle scrolls. */
-#globaldlg { height: min(90vh, 60rem); max-height: calc(100dvh - 1.5rem); width: min(56rem, 94vw); display: flex; flex-direction: column; padding: 1rem 1.2rem; box-sizing: border-box; }
-#globaldlg[open] { display: flex; }
+#globaldlg { height: min(90vh, 60rem); max-height: calc(100dvh - 1.5rem); width: min(56rem, 94vw); padding: 1rem 1.2rem; box-sizing: border-box; }
+/* flex only while open: a plain display rule here would override the browser's hidden state for closed dialogs */
+#globaldlg[open] { display: flex; flex-direction: column; }
 #globaldlg > h2, #globaldlg > .muted { flex: 0 0 auto; }
 #globaldlg > form, #globaldlg > details { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 #globaldlg > p:last-child { flex: 0 0 auto; margin: .6rem 0 0; text-align: right; }
