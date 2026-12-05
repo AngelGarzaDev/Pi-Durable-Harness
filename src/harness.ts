@@ -16,6 +16,8 @@ import { readApiKey, readOptionalApiKey, readRunnerToken } from "./config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
 import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
+import { BillionContextSettings } from "./billion-context/settings.js";
+import { billionContextExtension, billionContextOffStub } from "./billion-context/extension.js";
 import { askExtension } from "./ask.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
@@ -69,6 +71,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// Keep-going loop: per chat (settings.json "keepGoing"), off by default.
 	const keepGoing = new KeepGoingSettings(config.dataDir);
 	registry.install(keepGoingExtension(keepGoing));
+	// billion-context folding: installed for all chats, default on; a chat switches it off (settings.json "billionContext").
+	const billionContext = new BillionContextSettings(config.dataDir);
+	registry.install(billionContextExtension());
 	// ask_user: the model asks the person a question; the browser answers (see src/ask.ts).
 	registry.install(askExtension);
 	// git_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
@@ -120,7 +125,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	});
 	await applySettings(root, models, settings);
 	harness.resume(); // continue any run the last process left unfinished
-	return { harness, root, models, settings, reviews, keepGoing, credentials, secretStore, secretKey: secretKey !== undefined, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
+	return { harness, root, models, settings, reviews, keepGoing, billionContext, credentials, secretStore, secretKey: secretKey !== undefined, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog.
@@ -139,13 +144,17 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean } = {},
+	options: { instructions?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean } = {},
 ) {
 	const info = modelInfo(models, s.modelId);
 	if (!info) throw new Error(`Unknown model ${s.modelId}`);
 	const off = options.disabledMcp ?? [];
 	// noTools (voice chats): the coding tools (bash, read, write, edit) are removed as well as the MCP servers listed.
-	const remove = [...off.map((name) => mcpStub(name)), ...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : [])];
+	const remove = [
+		...off.map((name) => mcpStub(name)),
+		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : []),
+		...(options.billionContext === false ? [billionContextOffStub()] : []),
+	];
 	await conversation.configure({
 		model: { provider: "anthropic", modelId: s.modelId },
 		// Keep-going chats also get the DONE rule (see src/keep-going.ts).

@@ -755,3 +755,10 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Copied kernel tool-pairs.ts and turn-integrity.ts into src/billion-context/ (imports -> kernel-types.ts). kernel-types.ts now also holds MessageRole, MessageContentType, CoreMessage (subset: id, role, contentType, text, toolName, toolCallId, thinkingTokens, summaryOfBlockId).
 - Tests: tests/bc-integrity.test.ts (8 cases). Kernel rule learned: compress calls (toolName "compress") are never seed points for pair widening, so a range holding only a compress call is not widened. First draft of the test assumed otherwise; corrected the expectation to the kernel behaviour (not a weakened test).
 - Suite once showed 2 failures in an earlier run; two reruns were clean (452/452). Unrelated to BC2; watch for flakiness in timing-based tests.
+
+## 2026-12-05 billion-context BC3 extension shell (agent_a)
+- Extension "billion-context" (src/billion-context/extension.ts) installed in harness.ts for all chats; empty tools for now.
+- Per-chat switch in settings.json key "billionContext" ({ "<id>": { on: bool } }), default ON (src/billion-context/settings.ts). Off = applySettings adds billionContextOffStub() to conversation `extensions.remove`, the same mechanism as mcpStub.
+- Verified in a live Durable conversation (tests/bc-extension.test.ts): remove is stored in the "pi.agent" doc as extensions.remove ["billion-context"]; configure({extensions:null}) restores it.
+- Compaction NOT changed yet (still Durable's). BC6 switches it off; I'm keeping it until folding has tools, so context is not left unmanaged.
+- Tests: tests/bc-extension.test.ts (5). Suite 457/457, typecheck clean.

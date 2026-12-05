@@ -189,7 +189,7 @@ subdirectories. Chats with no folder keep the workspace root. The runner is the 
 Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope: phases 1-2. Default on per chat (can be turned off). Replaces Durable compaction (`root.configure({compaction:{enabled:false}})`). Block ops deferred.
 - [x] BC1 Port compress-input parser (src/billion-context/parse-compress-input.ts + kernel-types.ts, MIT header, THIRD_PARTY/billion-context-LICENSE). Tests: tests/bc-parse.test.ts (10). Refs moved to BC4 (they need CoreMessage types).
 - [x] BC2 Tool-pair and turn integrity checks (src/billion-context/tool-pairs.ts, turn-integrity.ts). Tests: tests/bc-integrity.test.ts (8).
-- [ ] BC3 Durable extension shell: defineExtension "billion-context", defineDoc bc.folds (fork "asOf"), default on, per-chat switch. Files: src/billion-context/extension.ts. Test: tests/bc-extension.test.ts.
+- [x] BC3 Extension shell "billion-context" (src/billion-context/extension.ts, settings.ts), default on, per-chat off via extensions.remove, harness.ts/server.ts wiring. Test: tests/bc-extension.test.ts (5). defineDoc bc.folds moves to BC4.
 - [ ] BC4 beforeRequest view builder: folded ranges shown as summaries, stable mNNNNN refs per entry, cache-safe (only appends). Tests: tests/bc-view.test.ts.
 - [ ] BC5 Tools compress, decompress, acp_status (defineTool, structuredOutput + details). Tests with the faux provider.
 - [ ] BC6 Compaction off when folding is on (root.configure). Test.
