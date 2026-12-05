@@ -26,6 +26,7 @@ import { githubReadExtension } from "./github-read.js";
 import { githubOpenExtension } from "./github-write.js";
 import { hasGrant, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
+import { isAllowed, loadAllowances } from "./push-allowlist.js";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -78,7 +79,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
 	});
 	const granted = (conversationId: string) => hasGrant(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
-	registry.install(gitPushExtension(gitPush, granted, folderOf));
+	// Allow always: a chat the person has set to push without a card (src/push-allowlist.ts).
+	const allowed = (conversationId: string) => isAllowed(loadAllowances(config.dataDir), conversationId);
+	registry.install(gitPushExtension(gitPush, granted, folderOf, allowed));
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.

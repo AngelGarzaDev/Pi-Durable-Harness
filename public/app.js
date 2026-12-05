@@ -3,7 +3,7 @@ import { reviewLine, isReviewContinuation } from "./review-view.js";
 import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
 import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
-import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine } from "./push-view.js";
+import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { groupByFolder } from "./chat-order.js";
 import { wsUrl } from "./ws-url.js";
@@ -117,12 +117,14 @@ function renderPushes(pushes) {
 		card.appendChild(list);
 		const row = document.createElement("div");
 		row.className = "question-options";
-		for (const [label, approve] of [["Approve push", true], ["Reject", false]]) {
+		for (const [label, approve, allowAlways] of PUSH_CHOICES) {
+			if (allowAlways && p.branch === "main") continue; // main always asks: no Allow always choice
 			const b = document.createElement("button");
 			b.type = "button";
 			b.textContent = label;
+			if (allowAlways) b.title = "Later pushes from this chat to branches other than main are sent without a card. Main always asks. Revoke under Secrets, Push permissions.";
 			b.onclick = () => {
-				const msg = pushDecisionMessage(p, approve);
+				const msg = pushDecisionMessage(p, approve, allowAlways);
 				if (!msg) return;
 				decided.add(p.key);
 				ws.send(JSON.stringify(msg));
@@ -333,6 +335,8 @@ function handleMessage(e) {
 		renderQuestions(lastQuestions);
 		lastPushes = msg.pushes ?? [];
 		renderPushes(lastPushes);
+	} else if (msg.type === "push-allow") {
+		if (msg.conversationId === openId) pushAllowBox.checked = msg.on === true;
 	} else if (msg.type === "push-result") {
 		if (!msg.ok) {
 			decided.delete(msg.key);
@@ -357,6 +361,7 @@ function handleMessage(e) {
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
 		titleEl.textContent = msg.title;
+		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = "";
 		status.textContent = msg.folder ? "connected · folder " + msg.folder : "connected";
@@ -1106,6 +1111,12 @@ function showSecrets(info) {
 	secretsNote.textContent = info.reauthed ? "Unlocked. Changes allowed until the window closes." : "Enter the app token to change secrets. Changes need a fresh token within 5 minutes.";
 	secretsMsg.textContent = "";
 }
+// Per-chat "Pushes without asking" checkbox. Changing it needs the app token window, like secret changes.
+const pushAllowBox = document.getElementById("pushallow");
+pushAllowBox.onchange = () => {
+	const want = pushAllowBox.checked;
+	ws.send(JSON.stringify({ type: "push-allow-set", on: want }));
+};
 secretsReauth.onsubmit = (e) => {
 	e.preventDefault();
 	const token = document.getElementById("secretstoken").value;

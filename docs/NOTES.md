@@ -608,6 +608,32 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 ## 2026-12-05: PR #26 push and merge
 - PR #26 (branch agent/a-notes-pr25, docs only) pushed and merged by merge commit 4cbfdad9a8133831184295e36b233a4232215201. Range 50e5664..4cbfdad. Token via one-off askpass, deleted.
 - Mistake caught before push: a NOTES commit (b3d830a) landed on local main; the push to main was rejected. Moved to branch agent/a-notes-pr25; local main reset to origin/main. Rule: never commit to main (docs/WORKFLOW.md).
+## 2026-12-05 agent_b: update-bar fix merged
+- PR #23 (agent/b-fix-update-bar, commit 23048de) merged into main by agent_a (merge 77b8b08). agent_a recorded it in NOTES (0903af5).
+- Verified on origin/main: `#updatebar` has no inline style and tests/update-bar.test.ts is present.
+- Still open: host redeploy (`docker compose up -d --build`) and healthz check; not run from agent_b's container.
+
+## 2026-12-05 agent_b: Allow always for pushes (per chat)
+- Scope changed from folder+branch to per chat, at the person's request. Reason: one switch per chat is easier to reason about than a list of folder/branch pairs; the card still shows the branch.
+- The setting is toggled from a checkbox in the chat header, not the Secrets panel (the Secrets panel list was removed).
+- Surprise: the push card carries no conversation id; push-decide uses the open chat (`active`), which is the chat the card appeared in.
+- Test helper `run()` in tests/push-approval.test.ts takes `allowed(conversationId)`; it treats the chat as allowed when the callback returns true.
+- Tests: `npm run typecheck && npm test` green (368 pass, 0 fail). No live model calls.
+- 2026-12-05 agent_b (permissions): user fixed GitHub token permissions. github_open now works for agent_b (PR #29 opened). Old 403 "Resource not accessible by personal access token" (line ~569) is resolved; the earlier "PR write needed" blocker no longer applies.
+- PR #29 (agent/b-push-allow-always-v2, 2 commits, a63964e) state: open, mergeable clean at last read. Supersedes PR #27 (old branch not fast-forwardable; not force-pushed). Merge still pending; close #27 after merge.
+- 2026-12-05 agent_b: WORKFLOW updated so unattended agents may merge their own PRs with a merge commit after tests pass (user instruction). AGENTS.md (local, gitignored) updated to match.
+
+## 2026-12-05 agent_a: review fixes for PR #29 (Allow always, per chat)
+- Review (reviewer, /tmp/review-pr29.md) found Allow always covered main with no card, the grant was saved before the decision was delivered, and the checkbox went stale on refusal. User decision (m02675): keep the grant per chat, take the safer option elsewhere.
+- Now: a push to `main` always gets a card, even with the setting on (src/push-approval.ts, branch !== "main"). The card offers no Allow always choice for main (public/app.js). Server saves the grant only after the decision is delivered (src/server.ts push-decide). A refused push-allow-set resends the saved state so the checkbox reverts.
+- Tests: tests/push-approval.test.ts now serves only the branch asked for (as the runner does), covers main-always-asks, a non-main branch with the grant pushing without a card, and the per-chat id check. Suite 378/378.
+- Known limit, not fixed: push-allow updates go only to the sending socket (src/server.ts send), so another open tab of the same chat can show a stale checkbox until reload.
+
+## 2026-12-05 agent_b: review r2 fixes for PR #29 (Allow always, per chat)
+- Per-chat test: `run()` in tests/push-approval.test.ts no longer computes whether a card should show; it waits for a card or for "Done." and each test asserts the outcome. The callback's conversation ids are recorded (`allowedIds`) and asserted equal to the real chat id (`String(chat.id)`). Test count unchanged.
+- Server decision is a pure function, `grantAfterDecision(push, approve, requested, delivered)` in src/push-allowlist.ts (not server.ts: importing server.ts from a test starts the server). push-decide uses it for the refusal check (delivered=true) and the save (delivered = result). Tests: tests/push-allow-decision.test.ts.
+- Stale tabs: server.ts keeps `chatSockets` (conversation id -> open sockets, joined in openChat, left on switch and close). push-allow-set success and the refusal resend go to every socket of the chat via `broadcastToChat`. Test: tests/push-allow-ws.test.ts (real server, two sockets; mutation with the old single-socket send makes it fail).
+- Still not covered: push-decide itself has no server-level test (the guard is tested as a pure function only).
 
 ## 2026-12-05: cleanup and docs (user m02485)
 - Deleted /tmp/truenas/portal_key.pub on htpc (dev portal public key); /tmp/truenas removed.

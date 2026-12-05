@@ -28,6 +28,7 @@ type PushCheckpoint = { id: string };
 export type PushDetails = {
 	id: string;
 	reason: string;
+	folder: string;
 	branch: string;
 	tip: string;
 	remoteTip?: string;
@@ -39,7 +40,7 @@ export type PushDetails = {
 
 // granted(conversationId) says whether the chat's folder may use the GitHub token; without it nothing is proposed or pushed.
 // folderOf maps the conversation to its chat folder, which is the repo the push is made from.
-export function gitPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string) {
+export function gitPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false) {
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
 		name: PUSH_TOOL,
 		description:
@@ -71,9 +72,18 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			const proposed = await service.propose(id, branch, folderOf(String(api.conversationId)));
 			if (!proposed.ok) return text(proposed.error === NO_TOKEN ? proposed.error : `Cannot propose a push: ${proposed.error}`, true);
 			const p = proposed.proposal;
+			// Allow always: this chat's setting approves a push to a non-main branch without a card. The same checks run
+			// (fast-forward against origin) and the result still goes into the transcript. Main always asks.
+			if (branch !== "main" && allowed(String(api.conversationId))) {
+				const pushed = await service.push(id);
+				return pushed.ok
+					? text(`${pushed.message} (Sent without asking: Allow always is on for this chat, branch ${branch}.)`)
+					: text(`The push failed: ${pushed.error}`, true);
+			}
 			const details: PushDetails = {
 				id,
 				reason: args.reason ?? "",
+				folder: folderOf(String(api.conversationId)),
 				branch: p.branch,
 				tip: p.tip,
 				remoteTip: p.remoteTip,
