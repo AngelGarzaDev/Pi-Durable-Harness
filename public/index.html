@@ -67,6 +67,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 #main { flex: 1; min-width: 0; padding: 1rem 1.5rem; display: flex; flex-direction: column; max-width: 980px; width: 100%; margin: 0 auto; }
 #top { display: flex; align-items: center; gap: 1rem; padding: .25rem 0 .75rem; }
 #status { color: var(--muted); font-size: .85rem; margin-left: auto; }
+/* The update bar must obey the hidden attribute. Its display is set here, not inline, because an inline display beats [hidden]. */
+[hidden] { display: none !important; }
+#updatebar { background:#4a3b00;color:#fff3c4;padding:.4rem .75rem;border-radius:4px;margin-bottom:.5rem;display:flex;gap:.75rem;align-items:center; }
 #settings { margin: 0 0 .5rem; display: flex; gap: .6rem .9rem; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: .85rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem .7rem; }
 #settings label { display: flex; align-items: center; gap: .4rem; }
 #settings select, #settings input { padding: .3rem .5rem; }
@@ -206,7 +209,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 </aside>
 <div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="256" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
 <div id="main">
-  <div id="updatebar" hidden style="background:#4a3b00;color:#fff3c4;padding:.4rem .75rem;border-radius:4px;margin-bottom:.5rem;display:flex;gap:.75rem;align-items:center">A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
+  <div id="updatebar" hidden>A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
   <div id="top">
     <h1 id="title">Pi Durable</h1>
     <button type="button" id="globalbtn">Settings</button>
