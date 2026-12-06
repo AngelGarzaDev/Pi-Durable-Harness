@@ -1182,3 +1182,5 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 
 ## 2026-12-05 Bug: bash unavailable with Orchestrator off (agent_b)
 - Bash in `/workspace/durable-web` with Orchestrator off is refused even for plain in-folder commands (git status, npm test): "bash is unavailable in this folder: the sandbox (bwrap) is not available in the runner. Turn on Orchestrator...". Expected: Orchestrator off confines bash to the project folder, it should not disable it. User confirmed this is a bug and will grant Orchestrator access as a workaround. Full report: docs/BUG-BASH-SANDBOX.md. Impact: folder-delete (agent/b-folder-delete) could not be typechecked, tested, or committed from the confined chat.
+
+- Merged: PR #99 (agent/b-folder-delete, head 3514575) into main with merge commit 090f9f7d034ff547bd03b36854b399084ed51ccc. Rebased on origin/main (4fa1331) before push; retested on the rebased head: typecheck clean, full suite same pre-existing bwrap-env failures only. Push was via the git_push tool (secrets/github_repo_api_key is absent in this checkout, so the askpass recipe could not run).
