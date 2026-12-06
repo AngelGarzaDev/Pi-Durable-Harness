@@ -1,3 +1,6 @@
+## agent_b: push-allow sticky-error FIXED (2026-12-06, branch agent/b-push-allow-fix)
+- Fix: refusal now carries reauth:true (reauthRefusal) and the client clears the stale error status on unlock/save. Tests: push-allow-ws asserts the refusal shape; targeted 20/20; full suite 643 pass / 27 known runner-env fail. Browser check + deploy still open. See NOTES 2026-12-06 agent_b push-allow sticky-error fix.
+
 ## agent_b: push-allow error-sticky bug noted (2026-12-06, branch agent/b-push-allow-note)
 - User report: "Pushes without asking" showed `error: Enter the app token again to change push permissions.`; after entering the token and setting it, the message never went away. Noted in NOTES 2026-12-06 with suspected cause (missing `reauth:true` + sticky status line). Not reproduced or fixed yet — needs a fix task with a test.
 

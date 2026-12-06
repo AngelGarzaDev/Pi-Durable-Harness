@@ -1154,7 +1154,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
 					// Resend the real state so the checkbox goes back to what is saved.
 					broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on: isAllowed(loadAllowances(config.dataDir), String(active.id)) });
-					return send({ type: "error", message: "Enter the app token again to change push permissions." });
+					return send(reauthRefusal("change push permissions"));
 				}
 				saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), on));
 				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for chat ${active.id}` });

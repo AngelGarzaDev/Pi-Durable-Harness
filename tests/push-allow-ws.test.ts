@@ -71,8 +71,10 @@ test("a change to a chat's Allow always reaches every open tab on that chat, and
 		const conversationId = a.messages.find((m) => m.type === "open").conversationId;
 
 		// Refused on b: both tabs get the saved state (off) and b gets the error.
+		// The error carries reauth:true (like every other gated change) so the browser shows the unlock prompt.
 		b.ws.send(JSON.stringify({ type: "push-allow-set", on: true }));
-		await waitFor(() => b.messages.find((m) => m.type === "error"));
+		const refusal = await waitFor(() => b.messages.find((m) => m.type === "error"));
+		assert.deepEqual(refusal, { type: "error", reauth: true, message: "Enter the app token again to change push permissions." });
 		for (const s of [a, b]) {
 			const allow = await waitFor(() => s.messages.find((m) => m.type === "push-allow"));
 			assert.deepEqual(allow, { type: "push-allow", conversationId: String(conversationId), on: false });

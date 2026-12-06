@@ -486,7 +486,12 @@ function handleMessage(e) {
 		lastPushes = msg.pushes ?? [];
 		renderPushes(lastPushes);
 	} else if (msg.type === "push-allow") {
-		if (msg.conversationId === openId) pushAllowBox.checked = msg.on === true;
+		if (msg.conversationId === openId) {
+			pushAllowBox.checked = msg.on === true;
+			// The saved state is now showing, so a stale unlock error in the status line is done.
+			// (A refusal resends this before its error arrives, so clearing here cannot hide a refusal.)
+			if (status.textContent.startsWith("error:")) setStatus("connected");
+		}
 	} else if (msg.type === "push-result") {
 		if (!msg.ok) {
 			decided.delete(msg.key);
@@ -1524,6 +1529,8 @@ function renderGrants(info) {
 function showSecrets(info) {
 	setUnlockLeft(info.reauthed ? info.reauthLeftMs : 0);
 	unlockMsg.textContent = "";
+	// A successful unlock ends any stale unlock error left in the status line.
+	if (info.reauthed && status.textContent.startsWith("error:")) setStatus("connected");
 	secretsList.replaceChildren();
 	renderGrants(info);
 	if (!info.available) {
