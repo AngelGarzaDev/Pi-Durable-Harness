@@ -7,6 +7,7 @@ import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApi
 import { clampMaxContinues } from "./keep-going.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
+import { workingLabel } from "./working.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { readFile } from "node:fs/promises";
@@ -284,7 +285,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "scroll-follow.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "scroll-follow.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -701,10 +702,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		members.add(socket);
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });

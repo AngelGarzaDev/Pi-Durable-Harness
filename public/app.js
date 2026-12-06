@@ -11,6 +11,7 @@ import { groupByFolder } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
+import { workingText } from "./working-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
@@ -93,6 +94,14 @@ function showNotice(text) {
 	const el = document.getElementById("notice");
 	el.textContent = text ?? "";
 	el.hidden = !text;
+}
+
+// Working indicator: shown from the server's `working` label on each view (pi.live.run). No local timer.
+function showWorking(label) {
+	const el = document.getElementById("working");
+	const text = workingText(label);
+	el.hidden = !text;
+	if (text) document.getElementById("workingtext").textContent = text;
 }
 
 // Question cards above the form: one per open ask_user question. Keys already answered stay disabled until the view drops them.
@@ -423,6 +432,7 @@ function handleMessage(e) {
 	if (msg.type === "view") {
 		render(msg.view.entries);
 		showNotice(msg.notice);
+		showWorking(msg.working);
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
