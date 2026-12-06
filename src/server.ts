@@ -706,8 +706,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			else send({ type: "error", message: publicError(call) });
 		});
 		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
-			else send({ type: "error", message: publicError(call) });
-		});
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
