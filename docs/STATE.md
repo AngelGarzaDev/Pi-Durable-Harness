@@ -1,20 +1,18 @@
 # STATE
 
-## Current (agent_b, branch agent/b-discovery-dev-verify)
-- DV1 is DONE via a separate clearly labeled dev stack on TrueNAS: project `pi-durable-web-dev-verify`, checkout `/mnt/servicesTank/docker-volumes/pi/Pi-Durable-Web-Dev-Verify` at main `7802d32`, host port `127.0.0.1:18787`, containers `pi-durable-web-dev-verify-{app,runner,portal}`. Live checks passed 2026-12-06: healthz `ok`; WS `push-allow-set` refusal returned `reauth:true`; confined bash (Orchestrator off, internet on) ran `pwd` in `/workspace/alpha` with `exitCode 0`. Checks were run by healthz/curl + WS/HTTP scripts because this harness has no interactive browser tool.
-- Existing harness stack was not rebooted/restarted/recreated/stopped: `pi-durable-web-app-1`, `pi-durable-web-runner-1`, `pi-durable-web-portal-1`. AGENTS.md is local-only/gitignored, so this file + NOTES carry the durable rule.
-- Local targeted push/reauth suites re-run 20/20. `tests/runner-confine.test.ts` still cannot run in this sandbox (known runner/bwrap environment failures), but BW6 is closed by the dev-stack live check. Branch `agent/b-discovery-dev-verify` is local only (ahead of origin/main); push/open PR needs user approval. Do not print secrets.
+## Current (agent_b, branch agent/b-browser-gui-checks)
+- Browser GUI attempt 2026-12-06 (user: use the browser for GUI tests): the harness interactive browser tool DOES work — `open https://example.com` loaded Example Domain, `snapshot -i` returned link "Learn more" [ref=e1]. This corrects the old STATE claim "no interactive browser tool".
+- But it cannot reach this app: `open http://127.0.0.1:18787/` (dev stack) returned "non-public IP addresses cannot be opened". Browser tool is public-sites only; the app is 127.0.0.1/LAN only by design. So sign-in GUI checks (PLAN: SH2, FS2, G3, FD4, sidebar resize, portal re-auth/secrets investigation) are still NOT done — not ticked.
+- Dev stack (TrueNAS, separate from harness): project `pi-durable-web-dev-verify`, port `127.0.0.1:18787`, at main `7802d32` plus local docs commits. Keep running. Existing harness containers (`pi-durable-web-app-1`, `pi-durable-web-runner-1`, `pi-durable-web-portal-1`) untouched.
 
 ## Next step
-- Commit the DV1 docs update on this branch. Keep the dev stack running unless the user says otherwise; use it (never the existing harness stack) for further live checks.
-- Remaining needs-user items are listed in docs/IDEAS.md (prod approval, OpenAI/Meta keys, tool-result stubbing policy) and sign-in-gated browser checks.
+- User decision needed for GUI checks: (a) a public/tunnel URL for a dev stack, or (b) run agent-browser inside the dev runner on TrueNAS via SSH (its Chrome can reach the app container), or (c) keep sign-in checks manual. Until then, do not tick GUI items.
+- Then commit these docs on agent/b-browser-gui-checks; push/PR needs user approval.
 
 ## How to run / test
-- `npm run typecheck && npm test` (full-suite gate for code changes; sandbox typecheck has a pre-existing typescript-go `/proc/self/exe` panic recorded in NOTES).
-- Dev stack health: `curl -s http://127.0.0.1:18787/healthz` returns `ok`. Existing harness health remains `http://127.0.0.1:8787/healthz`.
-- For app behavior checks, use WS/HTTP scripts against the dev stack; this harness has no interactive browser tool for sign-in UI checks.
+- `npm run typecheck && npm test`: typecheck clean 2026-12-06. Suite: 684 tests, 679 pass, 2 fail, 3 skipped on rerun (first run had 5 extra flaky fails). The 2 fails are pre-existing `tests/runner-browser.test.ts` sandbox failures (see NOTES).
+- Dev stack health (from TrueNAS): `curl -s http://127.0.0.1:18787/healthz` = `ok`. Harness health: `http://127.0.0.1:8787/healthz`.
 
 ## Known / needs user
-- Dev stack secrets are separate (mode 600, gitignored, never printed). The Anthropic key in the dev stack is a placeholder; model calls were not needed for these checks.
-- Push/open PR for this branch, prod changes, OpenAI/Meta keys, and tool-result stubbing policy still need user decisions (see docs/IDEAS.md).
-- Many browser visual checks remain sign-in-gated (see docs/IDEAS.md); treat CSS/JS changes as unproven until browser-checked.
+- Push/PR for agent/b-discovery-dev-verify (6 local commits) and this branch needs user approval. Never print/commit secrets.
+- Prod changes, OpenAI/Meta keys, tool-result stubbing policy: see docs/IDEAS.md.
