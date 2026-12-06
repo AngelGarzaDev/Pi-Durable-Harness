@@ -1017,10 +1017,7 @@ function showSettingsSection(name) {
 }
 for (const b of settingsNav) b.onclick = () => showSettingsSection(b.dataset.section);
 
-// About dialog: the app's attributions (code credits and licences). Opened from the top bar.
-const aboutDlg = document.getElementById("aboutdlg");
-document.getElementById("aboutbtn").onclick = () => aboutDlg.showModal();
-document.getElementById("aboutclose").onclick = () => aboutDlg.close();
+// About lives in Settings as its own section (nav button data-section="about"); no separate dialog wiring needed.
 
 // Home Assistant voice keys (in the global settings dialog). The plain key appears once, in voicenew.
 const voiceKeys = document.getElementById("voicekeys");

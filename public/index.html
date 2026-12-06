@@ -107,8 +107,8 @@ dialog h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 .ws-check .muted { font-size: .85rem; }
 .wsmcp-row { display: flex; gap: .4rem; align-items: center; padding: .2rem 0; }
 @media (max-width: 40rem) { .ws-grid { grid-template-columns: 1fr; } }
-#aboutdlg ul { padding-left: 1.2rem; }
-#aboutdlg li { margin-bottom: .6rem; }
+#aboutpanel ul { padding-left: 1.2rem; }
+#aboutpanel li { margin-bottom: .6rem; }
 dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; font: inherit; }
 #chats .folder-row { cursor: grab; }
 #chats .folder-row.dragging { opacity: .45; }
@@ -321,7 +321,6 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <label id="pushallowlabel" class="muted" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">
       <input type="checkbox" id="pushallow"> Pushes without asking
     </label>
-    <button type="button" id="aboutbtn">About</button>
     <button type="button" id="globalbtn">Settings</button>
     <span id="status">connecting… · <button id="logout" type="button" class="linkish">sign out</button></span>
   </div>
@@ -351,6 +350,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <button type="button" data-section="machines">Remote machines</button>
       <button type="button" data-section="mcp">MCP servers</button>
       <button type="button" data-section="secrets">Secrets</button>
+      <button type="button" data-section="about">About</button>
     </nav>
     <div class="settings-panels">
       <section class="settings-panel" data-panel="general">
@@ -494,6 +494,17 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
           </form>
         </fieldset>
       </section>
+      <section class="settings-panel" data-panel="about" id="aboutpanel" hidden>
+        <h3>About Pi Durable</h3>
+        <p>Pi Durable web is a single-user browser chat for Claude, built on Pi Durable (<code>@earendil-works/pi-durable</code>).</p>
+        <h4>Code attributions</h4>
+        <ul id="attributions">
+          <li><strong>billion-context</strong> by ranxianglei, MIT License. Source of the context folding tools (compress, decompress, search_context, acp_status). <a href="https://github.com/ranxianglei/billion-context" rel="noopener">github.com/ranxianglei/billion-context</a>. Licence text: <code>THIRD_PARTY/billion-context-LICENSE</code>.</li>
+          <li><strong>marked</strong> 18.2.1 by MarkedJS (and Christopher Jeffrey), MIT License. Renders markdown in answers. <a href="https://github.com/markedjs/marked" rel="noopener">github.com/markedjs/marked</a>.</li>
+          <li><strong>DOMPurify</strong> 3.5.0 by Cure53 and contributors, Apache License 2.0 or Mozilla Public License 2.0. Removes unsafe HTML from answers. <a href="https://github.com/cure53/DOMPurify" rel="noopener">github.com/cure53/DOMPurify</a>. Licence text: <code>public/vendor/LICENSE-dompurify.txt</code>.</li>
+        </ul>
+        <p class="muted">Pi Durable is licensed under AGPL-3.0-or-later. Third-party licence texts are in the repository.</p>
+      </section>
     </div>
   </div>
   </dialog>
@@ -556,17 +567,5 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>
 </div>
-<dialog id="aboutdlg" aria-labelledby="aboutdlg-title">
-  <h2 id="aboutdlg-title">About Pi Durable</h2>
-  <p>Pi Durable web is a single-user browser chat for Claude, built on Pi Durable (<code>@earendil-works/pi-durable</code>).</p>
-  <h3>Code attributions</h3>
-  <ul id="attributions">
-    <li><strong>billion-context</strong> by ranxianglei, MIT License. Source of the context folding tools (compress, decompress, search_context, acp_status). <a href="https://github.com/ranxianglei/billion-context" rel="noopener">github.com/ranxianglei/billion-context</a>. Licence text: <code>THIRD_PARTY/billion-context-LICENSE</code>.</li>
-    <li><strong>marked</strong> 18.2.1 by MarkedJS (and Christopher Jeffrey), MIT License. Renders markdown in answers. <a href="https://github.com/markedjs/marked" rel="noopener">github.com/markedjs/marked</a>.</li>
-    <li><strong>DOMPurify</strong> 3.5.0 by Cure53 and contributors, Apache License 2.0 or Mozilla Public License 2.0. Removes unsafe HTML from answers. <a href="https://github.com/cure53/DOMPurify" rel="noopener">github.com/cure53/DOMPurify</a>. Licence text: <code>public/vendor/LICENSE-dompurify.txt</code>.</li>
-  </ul>
-  <p class="muted">Pi Durable is licensed under AGPL-3.0-or-later. Third-party licence texts are in the repository.</p>
-  <p><button type="button" id="aboutclose">Close</button></p>
-</dialog>
 <script type="module" src="chat-width.js"></script>
 <script type="module" src="app.js"></script>
