@@ -22,3 +22,9 @@ export function collapsePlan(text, { maxLines = COLLAPSE_MAX_LINES, maxChars = C
 export function expandLabel(plan) {
 	return `Show all (${plan.lines} ${plan.lines === 1 ? "line" : "lines"}, ${plan.chars} chars)`;
 }
+
+/** The one-line text shown on a closed tool row: the first non-empty line, trimmed and cut to max characters. */
+export function toolSummary(text, max = 160) {
+	const line = String(text ?? "").split("\n").map((l) => l.trim()).find((l) => l) ?? "";
+	return line.length > max ? line.slice(0, max) + "…" : line;
+}
