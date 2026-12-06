@@ -1360,3 +1360,8 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - Ticked alpha (eval click on checkbox): alpha checked=true, sidebar badge appeared on alpha header — .grant-badge "GitHub", title about git push/GitHub read. Unticked alpha: badge gone.
 - Removed dummy secret via Remove button + dialog accept: secrets list empty, grantsbox hidden=true, no badges. Dev left as found (zero secrets); prod untouched.
 - G3 ticked in PLAN. All remaining unticked PLAN items are user-blocked (5.2, 12.6, S4, SA4, 14.5).
+
+## 2026-12-06 agent_b: RT1 runner typecheck (branch agent/b-runner-typecheck)
+- Discovery pick from docs/IDEAS.md ("runner/ is outside tsconfig.json"): BW6's missing `tmpdir` import shipped because runner/ was never typechecked. Fix: new tsconfig.runner.json (strict, noEmit, include ["runner"], same compilerOptions as tsconfig.json minus rootDir/outDir/jsx); package.json `typecheck` now runs both configs. Runner already passed strict NodeNext check except one error — runner/confine.ts imported "./guard.ts" while every other runner file uses ".js" — normalized to "./guard.js" (tsx resolves both; tests/runner-confine 10/10, confine/guard suites pass). No allowImportingTsExtensions needed.
+- Tests: tests/runner-typecheck.test.ts (3) pins typecheck covering both configs, runner config strict/noEmit/include, and no `.ts` import specifiers in runner/. Verify: typecheck clean; full suite 687 tests, 682 pass, 3 skipped, 2 fail — the 2 are pre-existing tests/runner-browser.test.ts failures, reproduced identically on clean main (684 tests, 679 pass) via git stash, so not introduced here.
+- All other unticked PLAN items remain user-blocked (5.2, 12.6, S4, SA4, 14.5), so this was taken from the discovery list per instructions.
