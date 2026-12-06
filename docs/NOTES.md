@@ -1172,3 +1172,5 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - No behaviour change: every id/form kept exactly once; wssaveall still submits wscfgform + wsagentsform. The internet label keeps its exact title-first markup (tests/orchestrator-ui.test.ts regex) and is styled via `label[title]` selector instead of a class, so no existing test was edited.
 - Tests: tests/workspace-dialog.test.ts (5: section order/headings, ids exactly once, control-in-section, save-both + footer wording, aria labels). Verify: typecheck clean; targeted 14/14 pass (workspace-dialog + settings-gui + orchestrator-ui); full npm test 605 tests, 592 pass, 5 fail, 8 skipped — the 5 are the known pre-existing bwrap-env failures (runner-mcp / runner-mcp-sandbox), same as on clean main.
 - Browser visual check not done (needs sign-in).
+
+- Merged: PR #97 (agent/b-folder-settings, head 305e659) into main with merge commit e74c1224501a55a8953f54c3104013819a4d7001.
