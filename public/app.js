@@ -790,8 +790,17 @@ function folderSummary(res) {
 	if (res.cancelled) return "Upload cancelled; nothing was saved from " + res.top + ".";
 	return "Saved " + res.saved + " file(s) from " + res.top + " as " + res.folderPath + "." + more;
 }
-document.getElementById("attach").onclick = () => document.getElementById("attachfile").click();
-document.getElementById("attachdir").onclick = () => document.getElementById("attachdirpick").click();
+// One Attach button opens a small menu: Files uploads files, Folder uploads a whole folder (the two file inputs differ only in webkitdirectory).
+const attachMenu = document.getElementById("attachmenu");
+const closeAttachMenu = () => { attachMenu.hidden = true; document.getElementById("attach").setAttribute("aria-expanded", "false"); };
+document.getElementById("attach").onclick = () => {
+	attachMenu.hidden = !attachMenu.hidden;
+	document.getElementById("attach").setAttribute("aria-expanded", String(!attachMenu.hidden));
+};
+document.addEventListener("click", (e) => { if (!attachMenu.hidden && !e.target.closest(".attachwrap")) closeAttachMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !attachMenu.hidden) closeAttachMenu(); });
+document.getElementById("attachfiles").onclick = () => { closeAttachMenu(); document.getElementById("attachfile").click(); };
+document.getElementById("attachfolder").onclick = () => { closeAttachMenu(); document.getElementById("attachdirpick").click(); };
 document.getElementById("attachfile").onchange = async (e) => {
 	const files = Array.from(e.target.files);
 	e.target.value = "";
