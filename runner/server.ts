@@ -16,6 +16,7 @@ import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
 import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
+import { runBrowser } from "./browser.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -373,6 +374,19 @@ async function handleExec(body: { command: string | string[]; options?: Record<s
 	void req;
 }
 
+// The browser tool (runner/browser.ts): one agent-browser command per call, argv only, in the chat folder. Confined
+// chats are refused here as well as in the app: the browser (Chrome unsandboxed in this container) is orchestrator-only.
+async function handleBrowser(body: { args?: unknown; conversationId?: unknown }) {
+	const scope = requestScope.getStore();
+	if (scope && !scope.orchestrator) {
+		return { ok: false, output: "the browser is not available in confined chats (Orchestrator off). Turn Orchestrator on for this folder to use it." };
+	}
+	const args = Array.isArray(body.args) ? body.args : [];
+	const conversationId = typeof body.conversationId === "string" ? body.conversationId : "unknown";
+	const r = await runBrowser({ args: args as string[], conversationId, cwd: scope ? scopeBase(scope) : ROOT });
+	return { ok: r.ok, output: r.output, ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}) };
+}
+
 // MCP stdio servers. Errors are returned as {ok:false, error:{message}} so the app can show them.
 async function handleMcp(op: string, body: any): Promise<unknown> {
 	try {
@@ -431,6 +445,7 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/reader/open") return send(res, 200, await handleOpenReader(await readBody(req)));
 		if (url.pathname === "/v1/reader") return send(res, 200, await handleReaderOp(await readBody(req)));
 		if (url.pathname === "/v1/exec") return await handleExec(await readBody(req), req, res);
+		if (url.pathname === "/v1/browser") return send(res, 200, await handleBrowser(await readBody(req)));
 		if (url.pathname.startsWith("/v1/mcp/")) return send(res, 200, await handleMcp(url.pathname.slice("/v1/mcp/".length), await readBody(req)));
 		return send(res, 404, { error: "not found" });
 	}

@@ -23,11 +23,14 @@ export type WorkspaceConfig = {
 	// "Internet": a sandboxed (non-orchestrator) chat in this folder may reach the internet through the runner's filtered
 	// proxy (runner/egress.ts). Off by default: a sandboxed command has no network at all.
 	internet?: boolean;
+	// "Browser": chats in this folder get the browser tool (agent-browser in the runner). Off by default. It also
+	// needs "Orchestrator" on: confined chats never get a browser (Goal 13 decision (b)).
+	browser?: boolean;
 };
 
 export type WorkspaceConfigs = Record<string, WorkspaceConfig>;
 
-const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet"] as const;
+const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet", "browser"] as const;
 
 // The names of MCP servers that are switched off for a chat in a folder with this config (`names` = every server name).
 // enabledMcp, when present, wins: every server not in it is off. Otherwise the legacy disabledMcp list applies.
@@ -53,6 +56,7 @@ function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	if (typeof r.voiceTools === "boolean") out.voiceTools = r.voiceTools;
 	if (typeof r.orchestrator === "boolean") out.orchestrator = r.orchestrator;
 	if (typeof r.internet === "boolean") out.internet = r.internet;
+	if (typeof r.browser === "boolean") out.browser = r.browser;
 	if (Array.isArray(r.enabledMcp)) out.enabledMcp = uniqueNames(r.enabledMcp);
 	if (Array.isArray(r.disabledMcp)) {
 		const names = uniqueNames(r.disabledMcp);
@@ -105,6 +109,7 @@ export function checkWorkspaceConfig(
 	if (out.voiceTools !== undefined && typeof out.voiceTools !== "boolean") return { error: "Voice tools must be on or off." };
 	if (out.orchestrator !== undefined && typeof out.orchestrator !== "boolean") return { error: "Orchestrator must be on or off." };
 	if (out.internet !== undefined && typeof out.internet !== "boolean") return { error: "Internet access must be on or off." };
+	if (out.browser !== undefined && typeof out.browser !== "boolean") return { error: "Browser must be on or off." };
 	if (out.disabledMcp !== undefined && (!Array.isArray(out.disabledMcp) || out.disabledMcp.some((n) => typeof n !== "string"))) {
 		return { error: "Disabled MCP servers must be a list of names." };
 	}
