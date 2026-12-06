@@ -7,7 +7,7 @@ import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { collapsePlan, expandLabel } from "./tool-view.js";
-import { groupByFolder } from "./chat-order.js";
+import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
@@ -280,6 +280,9 @@ function render(entries) {
 // Folders the person has collapsed in the sidebar (kept in this browser only).
 const collapsedKey = "pdw-collapsed-folders";
 let collapsed = new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]"));
+// Folders whose long chat list the person has expanded past the first few (also browser-only).
+const expandedKey = "pdw-expanded-folders";
+let expanded = new Set(JSON.parse(localStorage.getItem(expandedKey) ?? "[]"));
 // Chats bar width: drag the border (or use arrow keys on it). Saved in this browser only.
 const chatsEl = document.getElementById("chats");
 const splitEl = document.getElementById("chatsplit");
@@ -398,7 +401,8 @@ function renderChats(chats, granted, pinned) {
 			chatList.appendChild(row);
 		}
 		if (isCollapsed) continue;
-		for (const [c, child] of group.chats) {
+		const { pairs: visible, hidden } = visibleChatPairs(group.chats, openId, expanded.has(group.folder));
+		for (const [c, child] of visible) {
 			const row = document.createElement("div");
 			row.className = "chat-row";
 			const b = document.createElement("button");
@@ -423,6 +427,22 @@ function renderChats(chats, granted, pinned) {
 				row.appendChild(del);
 			}
 			chatList.appendChild(row);
+		}
+		// Long lists hide their excess behind a show-more / show-fewer button.
+		const isExpanded = expanded.has(group.folder);
+		if (hidden > 0 || (isExpanded && group.chats.length > CHAT_PREVIEW_COUNT)) {
+			const more = document.createElement("button");
+			more.type = "button";
+			more.className = "chat-more";
+			more.textContent = hidden > 0 ? `Show ${hidden} more` : "Show fewer";
+			more.setAttribute("aria-expanded", String(isExpanded));
+			more.onclick = () => {
+				if (expanded.has(group.folder)) expanded.delete(group.folder);
+				else expanded.add(group.folder);
+				localStorage.setItem(expandedKey, JSON.stringify([...expanded]));
+				renderChats();
+			};
+			chatList.appendChild(more);
 		}
 	}
 }
