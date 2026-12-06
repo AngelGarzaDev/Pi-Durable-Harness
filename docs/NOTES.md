@@ -1115,3 +1115,5 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - Tests: tests/bc-refs-note.test.ts (3 tests, faux provider).
 - Live check: scripts/bc-live-check.mts, claude-haiku-5-5, limit 100000, 4 turns, input 24 / output 210 tokens on the final run (about 1 cent). Fold created m00001-m00004; answer "ALPHA and BRAVO." The script does not hit the out-of-range path, so it shows valid refs are used, not that a bad ref is rejected.
 - Surprise: git -C <repo> worktree add with a relative path created the worktree inside the repo; moved with git worktree move to ../durable-web-bc-refs.
+- 2026-12-05 agent_c push/merge: pushed agent/c-bc-refs (a01a193), PR #84 merged into main as b033e86 (merge commit). Tests before merge: typecheck 0, 580 pass.
+- Not deployed. Dev deploy (docker compose up -d --build) runs from main; main checkout is on another agent's branch, so deploy is left for the user or the next run.
