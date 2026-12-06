@@ -233,7 +233,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <h2 id="wstitle">Workspace</h2>
   <p class="muted">Defaults for every chat in this workspace. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
   <form id="wscfgform">
-    <label>Model <select id="wsmodel"></select></label>
+    <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
     <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="global"></label>
     <label>Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="global"></label>
     <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
@@ -299,7 +299,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <nav class="settings-nav" aria-label="Settings sections">
       <button type="button" data-section="general" class="active">General</button>
       <button type="button" data-section="voice">Voice and Home Assistant</button>
-      <button type="button" data-section="ai">AI key</button>
+      <button type="button" data-section="ai">Provider keys</button>
       <button type="button" data-section="git">GitHub remote</button>
       <button type="button" data-section="machines">Remote machines</button>
       <button type="button" data-section="mcp">MCP servers</button>
@@ -309,7 +309,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <section class="settings-panel" data-panel="general">
         <h3>Model and limits</h3>
         <form id="settings" class="settings-form">
-          <label>Model <select id="model"></select></label>
+          <label>Model <select id="model"></select> <span id="modelprovider" class="muted"></span></label>
           <label>Compact at <input id="limit" type="number" step="1000"> tokens</label>
           <label>Max tool rounds <input id="maxturns" type="number" min="1" step="1" style="width:6rem"></label>
           <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
