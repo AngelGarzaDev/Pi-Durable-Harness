@@ -1,0 +1,31 @@
+// Scheduled events server wiring: tick, submit path and CRUD messages exist in src/server.ts.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const server = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/server.ts"), "utf8");
+
+test("the server loads schedules and runs a 30s tick, with an early first tick after start", () => {
+	assert.match(server, /loadSchedules\(config\.dataDir\)/);
+	assert.match(server, /SCHEDULE_TICK_MS = Number\(process\.env\.SCHEDULE_TICK_MS \?\? 30_000\)/);
+	assert.match(server, /setInterval\(\(\) => void tickSchedules\(\)\.catch\(scheduleTickError\), SCHEDULE_TICK_MS\)/);
+	assert.match(server, /setTimeout\(\(\) => void tickSchedules\(\)\.catch\(scheduleTickError\), 1000\)/);
+});
+
+test("a fire submits into the schedule's chat as followUp with a per-occurrence requestId", () => {
+	assert.match(server, /dueFires\(schedules, now\)/);
+	assert.match(server, /fireRequestId\(f\.schedule\.id, f\.occurrence\)/);
+	assert.match(server, /whenBusy: "followUp", requestId/);
+	assert.match(server, /rec\.nextRunAt = f\.nextRunAt/);
+	assert.match(server, /saveSchedules\(config\.dataDir, schedules\)/);
+});
+
+test("CRUD messages: list, add (validated, targets a chat), delete, pause/resume, run now", () => {
+	for (const t of ["schedules", "schedule-add", "schedule-delete", "schedule-toggle", "schedule-run"]) assert.ok(server.includes(`type: "${t}"`), `missing ${t}`);
+	assert.match(server, /checkTiming\(msg\.timing\)/);
+	assert.match(server, /makeSchedule\(\{/);
+	assert.match(server, /rec\.nextRunAt = nextRunAfter\(rec\.timing, rec\.createdAt, Date\.now\(\)\)/);
+	assert.match(server, /broadcastSchedules\(\)/);
+});

@@ -45,6 +45,7 @@ import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./vo
 import { checkAudioUrl, loadAudioUrl, saveAudioUrl } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
+import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord, type ScheduleTiming } from "./schedule.js";
 
 type ClientMessage =
 	| { type: "submit"; content: string; whenBusy?: "steer" | "followUp" }
@@ -60,6 +61,12 @@ type ClientMessage =
 	| { type: "delete"; conversationId: number | string }
 	| { type: "new"; folder?: string }
 	| { type: "list" }
+	// Scheduled and recurring events (PLAN SE1). Adding targets the active chat unless chatId is given.
+	| { type: "schedules" }
+	| { type: "schedule-add"; title?: string; content: string; chatId?: number | string; timing: ScheduleTiming }
+	| { type: "schedule-delete"; id: string }
+	| { type: "schedule-toggle"; id: string }
+	| { type: "schedule-run"; id: string }
 	| { type: "open"; conversationId: number }
 	| { type: "build"; id: string }
 	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number }
@@ -147,6 +154,11 @@ const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir);
 const chatFolders: ChatFolders = loadChatFolders(config.dataDir);
 // Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
 const hiddenChats = loadHiddenChats(config.dataDir);
+// Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
+let schedules: ScheduleRecord[] = loadSchedules(config.dataDir);
+function schedulesPayload() {
+	return { type: "schedules", schedules };
+}
 // Old copies of AGENTS.md in chat boxes (step 3) are removed; the file is read again for every request instead.
 for (const key of Object.keys(chatInstructions)) {
 	if (!chatInstructions[key]!.includes(AGENTS_HEADER)) continue;
@@ -710,6 +722,45 @@ function leaveChat(conversationId: string | undefined, socket: WebSocket): void 
 	members?.delete(socket);
 	if (members?.size === 0) chatSockets.delete(conversationId);
 }
+function broadcastSchedules(): void {
+	const payload = JSON.stringify(schedulesPayload());
+	for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
+}
+// Submits a schedule's prompt into its chat. Busy chats queue it as a followUp (PLAN SE1). Returns the recorded outcome.
+async function submitSchedulePrompt(rec: ScheduleRecord, requestId: string): Promise<string> {
+	try {
+		const conv = await harness.conversation(rec.chatId as unknown as ConversationId, context);
+		if (!conv) return "error: Chat not found.";
+		await conv.submit({ type: "input", content: rec.content, whenBusy: "followUp", requestId }, context);
+		return "submitted";
+	} catch (error) {
+		return `error: ${publicError(error)}`;
+	}
+}
+let scheduleTickRunning = false;
+// One tick: every due schedule fires once (latest-only catch-up inside dueFires), then its next run is persisted.
+async function tickSchedules(): Promise<void> {
+	if (scheduleTickRunning) return;
+	scheduleTickRunning = true;
+	try {
+		const now = Date.now();
+		const fires = dueFires(schedules, now);
+		if (fires.length === 0) return;
+		for (const f of fires) {
+			const outcome = await submitSchedulePrompt(f.schedule, fireRequestId(f.schedule.id, f.occurrence));
+			const rec = schedules.find((r) => r.id === f.schedule.id);
+			if (rec) {
+				rec.nextRunAt = f.nextRunAt;
+				rec.lastRunAt = now;
+				rec.lastOutcome = outcome;
+			}
+		}
+		saveSchedules(config.dataDir, schedules);
+		broadcastSchedules();
+	} finally {
+		scheduleTickRunning = false;
+	}
+}
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
 	let watch: ConversationWatch | undefined;
@@ -739,6 +790,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		await openChat(root);
 		send(settingsPayload());
 		send(await chatList());
+		send(schedulesPayload());
 	} catch (error) {
 		send({ type: "error", message: publicError(error) });
 	}
@@ -861,6 +913,40 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				send(await chatList());
 			} else if (msg.type === "list") {
 				send(await chatList());
+			} else if (msg.type === "schedules") {
+				send(schedulesPayload());
+			} else if (msg.type === "schedule-add") {
+				const content = typeof msg.content === "string" ? msg.content.trim() : "";
+				if (!content) return send({ type: "error", message: "Schedule prompt must not be empty." });
+				const problem = msg.timing ? checkTiming(msg.timing) : "Schedule timing is missing.";
+				if (problem) return send({ type: "error", message: problem });
+				const chatId = msg.chatId !== undefined ? String(msg.chatId) : String(active.id);
+				const conv = await harness.conversation(chatId as unknown as ConversationId, context);
+				if (!conv) return send({ type: "error", message: "Chat not found." });
+				const now = Date.now();
+				const rec = makeSchedule({ id: newScheduleId(now), title: typeof msg.title === "string" && msg.title.trim() ? msg.title.trim().slice(0, 80) : titleFrom(content), chatId, content, timing: msg.timing }, now);
+				schedules.push(rec);
+				saveSchedules(config.dataDir, schedules);
+				broadcastSchedules();
+			} else if (msg.type === "schedule-delete") {
+				schedules = schedules.filter((r) => r.id !== msg.id);
+				saveSchedules(config.dataDir, schedules);
+				broadcastSchedules();
+			} else if (msg.type === "schedule-toggle") {
+				const rec = schedules.find((r) => r.id === msg.id);
+				if (!rec) return send({ type: "error", message: "Schedule not found." });
+				rec.paused = !rec.paused;
+				// Resuming skips stale occurrences: the next run is the first one after now.
+				if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
+				saveSchedules(config.dataDir, schedules);
+				broadcastSchedules();
+			} else if (msg.type === "schedule-run") {
+				const rec = schedules.find((r) => r.id === msg.id);
+				if (!rec) return send({ type: "error", message: "Schedule not found." });
+				rec.lastOutcome = await submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
+				rec.lastRunAt = Date.now();
+				saveSchedules(config.dataDir, schedules);
+				broadcastSchedules();
 			} else if (msg.type === "settings") {
 				const provider = providerOfMsg(msg.provider);
 				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
@@ -1272,6 +1358,13 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 server.listen(config.port, config.host, () => {
 	console.log(`pi-durable-web listening on http://${config.host}:${config.port}`);
 });
+
+// Scheduled events (PLAN SE1): one tick every 30s, plus a first tick 1s after start so a restart
+// catches up (latest-only) without waiting a full interval. Overlap-safe inside tickSchedules.
+const SCHEDULE_TICK_MS = Number(process.env.SCHEDULE_TICK_MS ?? 30_000);
+const scheduleTickError = (error: unknown) => console.error("schedule tick failed:", error);
+setInterval(() => void tickSchedules().catch(scheduleTickError), SCHEDULE_TICK_MS);
+setTimeout(() => void tickSchedules().catch(scheduleTickError), 1000);
 
 // A failed background promise is logged, not allowed to take the process down silently.
 process.on("unhandledRejection", (reason) => console.error("unhandled rejection:", reason));
