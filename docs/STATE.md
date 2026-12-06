@@ -1,7 +1,7 @@
 ## agent_b: ref-note parroting fix MERGED (PR #123, merge commit 69916768)
 ## agent_a: scheduled/recurring events (SE1 DONE, branch agent/a-scheduled-events, 2026-12-05)
 - Implemented per docs/PLAN.md SE1: src/schedule.ts (next-run maths for every/daily/weekly with IANA zones, latest-only catch-up, schedules.json persistence), tick + CRUD in src/server.ts (30s tick, followUp submit, per-occurrence requestId), UI in the Chat options popover. Suite 684 pass, typecheck clean. Browser-verified on dev; next PR to open/merge.
-- Still blocked: live fired run needs Anthropic credit top-up (400 "credit balance too low"); Run now proved submit/record path only. See PLAN SE1 DONE note.
+- Live check PASSED 2026-12-05 after top-up (see PLAN SE1 note + NOTES).
 
 - In main as of 2026-12-06. Ordinary requests no longer carry the '[billion-context] Valid refs...' user note; acp_status reports the range on demand.
 - Remaining: host redeploy of dev docker (docker compose up -d --build) so live chats stop receiving the injected line; no docker available in this sandbox. This chat still shows the line because it runs the old deployed code.
