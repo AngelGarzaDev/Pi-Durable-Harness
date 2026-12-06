@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { orderChats } from "../public/chat-order.js";
+import { orderChats, CHAT_PREVIEW_COUNT, visibleChatPairs } from "../public/chat-order.js";
 
 test("root chats are newest first, by id", () => {
 	const out = orderChats([{ id: 3, title: "c" }, { id: 1, title: "a" }, { id: 2, title: "b" }]);
@@ -51,4 +51,28 @@ test("sidebar groups: a fork stays in its parent's folder, under the parent", ()
 
 test("sidebar groups: no chats gives no groups", () => {
 	assert.deepEqual(groupByFolder([]), []);
+});
+
+// Long lists: only the first CHAT_PREVIEW_COUNT chats show until expanded; the open chat always shows.
+const pairs = (n) => Array.from({ length: n }, (_, i) => [{ id: n - i, title: "c" + (n - i) }, false]);
+
+test("a short list shows everything", () => {
+	const { pairs: vis, hidden } = visibleChatPairs(pairs(5), 1, false);
+	assert.equal(vis.length, 5);
+	assert.equal(hidden, 0);
+});
+
+test("a long list hides the excess until expanded", () => {
+	const { pairs: vis, hidden } = visibleChatPairs(pairs(9), 9, false);
+	assert.deepEqual(vis.map(([c]) => c.id), [9, 8, 7, 6, 5]);
+	assert.equal(hidden, 4);
+	const all = visibleChatPairs(pairs(9), 9, true);
+	assert.equal(all.pairs.length, 9);
+	assert.equal(all.hidden, 0);
+});
+
+test("the open chat stays visible beyond the first few", () => {
+	const { pairs: vis, hidden } = visibleChatPairs(pairs(9), 2, false);
+	assert.deepEqual(vis.map(([c]) => c.id), [9, 8, 7, 6, 5, 2]);
+	assert.equal(hidden, 3);
 });

@@ -24,6 +24,15 @@ export function orderChats(chats) {
 // (newest first); the no-folder group comes last. Within a group, orderChats applies (forks under their parent).
 // A chat's folder is c.folder ("" or missing = no folder). Forks share their parent's folder, so they stay together.
 export const NO_FOLDER = "";
+// Long folder lists show only this many chats until the person expands them. The open chat is always shown.
+export const CHAT_PREVIEW_COUNT = 5;
+// The pairs to render for one group: all of them when expanded or short, otherwise the first CHAT_PREVIEW_COUNT
+// plus the open chat when it sits beyond them. Returns the pairs and how many stay hidden.
+export function visibleChatPairs(pairs, openId, expanded) {
+	if (expanded || pairs.length <= CHAT_PREVIEW_COUNT) return { pairs, hidden: 0 };
+	const visible = pairs.filter((pair, i) => i < CHAT_PREVIEW_COUNT || pair[0].id === openId);
+	return { pairs: visible, hidden: pairs.length - visible.length };
+}
 export function groupByFolder(chats) {
 	const groups = new Map();
 	for (const c of chats) {

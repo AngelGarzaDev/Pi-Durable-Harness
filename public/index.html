@@ -127,6 +127,8 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats .chat-row:hover button.chat-del, #chats button.chat-del:focus-visible { opacity: 1; }
 #chats button.chat-del:hover:not(:disabled) { color: #e06c75; border-color: transparent; background: none; }
 #chats button.chat.active { background: var(--panel-2); border-color: var(--border); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+#chats button.chat-more { display: block; width: 100%; text-align: left; padding: .3rem .6rem; border: 0; background: none; color: var(--muted); font-size: .8rem; }
+#chats button.chat-more:hover { color: var(--text); }
 
 /* resize handle between the chats bar and the main column: drag, or focus and use the arrow keys */
 #chatsplit { flex: 0 0 6px; width: 6px; cursor: col-resize; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 0; position: relative; touch-action: none; }
