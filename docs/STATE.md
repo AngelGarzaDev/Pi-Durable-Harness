@@ -31,3 +31,7 @@ Commit, push the branch, open PR into main, merge with a merge commit once `npm 
 - Request 2 DONE as a determination (NOTES 2026-12-05 agent_c): tool results are resent in full until folded or compacted; recommend stubbing old results in batches at a threshold; no code change. Needs user decision.
 - Merged: PR #82, merge commit 653742f (NOTES 2026-12-05 agent_c). Not deployed. Browser check of the collapse still open.
 - Next (needs user): decide the tool-result stubbing policy (NOTES 2026-12-05 agent_c) before any code.
+
+## agent_c: compress ref fix (2026-12-05)
+- Done: PR #84 merged (b033e86). Model gets a "Valid refs in this chat" note each request; out-of-range error names the valid range. Live check passed (haiku-5-5).
+- Next: per-message ref tags (BILLION-CONTEXT-PORT §2); decision on stubbing old tool results; browser check and dev deploy of tool-view collapse (PR #82).
