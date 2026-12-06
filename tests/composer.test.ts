@@ -1,0 +1,51 @@
+// Composer: the chat box is multi-line (Enter sends, Shift+Enter newline) and the
+// per-chat settings live in a collapsible panel, not in the row under the box.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+const section = (open: string, close: string) => {
+	const m = html.match(new RegExp(open.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\\s\\S]*?" + close.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+	return m ? m[0] : "";
+};
+const bar = section('<form id="f"', "</form>");
+const options = section('<details id="chatsettings">', "</details>");
+const actions = section('<div id="actions">', "</div>");
+
+test("the chat box is a textarea that still refuses autofill", () => {
+	assert.match(html, /<textarea id="msg"[^>]*>/);
+	assert.match(html, /<textarea id="msg"[^>]*autocomplete="off"/);
+	assert.match(html, /<textarea id="msg"[^>]*data-1p-ignore="true"/);
+	assert.match(html, /<textarea id="msg"[^>]*data-bwignore="true"/);
+});
+
+test("Enter sends and Shift+Enter starts a new line, respecting IME composition", () => {
+	assert.ok(app.includes('e.key === "Enter" && !e.shiftKey && !e.isComposing'), "keydown sends on plain Enter only");
+	assert.ok(app.includes("requestSubmit()"), "sending reuses the form submit path");
+	assert.ok(html.includes("Shift+Enter for a new line"), "the hint under the box says so");
+});
+
+test("the box grows with its text", () => {
+	assert.ok(app.includes("function growInput()"), "growInput exists");
+	assert.ok(app.includes('addEventListener("input", growInput)'), "grows while typing");
+});
+
+test("run controls sit in the composer bar", () => {
+	for (const id of ["attach", "attachdir", "steer", "stop", "send"])
+		assert.ok(bar.includes(`id="${id}"`), `#${id} is in the bar`);
+	assert.match(bar, /<textarea id="msg"/);
+});
+
+test("per-chat settings live in Chat options, not under the box", () => {
+	for (const id of ["readaloud", "review", "reviewer", "thinkingchat", "billioncontext", "keepgoing", "keepmax"])
+		assert.ok(options.includes(`id="${id}"`), `#${id} is in Chat options`);
+	assert.ok(!actions.includes('id="review"'), "review left the actions row");
+});
+
+test("session actions stay under the box as quiet buttons", () => {
+	for (const id of ["compact", "reset"])
+		assert.ok(actions.includes(`id="${id}"`), `#${id} stays in the actions row`);
+});

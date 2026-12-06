@@ -496,6 +496,7 @@ function handleMessage(e) {
 		voiceBusy = false;
 		setVoiceMsg("");
 		input.value = msg.text;
+		growInput();
 		input.focus();
 	} else if (msg.type === "voice-audio") {
 		voiceBusy = false;
@@ -565,11 +566,24 @@ function handleMessage(e) {
 }
 
 const input = document.getElementById("msg");
+// The chat box is a textarea: Enter sends, Shift+Enter starts a new line. It grows with the text (capped by CSS max-height).
+function growInput() {
+	input.style.height = "auto";
+	input.style.height = Math.min(input.scrollHeight, 160) + "px";
+}
+input.addEventListener("input", growInput);
+input.onkeydown = (e) => {
+	if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+		e.preventDefault();
+		document.getElementById("f").requestSubmit();
+	}
+};
 const send = (whenBusy) => {
 	const text = input.value.trim();
 	if (!text) return;
 	ws.send(JSON.stringify({ type: "submit", content: text, whenBusy }));
 	input.value = "";
+	growInput();
 	follow = true; // sending is a clear sign the person wants to see the answer
 };
 document.getElementById("f").onsubmit = (e) => {
@@ -791,7 +805,7 @@ document.getElementById("attachfile").onchange = async (e) => {
 		if (res.ok) paths.push(res.path);
 		else failed.push(file.name + ": " + res.error);
 	}
-	if (paths.length) input.value = (input.value.trim() ? input.value.trimEnd() + " " : "") + paths.join(" ");
+	if (paths.length) { input.value = (input.value.trim() ? input.value.trimEnd() + " " : "") + paths.join(" "); growInput(); }
 	showNotice(failed.length ? failed.join(" ") : "Uploaded " + paths.length + " file(s). Their paths are in your message.");
 	input.focus();
 };
@@ -802,7 +816,7 @@ document.getElementById("attachdirpick").onchange = async (e) => {
 	if (openId === null) return showNotice("Open a chat before uploading a folder.");
 	const res = await uploadFolder(files, "chat=" + openId, (n, total) => showNotice("Uploading folder: " + n + " of " + total + "…"));
 	if (res.error) return showNotice(res.error);
-	if (res.saved && res.folderPath) input.value = (input.value.trim() ? input.value.trimEnd() + " " : "") + res.folderPath;
+	if (res.saved && res.folderPath) { input.value = (input.value.trim() ? input.value.trimEnd() + " " : "") + res.folderPath; growInput(); }
 	showNotice(folderSummary(res));
 	input.focus();
 };

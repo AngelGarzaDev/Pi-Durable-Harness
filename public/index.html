@@ -148,11 +148,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 #settings input { width: 8rem; }
 #settings button { padding: .3rem .7rem; }
 #settings-msg { color: var(--muted); }
-#instr { margin: 0 0 .5rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; color: var(--muted); font-size: .85rem; }
-#instr summary { cursor: pointer; }
+#instr, #chatsettings { margin: 0 0 .5rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; color: var(--muted); font-size: .85rem; }
+#instr summary, #chatsettings summary { cursor: pointer; }
 #instr textarea { width: 100%; box-sizing: border-box; margin: .4rem 0; padding: .4rem .5rem; font: inherit; }
 #instr button { padding: .3rem .7rem; }
 #instrmsg { color: var(--muted); }
+#chatsettings .opts { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin-top: .5rem; }
+#chatsettings label { display: flex; gap: .35rem; align-items: center; }
+#chatsettings select { padding: .3rem .5rem; }
 .keyrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0 0 .5rem; color: var(--muted); font-size: .85rem; }
 .keyrow input { width: 17rem; }
 #keymsg { color: var(--muted); }
@@ -220,8 +223,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 .branch { font-size: .72rem; padding: .05rem .4rem; margin-left: .4rem; vertical-align: middle; color: var(--muted); }
 
 /* composer */
-form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-width: 46rem; flex-wrap: wrap; align-items: stretch; }
-#msg { flex: 1; min-width: 12rem; padding: .7rem .9rem; font-size: 1rem; border-radius: 12px; background: var(--panel); }
+form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-width: 46rem; flex-wrap: wrap; align-items: flex-end; }
+#msg { flex: 1; min-width: 12rem; padding: .7rem .9rem; font: inherit; font-size: 1rem; line-height: 1.4; border-radius: 12px; background: var(--panel); resize: none; overflow-y: auto; max-height: 10rem; }
 #f button { padding: .6rem 1.1rem; border-radius: 12px; }
 .voicebtn.recording { background: #7a2e2e; color: #fff; border-color: transparent; }
 html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
@@ -230,8 +233,8 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 #send:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
 #steer { background: var(--panel); }
 #actions { display: flex; gap: .5rem; margin: .6rem auto 0; flex-wrap: wrap; align-items: center; width: 100%; max-width: 46rem; color: var(--muted); font-size: .85rem; }
-#actions label { display: flex; gap: .35rem; align-items: center; margin-right: .3rem; }
-#actions button, #actions select { padding: .3rem .7rem; font-size: .85rem; }
+#actions .hint { margin-right: auto; }
+#actions button { padding: .3rem .7rem; font-size: .85rem; }
 #stop { color: #f08c8c; }
 
 /* the transcript column stays centred even when the notice sits above it. Questions sit just above the composer. */
@@ -498,43 +501,49 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
     </form>
   </details>
+  <details id="chatsettings">
+    <summary>Chat options</summary>
+    <div class="opts">
+      <label class="voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
+        <input type="checkbox" id="readaloud"> Read replies aloud
+      </label>
+      <label title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
+        <input type="checkbox" id="review"> Review answers
+      </label>
+      <select id="reviewer" title="Model that checks each answer when review is on. Same as chat uses this chat's model."></select>
+      <label title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
+        Thinking <select id="thinkingchat"></select>
+      </label>
+      <label title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
+        <input type="checkbox" id="billioncontext" checked> Fold context
+      </label>
+      <label title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
+        <input type="checkbox" id="keepgoing"> Keep going
+      </label>
+      <select id="keepmax" title="Most extra rounds per request when Keep going is on.">
+        <option value="3">3 rounds</option><option value="5" selected>5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
+      </select>
+    </div>
+  </details>
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="transcript"></div>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
   <div id="questions"></div>
   <form id="f" class="bar" autocomplete="off">
-    <input id="msg" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Type a message">
+    <textarea id="msg" rows="1" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Type a message"></textarea>
     <button type="button" id="attach" title="Upload a file to this chat's workspace folder. Its path is added to your message.">Attach</button>
     <input type="file" id="attachfile" hidden multiple>
     <button type="button" id="attachdir" title="Upload a whole folder into this chat's workspace folder. The folder's path is added to your message.">Folder</button>
     <input type="file" id="attachdirpick" hidden webkitdirectory multiple>
     <button type="button" id="mic" class="voicebtn" hidden title="Record a message. Press again to stop; the words go into the box for you to check before you send.">Mic</button>
-    <button id="send" title="Waits until Claude finishes the current answer">Send</button>
     <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
+    <button type="button" id="stop" title="Abort the current answer">Abort</button>
+    <button id="send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line.">Send</button>
   </form>
   <div id="actions">
-    <label class="voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
-      <input type="checkbox" id="readaloud"> Read replies aloud
-    </label>
+    <span class="hint muted">Enter to send · Shift+Enter for a new line</span>
     <span id="audiomsg" class="voicectl" role="status"></span>
-    <label title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
-      <input type="checkbox" id="review"> Review answers
-    </label>
-    <select id="reviewer" title="Model that checks each answer when review is on. Same as chat uses this chat's model."></select>
-    <label title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
-      Thinking <select id="thinkingchat"></select>
-    </label>
-    <label title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
-      <input type="checkbox" id="billioncontext" checked> Fold context
-    </label>
-    <label title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
-      <input type="checkbox" id="keepgoing"> Keep going
-    </label>
-    <select id="keepmax" title="Most extra rounds per request when Keep going is on.">
-      <option value="3">3 rounds</option><option value="5" selected>5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
-    </select>
-    <button type="button" id="stop">Abort</button>
     <button type="button" id="compact" title="Summarize older messages to free up room">Compact</button>
     <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>
