@@ -1291,3 +1291,8 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 
 ## 2026-12-05 (agent_a): record PR #128 merge (SE1 scheduled events)
 - Merged: PR #128 (agent/a-scheduled-events, head 56efaac) into main with merge commit 8d49123. Suite 684 pass, typecheck clean at merge. Dev docker already runs this build (deployed from the branch); healthz ok.
+
+## 2026-12-05 (agent_a): live checks after Anthropic top-up (MA2 + SE1)
+- User: "Anthropic should have tokens now." Ran both blocked live checks in a real browser on dev (throwaway cookie proxy, recreated and deleted after; headless Chrome via CDP). Live model: claude-haiku-5-5 (the only model used); two runs, each a short exchange - cost negligible (cents at most).
+- MA2 live tool run PASSED: asked the model to create ma2-check.txt containing "redesign", read it back, confirm. Transcript shows call write -> result "Successfully wrote to ma2-check.txt", call read -> result "redesign", answer "I created ma2-check.txt, and reading it back shows it says: redesign". File verified on disk in the workspace by the runner: content is `redesign`. This closes the last MA2 checklist item (plan section 8). ma2-check.txt left in the workspace (user data; not deleted without approval).
+- SE1 live fire PASSED: created an "every 1 minute" schedule with prompt "Reply with exactly: schedule-fired". Row showed "next ..." then, ~81s later (one tick interval + one schedule interval), the row updated to "last: submitted" with next run advanced, the prompt landed in the chat as a user turn, and the model answered exactly "schedule-fired" (verified in a fresh browser load: prompt + answer = 2 occurrences). Deleted the test schedule after; list back to "No schedules for this chat yet."
