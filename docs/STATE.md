@@ -8,7 +8,7 @@
 agent_a: sandbox path consistency (branch agent/a-sandbox-path). Bash in a folder chat now runs at /workspace/<folder>, the same path the file tools and the location line use. Prompt names no path; only the location line does.
 
 ## Current task (agent_a: Goal 14 multi-provider, branch agent/a-multi-provider)
-Code, tests (576 pass), README/PLAN done; dev deployed, healthz ok. Next: commit, push, PR into main, merge once typecheck+test pass on head. Open item 14.5 live OpenAI/Meta check needs a user key — see Needs you.
+Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev deployed, healthz ok. Open item 14.5 live OpenAI/Meta check needs a user key — see Needs you.
 
 ## How to run
 - npm run typecheck && npm test
