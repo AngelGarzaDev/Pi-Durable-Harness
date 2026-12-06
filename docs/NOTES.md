@@ -1163,3 +1163,5 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - Network (security audit D2): sandbox always --unshare-net; folder "internet" switch (workspace-config.json, default off) routes through runner/egress.ts filtered proxy via unix socket + in-sandbox bridge. Known-limits bullet clarified: runner container egress applies to orchestrator/folder-less bash; confined bash has no net unless internet on.
 - Surprise recorded: the old DESIGN text said bash was not confined (only cwd checked) — that was true before the bwrap sandbox landed (b1ed48b/PR #45 etc.), so the section was stale, not the code. Docs-only change, no code touched.
 - Verify (docs-only, no code touched): npm run typecheck exit 0; npm test 600 tests, 587 pass, 5 fail, 8 skipped. The 5 fails are the known pre-existing bwrap-env failures (runner-mcp / runner-mcp-sandbox: "Creating new namespace failed: Permission denied" in this container), identical on clean origin/main.
+
+- Merged: PR #95 (agent/b-confinement-docs, head a1cdbed) into main, merge commit a99f1ca869559374a6715f5421a47be8076c81bd.
