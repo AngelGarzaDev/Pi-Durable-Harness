@@ -2,9 +2,11 @@
 // No real Chrome or network is used; DNS is injected.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	buildBrowserArgv,
 	capBrowserOutput,
@@ -80,6 +82,28 @@ test("capBrowserOutput: long output is cut with a marker", () => {
 	assert.match(capBrowserOutput("x".repeat(30_000)), /truncated/);
 });
 
+// The fake binary must be executable: /tmp is noexec on some hosts (this sandbox mounts it
+// noexec/nosuid/nodev), which made the two runBrowser tests fail on every suite run here.
+// Probe the OS temp dir; if a script cannot exec there, fall back to a temp dir under the
+// repo (exec-capable on those hosts) and clean it up after the test.
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+function makeExecDir(t: { after: (fn: () => void) => void }): string {
+	for (const base of [tmpdir(), repoRoot]) {
+		const dir = mkdtempSync(join(base, base === repoRoot ? ".tmp-browser-" : "pdw-browser-"));
+		const probe = join(dir, "probe");
+		writeFileSync(probe, "#!/bin/sh\necho ok\n");
+		chmodSync(probe, 0o755);
+		try {
+			execFileSync(probe);
+			t.after(() => rmSync(dir, { recursive: true, force: true }));
+			return dir;
+		} catch {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+	throw new Error("no exec-capable temp dir found");
+}
+
 function fakeBin(dir: string, body: string): string {
 	const path = join(dir, "fake-agent-browser");
 	writeFileSync(path, `#!/usr/bin/env node\n${body}\n`);
@@ -87,8 +111,8 @@ function fakeBin(dir: string, body: string): string {
 	return path;
 }
 
-test("runBrowser: runs the fake binary with the session, cwd, HOME and env, and returns its output", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-"));
+test("runBrowser: runs the fake binary with the session, cwd, HOME and env, and returns its output", async (t) => {
+	const dir = makeExecDir(t);
 	const bin = fakeBin(dir, `console.log(JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), home: process.env.HOME, session: process.env.AGENT_BROWSER_SESSION, exe: process.env.AGENT_BROWSER_EXECUTABLE_PATH }));`);
 	const r = await runBrowser({ args: ["snapshot", "-i"], conversationId: "42", cwd: dir, bin, homeBase: join(dir, "homes") });
 	assert.equal(r.ok, true);
@@ -100,8 +124,8 @@ test("runBrowser: runs the fake binary with the session, cwd, HOME and env, and 
 	assert.match(String(got.exe), /chrome/);
 });
 
-test("runBrowser: a failing command returns ok false with the exit code and output", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-"));
+test("runBrowser: a failing command returns ok false with the exit code and output", async (t) => {
+	const dir = makeExecDir(t);
 	const bin = fakeBin(dir, `console.error("no ref @e9"); process.exit(1);`);
 	const r = await runBrowser({ args: ["click", "@e9"], conversationId: "7", cwd: dir, bin });
 	assert.equal(r.ok, false);
@@ -109,15 +133,15 @@ test("runBrowser: a failing command returns ok false with the exit code and outp
 	assert.match(r.output, /no ref/);
 });
 
-test("runBrowser: a missing binary says to rebuild the runner image", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-"));
+test("runBrowser: a missing binary says to rebuild the runner image", async (t) => {
+	const dir = makeExecDir(t);
 	const r = await runBrowser({ args: ["snapshot"], conversationId: "1", cwd: dir, bin: "/nonexistent/agent-browser" });
 	assert.equal(r.ok, false);
 	assert.match(r.output, /not installed/);
 });
 
-test("runBrowser: refused args and URLs never reach the binary", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-"));
+test("runBrowser: refused args and URLs never reach the binary", async (t) => {
+	const dir = makeExecDir(t);
 	const bin = fakeBin(dir, `console.log("RAN");`);
 	assert.match((await runBrowser({ args: ["auth", "login"], conversationId: "1", cwd: dir, bin })).output, /not allowed/);
 	assert.match((await runBrowser({ args: ["open", "http://localhost/x"], conversationId: "1", cwd: dir, bin, lookup: publicLookup })).output, /local/);

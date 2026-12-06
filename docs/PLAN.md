@@ -1,5 +1,8 @@
 # PLAN
 
+## Discovery: browser-test temp dir (agent_b, branch agent/b-browser-test-tmpdir)
+- [x] agent_b agent/b-browser-test-tmpdir BT1 DONE 2026-12-06: tests/runner-browser.test.ts fake binary now in an exec-probed temp dir (fallback under repo, cleaned up via t.after) instead of always /tmp (noexec on this host). Suite now fully green. Files: tests/runner-browser.test.ts, docs/PLAN.md, docs/STATE.md, docs/NOTES.md. Verify: `npm run typecheck && npm test`.
+
 ## Discovery: typecheck the runner (agent_b, branch agent/b-runner-typecheck)
 - [x] agent_b agent/b-runner-typecheck RT1 DONE 2026-12-06: tsconfig.runner.json added, `npm run typecheck` runs it, runner/confine.ts `.ts` import normalized to `.js` (the only typecheck error in runner/; BW6's missing-import class now fails typecheck). Tests tests/runner-typecheck.test.ts (3). Suite 687 tests, 682 pass, 2 pre-existing runner-browser fails (same on clean main), 3 skipped. RT1 (original): runner/ is outside tsconfig.json (BW6 tmpdir crash shipped because of it; docs/IDEAS.md). Add tsconfig.runner.json, run it from `npm run typecheck`, fix the one `.ts` import in runner/confine.ts. Files: tsconfig.runner.json (new), package.json, runner/confine.ts, tests/runner-typecheck.test.ts, docs/PLAN.md, docs/STATE.md, docs/NOTES.md. Verify: `npm run typecheck && npm test`.
 
