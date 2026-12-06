@@ -480,6 +480,7 @@ function handleMessage(e) {
 		instrMsg.textContent = "";
 		status.textContent = msg.folder ? "connected · folder " + msg.folder : "connected";
 		newMsg.textContent = "";
+		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
 		ws.send(JSON.stringify({ type: "list" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
