@@ -35,7 +35,12 @@ COPY runner ./runner
 ENV NODE_ENV=production
 # git lets the model clone and commit inside /workspace. Installed as root, before switching to the app user.
 # bubblewrap sandboxes bash for confined chats (runner/sandbox.ts). Needs seccomp=unconfined in compose.yaml.
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap \
+# cap_add SYS_ADMIN alone does NOT reach bwrap: the runner user is not root, so exec of a plain binary clears the
+# permitted set (verified on TrueNAS 2026-12-05: CapBnd had SYS_ADMIN, CapEff was 0, bwrap got Permission denied).
+# The file capability below is what makes SYS_ADMIN effective, and only for bwrap (not node, not the whole runner).
+# libcap2-bin provides setcap/getcap at build time only.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap libcap2-bin \
+	&& setcap 'cap_sys_admin+ep' /usr/bin/bwrap && getcap /usr/bin/bwrap \
 	&& rm -rf /var/lib/apt/lists/*
 # The browser: the agent-browser native binary (from its npm tarball, JS wrapper not needed) and Chrome for Testing
 # with its Debian libraries. Chrome ~413 MB + binary ~20 MB. Both land in /opt (read-only for the runner user);

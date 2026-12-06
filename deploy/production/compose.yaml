@@ -50,6 +50,9 @@ services:
     # SYS_ADMIN + seccomp=unconfined: bubblewrap needs namespace creation for confined chats' bash when the host
     # blocks unprivileged user namespaces (runner/sandbox.ts --unshare-user-try). Matches the dev compose.yaml;
     # prod previously lacked seccomp=unconfined, so prod bash was refused too (docs/BUG-BASH-SANDBOX.md, 2026-12-05).
+    # cap_add alone is not enough for the non-root runner user: the Dockerfile also sets a file capability
+    # (setcap cap_sys_admin+ep /usr/bin/bwrap), otherwise exec clears the permitted set (CapEff 0, verified
+    # on TrueNAS 2026-12-05). The same Dockerfile runner target builds this image, so the file cap applies here too.
     cap_add: [SYS_ADMIN]
     security_opt: ["no-new-privileges:true", "seccomp=unconfined"]
     restart: unless-stopped

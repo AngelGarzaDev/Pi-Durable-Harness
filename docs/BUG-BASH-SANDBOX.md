@@ -42,3 +42,20 @@ User decision: keep fail-closed, fix deployment (Option 1). No unsandboxed fallb
 - The startup probe still fails closed if neither userns nor CAP_SYS_ADMIN is available, so confined bash is refused only when no sandbox can actually run.
 - Verified: typecheck clean; npm test 616 tests, 603 pass, 0 fail, 13 skipped.
 - Still to confirm after merge: redeploy dev stack and run a confined bash command. If the non-root runner user does not get SYS_ADMIN on this host, the operator must allow unprivileged user namespaces on the host instead.
+
+## Addendum (2026-12-05, agent_b): cap_add alone was not enough — file cap on bwrap
+After the README redeploy (`git pull`, `docker compose up -d --build`) on TrueNAS, confined bash was still refused.
+Host evidence (runner container, uid 3013):
+- `CapBnd: 0000000000200000` — SYS_ADMIN (bit 21) is in the bounding set, so the compose change had applied.
+- `CapEff/CapPrm/CapInh/CapAmb: 0` in `/proc/1/status` (the runner server itself) and in exec'd processes.
+- Manual probe argv: `bwrap: Creating new namespace failed: Permission denied`, exit 1.
+Reason: `cap_add` sets the bounding set, but exec of a plain binary by a non-root user clears the permitted set;
+with no ambient capabilities and no file capability on bwrap, bwrap starts with neither userns (host blocks it)
+nor effective SYS_ADMIN. Fix: the runner image now runs `setcap 'cap_sys_admin+ep' /usr/bin/bwrap` at build time
+(installs `libcap2-bin` for setcap/getcap; `getcap` output is printed in the build log). Only bwrap gets the
+capability — node, the runner server, and in-sandbox commands do not. Bounded by cap_add as before.
+Pinned by tests/runner-image.test.ts (Dockerfile setcap line + compose cap_add).
+Still to confirm: rebuild + redeploy dev (and prod if used), then a confined bash command in this folder.
+If bwrap still gets Permission denied after the file cap, the remaining suspect is AppArmor/SELinux on the host
+denying SYS_ADMIN inside the container; the host-side alternative is then to allow unprivileged user namespaces
+(e.g. `kernel.apparmor_restrict_unprivileged_userns=0` on Debian/TrueNAS), keeping the sandbox fail-closed.
