@@ -1,0 +1,174 @@
+/* Main-area redesign: replacement CSS for public/index.html.
+   Four sections. Each replaces one region of the <style> block (see MAIN-AREA-REDESIGN.md, step 2).
+   Do not edit by hand while applying: `node docs/redesign/build.mjs --apply` pastes each section in place. */
+
+/* @@section A */
+/* main column: a slim header, a transcript that scrolls edge to edge, and a composer. All three share one centred column (--col). */
+#main { --col: 48rem; --line: rgba(255, 255, 255, .07); --ghost-hover: rgba(255, 255, 255, .06); flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+#top { flex: 0 0 auto; display: flex; align-items: center; gap: .35rem; height: 3.25rem; padding: 0 .9rem 0 1.5rem; border-bottom: 1px solid var(--line); }
+#title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
+/* connection state: a coloured dot and short text. app.js sets data-state to ok, off or error (public/status-view.js). */
+#status { flex: 0 1 auto; min-width: 0; margin-left: .5rem; margin-right: auto; display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status::before { content: ""; flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: #6b7280; }
+#status[data-state="ok"]::before { background: #4fb477; }
+#status[data-state="error"] { color: var(--error-fg); }
+#status[data-state="error"]::before { background: var(--error-fg); }
+/* quiet header buttons: no border until hovered */
+#top .ghost, #chatsettings > summary { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .6rem; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-size: .85rem; cursor: pointer; user-select: none; }
+#top .ghost:hover:not(:disabled), #chatsettings > summary:hover, #chatsettings[open] > summary { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+#top svg { width: 1rem; height: 1rem; flex: none; }
+
+/* @@section B */
+/* Chat options: a popover under its header button. It is a <details>, so it opens without script; app.js only closes it on an outside click or Escape. */
+#chatsettings { position: relative; flex: none; }
+#chatsettings > summary { list-style: none; }
+#chatsettings > summary::-webkit-details-marker { display: none; }
+#chatsettings > summary:focus-visible { outline: none; box-shadow: var(--focus); }
+#chatsettings .opts { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 30; width: min(22rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 5rem); overflow-y: auto; display: flex; flex-direction: column; padding: .5rem; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); font-size: .88rem; color: var(--text); }
+#chatsettings .opt-title { padding: .3rem .5rem .4rem; font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#chatsettings .opt { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.2rem; padding: .25rem .5rem; border-radius: 8px; cursor: pointer; }
+#chatsettings .opt:hover { background: var(--ghost-hover); }
+#chatsettings .opt-sub { padding-left: 1.25rem; color: var(--muted); }
+#chatsettings select { max-width: 12rem; padding: .25rem .45rem; font-size: .85rem; }
+/* checkboxes in the popover are drawn as switches */
+#chatsettings .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4152; cursor: pointer; transition: background .15s; }
+#chatsettings .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: 50%; background: #e6e8ee; transition: transform .15s; }
+#chatsettings .opt input[type="checkbox"]:checked { background: var(--accent); }
+#chatsettings .opt input[type="checkbox"]:checked::after { transform: translateX(.9rem); }
+#chatsettings .opt input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
+/* the id selector above would beat the general "voice is off" rule, so the hidden state is repeated here */
+html:not(.voice-on) #chatsettings .voicectl { display: none; }
+#instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
+#instrform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#instrtext { width: 100%; min-height: 4.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+#instrtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+#instrform .row { display: flex; align-items: center; gap: .5rem; }
+#instrform button { padding: .3rem .7rem; font-size: .85rem; }
+#instrmsg { color: var(--muted); font-size: .8rem; }
+.settings-head-actions { display: flex; align-items: center; gap: 1rem; }
+
+/* @@section C */
+/* update bar: the rule above keeps its colours; here it only gets room now that #main has no padding */
+#main > #updatebar { margin: .6rem 1rem 0; border-radius: 8px; }
+
+/* transcript: scrolls across the whole main column, content stays in the centred column */
+#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: column; scroll-behavior: smooth; }
+#transcript > * { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; flex: none; }
+#transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: 1.25rem; font-weight: 500; letter-spacing: -.01em; }
+/* One .entry per transcript entry. Your messages are bubbles on the right; Claude's text sits on the page with no box. */
+.entry { position: relative; display: flex; flex-direction: column; }
+.entry > .user { align-self: flex-end; max-width: 80%; margin-top: .9rem; padding: .6rem .95rem; border-radius: 18px 18px 4px 18px; background: var(--user-bg); color: var(--user-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry > .assistant { margin-top: .6rem; padding: .15rem 0 .4rem; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
+.assistant .role { display: none; }
+/* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
+.entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }
+.entry-user .entry-actions { justify-content: flex-end; }
+.entry:hover .entry-actions, .entry-actions:focus-within { opacity: 1; }
+/* an entry that ends in a tool row gets no extra line: its branch button floats at the right end of that row */
+.entry-tools .entry-actions { position: absolute; bottom: 0; right: 0; height: 1.6rem; padding-left: .5rem; background: var(--bg); }
+/* no hover on touch screens: message actions stay faintly visible, entries that end in a tool row show none */
+@media (hover: none) { .entry-actions { opacity: .7; } .entry-tools .entry-actions { display: none; } }
+.branch { padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: .72rem; }
+.branch:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+.md { line-height: 1.65; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md blockquote, .md table, .md .codewrap { margin: .6rem 0; }
+.md h1, .md h2, .md h3 { font-size: 1.05rem; font-weight: 600; margin: 1rem 0 .4rem; }
+.md ul, .md ol { padding-left: 1.4rem; }
+.md li + li { margin-top: .2rem; }
+.md blockquote { border-left: 3px solid var(--accent); margin-left: 0; padding: .1rem .9rem; color: #b3bac8; background: rgba(122,162,247,.05); border-radius: 0 6px 6px 0; }
+.md a { color: var(--accent); text-underline-offset: 2px; }
+.md code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .86em; background: var(--panel-2); padding: .08rem .35rem; border-radius: 5px; border: 1px solid var(--border); }
+.md pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: .8rem .95rem; overflow-x: auto; margin: 0; }
+.md pre code { background: none; border: 0; padding: 0; font-size: .85rem; }
+.md table { border-collapse: collapse; display: block; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--border); padding: .35rem .6rem; text-align: left; }
+.md th { background: var(--panel-2); font-weight: 600; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
+.codewrap { position: relative; }
+.codewrap .copy { position: absolute; top: .4rem; right: .4rem; font-size: .72rem; padding: .15rem .5rem; opacity: 0; background: var(--panel); }
+.codewrap:hover .copy, .codewrap .copy:focus-visible { opacity: 1; }
+/* Tool steps: one quiet line each (a coloured dot, the tool name, the first line of its text). Click a line to read the full text. */
+details.tool { --tool: var(--call-fg); margin-top: 1px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .78rem; color: var(--muted); }
+details.tool-result { --tool: var(--result-fg); }
+details.tool-error { --tool: var(--error-fg); }
+details.tool > summary { display: flex; align-items: center; gap: .55rem; padding: .22rem .5rem; border-radius: 6px; cursor: pointer; list-style: none; }
+details.tool > summary::-webkit-details-marker { display: none; }
+details.tool > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-radius: 50%; background: var(--tool); opacity: .85; }
+details.tool > summary:hover, details.tool[open] > summary { background: var(--panel); color: var(--text); }
+details.tool > summary:focus-visible { outline: none; box-shadow: var(--focus); }
+.tool-kind { flex: none; color: #b5bbc8; }
+details.tool-error .tool-kind { color: var(--error-fg); }
+.tool-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
+details.tool[open] .tool-sum { visibility: hidden; }
+.tool-pre { margin: .3rem 0 .5rem 1.45rem; padding: .6rem .75rem; max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #c3c8d4; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
+/* entries with no message (for example a compaction) are a thin labelled divider */
+.other { display: flex; align-items: center; gap: .75rem; margin-top: .9rem; color: var(--muted); font-size: .72rem; letter-spacing: .04em; }
+.other::before, .other::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.review { margin-top: .5rem; padding: .1rem 0 .1rem .75rem; border-left: 2px solid var(--border); color: var(--muted); font-size: .82rem; white-space: pre-wrap; }
+
+/* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
+#notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+#notice, .notice { color: #f5d88a; background: rgba(240, 198, 116, .08); border: 1px solid rgba(240, 198, 116, .25); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: .9rem; }
+#main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
+.push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #0e1a2b; padding: .4rem .6rem; border-radius: var(--radius); }
+.question { background: #17263a; border: 1px solid #294a6e; border-radius: 12px; padding: .7rem .9rem; margin: .5rem 0; }
+.question.done { opacity: .55; }
+.question-text { font-weight: 600; margin-bottom: .2rem; }
+.question-hint, .question-note { color: #97a6ba; font-size: .85em; }
+.question-options { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+.question-own { display: flex; gap: .4rem; }
+.question-own input { flex: 1; }
+/* working indicator: above the composer, so it stays visible while the transcript scrolls */
+#working { margin-top: .4rem; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .85rem; }
+#working .spinner { flex: 0 0 auto; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+@keyframes pdw-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #working .spinner { animation: none; } }
+
+/* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
+form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; transition: border-color .15s, box-shadow .15s; }
+form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 162, 247, .12); }
+#msg { width: 100%; min-width: 0; padding: .35rem .45rem; font: inherit; font-size: 1rem; line-height: 1.45; color: var(--text); background: none; border: 0; border-radius: 8px; resize: none; overflow-y: auto; max-height: 10rem; }
+#msg:focus { outline: none; border: 0; box-shadow: none; }
+#msg::placeholder { color: #5d6474; }
+.bar-tools { display: flex; align-items: center; gap: .3rem; }
+.bar-gap { flex: 1; }
+#f button { height: 2.1rem; padding: 0 .75rem; border-radius: 999px; font-size: .88rem; }
+#f .icon { width: 2.1rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+#f svg { width: 1.05rem; height: 1.05rem; }
+#attach, #mic, #steer { background: none; border-color: transparent; color: var(--muted); }
+#attach:hover:not(:disabled), #mic:hover:not(:disabled), #steer:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+#steer { border-color: var(--border); color: var(--text); }
+#stop { background: none; border-color: rgba(240, 140, 140, .35); color: var(--error-fg); }
+#stop:hover:not(:disabled) { background: rgba(240, 140, 140, .1); border-color: rgba(240, 140, 140, .5); }
+#send { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+#send:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
+/* Steer and Stop only make sense while a run is in progress: app.js sets body.busy from the server's working label. */
+body:not(.busy) #steer, body:not(.busy) #stop { display: none; }
+.attachwrap { position: relative; display: inline-flex; }
+.attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+#f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: 8px; border-color: transparent; background: none; text-align: left; white-space: nowrap; }
+#f .attachmenu button:hover { background: var(--ghost-hover); }
+#f .voicebtn.recording { background: #7a2e2e; color: #fff; border-color: transparent; }
+html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
+.speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: .75rem; background: transparent; border-color: transparent; color: var(--muted); }
+/* the row under the box: a hint on the left, session actions as plain text buttons on the right */
+#actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: #6b7280; font-size: .75rem; }
+#actions .hint { margin-right: auto; }
+#actions button { padding: .15rem .5rem; border: 0; background: none; color: var(--muted); font-size: .75rem; }
+#actions button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+
+/* @@section D */
+@media (max-width: 760px) {
+  body { flex-direction: column; height: auto; min-height: 100%; }
+  #chats { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid var(--border); max-height: 40vh; }
+  #main { height: auto; min-height: 60vh; }
+  #top { padding: 0 .5rem 0 .9rem; }
+  #top .ghost span, #chatsettings > summary span { display: none; }
+  #transcript { min-height: 50vh; padding: 1rem .9rem; }
+  #notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  .entry > .user { max-width: 90%; }
+  #actions .hint { display: none; }
+  .keyrow input { width: 100%; }
+}
