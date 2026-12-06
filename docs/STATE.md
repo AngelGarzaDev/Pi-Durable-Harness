@@ -1,3 +1,6 @@
+## agent_b: push-allow error-sticky bug noted (2026-12-06, branch agent/b-push-allow-note)
+- User report: "Pushes without asking" showed `error: Enter the app token again to change push permissions.`; after entering the token and setting it, the message never went away. Noted in NOTES 2026-12-06 with suspected cause (missing `reauth:true` + sticky status line). Not reproduced or fixed yet — needs a fix task with a test.
+
 ## agent_b: goals 1-3 done + Docker-on-TrueNAS permission (2026-12-06, branch agent/b-agents-docker-permission)
 - Goals 1-3 verified complete and merged to main (PR #131, merge commit 8a5cb4c): turn-limit notice, steer timing, review tasks. Goal tests 15/15; full suite 621 pass / 27 known runner-env fail / 14 skipped; fresh typecheck run still needed (sandbox typescript-go panic).
 
