@@ -6,7 +6,7 @@
 - Test artefacts in dev only: new chat "Chat" in folder `alpha` (created via UI to get the gear button), screenshot /tmp/wsdlg.png in runner. No code changes on this branch.
 
 ## Next step
-- G3 remainder needs a dev `github_repo_token` secret (user decision) or accept unit tests + conditional-UI check. Push/PR needs user approval.
+- S2 and G5 PLAN checkboxes were stale (already built/decided) — ticked 2026-12-06, see NOTES. G3 remainder needs a dev `github_repo_token` secret (user decision) or accept unit tests + conditional-UI check. All other unticked PLAN items are user-blocked (5.2, 12.6, S4, SA4, 14.5). Push/PR needs user approval.
 
 ## How to run / test
 - `npm run typecheck && npm test`: typecheck clean 2026-12-06. Suite: 684 tests, 679 pass, 2 pre-existing runner-browser fails, 3 skipped.

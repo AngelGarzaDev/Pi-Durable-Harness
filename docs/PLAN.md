@@ -106,7 +106,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] S1.3 Config MASTER_KEY_FILE (default /run/secrets/master_key), compose secret master_key, setup-secrets.sh creates it.
 - [x] S1.4 Secrets panel in global settings (names and times only; unlock form; set and remove).
 - [x] S1.5 Dev deploy and live WS check (set/refuse/remove, audit, no plaintext on disk).
-- [ ] S2 Move the Anthropic key into the store (replace credentials.json plaintext path; keep Docker secret fallback).
+- [x] S2 Anthropic key in encrypted store DONE (checkbox was stale): LayeredCredentialStore + startup migrate() in src/credentials.ts, called from src/harness.ts; PR #63 merged as 3c1a9e6; tests/anthropic-store.test.ts (8) pass, re-verified 2026-12-06 (22/22 with secrets-ws).
 - [x] S3 Bundle push tool: runner makes git bundle, app stores it, approval page lists commits and file names, app pushes main only after click. Policy tests.
 - [ ] S4 Deploy dev, then new prod host (backup app-data first; one SSH step for master key and app token).
 
@@ -115,7 +115,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] G2 WS messages secret-grant-set (re-auth required) + secrets reply includes grants; tests.
 - [ ] G3 Secrets panel: per-folder checkboxes and sidebar GitHub badge are built and unit-tested (tests/secrets-ws.test.ts); browser partial 2026-12-06 (agent_b): dev has zero secrets so grants box correctly hidden, no badges shown; ticked-checkbox state still needs a dev github_repo_token (user decision, no delete-secret UI).
 - [x] G4 git push checks grant for the chat's folder; needs conversation id in tool context (see DESIGN.md).
-- [ ] G5 Decision: expose granted secrets to bash runs? Ask user first (DESIGN.md).
+- [x] G5 Decision DONE (checkbox was stale): decided NO 2026-12-05 (user), recorded in docs/DESIGN.md and NOTES; not built, grants do not reach bash.
 
 - [x] Agent-branch push: git_push takes branch agent/<name>-<task> (or main); origin branch pushed after approval. Files: src/git-policy.ts, src/git-push.ts, src/push-approval.ts, runner/git-bundle.ts, runner/server.ts, public/push-view.js. Tests: tests/git-agent-branch.test.ts, tests/runner-http.test.ts. Branch agent/a-push-branch (agent_a).
 
