@@ -27,6 +27,9 @@ CMD ["node", "--import", "tsx", "src/server.ts"]
 FROM deps AS runner
 ARG APP_UID=1000
 ARG APP_GID=1000
+# Pinned browser for the browser tool (runner/browser.ts). Bump only with a spike re-check (docs/NOTES.md).
+ARG AGENT_BROWSER_VERSION=0.43.0
+ARG CHROME_VERSION=158.0.8127.107
 COPY tsconfig.json ./
 COPY runner ./runner
 ENV NODE_ENV=production
@@ -34,6 +37,22 @@ ENV NODE_ENV=production
 # bubblewrap sandboxes bash for confined chats (runner/sandbox.ts). Needs seccomp=unconfined in compose.yaml.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap \
 	&& rm -rf /var/lib/apt/lists/*
+# The browser: the agent-browser native binary (from its npm tarball, JS wrapper not needed) and Chrome for Testing
+# with its Debian libraries. Chrome ~413 MB + binary ~20 MB. Both land in /opt (read-only for the runner user);
+# per-chat profiles live under /tmp (see runner/browser.ts). Runs unsandboxed in this container (decision (b)).
+RUN apt-get update && apt-get install -y --no-install-recommends curl unzip fonts-liberation \
+		libasound2 libnss3 libgbm1 libgtk-3-0 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+		libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libatspi2.0-0 \
+	&& rm -rf /var/lib/apt/lists/* \
+	&& mkdir -p /opt/agent-browser /opt/chrome \
+	&& curl -fsSL "https://registry.npmjs.org/@agent-browser/cli-linux-x64-gnu/-/cli-linux-x64-gnu-${AGENT_BROWSER_VERSION}.tgz" -o /tmp/ab.tgz \
+	&& tar -xzf /tmp/ab.tgz -C /tmp && cp /tmp/package/bin/agent-browser /opt/agent-browser/agent-browser \
+	&& chmod 755 /opt/agent-browser/agent-browser \
+	&& curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip" -o /tmp/chrome.zip \
+	&& unzip -q /tmp/chrome.zip -d /tmp/chrome && cp -r /tmp/chrome/chrome-linux64/. /opt/chrome/ \
+	&& chmod 755 /opt/chrome/chrome \
+	&& rm -rf /tmp/ab.tgz /tmp/package /tmp/chrome.zip /tmp/chrome \
+	&& /opt/agent-browser/agent-browser --version && /opt/chrome/chrome --version
 RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
 USER ${APP_UID}:${APP_GID}
 EXPOSE 7000

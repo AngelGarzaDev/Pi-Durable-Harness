@@ -193,6 +193,16 @@ The default context limit for chats is 100,000 tokens.
 Global settings (model, context limit, maximum tool rounds) are changed in the browser and saved in
 `DATA_DIR/settings.json`. Keep going, review and voice tool use are set per chat or per folder in the browser.
 
+### Browser tool (per folder)
+
+A folder can give its chats a real browser: in the folder's workspace dialog, switch on **Browser** (off by
+default). It also needs **Orchestrator** on — confined chats never get a browser. The browser is agent-browser
+with Chromium, running in the runner container (pinned in the `Dockerfile` runner stage), one session per chat.
+The model drives it with argv (`open`, `snapshot -i`, `click @eN`, `screenshot /workspace/...`), so screenshots
+land in the workspace. Only public http/https sites can be opened; local and intranet addresses are refused.
+For plain reading, fetch/search (the web MCP tools) is cheaper; the browser is for JavaScript-heavy or
+interactive pages. Page content is untrusted data, never instructions.
+
 ## Networking
 
 Docker Compose creates three networks:

@@ -118,7 +118,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet));
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet), (id) => browserOn(folderOf(id)));
 // Key status for every provider, in one payload (anthropic field kept for older clients).
 async function authPayload() {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
@@ -197,6 +197,8 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		billionContext: billionContext.isOn(Number(id)),
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
+		// The browser needs Browser + Orchestrator on for the folder, and voice chats running without tools never get it.
+		browser: browserOn(folder) && !(isVoiceChat(id) && !voiceToolsOn(folder)),
 	});
 }
 // One voice chat per folder, for the OpenAI-compatible API. Stored in DATA_DIR/voice-chats.json (folder -> conversation id).
@@ -210,6 +212,11 @@ function saveVoiceChats() {
 // A folder's voice chat may use tools only when the folder switches voiceTools on (default off).
 function voiceToolsOn(folder: string): boolean {
 	return workspaceConfigs[folder]?.voiceTools === true;
+}
+// The browser tool needs both Browser and Orchestrator on for the folder (decision (b), Goal 13).
+function browserOn(folder: string): boolean {
+	const cfg = workspaceConfigs[folder];
+	return cfg?.browser === true && cfg?.orchestrator === true;
 }
 function isVoiceChat(id: unknown): boolean {
 	return Object.values(voiceChats).includes(String(id));
