@@ -242,6 +242,11 @@ Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in
 - [x] FD3 Browser: Delete section in #wsdlg, typed-name confirm, folder-deleted handler. Tests: tests/workspace-dialog.test.ts (5 sections).
 - [x] FD4 Verify: typecheck clean; targeted 15/15 pass; full suite 615 tests, 602 pass, 5 fail (pre-existing bwrap-env, same as clean main), 8 skipped. Commit/PR/merge on agent/b-folder-delete next. Browser check needs sign-in.
 
+## Bug: bash unavailable with Orchestrator off (agent_b, branch agent/b-bwrap-fix) — user chose Option 1: keep fail-closed, fix deployment
+- [x] BW1 runner/sandbox.ts: `--unshare-user-try` in sandboxArgvForDir (userns if allowed, CAP_SYS_ADMIN path if host blocks userns). compose.yaml + deploy/production/compose.yaml: runner `cap_add: [SYS_ADMIN]` (+ prod `seccomp=unconfined`, previously missing).
+- [x] BW2 Tests: sandbox.test argv assertion; runner-mcp / runner-mcp-sandbox skip when bwrap probe cannot create namespaces in this env (was 5 pre-existing fails). Verify: typecheck clean; npm test 616 tests, 603 pass, 0 fail, 13 skipped.
+- [ ] BW3 Redeploy dev (docker compose up -d --build) + host check that confined bash runs; if host blocks userns and SYS_ADMIN does not take effect for the non-root runner user, operator must allow unprivileged userns. Commit/PR/merge done: PR #103 merged as 2f9a7cc (head 92b0ea3).
+
 ## Feature request: organize/redesign the folder settings page (agent_b, branch agent/b-folder-settings) [~] agent_b agent/b-folder-settings
 - [x] FS1 Reorganize #wsdlg into labeled sections (Model and limits / Tools and access / Rules / Files) with section CSS; keep every id, form and app.js behaviour unchanged. Files: public/index.html. Verify: tests/workspace-dialog.test.ts.
 - [ ] FS2 Browser visual check on dev (needs sign-in).

@@ -1,7 +1,7 @@
 // Starts the real runner and drives a stdio MCP fixture through /v1/mcp/* (start, tools, call, stop, refusals).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, mkdtempSync, mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,18 @@ const FIXTURE_SRC = join(import.meta.dirname, "fixtures", "mcp-echo-server.mjs")
 const FIXTURE = "/workspace/mcp-echo-server.mjs";
 let child: ChildProcess;
 let workspace = "";
+// MCP servers only start inside bwrap. The binary existing is not enough: the probe must be able to create
+// namespaces here (host may block unprivileged userns and this test env has no CAP_SYS_ADMIN). Skip, don't fail.
+const BWRAP_OK = (() => {
+	if (spawnSync("bwrap", ["--version"]).status !== 0) return false;
+	try {
+		execFileSync("bwrap", ["--unshare-user-try", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		return true;
+	} catch {
+		return false;
+	}
+})();
+const SKIP_SANDBOX = !BWRAP_OK && "bwrap sandbox cannot run in this environment";
 
 async function call(path: string, body: unknown): Promise<any> {
 	const res = await fetch(BASE + path, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -46,7 +58,7 @@ before(async () => {
 
 after(() => child?.kill());
 
-test("runner MCP: start lists tools, call returns text, stop ends the server", async () => {
+test("runner MCP: start lists tools, call returns text, stop ends the server", { skip: SKIP_SANDBOX }, async () => {
 	const started = await call("/v1/mcp/start", { name: "echo", command: process.execPath, args: [FIXTURE] });
 	assert.equal(started.ok, true, JSON.stringify(started));
 	assert.deepEqual(started.tools.map((t: { name: string }) => t.name), ["echo", "add", "env"]);
@@ -67,7 +79,7 @@ test("runner MCP: start lists tools, call returns text, stop ends the server", a
 	assert.equal(after.ok, false);
 });
 
-test("runner MCP: the server gets a minimal environment, not the runner's own", async () => {
+test("runner MCP: the server gets a minimal environment, not the runner's own", { skip: SKIP_SANDBOX }, async () => {
 	await call("/v1/mcp/start", { name: "envcheck", command: process.execPath, args: [FIXTURE], env: { ALLOWED: "yes" } });
 	const probe = await call("/v1/mcp/call", { name: "envcheck", tool: "env", arguments: { name: "RUNNER_SECRET_PROBE" } });
 	assert.equal(probe.content[0].text, "");
@@ -76,7 +88,7 @@ test("runner MCP: the server gets a minimal environment, not the runner's own", 
 	await call("/v1/mcp/stop", { name: "envcheck" });
 });
 
-test("runner MCP: refuses a cwd outside the workspace, shell strings, bad names and unknown tools", async () => {
+test("runner MCP: refuses a cwd outside the workspace, shell strings, bad names and unknown tools", { skip: SKIP_SANDBOX }, async () => {
 	const outside = await call("/v1/mcp/start", { name: "x1", command: process.execPath, args: [FIXTURE], cwd: "/etc" });
 	assert.equal(outside.ok, false);
 	assert.match(outside.error.message, /outside the workspace/);

@@ -42,8 +42,14 @@ export function sandboxArgv(root: string, scope: Scope, program: string, args: s
 // described above; without it the command has no network at all.
 // `chdir` (default: the mount) is the working directory inside the sandbox; `extraRo` adds read-only paths (MCP servers
 // need /usr/local, where the runner image keeps node).
+// `--unshare-user-try` (2026-12-05, agent_b, docs/BUG-BASH-SANDBOX.md): ask for a user namespace, but do not fail if
+// the host blocks unprivileged user namespaces (e.g. apparmor_restrict_unprivileged_userns). On such a host bwrap
+// then falls back to creating the pid/ipc/uts/net namespaces with the container's CAP_SYS_ADMIN (compose.yaml adds
+// it for the runner only), instead of refusing before the first namespace is even tried. Where neither userns nor
+// CAP_SYS_ADMIN is available the probe in runner/server.ts still fails and confined bash stays refused (fail-closed,
+// user decision 2026-12-05: security over a cwd-only fallback).
 export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap", mount = "/workspace", egress?: EgressSetup, chdir = mount, extraRo: string[] = []): string[] {
-	const argv = [bwrap, "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net", "--new-session", "--dev-bind", "/dev", "/dev", "--tmpfs", "/tmp"];
+	const argv = [bwrap, "--die-with-parent", "--unshare-user-try", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net", "--new-session", "--dev-bind", "/dev", "/dev", "--tmpfs", "/tmp"];
 	for (const dir of [...SYSTEM_RO, ...extraRo]) argv.push("--ro-bind-try", dir, dir);
 	argv.push("--bind", folderHost, mount, "--chdir", chdir);
 	if (egress) {

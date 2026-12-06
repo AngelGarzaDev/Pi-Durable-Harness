@@ -47,7 +47,11 @@ services:
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    # SYS_ADMIN + seccomp=unconfined: bubblewrap needs namespace creation for confined chats' bash when the host
+    # blocks unprivileged user namespaces (runner/sandbox.ts --unshare-user-try). Matches the dev compose.yaml;
+    # prod previously lacked seccomp=unconfined, so prod bash was refused too (docs/BUG-BASH-SANDBOX.md, 2026-12-05).
+    cap_add: [SYS_ADMIN]
+    security_opt: ["no-new-privileges:true", "seccomp=unconfined"]
     restart: unless-stopped
     environment:
       RUNNER_HOST: 0.0.0.0

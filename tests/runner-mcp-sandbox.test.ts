@@ -3,7 +3,7 @@
 // and that the internet flag is validated in mcp.json. Needs bwrap on the host; skipped if it is missing.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -17,6 +17,17 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const FIXTURE_SRC = join(import.meta.dirname, "fixtures", "mcp-probe-server.mjs");
 const FIXTURE = "/workspace/mcp-probe-server.mjs";
 const HAS_BWRAP = spawnSync("bwrap", ["--version"]).status === 0;
+// The binary existing is not enough: the runner probe must also be able to create namespaces here
+// (host may block unprivileged userns and this test env has no CAP_SYS_ADMIN). Skip, don't fail, then.
+const BWRAP_OK = (() => {
+	if (!HAS_BWRAP) return false;
+	try {
+		execFileSync("bwrap", ["--unshare-user-try", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		return true;
+	} catch {
+		return false;
+	}
+})();
 let child: ChildProcess | undefined;
 let listener: Server | undefined;
 let listenPort = 0;
@@ -61,7 +72,7 @@ after(() => {
 	listener?.close();
 });
 
-test("sandboxed MCP server: loopback TCP to the test process is refused", { skip: !HAS_BWRAP && "bwrap not installed" }, async () => {
+test("sandboxed MCP server: loopback TCP to the test process is refused", { skip: !BWRAP_OK && "bwrap sandbox cannot run in this environment" }, async () => {
 	const started = await call("/v1/mcp/start", {
 		name: "probe",
 		command: process.execPath,
@@ -75,7 +86,7 @@ test("sandboxed MCP server: loopback TCP to the test process is refused", { skip
 	await call("/v1/mcp/stop", { name: "probe" });
 });
 
-test("sandboxed MCP server: host files outside the workspace are not readable", { skip: !HAS_BWRAP && "bwrap not installed" }, async () => {
+test("sandboxed MCP server: host files outside the workspace are not readable", { skip: !BWRAP_OK && "bwrap sandbox cannot run in this environment" }, async () => {
 	const started = await call("/v1/mcp/start", { name: "probe", command: process.execPath, args: [FIXTURE] });
 	assert.equal(started.ok, true, JSON.stringify(started));
 	const outside = await call("/v1/mcp/call", { name: "probe", tool: "read", arguments: { path: outsideFile } });
