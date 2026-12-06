@@ -7,8 +7,8 @@
 
 agent_a: sandbox path consistency (branch agent/a-sandbox-path). Bash in a folder chat now runs at /workspace/<folder>, the same path the file tools and the location line use. Prompt names no path; only the location line does.
 
-## Current task
-Commit, push the branch, open PR into main, merge with a merge commit once `npm run typecheck && npm test` passes on the head. Record PR number and merge SHA in docs/NOTES.md.
+## Current task (agent_a: Goal 14 multi-provider, branch agent/a-multi-provider)
+Code, tests (576 pass), README/PLAN done; dev deployed, healthz ok. Next: commit, push, PR into main, merge once typecheck+test pass on head. Open item 14.5 live OpenAI/Meta check needs a user key — see Needs you.
 
 ## How to run
 - npm run typecheck && npm test
@@ -20,7 +20,9 @@ Commit, push the branch, open PR into main, merge with a merge commit once `npm 
 - `ps` missing in runner image (pre-existing, harmless).
 
 ## Needs you
+- Browser tool (PLAN Goal 13.1): confined chats browse with bwrap + --no-sandbox (per-chat daemon), or orchestrator-only first? Default (b) orchestrator-only until you answer.
 - Prod runner (pi-durable-prod-runner-1): bash is refused because deploy/production/compose.yaml lacks seccomp=unconfined. Approve adding it and a prod redeploy (docs/PRODUCTION.md). Details in docs/NOTES.md 2026-12-05 prod bash entry.
+- Goal 14.5: provide an OpenAI and/or Meta (Muse) API key (browser: Settings → Provider keys, or secret files openai_api_key/meta_api_key) so a live chat on each provider can be checked. No key is stored in the repo.
 
 ## agent_b: taller settings page (branch agent/b-settings-height-clean)
 - Global settings dialog CSS (public/index.html) is taller and shrinks on small screens. Suite run on this branch before PR.

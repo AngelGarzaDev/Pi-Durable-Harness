@@ -53,7 +53,7 @@ export function answerText(message: AssistantMessage): string {
 
 // Per-chat review settings, stored under the "reviews" key of settings.json (see settings.ts).
 // reviewerModel is optional: when unset, the reviewer uses the chat's own model.
-export type ChatReview = { on: boolean; reviewerModel?: string };
+export type ChatReview = { on: boolean; reviewerModel?: string; reviewerProvider?: string };
 type ReviewsFile = Record<string, ChatReview>;
 
 export class ReviewSettings {
@@ -80,18 +80,25 @@ export class ReviewSettings {
 	}
 	get(conversationId: number): ChatReview {
 		const entry = this.all()[String(conversationId)];
-		return { on: entry?.on === true, reviewerModel: typeof entry?.reviewerModel === "string" ? entry.reviewerModel : undefined };
+		const out: ChatReview = { on: entry?.on === true, reviewerModel: typeof entry?.reviewerModel === "string" ? entry.reviewerModel : undefined };
+		if (typeof entry?.reviewerProvider === "string") out.reviewerProvider = entry.reviewerProvider;
+		return out;
 	}
 	isOn(conversationId: number): boolean {
 		return this.get(conversationId).on;
 	}
 	// Changes only the given fields. reviewerModel: "" or null clears it (back to the chat's model).
-	update(conversationId: number, patch: { on?: boolean; reviewerModel?: string | null }): ChatReview {
+	update(conversationId: number, patch: { on?: boolean; reviewerModel?: string | null; reviewerProvider?: string | null }): ChatReview {
 		const data = readSettingsFile(this.dataDir);
 		const reviews = this.all();
 		const current = this.get(conversationId);
 		const next: ChatReview = { on: patch.on ?? current.on, reviewerModel: current.reviewerModel };
+		if (typeof current.reviewerProvider === "string") next.reviewerProvider = current.reviewerProvider;
 		if (patch.reviewerModel !== undefined) next.reviewerModel = patch.reviewerModel ? patch.reviewerModel : undefined;
+		if (patch.reviewerProvider !== undefined) {
+			if (patch.reviewerProvider) next.reviewerProvider = patch.reviewerProvider;
+			else delete next.reviewerProvider;
+		}
 		reviews[String(conversationId)] = next;
 		writeSettingsFile(this.dataDir, { ...data, reviews });
 		return next;
@@ -106,7 +113,7 @@ export function textOf(message: Message | undefined): string {
 	return "";
 }
 
-type ReviewInput = { request: string; answer: string; reviewerModel?: string };
+type ReviewInput = { request: string; answer: string; reviewerModel?: string; reviewerProvider?: string };
 type ReviewState = { phase: "review" };
 
 // The review, as a durable task. It asks the chat's model (the agent's model), writes the verdict as a transcript
@@ -125,7 +132,7 @@ export const ReviewTask = defineTask<ReviewInput, ReviewState, YieldDecision, ob
 			let reviewer = "";
 			try {
 				const modelRef = agent.model;
-				const provider = modelRef?.provider ?? "anthropic";
+				const provider = task.input.reviewerProvider ?? modelRef?.provider ?? "anthropic";
 				const modelId = task.input.reviewerModel ?? modelRef?.modelId;
 				const model = modelId ? runtime.models.getModel(provider, modelId) : undefined;
 				reviewer = modelId ?? "";
@@ -172,8 +179,8 @@ export function reviewExtension(settings: ReviewSettings) {
 					const latest = page.items.find((e: EntryRecord) => e.kind === "pi.user");
 					const text = textOf(latest?.model?.[0]);
 					if (!text || text.startsWith(REVIEW_MARK)) return undefined;
-					const reviewerModel = settings.get(api.conversationId).reviewerModel;
-					return { tasks: [hookTask(ReviewTask, { request: text, answer: answerText(answer), ...(reviewerModel ? { reviewerModel } : {}) })] };
+					const review = settings.get(api.conversationId);
+					return { tasks: [hookTask(ReviewTask, { request: text, answer: answerText(answer), ...(review.reviewerModel ? { reviewerModel: review.reviewerModel } : {}), ...(review.reviewerProvider ? { reviewerProvider: review.reviewerProvider } : {}) })] };
 				},
 			}),
 		],

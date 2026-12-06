@@ -131,9 +131,9 @@ const ANTHROPIC_KEY = "sk-ant-test-ws-key-9999";
 
 test("the generic secret panel refuses the reserved Anthropic name", async () => {
 	const set = await ask({ type: "secrets-set", name: "anthropic_api_key", value: "x".repeat(20) }, "error");
-	assert.match(set.message, /Anthropic key section/);
+	assert.match(set.message, /provider key section/);
 	const removed = await ask({ type: "secrets-remove", name: "anthropic_api_key" }, "error");
-	assert.match(removed.message, /Anthropic key section/);
+	assert.match(removed.message, /provider key section/);
 });
 
 test("saving the Anthropic key stores it encrypted, hides it from the panel, and clearing removes it", async () => {

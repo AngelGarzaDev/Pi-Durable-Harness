@@ -535,7 +535,7 @@ function handleMessage(e) {
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
-	else if (msg.type === "auth") showKey(msg.anthropic);
+	else if (msg.type === "auth") showKey(msg.anthropic, msg.providers);
 	else if (msg.type === "build") checkBuild(msg.id);
 	else if (msg.type === "mcp") showMcp(msg);
 	else if (msg.type === "secrets") { showSecrets(msg); portalSend({ type: "portal-status" }); }
@@ -838,8 +838,35 @@ document.getElementById("stop").onclick = () => ws.send(JSON.stringify({ type: "
 // Per-chat answer review: the checkbox turns it on, the dropdown picks the reviewer model ("" = the chat's model).
 const reviewBox = document.getElementById("review");
 const reviewerSelect = document.getElementById("reviewer");
+// Models are grouped by provider (Anthropic / OpenAI / Meta Muse). Option values encode provider:modelId
+// because the same model id could exist under two providers.
+const PROVIDER_LABELS = { anthropic: "Anthropic", openai: "OpenAI", meta: "Meta (Muse)" };
+function modelValue(m) { return `${m.provider ?? "anthropic"}:${m.id}`; }
+function parseModelValue(v) {
+	const i = (v ?? "").indexOf(":");
+	return i < 0 ? { provider: "anthropic", modelId: v ?? "" } : { provider: v.slice(0, i), modelId: v.slice(i + 1) };
+}
+function fillModelSelect(select, models, emptyLabel) {
+	select.textContent = "";
+	if (emptyLabel !== undefined) select.appendChild(new Option(emptyLabel, ""));
+	const byProvider = new Map();
+	for (const m of models) {
+		const key = m.provider ?? "anthropic";
+		if (!byProvider.has(key)) byProvider.set(key, []);
+		byProvider.get(key).push(m);
+	}
+	for (const [provider, list] of byProvider) {
+		const group = document.createElement("optgroup");
+		group.label = PROVIDER_LABELS[provider] ?? provider;
+		for (const m of list) group.appendChild(new Option(`${m.name} (${m.contextWindow.toLocaleString("en-US")} window)`, modelValue(m)));
+		select.appendChild(group);
+	}
+}
 reviewBox.onchange = () => ws.send(JSON.stringify({ type: "review", on: reviewBox.checked }));
-reviewerSelect.onchange = () => ws.send(JSON.stringify({ type: "review", reviewerModel: reviewerSelect.value }));
+reviewerSelect.onchange = () => {
+	const { provider, modelId } = parseModelValue(reviewerSelect.value);
+	ws.send(JSON.stringify({ type: "review", reviewerModel: modelId, reviewerProvider: provider }));
+};
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
 const keepBox = document.getElementById("keepgoing");
@@ -858,7 +885,7 @@ function showKeepGoing(k) {
 }
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
-	reviewerSelect.value = r?.reviewerModel ?? "";
+	reviewerSelect.value = r?.reviewerModel ? `${r.reviewerProvider ?? "anthropic"}:${r.reviewerModel}` : "";
 }
 document.getElementById("compact").onclick = () => ws.send(JSON.stringify({ type: "compact" }));
 document.getElementById("reset").onclick = () => {
@@ -1005,15 +1032,13 @@ function openWorkspace(folder) {
 	ws.send(JSON.stringify({ type: "workspace-agents-get", folder }));
 }
 function fillWsModels() {
-	wsModel.textContent = "";
-	wsModel.appendChild(new Option("Global default", ""));
-	for (const m of current?.models ?? []) wsModel.appendChild(new Option(m.name, m.id));
+	fillModelSelect(wsModel, current?.models ?? [], "Global default");
 }
 function showWorkspace(msg) {
 	if (msg.folder !== wsFolder) return;
 	const cfg = msg.config ?? {};
 	fillWsModels();
-	wsModel.value = cfg.modelId ?? "";
+	wsModel.value = cfg.modelId ? `${cfg.provider ?? current?.settings?.provider ?? "anthropic"}:${cfg.modelId}` : "";
 	wsLimit.value = cfg.contextLimit ?? "";
 	wsMaxTurns.value = cfg.maxTurns ?? "";
 	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
@@ -1051,8 +1076,10 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 	e.preventDefault();
 	// Saves an allowlist (enabledMcp) and clears the legacy disabledMcp list.
 	const enabledMcp = [...wsMcp.querySelectorAll("input[type=checkbox]")].filter((b) => b.checked).map((b) => b.value);
+	const wsParsed = parseModelValue(wsModel.value);
 	const config = {
-		modelId: wsModel.value || null,
+		provider: wsModel.value ? wsParsed.provider : null,
+		modelId: wsModel.value ? wsParsed.modelId : null,
 		contextLimit: wsLimit.value === "" ? null : Number(wsLimit.value),
 		maxTurns: wsMaxTurns.value === "" ? null : Number(wsMaxTurns.value),
 		enabledMcp,
@@ -1077,23 +1104,25 @@ function showSettings(msg) {
 		gitRemoteMsg.textContent = msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.";
 	}
 	if (msg.audioUrl !== undefined && document.activeElement !== audioUrlInput) audioUrlInput.value = msg.audioUrl;
-	modelSelect.textContent = "";
-	for (const m of msg.models) {
-		const o = document.createElement("option");
-		o.value = m.id;
-		o.textContent = `${m.name} (${m.contextWindow.toLocaleString("en-US")} window)`;
-		modelSelect.appendChild(o);
-	}
+	fillModelSelect(modelSelect, msg.models);
+	fillModelSelect(reviewerSelect, msg.models, "Reviewer: same as chat");
+	// Reviewer names without the window suffix: keep the grouped options, only their text is long. Rebuild short.
 	reviewerSelect.textContent = "";
 	reviewerSelect.appendChild(new Option("Reviewer: same as chat", ""));
-	for (const m of msg.models) reviewerSelect.appendChild(new Option(m.name, m.id));
-	modelSelect.value = msg.settings.modelId;
+	for (const m of msg.models) {
+		const o = document.createElement("option");
+		o.value = modelValue(m);
+		o.textContent = `${PROVIDER_LABELS[m.provider ?? "anthropic"] ?? m.provider ?? ""}: ${m.name}`;
+		reviewerSelect.appendChild(o);
+	}
+	modelSelect.value = `${msg.settings.provider ?? "anthropic"}:${msg.settings.modelId}`;
 	limitInput.value = msg.settings.contextLimit;
 	maxTurnsInput.value = msg.settings.maxTurns;
 	settingsMsg.textContent = "Saved.";
 }
 modelSelect.onchange = () => {
-	const m = current?.models.find((x) => x.id === modelSelect.value);
+	const parsed = parseModelValue(modelSelect.value);
+	const m = current?.models.find((x) => x.id === parsed.modelId && (x.provider ?? "anthropic") === parsed.provider);
 	if (m) limitInput.value = m.contextWindow - 16384;
 	settingsMsg.textContent = "Not applied yet.";
 };
@@ -1129,7 +1158,8 @@ document.getElementById("audioform").onsubmit = (e) => {
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	settingsMsg.textContent = "Applying…";
-	ws.send(JSON.stringify({ type: "settings", modelId: modelSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value) }));
+	const parsed = parseModelValue(modelSelect.value);
+	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value) }));
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
@@ -1137,23 +1167,33 @@ const keySource = document.getElementById("keysource");
 const keyInput = document.getElementById("keyinput");
 const keyMsg = document.getElementById("keymsg");
 const keyClear = document.getElementById("keyclear");
-function showKey(info) {
-	const label = { browser: `entered in browser (${info.hint ?? ""})`, secret: "Docker secret", none: "none set" }[info.source] ?? info.source;
+let keyProvider = "anthropic";
+let keyProviders = {};
+function showKey(info, providers) {
+	// Server sends { type:"auth", anthropic, providers }. Older shape: only anthropic.
+	if (providers) keyProviders = providers;
+	const currentInfo = providers?.[keyProvider] ?? info;
+	const label = { browser: `entered in browser (${currentInfo.hint ?? ""})`, secret: "Docker secret", none: "none set" }[currentInfo.source] ?? currentInfo.source;
 	keySource.textContent = label;
-	keyClear.disabled = info.source !== "browser";
+	keyClear.disabled = currentInfo.source !== "browser";
 	keyMsg.textContent = "";
+	const sel = document.getElementById("keyprovider");
+	if (sel) {
+		sel.value = keyProvider;
+		sel.onchange = () => { keyProvider = sel.value; keyInput.placeholder = { anthropic: "sk-ant-…", openai: "sk-…", meta: "Meta API key…" }[keyProvider] ?? "API key…"; showKey(currentInfo, keyProviders); };
+	}
 }
 document.getElementById("keyform").onsubmit = (e) => {
 	e.preventDefault();
 	const key = keyInput.value.trim();
 	if (!key) return (keyMsg.textContent = "Enter a key first.");
 	keyMsg.textContent = "Saving…";
-	ws.send(JSON.stringify({ type: "auth-set", key }));
+	ws.send(JSON.stringify({ type: "auth-set", key, provider: keyProvider }));
 	keyInput.value = "";
 };
 keyClear.onclick = () => {
 	if (!confirm("Remove the key entered in the browser? The Docker secret is used again if there is one.")) return;
-	ws.send(JSON.stringify({ type: "auth-clear" }));
+	ws.send(JSON.stringify({ type: "auth-clear", provider: keyProvider }));
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.

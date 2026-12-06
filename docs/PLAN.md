@@ -211,3 +211,22 @@ Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: abs
 ## Feature request: taller settings page (agent_b, 2026-12-05, branch agent/b-settings-height-clean)
 - [x] SH1 Global settings dialog: taller on desktop, scrolls inside and shrinks on small screens (public/index.html CSS).
 - [ ] SH2 Browser visual check on dev (needs sign-in).
+
+## Goal 13: browser tool for chats (started 2026-12-05, user request m00001)
+Ask: add the browser functionality of this harness (agent-browser CLI) to Pi Durable.
+Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in the runner container; confined chats need --no-sandbox inside bwrap and a per-chat daemon.
+- [x] 13.0 Feasibility spike (runner container, bwrap). Recorded in NOTES.
+- [ ] 13.1 DECISION NEEDED (STATE "Needs you"): (a) confined chats may browse through bwrap + --no-sandbox with a per-chat daemon, or (b) browser only for orchestrator chats first, confined chats later. Default if no answer: (b).
+- [ ] 13.2 Runner image: install Chrome libs and Chrome for Testing (pinned version) and agent-browser binary (pinned 0.43.0) in the runner target only; check image size and healthz.
+- [ ] 13.3 Runner endpoint /v1/browser: argv array (no shell), per-chat AGENT_BROWSER_SESSION and HOME, timeout, output cap. Tests in tests/runner-browser.test.ts (argv builder and guards, no Chrome needed).
+- [ ] 13.4 App tool `browser` (like bash, via the runner): model gets args plus a short usage note; tool result is text plus screenshot path in workspace. Tests with fake runner.
+- [ ] 13.5 Folder switch "Browser" (default off) in workspace-config and the workspace dialog; tests in tests/workspace-config.test.ts.
+- [ ] 13.6 Live check: runner container, example.com open + snapshot via the tool; one haiku call using the tool (haiku-5-5, <=100000). Log in NOTES.
+- [ ] 13.7 Docs (README, DESIGN, NOTES), deploy dev (docker compose up -d --build), healthz.
+
+## Goal 14: multiple LLM providers — Meta Muse + standard OpenAI (2026-12-05, user request m00001)
+- [x] 14.1 Register pi-ai's meta (Muse: muse-ember, muse-spark; META_API_KEY) and openai (standard OpenAI API; OPENAI_API_KEY) providers alongside anthropic in src/harness.ts. Anthropic-only message-threads wrappers stay Anthropic-only.
+- [x] 14.2 ChatSettings.provider (optional, absent = anthropic for old files); model picker grouped by provider; workspace defaults and reviewer model carry provider too. Tests: tests/multi-provider.test.ts (providerOf, settings round-trip, key formats, catalog lookup per provider + cross-provider refusal, per-provider store names, workspace pin).
+- [x] 14.3 Provider keys: Settings → Provider keys (anthropic/openai/meta), encrypted store under anthropic_api_key/openai_api_key/meta_api_key; optional Docker secret files OPENAI_API_KEY_FILE/META_API_KEY_FILE (src/config.ts). Existing tests updated where the design changed (anthropic-store: other providers now use the store; secrets-ws message wording) — reason in docs/NOTES.md.
+- [x] 14.4 Suite: npm run typecheck && npm test 576 pass. Deploy dev: docker compose up -d --build, healthz ok. Docs: README, PLAN, NOTES, STATE.
+- [ ] 14.5 Live check with a real OpenAI/Meta key (needs user key; browser-entered key, then one short chat on each provider). No paid call made yet.

@@ -1,9 +1,9 @@
 // Anthropic key in the encrypted store (LayeredCredentialStore): keys from before the store still work, a save moves
 // the key into the store and removes the plaintext copy, hosts without a master key behave as before, and other
-// providers never touch the store.
+// providers (OpenAI, Meta) now touch the store too, under their own names.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -64,12 +64,14 @@ test("without a master key the behaviour is the file store's, unchanged", async 
 	assert.equal(await credentials.read("anthropic"), undefined);
 });
 
-test("other providers always use the file store", async () => {
+test("other providers use the store under their own name when it is on", async () => {
 	const { credPath, credentials, secrets } = fresh(true);
 	await credentials.modify("openai", async () => ({ type: "api_key", key: "other" }));
-	assert.equal(JSON.parse(readFileSync(credPath, "utf8")).openai.key, "other");
+	assert.equal(secrets!.read("openai_api_key"), "other");
 	assert.equal(secrets!.has(ANTHROPIC_SECRET_NAME), false);
 	assert.deepEqual(await credentials.read("openai"), { type: "api_key", key: "other" });
+	// No plaintext copy in credentials.json (file may not exist at all).
+	assert.equal(existsSync(credPath) && readFileSync(credPath, "utf8").includes("other"), false);
 });
 
 test("openSecretStore is off when the master key file is missing", () => {

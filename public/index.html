@@ -341,12 +341,13 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         </div>
       </section>
       <section class="settings-panel" data-panel="ai" hidden>
-        <h3>Anthropic key</h3>
+        <h3>Provider keys</h3>
         <p class="muted hint">Current key: <span id="keysource">checking…</span>. The key is never shown again.</p>
         <form id="keyform" class="settings-form">
           <fieldset data-gated disabled>
+            <div class="row"><label>Provider <select id="keyprovider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="meta">Meta (Muse)</option></select></label></div>
             <div class="row">
-              <input id="keyinput" type="password" autocomplete="off" placeholder="sk-ant-… (stored in this app's data)" aria-label="Anthropic key">
+              <input id="keyinput" type="password" autocomplete="off" placeholder="sk-ant-… (stored in this app's data)" aria-label="Provider key">
               <button type="submit">Save key</button>
               <button type="button" id="keyclear" title="Remove the key entered here. The Docker secret, if any, is used again.">Remove browser key</button>
             </div>

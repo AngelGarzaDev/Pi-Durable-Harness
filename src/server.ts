@@ -14,19 +14,19 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { loadConfig } from "./config.js";
-import { anthropicStatus, checkKeyFormat, clearAnthropicKey, setAnthropicKey } from "./credentials.js";
+import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
 import { scopeFor } from "./confine.js";
-import { checkSettings, loadGitRemote, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
+import { checkSettings, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
 import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
-import { ANTHROPIC_SECRET_NAME, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
+import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
@@ -60,7 +60,7 @@ type ClientMessage =
 	| { type: "list" }
 	| { type: "open"; conversationId: number }
 	| { type: "build"; id: string }
-	| { type: "settings"; modelId: string; contextLimit: number; maxTurns: number }
+	| { type: "settings"; modelId: string; provider?: string; contextLimit: number; maxTurns: number }
 	| { type: "chat-instructions"; text: string }
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
 	| { type: "api-keys-get" }
@@ -74,7 +74,7 @@ type ClientMessage =
 	| { type: "folder-move"; folder: string; dir: number }
 	| { type: "workspace-agents-get"; folder: string }
 	| { type: "workspace-agents-save"; folder: string; text: string }
-	| { type: "review"; on?: boolean; reviewerModel?: string }
+	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
@@ -82,11 +82,11 @@ type ClientMessage =
 	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
 	// Allow always for pushes (src/push-allowlist.ts). Changing or removing one needs the app token again, like secrets.
 	| { type: "push-allow-set"; on: boolean }
-	// Anthropic key from the browser. The key is only ever sent TO the server; no message returns it.
+	// Provider keys from the browser (Anthropic, OpenAI, Meta Muse). The key is only ever sent TO the server; no message returns it.
 	| { type: "auth-status" }
 	| { type: "build-status" }
-	| { type: "auth-set"; key: string }
-	| { type: "auth-clear" }
+	| { type: "auth-set"; key: string; provider?: string }
+	| { type: "auth-clear"; provider?: string }
 	// MCP servers (goal 8). mcp-add takes one entry in Pi's mcpServers shape; a name already in use is refused.
 	| { type: "mcp-list" }
 	| { type: "mcp-add"; name: string; config: Record<string, unknown> }
@@ -110,7 +110,16 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet));
+const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet));
+// Key status for every provider, in one payload (anthropic field kept for older clients).
+async function authPayload() {
+	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
+	for (const id of Object.keys(PROVIDER_SECRET_BY_ID)) providers[id] = await providerStatus(credentials, id, secretKeys[id as keyof typeof secretKeys] ?? false);
+	return { type: "auth", anthropic: providers.anthropic, providers };
+}
+function providerOfMsg(v: unknown): string {
+	return v === undefined ? "anthropic" : typeof v === "string" && isProviderId(v) ? v : "__invalid__";
+}
 let settings: ChatSettings = initialSettings;
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
 mcp.onChange = () => void applyToAll(settings).catch(() => {});
@@ -164,7 +173,7 @@ function folderOf(id: unknown): string {
 }
 function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings & { warning?: string } {
 	const folder = folderOf(id);
-	return resolveSettings(global, folder ? workspaceConfigs[folder] : undefined, (m) => modelInfo(models, m));
+	return resolveSettings(global, folder ? workspaceConfigs[folder] : undefined, (m, p) => modelInfo(models, m, p));
 }
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
 async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
@@ -402,7 +411,7 @@ const server = createServer(async (req, res) => {
 
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload() {
-	const info = modelInfo(models, settings.modelId);
+	const info = modelInfo(models, settings.modelId, providerOf(settings));
 	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow() };
 }
 
@@ -614,7 +623,7 @@ async function workspaceReply(folder: string) {
 		folder,
 		chats,
 		config: cfg,
-		effective: { modelId: effective.modelId, contextLimit: effective.contextLimit, maxTurns: effective.maxTurns },
+		effective: { provider: providerOf(effective), modelId: effective.modelId, contextLimit: effective.contextLimit, maxTurns: effective.maxTurns },
 		warning: effective.warning ?? null,
 		voiceTools: cfg.voiceTools === true,
 		// The portal's own entry only holds the connection; switches are on its ssh-<host> entries.
@@ -711,7 +720,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	const secretsReply = () => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set(["", ...knownFolders(), ...Object.keys(grants)])];
-		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => s.name !== ANTHROPIC_SECRET_NAME) ?? [], reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
+		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)) ?? [], reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
 	};
 
 	socket.on("message", async (raw) => {
@@ -822,10 +831,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "list") {
 				send(await chatList());
 			} else if (msg.type === "settings") {
-				const info = modelInfo(models, String(msg.modelId));
+				const provider = providerOfMsg(msg.provider);
+				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
+				const info = modelInfo(models, String(msg.modelId), provider);
 				if (!info) return send({ type: "error", message: "Unknown model." });
 				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
-				const next: ChatSettings = { modelId: info.id, contextLimit: msg.contextLimit, maxTurns: msg.maxTurns };
+				const next: ChatSettings = { provider, modelId: info.id, contextLimit: msg.contextLimit, maxTurns: msg.maxTurns };
 				const problem = checkSettings(next, info);
 				if (problem) return send({ type: "error", message: problem });
 				await applyToAll(next);
@@ -898,7 +909,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "workspace-config") {
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const checked = checkWorkspaceConfig(msg.config, settings, (m) => modelInfo(models, m));
+				const checked = checkWorkspaceConfig(msg.config, settings, (m, prov) => modelInfo(models, m, prov));
 				if ("error" in checked) return send({ type: "error", message: checked.error });
 				if (Object.keys(checked.config).length > 0) workspaceConfigs[folder] = checked.config;
 				else delete workspaceConfigs[folder];
@@ -907,12 +918,15 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				send(await workspaceReply(folder));
 			} else if (msg.type === "review") {
 				// Answer review for this chat only. Takes effect on the next answer.
-				const patch: { on?: boolean; reviewerModel?: string | null } = {};
+				const patch: { on?: boolean; reviewerModel?: string | null; reviewerProvider?: string | null } = {};
 				if (msg.on !== undefined) patch.on = msg.on === true;
 				if (msg.reviewerModel !== undefined) {
 					const id = String(msg.reviewerModel);
-					if (id !== "" && !modelInfo(models, id)) return send({ type: "error", message: "Unknown reviewer model." });
+					const rProvider = providerOfMsg(msg.reviewerProvider) ?? providerOf(settings);
+					if (rProvider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
+					if (id !== "" && !modelInfo(models, id, rProvider)) return send({ type: "error", message: "Unknown reviewer model." });
 					patch.reviewerModel = id === "" ? null : id;
+					patch.reviewerProvider = id === "" ? null : rProvider;
 				}
 				send({ type: "review", conversationId: active.id, ...reviews.update(active.id, patch) });
 			} else if (msg.type === "billioncontext") {
@@ -980,31 +994,37 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "build-status") {
 				send({ type: "build", id: BUILD_ID });
 			} else if (msg.type === "auth-status") {
-				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
+				send(await authPayload());
 			} else if (msg.type === "auth-set") {
+				const provider = providerOfMsg(msg.provider);
+				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
+				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
 				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal("change the Anthropic key"));
+					auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "not re-authenticated" });
+					return send(reauthRefusal(`change the ${provider} key`));
 				}
 				const key = typeof msg.key === "string" ? msg.key.trim() : "";
-				const problem = checkKeyFormat(key);
+				const problem = checkProviderKeyFormat(provider, key);
 				if (problem) return send({ type: "error", message: problem });
 				// D4: a browser-entered key is only stored encrypted. Without the master key the store is off, so refuse.
 				if (!secretStore) {
-					auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "store off" });
+					auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "store off" });
 					return send({ type: "error", message: "Browser keys are stored encrypted, and the master key file is missing on this host. Use the Docker secret instead." });
 				}
-				await setAnthropicKey(models, key);
-				auditSecret(config.dataDir, { action: "set", name: ANTHROPIC_SECRET_NAME, outcome: "ok" });
-				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
+				await setProviderKey(models, provider, key);
+				auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "ok" });
+				send(await authPayload());
 			} else if (msg.type === "auth-clear") {
+				const provider = providerOfMsg(msg.provider);
+				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
+				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
 				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "remove", name: ANTHROPIC_SECRET_NAME, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal("remove the Anthropic key"));
+					auditSecret(config.dataDir, { action: "remove", name: secretName, outcome: "refused", detail: "not re-authenticated" });
+					return send(reauthRefusal(`remove the ${provider} key`));
 				}
-				await clearAnthropicKey(models);
-				auditSecret(config.dataDir, { action: "remove", name: ANTHROPIC_SECRET_NAME, outcome: "ok" });
-				send({ type: "auth", anthropic: await anthropicStatus(credentials, secretKey) });
+				await clearProviderKey(models, provider);
+				auditSecret(config.dataDir, { action: "remove", name: secretName, outcome: "ok" });
+				send(await authPayload());
 			} else if (msg.type === "secrets-list") {
 				send(secretsReply());
 			} else if (msg.type === "secrets-reauth") {
@@ -1023,7 +1043,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "secrets-set" || msg.type === "secrets-remove") {
 				const name = typeof msg.name === "string" ? msg.name : "";
 				if (!secretStore) return send({ type: "error", message: "The secret store is off: the master key file is missing on this host." });
-				if (name === ANTHROPIC_SECRET_NAME) return send({ type: "error", message: "The Anthropic key is changed in the Anthropic key section, not here." });
+				if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return send({ type: "error", message: "A provider key is changed in its provider key section, not here." });
 				if (!isReauthed(reauthAt, Date.now())) {
 					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "refused", detail: "not re-authenticated" });
 					return send({ type: "error", message: "Enter the app token again to change secrets." });

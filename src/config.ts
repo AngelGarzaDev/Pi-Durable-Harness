@@ -6,6 +6,9 @@ export interface Config {
 	port: number;
 	dataDir: string;
 	apiKeyFile: string;
+	// Optional Docker secrets for the other providers (files may be absent; browser-entered keys then apply).
+	openaiApiKeyFile: string;
+	metaApiKeyFile: string;
 	model: string;
 	runnerUrl: string;
 	runnerTokenFile: string;
@@ -31,6 +34,8 @@ export function loadConfig(env = process.env): Config {
 		port: Number(env.PORT ?? 8787),
 		dataDir: env.DATA_DIR ?? "./data",
 		apiKeyFile: env.ANTHROPIC_API_KEY_FILE ?? "/run/secrets/anthropic_api_key",
+		openaiApiKeyFile: env.OPENAI_API_KEY_FILE ?? "/run/secrets/openai_api_key",
+		metaApiKeyFile: env.META_API_KEY_FILE ?? "/run/secrets/meta_api_key",
 		model: env.ANTHROPIC_MODEL ?? "claude-haiku-5-5",
 		runnerUrl: env.RUNNER_URL ?? "http://127.0.0.1:7000",
 		runnerTokenFile: env.RUNNER_TOKEN_FILE ?? "/run/secrets/runner_token",
@@ -59,6 +64,17 @@ export function readOptionalApiKey(path: string): string | undefined {
 	try {
 		const key = readFileSync(path, "utf8").trim();
 		return key.startsWith("sk-ant-") ? key : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+// Like readOptionalApiKey, but for providers without a known key prefix (OpenAI, Meta): any non-empty
+// single-token value counts. Returns undefined when the file is missing or empty.
+export function readOptionalKey(path: string): string | undefined {
+	try {
+		const key = readFileSync(path, "utf8").trim();
+		return key !== "" && !/\s/.test(key) ? key : undefined;
 	} catch {
 		return undefined;
 	}
