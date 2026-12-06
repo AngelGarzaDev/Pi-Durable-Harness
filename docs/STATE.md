@@ -25,3 +25,8 @@ Commit, push the branch, open PR into main, merge with a merge commit once `npm 
 ## agent_b: taller settings page (branch agent/b-settings-height-clean)
 - Global settings dialog CSS (public/index.html) is taller and shrinks on small screens. Suite run on this branch before PR.
 - Browser visual check still open (needs sign-in).
+
+## agent_c: tool blocks and tool-result history (branch agent/c-tool-view, worktree /var/home/angel/Pi/durable-web-tool-view)
+- Request 1 DONE and committed (e92e42e): long tool-call/result blocks collapse (public/tool-view.js). Suite 577 pass.
+- Request 2 DONE as a determination (NOTES 2026-12-05 agent_c): tool results are resent in full until folded or compacted; recommend stubbing old results in batches at a threshold; no code change. Needs user decision.
+- Next: rebase on origin/main, PR, merge (merge commit) once suite passes. Not deployed. Browser check of the collapse still open.
