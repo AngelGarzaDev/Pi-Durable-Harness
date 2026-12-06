@@ -5,7 +5,7 @@
 // folds are never rewritten. Everything runs inside one commit (tx), so refs and folds are read consistently.
 import { defineTool, type ContextEdit, type EntryDraft, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
-import { assignEntryRefs } from "./refs.js";
+import { assignEntryRefs, validRefRange } from "./refs.js";
 import { FOLD_KIND, planFold, type FoldData } from "./folds.js";
 import { parseCompressArgs } from "./parse-compress-input.js";
 
@@ -38,7 +38,7 @@ export function activeFolds(entries: readonly EntryRecord[]): { id: string; data
 		.map((e) => ({ id: String(e.id), data: e.data as unknown as FoldData }));
 }
 
-export type StatusSummary = { modelEntries: number; lastRef: string | undefined; folds: number; foldedRefs: number };
+export type StatusSummary = { modelEntries: number; lastRef: string | undefined; validRange: string; folds: number; foldedRefs: number };
 
 export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 	const refs = assignEntryRefs(entries);
@@ -48,6 +48,7 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 	return {
 		modelEntries: refs.ordered.length,
 		lastRef: last ? refs.refOf.get(last.id) : undefined,
+		validRange: validRefRange(refs.ordered.length),
 		folds: folds.length,
 		foldedRefs: foldedRefs.size,
 	};
@@ -62,7 +63,8 @@ export const compressTool = defineTool({
 	description:
 		"Replace consumed conversation ranges with self-contained summaries you write, identified by their refs. " +
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
-		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them.",
+		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
+		"Call acp_status first if you need the valid ref range; an out-of-range call returns it.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
 		const parsed = parseCompressArgs({ content: args.content });
@@ -100,7 +102,7 @@ export const compressTool = defineTool({
 export const decompressTool = defineTool({
 	name: DECOMPRESS_TOOL_NAME,
 	description:
-		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150). Use search before decompressing to find the right ref.",
+		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150). Use search before decompressing to find the right ref. Call acp_status first if you need the valid ref range.",
 	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }) }),
 	async execute(args, api, context) {
 		const conversationId = api.conversationId;
@@ -125,14 +127,14 @@ export const decompressTool = defineTool({
 
 export const acpStatusTool = defineTool({
 	name: ACP_STATUS_TOOL_NAME,
-	description: "Show how many transcript entries have refs, how many folds are active, and the newest ref.",
+	description: "Show how many transcript entries have refs, how many folds are active, the newest ref, and the valid ref range.",
 	parameters: obj({}),
 	replay: "safe",
 	async execute(_args, api, context) {
 		const conversationId = api.conversationId;
 		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId)), context);
 		return text(
-			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Active folds: ${s.folds}, refs folded: ${s.foldedRefs}.`,
+			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}.`,
 		);
 	},
 });

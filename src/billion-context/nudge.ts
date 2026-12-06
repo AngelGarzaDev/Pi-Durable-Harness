@@ -1,6 +1,10 @@
 // Automatic folding pressure (BC7). Compaction is off when folding is on, so nothing else shrinks a long chat.
 // Each request, the view is measured; when it is near the chat's context limit, a note is added to THAT request
 // only (never stored), asking the model to compress. The note sits at the end, so the prompt prefix stays cache-safe.
+// A ref-range note is added ONLY alongside a fold reminder or a nudge (when the model is already being asked to
+// compress/decompress). Sending it on every request made it the model's latest "user" turn, so it answered the
+// bookkeeping itself ("Noted — only m00001–…, and I'm not using compress/decompress") on each turn. The valid
+// range is otherwise discoverable on demand via the acp_status tool and in compress/decompress results/errors.
 // PORT: the kernel's nudge-text.ts has gentle and emergency voices with richer prompts; this is a short version.
 import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
 import type { Cursor, EntryRecord, HookApi } from "@earendil-works/pi-durable";
@@ -75,8 +79,9 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 					const text = nudgeText(estimateTokens(request.messages), limit);
 					if (text !== undefined) parts.push(text);
 				}
-				if (refs.ordered.length > 0) parts.push(refNoteText(validRefRange(refs.ordered.length)));
 				if (parts.length === 0) return undefined;
+				// Only now (a fold reminder or a nudge is present) is the ref range relevant to this request.
+				if (refs.ordered.length > 0) parts.push(refNoteText(validRefRange(refs.ordered.length)));
 				const note: Message = { role: "user", content: [{ type: "text", text: `[billion-context] ${parts.join(" ")}` }], timestamp: Date.now() };
 				return { messages: [...request.messages, note] };
 			},

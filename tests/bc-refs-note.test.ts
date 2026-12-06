@@ -1,4 +1,6 @@
-// billion-context: the model is told the valid ref range (per request), and an out-of-range compress error names it.
+// billion-context: the model is NOT sent a ref-range user note on ordinary requests (it answered the
+// bookkeeping as if it were the user's latest turn); the valid range is discoverable via acp_status and is
+// only included in the per-request note when a fold reminder or a compress nudge is already present.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -11,6 +13,7 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/provid
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { validRefRange } from "../src/billion-context/refs.ts";
 import { planFold } from "../src/billion-context/folds.ts";
+import { statusOf } from "../src/billion-context/tools.ts";
 import { billionContextExtension } from "../src/billion-context/extension.ts";
 
 function entry(id: number, kind: string, role: string): EntryRecord {
@@ -30,13 +33,20 @@ test("an out-of-range compress error names the valid refs", () => {
 	assert.equal(plan.ok ? "" : plan.error, "ref out of range: m00001..m00200 (valid refs: m00001–m00003)");
 });
 
-test("each request tells the model the valid ref range, at the end of the request", async () => {
+test("acp_status reports the valid ref range on demand", () => {
+	const entries = [entry(1, "pi.user", "user"), entry(2, "pi.assistant", "assistant"), entry(3, "pi.user", "user")];
+	const s = statusOf(entries);
+	assert.equal(s.validRange, "m00001–m00003");
+	assert.equal(s.lastRef, "m00003");
+});
+
+async function runFaux(contextLimit: number) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-refnote-"));
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(billionContextExtension({ contextLimit: () => 100000 }));
+	registry.install(billionContextExtension({ contextLimit: () => contextLimit }));
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -57,9 +67,23 @@ test("each request tells the model the valid ref range, at the end of the reques
 	await s1.wait(BACKGROUND_CONTEXT);
 	const s2 = await conv.submit({ type: "input", content: "again" }, BACKGROUND_CONTEXT);
 	await s2.wait(BACKGROUND_CONTEXT);
-	const last = (msgs: unknown[]) => JSON.stringify(msgs.at(-1));
-	// Second request: user, assistant, user (3 model entries) plus the new user message. Refs are per entry, so the
-	// range must end at the number of entries in the chat when the request is built.
-	assert.match(last(seen[1]!), /Valid refs in this chat: m00001–m00003\./);
-	assert.match(last(seen[0]!), /Valid refs in this chat: m00001–m00001\./);
+	return seen;
+}
+
+test("an ordinary request carries no billion-context user note (regression: model parroted the ref note each turn)", async () => {
+	const seen = await runFaux(100000);
+	for (const msgs of seen) {
+		assert.equal(JSON.stringify(msgs).includes("[billion-context]"), false, "no injected user note in an ordinary request");
+		assert.equal(JSON.stringify(msgs).includes("Valid refs"), false);
+	}
+	// The last message is the user's own input, not an appended bookkeeping turn.
+	assert.match(JSON.stringify(seen[1]!.at(-1)), /again/);
+});
+
+test("when a compress nudge is present, the note also carries the valid ref range", async () => {
+	// A tiny context limit forces the emergency nudge, so a note is legitimately sent this request.
+	const seen = await runFaux(1);
+	assert.match(JSON.stringify(seen[0]!.at(-1)), /\[billion-context\]/);
+	assert.match(JSON.stringify(seen[0]!.at(-1)), /Valid refs in this chat: m00001–m00001\./);
+	assert.match(JSON.stringify(seen[1]!.at(-1)), /Valid refs in this chat: m00001–m00003\./);
 });
