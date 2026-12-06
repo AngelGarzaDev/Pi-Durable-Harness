@@ -1247,3 +1247,7 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 
 ## 2026-12-06 agent_b: record PR #116 merge (bwrap tmpdir fix)
 - Merged: PR #116 (agent/b-bwrap-tmpdir, head a4be99dbaf6084f328faaacc8e24ee5d823d93f4) into main with merge commit 4556fe6d68d388d683e2a9405da16ca9c43ec845. Clean merge, no rebase needed. Push via git_push tool. Next: user redeploys dev docker per README, then confined bash check with Orchestrator off.
+
+## 2026-12-05 (agent_a): main-area redesign plan merged
+- Pushed agent/main-area-redesign (8be5ce4, rebased onto origin/main 919306d; one docs/STATE.md conflict resolved by keeping both blocks). PR #119 opened and merged with merge commit e4cb52c into main. Docs-only change: docs/redesign plan + finished assets; the app is unchanged. Token via one-off askpass in /tmp, deleted; no token written to disk.
+- Tests on the rebased head: npm run typecheck clean; TMPDIR=/var/tmp npm test 648 pass / 0 fail, twice. An earlier run in the same session showed 12 failures that did not reproduce on either rerun (docs-only branch, so unrelated to the change; cause not found).
