@@ -34,9 +34,18 @@ test("the box grows with its text", () => {
 });
 
 test("run controls sit in the composer bar", () => {
-	for (const id of ["attach", "attachdir", "steer", "stop", "send"])
+	for (const id of ["attach", "steer", "stop", "send"])
 		assert.ok(bar.includes(`id="${id}"`), `#${id} is in the bar`);
 	assert.match(bar, /<textarea id="msg"/);
+});
+
+test("Attach is one button with a Files/Folder menu", () => {
+	assert.ok(bar.includes('id="attachmenu"'), "menu exists");
+	assert.ok(bar.includes('id="attachfiles"'), "Files item exists");
+	assert.ok(bar.includes('id="attachfolder"'), "Folder item exists");
+	assert.ok(!bar.includes('id="attachdir"'), "the separate Folder button is gone");
+	assert.ok(app.includes('getElementById("attachfiles").onclick'), "Files picks the file input");
+	assert.ok(app.includes('getElementById("attachfolder").onclick'), "Folder picks the directory input");
 });
 
 test("per-chat settings live in Chat options, not under the box", () => {
