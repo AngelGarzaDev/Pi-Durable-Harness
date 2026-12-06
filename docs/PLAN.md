@@ -233,3 +233,7 @@ Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in
 ## Feature request: working indicator (agent_b, branch agent/b-working-indicator)
 - [x] WI1 Server: send `working` label in every view message, from pi.live.run (src/working.ts). Tests tests/working.test.ts.
 - [x] WI2 Browser: #working indicator above the composer, shown/hidden from the view label, with spinner CSS (public/working-view.js, public/app.js, public/index.html). Tests tests/working-view.test.ts. Verify: typecheck + test, commit, PR, merge.
+
+## Feature request: organize/redesign the folder settings page (agent_b, branch agent/b-folder-settings) [~] agent_b agent/b-folder-settings
+- [x] FS1 Reorganize #wsdlg into labeled sections (Model and limits / Tools and access / Rules / Files) with section CSS; keep every id, form and app.js behaviour unchanged. Files: public/index.html. Verify: tests/workspace-dialog.test.ts.
+- [ ] FS2 Browser visual check on dev (needs sign-in).
