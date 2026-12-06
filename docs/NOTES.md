@@ -943,3 +943,9 @@ agent_b's entries (resize feature, branch push issue, bug report, push record) m
 - Branch was cut from origin/main with only this commit; earlier agent/b-truenas-ssh-bug commits left out of this PR.
 - Verify: npm run typecheck && npm test on the branch (see below). Browser visual check not done by agent.
 - Merged: PR #75 into main, merge commit d28f036 (head 8341ab1). Tests 537 pass before merge.
+
+## 2026-12-05 agent_b: working indicator (branch agent/b-working-indicator)
+- Request: user needs to know the agent is working.
+- Design: server-driven only, no optimistic local flag, so the indicator cannot stick after abort/error/disconnect/chat switch. Server sends `working` label in every view message from pi.live.run (src/working.ts: isWorking, workingLabel — tool names, waiting, generation phases, compaction, yield/afterRun). Browser shows #working (role=status, aria-live=polite, spinner CSS, reduced-motion) between transcript and questions, via public/working-view.js (workingText) and public/app.js showWorking, called with msg.working on view. PUBLIC_FILES allowlist includes working-view.js.
+- Tests: tests/working.test.ts (7), tests/working-view.test.ts (2). Verify: npm run typecheck && npm test = 554 tests, 546 pass, 0 fail, 8 skipped.
+- Browser visual check not done (needs sign-in). PR number and merge SHA to be recorded here after merge.

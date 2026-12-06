@@ -210,3 +210,7 @@ Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: abs
 ## Feature request: taller settings page (agent_b, 2026-12-05, branch agent/b-settings-height-clean)
 - [x] SH1 Global settings dialog: taller on desktop, scrolls inside and shrinks on small screens (public/index.html CSS).
 - [ ] SH2 Browser visual check on dev (needs sign-in).
+
+## Feature request: working indicator (agent_b, branch agent/b-working-indicator)
+- [x] WI1 Server: send `working` label in every view message, from pi.live.run (src/working.ts). Tests tests/working.test.ts.
+- [x] WI2 Browser: #working indicator above the composer, shown/hidden from the view label, with spinner CSS (public/working-view.js, public/app.js, public/index.html). Tests tests/working-view.test.ts. Verify: typecheck + test, commit, PR, merge.

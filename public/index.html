@@ -210,6 +210,11 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 
 /* the transcript column stays centred even when the notice sits above it. Questions sit just above the composer. */
 #notice, #questions { max-width: 46rem; width: 100%; margin-left: auto; margin-right: auto; }
+/* working indicator: above the composer, so it stays visible while the transcript scrolls */
+#working { max-width: 46rem; width: 100%; margin: .4rem auto 0; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .9rem; }
+#working .spinner { flex: 0 0 auto; width: .95rem; height: .95rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+@keyframes pdw-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #working .spinner { animation: none; } }
 
 @media (max-width: 760px) {
   body { flex-direction: column; height: auto; min-height: 100%; }
@@ -446,6 +451,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="transcript"></div>
+  <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
   <div id="questions"></div>
   <form id="f" class="bar" autocomplete="off">
     <input id="msg" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" placeholder="Type a message">
