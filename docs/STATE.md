@@ -1,17 +1,15 @@
 # STATE
 
-## Current (agent_b, branch agent/b-runner-typecheck)
-- RT1 DONE 2026-12-06: runner/ now typechecked. New tsconfig.runner.json (strict, noEmit, include runner); `npm run typecheck` runs both configs; runner/confine.ts import `./guard.ts` -> `./guard.js` (only error in runner/). Tests: tests/runner-typecheck.test.ts (3). Closes the BW6-class gap from docs/IDEAS.md.
-- `npm run typecheck` clean. `npm test`: 687 tests, 682 pass, 3 skipped, 2 fail — both pre-existing tests/runner-browser.test.ts fails, identical on clean main (679 pass there).
+## Current (agent_b, branch agent/b-rt1-record)
+- RT1 merged: PR #136 into main, merge commit c59bec943fa0c9eb0e5e273fcfc6be0ba37d4660 (head cfc8c3a). Runner now typechecked (tsconfig.runner.json, both configs in `npm run typecheck`); confine.ts import normalized to .js.
+- Discovery pass 2 (2026-12-06): no candidate above the bar. IDEAS "Maybe now" all closed; dev + prod healthz ok via SSH read-only check (dev-verify on 0.0.0.0:18787, prod untouched). Merges since dev build are docs/typecheck-only.
 
 ## Next step
-- Push/PR for agent/b-runner-typecheck needs approval path per WORKFLOW.md (git_push tool, then open/merge PR). All other unticked PLAN items are user-blocked (5.2, 12.6, S4, SA4, 14.5).
-- If continuing discovery: next IDEAS.md candidate is dev-stack redeploy of merged fixes (needs TrueNAS SSH + user go-ahead for any prod touch; dev only).
+- This record branch (agent/b-rt1-record) to PR/merge. After that, everything left is user-blocked (PLAN 5.2, 12.6, S4, SA4, 14.5; IDEAS "For the user").
 
 ## How to run / test
-- `npm run typecheck && npm test` (typecheck now covers src/ and runner/).
-- Health (TrueNAS): prod `http://127.0.0.1:8787/healthz`, dev `http://127.0.0.1:18787/healthz` (both ok 2026-12-06).
+- `npm run typecheck && npm test`: typecheck clean (src + runner); suite 687 tests, 682 pass, 3 skipped, 2 pre-existing runner-browser fails.
+- Health (TrueNAS, checked 2026-12-06): prod `http://127.0.0.1:8787/healthz` ok, dev `http://127.0.0.1:18787/healthz` ok.
 
 ## Known / needs user
-- Never plain `docker compose up` in the dev checkout — `compose.yaml name: pi-durable-web` overrides the project. Always `docker compose -p pi-durable-web-dev-verify ...`. Never print/commit secrets.
-- Prod/harness containers `pi-durable-web-{app,runner,portal}-1` must not be touched.
+- Never plain `docker compose up` in the dev checkout — always `docker compose -p pi-durable-web-dev-verify ...`. Never print/commit secrets. Prod/harness containers must not be touched.
