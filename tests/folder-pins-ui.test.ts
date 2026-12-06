@@ -1,4 +1,4 @@
-// The sidebar shows a pin button per folder, up/down arrows on pinned folders, and the server accepts the pin messages.
+// The sidebar has no pin/move buttons: folders are reordered by dragging the row, and the server accepts folder-order.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,11 +8,13 @@ const root = join(import.meta.dirname, "..");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
 const server = readFileSync(join(root, "src/server.ts"), "utf8");
 
-test("app.js renders a pin button per folder and arrows only for pinned folders", () => {
-	assert.match(js, /folder-pin/);
-	assert.match(js, /type: "folder-pin", folder: group\.folder, pinned: !isPinned/);
-	assert.match(js, /if \(isPinned\) \{[\s\S]*folder-move/);
-	assert.match(js, /type: "folder-move", folder: group\.folder, dir/);
+test("app.js renders no pin/move buttons and makes folder rows draggable", () => {
+	assert.doesNotMatch(js, /folder-pin"/);
+	assert.doesNotMatch(js, /folder-move"/);
+	assert.match(js, /row\.draggable = true/);
+	assert.match(js, /addEventListener\("dragstart"/);
+	assert.match(js, /addEventListener\("drop"/);
+	assert.match(js, /type: "folder-order", folders: order/);
 });
 
 test("app.js takes the pinned list from the chats message and orders the sidebar with it", () => {
@@ -20,14 +22,15 @@ test("app.js takes the pinned list from the chats message and orders the sidebar
 	assert.match(js, /orderFolderGroups\(groupByFolder\(lastChats\), lastPinned\)/);
 });
 
-test("the server accepts folder-pin and folder-move and sends the pinned list", () => {
-	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"/);
+test("the server accepts folder-order and sends the pinned list", () => {
+	assert.match(server, /msg\.type === "folder-order"/);
 	assert.match(server, /pinned: folderPins/);
 });
 
-test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colour 📌 emoji", () => {
-	assert.doesNotMatch(js, /u\{1F4CC\}/);
-	assert.match(js, /pin\.append\(svg\)/);
+test("folder rows show a grab cursor and a drop target style, and no pin-icon CSS remains", () => {
 	const css = readFileSync(join(root, "public/index.html"), "utf8");
-	assert.match(css, /#chats button\.folder-pin svg \{[^}]*stroke: currentColor/);
+	assert.doesNotMatch(css, /button\.folder-pin/);
+	assert.doesNotMatch(css, /button\.folder-move/);
+	assert.match(css, /#chats \.folder-row \{ cursor: grab/);
+	assert.match(css, /\.folder-row\.drop-target/);
 });

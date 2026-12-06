@@ -72,6 +72,8 @@ type ClientMessage =
 	// Pinned folders (sidebar): pin or unpin one folder, or move a pinned folder up/down.
 	| { type: "folder-pin"; folder: string; pinned: boolean }
 	| { type: "folder-move"; folder: string; dir: number }
+	// Full folder order after a drag (sidebar). The saved list is the order shown; folders not listed keep newest-first after it.
+	| { type: "folder-order"; folders: string[] }
 	| { type: "workspace-agents-get"; folder: string }
 	| { type: "workspace-agents-save"; folder: string; text: string }
 	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
@@ -898,6 +900,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				send(await workspaceReply(folder));
+			} else if (msg.type === "folder-order") {
+				// Drag reorder: save the whole visible folder order (only folders a chat actually uses, no-folder excluded).
+				const used = new Set(Object.values(chatFolders).filter(Boolean));
+				folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
+				saveFolderPins(config.dataDir, folderPins);
+				send(await chatList());
 			} else if (msg.type === "folder-pin" || msg.type === "folder-move") {
 				// Sidebar pins. The folder must be one a chat uses (or the no-folder group, which cannot be pinned).
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
