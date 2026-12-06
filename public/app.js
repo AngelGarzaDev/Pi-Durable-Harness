@@ -846,6 +846,13 @@ function parseModelValue(v) {
 	const i = (v ?? "").indexOf(":");
 	return i < 0 ? { provider: "anthropic", modelId: v ?? "" } : { provider: v.slice(0, i), modelId: v.slice(i + 1) };
 }
+// The closed select only shows the model name, so name its provider beside it (reviewer options already carry a "Provider: " prefix).
+function updateProviderCaption(select, spanId) {
+	const span = document.getElementById(spanId);
+	if (!span) return;
+	const v = select.value;
+	span.textContent = v ? (PROVIDER_LABELS[parseModelValue(v).provider] ?? parseModelValue(v).provider) : "";
+}
 function fillModelSelect(select, models, emptyLabel) {
 	select.textContent = "";
 	if (emptyLabel !== undefined) select.appendChild(new Option(emptyLabel, ""));
@@ -1008,6 +1015,7 @@ document.getElementById("globalclose").onclick = () => globalDlg.close();
 const wsdlg = document.getElementById("wsdlg");
 const wsTitle = document.getElementById("wstitle");
 const wsModel = document.getElementById("wsmodel");
+wsModel.onchange = () => updateProviderCaption(wsModel, "wsmodelprovider");
 const wsLimit = document.getElementById("wslimit");
 const wsMaxTurns = document.getElementById("wsmaxturns");
 const wsMcp = document.getElementById("wsmcp");
@@ -1039,6 +1047,7 @@ function showWorkspace(msg) {
 	const cfg = msg.config ?? {};
 	fillWsModels();
 	wsModel.value = cfg.modelId ? `${cfg.provider ?? current?.settings?.provider ?? "anthropic"}:${cfg.modelId}` : "";
+	updateProviderCaption(wsModel, "wsmodelprovider");
 	wsLimit.value = cfg.contextLimit ?? "";
 	wsMaxTurns.value = cfg.maxTurns ?? "";
 	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
@@ -1116,11 +1125,13 @@ function showSettings(msg) {
 		reviewerSelect.appendChild(o);
 	}
 	modelSelect.value = `${msg.settings.provider ?? "anthropic"}:${msg.settings.modelId}`;
+	updateProviderCaption(modelSelect, "modelprovider");
 	limitInput.value = msg.settings.contextLimit;
 	maxTurnsInput.value = msg.settings.maxTurns;
 	settingsMsg.textContent = "Saved.";
 }
 modelSelect.onchange = () => {
+	updateProviderCaption(modelSelect, "modelprovider");
 	const parsed = parseModelValue(modelSelect.value);
 	const m = current?.models.find((x) => x.id === parsed.modelId && (x.provider ?? "anthropic") === parsed.provider);
 	if (m) limitInput.value = m.contextWindow - 16384;
