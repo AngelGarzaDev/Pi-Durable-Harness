@@ -6,6 +6,7 @@ import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
+import { collapsePlan, expandLabel } from "./tool-view.js";
 import { groupByFolder } from "./chat-order.js";
 import { orderFolderGroups, setPinned, movePinned } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
@@ -75,11 +76,11 @@ function items(entry) {
 			result.push({ cls: "user", label: "you", text: blockText(msg.content) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
-			result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text: blockText(msg.content) });
+			result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text: blockText(msg.content), key: `${entry.id}:${result.length}` });
 		} else {
 			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
 				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
-				else if (b.type === "toolCall") result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}) });
+				else if (b.type === "toolCall") result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}` });
 			}
 		}
 	}
@@ -202,6 +203,33 @@ out.addEventListener("scroll", () => {
 	lastTop = out.scrollTop;
 });
 
+// Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
+const openTools = new Set();
+
+// A long tool-call or tool-result block shows a preview and a button; the full text stays in the transcript data.
+function renderToolBlock(div, it) {
+	const plan = collapsePlan(it.text);
+	const head = document.createElement("div");
+	head.textContent = `${it.label}:`;
+	const body = document.createElement("pre");
+	body.className = "tool-pre";
+	const toggle = document.createElement("button");
+	toggle.className = "tool-toggle";
+	const paint = () => {
+		const open = openTools.has(it.key);
+		body.textContent = open ? it.text : `${plan.preview}\n…`;
+		toggle.textContent = open ? "Show less" : expandLabel(plan);
+		toggle.setAttribute("aria-expanded", String(open));
+	};
+	toggle.onclick = () => {
+		if (openTools.has(it.key)) openTools.delete(it.key);
+		else openTools.add(it.key);
+		paint();
+	};
+	paint();
+	div.append(head, body, toggle);
+}
+
 function render(entries) {
 	const top = out.scrollTop;
 	out.textContent = "";
@@ -219,7 +247,8 @@ function render(entries) {
 				enhanceCode(body);
 				div.append(role, body);
 				if (it.speak) div.append(speakButton(it.text));
-			} else div.textContent = it.cls === "review" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+			} else if (it.key && collapsePlan(it.text).collapsed) renderToolBlock(div, it);
+			else div.textContent = it.cls === "review" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
 			out.appendChild(div);
 		}
 		if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) {
