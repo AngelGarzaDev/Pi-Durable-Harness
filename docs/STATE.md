@@ -37,3 +37,6 @@ Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev dep
 ## agent_c: compress ref fix (2026-12-05)
 - Done: PR #84 merged (b033e86). Model gets a "Valid refs in this chat" note each request; out-of-range error names the valid range. Live check passed (haiku-5-5).
 - Next: per-message ref tags (BILLION-CONTEXT-PORT §2); decision on stubbing old tool results; browser check and dev deploy of tool-view collapse (PR #82).
+
+## agent_b: working indicator (branch agent/b-working-indicator)
+- Done: server-driven working indicator (src/working.ts, public/working-view.js). Suite on rebased head to be run before merge. Browser visual check not done (needs sign-in).
