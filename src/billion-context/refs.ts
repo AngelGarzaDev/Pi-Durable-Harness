@@ -48,3 +48,8 @@ export function assignEntryRefs(entries: readonly EntryRecord[]): RefMap {
 	}
 	return { refOf, entryOf, ordered };
 }
+
+/** The valid ref range for the given number of ref-bearing entries, for tool errors and the per-request note. */
+export function validRefRange(count: number): string {
+	return count === 0 ? "none (no entries yet)" : `m00001–${indexToRef(count)}`;
+}
