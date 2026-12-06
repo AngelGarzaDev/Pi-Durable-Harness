@@ -19,7 +19,7 @@ import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches }
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
 import { scopeFor } from "./confine.js";
-import { checkSettings, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
+import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
@@ -60,7 +60,7 @@ type ClientMessage =
 	| { type: "list" }
 	| { type: "open"; conversationId: number }
 	| { type: "build"; id: string }
-	| { type: "settings"; modelId: string; provider?: string; contextLimit: number; maxTurns: number }
+	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number }
 	| { type: "chat-instructions"; text: string }
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
 	| { type: "api-keys-get" }
@@ -79,6 +79,8 @@ type ClientMessage =
 	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
+	// Per-chat thinking override: a level, or null/""/absent to inherit the default (workspace, then global).
+	| { type: "thinking"; level?: string | null }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
 	| { type: "answer"; taskId: number; key: string; text: string }
 	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
@@ -112,7 +114,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet));
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet));
 // Key status for every provider, in one payload (anthropic field kept for older clients).
 async function authPayload() {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
@@ -189,6 +191,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		noTools: isVoiceChat(id) && !voiceToolsOn(folder),
 		keepGoing: keepGoing.isOn(Number(id)),
 		billionContext: billionContext.isOn(Number(id)),
+		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
 	});
 }
@@ -698,10 +701,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		members.add(socket);
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
@@ -838,7 +841,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const info = modelInfo(models, String(msg.modelId), provider);
 				if (!info) return send({ type: "error", message: "Unknown model." });
 				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
-				const next: ChatSettings = { provider, modelId: info.id, contextLimit: msg.contextLimit, maxTurns: msg.maxTurns };
+				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns };
 				const problem = checkSettings(next, info);
 				if (problem) return send({ type: "error", message: problem });
 				await applyToAll(next);
@@ -943,6 +946,13 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const on = billionContext.update(active.id, msg.on);
 				await applyChat(active, active.id);
 				send({ type: "billioncontext", conversationId: active.id, on });
+			} else if (msg.type === "thinking") {
+				// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
+				const raw = msg.level;
+				if (raw !== undefined && raw !== null && raw !== "" && !isThinkingLevel(raw)) return send({ type: "error", message: "Unknown thinking level." });
+				const level = thinking.update(active.id, isThinkingLevel(raw) ? raw : null);
+				await applyChat(active, active.id);
+				send({ type: "thinking", conversationId: active.id, level, global: settingsFor(active.id).thinkingLevel ?? "off" });
 						} else if (msg.type === "keepgoing") {
 				// Per chat. Takes effect on the next answer (the instructions change with the switch).
 				const patch: { on?: boolean; maxContinues?: number | null } = {};
