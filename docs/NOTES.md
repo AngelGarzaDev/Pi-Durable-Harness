@@ -1193,3 +1193,7 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - Live (no model call): in the rebuilt runner, agent-browser open https://example.com + snapshot -i (@e1 "Learn more") + screenshot to /workspace (verified visually); POST /v1/browser from the app container: open+snapshot ok, confined scope refused, localhost refused, auth refused, --profile refused. Test screenshot removed from the workspace afterwards.
 - Live haiku call BLOCKED (2026-12-05): scripts/live-browser-check.mjs ran, model replied error 400 "Your credit balance is too low to access the Anthropic API" (usage 0, cost 0). Anthropic credit needs a top-up before any live model check. The tool path is covered by the faux-model e2e instead.
 - sbx-alpha test folder switches were restored to Orchestrator off / Browser off after the live attempts.
+
+## 2026-12-05 Goal 13 PR #100: merge via API returns 404 (blocker)
+- agent_a: branch agent/a-browser-tool rebased on origin/main 090f9f7, typecheck clean, npm test 631 pass, pushed. PR #100 opened via GitHub API (https://github.com/AngelGarzaDev/Pi-Durable-Harness/pull/100), mergeable: clean, head bdab097.
+- Merge via POST /repos/.../pulls/100/merge returns HTTP 404 "Not Found" (twice, with and without pinned sha). GET PR and repo work with the same token (permissions: admin/push true), and git push worked. Suspect the fine-grained PAT lacks the permission the merge endpoint needs. Per docs/WORKFLOW.md: recorded here and in docs/STATE.md, merge step stopped. Owner merge of PR #100 closes Goal 13.
