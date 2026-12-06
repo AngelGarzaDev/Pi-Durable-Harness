@@ -31,7 +31,7 @@ test("every element id that app.js looks up exists in index.html", () => {
 test("each settings section button has a panel with the same name", () => {
 	const navNames = [...html.matchAll(/<button type="button" data-section="([a-z]+)"/g)].map((m) => m[1]);
 	const panelNames = [...html.matchAll(/<section class="settings-panel" data-panel="([a-z]+)"/g)].map((m) => m[1]);
-	assert.deepEqual(navNames, ["general", "voice", "ai", "git", "machines", "mcp", "secrets"]);
+	assert.deepEqual(navNames, ["general", "voice", "ai", "git", "machines", "mcp", "secrets", "about"]);
 	assert.deepEqual([...panelNames].sort(), [...navNames].sort());
 });
 
