@@ -525,6 +525,7 @@ function handleMessage(e) {
 		newMsg.textContent = "";
 		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
 		ws.send(JSON.stringify({ type: "list" }));
+		ws.send(JSON.stringify({ type: "schedules" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
 		renderChats(msg.chats, msg.granted, msg.pinned);
@@ -579,6 +580,8 @@ function handleMessage(e) {
 	} else if (msg.type === "chat-instructions") {
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = msg.instructions ? "Saved. Applies from the next request." : "Cleared for this chat.";
+	} else if (msg.type === "schedules") {
+		showSchedules(msg.schedules);
 	} else if (msg.type === "folder-deleted") {
 		if (msg.folder === wsFolder) wsdlg.close();
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
@@ -1265,6 +1268,83 @@ document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	instrMsg.textContent = "Saving…";
 	ws.send(JSON.stringify({ type: "chat-instructions", text: instrText.value }));
+};
+// Schedules for this chat (PLAN SE1). The server broadcasts the full list; this chat's rows are filtered by openId.
+const schedText = document.getElementById("schedtext");
+const schedKind = document.getElementById("schedkind");
+const schedMsg = document.getElementById("schedmsg");
+const schedList = document.getElementById("schedlist");
+const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+function schedKindRows() {
+	const kind = schedKind.value;
+	document.getElementById("sched-every-row").hidden = kind !== "every";
+	for (const row of document.querySelectorAll(".sched-when-row")) row.hidden = kind === "every";
+	for (const row of document.querySelectorAll(".sched-wd-row")) row.hidden = kind !== "weekly";
+}
+schedKind.onchange = schedKindRows;
+schedKindRows();
+function timingLabel(t) {
+	if (t.kind === "every") return `every ${t.everySeconds / 60} min`;
+	if (t.kind === "daily") return `daily ${t.time} (${t.timeZone})`;
+	return `weekly ${t.time} (${t.timeZone})`;
+}
+function showSchedules(list) {
+	schedList.textContent = "";
+	const mine = (Array.isArray(list) ? list : []).filter((s) => String(s.chatId) === String(openId));
+	if (mine.length === 0) {
+		const p = document.createElement("p");
+		p.className = "sched-meta";
+		p.textContent = "No schedules for this chat yet.";
+		schedList.appendChild(p);
+		return;
+	}
+	for (const s of mine) {
+		const row = document.createElement("div");
+		row.className = "sched-row" + (s.paused ? " paused" : "");
+		const title = document.createElement("div");
+		title.className = "sched-title";
+		title.textContent = s.title;
+		const meta = document.createElement("div");
+		meta.className = "sched-meta";
+		const next = s.paused ? "paused" : "next " + new Date(s.nextRunAt).toLocaleString();
+		meta.textContent = `${timingLabel(s.timing)} · ${next}` + (s.lastOutcome ? ` · last: ${s.lastOutcome}` : "");
+		const actions = document.createElement("div");
+		actions.className = "sched-actions";
+		const mk = (label, type) => {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.textContent = label;
+			b.onclick = () => ws.send(JSON.stringify({ type, id: s.id }));
+			return b;
+		};
+		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule-toggle"), mk("Run now", "schedule-run"), mk("Delete", "schedule-delete"));
+		row.append(title, meta, actions);
+		schedList.appendChild(row);
+	}
+}
+document.getElementById("schedform").onsubmit = (e) => {
+	e.preventDefault();
+	const content = schedText.value.trim();
+	if (!content) { schedMsg.textContent = "Write a prompt first."; return; }
+	const kind = schedKind.value;
+	let timing;
+	if (kind === "every") {
+		const mins = Math.max(1, Math.floor(Number(document.getElementById("schedminutes").value) || 0));
+		timing = { kind: "every", everySeconds: mins * 60 };
+	} else {
+		const time = document.getElementById("schedtime").value || "09:00";
+		const timeZone = document.getElementById("schedtz").value.trim() || localTz;
+		if (kind === "daily") timing = { kind: "daily", time, timeZone };
+		else {
+			const weekdays = [...document.querySelectorAll(".schedwd:checked")].map((c) => Number(c.value));
+			if (weekdays.length === 0) { schedMsg.textContent = "Pick at least one day."; return; }
+			timing = { kind: "weekly", time, timeZone, weekdays };
+		}
+	}
+	schedMsg.textContent = "Adding…";
+	ws.send(JSON.stringify({ type: "schedule-add", content, timing, chatId: openId }));
+	schedMsg.textContent = "";
+	schedText.value = "";
 };
 const gitRemoteForm = document.getElementById("gitremote");
 const gitRemoteInput = document.getElementById("gitremoteurl");

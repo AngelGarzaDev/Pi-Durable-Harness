@@ -19,7 +19,7 @@ const between = (open: string, close: string) => {
 test("the header holds the title, the status and the two menu buttons, and nothing else that needs a click", () => {
 	const top = between('<div id="top">', '<dialog id="globaldlg"');
 	for (const id of ["title", "status", "chatsettings", "globalbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
-	assert.equal([...top.matchAll(/<button /g)].length, 2, "two buttons: Save instructions (inside the popover) and Settings");
+	assert.equal([...top.matchAll(/<button /g)].length, 3, "three buttons: Save instructions and Add schedule (inside the popover) and Settings");
 });
 
 test("Chat options holds the per-chat switches and the instructions box", () => {
