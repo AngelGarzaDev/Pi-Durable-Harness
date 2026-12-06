@@ -117,18 +117,20 @@ Known limits:
 
 - The app token is in `app`'s process memory while it makes requests. A bug in `app`, or a future shell tool added to
   it, could leak it. Keep `app` free of general-purpose tools.
-- The runner can reach the internet by default. The token is not in the runner, so it cannot be sent out, but
-  workspace contents could be. An allowlist proxy is not built.
+- The runner container can reach the internet by default (orchestrator and folder-less bash run unsandboxed there). Sandboxed (confined) bash has no network unless the folder's "internet" switch is on, in which case it goes through the runner's filtered egress proxy (`runner/egress.ts`). The token is not in the runner, so it cannot be sent out, but workspace contents could be.
 - Anything written to `/workspace` is visible to any later process that mounts that volume.
 
 ## Per-folder confinement (agent_b)
-A chat in folder F may only read, write, stage and run commands (exec cwd, MCP cwd) under /workspace/F. Each folder has
-an "orchestrator" switch (default off, `orchestrator` in workspace-config.json). When on, chats in F may use the whole
-/workspace (the parent and every subfolder). The app sends the scope on every runner call as the `x-confine` JSON
-header ({folder, orchestrator}), read live per call so a change applies at the next tool call. The runner is the
-enforcer: `runner/confine.ts` decides, and `insideWorkspace` in `runner/server.ts` applies it per request through
-AsyncLocalStorage. A malformed scope is refused with 400, never widened. Chats with no folder keep the old behaviour.
-Limit: bash can run any command, so enforcement covers the cwd of exec and MCP, not what the command itself reads.
+A chat in folder F may only read, write, stage and run commands under /workspace/F, unless the folder's "orchestrator" switch is on, in which case it may use the whole /workspace (the parent and every subfolder). Each folder also has an "internet" switch (default off, `internet` in workspace-config.json; only meaningful for sandboxed chats). The app sends the scope on every runner call as the `x-confine` JSON header ({folder, orchestrator, internet}), read live per call so a change applies at the next tool call. The runner is the enforcer: `runner/confine.ts` decides, and `insideWorkspace` in `runner/server.ts` applies it per request through AsyncLocalStorage. A malformed scope is refused with 400, never widened. Chats with no folder keep the old behaviour.
+
+Two layers, both in the runner:
+
+1. **Path check (file tools, staging, MCP cwd, exec cwd).** Every resolved path must sit under the scope root; symlinks are followed (`runner/confine.ts`). Orchestrator scopes skip this check and keep the workspace-wide behaviour.
+2. **bubblewrap sandbox (bash and stdio MCP servers, orchestrator off).** `runner/sandbox.ts` builds a bwrap argv where the only workspace path that exists inside the namespace is the chat's own folder, bound at its virtual path `/workspace/<folder>` — the same name the file tools and the model's location line use. System dirs are read-only, `/tmp` is a private tmpfs, pid/ipc/uts/net namespaces are unshared, and there is no `/proc`. If bwrap is missing or its startup probe fails, bash and stdio MCP servers for confined chats are **refused** (fail closed), never run unsandboxed. Stdio MCP servers always run in the sandbox (security audit D1).
+
+**Network in the sandbox (security audit D2).** The sandbox always gets its own network namespace (`--unshare-net`), so it has no route to the container networks (app, portal, runner). A folder with `internet` on gets a filtered egress path instead: the runner's proxy (`runner/egress.ts`) listens on a unix socket, that socket directory is bound into the sandbox, and a small bridge inside the sandbox turns `127.0.0.1:3128` into that socket. A chat with internet off never gets the bind and has no network at all from bash.
+
+Limits: an orchestrator chat is intentionally not sandboxed, so its bash can read anywhere measurable in the runner container. Inside a sandbox, commands can still do anything the bound folder and the read-only system dirs allow — the sandbox is a folder boundary, not a per-command policy. The sandbox hint (`sandboxHint` in `runner/sandbox.ts`) tells the model when a path failed because it is outside its folder, instead of looking like a missing file.
 
 ## Remote machines (portal)
 
