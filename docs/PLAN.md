@@ -253,3 +253,7 @@ Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in
 ## Feature request: organize/redesign the folder settings page (agent_b, branch agent/b-folder-settings) [~] agent_b agent/b-folder-settings
 - [x] FS1 Reorganize #wsdlg into labeled sections (Model and limits / Tools and access / Rules / Files) with section CSS; keep every id, form and app.js behaviour unchanged. Files: public/index.html. Verify: tests/workspace-dialog.test.ts.
 - [ ] FS2 Browser visual check on dev (needs sign-in).
+
+## Main area redesign (2026-12-05, agent_a, branch agent/main-area-redesign)
+- [~] agent_a agent/main-area-redesign MA1 Plan + finished markup/CSS/JS written in docs/redesign (MAIN-AREA-REDESIGN.md, main-area.css, top.html, bottom.html, build.mjs, apply-code.py, mock.js, files/, shots/). Trial run reviewed: 657 tests pass, browser checked (status dot ok, popover, Settings dialog, Sign out, send, notice). Not applied to the app.
+- [ ] MA2 Implementer: run docs/redesign/MAIN-AREA-REDESIGN.md section 4, then work through its section 8 browser checklist (includes one live haiku check: tool rows, Steer/Stop, branch). Do not reopen the design decisions.
