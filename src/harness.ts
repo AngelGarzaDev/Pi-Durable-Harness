@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels, type Provider } from "@earendil-works/pi-ai/models";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
+import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
+import { metaProvider } from "@earendil-works/pi-ai/providers/meta";
 import { createRegistry, defineExtension, Harness, type Conversation } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
@@ -12,8 +14,8 @@ import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
 import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "./chat-folder.js";
-import { checkSettings, compactionFor, defaultSettings, loadGitRemote, loadSettings, type ChatSettings, type ModelInfo } from "./settings.js";
-import { readApiKey, readOptionalApiKey, readRunnerToken } from "./config.js";
+import { checkSettings, compactionFor, defaultSettings, loadGitRemote, loadSettings, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "./settings.js";
+import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from "./config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
 import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
@@ -35,6 +37,15 @@ import { isAllowed, loadAllowances } from "./push-allowlist.js";
 
 export const context = BACKGROUND_CONTEXT;
 
+// Providers the chat can run on, in picker order. "meta" serves the Muse models (muse-ember, muse-spark);
+// "openai" is the standard OpenAI API. Only Anthropic gets the message-threads/thinking wrappers (they are
+// typed for anthropic-messages providers); the other two are registered as-is.
+export const PROVIDERS = [
+	{ id: "anthropic", label: "Anthropic" },
+	{ id: "openai", label: "OpenAI" },
+	{ id: "meta", label: "Meta (Muse)" },
+] as const;
+
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
 export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined) {
@@ -47,11 +58,19 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	const credentials = new LayeredCredentialStore(new FileCredentialStore(join(config.dataDir, "credentials.json")), secretStore);
 	await credentials.migrate();
 	const secretKey = readOptionalApiKey(config.apiKeyFile);
-	// pi-ai's Anthropic provider reads ANTHROPIC_API_KEY from the environment; it stays in this process only.
+	const openaiSecretKey = readOptionalKey(config.openaiApiKeyFile);
+	const metaSecretKey = readOptionalKey(config.metaApiKeyFile);
+	// pi-ai's providers read their keys from the environment; they stay in this process only.
 	if (secretKey) process.env.ANTHROPIC_API_KEY = secretKey;
-	else if (!(await credentials.read("anthropic"))) readApiKey(config.apiKeyFile); // throws with a clear message
+	if (openaiSecretKey) process.env.OPENAI_API_KEY = openaiSecretKey;
+	if (metaSecretKey) process.env.META_API_KEY = metaSecretKey;
 	const models = createModels({ credentials });
 	models.setProvider(withToolChangeThinkingGuard(withMessageThreadsSetting(anthropicProvider(), messageThreadsEnabled())));
+	models.setProvider(openaiProvider());
+	models.setProvider(metaProvider());
+	// At least one provider needs a key (Docker secret or browser-entered). With none, keep the old clear error.
+	const anyKey = secretKey || openaiSecretKey || metaSecretKey || (await credentials.read("anthropic")) || (await credentials.read("openai")) || (await credentials.read("meta"));
+	if (!anyKey) readApiKey(config.apiKeyFile); // throws with a clear message
 	const storage = await openNodeSqliteStorage(join(config.dataDir, "session.sqlite"));
 	const registry = createRegistry();
 	registry.install(createCodingTools());
@@ -108,26 +127,33 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	}, context);
 	// Saved settings win over the env default. An unusable saved setting falls back to the default.
 	const saved = loadSettings(config.dataDir);
-	const startModel = modelInfo(models, saved?.modelId ?? config.model) ?? modelInfo(models, config.model);
+	const savedProvider = saved ? providerOf(saved) : undefined;
+	const startModel = (saved ? modelInfo(models, saved.modelId, savedProvider) : undefined) ?? modelInfo(models, config.model);
 	if (!startModel) throw new Error(`Model ${config.model} is not in the pi-ai catalog`);
 	let settings = defaultSettings(startModel, startModel.id);
-	if (saved && modelInfo(models, saved.modelId) && !checkSettings(saved, modelInfo(models, saved.modelId)!)) settings = saved;
+	const savedInfo = saved ? modelInfo(models, saved.modelId, savedProvider) : undefined;
+	if (saved && savedInfo && !checkSettings(saved, savedInfo)) settings = { ...saved, provider: providerOf(saved) };
 	const root = await harness.root(context, {
-		agent: { model: { provider: "anthropic", modelId: settings.modelId } },
+		agent: { model: { provider: providerOf(settings), modelId: settings.modelId } },
 	});
 	await applySettings(root, models, settings);
 	harness.resume(); // continue any run the last process left unfinished
-	return { harness, root, models, settings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
+	return { harness, root, models, settings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
 }
 
-// Chat models the browser can pick, from the pi-ai catalog.
-export function modelInfo(models: ReturnType<typeof createModels>, modelId: string): ModelInfo | undefined {
-	const m = models.getModel("anthropic", modelId);
-	return m ? { id: m.id, name: m.name, contextWindow: m.contextWindow } : undefined;
+// Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;
+// without one, every registered provider is searched in order (old callers that only know a model id).
+export function modelInfo(models: ReturnType<typeof createModels>, modelId: string, provider?: string): ModelInfo | undefined {
+	const search = provider ? [provider] : [...PROVIDER_IDS];
+	for (const p of search) {
+		const m = models.getModel(p, modelId);
+		if (m) return { id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p };
+	}
+	return undefined;
 }
 
 export function listModels(models: ReturnType<typeof createModels>): ModelInfo[] {
-	return models.getModels("anthropic").map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow }));
+	return PROVIDER_IDS.flatMap((p) => models.getModels(p).map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p })));
 }
 
 // Pushes model, compaction, instructions, folder and MCP choices to the conversation. Takes effect on the next request.
@@ -138,7 +164,8 @@ export async function applySettings(
 	s: ChatSettings,
 	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; contextLimits?: Map<number, number> } = {},
 ) {
-	const info = modelInfo(models, s.modelId);
+	const provider = providerOf(s);
+	const info = modelInfo(models, s.modelId, provider);
 	if (!info) throw new Error(`Unknown model ${s.modelId}`);
 	options.contextLimits?.set(Number(conversation.id), s.contextLimit);
 	const off = options.disabledMcp ?? [];
@@ -149,7 +176,7 @@ export async function applySettings(
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
 	];
 	await conversation.configure({
-		model: { provider: "anthropic", modelId: s.modelId },
+		model: { provider, modelId: s.modelId },
 		// Keep-going chats also get the DONE rule (see src/keep-going.ts).
 		instructions: composeInstructions(options.instructions, options.location) + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
 		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.

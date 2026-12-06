@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkSettings, type ChatSettings, type ModelInfo } from "./settings.js";
+import { checkSettings, providerOf, type ChatSettings, type ModelInfo } from "./settings.js";
 
 // Defaults one workspace folder (/workspace/<name>) sets for the chats in it. A missing field inherits the global value.
 // Instructions and AGENTS.md live elsewhere (workspace-instructions.json, and the file in the folder).
 export type WorkspaceConfig = {
+	provider?: string;
 	modelId?: string;
 	contextLimit?: number;
 	maxTurns?: number;
@@ -25,7 +26,7 @@ export type WorkspaceConfig = {
 
 export type WorkspaceConfigs = Record<string, WorkspaceConfig>;
 
-const FIELDS = ["modelId", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet"] as const;
+const FIELDS = ["provider", "modelId", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet"] as const;
 
 // The names of MCP servers that are switched off for a chat in a folder with this config (`names` = every server name).
 // enabledMcp, when present, wins: every server not in it is off. Otherwise the legacy disabledMcp list applies.
@@ -43,6 +44,7 @@ function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
 	const r = raw as Record<string, unknown>;
 	const out: WorkspaceConfig = {};
+	if (typeof r.provider === "string" && r.provider !== "") out.provider = r.provider;
 	if (typeof r.modelId === "string" && r.modelId !== "") out.modelId = r.modelId;
 	if (Number.isInteger(r.contextLimit)) out.contextLimit = r.contextLimit as number;
 	if (Number.isInteger(r.maxTurns)) out.maxTurns = r.maxTurns as number;
@@ -87,13 +89,14 @@ export function saveWorkspaceConfigs(dataDir: string, map: WorkspaceConfigs): vo
 export function checkWorkspaceConfig(
 	raw: unknown,
 	global: ChatSettings,
-	lookup: (modelId: string) => ModelInfo | undefined,
+	lookup: (modelId: string, provider?: string) => ModelInfo | undefined,
 ): { config: WorkspaceConfig } | { error: string } {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "Workspace settings must be an object." };
 	const r = raw as Record<string, unknown>;
 	const out: WorkspaceConfig = {};
 	for (const key of FIELDS) if (r[key] !== undefined && r[key] !== null) (out as Record<string, unknown>)[key] = r[key];
-	if (out.modelId !== undefined && (typeof out.modelId !== "string" || !lookup(out.modelId))) return { error: "Unknown model." };
+	if (out.provider !== undefined && typeof out.provider !== "string") return { error: "Provider must be a name." };
+	if (out.modelId !== undefined && (typeof out.modelId !== "string" || !lookup(out.modelId, typeof out.provider === "string" ? out.provider : providerOf(global)))) return { error: "Unknown model." };
 	if (out.contextLimit !== undefined && typeof out.contextLimit !== "number") return { error: "Context limit must be a number." };
 	if (out.maxTurns !== undefined && typeof out.maxTurns !== "number") return { error: "Max tool rounds must be a number." };
 	if (out.voiceTools !== undefined && typeof out.voiceTools !== "boolean") return { error: "Voice tools must be on or off." };
@@ -108,11 +111,12 @@ export function checkWorkspaceConfig(
 	const cleaned = cleanConfig(out) ?? {};
 	// Check the combination the folder would really run with, not each field alone.
 	const merged: ChatSettings = {
+		provider: cleaned.provider ?? providerOf(global),
 		modelId: cleaned.modelId ?? global.modelId,
 		contextLimit: cleaned.contextLimit ?? global.contextLimit,
 		maxTurns: cleaned.maxTurns ?? global.maxTurns,
 	};
-	const info = lookup(merged.modelId);
+	const info = lookup(merged.modelId, merged.provider);
 	if (!info) return { error: "Unknown model." };
 	const problem = checkSettings(merged, info);
 	if (problem) return { error: problem };
@@ -125,15 +129,16 @@ export function checkWorkspaceConfig(
 export function resolveSettings(
 	global: ChatSettings,
 	cfg: WorkspaceConfig | undefined,
-	lookup: (modelId: string) => ModelInfo | undefined,
+	lookup: (modelId: string, provider?: string) => ModelInfo | undefined,
 ): ChatSettings & { warning?: string } {
 	if (!cfg) return global;
 	const merged: ChatSettings = {
+		...((cfg.provider ?? global.provider) ? { provider: cfg.provider ?? providerOf(global) } : {}),
 		modelId: cfg.modelId ?? global.modelId,
 		contextLimit: cfg.contextLimit ?? global.contextLimit,
 		maxTurns: cfg.maxTurns ?? global.maxTurns,
 	};
-	const info = lookup(merged.modelId);
+	const info = lookup(merged.modelId, merged.provider ?? providerOf(global));
 	const problem = info ? checkSettings(merged, info) : `Unknown model ${merged.modelId}.`;
 	if (problem) return { ...global, warning: `Workspace settings are not valid and are not used: ${problem}` };
 	return merged;

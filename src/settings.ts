@@ -1,8 +1,20 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+// Providers the chat can run on. Provider ids match pi-ai's provider ids.
+export const PROVIDER_IDS = ["anthropic", "openai", "meta"] as const;
+export type ProviderId = (typeof PROVIDER_IDS)[number];
+export function isProviderId(v: unknown): v is ProviderId {
+	return typeof v === "string" && (PROVIDER_IDS as readonly string[]).includes(v);
+}
+// Absent provider means Anthropic, so settings saved before multi-provider support still load.
+export function providerOf(s: { provider?: string }): ProviderId {
+	return isProviderId(s.provider) ? s.provider : "anthropic";
+}
+
 // Chat settings the user picks in the browser. Saved as JSON in the data volume so they survive restarts.
 export type ChatSettings = {
+	provider?: string;
 	modelId: string;
 	// Compact when the chat reaches this many tokens. Must leave room for the answer (see MIN/max below).
 	contextLimit: number;
@@ -10,7 +22,7 @@ export type ChatSettings = {
 	maxTurns: number;
 };
 
-export type ModelInfo = { id: string; name: string; contextWindow: number };
+export type ModelInfo = { id: string; name: string; contextWindow: number; provider?: string };
 
 export const MIN_CONTEXT_LIMIT = 20000;
 // Room kept free for the answer: the limit can never reach the model's full window.
@@ -27,7 +39,7 @@ export function maxContextLimit(info: ModelInfo): number {
 }
 
 export function defaultSettings(info: ModelInfo, modelId: string): ChatSettings {
-	return { modelId, contextLimit: Math.min(DEFAULT_CONTEXT_LIMIT, info.contextWindow - DEFAULT_RESERVE), maxTurns: DEFAULT_MAX_TURNS };
+	return { provider: info.provider ?? "anthropic", modelId, contextLimit: Math.min(DEFAULT_CONTEXT_LIMIT, info.contextWindow - DEFAULT_RESERVE), maxTurns: DEFAULT_MAX_TURNS };
 }
 
 // Returns an error message, or undefined when the settings are usable with this model.
@@ -68,7 +80,7 @@ export function writeSettingsFile(dataDir: string, data: Record<string, unknown>
 export function loadSettings(dataDir: string): ChatSettings | undefined {
 	const raw = readSettingsFile(dataDir) as Partial<ChatSettings>;
 	if (typeof raw.modelId === "string" && typeof raw.contextLimit === "number") {
-		return { modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS };
+		return { ...(isProviderId(raw.provider) ? { provider: raw.provider } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS };
 	}
 	return undefined;
 }
