@@ -132,3 +132,18 @@ test("the hint is delivered as a stream chunk without breaking the command resul
 	assert.doesNotMatch(text, /TypeError|"ok":false/, text);
 	assert.match(text, /"exitCode":1/, text);
 });
+
+// Regression: egressSetup() ran only when the scope has internet on, and crashed the handler with
+// "ReferenceError: tmpdir is not defined" (runner/server.ts had no node:os import), closing the
+// connection. tsconfig typechecks src/ only, so runner/ was never typechecked and the path was never
+// exercised. A confined command with internet on must run cleanly now.
+test("a confined command with internet on runs (egress setup does not crash)", { skip: bwrapOk ? false : "bwrap not installed here" }, async () => {
+	const res = await fetch(`${BASE}/v1/exec`, {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: `Bearer ${TOKEN}`, "x-confine": JSON.stringify({ ...ALPHA, internet: true }) },
+		body: JSON.stringify({ command: "pwd", options: { cwd: "/workspace/alpha" } }),
+	});
+	const text = await res.text();
+	assert.match(text, /"exitCode":0/, text);
+	assert.match(text, /\/workspace\/alpha/, text);
+});
