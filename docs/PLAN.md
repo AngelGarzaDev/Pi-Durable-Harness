@@ -113,7 +113,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 ## Per-project secret grants (user m01438)
 - [x] G1 Grant store (src/secret-grants.ts) + tests: default none, per folder, audit on change.
 - [x] G2 WS messages secret-grant-set (re-auth required) + secrets reply includes grants; tests.
-- [ ] G3 Secrets panel: per-folder checkboxes and sidebar GitHub badge are built and unit-tested (tests/secrets-ws.test.ts); browser partial 2026-12-06 (agent_b): dev has zero secrets so grants box correctly hidden, no badges shown; ticked-checkbox state still needs a dev github_repo_token (user decision, no delete-secret UI).
+- [x] G3 Secrets panel: per-folder checkboxes and sidebar GitHub badge are built and unit-tested (tests/secrets-ws.test.ts); browser verified 2026-12-06 (agent_b) on dev: no token → grants box hidden/no badge; dummy github_repo_token saved → grants box shown (workspace root + alpha, both unticked/enabled), ticking alpha → "GitHub" badge on alpha header, unticking → badge gone, then secret removed via secrets-remove → box hidden again, secrets empty.
 - [x] G4 git push checks grant for the chat's folder; needs conversation id in tool context (see DESIGN.md).
 - [x] G5 Decision DONE (checkbox was stale): decided NO 2026-12-05 (user), recorded in docs/DESIGN.md and NOTES; not built, grants do not reach bash.
 

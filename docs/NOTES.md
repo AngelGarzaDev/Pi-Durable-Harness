@@ -1353,3 +1353,10 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - S2 was already built and merged (PR #63, 3c1a9e6): LayeredCredentialStore in src/credentials.ts wraps FileCredentialStore, prefers the encrypted store entry for provider keys, deletes the plaintext credentials.json copy on save, and migrate() at startup moves any legacy plaintext key into the store (no-op without a master key or legacy key). Re-verified 2026-12-06: `node --import tsx --test tests/anthropic-store.test.ts tests/secrets-ws.test.ts` 22/22 pass, typecheck clean. Checkbox ticked as done (it was stale, not new work).
 - G5 was already decided NO by the user on 2026-12-05 (docs/DESIGN.md line 261, commit b4f522e); granted secrets are not exposed to bash. Checkbox ticked as done/decided.
 - Remaining unticked PLAN items are all user-blocked: 5.2 (second account), 12.6/S4 (prod only when user asks), G3 (needs a dev github_repo_token decision), SA4 (audit decisions D1–D6), 14.5 (needs a real OpenAI/Meta key).
+
+## 2026-12-06 agent_b: G3 completed on dev and cleaned up (branch agent/b-browser-gui-checks)
+- Earlier assumption was wrong: there IS a delete-secret UI (public/app.js:1551 secrets-remove with confirm; agent-browser blocks eval on confirm, resolve with `dialog accept`). So G3 could be finished reversibly on dev only.
+- Saved dummy secret github_repo_token=dummy-dev-only-not-a-real-token in DEV only (unlock re-done with DEV_TOKEN env, never printed). Grants box appeared: workspace root + alpha, both unticked/enabled.
+- Ticked alpha (eval click on checkbox): alpha checked=true, sidebar badge appeared on alpha header — .grant-badge "GitHub", title about git push/GitHub read. Unticked alpha: badge gone.
+- Removed dummy secret via Remove button + dialog accept: secrets list empty, grantsbox hidden=true, no badges. Dev left as found (zero secrets); prod untouched.
+- G3 ticked in PLAN. All remaining unticked PLAN items are user-blocked (5.2, 12.6, S4, SA4, 14.5).
