@@ -1322,3 +1322,8 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 
 ## 2026-12-06 agent_b DOC1 STATE under-60 cleanup (branch agent/b-discovery-dev-verify)
 - Decision: STATE.md rewritten to 21 lines, keeping only DV1 blocked status, branch/test facts, no-reboot rule and next steps; stale merged history left in PLAN/NOTES/git. Verify: `git diff --check` clean; targeted push/reauth suites 20/20. Reason: handoff orientation should fit the under-60-lines rule without chasing closed work.
+
+## 2026-12-06 agent_b DV1 dev-stack verification (branch agent/b-discovery-dev-verify)
+- Created a separate clearly labeled dev stack on TrueNAS at `/mnt/servicesTank/docker-volumes/pi/Pi-Durable-Web-Dev-Verify` from main `7802d32`, project `pi-durable-web-dev-verify`, host port `127.0.0.1:18787`, containers `pi-durable-web-dev-verify-{app,runner,portal}`. Existing harness containers were left untouched.
+- Live checks: `curl -s http://127.0.0.1:18787/healthz` returned `ok`; dev app WS `push-allow-set` without re-auth returned `{"type":"error","reauth":true,"message":"Enter the app token again to change push permissions."}`; dev runner confined exec with `x-confine {"folder":"alpha","orchestrator":false,"internet":true}` ran `pwd` in `/workspace/alpha` with `exitCode 0` (BW6 fixed path).
+- No interactive browser tool is available in this harness, so verification used healthz/curl and WS/HTTP scripts. Dev stack uses separate mode-600 secrets and a placeholder Anthropic key; no secrets printed.
