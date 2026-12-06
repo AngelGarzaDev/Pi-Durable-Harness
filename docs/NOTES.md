@@ -1117,3 +1117,14 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - Surprise: git -C <repo> worktree add with a relative path created the worktree inside the repo; moved with git worktree move to ../durable-web-bc-refs.
 - 2026-12-05 agent_c push/merge: pushed agent/c-bc-refs (a01a193), PR #84 merged into main as b033e86 (merge commit). Tests before merge: typecheck 0, 580 pass.
 - Not deployed. Dev deploy (docker compose up -d --build) runs from main; main checkout is on another agent's branch, so deploy is left for the user or the next run.
+
+## 2026-12-05 browser tool: feasibility spike (no app code changed)
+- Question (user, 2026-12-05): add the browser tool (agent-browser CLI, as used by this harness) to Pi Durable.
+- Host: agent-browser 0.43.0 (native Rust binary `bin/agent-browser-linux-x64`, 20 MB, in its npm package; the JS wrapper is not needed) with Chrome for Testing 158 (`~/.agent-browser/browsers/chrome-158.0.8127.107`, 413 MB).
+- Spike image FROM pi-durable-web-runner:local + Debian Chrome libs (fonts-liberation libasound2 libnss3 libgbm1 libgtk-3-0 ... list from the Chrome deb.deps), Chrome copied to /opt/chrome, agent-browser to /opt/ab. Run with the runner's flags (read_only, tmpfs /tmp, cap_drop ALL, no-new-privileges, seccomp=unconfined, shm-size 256m, HOME=/tmp/home, AGENT_BROWSER_EXECUTABLE_PATH):
+  - about:blank: launches, snapshot OK (no network).
+  - https://example.com on the egress network: open, snapshot, screenshot, close all OK.
+- Inside bubblewrap (the confined-chat sandbox): Chrome's own sandbox needs user namespaces, which bwrap does not provide, so it fails with "No usable sandbox" unless `--args --no-sandbox` is passed (outer bwrap sandbox then is the only isolation). `--ro-bind /proc /proc` is needed; with `--unshare-pid` Chrome's crashpad fails (/proc/<pid> missing).
+- Pitfall: agent-browser runs a daemon. When each command gets its own bwrap with --die-with-parent (or unshare-pid), the daemon dies with the command, and the next command auto-launches Chrome without --no-sandbox and fails. A per-chat browser therefore needs a daemon that outlives one command (no die-with-parent, no unshare-pid) and a shared HOME/session dir bound into every command's sandbox.
+- Cost: runner image grows by about 400 MB (Chrome) + libraries. Disk on /var/home had 30 GB free.
+- Not decided (asked user, see docs/PLAN.md Goal 13): whether confined (non-orchestrator) chats may browse, and whether --no-sandbox inside bwrap is acceptable.

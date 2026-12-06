@@ -20,6 +20,7 @@ Commit, push the branch, open PR into main, merge with a merge commit once `npm 
 - `ps` missing in runner image (pre-existing, harmless).
 
 ## Needs you
+- Browser tool (PLAN Goal 13.1): confined chats browse with bwrap + --no-sandbox (per-chat daemon), or orchestrator-only first? Default (b) orchestrator-only until you answer.
 - Prod runner (pi-durable-prod-runner-1): bash is refused because deploy/production/compose.yaml lacks seccomp=unconfined. Approve adding it and a prod redeploy (docs/PRODUCTION.md). Details in docs/NOTES.md 2026-12-05 prod bash entry.
 
 ## agent_b: taller settings page (branch agent/b-settings-height-clean)
