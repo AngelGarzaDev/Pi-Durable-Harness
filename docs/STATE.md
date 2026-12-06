@@ -8,7 +8,7 @@
 agent_a: sandbox path consistency (branch agent/a-sandbox-path). Bash in a folder chat now runs at /workspace/<folder>, the same path the file tools and the location line use. Prompt names no path; only the location line does.
 
 ## Current task (agent_a: Goal 13 browser tool, branch agent/a-browser-tool)
-Done: browser tool built, tested (607 pass) and deployed to dev (healthz ok). Folder switch "Browser" (needs Orchestrator), /v1/browser in the runner, argv + public-address guards. Only 13.6's live haiku call is open, blocked by Anthropic credit (see Needs you). PR #100 merged into main as 71a2fee (GraphQL merge; REST merge 404'd — see docs/NOTES.md 2026-12-05 Goal 13 PR #100 merged).
+Done: browser tool built, tested (631 pass) and deployed to dev (healthz ok). Folder switch "Browser" (needs Orchestrator), /v1/browser in the runner, argv + public-address guards. PR #100 merged into main as 71a2fee (GraphQL; REST merge 404'd), 13.6 live haiku check passed after credit was funded (2026-12-05) — Goal 13 fully done.
 
 (Goal 14 multi-provider done earlier: PR #86 merged as a2c129c, suite 586 pass. Open item 14.5 live OpenAI/Meta check needs a user key — see Needs you.)
 
@@ -22,7 +22,6 @@ Done: browser tool built, tested (607 pass) and deployed to dev (healthz ok). Fo
 - `ps` missing in runner image (pre-existing, harmless).
 
 ## Needs you
-- Top up Anthropic credit, then re-run scripts/live-browser-check.mjs for Goal 13.6 (live haiku call failed 400 "credit balance is too low", cost 0). Until then the tool path is covered by the faux-model e2e + live /v1/browser route.
 - Prod runner (pi-durable-prod-runner-1): bash is refused because deploy/production/compose.yaml lacks seccomp=unconfined. Approve adding it and a prod redeploy (docs/PRODUCTION.md). Details in docs/NOTES.md 2026-12-05 prod bash entry.
 - Goal 14.5: provide an OpenAI and/or Meta (Muse) API key (browser: Settings → Provider keys, or secret files openai_api_key/meta_api_key) so a live chat on each provider can be checked. No key is stored in the repo.
 
