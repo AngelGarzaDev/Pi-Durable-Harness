@@ -87,6 +87,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] 11.4 Browser toggle + stop reason shown. Browser check by user.
 - [x] 11.5 Live check claude-haiku-5-5 at 100000 limit; log cost in NOTES.
 - [x] 11.6 Docs and deploy (dev first; prod only if user asks).
+- [x] 11.7 (2026-12-05, user observation) A finished task was prodded to keep going: DONE detection was exact-match only and the continuation asserted "The task is not finished yet." Fixed: lenient DONE (markdown/case/full-stop, still a lone word on the last line), continuation now asks "If complete, end with DONE; if not, continue", prompt: DONE uppercase alone on the last line, nothing after. Tests tests/keep-going.test.ts; live re-check with a multi-step file task (scripts/live-keep-going-task.mjs) stopped reason done; DONE-withheld case stops at cap without inventing work. See docs/NOTES.md 2026-12-05 keep-going DONE fix.
 
 ## Goal 12: web search tool, reusing Pi's pi-web-access (started 2026-11-25, user request m02581)
 - [x] 12.1 Pin pi-web-access 0.48.0 (exact, --omit=peer), smoke-test its MCP server (4 tools, keyless exa search works).

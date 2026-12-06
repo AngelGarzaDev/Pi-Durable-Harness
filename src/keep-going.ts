@@ -12,11 +12,15 @@ export const HARD_MAX_CONTINUES = 20;
 export const KEEP_GOING_PROMPT = [
 	"When the user asks for a task that takes several steps, keep working until it is done.",
 	`When the task is complete, end your final message with a last line containing only ${DONE_MARKER}.`,
+	`Write ${DONE_MARKER} exactly like that: uppercase, alone on the last line, with nothing after it (no summary, no sign-off).`,
+	`If you are only reporting progress or a summary but more steps remain, do not write ${DONE_MARKER}.`,
 	`If you are blocked or need the user to decide something, do not write ${DONE_MARKER}; explain what you need instead.`,
 ].join("\n");
 
-// Sent as the next message when the answer did not end with DONE.
-export const KEEP_GOING_TEXT = `${KEEP_GOING_MARK} The task is not finished yet. Continue the work. When it is complete, end your final message with a last line containing only ${DONE_MARKER}.`;
+// Sent as the next message when the answer did not end with DONE. It does not assert the task is unfinished
+// (a finished task must not be prodded into inventing more work): the model either confirms completion with
+// DONE or carries on.
+export const KEEP_GOING_TEXT = `${KEEP_GOING_MARK} If the task is complete, end your final message with a last line containing only ${DONE_MARKER}. If it is not complete yet, continue the work.`;
 
 export function clampMaxContinues(value: unknown): number {
 	if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_MAX_CONTINUES;
@@ -25,7 +29,12 @@ export function clampMaxContinues(value: unknown): number {
 
 export function endsWithDone(answer: string): boolean {
 	const lines = answer.split("\n").map((l) => l.trim()).filter(Boolean);
-	return lines.at(-1) === DONE_MARKER;
+	const last = lines.at(-1);
+	if (!last) return false;
+	// Lenient about how the marker is dressed up: markdown emphasis, a trailing full stop, and case.
+	// Extra words still disqualify it ("I am DONE with this." is not a finish signal).
+	const bare = last.replace(/^[*_`#]+/, "").replace(/[*_`#]+$/, "").replace(/[.!]+$/, "").trim();
+	return bare.toUpperCase() === DONE_MARKER;
 }
 
 export type KeepGoingDecision = { continue: string } | { stop: "done" | "cap" | "empty" };

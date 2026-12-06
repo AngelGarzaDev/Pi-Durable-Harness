@@ -7,8 +7,10 @@
 
 agent_a: sandbox path consistency (branch agent/a-sandbox-path). Bash in a folder chat now runs at /workspace/<folder>, the same path the file tools and the location line use. Prompt names no path; only the location line does.
 
-## Current task (agent_a: Goal 13 browser tool, branch agent/a-browser-tool)
-Done: browser tool built, tested (631 pass) and deployed to dev (healthz ok). Folder switch "Browser" (needs Orchestrator), /v1/browser in the runner, argv + public-address guards. PR #100 merged into main as 71a2fee (GraphQL; REST merge 404'd), 13.6 live haiku check passed after credit was funded (2026-12-05) — Goal 13 fully done.
+## Current task (agent_a: keep-going DONE fix, branch agent/a-keep-going-test)
+Fixed the "finished task prodded to keep going" bug: lenient DONE detection + neutral continuation (see PLAN 11.7). Tests 634 pass (re-verified after merging main dd67926), dev deployed, two live haiku checks passed. Merging PR #106.
+
+Goal 13 browser tool fully done (PR #100 merged as 71a2fee, PR #104 as 4a83bfd; live haiku check passed 2026-12-05).
 
 (Goal 14 multi-provider done earlier: PR #86 merged as a2c129c, suite 586 pass. Open item 14.5 live OpenAI/Meta check needs a user key — see Needs you.)
 
