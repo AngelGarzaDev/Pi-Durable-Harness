@@ -1,8 +1,7 @@
-## agent_b: ref-note parroting fix (branch agent/b-ref-note-fix, commit dd9157d)
-- Done in repo, NOT deployed: ordinary requests no longer carry the '[billion-context] Valid refs...' user note (the cause of 'Noted - only m00001-...' every turn, and of that line surfacing as a user turn in this chat). Range only with fold/nudge notes; acp_status reports it on demand. Tests bc-refs-note rewritten, targeted 14/14 pass. Full suite 609/650 pass with 27 pre-existing runner-env fails (same on clean main); tsgo typecheck panics in this sandbox (readlink /proc/self/exe).
-- Pushed via git_push tool 2026-12-06. Next: PR + merge to main (user instruction), then redeploy dev docker (docker compose up -d --build) so this chat stops receiving the injected line.
+## agent_b: ref-note parroting fix MERGED (PR #123, merge commit 69916768)
+- In main as of 2026-12-06. Ordinary requests no longer carry the '[billion-context] Valid refs...' user note; acp_status reports the range on demand.
+- Remaining: host redeploy of dev docker (docker compose up -d --build) so live chats stop receiving the injected line; no docker available in this sandbox. This chat still shows the line because it runs the old deployed code.
 
-# STATE (2026-12-05)
 
 ## agent_a: message threads (merged in PR #76, 1994a3c)
 - Threads on by default (src/message-threads.ts; PI_MESSAGE_THREADS=off rolls back). Tool-change thinking guard fixes HTTP 400 signature errors (src/harness.ts).
