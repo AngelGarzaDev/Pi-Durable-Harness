@@ -48,3 +48,8 @@ Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev dep
 - Done: #wsdlg grouped into Model and limits / Tools and access / Rules / Files sections (public/index.html CSS + markup only; no app.js/server change). Tests: tests/workspace-dialog.test.ts (5). Full suite 605 tests, 592 pass, 5 pre-existing bwrap-env fail, 8 skipped.
 - Open: browser visual check of the folder dialog (needs sign-in). PR/merge pending.
 - Merged: PR #97 (merge commit e74c122). Still open: browser visual check of the folder dialog (needs sign-in).
+
+## agent_b: folder delete (branch agent/b-folder-delete)
+- Done: WS `folder-delete` (Option 1: runner files deleted, chats hidden with history kept, settings/pins/grants/voice dropped, re-auth + typed-name confirm). Files: runner/folder-delete.ts, runner/server.ts, src/folder-delete.ts, src/server.ts, public/index.html, public/app.js. Tests: tests/folder-delete.test.ts, tests/folder-delete-ws.test.ts, tests/workspace-dialog.test.ts (5 sections).
+- Verified (Orchestrator granted 2026-12-05): typecheck clean; targeted folder-delete tests 15/15 pass; full suite 615 tests, 602 pass, 5 fail, 8 skipped. The 5 fails are the known pre-existing bwrap-env failures (runner-mcp / runner-mcp-sandbox), same as clean main. Bash bug report: docs/BUG-BASH-SANDBOX.md.
+- Next: commit, PR, merge. Browser visual check needs sign-in.

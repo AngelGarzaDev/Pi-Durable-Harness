@@ -234,6 +234,12 @@ Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in
 - [x] WI1 Server: send `working` label in every view message, from pi.live.run (src/working.ts). Tests tests/working.test.ts.
 - [x] WI2 Browser: #working indicator above the composer, shown/hidden from the view label, with spinner CSS (public/working-view.js, public/app.js, public/index.html). Tests tests/working-view.test.ts. Verify: typecheck + test, commit, PR, merge.
 
+## Feature request: delete a folder from /workspace (agent_b, branch agent/b-folder-delete) (user chose Option 1: delete files on runner, hide its chats with history kept, drop settings/pins/grants/voice, re-auth required)
+- [x] FD1 Pure plan + runner delete: src/folder-delete.ts (planFolderDelete), runner/folder-delete.ts (symlink-safe, plain name only). Tests: tests/folder-delete.test.ts.
+- [x] FD2 Server WS `folder-delete`: validate, re-auth refusal + audit, runner first (failure = no state change), then hide chats, drop workspace config/pins/grants/voice, audit ok, move active chat. Tests: tests/folder-delete-ws.test.ts (real app + real runner; runner failure leaves state).
+- [x] FD3 Browser: Delete section in #wsdlg, typed-name confirm, folder-deleted handler. Tests: tests/workspace-dialog.test.ts (5 sections).
+- [x] FD4 Verify: typecheck clean; targeted 15/15 pass; full suite 615 tests, 602 pass, 5 fail (pre-existing bwrap-env, same as clean main), 8 skipped. Commit/PR/merge on agent/b-folder-delete next. Browser check needs sign-in.
+
 ## Feature request: organize/redesign the folder settings page (agent_b, branch agent/b-folder-settings) [~] agent_b agent/b-folder-settings
 - [x] FS1 Reorganize #wsdlg into labeled sections (Model and limits / Tools and access / Rules / Files) with section CSS; keep every id, form and app.js behaviour unchanged. Files: public/index.html. Verify: tests/workspace-dialog.test.ts.
 - [ ] FS2 Browser visual check on dev (needs sign-in).

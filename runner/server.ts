@@ -14,6 +14,7 @@ import { startEgress } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
+import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
@@ -229,6 +230,12 @@ function handleStageDiscard(body: { path?: unknown }): StageResult {
 	if (!path.startsWith(VIRTUAL_ROOT + "/") || !insideWorkspace(path)) return { ok: false, status: 400, error: "path is outside the workspace" };
 	return discardStaged(ROOT, toHost(path));
 }
+// Deletes one workspace folder and everything in it (runner/folder-delete.ts). No confinement scope applies here:
+// the app only calls this after the person re-entered the app token, for a folder a chat uses.
+function handleFolderDelete(body: { folder?: unknown }) {
+	const result = deleteWorkspaceFolder(ROOT, body?.folder);
+	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
+}
 
 function send(res: ServerResponse, status: number, body: unknown) {
 	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -418,6 +425,7 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/upload") return await handleUpload(req, res);
 		if (url.pathname === "/v1/stage/commit") return send(res, 200, stageReply(handleStageCommit(await readBody(req))));
 		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(handleStageDiscard(await readBody(req))));
+		if (url.pathname === "/v1/folder/delete") return send(res, 200, handleFolderDelete(await readBody(req)));
 		if (url.pathname === "/v1/git/bundle") return await handleGitBundle(await readBody(req), res);
 		if (url.pathname === "/v1/call") return send(res, 200, await handleCall(await readBody(req)));
 		if (url.pathname === "/v1/reader/open") return send(res, 200, await handleOpenReader(await readBody(req)));

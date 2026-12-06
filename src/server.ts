@@ -37,6 +37,7 @@ import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
 import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
 import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
+import { planFolderDelete } from "./folder-delete.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { PortalStore } from "./portal.js";
@@ -77,6 +78,8 @@ type ClientMessage =
 	| { type: "folder-order"; folders: string[] }
 	| { type: "workspace-agents-get"; folder: string }
 	| { type: "workspace-agents-save"; folder: string; text: string }
+	// Delete one workspace folder: its files on the runner, its chats hidden, its saved settings dropped. Needs re-auth.
+	| { type: "folder-delete"; folder: string }
 	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
@@ -618,6 +621,21 @@ async function makeFolder(name: string): Promise<boolean> {
 	}
 }
 
+// Deletes /workspace/<name> and everything in it on the runner. False when the runner refused or cannot be reached.
+async function deleteFolderOnRunner(name: string): Promise<boolean> {
+	try {
+		const r = await fetch(`${runnerUrl}/v1/folder/delete`, {
+			method: "POST",
+			headers: { authorization: `Bearer ${runnerToken}`, "content-type": "application/json" },
+			body: JSON.stringify({ folder: name }),
+		});
+		const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+		return r.ok && data.ok === true;
+	} catch {
+		return false;
+	}
+}
+
 // The workspace view: its instructions, its config (only the fields it sets), what those resolve to, and the MCP servers.
 async function workspaceReply(folder: string) {
 	const chats = Object.values(chatFolders).filter((f) => f === folder).length;
@@ -928,6 +946,46 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				await applyFolder(folder);
 				send(await workspaceReply(folder));
+			} else if (msg.type === "folder-delete") {
+				// Deletes a workspace folder: files on the runner first, then chats hidden and settings dropped (src/folder-delete.ts).
+				const folder = typeof msg.folder === "string" ? msg.folder : "";
+				const problem = checkFolderName(folder);
+				if (problem) return send({ type: "error", message: problem });
+				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
+				if (!isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "refused", detail: "not re-authenticated" });
+					return send(reauthRefusal("delete a folder"));
+				}
+				if (!(await deleteFolderOnRunner(folder))) return send({ type: "error", message: "Could not delete that folder on the runner." });
+				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
+				for (const id of plan.chatIds) { hiddenChats.add(id); delete chatFolders[id]; }
+				saveHiddenChats(config.dataDir, hiddenChats);
+				saveChatFolders(config.dataDir, chatFolders);
+				delete workspaceConfigs[folder];
+				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+				folderPins = plan.folderPins;
+				saveFolderPins(config.dataDir, folderPins);
+				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
+				delete voiceChats[folder];
+				saveVoiceChats();
+				folderRules.set(folder, "");
+				folderRules.forgetLegacy(folder);
+				auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
+				if (plan.chatIds.includes(String(active.id))) {
+					const visible = (await allConversations()).map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
+					const next = nextVisibleChat(visible, String(active.id));
+					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
+					if (target) await openChat(target);
+					else {
+						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+						titles[String(conv.id)] = "Chat";
+						saveTitles(config.dataDir, titles);
+						await applyChat(conv, conv.id);
+						await openChat(conv);
+					}
+				}
+				send({ type: "folder-deleted", folder });
+				send(await chatList());
 			} else if (msg.type === "review") {
 				// Answer review for this chat only. Takes effect on the next answer.
 				const patch: { on?: boolean; reviewerModel?: string | null; reviewerProvider?: string | null } = {};
