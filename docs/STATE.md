@@ -1,18 +1,16 @@
 # STATE
 
 ## Current (agent_b, branch agent/b-browser-gui-checks)
-- Dev rebind DONE 2026-12-06 (user "Go"): dev app recreated with `docker compose -p pi-durable-web-dev-verify up -d --no-deps app` only. Dev app now `0.0.0.0:18787->8787/tcp`, healthy; healthz ok on loopback AND LAN 192.168.1.10:18787. Dev runner/portal untouched. Prod `pi-durable-web-{app,runner,portal}-1` IDs/StartedAt unchanged, healthy, 8787 ok — prod untouched. See NOTES 2026-12-06 entries for root cause (`compose.yaml name: pi-durable-web` overrides project; never plain compose up in dev checkout).
-- Harness browser tool is public-sites only; it refused 127.0.0.1 earlier and LAN is also non-public, so sign-in GUI checks (PLAN SH2, FS2, G3, FD4, sidebar resize, portal re-auth) remain NOT done, not ticked. Dev stack is now LAN-reachable for a user browser / other GUI route decision.
-- Dev stack: TrueNAS checkout `/mnt/servicesTank/docker-volumes/pi/Pi-Durable-Web-Dev-Verify`, project `pi-durable-web-dev-verify`, containers `pi-durable-web-dev-verify-{app,runner,portal}`, port `0.0.0.0:18787`. Keep running. Prod/harness containers must not be touched by agent.
+- GUI checks DONE 2026-12-06 via agent-browser inside dev runner on TrueNAS (SSH host `truenas`, session gui3, HOME=/tmp/agent-browser-home/gui3, Chrome /opt/chrome/chrome). Dev stack: checkout `/mnt/servicesTank/docker-volumes/pi/Pi-Durable-Web-Dev-Verify`, project `pi-durable-web-dev-verify`, containers `pi-durable-web-dev-verify-{app,runner,portal}`, `0.0.0.0:18787`. Prod `pi-durable-web-{app,runner,portal}-1` untouched throughout.
+- Results: SH2 Settings 896x519 maxH 553 overflow auto. FS2 wsdlg sections all present (736x508). FD4 Delete section/hint verified, nothing deleted. Sidebar resize 256->288->256 via ArrowRight/Left, aria + localStorage. Portal re-auth: locked fields disabled, unlocked (token via DEV_TOKEN env, never printed) enabled, note shown, Scan disabled while host empty. G3 partial: dev has zero secrets, so grants box correctly hidden and no GitHub badges — ticked-checkbox state not shown (no delete-secret UI, won't fake a token).
+- Test artefacts in dev only: new chat "Chat" in folder `alpha` (created via UI to get the gear button), screenshot /tmp/wsdlg.png in runner. No code changes on this branch.
 
 ## Next step
-- User decision for GUI checks: open dev UI in own browser at http://192.168.1.10:18787 and sign in (app token in dev secrets, never print), or run agent-browser inside dev runner via SSH, or manual. Until sign-in GUI is actually done, do not tick GUI items.
-- Push/PR for this branch needs user approval.
+- G3 remainder needs a dev `github_repo_token` secret (user decision) or accept unit tests + conditional-UI check. Push/PR needs user approval.
 
 ## How to run / test
 - `npm run typecheck && npm test`: typecheck clean 2026-12-06. Suite: 684 tests, 679 pass, 2 pre-existing runner-browser fails, 3 skipped.
-- Health (TrueNAS): prod `http://127.0.0.1:8787/healthz`, dev `http://127.0.0.1:18787/healthz` and `http://192.168.1.10:18787/healthz`.
+- Health (TrueNAS): prod `http://127.0.0.1:8787/healthz`, dev `http://127.0.0.1:18787/healthz` and `http://192.168.1.10:18787/healthz` (all ok 2026-12-06).
 
 ## Known / needs user
-- Push/PR needs user approval. Never print/commit secrets.
-- Dev stack now binds 0.0.0.0 per user instruction; LAN users can reach it. Prod changes etc: see docs/IDEAS.md.
+- Never plain `docker compose up` in the dev checkout — `compose.yaml name: pi-durable-web` overrides the project. Always `docker compose -p pi-durable-web-dev-verify ...`. Never print/commit secrets.

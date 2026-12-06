@@ -113,14 +113,14 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 ## Per-project secret grants (user m01438)
 - [x] G1 Grant store (src/secret-grants.ts) + tests: default none, per folder, audit on change.
 - [x] G2 WS messages secret-grant-set (re-auth required) + secrets reply includes grants; tests.
-- [ ] G3 Secrets panel: per-folder checkboxes and sidebar GitHub badge are built and unit-tested (tests/secrets-ws.test.ts); browser check on dev still open.
+- [ ] G3 Secrets panel: per-folder checkboxes and sidebar GitHub badge are built and unit-tested (tests/secrets-ws.test.ts); browser partial 2026-12-06 (agent_b): dev has zero secrets so grants box correctly hidden, no badges shown; ticked-checkbox state still needs a dev github_repo_token (user decision, no delete-secret UI).
 - [x] G4 git push checks grant for the chat's folder; needs conversation id in tool context (see DESIGN.md).
 - [ ] G5 Decision: expose granted secrets to bash runs? Ask user first (DESIGN.md).
 
 - [x] Agent-branch push: git_push takes branch agent/<name>-<task> (or main); origin branch pushed after approval. Files: src/git-policy.ts, src/git-push.ts, src/push-approval.ts, runner/git-bundle.ts, runner/server.ts, public/push-view.js. Tests: tests/git-agent-branch.test.ts, tests/runner-http.test.ts. Branch agent/a-push-branch (agent_a).
 
 ## Sidebar resize (user request)
-- [x] agent_b agent/b-resize-chats: drag the border between the chats bar and the main column to change its width. Width saved in the browser (localStorage), clamped to 12–32 rem, arrow keys work on the handle. Files: public/index.html, public/chat-width.js (pure clamp/parse helpers), public/app.js, tests/chat-width.test.ts. Verify: unit tests for clamp and parse; static-files test serves the new module. (done; not yet browser-tested)
+- [x] agent_b agent/b-resize-chats: drag the border between the chats bar and the main column to change its width. Width saved in the browser (localStorage), clamped to 12–32 rem, arrow keys work on the handle. Files: public/index.html, public/chat-width.js (pure clamp/parse helpers), public/app.js, tests/chat-width.test.ts. Verify: unit tests for clamp and parse; static-files test serves the new module. Browser-tested 2026-12-06 (agent_b: ArrowRight 256->288, ArrowLeft restored, aria + localStorage chatsWidth).
 
 ## Plan: portal architecture rework (user m01542, 2026-12-05; review in NOTES)
 - [x] A1 Allowlist: model gets only mcp__portal__remote_exec (src/mcp.ts PORTAL_ALLOWED_TOOLS); hosts and local_exec not installed. Test tests/portal-mcp.test.ts.
@@ -170,7 +170,7 @@ Server http://192.168.1.10:8085 (see NOTES "Voice (audio.cpp) API probe"). STT c
 - [x] AA1 "Pushes without asking" is a per-chat setting: when on, git_push from that chat skips the approval card (the fast-forward check and transcript result still run). Approve card gets an "Allow always for this chat" choice (approve only, a rejection never turns it on). Turning it on or off needs the app token window; audited. Stored in DATA_DIR/push-allow.json (fail closed). Files: src/push-allowlist.ts, src/push-approval.ts, src/harness.ts, src/server.ts, public/push-view.js, public/app.js, public/index.html. Tests: tests/push-approval.test.ts (4 new). Branch agent/b-push-allow-always.
 
 ## Investigation: agent b UI change (user m02552, 2026-12-05)
-- [ ] Confirm in a logged-in browser that the portal re-auth and secrets forms show/hide as intended after 23048de. Findings and status in docs/STATE.md.
+- [x] Confirm in a logged-in browser that the portal re-auth and secrets forms show/hide as intended after 23048de. DONE 2026-12-06 (agent_b: locked=disabled, unlocked=enabled + note, Scan disabled while host empty).
 
 ## Goal: app binds 0.0.0.0 by default (user m02610, 2026-12-05)
 - [x] compose.yaml app port `${APP_BIND:-0.0.0.0}`; preflight default 0.0.0.0 as an ok line (not warn); tests/preflight.test.ts updated; UPGRADING section 3 rewritten. Suite 373/373. Dev redeployed: 0.0.0.0:8787, healthz ok, LAN address returns 200.
@@ -212,7 +212,7 @@ Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: abs
 
 ## Feature request: taller settings page (agent_b, 2026-12-05, branch agent/b-settings-height-clean)
 - [x] SH1 Global settings dialog: taller on desktop, scrolls inside and shrinks on small screens (public/index.html CSS).
-- [ ] SH2 Browser visual check on dev (needs sign-in).
+- [x] SH2 Browser visual check on dev DONE 2026-12-06 (agent_b, agent-browser in dev runner: Settings 896x519, maxH 553, overflow auto).
 
 ## Goal 13: browser tool for chats (started 2026-12-05, user request m00001)
 Ask: add the browser functionality of this harness (agent-browser CLI) to Pi Durable.
@@ -241,7 +241,7 @@ Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in
 - [x] FD1 Pure plan + runner delete: src/folder-delete.ts (planFolderDelete), runner/folder-delete.ts (symlink-safe, plain name only). Tests: tests/folder-delete.test.ts.
 - [x] FD2 Server WS `folder-delete`: validate, re-auth refusal + audit, runner first (failure = no state change), then hide chats, drop workspace config/pins/grants/voice, audit ok, move active chat. Tests: tests/folder-delete-ws.test.ts (real app + real runner; runner failure leaves state).
 - [x] FD3 Browser: Delete section in #wsdlg, typed-name confirm, folder-deleted handler. Tests: tests/workspace-dialog.test.ts (5 sections).
-- [x] FD4 Verify: typecheck clean; targeted 15/15 pass; full suite 615 tests, 602 pass, 5 fail (pre-existing bwrap-env, same as clean main), 8 skipped. Commit/PR/merge on agent/b-folder-delete next. Browser check needs sign-in.
+- [x] FD4 Verify: typecheck clean; targeted 15/15 pass; full suite 615 tests, 602 pass, 5 fail (pre-existing bwrap-env, same as clean main), 8 skipped. Browser check DONE 2026-12-06 (agent_b: Delete section + hint verified in wsdlg, nothing deleted).
 
 ## Bug: bash unavailable with Orchestrator off (agent_b, branch agent/b-bwrap-fix) — user chose Option 1: keep fail-closed, fix deployment
 - [x] BW1 runner/sandbox.ts: `--unshare-user-try` in sandboxArgvForDir (userns if allowed, CAP_SYS_ADMIN path if host blocks userns). compose.yaml + deploy/production/compose.yaml: runner `cap_add: [SYS_ADMIN]` (+ prod `seccomp=unconfined`, previously missing).
@@ -253,7 +253,7 @@ Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in
 
 ## Feature request: organize/redesign the folder settings page (agent_b, branch agent/b-folder-settings) [~] agent_b agent/b-folder-settings
 - [x] FS1 Reorganize #wsdlg into labeled sections (Model and limits / Tools and access / Rules / Files) with section CSS; keep every id, form and app.js behaviour unchanged. Files: public/index.html. Verify: tests/workspace-dialog.test.ts.
-- [ ] FS2 Browser visual check on dev (needs sign-in).
+- [x] FS2 Browser visual check on dev DONE 2026-12-06 (agent_b: wsdlg /workspace/alpha 736x508, all sections + controls present; test chat created in alpha).
 
 ## Main area redesign (2026-12-05, agent_a, branch agent/main-area-redesign)
 - [~] agent_a agent/main-area-redesign MA1 Plan + finished markup/CSS/JS written in docs/redesign (MAIN-AREA-REDESIGN.md, main-area.css, top.html, bottom.html, build.mjs, apply-code.py, mock.js, files/, shots/). Trial run reviewed: 657 tests pass, browser checked (status dot ok, popover, Settings dialog, Sign out, send, notice). Not applied to the app.
@@ -267,4 +267,4 @@ DONE 2026-12-05 on branch agent/a-scheduled-events: SE1a (bf78641) next-run math
 - [x] agent_b agent/b-discovery-dev-verify DOC1 STATE under-60 cleanup (docs-only; no code change). Files: docs/STATE.md (rewrite under 60 lines, keep DV1/branch/test facts, drop stale merged history), docs/PLAN.md (this claim), docs/NOTES.md (one-line decision). Verified 2026-12-06: `wc -l docs/STATE.md` = 21; `git diff --check` clean; targeted push/reauth suites 20/20. Do not touch existing harness containers.
 
 ## Browser GUI checks via harness browser (agent_b, 2026-12-06, branch agent/b-browser-gui-checks)
-- [~] agent_b agent/b-browser-gui-checks BG1 Attempted: harness browser works on public sites (example.com open + snapshot) but refuses non-public IPs, so it cannot reach the 127.0.0.1/LAN-only dev/prod stacks. Sign-in GUI items (SH2, FS2, G3, FD4, sidebar resize, portal re-auth/secrets investigation) remain open pending a public/tunnel dev URL or SSH agent-browser in the dev runner. Files: docs/STATE.md, docs/NOTES.md, docs/PLAN.md (docs only). Verify: browser open/snapshot on example.com; browser open on 127.0.0.1:18787 refused; typecheck clean; npm test 679 pass / 2 pre-existing fail.
+- [x] agent_b agent/b-browser-gui-checks BG1 DONE 2026-12-06: harness browser is public-only, so sign-in GUI was done with agent-browser inside the dev runner via SSH (session gui3). SH2/FS2/FD4/sidebar-resize/portal re-auth PASS; G3 partial (dev has no secrets, grants box hidden as designed). harness browser works on public sites (example.com open + snapshot) but refuses non-public IPs, so it cannot reach the 127.0.0.1/LAN-only dev/prod stacks. Sign-in GUI items (SH2, FS2, G3, FD4, sidebar resize, portal re-auth/secrets investigation) remain open pending a public/tunnel dev URL or SSH agent-browser in the dev runner. Files: docs/STATE.md, docs/NOTES.md, docs/PLAN.md (docs only). Verify: browser open/snapshot on example.com; browser open on 127.0.0.1:18787 refused; typecheck clean; npm test 679 pass / 2 pre-existing fail.
