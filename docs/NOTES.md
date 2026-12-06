@@ -1084,3 +1084,24 @@ Suggested changes (not made; need user decision):
 - Dev app was also stale (built before PR #75); rebuilt with `docker compose up -d --build`.
 - 2026-12-05 agent_a: pushed agent/a-fix-main (2325234, fast-forward, rebased on origin/main 14e2251). Opened PR #79 and merged it into main with a merge commit, sha 44cfa1bafb19db80dcb762b3c34ae072b2738248. Tests before merge: typecheck clean, npm test 570 pass.
 - 2026-12-05 agent_a: folder pin icon. 📌 emoji rendered in colour, unlike the monochrome ⚙ and + glyphs. Replaced with an inline SVG pushpin (currentColor, 1em) in public/app.js and CSS in public/index.html. Test: tests/folder-pins-ui.test.ts. Verified in the browser.
+
+## 2026-12-05 agent_c: tool-result collapse and tool-result history policy (branch agent/c-tool-view)
+Worktree: /var/home/angel/Pi/durable-web-tool-view (node_modules symlinked to the main checkout). Shared checkout was on agent/browser-tool, so this work did not touch it.
+
+### Request 1: collapse long tool blocks (done)
+- public/tool-view.js: collapsePlan(text) shows full text up to 8 lines and 500 chars; longer blocks show a preview plus "Show all (N lines, M chars)" / "Show less". Limits are constants COLLAPSE_MAX_LINES, COLLAPSE_MAX_CHARS.
+- Open state is kept in openTools (key = entry id + position) because render() rebuilds the transcript on every update.
+- Served via PUBLIC_FILES in src/server.ts (static allowlist test caught the missing entry).
+- Tests: tests/tool-view.test.ts (6). Full suite 577 pass. Not checked in a real browser (dev deploy is from main only; needs a merge first).
+
+### Request 2: should tool results stay in history on every turn? (determination, no code change)
+Current behaviour (verified in code): every tool-call and tool-result is in the transcript and in each request, in full, until billion-context folds it or compaction runs. Message threads are off (src/harness.ts withoutMessageThreads), so the full history is resent each request. Prompt caching covers the prefix, so a stable prefix is cheap (cache read) and any edit to an earlier entry invalidates the cache from that point onward.
+Anthropic guidance (platform.claude.com docs, read via search 2026-12-05): context editing (`clear_tool_uses_20250919`) clears old tool results server-side when the window fills; on-demand/threshold compaction (`compact_20260112`, default threshold 150,000 input tokens) is the primary strategy for long agentic runs; "Tool use with prompt caching" says a change at one level (tools, system, messages) invalidates that level and everything after it.
+Installed libraries: pi-ai and pi-durable 1.6.0 expose no context_management or clear_tool_uses option (grep of dist returned nothing). Server-side clearing would need a provider wrapper, not a flag.
+
+Recommendation (for user decision):
+1. Keep full tool results for the recent part of the chat (the model needs them to act on the last step). Do not resend every old large result forever.
+2. Replace old large results with a short stub (tool name, arguments, size, "re-run to see") only in batches, when the prefix is changing anyway (threshold compaction or a fold), so the cache is not broken on every turn.
+3. Prefer the existing billion-context fold for this, with the nudge at 60%/85% already in place; the gap is that folding relies on the model calling compress. A deterministic rule (stub results older than N rounds, applied at a threshold) would not need the model.
+4. Do not add server-side clearing until pi-ai exposes it; check again at each pi-ai upgrade (pinned, do not upgrade without asking).
+Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the default contextLimit remains the biggest single lever.
