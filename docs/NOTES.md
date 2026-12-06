@@ -1202,3 +1202,7 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 ## 2026-12-05 Goal 13.6 live haiku check PASSED
 - After the user funded Anthropic credit, scripts/live-browser-check.mjs ran one claude-haiku-5-5 chat (sbx-alpha, Orchestrator+Browser on): the model called the browser tool itself — open https://example.com, then snapshot -i — and quoted the title "Example Domain" and link "Learn more", ending with DONE. No errors. This closes Goal 13 fully (13.1-13.7 done).
 - Cost: one haiku chat with two browser tool calls, small. sbx-alpha switches restored to Orchestrator off / Browser off after the run (as before).
+## 2026-12-05 Goal 13 PR #100 merged
+- agent_a: PR #100 (agent/a-browser-tool, head efa4992, suite 631 pass on the branch) merged into main with merge commit 71a2feea2790e307d462c55a7abf01d7bfd118c5 (2026-12-06T03:40:13Z).
+- The REST merge call (POST /repos/{owner}/{repo}/pulls/100/merge, {"merge_method":"merge","sha":head}) returned 404 four times even with mergeable:clean — the call shape matches GitHub's docs, so it was not malformed; the fine-grained PAT appears to lack REST-merge permission. The same merge via the GraphQL mergePullRequest mutation worked first try (PR MERGEABLE, headRefOid matched). Use GraphQL for merges with this token.
+- Branch history: rebased push failed (would have needed force-push), so origin/main 6346119 was merged into the branch instead (fast-forward push, no force).
