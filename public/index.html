@@ -191,6 +191,24 @@ html:not(.voice-on) #chatsettings .voicectl { display: none; }
 #instrform .row { display: flex; align-items: center; gap: .5rem; }
 #instrform button { padding: .3rem .7rem; font-size: .85rem; }
 #instrmsg { color: var(--muted); font-size: .8rem; }
+/* Schedules (PLAN SE1): the form reuses the popover's .opt rows; the list is quiet hairline rows. */
+#schedform { display: flex; flex-direction: column; gap: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
+#schedform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#schedtext { width: 100%; min-height: 2.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+#schedtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+#schedform .row { display: flex; align-items: center; gap: .5rem; }
+#schedform button { padding: .3rem .7rem; font-size: .85rem; }
+#schedmsg { color: var(--muted); font-size: .8rem; }
+.sched-wd { display: flex; flex-wrap: wrap; gap: .35rem .6rem; font-size: .8rem; color: var(--muted); }
+.sched-wd label { display: inline-flex; align-items: center; gap: .25rem; cursor: pointer; }
+#schedlist { display: flex; flex-direction: column; padding: .2rem .5rem .4rem; }
+.sched-row { padding: .45rem 0; border-bottom: 1px solid var(--line); font-size: .85rem; }
+.sched-row:last-child { border-bottom: 0; }
+.sched-row .sched-title { color: var(--text); }
+.sched-row .sched-meta { color: var(--muted); font-size: .78rem; margin-top: .15rem; }
+.sched-row .sched-actions { display: flex; gap: .4rem; margin-top: .35rem; }
+.sched-row .sched-actions button { padding: .2rem .55rem; font-size: .78rem; }
+.sched-row.paused .sched-title { color: var(--muted); }
 .settings-head-actions { display: flex; align-items: center; gap: 1rem; }
 .keyrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0 0 .5rem; color: var(--muted); font-size: .85rem; }
 .keyrow input { width: 17rem; }
@@ -430,6 +448,26 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
           <textarea id="instrtext" rows="3" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
           <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
         </form>
+        <div class="opt-title">Schedules for this chat</div>
+        <form id="schedform" title="Send this prompt to this chat on a schedule. It lands as your message; a busy chat queues it.">
+          <label for="schedtext">Prompt</label>
+          <textarea id="schedtext" rows="2" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Prompt to send on each run"></textarea>
+          <label class="opt"><span>Repeats</span>
+            <select id="schedkind">
+              <option value="every">Every interval</option>
+              <option value="daily">Daily at…</option>
+              <option value="weekly">Weekly on…</option>
+            </select>
+          </label>
+          <label class="opt" id="sched-every-row"><span>Every</span><span><input id="schedminutes" type="number" min="1" step="1" value="60" style="width:4.5rem"> minutes</span></label>
+          <label class="opt sched-when-row" hidden><span>At</span><input id="schedtime" type="time" value="09:00"></label>
+          <label class="opt sched-when-row" hidden><span>Time zone</span><input id="schedtz" type="text" placeholder="Europe/London" autocomplete="off"></label>
+          <div class="opt sched-wd-row" hidden><span>Days</span><span class="sched-wd">
+            <label><input type="checkbox" class="schedwd" value="1">Mon</label><label><input type="checkbox" class="schedwd" value="2">Tue</label><label><input type="checkbox" class="schedwd" value="3">Wed</label><label><input type="checkbox" class="schedwd" value="4">Thu</label><label><input type="checkbox" class="schedwd" value="5">Fri</label><label><input type="checkbox" class="schedwd" value="6">Sat</label><label><input type="checkbox" class="schedwd" value="7">Sun</label>
+          </span></div>
+          <div class="row"><button type="submit">Add schedule</button> <span id="schedmsg"></span></div>
+        </form>
+        <div id="schedlist"></div>
       </div>
     </details>
     <button type="button" id="globalbtn" class="ghost" title="Settings for every chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
