@@ -4,6 +4,7 @@ import {
 	DEFAULT_MAX_CONTINUES,
 	HARD_MAX_CONTINUES,
 	KEEP_GOING_MARK,
+	KEEP_GOING_PROMPT,
 	KEEP_GOING_TEXT,
 	clampMaxContinues,
 	countContinues,
@@ -11,13 +12,24 @@ import {
 	endsWithDone,
 } from "../src/keep-going.ts";
 
-test("DONE must be the last non-empty line, exactly", () => {
+test("DONE must be the last non-empty line, alone as a word", () => {
 	assert.equal(endsWithDone("All steps finished.\nDONE"), true);
 	assert.equal(endsWithDone("Result: 4\n  DONE  \n\n"), true);
 	assert.equal(endsWithDone("DONE\nMore work follows"), false);
 	assert.equal(endsWithDone("I am DONE with this."), false);
-	assert.equal(endsWithDone("done"), false);
 	assert.equal(endsWithDone(""), false);
+});
+
+test("DONE detection tolerates markdown, case and a trailing full stop", () => {
+	// Models dress the marker up; a finished task must not be prodded just for that.
+	assert.equal(endsWithDone("done"), true);
+	assert.equal(endsWithDone("Done"), true);
+	assert.equal(endsWithDone("**DONE**"), true);
+	assert.equal(endsWithDone("`DONE`"), true);
+	assert.equal(endsWithDone("DONE."), true);
+	assert.equal(endsWithDone("All finished\n**Done.**"), true);
+	assert.equal(endsWithDone("DONE working on it"), false);
+	assert.equal(endsWithDone("Task DONE"), false);
 });
 
 test("a finished answer stops the loop", () => {
@@ -51,6 +63,18 @@ test("max continues is clamped to 1..20 with default 5", () => {
 	assert.equal(clampMaxContinues(-3), 1);
 	assert.equal(clampMaxContinues(7.9), 7);
 	assert.equal(clampMaxContinues(500), HARD_MAX_CONTINUES);
+});
+
+test("the continuation does not assert the task is unfinished", () => {
+	assert.doesNotMatch(KEEP_GOING_TEXT, /not finished yet/);
+	assert.match(KEEP_GOING_TEXT, /If the task is complete/);
+	assert.match(KEEP_GOING_TEXT, /If it is not complete yet, continue/);
+});
+
+test("the prompt tells the model to put DONE alone on the last line", () => {
+	assert.match(KEEP_GOING_PROMPT, /last line containing only DONE/);
+	assert.match(KEEP_GOING_PROMPT, /nothing after it/);
+	assert.match(KEEP_GOING_PROMPT, /do not write DONE/);
 });
 
 test("countContinues counts marked messages since the latest real request", () => {
