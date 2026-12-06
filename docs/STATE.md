@@ -39,4 +39,4 @@ Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev dep
 - Next: per-message ref tags (BILLION-CONTEXT-PORT §2); decision on stubbing old tool results; browser check and dev deploy of tool-view collapse (PR #82).
 
 ## agent_b: working indicator (branch agent/b-working-indicator)
-- Done: server-driven working indicator (src/working.ts, public/working-view.js). Suite on rebased head to be run before merge. Browser visual check not done (needs sign-in).
+- Done: server-driven working indicator (src/working.ts, public/working-view.js). Rebased onto e8e1a26; typecheck clean, working tests 9/9, full suite 587 pass / 5 pre-existing bwrap-env failures (same on clean main). Shipping as agent/b-working-indicator-2 (PR #91 superseded; push tool refuses force-push of rebased branch). Browser visual check not done (needs sign-in).
