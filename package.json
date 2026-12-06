@@ -12,7 +12,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "node --import tsx src/server.ts",
     "start:runner": "node --import tsx runner/server.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.runner.json --noEmit",
     "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {

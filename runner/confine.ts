@@ -1,7 +1,7 @@
 // Per-chat confinement. A chat in folder F may only touch /workspace/F. A folder with the "orchestrator" switch
 // on may touch the whole workspace (its parent and all subdirectories). Pure functions, no I/O except the
 // symlink-aware check delegated to insideRoot.
-import { insideRoot } from "./guard.ts";
+import { insideRoot } from "./guard.js";
 
 // `internet` (optional, absent = off) lets a sandboxed command reach the internet through the filtered proxy
 // (runner/egress.ts). It has no effect on an orchestrator, which is not sandboxed.
