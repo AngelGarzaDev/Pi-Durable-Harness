@@ -79,3 +79,15 @@ runner `security_opt` in compose.yaml + deploy/production/compose.yaml adds `app
 `cap_add: [SYS_ADMIN]` and the Dockerfile setcap/libcap2-bin are removed. The runner keeps non-root,
 cap_drop ALL, no-new-privileges, read-only rootfs and no credentials; the sandbox argv and fail-closed
 probe are unchanged. Still to confirm: typecheck + suite, PR/merge, redeploy, confined bash check.
+
+## Addendum 3 (2026-12-06, agent_b): sandbox fixed, but confined+internet bash crashed the runner handler (tmpdir not imported)
+After the BW5 redeploy the probe passed, but bash with Orchestrator off returned
+"runner closed the connection before the command finished" instead of running. Runner log:
+`ReferenceError: tmpdir is not defined at egressSetup (/app/runner/server.ts:309:30) at runSandboxed (:323) at handleExec (:366)`.
+runner/server.ts used `tmpdir()` in egressSetup() with no `node:os` import. It had never been reached in
+production because the sandbox probe failed first; it runs only for confined chats with internet on,
+and this folder has internet on. Missed because tsconfig.json includes only src/ (runner/ is never
+typechecked) and no test covered egressSetup. Fix (branch agent/b-bwrap-tmpdir): add the import, plus
+a regression test in tests/runner-confine.test.ts (confined + internet:true). Still to confirm:
+typecheck + suite (needs Orchestrator on — this chat's bash still runs on the pre-fix runner, so it
+crashes), PR/merge, redeploy, confined bash check.
