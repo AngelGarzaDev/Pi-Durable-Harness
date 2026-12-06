@@ -1,7 +1,5 @@
-## agent_b: goals 1-3 (2026-12-06, branch agent/b-ref-note-merge-record)
-- Verified complete on current main: turn-limit notice (src/notice.ts, #notice, tests/notice.test.ts), steer timing (tests/steer.test.ts + tooltip text), review tasks (src/review.ts, tests/review.test.ts). All live-checked and logged in NOTES 2026-11-22.
-- Re-verified today: goal tests 15/15 pass; full suite 662 tests, 621 pass, 27 fail, 14 skipped — the 27 are the known runner-env fails (NOTES line 1255, reproduced on clean main). `npm run typecheck` panics in this sandbox (typescript-go /proc/self/exe, also known) — needs a non-sandbox run.
-- Next: merge this record commit (PR to main), then stop per mission. Dev redeploy of the ref-note fix still open (see below); docker unavailable here.
+## agent_b: goals 1-3 done + Docker-on-TrueNAS permission (2026-12-06, branch agent/b-agents-docker-permission)
+- Goals 1-3 verified complete and merged to main (PR #131, merge commit 8a5cb4c): turn-limit notice, steer timing, review tasks. Goal tests 15/15; full suite 621 pass / 27 known runner-env fail / 14 skipped; fresh typecheck run still needed (sandbox typescript-go panic).
 
 ## agent_b: ref-note parroting fix MERGED (PR #123, merge commit 69916768)
 ## agent_a: scheduled/recurring events (SE1 DONE, branch agent/a-scheduled-events, 2026-12-05)
