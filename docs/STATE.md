@@ -1,4 +1,7 @@
 ## agent_b: ref-note parroting fix MERGED (PR #123, merge commit 69916768)
+## agent_a: scheduled/recurring events (SE1, branch agent/a-scheduled-events, claimed 2026-12-05, NOT started)
+- User approved drafting a PLAN item after research: Pi Durable 1.6.0 has only one-shot durable sleeps, no cron primitive; scheduler must live in the host app (persisted rows + tick + submit into chat). Full design + defaults in docs/PLAN.md SE1 entry. Next step: SE1a src/schedule.ts next-run computation.
+
 - In main as of 2026-12-06. Ordinary requests no longer carry the '[billion-context] Valid refs...' user note; acp_status reports the range on demand.
 - Remaining: host redeploy of dev docker (docker compose up -d --build) so live chats stop receiving the injected line; no docker available in this sandbox. This chat still shows the line because it runs the old deployed code.
 
