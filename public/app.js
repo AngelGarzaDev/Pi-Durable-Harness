@@ -529,10 +529,15 @@ function handleMessage(e) {
 		if (wsdlg.open) {
 			wsCfgMsg.textContent = msg.message;
 			wsAgentsMsg.textContent = msg.message;
+			if (wsDeleteMsg) wsDeleteMsg.textContent = msg.message;
 		}
 	} else if (msg.type === "chat-instructions") {
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = msg.instructions ? "Saved. Applies from the next request." : "Cleared for this chat.";
+	} else if (msg.type === "folder-deleted") {
+		if (msg.folder === wsFolder) wsdlg.close();
+		newMsg.textContent = "Deleted folder " + msg.folder + ".";
+		status.textContent = "connected";
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
@@ -1048,6 +1053,8 @@ const wsOrch = document.getElementById("wsorch");
 const wsInternet = document.getElementById("wsinternet");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
+const wsDeleteMsg = document.getElementById("wsdeletemsg");
+const wsDeleteHint = document.getElementById("wsdeletehint");
 let wsFolder = "";
 let wsMcpNames = [];
 function openWorkspace(folder) {
@@ -1095,7 +1102,16 @@ function showWorkspace(msg) {
 		wsMcp.appendChild(label);
 	}
 	wsCfgMsg.textContent = msg.warning ? msg.warning : "";
+	if (wsDeleteHint) wsDeleteHint.textContent = `Deletes /workspace/${msg.folder} and everything in it. ${msg.chats} chat(s) in this folder will be hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.`;
+	if (wsDeleteMsg) wsDeleteMsg.textContent = "";
 }
+document.getElementById("wsdelete").onclick = () => {
+	if (!wsFolder) return;
+	const typed = prompt(`Type the folder name to delete /workspace/${wsFolder} and everything in it. Chats in it will be hidden. This cannot be undone.`);
+	if (typed !== wsFolder) return;
+	wsDeleteMsg.textContent = "Deleting…";
+	ws.send(JSON.stringify({ type: "folder-delete", folder: wsFolder }));
+};
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== wsFolder) return;
 	wsAgents.value = msg.found ? msg.text : "";
