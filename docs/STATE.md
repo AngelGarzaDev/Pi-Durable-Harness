@@ -1,3 +1,8 @@
+## agent_b: goals 1-3 (2026-12-06, branch agent/b-ref-note-merge-record)
+- Verified complete on current main: turn-limit notice (src/notice.ts, #notice, tests/notice.test.ts), steer timing (tests/steer.test.ts + tooltip text), review tasks (src/review.ts, tests/review.test.ts). All live-checked and logged in NOTES 2026-11-22.
+- Re-verified today: goal tests 15/15 pass; full suite 662 tests, 621 pass, 27 fail, 14 skipped — the 27 are the known runner-env fails (NOTES line 1255, reproduced on clean main). `npm run typecheck` panics in this sandbox (typescript-go /proc/self/exe, also known) — needs a non-sandbox run.
+- Next: merge this record commit (PR to main), then stop per mission. Dev redeploy of the ref-note fix still open (see below); docker unavailable here.
+
 ## agent_b: ref-note parroting fix MERGED (PR #123, merge commit 69916768)
 - In main as of 2026-12-06. Ordinary requests no longer carry the '[billion-context] Valid refs...' user note; acp_status reports the range on demand.
 - Remaining: host redeploy of dev docker (docker compose up -d --build) so live chats stop receiving the injected line; no docker available in this sandbox. This chat still shows the line because it runs the old deployed code.
