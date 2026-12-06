@@ -25,6 +25,12 @@ test("sandboxArgv binds only the chat's folder at its virtual path /workspace/<f
 	assert.equal(argv[argv.indexOf("--") + 1], "/bin/sh");
 });
 
+test("sandboxArgv asks for a user namespace but does not fail without one (host may block userns)", () => {
+	const argv = sandboxArgv(ROOT, { folder: "alpha", orchestrator: false }, "/bin/sh", ["-c", "ls"], "bwrap")!;
+	assert.ok(argv.includes("--unshare-user-try"), "--unshare-user-try: userns if allowed, CAP_SYS_ADMIN path if blocked");
+	assert.ok(!argv.includes("--unshare-user"), "not --unshare-user: that hard-fails where userns is blocked");
+});
+
 test("sandboxArgv mounts no fresh /proc and binds /dev from the host (container-safe)", () => {
 	const argv = sandboxArgv(ROOT, { folder: "alpha", orchestrator: false }, "/bin/sh", ["-c", "ls"], "bwrap")!;
 	assert.ok(!argv.includes("--proc"), "no --proc: the runner container refuses it");
@@ -47,7 +53,7 @@ test("sandboxArgv is not used for an orchestrator or an invalid scope", () => {
 
 const bwrapOk = (() => {
 	try {
-		execFileSync("bwrap", ["--unshare-user", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		execFileSync("bwrap", ["--unshare-user-try", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
 		return true;
 	} catch {
 		return false;

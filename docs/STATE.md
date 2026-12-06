@@ -51,5 +51,11 @@ Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev dep
 
 ## agent_b: folder delete (branch agent/b-folder-delete)
 - Done: WS `folder-delete` (Option 1: runner files deleted, chats hidden with history kept, settings/pins/grants/voice dropped, re-auth + typed-name confirm). Files: runner/folder-delete.ts, runner/server.ts, src/folder-delete.ts, src/server.ts, public/index.html, public/app.js. Tests: tests/folder-delete.test.ts, tests/folder-delete-ws.test.ts, tests/workspace-dialog.test.ts (5 sections).
-- Verified (Orchestrator granted 2026-12-05): typecheck clean; targeted folder-delete tests 15/15 pass; full suite 615 tests, 602 pass, 5 fail, 8 skipped. The 5 fails are the known pre-existing bwrap-env failures (runner-mcp / runner-mcp-sandbox), same as clean main. Bash bug report: docs/BUG-BASH-SANDBOX.md.
-- Next: commit, PR, merge. Browser visual check needs sign-in.
+- Verified (Orchestrator granted 2026-12-05): typecheck clean; targeted folder-delete tests 15/15 pass; full suite 615 tests, 602 pass, 5 fail, 8 skipped. The 5 fails were the known pre-existing bwrap-env failures (runner-mcp / runner-mcp-sandbox), same as clean main. Bash bug report: docs/BUG-BASH-SANDBOX.md.
+- Merged: PR #99 (merge commit 090f9f7). Browser visual check still pending (needs sign-in).
+
+## agent_b: bwrap bash fix (branch agent/b-bwrap-fix)
+- User chose Option 1 (keep fail-closed, fix deployment): runner/sandbox.ts now uses --unshare-user-try; compose.yaml + deploy/production/compose.yaml runner gets cap_add SYS_ADMIN (prod also seccomp=unconfined, previously missing).
+- Root cause: host blocks unprivileged user namespaces, so bwrap could not create namespaces non-root without CAP_SYS_ADMIN. Probe still fail-closed if neither works. Details: docs/BUG-BASH-SANDBOX.md (Resolution).
+- Verified: typecheck clean; npm test 616 tests, 603 pass, 0 fail, 13 skipped (bwrap-dependent MCP tests now skip in envs where the sandbox probe cannot run, instead of failing).
+- Next: commit, PR, merge, redeploy dev docker and confirm confined bash runs. If SYS_ADMIN does not take effect for the non-root runner user on this host, operator must allow unprivileged userns.
