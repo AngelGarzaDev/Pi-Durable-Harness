@@ -59,3 +59,23 @@ Still to confirm: rebuild + redeploy dev (and prod if used), then a confined bas
 If bwrap still gets Permission denied after the file cap, the remaining suspect is AppArmor/SELinux on the host
 denying SYS_ADMIN inside the container; the host-side alternative is then to allow unprivileged user namespaces
 (e.g. `kernel.apparmor_restrict_unprivileged_userns=0` on Debian/TrueNAS), keeping the sandbox fail-closed.
+
+## Addendum 2 (2026-12-06, agent_b): file cap is a dead end — AppArmor docker-default is the blocker; apparmor=unconfined fixes it
+After the PR #107 redeploy, confined bash was still refused even though `getcap /usr/bin/bwrap` showed
+`cap_sys_admin=ep` (new image running). One-off containers on TrueNAS isolated it:
+- With `--cap-add SYS_ADMIN` + `apparmor=unconfined`: bwrap died `Unexpected capabilities but not setuid,
+  old file caps config?` — bwrap refuses a non-setuid binary with effective caps. The file-cap approach
+  cannot work for bwrap (and compose's `no-new-privileges:true` would block the cap anyway).
+- Without `--cap-add`: `exec: bwrap: Operation not permitted` — exec of the file-cap binary fails when
+  SYS_ADMIN is not in the bounding set, which confounded the userns test.
+- `docker inspect` confirmed AppArmorProfile `docker-default` for the runner (SecurityOpt only
+  no-new-privileges + seccomp=unconfined; Docker applies docker-default automatically), and aa-status
+  listed the runner under docker-default. That profile blocks namespace creation for container processes.
+- Proof: one-off container with a cap-free bwrap copy (`cp` to /tmp + `setcap -r`; `getcap` prints
+  nothing) + `apparmor=unconfined` + `seccomp=unconfined` and the probe argv printed `sandbox-ok`.
+  The user-namespace path (`--unshare-user-try`) works once AppArmor is out of the way.
+Fix (branch agent/b-bwrap-apparmor, implemented 2026-12-06, pending test/commit while Orchestrator off):
+runner `security_opt` in compose.yaml + deploy/production/compose.yaml adds `apparmor=unconfined`;
+`cap_add: [SYS_ADMIN]` and the Dockerfile setcap/libcap2-bin are removed. The runner keeps non-root,
+cap_drop ALL, no-new-privileges, read-only rootfs and no credentials; the sandbox argv and fail-closed
+probe are unchanged. Still to confirm: typecheck + suite, PR/merge, redeploy, confined bash check.
