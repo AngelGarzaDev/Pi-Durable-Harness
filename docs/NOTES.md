@@ -1165,3 +1165,10 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - Verify (docs-only, no code touched): npm run typecheck exit 0; npm test 600 tests, 587 pass, 5 fail, 8 skipped. The 5 fails are the known pre-existing bwrap-env failures (runner-mcp / runner-mcp-sandbox: "Creating new namespace failed: Permission denied" in this container), identical on clean origin/main.
 
 - Merged: PR #95 (agent/b-confinement-docs, head a1cdbed) into main, merge commit a99f1ca869559374a6715f5421a47be8076c81bd.
+
+## 2026-12-05 agent_b: folder settings page redesign (branch agent/b-folder-settings)
+- Request: organize/redesign the folder settings page (the per-folder #wsdlg workspace dialog, not global Settings).
+- Change (public/index.html only, no app.js/server change): flat list grouped into four labeled sections — Model and limits (2-col grid: model, thinking, context limit, max tool rounds), Tools and access (MCP servers, voice tools, orchestrator, internet as checklist rows), Rules — AGENTS.md, Files — upload. Each section is a .ws-section panel; headings label sections via aria-labelledby. Footer now says Save applies settings + AGENTS.md and uploads start on file choice (old text "Saves both sections above" was wrong about uploads, which trigger on change).
+- No behaviour change: every id/form kept exactly once; wssaveall still submits wscfgform + wsagentsform. The internet label keeps its exact title-first markup (tests/orchestrator-ui.test.ts regex) and is styled via `label[title]` selector instead of a class, so no existing test was edited.
+- Tests: tests/workspace-dialog.test.ts (5: section order/headings, ids exactly once, control-in-section, save-both + footer wording, aria labels). Verify: typecheck clean; targeted 14/14 pass (workspace-dialog + settings-gui + orchestrator-ui); full npm test 605 tests, 592 pass, 5 fail, 8 skipped — the 5 are the known pre-existing bwrap-env failures (runner-mcp / runner-mcp-sandbox), same as on clean main.
+- Browser visual check not done (needs sign-in).

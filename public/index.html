@@ -88,6 +88,24 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 dialog h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 #wsfooter { position: sticky; bottom: -1rem; margin: 1rem -1rem -1rem; padding: .75rem 1rem; background: var(--panel); border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 #wsfooter .muted { font-size: .85rem; }
+/* Folder (workspace) settings: grouped sections instead of one flat list. */
+#wsdlg { width: min(46rem, 94vw); text-align: left; overflow-y: auto; }
+#wsdlg .ws-head { margin-bottom: .75rem; }
+#wsdlg .ws-head h2 { margin-bottom: .3rem; }
+#wsdlg .ws-head .muted { margin: 0; }
+.ws-section { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: .75rem .9rem; margin: 0 0 .75rem; }
+.ws-section > h3 { font-size: .95rem; margin: 0 0 .35rem; }
+.ws-section > .hint, #wsdlg .ws-section > .muted { font-size: .85rem; margin: 0 0 .6rem; }
+.ws-section .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+.ws-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .9rem; }
+.ws-grid label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.ws-section fieldset { margin: 0 0 .6rem; }
+.ws-section fieldset legend { font-weight: 600; padding: 0 .25rem; }
+.ws-check, #wsdlg .ws-section > label[title] { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--border); }
+.ws-check input, #wsdlg .ws-section > label[title] input { margin-top: .25rem; }
+.ws-check .muted { font-size: .85rem; }
+.wsmcp-row { display: flex; gap: .4rem; align-items: center; padding: .2rem 0; }
+@media (max-width: 40rem) { .ws-grid { grid-template-columns: 1fr; } }
 #aboutdlg ul { padding-left: 1.2rem; }
 #aboutdlg li { margin-bottom: .6rem; }
 dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; font: inherit; }
@@ -232,34 +250,46 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #transcript { min-height: 50vh; }
 }
 </style>
-<dialog id="wsdlg">
-  <h2 id="wstitle">Workspace</h2>
-  <p class="muted">Defaults for every chat in this workspace. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
+<dialog id="wsdlg" aria-labelledby="wstitle">
+  <div class="ws-head">
+    <h2 id="wstitle">Workspace</h2>
+    <p class="muted">Defaults for every chat in this folder. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
+  </div>
   <form id="wscfgform">
-    <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
-    <label>Thinking <select id="wsthinking"></select></label>
-    <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="global"></label>
-    <label>Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="global"></label>
-    <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
-    <label><input type="checkbox" id="wsvoice"> Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</label>
-    <label><input type="checkbox" id="wsorch"> Orchestrator: chats in this folder may use the whole workspace (the parent folder and every other folder). Off (default): a chat sees only its own folder.</label>
-    <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers.</label>
+    <section class="ws-section" aria-labelledby="wsmodel-h">
+      <h3 id="wsmodel-h">Model and limits</h3>
+      <p class="muted hint">These override the global Settings for chats in this folder only.</p>
+      <div class="ws-grid">
+        <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
+        <label>Thinking <select id="wsthinking"></select></label>
+        <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="global"></label>
+        <label>Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="global"></label>
+      </div>
+    </section>
+    <section class="ws-section" aria-labelledby="wsaccess-h">
+      <h3 id="wsaccess-h">Tools and access</h3>
+      <p class="muted hint">What chats in this folder may use. Changes apply from the next request.</p>
+      <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
+      <label class="ws-check"><input type="checkbox" id="wsvoice"> <span>Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</span></label>
+      <label class="ws-check"><input type="checkbox" id="wsorch"> <span>Orchestrator: chats in this folder may use the whole workspace (the parent folder and every other folder). Off (default): a chat sees only its own folder.</span></label>
+      <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers.</span></label>
+    </section>
     <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
   </form>
-  <form id="wsagentsform">
-    <h3>Rules: AGENTS.md in this folder</h3>
+  <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
+    <h3 id="wsrules-h">Rules — AGENTS.md in this folder</h3>
     <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it.</p>
     <textarea id="wsagents" rows="8" maxlength="8000" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
     <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg"></span></div>
   </form>
-  <form id="wsuploadform">
-    <h3>Upload files or a folder to this workspace</h3>
+  <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
+    <h3 id="wsfiles-h">Files — upload to this workspace</h3>
     <p class="muted">Files are saved in the workspace folder. If a name is taken, it is saved as name-2, name-3 and so on. No size limit per file. A folder keeps its structure inside the workspace folder; files that already exist get the -2 names.</p>
     <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg"></span></div>
     <div class="row"><label>Folder <input type="file" id="wsuploaddir" webkitdirectory multiple></label> <button type="button" class="uploadcancel" hidden>Cancel upload</button></div>
   </form>
   <div id="wsfooter">
-    <span class="muted">Saves both sections above.</span>
+    <span class="muted">Save applies the settings and AGENTS.md above. Uploads start as soon as you choose a file.</span>
     <span class="wsfoot-buttons"><button type="button" id="wssaveall">Save</button> <button type="button" id="wsclose">Close</button></span>
   </div>
 </dialog>

@@ -43,3 +43,7 @@ Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev dep
 
 ## agent_b: confinement docs C6 (branch agent/b-confinement-docs)
 - Docs only: DESIGN.md confinement section rewritten for the shipped bwrap sandbox + per-folder internet egress proxy; NOTES entry added; PLAN C6 ticked. Verified: typecheck exit 0; npm test 600 tests, 587 pass, 5 fail (pre-existing bwrap-env, same on clean main), 8 skipped. Next: commit, PR, merge.
+
+## agent_b: folder settings redesign (branch agent/b-folder-settings)
+- Done: #wsdlg grouped into Model and limits / Tools and access / Rules / Files sections (public/index.html CSS + markup only; no app.js/server change). Tests: tests/workspace-dialog.test.ts (5). Full suite 605 tests, 592 pass, 5 pre-existing bwrap-env fail, 8 skipped.
+- Open: browser visual check of the folder dialog (needs sign-in). PR/merge pending.

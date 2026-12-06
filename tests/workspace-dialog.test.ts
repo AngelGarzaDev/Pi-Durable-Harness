@@ -1,0 +1,63 @@
+// Folder (workspace) settings dialog: grouped sections, every control still present once, save behaviour unchanged.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "..");
+const html = readFileSync(join(root, "public/index.html"), "utf8");
+const js = readFileSync(join(root, "public/app.js"), "utf8");
+
+const dlg = html.slice(html.indexOf('<dialog id="wsdlg"'), html.indexOf("</dialog>", html.indexOf('<dialog id="wsdlg"')));
+
+test("the folder dialog is grouped into the four labeled sections in order", () => {
+	const headings = [...dlg.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
+	assert.deepEqual(headings, [
+		"Model and limits",
+		"Tools and access",
+		"Rules — AGENTS.md in this folder",
+		"Files — upload to this workspace",
+	]);
+	assert.match(dlg, /class="ws-section"/);
+	assert.match(html, /\.ws-section \{/);
+	assert.match(html, /\.ws-grid \{/);
+	assert.match(html, /\.ws-check, #wsdlg \.ws-section > label\[title\] \{/);
+});
+
+test("every control app.js uses for the folder dialog exists exactly once", () => {
+	const ids = [
+		"wsdlg", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking",
+		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsorch", "wsinternet",
+		"wsagentsform", "wsagents", "wsagentsmsg", "wsuploadform", "wsupload",
+		"wsuploadmsg", "wsuploaddir", "wsfooter", "wssaveall", "wsclose",
+	];
+	for (const id of ids) {
+		const n = [...html.matchAll(new RegExp(`id="${id}"`, "g"))].length;
+		assert.equal(n, 1, `#${id} should appear once, found ${n}`);
+	}
+});
+
+test("each control sits in its own section", () => {
+	const slice = (from: string, to: string) => dlg.slice(dlg.indexOf(from), dlg.indexOf(to));
+	const model = slice("Model and limits", "Tools and access");
+	for (const id of ["wsmodel", "wsthinking", "wslimit", "wsmaxturns"]) assert.match(model, new RegExp(`id="${id}"`), `#${id} in Model and limits`);
+	const access = slice("Tools and access", "Rules — AGENTS.md");
+	for (const id of ["wsmcp", "wsvoice", "wsorch", "wsinternet"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
+	const rules = slice("Rules — AGENTS.md", "Files — upload");
+	assert.match(rules, /id="wsagents"/);
+	const files = dlg.slice(dlg.indexOf("Files — upload"));
+	for (const id of ["wsupload", "wsuploaddir"]) assert.match(files, new RegExp(`id="${id}"`), `#${id} in Files`);
+});
+
+test("Save still submits both forms, and the footer says uploads are not saved by Save", () => {
+	assert.match(js, /getElementById\("wscfgform"\)\.requestSubmit\(\)/);
+	assert.match(js, /getElementById\("wsagentsform"\)\.requestSubmit\(\)/);
+	assert.match(dlg, /Save applies the settings and AGENTS\.md above\. Uploads start as soon as you choose a file\./);
+});
+
+test("the section headings are labelled by their sections for screen readers", () => {
+	for (const h of ["wsmodel-h", "wsaccess-h", "wsrules-h", "wsfiles-h"]) {
+		assert.match(dlg, new RegExp(`aria-labelledby="${h}"`), `section labelled by ${h}`);
+		assert.match(dlg, new RegExp(`id="${h}"`), `#${h} exists`);
+	}
+});
