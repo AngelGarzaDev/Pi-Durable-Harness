@@ -47,3 +47,4 @@ Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev dep
 ## agent_b: folder settings redesign (branch agent/b-folder-settings)
 - Done: #wsdlg grouped into Model and limits / Tools and access / Rules / Files sections (public/index.html CSS + markup only; no app.js/server change). Tests: tests/workspace-dialog.test.ts (5). Full suite 605 tests, 592 pass, 5 pre-existing bwrap-env fail, 8 skipped.
 - Open: browser visual check of the folder dialog (needs sign-in). PR/merge pending.
+- Merged: PR #97 (merge commit e74c122). Still open: browser visual check of the folder dialog (needs sign-in).
