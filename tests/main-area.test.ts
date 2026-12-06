@@ -1,0 +1,72 @@
+// Main area layout (redesign 2026-12): a slim header, Chat options as a popover, one-line tool rows, and a composer
+// whose run controls only show while a run is in progress. Static checks on public/index.html and public/app.js.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { toolSummary } from "../public/tool-view.js";
+
+const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+const between = (open: string, close: string) => {
+	const start = html.indexOf(open);
+	assert.ok(start >= 0, `${open} is in the page`);
+	const end = html.indexOf(close, start);
+	assert.ok(end > start, `${open} is closed by ${close}`);
+	return html.slice(start, end);
+};
+
+test("the header holds the title, the status and the two menu buttons, and nothing else that needs a click", () => {
+	const top = between('<div id="top">', '<dialog id="globaldlg"');
+	for (const id of ["title", "status", "chatsettings", "globalbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
+	assert.equal([...top.matchAll(/<button /g)].length, 2, "two buttons: Save instructions (inside the popover) and Settings");
+});
+
+test("Chat options holds the per-chat switches and the instructions box", () => {
+	const options = between('<details id="chatsettings">', "</details>");
+	for (const id of ["pushallow", "instrform", "instrtext", "instrmsg"]) assert.ok(options.includes(`id="${id}"`), `#${id} is in Chat options`);
+	assert.ok(!html.includes('<details id="instr">'), "the separate Chat instructions panel is gone");
+	assert.ok(app.includes('!e.target.closest("#chatsettings")'), "a click outside closes the popover");
+});
+
+test("Sign out is a real button in the Settings dialog, not text inside the status line", () => {
+	const head = between('<div class="settings-head">', '<p class="muted settings-intro">');
+	assert.ok(head.includes('id="logout"'), "Sign out sits in the Settings header");
+	assert.doesNotMatch(between('<span id="status"', "</span>"), /<button/, "status is text only, so setting its text cannot remove a button");
+});
+
+test("the status text is set through setStatus, which also sets the dot colour", () => {
+	assert.ok(app.includes("status.dataset.state = statusState(text)"), "setStatus sets data-state");
+	assert.equal([...app.matchAll(/status\.textContent\s*=/g)].length, 1, "only setStatus writes the status text");
+	assert.match(html, /#status\[data-state="ok"\]::before/);
+});
+
+test("Steer and Stop show only while a run is in progress", () => {
+	assert.ok(app.includes('document.body.classList.toggle("busy", !!text)'), "the working label drives body.busy");
+	assert.match(html, /body:not\(\.busy\) #steer, body:not\(\.busy\) #stop \{ display: none; \}/);
+});
+
+test("notice, working line and questions sit between the transcript and the composer, in that order", () => {
+	const order = ['id="transcript"', 'id="notice"', 'id="working"', 'id="questions"', '<form id="f"', '<div id="actions">'].map((s) => html.indexOf(s));
+	assert.ok(order.every((n) => n > 0), "all parts exist");
+	assert.deepEqual([...order].sort((a, b) => a - b), order);
+});
+
+test("tool calls and results are one-line rows that open to the full text", () => {
+	assert.ok(app.includes("function renderToolRow("), "renderToolRow exists");
+	assert.ok(app.includes('row.className = `tool ${it.cls}`'), "rows keep the tool-call / tool-result / tool-error class");
+	assert.match(html, /details\.tool > summary \{/);
+});
+
+test("toolSummary gives the first non-empty line, trimmed and cut to the limit", () => {
+	assert.equal(toolSummary("\n  first line  \nsecond"), "first line");
+	assert.equal(toolSummary(""), "");
+	assert.equal(toolSummary(undefined), "");
+	assert.equal(toolSummary("abcdef", 3), "abc…");
+	assert.equal(toolSummary("abc", 3), "abc");
+});
+
+test("messages have a hover action row for Branch from here", () => {
+	assert.ok(app.includes('actions.className = "entry-actions"'), "the branch button sits in an actions row");
+	assert.match(html, /\.entry:hover \.entry-actions, \.entry-actions:focus-within \{ opacity: 1; \}/);
+});

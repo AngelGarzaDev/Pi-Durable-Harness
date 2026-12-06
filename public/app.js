@@ -6,12 +6,13 @@ import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
-import { collapsePlan, expandLabel } from "./tool-view.js";
+import { toolSummary } from "./tool-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText } from "./working-view.js";
+import { statusState } from "./status-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
@@ -29,7 +30,7 @@ function connect() {
 	ws = new WebSocket(wsUrl(location));
 	ws.onopen = () => {
 		retryMs = 1000;
-		status.textContent = "connected";
+		setStatus("connected");
 		ws.send(JSON.stringify({ type: "build-status" }));
 		ws.send(JSON.stringify({ type: "auth-status" }));
 		ws.send(JSON.stringify({ type: "mcp-list" }));
@@ -40,7 +41,7 @@ function connect() {
 		if (openId !== null) ws.send(JSON.stringify({ type: "open", conversationId: openId }));
 	};
 	ws.onclose = () => {
-		status.textContent = "disconnected, reconnecting…";
+		setStatus("disconnected, reconnecting…");
 		setTimeout(connect, retryMs);
 		retryMs = Math.min(retryMs * 2, 15000);
 	};
@@ -49,6 +50,11 @@ function connect() {
 connect();
 const out = document.getElementById("transcript");
 const status = document.getElementById("status");
+// The header status: text plus a coloured dot (data-state is read by the CSS).
+function setStatus(text) {
+	status.textContent = text;
+	status.dataset.state = statusState(text);
+}
 const titleEl = document.getElementById("title");
 const chatList = document.getElementById("chatlist");
 let openId = null;
@@ -101,6 +107,8 @@ function showWorking(label) {
 	const el = document.getElementById("working");
 	const text = workingText(label);
 	el.hidden = !text;
+	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
+	document.body.classList.toggle("busy", !!text);
 	if (text) document.getElementById("workingtext").textContent = text;
 }
 
@@ -215,35 +223,47 @@ out.addEventListener("scroll", () => {
 // Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
 const openTools = new Set();
 
-// A long tool-call or tool-result block shows a preview and a button; the full text stays in the transcript data.
-function renderToolBlock(div, it) {
-	const plan = collapsePlan(it.text);
-	const head = document.createElement("div");
-	head.textContent = `${it.label}:`;
+// One tool call or result: a one-line row that opens to the full text.
+function renderToolRow(it) {
+	const row = document.createElement("details");
+	row.className = `tool ${it.cls}`;
+	const head = document.createElement("summary");
+	const kind = document.createElement("span");
+	kind.className = "tool-kind";
+	kind.textContent = it.label;
+	const sum = document.createElement("span");
+	sum.className = "tool-sum";
+	sum.textContent = toolSummary(it.text);
+	head.append(kind, sum);
 	const body = document.createElement("pre");
 	body.className = "tool-pre";
-	const toggle = document.createElement("button");
-	toggle.className = "tool-toggle";
-	const paint = () => {
-		const open = openTools.has(it.key);
-		body.textContent = open ? it.text : `${plan.preview}\n…`;
-		toggle.textContent = open ? "Show less" : expandLabel(plan);
-		toggle.setAttribute("aria-expanded", String(open));
-	};
-	toggle.onclick = () => {
-		if (openTools.has(it.key)) openTools.delete(it.key);
-		else openTools.add(it.key);
-		paint();
-	};
+	row.append(head, body);
+	// The full text is only put in the page while the row is open, so long results cost nothing when closed.
+	const paint = () => { body.textContent = row.open ? it.text : ""; };
+	row.open = openTools.has(it.key);
 	paint();
-	div.append(head, body, toggle);
+	row.addEventListener("toggle", () => {
+		if (row.open) openTools.add(it.key);
+		else openTools.delete(it.key);
+		paint();
+	});
+	return row;
 }
 
 function render(entries) {
 	const top = out.scrollTop;
 	out.textContent = "";
 	for (const e of entries) {
-		for (const it of items(e)) {
+		const list = items(e);
+		if (list.length === 0) continue;
+		// One box per entry, so the branch button can sit under the whole entry and show on hover.
+		const box = document.createElement("div");
+		box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
+		for (const it of list) {
+			if (it.key) {
+				box.appendChild(renderToolRow(it));
+				continue;
+			}
 			const div = document.createElement("div");
 			div.className = it.cls;
 			if (it.cls === "assistant") {
@@ -256,20 +276,23 @@ function render(entries) {
 				enhanceCode(body);
 				div.append(role, body);
 				if (it.speak) div.append(speakButton(it.text));
-			} else if (it.key && collapsePlan(it.text).collapsed) renderToolBlock(div, it);
-			else div.textContent = it.cls === "review" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
-			out.appendChild(div);
+			} else div.textContent = it.cls === "review" || it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+			box.appendChild(div);
 		}
 		if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) {
+			const actions = document.createElement("div");
+			actions.className = "entry-actions";
 			const b = document.createElement("button");
 			b.className = "branch";
-			b.textContent = "branch from here";
+			b.textContent = "Branch from here";
 			b.title = "Start a new chat with the history up to this message";
 			b.onclick = () => {
 				if (confirm("Start a new chat that copies the history up to this message?")) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
 			};
-			out.lastChild.appendChild(b);
+			actions.appendChild(b);
+			box.appendChild(actions);
 		}
+		out.appendChild(box);
 	}
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
 	if (follow) out.scrollTop = out.scrollHeight;
@@ -467,13 +490,13 @@ function handleMessage(e) {
 	} else if (msg.type === "push-result") {
 		if (!msg.ok) {
 			decided.delete(msg.key);
-			status.textContent = msg.error;
+			setStatus(msg.error);
 			renderPushes(lastPushes);
 		}
 	} else if (msg.type === "answer-result") {
 		if (!msg.ok) {
 			answered.delete(msg.key);
-			status.textContent = msg.error;
+			setStatus(msg.error);
 			renderQuestions(lastQuestions);
 		}
 	} else if (msg.type === "review") {
@@ -498,7 +521,7 @@ function handleMessage(e) {
 		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = "";
-		status.textContent = msg.folder ? "connected · folder " + msg.folder : "connected";
+		setStatus(msg.folder ? "connected · folder " + msg.folder : "connected");
 		newMsg.textContent = "";
 		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
 		ws.send(JSON.stringify({ type: "list" }));
@@ -529,7 +552,7 @@ function handleMessage(e) {
 		audioSaving = false;
 		audioUrlMsg.textContent = msg.message;
 	} else if (msg.type === "error") {
-		status.textContent = "error: " + msg.message;
+		setStatus("error: " + msg.message);
 		// Unlock problems belong to the unlock bar only; other errors go to the area that caused them.
 		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(msg.message);
 		if (unlockProblem) {
@@ -559,7 +582,7 @@ function handleMessage(e) {
 	} else if (msg.type === "folder-deleted") {
 		if (msg.folder === wsFolder) wsdlg.close();
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
-		status.textContent = "connected";
+		setStatus("connected");
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
@@ -965,6 +988,10 @@ function showReview(r) {
 	reviewBox.checked = !!r?.on;
 	reviewerSelect.value = r?.reviewerModel ? `${r.reviewerProvider ?? "anthropic"}:${r.reviewerModel}` : "";
 }
+// Chat options popover: a <details> in the header. A click outside it, or Escape, closes it.
+const chatSettings = document.getElementById("chatsettings");
+document.addEventListener("click", (e) => { if (chatSettings.open && !e.target.closest("#chatsettings")) chatSettings.open = false; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatSettings.open) chatSettings.open = false; });
 document.getElementById("compact").onclick = () => ws.send(JSON.stringify({ type: "compact" }));
 document.getElementById("reset").onclick = () => {
 	const note = prompt("Optional note to carry over into the fresh context (leave empty for none):", "");

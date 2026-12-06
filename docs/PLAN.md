@@ -254,3 +254,7 @@ Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in
 ## Feature request: organize/redesign the folder settings page (agent_b, branch agent/b-folder-settings) [~] agent_b agent/b-folder-settings
 - [x] FS1 Reorganize #wsdlg into labeled sections (Model and limits / Tools and access / Rules / Files) with section CSS; keep every id, form and app.js behaviour unchanged. Files: public/index.html. Verify: tests/workspace-dialog.test.ts.
 - [ ] FS2 Browser visual check on dev (needs sign-in).
+
+## Main area redesign (2026-12-05, agent_a, branch agent/main-area-redesign)
+- [~] agent_a agent/main-area-redesign MA1 Plan + finished markup/CSS/JS written in docs/redesign (MAIN-AREA-REDESIGN.md, main-area.css, top.html, bottom.html, build.mjs, apply-code.py, mock.js, files/, shots/). Trial run reviewed: 657 tests pass, browser checked (status dot ok, popover, Settings dialog, Sign out, send, notice). Not applied to the app.
+- [x] MA2 Implemented by agent_a (user m00258: "MA2 was you") on branch agent/a-main-area-implement: ran docs/redesign/MAIN-AREA-REDESIGN.md sections 4-5 exactly as written (build.mjs --apply, apply-code.py), full checklist in section 8 verified in a real browser on dev. Suite 660 pass. One item blocked: the live tool-using run (Anthropic credit balance too low, 400 on every call) - see docs/NOTES.md 2026-12-05 MA2 entry. Tool rows, Steer/Stop, notice and branch were verified with real transcript data and the instantly-erroring run instead.

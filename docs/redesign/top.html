@@ -1,0 +1,43 @@
+  <div id="top">
+    <h1 id="title">Pi Durable</h1>
+    <span id="status" data-state="off" role="status">connecting…</span>
+    <details id="chatsettings">
+      <summary title="Options and instructions for this chat only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Chat options</span></summary>
+      <div class="opts">
+        <div class="opt-title">This chat</div>
+        <label class="opt" title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
+          <span>Review answers</span><input type="checkbox" id="review">
+        </label>
+        <label class="opt opt-sub" title="Model that checks each answer when review is on. Same as chat uses this chat's model.">
+          <span>Reviewer</span><select id="reviewer"></select>
+        </label>
+        <label class="opt" title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
+          <span>Thinking</span><select id="thinkingchat"></select>
+        </label>
+        <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
+          <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
+        </label>
+        <label class="opt" title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
+          <span>Keep going</span><input type="checkbox" id="keepgoing">
+        </label>
+        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on.">
+          <span>Extra rounds</span>
+          <select id="keepmax">
+            <option value="3">3 rounds</option><option value="5" selected>5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
+          </select>
+        </label>
+        <label class="opt" id="pushallowlabel" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">
+          <span>Pushes without asking</span><input type="checkbox" id="pushallow">
+        </label>
+        <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
+          <span>Read replies aloud</span><input type="checkbox" id="readaloud">
+        </label>
+        <form id="instrform">
+          <label for="instrtext">Instructions for this chat</label>
+          <textarea id="instrtext" rows="3" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
+          <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
+        </form>
+      </div>
+    </details>
+    <button type="button" id="globalbtn" class="ghost" title="Settings for every chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
+  </div>

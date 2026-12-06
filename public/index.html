@@ -137,10 +137,20 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chatsplit:focus-visible { outline: none; }
 body.resizing { cursor: col-resize; user-select: none; }
 
-/* main column */
-#main { flex: 1; min-width: 0; padding: 1rem 1.5rem; display: flex; flex-direction: column; max-width: 980px; width: 100%; margin: 0 auto; }
-#top { display: flex; align-items: center; gap: 1rem; padding: .25rem 0 .75rem; }
-#status { color: var(--muted); font-size: .85rem; margin-left: auto; }
+/* main column: a slim header, a transcript that scrolls edge to edge, and a composer. All three share one centred column (--col). */
+#main { --col: 48rem; --line: rgba(255, 255, 255, .07); --ghost-hover: rgba(255, 255, 255, .06); flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+#top { flex: 0 0 auto; display: flex; align-items: center; gap: .35rem; height: 3.25rem; padding: 0 .9rem 0 1.5rem; border-bottom: 1px solid var(--line); }
+#title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
+/* connection state: a coloured dot and short text. app.js sets data-state to ok, off or error (public/status-view.js). */
+#status { flex: 0 1 auto; min-width: 0; margin-left: .5rem; margin-right: auto; display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#status::before { content: ""; flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: #6b7280; }
+#status[data-state="ok"]::before { background: #4fb477; }
+#status[data-state="error"] { color: var(--error-fg); }
+#status[data-state="error"]::before { background: var(--error-fg); }
+/* quiet header buttons: no border until hovered */
+#top .ghost, #chatsettings > summary { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .6rem; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-size: .85rem; cursor: pointer; user-select: none; }
+#top .ghost:hover:not(:disabled), #chatsettings > summary:hover, #chatsettings[open] > summary { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+#top svg { width: 1rem; height: 1rem; flex: none; }
 /* The update bar must obey the hidden attribute. Its display is set here, not inline, because an inline display beats [hidden]. */
 [hidden] { display: none !important; }
 #updatebar { background:#4a3b00;color:#fff3c4;padding:.4rem .75rem;border-radius:4px;margin-bottom:.5rem;display:flex;gap:.75rem;align-items:center; }
@@ -150,14 +160,33 @@ body.resizing { cursor: col-resize; user-select: none; }
 #settings input { width: 8rem; }
 #settings button { padding: .3rem .7rem; }
 #settings-msg { color: var(--muted); }
-#instr, #chatsettings { margin: 0 0 .5rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: .4rem .7rem; color: var(--muted); font-size: .85rem; }
-#instr summary, #chatsettings summary { cursor: pointer; }
-#instr textarea { width: 100%; box-sizing: border-box; margin: .4rem 0; padding: .4rem .5rem; font: inherit; }
-#instr button { padding: .3rem .7rem; }
-#instrmsg { color: var(--muted); }
-#chatsettings .opts { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin-top: .5rem; }
-#chatsettings label { display: flex; gap: .35rem; align-items: center; }
-#chatsettings select { padding: .3rem .5rem; }
+/* Chat options: a popover under its header button. It is a <details>, so it opens without script; app.js only closes it on an outside click or Escape. */
+#chatsettings { position: relative; flex: none; }
+#chatsettings > summary { list-style: none; }
+#chatsettings > summary::-webkit-details-marker { display: none; }
+#chatsettings > summary:focus-visible { outline: none; box-shadow: var(--focus); }
+#chatsettings .opts { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 30; width: min(22rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 5rem); overflow-y: auto; display: flex; flex-direction: column; padding: .5rem; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); font-size: .88rem; color: var(--text); }
+#chatsettings .opt-title { padding: .3rem .5rem .4rem; font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#chatsettings .opt { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.2rem; padding: .25rem .5rem; border-radius: 8px; cursor: pointer; }
+#chatsettings .opt:hover { background: var(--ghost-hover); }
+#chatsettings .opt-sub { padding-left: 1.25rem; color: var(--muted); }
+#chatsettings select { max-width: 12rem; padding: .25rem .45rem; font-size: .85rem; }
+/* checkboxes in the popover are drawn as switches */
+#chatsettings .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4152; cursor: pointer; transition: background .15s; }
+#chatsettings .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: 50%; background: #e6e8ee; transition: transform .15s; }
+#chatsettings .opt input[type="checkbox"]:checked { background: var(--accent); }
+#chatsettings .opt input[type="checkbox"]:checked::after { transform: translateX(.9rem); }
+#chatsettings .opt input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
+/* the id selector above would beat the general "voice is off" rule, so the hidden state is repeated here */
+html:not(.voice-on) #chatsettings .voicectl { display: none; }
+#instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
+#instrform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#instrtext { width: 100%; min-height: 4.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+#instrtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
+#instrform .row { display: flex; align-items: center; gap: .5rem; }
+#instrform button { padding: .3rem .7rem; font-size: .85rem; }
+#instrmsg { color: var(--muted); font-size: .8rem; }
+.settings-head-actions { display: flex; align-items: center; gap: 1rem; }
 .keyrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0 0 .5rem; color: var(--muted); font-size: .85rem; }
 .keyrow input { width: 17rem; }
 #keymsg { color: var(--muted); }
@@ -174,28 +203,29 @@ body.resizing { cursor: col-resize; user-select: none; }
 #mcp input { padding: .3rem .5rem; }
 #mcp form button { padding: .3rem .7rem; }
 
-/* notices and questions */
-#notice, .notice { color: #f5d88a; background: #2a2315; border: 1px solid #58461c; border-radius: var(--radius); padding: .55rem .8rem; margin: .4rem 0; }
-.push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #0e1a2b; padding: .4rem .6rem; border-radius: var(--radius); }
-.question { background: #17263a; border: 1px solid #294a6e; border-radius: var(--radius); padding: .7rem .9rem; margin: .5rem 0; }
-.question.done { opacity: .55; }
-.question-text { font-weight: 600; margin-bottom: .2rem; }
-.question-hint, .question-note { color: #97a6ba; font-size: .85em; }
-.question-options { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
-.question-own { display: flex; gap: .4rem; }
-.question-own input { flex: 1; }
+/* update bar: the rule above keeps its colours; here it only gets room now that #main has no padding */
+#main > #updatebar { margin: .6rem 1rem 0; border-radius: 8px; }
 
-/* transcript */
-#transcript { flex: 1; overflow-y: auto; padding: 1.25rem .5rem 1rem; min-height: 14rem; display: flex; flex-direction: column; gap: .15rem; scroll-behavior: smooth; }
-#transcript > div { max-width: 46rem; width: 100%; margin: 0 auto; }
-/* Chat messages are bubbles: yours on the right, Claude's on the left. Tool lines and reviews stay full width. */
-#transcript > .user, #transcript > .assistant { width: auto; max-width: 85%; border-radius: 14px; padding: .6rem .9rem; margin: .45rem 0; overflow-wrap: anywhere; }
-#transcript > .user { align-self: flex-end; margin-left: auto; background: var(--user-bg); color: var(--user-text); border-bottom-right-radius: 4px; white-space: pre-wrap; }
-#transcript > .assistant { align-self: flex-start; margin-right: auto; background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-#transcript > .assistant .role { display: none; }
-.assistant { color: var(--text); white-space: normal; }
-.role { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; margin-bottom: .25rem; }
-.md { line-height: 1.6; overflow-wrap: anywhere; }
+/* transcript: scrolls across the whole main column, content stays in the centred column */
+#transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: column; scroll-behavior: smooth; }
+#transcript > * { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; flex: none; }
+#transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: 1.25rem; font-weight: 500; letter-spacing: -.01em; }
+/* One .entry per transcript entry. Your messages are bubbles on the right; Claude's text sits on the page with no box. */
+.entry { position: relative; display: flex; flex-direction: column; }
+.entry > .user { align-self: flex-end; max-width: 80%; margin-top: .9rem; padding: .6rem .95rem; border-radius: 18px 18px 4px 18px; background: var(--user-bg); color: var(--user-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry > .assistant { margin-top: .6rem; padding: .15rem 0 .4rem; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
+.assistant .role { display: none; }
+/* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
+.entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }
+.entry-user .entry-actions { justify-content: flex-end; }
+.entry:hover .entry-actions, .entry-actions:focus-within { opacity: 1; }
+/* an entry that ends in a tool row gets no extra line: its branch button floats at the right end of that row */
+.entry-tools .entry-actions { position: absolute; bottom: 0; right: 0; height: 1.6rem; padding-left: .5rem; background: var(--bg); }
+/* no hover on touch screens: message actions stay faintly visible, entries that end in a tool row show none */
+@media (hover: none) { .entry-actions { opacity: .7; } .entry-tools .entry-actions { display: none; } }
+.branch { padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: .72rem; }
+.branch:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+.md { line-height: 1.65; overflow-wrap: anywhere; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md blockquote, .md table, .md .codewrap { margin: .6rem 0; }
@@ -214,49 +244,87 @@ body.resizing { cursor: col-resize; user-select: none; }
 .codewrap { position: relative; }
 .codewrap .copy { position: absolute; top: .4rem; right: .4rem; font-size: .72rem; padding: .15rem .5rem; opacity: 0; background: var(--panel); }
 .codewrap:hover .copy, .codewrap .copy:focus-visible { opacity: 1; }
-.tool-call, .tool-result, .tool-error { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .8rem; margin: .25rem auto; padding: .3rem .6rem; border-radius: 6px; max-width: 46rem; overflow-wrap: anywhere; }
-.tool-call { color: var(--call-fg); background: var(--call-bg); }
-.tool-result { color: var(--result-fg); background: var(--result-bg); }
-.tool-error { color: var(--error-fg); background: var(--error-bg); }
-.tool-pre { margin: .2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: inherit; background: none; border: 0; padding: 0; }
-.tool-toggle { font-size: .72rem; padding: .1rem .5rem; margin-top: .2rem; background: var(--panel); color: var(--muted); }
-.other { color: var(--muted); font-size: .8rem; text-align: center; margin: .4rem auto; }
-.review { color: #aab1bf; font-size: .85rem; background: var(--panel); border-left: 3px solid var(--muted); border-radius: 0 6px 6px 0; padding: .4rem .7rem; margin: .5rem auto; white-space: pre-wrap; }
-.branch { font-size: .72rem; padding: .05rem .4rem; margin-left: .4rem; vertical-align: middle; color: var(--muted); }
+/* Tool steps: one quiet line each (a coloured dot, the tool name, the first line of its text). Click a line to read the full text. */
+details.tool { --tool: var(--call-fg); margin-top: 1px; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .78rem; color: var(--muted); }
+details.tool-result { --tool: var(--result-fg); }
+details.tool-error { --tool: var(--error-fg); }
+details.tool > summary { display: flex; align-items: center; gap: .55rem; padding: .22rem .5rem; border-radius: 6px; cursor: pointer; list-style: none; }
+details.tool > summary::-webkit-details-marker { display: none; }
+details.tool > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-radius: 50%; background: var(--tool); opacity: .85; }
+details.tool > summary:hover, details.tool[open] > summary { background: var(--panel); color: var(--text); }
+details.tool > summary:focus-visible { outline: none; box-shadow: var(--focus); }
+.tool-kind { flex: none; color: #b5bbc8; }
+details.tool-error .tool-kind { color: var(--error-fg); }
+.tool-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
+details.tool[open] .tool-sum { visibility: hidden; }
+.tool-pre { margin: .3rem 0 .5rem 1.45rem; padding: .6rem .75rem; max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #c3c8d4; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
+/* entries with no message (for example a compaction) are a thin labelled divider */
+.other { display: flex; align-items: center; gap: .75rem; margin-top: .9rem; color: var(--muted); font-size: .72rem; letter-spacing: .04em; }
+.other::before, .other::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.review { margin-top: .5rem; padding: .1rem 0 .1rem .75rem; border-left: 2px solid var(--border); color: var(--muted); font-size: .82rem; white-space: pre-wrap; }
 
-/* composer */
-form.bar { display: flex; gap: .5rem; margin: .75rem auto 0; width: 100%; max-width: 46rem; flex-wrap: wrap; align-items: flex-end; }
-#msg { flex: 1; min-width: 12rem; padding: .7rem .9rem; font: inherit; font-size: 1rem; line-height: 1.4; border-radius: 12px; background: var(--panel); resize: none; overflow-y: auto; max-height: 10rem; }
-#f button { padding: .6rem 1.1rem; border-radius: 12px; }
-.attachwrap { position: relative; display: inline-flex; }
-.attachmenu { position: absolute; bottom: calc(100% + .4rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .25rem; padding: .4rem; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
-.attachmenu button { text-align: left; white-space: nowrap; }
-.voicebtn.recording { background: #7a2e2e; color: #fff; border-color: transparent; }
-html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
-.speakbtn { margin-top: .35rem; font-size: .8rem; background: transparent; color: var(--muted); }
-#send { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
-#send:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
-#steer { background: var(--panel); }
-#actions { display: flex; gap: .5rem; margin: .6rem auto 0; flex-wrap: wrap; align-items: center; width: 100%; max-width: 46rem; color: var(--muted); font-size: .85rem; }
-#actions .hint { margin-right: auto; }
-#actions button { padding: .3rem .7rem; font-size: .85rem; }
-#stop { color: #f08c8c; }
-
-/* the transcript column stays centred even when the notice sits above it. Questions sit just above the composer. */
-#notice, #questions { max-width: 46rem; width: 100%; margin-left: auto; margin-right: auto; }
+/* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
+#notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+#notice, .notice { color: #f5d88a; background: rgba(240, 198, 116, .08); border: 1px solid rgba(240, 198, 116, .25); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: .9rem; }
+#main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
+.push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #0e1a2b; padding: .4rem .6rem; border-radius: var(--radius); }
+.question { background: #17263a; border: 1px solid #294a6e; border-radius: 12px; padding: .7rem .9rem; margin: .5rem 0; }
+.question.done { opacity: .55; }
+.question-text { font-weight: 600; margin-bottom: .2rem; }
+.question-hint, .question-note { color: #97a6ba; font-size: .85em; }
+.question-options { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+.question-own { display: flex; gap: .4rem; }
+.question-own input { flex: 1; }
 /* working indicator: above the composer, so it stays visible while the transcript scrolls */
-#working { max-width: 46rem; width: 100%; margin: .4rem auto 0; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .9rem; }
-#working .spinner { flex: 0 0 auto; width: .95rem; height: .95rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+#working { margin-top: .4rem; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .85rem; }
+#working .spinner { flex: 0 0 auto; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #working .spinner { animation: none; } }
+
+/* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
+form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; transition: border-color .15s, box-shadow .15s; }
+form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 162, 247, .12); }
+#msg { width: 100%; min-width: 0; padding: .35rem .45rem; font: inherit; font-size: 1rem; line-height: 1.45; color: var(--text); background: none; border: 0; border-radius: 8px; resize: none; overflow-y: auto; max-height: 10rem; }
+#msg:focus { outline: none; border: 0; box-shadow: none; }
+#msg::placeholder { color: #5d6474; }
+.bar-tools { display: flex; align-items: center; gap: .3rem; }
+.bar-gap { flex: 1; }
+#f button { height: 2.1rem; padding: 0 .75rem; border-radius: 999px; font-size: .88rem; }
+#f .icon { width: 2.1rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+#f svg { width: 1.05rem; height: 1.05rem; }
+#attach, #mic, #steer { background: none; border-color: transparent; color: var(--muted); }
+#attach:hover:not(:disabled), #mic:hover:not(:disabled), #steer:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+#steer { border-color: var(--border); color: var(--text); }
+#stop { background: none; border-color: rgba(240, 140, 140, .35); color: var(--error-fg); }
+#stop:hover:not(:disabled) { background: rgba(240, 140, 140, .1); border-color: rgba(240, 140, 140, .5); }
+#send { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+#send:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
+/* Steer and Stop only make sense while a run is in progress: app.js sets body.busy from the server's working label. */
+body:not(.busy) #steer, body:not(.busy) #stop { display: none; }
+.attachwrap { position: relative; display: inline-flex; }
+.attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+#f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: 8px; border-color: transparent; background: none; text-align: left; white-space: nowrap; }
+#f .attachmenu button:hover { background: var(--ghost-hover); }
+#f .voicebtn.recording { background: #7a2e2e; color: #fff; border-color: transparent; }
+html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
+.speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: .75rem; background: transparent; border-color: transparent; color: var(--muted); }
+/* the row under the box: a hint on the left, session actions as plain text buttons on the right */
+#actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: #6b7280; font-size: .75rem; }
+#actions .hint { margin-right: auto; }
+#actions button { padding: .15rem .5rem; border: 0; background: none; color: var(--muted); font-size: .75rem; }
+#actions button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
 
 @media (max-width: 760px) {
   body { flex-direction: column; height: auto; min-height: 100%; }
   #chats { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid var(--border); max-height: 40vh; }
-  #main { padding: .75rem; }
-  #status { margin-left: 0; }
+  #main { height: auto; min-height: 60vh; }
+  #top { padding: 0 .5rem 0 .9rem; }
+  #top .ghost span, #chatsettings > summary span { display: none; }
+  #transcript { min-height: 50vh; padding: 1rem .9rem; }
+  #notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  .entry > .user { max-width: 90%; }
+  #actions .hint { display: none; }
   .keyrow input { width: 100%; }
-  #transcript { min-height: 50vh; }
 }
 </style>
 <dialog id="wsdlg" aria-labelledby="wstitle">
@@ -320,16 +388,51 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <div id="updatebar" hidden>A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
   <div id="top">
     <h1 id="title">Pi Durable</h1>
-    <label id="pushallowlabel" class="muted" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">
-      <input type="checkbox" id="pushallow"> Pushes without asking
-    </label>
-    <button type="button" id="globalbtn">Settings</button>
-    <span id="status">connecting… · <button id="logout" type="button" class="linkish">sign out</button></span>
+    <span id="status" data-state="off" role="status">connecting…</span>
+    <details id="chatsettings">
+      <summary title="Options and instructions for this chat only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Chat options</span></summary>
+      <div class="opts">
+        <div class="opt-title">This chat</div>
+        <label class="opt" title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
+          <span>Review answers</span><input type="checkbox" id="review">
+        </label>
+        <label class="opt opt-sub" title="Model that checks each answer when review is on. Same as chat uses this chat's model.">
+          <span>Reviewer</span><select id="reviewer"></select>
+        </label>
+        <label class="opt" title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
+          <span>Thinking</span><select id="thinkingchat"></select>
+        </label>
+        <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
+          <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
+        </label>
+        <label class="opt" title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
+          <span>Keep going</span><input type="checkbox" id="keepgoing">
+        </label>
+        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on.">
+          <span>Extra rounds</span>
+          <select id="keepmax">
+            <option value="3">3 rounds</option><option value="5" selected>5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
+          </select>
+        </label>
+        <label class="opt" id="pushallowlabel" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">
+          <span>Pushes without asking</span><input type="checkbox" id="pushallow">
+        </label>
+        <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
+          <span>Read replies aloud</span><input type="checkbox" id="readaloud">
+        </label>
+        <form id="instrform">
+          <label for="instrtext">Instructions for this chat</label>
+          <textarea id="instrtext" rows="3" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
+          <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
+        </form>
+      </div>
+    </details>
+    <button type="button" id="globalbtn" class="ghost" title="Settings for every chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
   </div>
   <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
   <div class="settings-head">
     <h2 id="globaldlg-title">Settings</h2>
-    <button type="button" id="globalclose">Close</button>
+    <span class="settings-head-actions"><button type="button" id="logout" class="linkish">Sign out</button> <button type="button" id="globalclose">Close</button></span>
   </div>
   <p class="muted settings-intro">These apply to every chat. Workspace settings are on each workspace's gear button.</p>
   <section id="unlockbar" class="unlockbar" aria-live="polite">
@@ -510,57 +613,29 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     </div>
   </div>
   </dialog>
-  <details id="instr">
-    <summary>Chat instructions</summary>
-    <form id="instrform">
-      <textarea id="instrtext" rows="3" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
-      <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
-    </form>
-  </details>
-  <details id="chatsettings">
-    <summary>Chat options</summary>
-    <div class="opts">
-      <label class="voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
-        <input type="checkbox" id="readaloud"> Read replies aloud
-      </label>
-      <label title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
-        <input type="checkbox" id="review"> Review answers
-      </label>
-      <select id="reviewer" title="Model that checks each answer when review is on. Same as chat uses this chat's model."></select>
-      <label title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
-        Thinking <select id="thinkingchat"></select>
-      </label>
-      <label title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
-        <input type="checkbox" id="billioncontext" checked> Fold context
-      </label>
-      <label title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
-        <input type="checkbox" id="keepgoing"> Keep going
-      </label>
-      <select id="keepmax" title="Most extra rounds per request when Keep going is on.">
-        <option value="3">3 rounds</option><option value="5" selected>5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
-      </select>
-    </div>
-  </details>
+  <div id="transcript"></div>
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
-  <div id="transcript"></div>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
   <div id="questions"></div>
   <form id="f" class="bar" autocomplete="off">
-    <textarea id="msg" rows="1" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Type a message"></textarea>
-    <span class="attachwrap">
-      <button type="button" id="attach" aria-haspopup="menu" aria-expanded="false" title="Upload a file or a whole folder to this chat's workspace folder. Its path is added to your message.">Attach</button>
-      <span id="attachmenu" class="attachmenu" hidden role="menu">
-        <button type="button" id="attachfiles" role="menuitem">Files…</button>
-        <button type="button" id="attachfolder" role="menuitem">Folder…</button>
+    <textarea id="msg" rows="1" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Message Pi Durable"></textarea>
+    <div class="bar-tools">
+      <span class="attachwrap">
+        <button type="button" id="attach" class="icon" aria-haspopup="menu" aria-expanded="false" aria-label="Attach" title="Upload a file or a whole folder to this chat's workspace folder. Its path is added to your message."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <span id="attachmenu" class="attachmenu" hidden role="menu">
+          <button type="button" id="attachfiles" role="menuitem">Files…</button>
+          <button type="button" id="attachfolder" role="menuitem">Folder…</button>
+        </span>
       </span>
-    </span>
-    <input type="file" id="attachfile" hidden multiple>
-    <input type="file" id="attachdirpick" hidden webkitdirectory multiple>
-    <button type="button" id="mic" class="voicebtn" hidden title="Record a message. Press again to stop; the words go into the box for you to check before you send.">Mic</button>
-    <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
-    <button type="button" id="stop" title="Abort the current answer">Abort</button>
-    <button id="send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line.">Send</button>
+      <input type="file" id="attachfile" hidden multiple>
+      <input type="file" id="attachdirpick" hidden webkitdirectory multiple>
+      <button type="button" id="mic" class="voicebtn" hidden title="Record a message. Press again to stop; the words go into the box for you to check before you send.">Mic</button>
+      <span class="bar-gap"></span>
+      <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
+      <button type="button" id="stop" title="Abort the current answer">Stop</button>
+      <button id="send" class="icon" aria-label="Send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </div>
   </form>
   <div id="actions">
     <span class="hint muted">Enter to send · Shift+Enter for a new line</span>
