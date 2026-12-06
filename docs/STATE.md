@@ -3,6 +3,10 @@
 - Remaining: host redeploy of dev docker (docker compose up -d --build) so live chats stop receiving the injected line; no docker available in this sandbox. This chat still shows the line because it runs the old deployed code.
 
 
+## agent_a: Chats column + Settings redesign (CH1, branch agent/a-chats-settings-redesign)
+- CSS-only redesign of the Chats sidebar and Settings dialog in the MA2 style (ghost interactions, hairlines, quiet section labels, settings checkboxes are switches). No JS/markup behaviour change. tests/chats-settings.test.ts (8 tests); suite 668 pass, typecheck clean. Before/after screenshots in docs/redesign/chats-settings/. Browser-verified on real dev (connected, no console errors, chat switching, switch toggle, Settings close, 400px no overflow). Anthropic credits still too low for live calls (see MA2 note).
+
+
 ## agent_a: message threads (merged in PR #76, 1994a3c)
 - Threads on by default (src/message-threads.ts; PI_MESSAGE_THREADS=off rolls back). Tool-change thinking guard fixes HTTP 400 signature errors (src/harness.ts).
 - Tests: npm test 566 pass. Live: scripts/threads-long-live.mts passes (see docs/NOTES.md 2026-12-05).

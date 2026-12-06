@@ -13,6 +13,8 @@
   --call-fg: #f0c674; --call-bg: #2a2315; --result-fg: #a6d46a; --result-bg: #1a2516;
   --error-fg: #f08c8c; --error-bg: #2d1919; --focus: 0 0 0 3px rgba(122,162,247,.35);
   --radius: 10px;
+  /* hairline + ghost hover, shared by the main area (MA2), the chats column and Settings */
+  --line: rgba(255, 255, 255, .07); --ghost-hover: rgba(255, 255, 255, .06);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -30,7 +32,7 @@ button.linkish { background: none; border: 0; color: inherit; padding: 0; text-d
 button.linkish:hover { color: var(--text); background: none; }
 
 /* sidebar */
-#chats { width: 256px; flex: 0 0 auto; border-right: 1px solid var(--border); padding: 1rem .75rem; overflow-y: auto; background: var(--side); display: flex; flex-direction: column; gap: .4rem; }
+#chats { width: 256px; flex: 0 0 auto; border-right: 1px solid var(--line); padding: 1rem .75rem; overflow-y: auto; background: var(--side); display: flex; flex-direction: column; gap: .4rem; }
 #chats h2 { font-size: .72rem; color: var(--muted); margin: .4rem .5rem .3rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 #newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
 #newmsg { font-size: .8rem; color: var(--muted); }
@@ -38,37 +40,45 @@ button.linkish:hover { color: var(--text); background: none; }
 #new:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
 #chatlist { display: flex; flex-direction: column; gap: 2px; margin-top: .5rem; }
 #chats button.chat { display: block; width: 100%; text-align: left; padding: .45rem .6rem; border: 1px solid transparent; background: none; color: #c3c8d4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#chats button.chat:hover:not(:disabled) { background: var(--panel-2); border-color: transparent; color: var(--text); }
+#chats button.chat:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 #chats button.folder { display: flex; align-items: center; width: 100%; text-align: left; padding: .4rem .5rem; margin-top: .3rem; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chats .folder-row { display: flex; align-items: center; gap: .2rem; margin-top: .3rem; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
-dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 10px; width: min(48rem, 92vw); max-height: 88vh; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; width: min(48rem, 92vw); max-height: 88vh; }
 /* Settings dialog: unlock bar on top, sections in a left column. Gated areas are disabled while locked. */
 #globaldlg { width: min(60rem, 94vw); text-align: left; }
-.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
 .settings-head h2 { margin: 0; }
-.settings-intro { margin: .4rem 0 .75rem; }
-.unlockbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .6rem .75rem; margin-bottom: .75rem; background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; }
+.settings-intro { margin: .5rem 0 .75rem; font-size: .88rem; }
+.unlockbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .6rem .75rem; margin-bottom: .75rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
 .unlockbar.open { border-color: #3d6b4f; background: #17251d; }
 .unlock-text { flex: 1 1 18rem; display: flex; flex-direction: column; gap: .15rem; font-size: .9rem; }
 .unlockbar .keyrow { margin: 0; }
 .settings-body { display: flex; gap: 1rem; min-height: 0; }
 .settings-nav { display: flex; flex-direction: column; gap: .25rem; flex: 0 0 11rem; }
-.settings-nav button { text-align: left; background: transparent; border-color: transparent; color: var(--muted); }
-.settings-nav button.active { background: var(--panel-2); border-color: var(--border); color: var(--text); }
+.settings-nav button { text-align: left; background: transparent; border-color: transparent; color: var(--muted); font-size: .9rem; }
+.settings-nav button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+.settings-nav button.active { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 .settings-panels { flex: 1 1 auto; min-width: 0; overflow-y: auto; max-height: 62vh; padding-right: .25rem; }
-.settings-panel h3 { font-size: .95rem; margin: .25rem 0 .5rem; }
-.settings-panel h4 { font-size: .85rem; margin: .75rem 0 .35rem; }
+.settings-panel h3 { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: .25rem 0 .5rem; }
+.settings-panel h4 { font-size: .85rem; font-weight: 600; margin: .75rem 0 .35rem; }
 .settings-panel .hint { font-size: .85rem; margin: .25rem 0 .6rem; }
-.settings-form { display: flex; flex-direction: column; gap: .5rem; margin: 0 0 .75rem; }
-.settings-form label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.settings-form { display: flex; flex-direction: column; gap: .15rem; margin: 0 0 .75rem; }
+.settings-form label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .35rem .5rem; border-radius: 8px; }
+.settings-form label:hover { background: var(--ghost-hover); }
+/* checkboxes are switches, same as the Chat options popover */
+.settings-form input[type="checkbox"], #chatsettings .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4152; cursor: pointer; transition: background .15s; }
+.settings-form input[type="checkbox"]::after, #chatsettings .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: 50%; background: #e6e8ee; transition: transform .15s; }
+.settings-form input[type="checkbox"]:checked, #chatsettings .opt input[type="checkbox"]:checked { background: var(--accent); }
+.settings-form input[type="checkbox"]:checked::after, #chatsettings .opt input[type="checkbox"]:checked::after { transform: translateX(.9rem); }
+.settings-form input[type="checkbox"]:focus-visible, #chatsettings .opt input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
 .settings-form .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .gated-box, fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset:disabled { opacity: .5; }
 fieldset:disabled button, fieldset:disabled input { cursor: not-allowed; }
 .item-list { list-style: none; padding: 0; margin: 0 0 .6rem; }
-.item-list li { padding: .3rem 0; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.item-list li { padding: .3rem 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .newkey { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; margin-top: .5rem; }
 @media (max-width: 760px) {
   .settings-body { flex-direction: column; }
@@ -114,8 +124,8 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats .folder-row.dragging { opacity: .45; }
 #chats .folder-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
 #chats .folder-row:active { cursor: grabbing; }
-#chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: var(--border); }
-#chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--panel-2); border-color: transparent; }
+#chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
+#chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
 #chats .grant-badge { font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
@@ -125,10 +135,10 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats button.chat-del { flex: none; width: 1.6rem; padding: 0; border: 1px solid transparent; background: none; color: var(--muted); font-size: 1rem; line-height: 1; opacity: 0; transition: opacity .12s; }
 /* hidden until the row is hovered; visible when focused by keyboard */
 #chats .chat-row:hover button.chat-del, #chats button.chat-del:focus-visible { opacity: 1; }
-#chats button.chat-del:hover:not(:disabled) { color: #e06c75; border-color: transparent; background: none; }
-#chats button.chat.active { background: var(--panel-2); border-color: var(--border); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+#chats button.chat-del:hover:not(:disabled) { color: #e06c75; border-color: transparent; background: var(--ghost-hover); }
+#chats button.chat.active { background: rgba(122, 162, 247, .14); border-color: transparent; color: var(--text); }
 #chats button.chat-more { display: block; width: 100%; text-align: left; padding: .3rem .6rem; border: 0; background: none; color: var(--muted); font-size: .8rem; }
-#chats button.chat-more:hover { color: var(--text); }
+#chats button.chat-more:hover { color: var(--text); background: var(--ghost-hover); }
 
 /* resize handle between the chats bar and the main column: drag, or focus and use the arrow keys */
 #chatsplit { flex: 0 0 6px; width: 6px; cursor: col-resize; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 0; position: relative; touch-action: none; }
@@ -138,7 +148,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 body.resizing { cursor: col-resize; user-select: none; }
 
 /* main column: a slim header, a transcript that scrolls edge to edge, and a composer. All three share one centred column (--col). */
-#main { --col: 48rem; --line: rgba(255, 255, 255, .07); --ghost-hover: rgba(255, 255, 255, .06); flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+#main { --col: 48rem; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
 #top { flex: 0 0 auto; display: flex; align-items: center; gap: .35rem; height: 3.25rem; padding: 0 .9rem 0 1.5rem; border-bottom: 1px solid var(--line); }
 #title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
 /* connection state: a coloured dot and short text. app.js sets data-state to ok, off or error (public/status-view.js). */
@@ -171,12 +181,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 #chatsettings .opt:hover { background: var(--ghost-hover); }
 #chatsettings .opt-sub { padding-left: 1.25rem; color: var(--muted); }
 #chatsettings select { max-width: 12rem; padding: .25rem .45rem; font-size: .85rem; }
-/* checkboxes in the popover are drawn as switches */
-#chatsettings .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4152; cursor: pointer; transition: background .15s; }
-#chatsettings .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: 50%; background: #e6e8ee; transition: transform .15s; }
-#chatsettings .opt input[type="checkbox"]:checked { background: var(--accent); }
-#chatsettings .opt input[type="checkbox"]:checked::after { transform: translateX(.9rem); }
-#chatsettings .opt input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
+/* checkboxes in the popover are drawn as switches (shared rule with the Settings forms, below) */
 /* the id selector above would beat the general "voice is off" rule, so the hidden state is repeated here */
 html:not(.voice-on) #chatsettings .voicectl { display: none; }
 #instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
