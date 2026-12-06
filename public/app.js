@@ -426,6 +426,7 @@ function handleMessage(e) {
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
+		showThinking(msg.thinking);
 		maybeReadAloud(msg.view.entries);
 		lastQuestions = msg.questions ?? [];
 		renderQuestions(lastQuestions);
@@ -451,6 +452,9 @@ function handleMessage(e) {
 	} else if (msg.type === "billioncontext") {
 		showBillionContext(msg.on);
 		settingsMsg.textContent = msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).";
+	} else if (msg.type === "thinking") {
+		showThinking(msg);
+		settingsMsg.textContent = msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`;
 	} else if (msg.type === "keepgoing") {
 		showKeepGoing(msg);
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
@@ -828,6 +832,18 @@ const reviewerSelect = document.getElementById("reviewer");
 // Models are grouped by provider (Anthropic / OpenAI / Meta Muse). Option values encode provider:modelId
 // because the same model id could exist under two providers.
 const PROVIDER_LABELS = { anthropic: "Anthropic", openai: "OpenAI", meta: "Meta (Muse)" };
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+// Fills a thinking select. emptyLabel gives the "inherit" option (per-chat / workspace selects); levels the
+// selected model does not support are disabled, so an unsupported level can never be picked.
+function fillThinkingSelect(select, levels, emptyLabel) {
+	select.textContent = "";
+	if (emptyLabel !== undefined) select.appendChild(new Option(emptyLabel, ""));
+	for (const level of THINKING_LEVELS) {
+		const o = new Option(level, level);
+		if (levels && !levels.includes(level)) o.disabled = true;
+		select.appendChild(o);
+	}
+}
 function modelValue(m) { return `${m.provider ?? "anthropic"}:${m.id}`; }
 function parseModelValue(v) {
 	const i = (v ?? "").indexOf(":");
@@ -877,6 +893,15 @@ function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
 	keepMax.value = String(k?.maxContinues ?? 5);
 }
+// Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
+const thinkingChat = document.getElementById("thinkingchat");
+function showThinking(th) {
+	if (!thinkingChat) return;
+	const info = current?.models?.find((x) => x.id === current.settings?.modelId && (x.provider ?? "anthropic") === (current.settings?.provider ?? "anthropic"));
+	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Global (${th?.global ?? "off"})`);
+	thinkingChat.value = th?.level ?? "";
+}
+thinkingChat.onchange = () => ws.send(JSON.stringify({ type: "thinking", level: thinkingChat.value || null }));
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
 	reviewerSelect.value = r?.reviewerModel ? `${r.reviewerProvider ?? "anthropic"}:${r.reviewerModel}` : "";
@@ -1002,6 +1027,7 @@ document.getElementById("globalclose").onclick = () => globalDlg.close();
 const wsdlg = document.getElementById("wsdlg");
 const wsTitle = document.getElementById("wstitle");
 const wsModel = document.getElementById("wsmodel");
+const wsThinking = document.getElementById("wsthinking");
 wsModel.onchange = () => updateProviderCaption(wsModel, "wsmodelprovider");
 const wsLimit = document.getElementById("wslimit");
 const wsMaxTurns = document.getElementById("wsmaxturns");
@@ -1035,6 +1061,8 @@ function showWorkspace(msg) {
 	fillWsModels();
 	wsModel.value = cfg.modelId ? `${cfg.provider ?? current?.settings?.provider ?? "anthropic"}:${cfg.modelId}` : "";
 	updateProviderCaption(wsModel, "wsmodelprovider");
+	fillThinkingSelect(wsThinking, undefined, "Global default");
+	wsThinking.value = cfg.thinkingLevel ?? "";
 	wsLimit.value = cfg.contextLimit ?? "";
 	wsMaxTurns.value = cfg.maxTurns ?? "";
 	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
@@ -1076,6 +1104,7 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 	const config = {
 		provider: wsModel.value ? wsParsed.provider : null,
 		modelId: wsModel.value ? wsParsed.modelId : null,
+		thinkingLevel: wsThinking.value || null,
 		contextLimit: wsLimit.value === "" ? null : Number(wsLimit.value),
 		maxTurns: wsMaxTurns.value === "" ? null : Number(wsMaxTurns.value),
 		enabledMcp,
@@ -1113,12 +1142,19 @@ function showSettings(msg) {
 	}
 	modelSelect.value = `${msg.settings.provider ?? "anthropic"}:${msg.settings.modelId}`;
 	updateProviderCaption(modelSelect, "modelprovider");
+	const selInfo = msg.models.find((x) => x.id === msg.settings.modelId && (x.provider ?? "anthropic") === (msg.settings.provider ?? "anthropic"));
+	fillThinkingSelect(thinkingSelect, selInfo?.thinkingLevels, undefined);
+	thinkingSelect.value = msg.settings.thinkingLevel ?? "off";
 	limitInput.value = msg.settings.contextLimit;
 	maxTurnsInput.value = msg.settings.maxTurns;
 	settingsMsg.textContent = "Saved.";
 }
+const thinkingSelect = document.getElementById("thinking");
 modelSelect.onchange = () => {
 	updateProviderCaption(modelSelect, "modelprovider");
+	const _info = current?.models.find((x) => x.id === parseModelValue(modelSelect.value).modelId && (x.provider ?? "anthropic") === parseModelValue(modelSelect.value).provider);
+	fillThinkingSelect(thinkingSelect, _info?.thinkingLevels, undefined);
+	if (thinkingSelect.selectedOptions[0]?.disabled) thinkingSelect.value = "off";
 	const parsed = parseModelValue(modelSelect.value);
 	const m = current?.models.find((x) => x.id === parsed.modelId && (x.provider ?? "anthropic") === parsed.provider);
 	if (m) limitInput.value = m.contextWindow - 16384;
@@ -1157,7 +1193,7 @@ document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	settingsMsg.textContent = "Applying…";
 	const parsed = parseModelValue(modelSelect.value);
-	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value) }));
+	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value) }));
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.

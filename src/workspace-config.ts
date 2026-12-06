@@ -7,6 +7,7 @@ import { checkSettings, providerOf, type ChatSettings, type ModelInfo } from "./
 export type WorkspaceConfig = {
 	provider?: string;
 	modelId?: string;
+	thinkingLevel?: string;
 	contextLimit?: number;
 	maxTurns?: number;
 	// MCP server names that are ON for chats in this folder (an allowlist). A folder with this field gets only these servers.
@@ -26,7 +27,7 @@ export type WorkspaceConfig = {
 
 export type WorkspaceConfigs = Record<string, WorkspaceConfig>;
 
-const FIELDS = ["provider", "modelId", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet"] as const;
+const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet"] as const;
 
 // The names of MCP servers that are switched off for a chat in a folder with this config (`names` = every server name).
 // enabledMcp, when present, wins: every server not in it is off. Otherwise the legacy disabledMcp list applies.
@@ -46,6 +47,7 @@ function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	const out: WorkspaceConfig = {};
 	if (typeof r.provider === "string" && r.provider !== "") out.provider = r.provider;
 	if (typeof r.modelId === "string" && r.modelId !== "") out.modelId = r.modelId;
+	if (typeof r.thinkingLevel === "string" && r.thinkingLevel !== "") out.thinkingLevel = r.thinkingLevel;
 	if (Number.isInteger(r.contextLimit)) out.contextLimit = r.contextLimit as number;
 	if (Number.isInteger(r.maxTurns)) out.maxTurns = r.maxTurns as number;
 	if (typeof r.voiceTools === "boolean") out.voiceTools = r.voiceTools;
@@ -99,6 +101,7 @@ export function checkWorkspaceConfig(
 	if (out.modelId !== undefined && (typeof out.modelId !== "string" || !lookup(out.modelId, typeof out.provider === "string" ? out.provider : providerOf(global)))) return { error: "Unknown model." };
 	if (out.contextLimit !== undefined && typeof out.contextLimit !== "number") return { error: "Context limit must be a number." };
 	if (out.maxTurns !== undefined && typeof out.maxTurns !== "number") return { error: "Max tool rounds must be a number." };
+	if (out.thinkingLevel !== undefined && typeof out.thinkingLevel !== "string") return { error: "Thinking must be a level name." };
 	if (out.voiceTools !== undefined && typeof out.voiceTools !== "boolean") return { error: "Voice tools must be on or off." };
 	if (out.orchestrator !== undefined && typeof out.orchestrator !== "boolean") return { error: "Orchestrator must be on or off." };
 	if (out.internet !== undefined && typeof out.internet !== "boolean") return { error: "Internet access must be on or off." };
@@ -113,6 +116,7 @@ export function checkWorkspaceConfig(
 	const merged: ChatSettings = {
 		provider: cleaned.provider ?? providerOf(global),
 		modelId: cleaned.modelId ?? global.modelId,
+		...(cleaned.thinkingLevel ?? global.thinkingLevel ? { thinkingLevel: cleaned.thinkingLevel ?? global.thinkingLevel } : {}),
 		contextLimit: cleaned.contextLimit ?? global.contextLimit,
 		maxTurns: cleaned.maxTurns ?? global.maxTurns,
 	};
@@ -135,6 +139,7 @@ export function resolveSettings(
 	const merged: ChatSettings = {
 		...((cfg.provider ?? global.provider) ? { provider: cfg.provider ?? providerOf(global) } : {}),
 		modelId: cfg.modelId ?? global.modelId,
+		...((cfg.thinkingLevel ?? global.thinkingLevel) ? { thinkingLevel: cfg.thinkingLevel ?? global.thinkingLevel } : {}),
 		contextLimit: cfg.contextLimit ?? global.contextLimit,
 		maxTurns: cfg.maxTurns ?? global.maxTurns,
 	};

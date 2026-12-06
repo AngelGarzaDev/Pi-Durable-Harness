@@ -12,17 +12,27 @@ export function providerOf(s: { provider?: string }): ProviderId {
 	return isProviderId(s.provider) ? s.provider : "anthropic";
 }
 
+// Thinking levels, in pi-ai order. "off" is the default (and the only level non-reasoning models support).
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+export function isThinkingLevel(v: unknown): v is ThinkingLevel {
+	return typeof v === "string" && (THINKING_LEVELS as readonly string[]).includes(v);
+}
+export const DEFAULT_THINKING: ThinkingLevel = "off";
+
 // Chat settings the user picks in the browser. Saved as JSON in the data volume so they survive restarts.
 export type ChatSettings = {
 	provider?: string;
 	modelId: string;
+	// How hard the model thinks before answering. Optional so settings saved before this field still load (then "off").
+	thinkingLevel?: string;
 	// Compact when the chat reaches this many tokens. Must leave room for the answer (see MIN/max below).
 	contextLimit: number;
 	// Most tool rounds one answer may take before it stops. Guards against runaway loops.
 	maxTurns: number;
 };
 
-export type ModelInfo = { id: string; name: string; contextWindow: number; provider?: string };
+export type ModelInfo = { id: string; name: string; contextWindow: number; provider?: string; thinkingLevels?: string[] };
 
 export const MIN_CONTEXT_LIMIT = 20000;
 // Room kept free for the answer: the limit can never reach the model's full window.
@@ -39,11 +49,12 @@ export function maxContextLimit(info: ModelInfo): number {
 }
 
 export function defaultSettings(info: ModelInfo, modelId: string): ChatSettings {
-	return { provider: info.provider ?? "anthropic", modelId, contextLimit: Math.min(DEFAULT_CONTEXT_LIMIT, info.contextWindow - DEFAULT_RESERVE), maxTurns: DEFAULT_MAX_TURNS };
+	return { provider: info.provider ?? "anthropic", modelId, thinkingLevel: DEFAULT_THINKING, contextLimit: Math.min(DEFAULT_CONTEXT_LIMIT, info.contextWindow - DEFAULT_RESERVE), maxTurns: DEFAULT_MAX_TURNS };
 }
 
 // Returns an error message, or undefined when the settings are usable with this model.
 export function checkSettings(s: ChatSettings, info: ModelInfo): string | undefined {
+	if (s.thinkingLevel !== undefined && !isThinkingLevel(s.thinkingLevel)) return `Thinking must be one of: ${THINKING_LEVELS.join(", ")}.`;
 	if (!Number.isInteger(s.contextLimit)) return "Context limit must be a whole number of tokens.";
 	if (s.contextLimit < MIN_CONTEXT_LIMIT) return `Context limit must be at least ${MIN_CONTEXT_LIMIT.toLocaleString("en-US")} tokens.`;
 	if (!Number.isInteger(s.maxTurns) || s.maxTurns < 1 || s.maxTurns > MAX_TURNS_CAP) return `Max tool rounds must be a whole number from 1 to ${MAX_TURNS_CAP}.`;
@@ -80,7 +91,7 @@ export function writeSettingsFile(dataDir: string, data: Record<string, unknown>
 export function loadSettings(dataDir: string): ChatSettings | undefined {
 	const raw = readSettingsFile(dataDir) as Partial<ChatSettings>;
 	if (typeof raw.modelId === "string" && typeof raw.contextLimit === "number") {
-		return { ...(isProviderId(raw.provider) ? { provider: raw.provider } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS };
+		return { ...(isProviderId(raw.provider) ? { provider: raw.provider } : {}), ...(isThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS };
 	}
 	return undefined;
 }

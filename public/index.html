@@ -232,6 +232,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <p class="muted">Defaults for every chat in this workspace. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
   <form id="wscfgform">
     <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
+    <label>Thinking <select id="wsthinking"></select></label>
     <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="global"></label>
     <label>Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="global"></label>
     <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
@@ -308,6 +309,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <h3>Model and limits</h3>
         <form id="settings" class="settings-form">
           <label>Model <select id="model"></select> <span id="modelprovider" class="muted"></span></label>
+          <label>Thinking <select id="thinking"></select></label>
           <label>Compact at <input id="limit" type="number" step="1000"> tokens</label>
           <label>Max tool rounds <input id="maxturns" type="number" min="1" step="1" style="width:6rem"></label>
           <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
@@ -477,6 +479,9 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <input type="checkbox" id="review"> Review answers
     </label>
     <select id="reviewer" title="Model that checks each answer when review is on. Same as chat uses this chat's model."></select>
+    <label title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
+      Thinking <select id="thinkingchat"></select>
+    </label>
     <label title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
       <input type="checkbox" id="billioncontext" checked> Fold context
     </label>

@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createModels, type Provider } from "@earendil-works/pi-ai/models";
+import { clampThinkingLevel, createModels, getSupportedThinkingLevels, type Provider } from "@earendil-works/pi-ai/models";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { metaProvider } from "@earendil-works/pi-ai/providers/meta";
@@ -14,9 +14,10 @@ import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
 import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "./chat-folder.js";
-import { checkSettings, compactionFor, defaultSettings, loadGitRemote, loadSettings, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "./settings.js";
+import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "./settings.js";
 import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from "./config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
+import { ThinkingSettings } from "./thinking.js";
 import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
@@ -76,6 +77,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	registry.install(createCodingTools());
 	// Answer review: installed for all chats, but it only acts in chats that have it switched on (reviews.json).
 	const reviews = new ReviewSettings(config.dataDir);
+	const thinking = new ThinkingSettings(config.dataDir);
 	registry.install(reviewExtension(reviews));
 	// Keep-going loop: per chat (settings.json "keepGoing"), off by default.
 	const keepGoing = new KeepGoingSettings(config.dataDir);
@@ -138,7 +140,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	});
 	await applySettings(root, models, settings);
 	harness.resume(); // continue any run the last process left unfinished
-	return { harness, root, models, settings, reviews, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;
@@ -147,13 +149,13 @@ export function modelInfo(models: ReturnType<typeof createModels>, modelId: stri
 	const search = provider ? [provider] : [...PROVIDER_IDS];
 	for (const p of search) {
 		const m = models.getModel(p, modelId);
-		if (m) return { id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p };
+		if (m) return { id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p, thinkingLevels: getSupportedThinkingLevels(m) };
 	}
 	return undefined;
 }
 
 export function listModels(models: ReturnType<typeof createModels>): ModelInfo[] {
-	return PROVIDER_IDS.flatMap((p) => models.getModels(p).map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p })));
+	return PROVIDER_IDS.flatMap((p) => models.getModels(p).map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p, thinkingLevels: getSupportedThinkingLevels(m) })));
 }
 
 // Pushes model, compaction, instructions, folder and MCP choices to the conversation. Takes effect on the next request.
@@ -162,7 +164,7 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; contextLimits?: Map<number, number> } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number> } = {},
 ) {
 	const provider = providerOf(s);
 	const info = modelInfo(models, s.modelId, provider);
@@ -175,8 +177,13 @@ export async function applySettings(
 		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : []),
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
 	];
+	// Effective thinking: the per-chat override when given, else the resolved (workspace/global) setting, clamped to
+	// what this model supports (non-reasoning models only support "off", so clampThinkingLevel returns that).
+	const level = isThinkingLevel(options.thinkingLevel) ? options.thinkingLevel : isThinkingLevel(s.thinkingLevel) ? s.thinkingLevel : "off";
+	const model = models.getModel(provider, s.modelId);
 	await conversation.configure({
 		model: { provider, modelId: s.modelId },
+		thinkingLevel: model ? clampThinkingLevel(model, level) : level,
 		// Keep-going chats also get the DONE rule (see src/keep-going.ts).
 		instructions: composeInstructions(options.instructions, options.location) + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
 		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.
