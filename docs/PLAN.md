@@ -216,13 +216,14 @@ Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: abs
 Ask: add the browser functionality of this harness (agent-browser CLI) to Pi Durable.
 Spike result and pitfalls: docs/NOTES.md 2026-12-05 browser tool. Chrome runs in the runner container; confined chats need --no-sandbox inside bwrap and a per-chat daemon.
 - [x] 13.0 Feasibility spike (runner container, bwrap). Recorded in NOTES.
-- [ ] 13.1 DECISION NEEDED (STATE "Needs you"): (a) confined chats may browse through bwrap + --no-sandbox with a per-chat daemon, or (b) browser only for orchestrator chats first, confined chats later. Default if no answer: (b).
-- [ ] 13.2 Runner image: install Chrome libs and Chrome for Testing (pinned version) and agent-browser binary (pinned 0.43.0) in the runner target only; check image size and healthz.
-- [ ] 13.3 Runner endpoint /v1/browser: argv array (no shell), per-chat AGENT_BROWSER_SESSION and HOME, timeout, output cap. Tests in tests/runner-browser.test.ts (argv builder and guards, no Chrome needed).
-- [ ] 13.4 App tool `browser` (like bash, via the runner): model gets args plus a short usage note; tool result is text plus screenshot path in workspace. Tests with fake runner.
-- [ ] 13.5 Folder switch "Browser" (default off) in workspace-config and the workspace dialog; tests in tests/workspace-config.test.ts.
-- [ ] 13.6 Live check: runner container, example.com open + snapshot via the tool; one haiku call using the tool (haiku-5-5, <=100000). Log in NOTES.
-- [ ] 13.7 Docs (README, DESIGN, NOTES), deploy dev (docker compose up -d --build), healthz.
+- [x] 13.1 DECISION (user 2026-12-05): (b) browser only for orchestrator chats first. Folder switch "Browser" (default off) is required too; confined chats get no browser tool at all (removed from the conversation), and the runner refuses a confined scope as defence in depth. Chrome runs unsandboxed in the runner container (no bwrap for the browser; the container + no credentials is the boundary).
+  Files: runner/browser.ts (argv builder + guards), runner/server.ts (/v1/browser), src/browser.ts (app tool), src/harness.ts + src/server.ts (enable flag, tool removal), src/workspace-config.ts + public/index.html + public/app.js (folder switch), Dockerfile (runner only). Verify: tests/runner-browser.test.ts, tests/browser.test.ts, tests/workspace-config.test.ts; new suite + docker build + healthz; live example.com.
+- [x] 13.2 Runner image: Chrome libs + Chrome for Testing 158.0.8127.107 + agent-browser 0.43.0 in the runner target only (Dockerfile). Runner rebuilt; healthz ok.
+- [x] 13.3 Runner endpoint /v1/browser: argv array (no shell, execFile), per-chat AGENT_BROWSER_SESSION + HOME under /tmp, 60 s timeout, 20k output cap, command allowlist + forbidden flags + public-address guard (runner/browser.ts). Tests: tests/runner-browser.test.ts (no Chrome needed).
+- [x] 13.4 App tool `browser` (src/browser.ts, replay unsafe): args + usage note, text result, screenshot/pdf paths in the workspace. Tests with fake runner + faux model: tests/browser.test.ts.
+- [x] 13.5 Folder switch "Browser" (default off) in workspace-config and the workspace dialog (needs Orchestrator too; removed from confined/voice-no-tools chats). Tests: tests/browser.test.ts, tests/workspace-config.test.ts.
+- [ ] 13.6 Live check: runner container example.com open+snapshot+screenshot verified, and /v1/browser verified end-to-end (open, snapshot, confined refused, localhost refused, auth refused, --profile refused). One haiku call using the tool is BLOCKED: Anthropic credit balance too low (2026-12-05, see STATE Needs you). Script ready: scripts/live-browser-check.mjs.
+- [x] 13.7 Docs (README, PLAN, NOTES), deploy dev (docker compose up -d --build), healthz ok.
 
 ## Goal 14: multiple LLM providers — Meta Muse + standard OpenAI (2026-12-05, user request m00001)
 - [x] 14.1 Register pi-ai's meta (Muse: muse-ember, muse-spark; META_API_KEY) and openai (standard OpenAI API; OPENAI_API_KEY) providers alongside anthropic in src/harness.ts. Anthropic-only message-threads wrappers stay Anthropic-only.

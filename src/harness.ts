@@ -23,6 +23,7 @@ import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "./billion-context/extension.js";
 import { askExtension } from "./ask.js";
+import { browserExtension, browserStub } from "./browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
 import { McpManager } from "./mcp.js";
@@ -49,7 +50,7 @@ export const PROVIDERS = [
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
-export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined) {
+export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// A key entered in the browser (stored in the data dir) wins over the Docker secret, so the secret is optional
@@ -89,6 +90,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id) }));
 	// ask_user: the model asks the person a question; the browser answers (see src/ask.ts).
 	registry.install(askExtension);
+	// browser: drives Chromium in the runner (see src/browser.ts). Installed for all chats but removed by
+	// applySettings unless the chat's folder has Browser and Orchestrator on; browserOf is the per-chat check too.
+	registry.install(browserExtension({ runnerUrl: config.runnerUrl, runnerToken, enabled: browserOf, scopeOf }));
 	// git_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
 	const gitPush = new GitPushService({
 		dataDir: config.dataDir,
@@ -164,7 +168,7 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number> } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean } = {},
 ) {
 	const provider = providerOf(s);
 	const info = modelInfo(models, s.modelId, provider);
@@ -176,6 +180,8 @@ export async function applySettings(
 		...off.map((name) => mcpStub(name)),
 		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : []),
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
+		// The browser tool only exists in chats whose folder switches it on (with Orchestrator); elsewhere it is removed.
+		...(options.browser === true ? [] : [browserStub()]),
 	];
 	// Effective thinking: the per-chat override when given, else the resolved (workspace/global) setting, clamped to
 	// what this model supports (non-reasoning models only support "off", so clampThinkingLevel returns that).
