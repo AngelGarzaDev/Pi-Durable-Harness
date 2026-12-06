@@ -1105,3 +1105,4 @@ Recommendation (for user decision):
 3. Prefer the existing billion-context fold for this, with the nudge at 60%/85% already in place; the gap is that folding relies on the model calling compress. A deterministic rule (stub results older than N rounds, applied at a threshold) would not need the model.
 4. Do not add server-side clearing until pi-ai exposes it; check again at each pi-ai upgrade (pinned, do not upgrade without asking).
 Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the default contextLimit remains the biggest single lever.
+- agent_c push and merge: branch agent/c-tool-view pushed (864a0fd), PR #82 opened and merged into main as merge commit 653742f (gates: typecheck and npm test 577 pass on head 864a0fd). Not deployed to dev or prod. Browser check of the collapse still open.
