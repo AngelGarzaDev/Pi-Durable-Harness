@@ -185,7 +185,7 @@ subdirectories. Chats with no folder keep the workspace root. The runner is the 
 - [x] C3 runner/server.ts: x-confine header (folder, orchestrator) checked on file ops, staging and exec cwd. Tests tests/runner-confine.test.ts.
 - [x] C4 app: send the scope with every runner call from the chat's folder setting (src/tools/remote-env.ts, src/harness.ts). Tests.
 - [x] C5 browser: "Orchestrator" checkbox in the workspace dialog, with a one-line explanation. Static test.
-- [ ] C6 docs: DESIGN.md trust boundary, NOTES, STATE. Typecheck + test, commit, PR, merge.
+- [x] C6 docs: DESIGN.md trust boundary, NOTES, STATE. Typecheck + test, commit, PR, merge. (agent_b, branch agent/b-confinement-docs)
 
 ## Plan: billion-context port to Pi Durable (user request m00001, decisions m00099/m00104, 2026-12-05)
 Branch agent/a-billion-context-port. Design: docs/BILLION-CONTEXT-PORT.md. Scope: phases 1-2. Default on per chat (can be turned off). Replaces Durable compaction (`root.configure({compaction:{enabled:false}})`). Block ops deferred.

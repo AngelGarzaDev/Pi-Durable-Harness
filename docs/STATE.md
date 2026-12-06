@@ -38,5 +38,8 @@ Done: PR #86 merged into main as a2c129c (head 5d15e88, suite 586 pass). Dev dep
 - Done: PR #84 merged (b033e86). Model gets a "Valid refs in this chat" note each request; out-of-range error names the valid range. Live check passed (haiku-5-5).
 - Next: per-message ref tags (BILLION-CONTEXT-PORT §2); decision on stubbing old tool results; browser check and dev deploy of tool-view collapse (PR #82).
 
-## agent_b: working indicator (branch agent/b-working-indicator)
-- Done: server-driven working indicator (src/working.ts, public/working-view.js). Rebased onto e8e1a26; typecheck clean, working tests 9/9, full suite 587 pass / 5 pre-existing bwrap-env failures (same on clean main). Shipping as agent/b-working-indicator-2 (PR #91 superseded; push tool refuses force-push of rebased branch). Browser visual check not done (needs sign-in).
+## agent_b: working indicator (merged PR #93, 4a92f0f3; docs PR #94, 3794b96)
+- Done: server-driven working indicator (src/working.ts, public/working-view.js). Working tests 9/9; full suite had 5 pre-existing bwrap-env failures (same on clean main). Stale PR #91 still needs manual close in GitHub UI. Browser visual check not done (needs sign-in).
+
+## agent_b: confinement docs C6 (branch agent/b-confinement-docs)
+- Docs only: DESIGN.md confinement section rewritten for the shipped bwrap sandbox + per-folder internet egress proxy; NOTES entry added; PLAN C6 ticked. Verified: typecheck exit 0; npm test 600 tests, 587 pass, 5 fail (pre-existing bwrap-env, same on clean main), 8 skipped. Next: commit, PR, merge.
