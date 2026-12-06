@@ -1106,3 +1106,12 @@ Recommendation (for user decision):
 4. Do not add server-side clearing until pi-ai exposes it; check again at each pi-ai upgrade (pinned, do not upgrade without asking).
 Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the default contextLimit remains the biggest single lever.
 - agent_c push and merge: branch agent/c-tool-view pushed (864a0fd), PR #82 opened and merged into main as merge commit 653742f (gates: typecheck and npm test 577 pass on head 864a0fd). Not deployed to dev or prod. Browser check of the collapse still open.
+
+## Compress "ref out of range" fix (2026-12-05, agent_c, branch agent/c-bc-refs)
+- Cause: the model was never told which refs exist. refs.ts numbers entries; nothing in the request said m00001..mNNNNN, so the model guessed (m00200 in a 67-entry chat), and planFold's error gave no valid range to correct against.
+- Fix 1: nudge.ts beforeRequest reads all entries through api.entries (paged, allEntriesVia) and appends "Valid refs in this chat: m00001–mNNNNN. Use only these refs with compress and decompress." as an ephemeral note at the END of each request (cache prefix unchanged). Appended last so the existing nudge still starts the note.
+- Fix 2: planFold error now "ref out of range: X..Y (valid refs: m00001–mNNNNN)" (refs.ts validRefRange).
+- Not done: per-message ref tags (BILLION-CONTEXT-PORT §2 mechanic 1). The hook gets messages without entry ids, so aligning tags needs a mapping from request messages to entries; left for later. The range note covers the failure seen.
+- Tests: tests/bc-refs-note.test.ts (3 tests, faux provider).
+- Live check: scripts/bc-live-check.mts, claude-haiku-5-5, limit 100000, 4 turns, input 24 / output 210 tokens on the final run (about 1 cent). Fold created m00001-m00004; answer "ALPHA and BRAVO." The script does not hit the out-of-range path, so it shows valid refs are used, not that a bad ref is rejected.
+- Surprise: git -C <repo> worktree add with a relative path created the worktree inside the repo; moved with git worktree move to ../durable-web-bc-refs.

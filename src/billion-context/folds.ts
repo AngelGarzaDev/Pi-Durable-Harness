@@ -3,7 +3,7 @@
 // and a fork keeps them. Durable applies the edits when it builds each request, so no request hook is needed.
 import type { EntryDraft, EntryRecord, ContextEdit } from "@earendil-works/pi-durable";
 import type { Message } from "@earendil-works/pi-ai";
-import { assignEntryRefs, refToIndex } from "./refs.js";
+import { assignEntryRefs, refToIndex, validRefRange } from "./refs.js";
 
 export const FOLD_KIND = "bc.fold";
 
@@ -29,7 +29,7 @@ export function planFold(entries: readonly EntryRecord[], startRef: string, endR
 	const lo = Math.min(a, b);
 	const hi = Math.max(a, b);
 	const covered = map.ordered.slice(lo - 1, hi);
-	if (covered.length !== hi - lo + 1 || map.ordered.length < hi) return { ok: false, error: `ref out of range: ${startRef}..${endRef}` };
+	if (covered.length !== hi - lo + 1 || map.ordered.length < hi) return { ok: false, error: `ref out of range: ${startRef}..${endRef} (valid refs: ${validRefRange(map.ordered.length)})` };
 	// A tool result must come after the assistant message that calls it, inside the same range.
 	const first = covered[0]!;
 	const last = covered[covered.length - 1]!;

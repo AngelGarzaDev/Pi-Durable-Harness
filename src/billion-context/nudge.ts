@@ -3,7 +3,28 @@
 // only (never stored), asking the model to compress. The note sits at the end, so the prompt prefix stays cache-safe.
 // PORT: the kernel's nudge-text.ts has gentle and emergency voices with richer prompts; this is a short version.
 import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
+import type { Cursor, EntryRecord, HookApi } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
+import { assignEntryRefs, validRefRange } from "./refs.js";
+
+/** Every committed entry of the conversation, read through the hook API (paged). */
+export async function allEntriesVia(api: HookApi, context: Context): Promise<EntryRecord[]> {
+	const out: EntryRecord[] = [];
+	let cursor: Cursor | undefined;
+	for (let i = 0; i < 10_000; i++) {
+		const page = await api.entries({}, 500, cursor, context);
+		out.push(...page.items);
+		if (!page.next || page.items.length === 0) break;
+		cursor = page.next;
+	}
+	return out;
+}
+
+/** The ref note, so the model knows which refs compress and decompress accept. */
+export function refNoteText(validRange: string): string {
+	return `Valid refs in this chat: ${validRange}. Use only these refs with compress and decompress.`;
+}
 
 export const GENTLE_AT = 0.6;
 export const EMERGENCY_AT = 0.85;
@@ -39,8 +60,9 @@ export function activeFolds(messages: readonly Message[]): { first: string; last
 export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined) {
 	return [
 		hook(GenerationTask, {
-			beforeRequest: async (request, api) => {
+			beforeRequest: async (request, api, context) => {
 				const parts: string[] = [];
+				const refs = assignEntryRefs(await allEntriesVia(api, context));
 				const folds = activeFolds(request.messages);
 				if (folds.length) {
 					const list = folds.map((f) => `${f.first}–${f.last}`).join(", ");
@@ -53,6 +75,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 					const text = nudgeText(estimateTokens(request.messages), limit);
 					if (text !== undefined) parts.push(text);
 				}
+				if (refs.ordered.length > 0) parts.push(refNoteText(validRefRange(refs.ordered.length)));
 				if (parts.length === 0) return undefined;
 				const note: Message = { role: "user", content: [{ type: "text", text: `[billion-context] ${parts.join(" ")}` }], timestamp: Date.now() };
 				return { messages: [...request.messages, note] };
