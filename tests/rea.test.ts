@@ -1,4 +1,6 @@
-// REA (rea-agents) built-in: a runner stdio server named "rea" with a 16-tool JS allowlist (see src/rea.ts).
+// REA (rea-agents) built-in: a runner stdio server named "rea" with a 14-tool JS allowlist (see src/rea.ts).
+// The allowlist must only hold names the real MCP server advertises: `analyze` and `capabilities` are
+// CLI-only (a live tools/list does not include them), so they were dropped 2026-12-08.
 // No real REA needed: a fake runner answers /v1/mcp/start with allowed + disallowed tools, and the manager
 // must filter to the allowlist and install only mcp__rea__* names that fit the 64-char tool name limit.
 import { test, before, after } from "node:test";
@@ -58,7 +60,9 @@ test("reaServer is a pinned runner stdio server with a long timeout and minimal 
 	assert.ok(b.description.includes(REA_VERSION));
 	assert.equal(b.env.HOME, "/tmp/rea-home");
 	assert.ok(!JSON.stringify(b.env).includes("ANTHROPIC"));
-	assert.equal(REA_ALLOWED_TOOLS.size, 16);
+	assert.equal(REA_ALLOWED_TOOLS.size, 14);
+	assert.ok(!REA_ALLOWED_TOOLS.has("analyze"));
+	assert.ok(!REA_ALLOWED_TOOLS.has("capabilities"));
 	assert.ok(REA_ALLOWED_TOOLS.has("analyze_javascript_application"));
 	assert.ok(REA_ALLOWED_TOOLS.has("inspect_analysis_view"));
 	assert.ok(!REA_ALLOWED_TOOLS.has("capture_runtime"));
