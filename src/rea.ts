@@ -16,16 +16,17 @@ export const REA_SCRIPT = "/usr/local/lib/node_modules/rea-agents/scripts/rea.mj
 export const REA_TIMEOUT_MS = 600_000;
 
 /**
- * Static JavaScript/Electron tools only (allowlist, like PORTAL_ALLOWED_TOOLS). REA advertises 274 tools
+ * Static JavaScript/Electron tools only (allowlist, like PORTAL_ALLOWED_TOOLS). REA advertises 274 MCP tools
  * (verified by a tools/list spike, 2026-12-08); exposing all of them would flood the model's tool schema.
  * Excluded on purpose: capture, observe and runtime tools (they execute or attach to a live app), native
  * tools (need Hopper/Ghidra/IDA — out of scope for the JS-only slice), and analyze_web_bundle (needs a
  * browser/network). Every allowed name fits the 64-char model tool name limit (mcp__rea__<tool>).
+ * NOTE (2026-12-08): `analyze` and `capabilities` are CLI-only commands, not MCP tools — a live
+ * `tools/list` in the runner does not advertise them, so the original 16-entry list held two inert
+ * names and the effective set was always 14. They are dropped here so the allowlist matches reality.
  */
 export const REA_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
-	"analyze",
 	"analyze_javascript_application",
-	"capabilities",
 	"compare_application_versions",
 	"compare_artifacts",
 	"compare_javascript_export_shapes",
@@ -67,7 +68,7 @@ export function reaServer(): BuiltinServer {
  */
 export const REA_INSTRUCTIONS = `Reverse-engineering (REA) tools (mcp__rea__*), static analysis only:
 - Point them at an extracted JS/Electron directory or an .asar inside this chat's folder, with an absolute path.
-- Start with analyze_javascript_application (or analyze for a directory/.asar). It returns a summary Evidence record with an evidence_id; the complete Evidence can be hundreds of MB, so never ask for complete output.
+- Start with analyze_javascript_application for an extracted JS/Electron directory or an .asar. It returns a summary Evidence record with an evidence_id; the complete Evidence can be hundreds of MB, so never ask for complete output.
 - Page through results with inspect_analysis_view using the summary's parent_evidence_id; copy source_paths exactly from the inventory, never invent host paths.
 - inspect_artifact inventories a file/directory/archive without running it. open_binary binds a target for inspect_artifact.
 - REA never executes the target app. Do not use capture/observe/runtime tools (they are not enabled here).
