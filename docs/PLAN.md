@@ -1,7 +1,7 @@
 # PLAN
 
 ## REA: JS/Electron analysis (agent_b, branch agent/b-rea-js)
-- [~] agent_b agent/b-rea-js R0 Phase 0 spike DONE 2026-12-08: rea-agents@7.0.0 installs (229 MB), 274 MCP tools all fit 64-char limit, CLI analyze-javascript-application on tiny Electron fixture exit 0 14 KB summary Evidence. R1 Phase 1: src/rea.ts (reserved runner stdio server, 16-tool JS allowlist, timeout), src/mcp.ts + runner timeout plumbing, Dockerfile runner npm -g rea-agents@7.0.0 into /usr/local, harness wiring, tests. R2 Phase 2: AGENTS guidance + evidence_id transcript rendering + README/DESIGN docs. Verify: npm run typecheck + npm test, dev stack pi-durable-web-dev-verify healthz.
+- [x] agent_b agent/b-rea-js R1+R2 DONE 2026-12-08: Phases 1-2 code+tests+docs done, suite 688 pass. R0 Phase 0 spike DONE 2026-12-08: rea-agents@7.0.0 installs (229 MB), 274 MCP tools all fit 64-char limit, CLI analyze-javascript-application on tiny Electron fixture exit 0 14 KB summary Evidence. R1 Phase 1: src/rea.ts (reserved runner stdio server, 16-tool JS allowlist, timeout), src/mcp.ts + runner timeout plumbing, Dockerfile runner npm -g rea-agents@7.0.0 into /usr/local, harness wiring, tests. R2 Phase 2: AGENTS guidance + evidence_id transcript rendering + README/DESIGN docs. Verify: npm run typecheck + npm test, dev stack pi-durable-web-dev-verify healthz.
 
 
 ## Discovery: browser-test temp dir (agent_b, branch agent/b-browser-test-tmpdir)

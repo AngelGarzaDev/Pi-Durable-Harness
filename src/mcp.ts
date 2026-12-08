@@ -8,8 +8,12 @@ import { readFileSync } from "node:fs";
 import { readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
 
 export type ServerState = "connecting" | "ready" | "error" | "stopped";
-// Built-in servers run in this process (not the runner) and are configured in code, not mcp.json. Their names are reserved.
-export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string };
+// Built-in servers are configured in code, not mcp.json. Their names are reserved.
+// A builtin with runner:true runs as a stdio server in the runner (like mcp.json stdio entries), not in
+// this process: it needs the workspace volume / sandbox and must not run untrusted code next to the API key.
+// allowedTools, when set, filters the tools the server advertises down to that allowlist.
+// timeoutMs, when set, is the per-call timeout for this server (default 60 s).
+export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string; runner?: boolean; allowedTools?: ReadonlySet<string>; timeoutMs?: number };
 // The portal server (portal-mcp-server, remote machines over SSH) is an http server configured in code, not mcp.json.
 // Its bearer token is read from a file at each connect, so a rotated token needs only a reconnect. The token never
 // reaches the browser (mcp-list shows configs from mcp.json only).
@@ -41,6 +45,7 @@ type Live = {
 	tools: Tool[];
 	client?: McpClient;
 	extension: ReturnType<typeof defineExtension>;
+	timeoutMs?: number;
 };
 
 type RunnerReply = { ok: boolean; tools?: Tool[]; content?: unknown[]; isError?: boolean; error?: { message: string } };
@@ -241,18 +246,27 @@ export class McpManager {
 		status.state = "ready";
 	}
 
-	// Starts a built-in server as a local stdio child with a minimal environment (nothing is inherited, so no API key).
+	// Starts a built-in server. App builtins run as a local stdio child with a minimal environment (nothing
+	// is inherited, so no API key). Runner builtins (b.runner) instead start through the runner as a stdio
+	// server, so they see the workspace volume inside the sandbox; their kind is "stdio" so calls route there.
 	private async startBuiltin(b: BuiltinServer): Promise<void> {
 		await this.stopOne(b.name);
-		const status: ServerStatus = { name: b.name, kind: "builtin", state: "connecting", toolCount: 0, exposure: "direct", description: b.description };
-		const entry = { name: b.name, config: { command: b.command, args: b.args, env: b.env, description: b.description } } as McpEntry;
-		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${b.name}`, tools: [] }) };
+		const kind = b.runner ? "stdio" : "builtin";
+		const status: ServerStatus = { name: b.name, kind, state: "connecting", toolCount: 0, exposure: "direct", description: b.description };
+		const entry = { name: b.name, config: { command: b.command, args: b.args, env: b.env, description: b.description, ...(b.timeoutMs ? { timeoutMs: b.timeoutMs } : {}) } } as McpEntry;
+		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${b.name}`, tools: [] }), timeoutMs: b.timeoutMs };
 		this.live.set(b.name, live);
 		try {
-			const client = new McpClient({ name: "pi-durable-web", version: "1.0.0", requestTimeoutMs: 60_000 });
-			live.client = client;
-			await client.connect(new StdioTransport({ command: b.command, args: b.args, inheritEnv: false, env: b.env, stderr: "pipe", maxStderrBytes: 8192 }));
-			const tools = await client.listTools();
+			let tools: Tool[];
+			if (b.runner) {
+				tools = await this.runnerStart(entry);
+			} else {
+				const client = new McpClient({ name: "pi-durable-web", version: "1.0.0", requestTimeoutMs: b.timeoutMs ?? 60_000 });
+				live.client = client;
+				await client.connect(new StdioTransport({ command: b.command, args: b.args, inheritEnv: false, env: b.env, stderr: "pipe", maxStderrBytes: 8192 }));
+				tools = await client.listTools();
+			}
+			if (b.allowedTools) tools = tools.filter((t) => b.allowedTools!.has(t.name));
 			live.tools = tools;
 			live.extension = defineExtension({ name: `mcp:${b.name}`, tools: tools.map((t) => this.toolFor(b.name, t, "direct", live)) });
 			this.registry.install(live.extension);
@@ -282,9 +296,9 @@ export class McpManager {
 	}
 
 	private async runnerStart(entry: McpEntry): Promise<Tool[]> {
-		const c = entry.config as McpServerConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean };
+		const c = entry.config as McpServerConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean; timeoutMs?: number };
 		// internet: per-server switch (mcp.json, set in Settings). Off means the server has no network in the runner's sandbox.
-		const reply = await this.runner("start", { name: entry.name, command: c.command, args: c.args, env: c.env, cwd: c.cwd, internet: c.internet === true });
+		const reply = await this.runner("start", { name: entry.name, command: c.command, args: c.args, env: c.env, cwd: c.cwd, internet: c.internet === true, timeoutMs: c.timeoutMs }, c.timeoutMs);
 		return reply.tools ?? [];
 	}
 
@@ -297,10 +311,10 @@ export class McpManager {
 			execute: async (args: Record<string, unknown>) => {
 				try {
 					if (live.status.kind === "stdio") {
-						const reply = await this.runner("call", { name: server, tool: tool.name, arguments: args });
+						const reply = await this.runner("call", { name: server, tool: tool.name, arguments: args }, live.timeoutMs);
 						return { output: (reply.content ?? []) as any, isError: reply.isError === true };
 					}
-					const result = await live.client!.callTool(tool.name, args, { timeoutMs: 60_000 });
+					const result = await live.client!.callTool(tool.name, args, { timeoutMs: live.timeoutMs ?? 60_000 });
 					return { output: toLlmContent(result) as any, isError: result.isError === true };
 				} catch (error) {
 					return { output: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] as any, isError: true };
@@ -309,12 +323,13 @@ export class McpManager {
 		} as any);
 	}
 
-	private async runner(op: string, body: unknown): Promise<RunnerReply> {
+	private async runner(op: string, body: unknown, timeoutMs?: number): Promise<RunnerReply> {
 		const res = await fetch(`${this.runnerUrl}/v1/mcp/${op}`, {
 			method: "POST",
 			headers: { "content-type": "application/json", authorization: `Bearer ${this.runnerToken}` },
 			body: JSON.stringify(body),
-			signal: AbortSignal.timeout(90_000),
+			// The fetch timeout must outlast the server's own call timeout, or the app would abort first.
+			signal: AbortSignal.timeout((timeoutMs ?? 60_000) + 30_000),
 		});
 		const reply = (await res.json()) as RunnerReply;
 		if (!reply.ok) throw new Error(reply.error?.message ?? `runner returned ${res.status}`);

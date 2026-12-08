@@ -14,6 +14,7 @@ a separate runner container that holds no credentials. Built on
 - Keep going: the model continues an answer until it reports the task as done.
 - Optional answer review: a second model call checks each answer and retries once.
 - A turn limit for each run and optional web search.
+- Optional REA static JavaScript/Electron analysis (`rea` MCP server in the runner, opt-in per folder).
 - Fold context: the model compresses older ranges of a chat into summaries (ported from billion-context, MIT). Per chat, on by default.
 
 ## Contents

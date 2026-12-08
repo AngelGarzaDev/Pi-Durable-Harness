@@ -8,7 +8,9 @@ import { sandboxArgvForDir, type EgressSetup } from "./sandbox.js";
 
 // `internet` (per server, from mcp.json, default off) lets the server reach the internet on ports 80/443 through the
 // runner's filtered proxy. Without it the server runs in the bash sandbox: no network at all (security audit D1).
-export type McpStartInput = { name: string; command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean };
+// `timeoutMs` (per server, default 60 s) is the MCP request/call timeout: servers that analyse large inputs
+// (REA) need more than 60 s, so the app passes its per-server value through start and the runner keeps it.
+export type McpStartInput = { name: string; command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean; timeoutMs?: number };
 
 // Read-only paths a server's program may need: /usr/local (the runner image's node) and the install root of the node
 // running the runner, which is the same directory in the image and elsewhere under ~/.local or nvm.
@@ -28,7 +30,7 @@ export type McpSandbox = { bwrap: string; root: string; virtualRoot: string; egr
 // Used when the sandbox is unavailable (bwrap missing): the server is refused, never started unconfined.
 export const MCP_SANDBOX_UNAVAILABLE = "MCP server cannot start: the sandbox (bwrap) is not available in the runner.";
 
-type Running = { client: McpClient; transport: StdioTransport; tools: Tool[] };
+type Running = { client: McpClient; transport: StdioTransport; tools: Tool[]; timeoutMs: number };
 const running = new Map<string, Running>();
 
 const NAME = /^[A-Za-z0-9_-]{1,40}$/;
@@ -55,10 +57,11 @@ export async function startServer(input: McpStartInput, cwd: string, sandbox?: M
 	} else {
 		transport = new StdioTransport({ ...transportBase, command: input.command, args, cwd: serverCwd, env });
 	}
-	const client = new McpClient({ name: "pi-durable-runner", version: "1.0.0", requestTimeoutMs: 60_000 });
+	const timeoutMs = input.timeoutMs && input.timeoutMs > 0 ? input.timeoutMs : 60_000;
+	const client = new McpClient({ name: "pi-durable-runner", version: "1.0.0", requestTimeoutMs: timeoutMs });
 	await client.connect(transport);
 	const tools = await client.listTools();
-	running.set(input.name, { client, transport, tools });
+	running.set(input.name, { client, transport, tools, timeoutMs });
 	return { tools };
 }
 
@@ -84,7 +87,7 @@ export async function callTool(name: string, tool: string, args: Record<string, 
 	const r = running.get(name);
 	if (!r) throw new Error("server is not running");
 	if (!r.tools.some((t) => t.name === tool)) throw new Error("no such tool on this server");
-	const result = await r.client.callTool(tool, args, { timeoutMs: 60_000 });
+	const result = await r.client.callTool(tool, args, { timeoutMs: r.timeoutMs });
 	return { content: toLlmContent(result), isError: Boolean(result.isError) };
 }
 

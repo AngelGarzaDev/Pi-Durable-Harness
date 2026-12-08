@@ -30,6 +30,8 @@ ARG APP_GID=1000
 # Pinned browser for the browser tool (runner/browser.ts). Bump only with a spike re-check (docs/NOTES.md).
 ARG AGENT_BROWSER_VERSION=0.43.0
 ARG CHROME_VERSION=158.0.8127.107
+# REA (rea-agents) pinned, runner only (see src/rea.ts). Installed globally into /usr/local (NODE_RO in sandbox).
+ARG REA_VERSION=7.0.0
 COPY tsconfig.json ./
 COPY runner ./runner
 ENV NODE_ENV=production
@@ -61,6 +63,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl unzip font
 	&& chmod 755 /opt/chrome/chrome \
 	&& rm -rf /tmp/ab.tgz /tmp/package /tmp/chrome.zip /tmp/chrome \
 	&& /opt/agent-browser/agent-browser --version && /opt/chrome/chrome --version
+# REA: global install (229 MB, --ignore-scripts: no native steps needed for the JS MCP server). As root, before USER.
+RUN npm install -g --ignore-scripts "rea-agents@${REA_VERSION}" && npm cache clean --force && test -f /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs && node /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs --version || true
 RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
 USER ${APP_UID}:${APP_GID}
 EXPOSE 7000

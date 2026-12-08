@@ -40,6 +40,7 @@ import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSett
 import { planFolderDelete } from "./folder-delete.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
+import { REA_SERVER } from "./rea.js";
 import { PortalStore } from "./portal.js";
 import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
 import { checkAudioUrl, loadAudioUrl, saveAudioUrl } from "./audio-settings.js";
@@ -198,20 +199,31 @@ function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
 async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
 	const folder = folderOf(id);
+	const voiceNoTools = isVoiceChat(id) && !voiceToolsOn(folder);
+	// REA is opt-in per folder via enabledMcp (like the browser): a legacy folder with only disabledMcp
+	// does not get it by default, so its tools are added to the disabled list unless explicitly enabled.
+	const reaOn = reaEnabledFor(folder) && !voiceNoTools;
+	const disabled = voiceNoTools ? mcp.list().map((s) => s.name) : folder ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined;
+	const disabledMcp = disabled && !reaOn && disabled.includes(REA_SERVER)===false && mcp.list().some(s=>s.name===REA_SERVER) ? [...disabled, REA_SERVER] : disabled;
 	await applySettings(conv, models, settingsFor(id, global), {
 		instructions: effectiveInstructions(id),
 		location: locationFor(id),
 		cwd: folder ? folderPath(folder) : undefined,
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
-		disabledMcp: isVoiceChat(id) && !voiceToolsOn(folder) ? mcp.list().map((s) => s.name) : folder ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined,
-		noTools: isVoiceChat(id) && !voiceToolsOn(folder),
+		disabledMcp,
+		noTools: voiceNoTools,
 		keepGoing: keepGoing.isOn(Number(id)),
 		billionContext: billionContext.isOn(Number(id)),
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
 		// The browser needs Browser + Orchestrator on for the folder, and voice chats running without tools never get it.
-		browser: browserOn(folder) && !(isVoiceChat(id) && !voiceToolsOn(folder)),
+		browser: browserOn(folder) && !voiceNoTools,
+		rea: reaOn,
 	});
+}
+// REA is on only when the folder explicitly lists it in enabledMcp (opt-in, off for legacy folders).
+function reaEnabledFor(folder: string): boolean {
+	return workspaceConfigs[folder]?.enabledMcp?.includes(REA_SERVER) === true;
 }
 // One voice chat per folder, for the OpenAI-compatible API. Stored in DATA_DIR/voice-chats.json (folder -> conversation id).
 const voiceFile = join(config.dataDir, "voice-chats.json");
