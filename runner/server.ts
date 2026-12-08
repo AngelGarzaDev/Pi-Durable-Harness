@@ -399,7 +399,7 @@ async function handleMcp(op: string, body: any): Promise<unknown> {
 			if (!BWRAP_AVAILABLE) return { ok: false, error: { message: MCP_SANDBOX_UNAVAILABLE } };
 			const egress = body.internet === true ? await egressSetup() : undefined;
 			const sandbox = { bwrap: BWRAP_BIN, root: ROOT, virtualRoot: VIRTUAL_ROOT, egress };
-			const { tools } = await startServer({ name: body.name, command: body.command, args: body.args, env: body.env, internet: body.internet === true, cwd: requested === undefined ? undefined : toHost(requested) }, ROOT, sandbox);
+			const { tools } = await startServer({ name: body.name, command: body.command, args: body.args, env: body.env, internet: body.internet === true, timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined, cwd: requested === undefined ? undefined : toHost(requested) }, ROOT, sandbox);
 			return { ok: true, tools: tools.map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema })) };
 		}
 		if (op === "stop") {

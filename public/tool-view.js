@@ -28,3 +28,14 @@ export function toolSummary(text, max = 160) {
 	const line = String(text ?? "").split("\n").map((l) => l.trim()).find((l) => l) ?? "";
 	return line.length > max ? line.slice(0, max) + "…" : line;
 }
+
+/**
+ * REA Evidence id in a tool result, if present. REA returns structuredContent with evidence_id;
+ * in the transcript that arrives as text (JSON or a line like `evidence_id: rea_...`).
+ * Returns the id (capped, so a huge blob cannot inject markup-sized text) or null.
+ */
+export function extractEvidenceId(text) {
+	const s = String(text ?? "");
+	const m = s.match(/"?evidence_id"?\s*[:=]\s*"?([A-Za-z0-9][A-Za-z0-9._-]{1,120})/i);
+	return m ? m[1] : null;
+}

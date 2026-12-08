@@ -6,7 +6,7 @@ import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
-import { toolSummary } from "./tool-view.js";
+import { toolSummary, extractEvidenceId } from "./tool-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
@@ -234,7 +234,14 @@ function renderToolRow(it) {
 	const sum = document.createElement("span");
 	sum.className = "tool-sum";
 	sum.textContent = toolSummary(it.text);
-	head.append(kind, sum);
+	const evidenceId = extractEvidenceId(it.text);
+	if (evidenceId) {
+		const badge = document.createElement("span");
+		badge.className = "tool-evidence";
+		badge.textContent = `evidence ${evidenceId}`;
+		badge.title = "REA Evidence id — cite it and page with inspect_analysis_view (parent_evidence_id)";
+		head.append(kind, sum, badge);
+	} else head.append(kind, sum);
 	const body = document.createElement("pre");
 	body.className = "tool-pre";
 	row.append(head, body);
