@@ -1,15 +1,15 @@
 # STATE
 
-## Current (agent_b, branch agent/b-rea-allowlist-record)
-- RL1 merged: PR #142, merge commit e0d89d9 (head d85bfae). REA MCP allowlist is now 14 tools; `analyze`/`capabilities` dropped (CLI-only, not in `rea mcp` tools/list).
-- Verify at merge: `npm run typecheck` clean; `npm test` 691 tests, 688 pass, 0 fail, 3 skipped. No model call, no redeploy needed.
-- REA Phases 1-2 merged as PR #140 (ba29056); dev deploy pi-durable-web-dev-verify verified 2026-12-08. Harness + prod untouched.
+## Current (agent_b, branch agent/b-browser-container)
+- Browser in its own container: B1-B4 done (browser service + runner HTTP client + orchestrator gate dropped + close cleanup). Commits on agent/b-browser-container; merging to main per user request 2026-12-09.
+- Verify: `npm run typecheck && npm test` (run fresh before merge; see NOTES 2026-12-09 for design + residual).
 
 ## Next step
-- This docs record: push agent/b-rea-allowlist-record, PR + merge per WORKFLOW.md. Then REA work is done.
+- Merge agent/b-browser-container into main, record merge in docs/NOTES.md + PLAN B5. Then B5 live dev-verify check (example.com screenshot in confined chat, two-chat isolation) when docker/TrueNAS access is available; never touch harness (pi-durable-web-{app,runner,portal}-1) or prod stacks.
 
 ## How to run / test
-- `npm run typecheck && npm test`.
+- `npm run typecheck && npm test`. New secret: `scripts/setup-secrets.sh` creates secrets/browser_token (prod: deploy/production/secrets/browser_token manually, see docs/UPGRADING.md).
 
 ## Known / needs user
-- REA retained Evidence dies with runner process; runner image +229MB. Dev stack is test only, not prod.
+- Push to GitHub blocked in this checkout (no secrets/github_repo_api_key; askpass attempts failed) — merge is local until the key is restored.
+- Residual: address guard does not re-check in-page links/redirects; no TTL sweep for browser sessions (close cleans up).
