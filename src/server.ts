@@ -216,7 +216,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		billionContext: billionContext.isOn(Number(id)),
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
-		// The browser needs Browser + Orchestrator on for the folder, and voice chats running without tools never get it.
+		// The browser needs Browser on for the folder (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.
 		browser: browserOn(folder) && !voiceNoTools,
 		rea: reaOn,
 	});
@@ -237,10 +237,12 @@ function saveVoiceChats() {
 function voiceToolsOn(folder: string): boolean {
 	return workspaceConfigs[folder]?.voiceTools === true;
 }
-// The browser tool needs both Browser and Orchestrator on for the folder (decision (b), Goal 13).
+// The browser tool needs Browser on for the folder. It used to also need Orchestrator (decision (b), Goal 13)
+// because Chrome ran unsandboxed in the runner next to the workspace; it now runs in its own container with no
+// workspace volume (browser/server.ts), so confined chats are safe and the Orchestrator requirement is dropped.
 function browserOn(folder: string): boolean {
 	const cfg = workspaceConfigs[folder];
-	return cfg?.browser === true && cfg?.orchestrator === true;
+	return cfg?.browser === true;
 }
 function isVoiceChat(id: unknown): boolean {
 	return Object.values(voiceChats).includes(String(id));
