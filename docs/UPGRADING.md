@@ -7,6 +7,25 @@ an operator must do before `docker compose up`. Run `scripts/preflight.sh` after
 Volumes (`app-data`, `workspace`, `portal-state`) are never removed by these steps. Back up `app-data` first
 (see README, "Updating").
 
+## Unreleased: browser in its own container (new secret `browser_token`)
+
+The browser (Chrome + agent-browser) moved from the runner image into a dedicated `browser` compose service
+(dev `compose.yaml` and prod `deploy/production/compose.yaml`). The runner now forwards browser commands to
+it, and the folder Browser switch no longer needs Orchestrator. Before `docker compose up`:
+
+1. Create the secret (dev: `./scripts/setup-secrets.sh` does this; prod operators create it manually):
+
+```sh
+umask 077
+openssl rand -hex 32 > secrets/browser_token   # 64 hex characters, one line
+chmod 600 secrets/browser_token
+# Prod stack instead: deploy/production/secrets/browser_token (same steps, owner = HOST_UID in deploy/production/.env)
+```
+
+Without it, the runner starts but every browser call reports the browser is not configured, and the browser
+container refuses requests. Then `scripts/preflight.sh` (must end with no FAIL) and `docker compose up -d --build`.
+The runner image no longer contains Chrome; `docker compose up -d browser` builds the browser image on first use.
+
 ## Unreleased: portal admin token, per-host SSH, and safer defaults
 
 This version adds a second portal secret, changes the default bind address of the app, and moves the SSH

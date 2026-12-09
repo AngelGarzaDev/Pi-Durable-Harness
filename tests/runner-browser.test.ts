@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ import {
 	sessionForConversation,
 	type LookupFn,
 } from "../runner/browser.ts";
+import { browserViaService } from "../runner/browser-client.ts";
 
 const publicLookup: LookupFn = async () => [{ address: "93.184.216.34" }];
 const privateLookup: LookupFn = async () => [{ address: "192.168.1.10" }];
@@ -133,7 +134,7 @@ test("runBrowser: a failing command returns ok false with the exit code and outp
 	assert.match(r.output, /no ref/);
 });
 
-test("runBrowser: a missing binary says to rebuild the runner image", async (t) => {
+test("runBrowser: a missing binary says to rebuild the browser image", async (t) => {
 	const dir = makeExecDir(t);
 	const r = await runBrowser({ args: ["snapshot"], conversationId: "1", cwd: dir, bin: "/nonexistent/agent-browser" });
 	assert.equal(r.ok, false);
@@ -146,4 +147,44 @@ test("runBrowser: refused args and URLs never reach the binary", async (t) => {
 	assert.match((await runBrowser({ args: ["auth", "login"], conversationId: "1", cwd: dir, bin })).output, /not allowed/);
 	assert.match((await runBrowser({ args: ["open", "http://localhost/x"], conversationId: "1", cwd: dir, bin, lookup: publicLookup })).output, /local/);
 	assert.match((await runBrowser({ args: ["open", "https://example.com", "--profile", "x"], conversationId: "1", cwd: dir, bin, lookup: publicLookup })).output, /not allowed/);
+});
+
+test("runBrowser: close deletes the per-chat HOME", async (t) => {
+	const dir = makeExecDir(t);
+	const bin = fakeBin(dir, `console.log(JSON.stringify({ home: process.env.HOME }));`);
+	const r = await runBrowser({ args: ["close"], conversationId: "99", cwd: dir, bin, homeBase: join(dir, "homes") });
+	assert.equal(r.ok, true);
+	assert.equal(existsSync(join(dir, "homes", "chat-99")), false, "close removes the chat HOME dir");
+});
+
+test("browserViaService: screenshot path is rewritten and artifact bytes land in the chat folder", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-client-"));
+	const base = join(dir, "chatfolder");
+	mkdirSync(base, { recursive: true });
+	let seenBody: any;
+	const r = await browserViaService({
+		args: ["screenshot", "/workspace/shot.png"], conversationId: "5", baseHost: base,
+		browserUrl: "http://browser:7000", browserToken: "tok", isAllowedHostPath: () => true,
+		fetchImpl: (async (_u: string, i: RequestInit) => { seenBody = JSON.parse(String(i.body)); return new Response(JSON.stringify({ ok: true, output: "saved", artifacts: [{ path: "shot.png", data: Buffer.from("PNGDATA").toString("base64") }] }), { headers: { "content-type": "application/json" } }); }) as typeof fetch,
+	});
+	assert.equal(r.ok, true);
+	assert.deepEqual(seenBody.args, ["screenshot", "shot.png"]);
+	assert.equal(readFileSync(join(base, "shot.png"), "utf8"), "PNGDATA");
+	rmSync(dir, { recursive: true, force: true });
+});
+
+test("browserViaService: traversal artifact is skipped and missing token is a clear message", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-client-"));
+	const base = join(dir, "chatfolder");
+	mkdirSync(base, { recursive: true });
+	const r = await browserViaService({
+		args: ["screenshot", "/workspace/shot.png"], conversationId: "5", baseHost: base,
+		browserUrl: "http://browser:7000", browserToken: "tok", isAllowedHostPath: () => true,
+		fetchImpl: (async () => new Response(JSON.stringify({ ok: true, output: "saved", artifacts: [{ path: "../evil.txt", data: Buffer.from("x").toString("base64") }] }), { headers: { "content-type": "application/json" } })) as typeof fetch,
+	});
+	assert.equal(r.ok, true);
+	assert.equal(existsSync(join(dir, "evil.txt")), false);
+	const noTok = await browserViaService({ args: ["snapshot"], conversationId: "5", baseHost: base, browserUrl: "http://browser:7000", browserToken: "" });
+	assert.match(noTok.output, /browser_token/);
+	rmSync(dir, { recursive: true, force: true });
 });

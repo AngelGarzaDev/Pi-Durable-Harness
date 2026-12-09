@@ -22,6 +22,7 @@ test("browserRun: with the switch off it refuses without calling the runner", as
 	);
 	assert.equal(r.isError, true);
 	assert.match(r.output, /browser is off/);
+	assert.doesNotMatch(r.output, /Orchestrator/);
 	assert.equal(calls, 0);
 });
 
@@ -111,4 +112,18 @@ test("end to end: the model calls browser, the fake runner answers, and the repl
 	} finally {
 		await harness.close(BACKGROUND_CONTEXT);
 	}
+});
+
+test("browserRun: a confined (orchestrator:false) chat still calls the runner — browser needs only the folder switch", async () => {
+	let scope: unknown;
+	const r = await browserRun(
+		{
+			runnerUrl: "http://runner:7000", runnerToken: "t", enabled: () => true,
+			scopeOf: () => ({ folder: "work", orchestrator: false }),
+			fetchImpl: (async (_u: string, i: RequestInit) => { scope = JSON.parse(String((i.headers as Record<string, string>)["x-confine"])); return new Response(JSON.stringify({ ok: true, output: "ok" }), { headers: { "content-type": "application/json" } }); }) as typeof fetch,
+		},
+		"7", ["open", "https://example.com"],
+	);
+	assert.equal(r.isError, false);
+	assert.deepEqual(scope, { folder: "work", orchestrator: false });
 });

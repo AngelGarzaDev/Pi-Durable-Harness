@@ -17,19 +17,21 @@ test("npm run typecheck runs both the app and runner configs", () => {
 	assert.match(pkg.scripts.typecheck ?? "", /tsconfig\.runner\.json/, "typecheck covers runner/");
 });
 
-test("tsconfig.runner.json includes runner/ and stays strict", () => {
+test("tsconfig.runner.json includes runner/ and browser/ and stays strict", () => {
 	const cfg = JSON.parse(readFileSync(join(repoRoot, "tsconfig.runner.json"), "utf8")) as {
 		include?: string[];
 		compilerOptions?: Record<string, unknown>;
 	};
-	assert.deepEqual(cfg.include, ["runner"]);
+	assert.deepEqual(cfg.include, ["runner", "browser"]);
 	assert.equal(cfg.compilerOptions?.strict, true);
 	assert.equal(cfg.compilerOptions?.noEmit, true);
 });
 
-test("runner imports use NodeNext .js specifiers, not .ts", () => {
-	for (const file of readdirSync(join(repoRoot, "runner")).filter((f) => f.endsWith(".ts"))) {
-		const src = readFileSync(join(repoRoot, "runner", file), "utf8");
-		assert.doesNotMatch(src, /from\s+["'][^"']*\.ts["']/, `${file}: no .ts import specifier`);
+test("runner and browser imports use NodeNext .js specifiers, not .ts", () => {
+	for (const dir of ["runner", "browser"]) {
+		for (const file of readdirSync(join(repoRoot, dir)).filter((f) => f.endsWith(".ts"))) {
+			const src = readFileSync(join(repoRoot, dir, file), "utf8");
+			assert.doesNotMatch(src, /from\s+["'][^"']*\.ts["']/, `${dir}/${file}: no .ts import specifier`);
+		}
 	}
 });

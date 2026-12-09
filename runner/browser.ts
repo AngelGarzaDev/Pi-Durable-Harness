@@ -4,7 +4,7 @@
 // per chat and survive between that chat's commands. Pure builders/guards are exported for tests (no Chrome needed).
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { join } from "node:path";
@@ -152,7 +152,8 @@ function navigationUrl(args: string[]): string | undefined {
 
 export type BrowserRunResult = { ok: boolean; output: string; exitCode?: number };
 
-// Runs one agent-browser command. cwd is the chat folder (screenshot/pdf paths resolve there).
+// Runs one agent-browser command. cwd is the per-chat work dir in the browser container (screenshot/pdf paths
+// resolve there); the runner maps /workspace/... paths onto it and copies artifacts back (runner/browser-client.ts).
 export async function runBrowser(opts: {
 	args: string[];
 	conversationId: string;
@@ -190,11 +191,14 @@ export async function runBrowser(opts: {
 				},
 			},
 			(error, stdout, stderr) => {
+				// B4: a `close` ends the chat's browser session; drop its per-chat HOME (daemon socket + Chrome
+				// profile, cookies, storage) so sessions do not accumulate on the browser container's tmpfs.
+				if (opts.args[0] === "close") rmSync(home, { recursive: true, force: true });
 				const text = capBrowserOutput(`${stdout}${stderr}`);
 				if (!error) return resolve({ ok: true, output: text });
 				const code = (error as { code?: unknown }).code;
 				if (code === "ENOENT") {
-					return resolve({ ok: false, output: `the browser is not installed in the runner image (${opts.bin ?? BROWSER_BIN} not found). Rebuild the runner image.` });
+					return resolve({ ok: false, output: `the browser is not installed in the browser image (${opts.bin ?? BROWSER_BIN} not found). Rebuild the browser image.` });
 				}
 				const exitCode = typeof code === "number" ? code : undefined;
 				const timedOut = (error as { killed?: boolean }).killed === true;

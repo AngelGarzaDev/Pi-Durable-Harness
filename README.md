@@ -197,8 +197,10 @@ Global settings (model, context limit, maximum tool rounds) are changed in the b
 ### Browser tool (per folder)
 
 A folder can give its chats a real browser: in the folder's workspace dialog, switch on **Browser** (off by
-default). It also needs **Orchestrator** on — confined chats never get a browser. The browser is agent-browser
-with Chromium, running in the runner container (pinned in the `Dockerfile` runner stage), one session per chat.
+default). Confined chats (Orchestrator off) get it too — Chrome now runs in its own `browser` container with
+no workspace volume, so confinement is preserved. The browser is agent-browser with Chromium in that container
+(pinned in the `Dockerfile` browser stage), one session per chat; the runner forwards each command over the
+internal `browser-net` and maps `/workspace/...` file paths into the chat's folder.
 The model drives it with argv (`open`, `snapshot -i`, `click @eN`, `screenshot /workspace/...`), so screenshots
 land in the workspace. Only public http/https sites can be opened; local and intranet addresses are refused.
 For plain reading, fetch/search (the web MCP tools) is cheaper; the browser is for JavaScript-heavy or
