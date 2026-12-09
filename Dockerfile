@@ -27,9 +27,6 @@ CMD ["node", "--import", "tsx", "src/server.ts"]
 FROM deps AS runner
 ARG APP_UID=1000
 ARG APP_GID=1000
-# Pinned browser for the browser tool (runner/browser.ts). Bump only with a spike re-check (docs/NOTES.md).
-ARG AGENT_BROWSER_VERSION=0.43.0
-ARG CHROME_VERSION=158.0.8127.107
 # REA (rea-agents) pinned, runner only (see src/rea.ts). Installed globally into /usr/local (NODE_RO in sandbox).
 ARG REA_VERSION=7.0.0
 COPY tsconfig.json ./
@@ -47,9 +44,28 @@ ENV NODE_ENV=production
 # in the bounding set. See docs/BUG-BASH-SANDBOX.md.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap \
 	&& rm -rf /var/lib/apt/lists/*
-# The browser: the agent-browser native binary (from its npm tarball, JS wrapper not needed) and Chrome for Testing
-# with its Debian libraries. Chrome ~413 MB + binary ~20 MB. Both land in /opt (read-only for the runner user);
-# per-chat profiles live under /tmp (see runner/browser.ts). Runs unsandboxed in this container (decision (b)).
+# The browser (Chrome + agent-browser) moved to the browser stage below: the runner image no longer contains Chrome.
+# REA: global install (229 MB, --ignore-scripts: no native steps needed for the JS MCP server). As root, before USER.
+RUN npm install -g --ignore-scripts "rea-agents@${REA_VERSION}" && npm cache clean --force && test -f /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs && node /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs --version || true
+RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
+USER ${APP_UID}:${APP_GID}
+EXPOSE 7000
+CMD ["node", "--import", "tsx", "runner/server.ts"]
+
+# The browser: Chrome + agent-browser, nothing else. No workspace volume, no credentials except browser_token.
+# The runner forwards one command per call here (browser/server.ts reuses runner/browser.ts guards + runBrowser).
+# Chrome runs unsandboxed in THIS container (decision (b) origin), but with no workspace/secrets to reach, so
+# confined chats are safe. Per-chat profiles/work dirs live on tmpfs under /tmp.
+FROM deps AS browser
+ARG APP_UID=1000
+ARG APP_GID=1000
+# Pinned browser for the browser tool (runner/browser.ts). Bump only with a spike re-check (docs/NOTES.md).
+ARG AGENT_BROWSER_VERSION=0.43.0
+ARG CHROME_VERSION=158.0.8127.107
+COPY tsconfig.json ./
+COPY runner ./runner
+COPY browser ./browser
+ENV NODE_ENV=production
 RUN apt-get update && apt-get install -y --no-install-recommends curl unzip fonts-liberation \
 		libasound2 libnss3 libgbm1 libgtk-3-0 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
 		libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libatspi2.0-0 \
@@ -63,9 +79,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl unzip font
 	&& chmod 755 /opt/chrome/chrome \
 	&& rm -rf /tmp/ab.tgz /tmp/package /tmp/chrome.zip /tmp/chrome \
 	&& /opt/agent-browser/agent-browser --version && /opt/chrome/chrome --version
-# REA: global install (229 MB, --ignore-scripts: no native steps needed for the JS MCP server). As root, before USER.
-RUN npm install -g --ignore-scripts "rea-agents@${REA_VERSION}" && npm cache clean --force && test -f /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs && node /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs --version || true
-RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
 USER ${APP_UID}:${APP_GID}
 EXPOSE 7000
-CMD ["node", "--import", "tsx", "runner/server.ts"]
+CMD ["node", "--import", "tsx", "browser/server.ts"]

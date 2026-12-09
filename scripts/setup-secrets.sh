@@ -26,6 +26,8 @@ fi
 [ -s secrets/portal_token ] || openssl rand -hex 32 > secrets/portal_token
 # Bearer token between the app and the portal's admin API (key, scan, host list). Only app and portal hold it.
 [ -s secrets/portal_admin_token ] || openssl rand -hex 32 > secrets/portal_admin_token
+# Bearer token between the runner and the browser container (browser/server.ts). Only runner and browser hold it.
+[ -s secrets/browser_token ] || openssl rand -hex 32 > secrets/browser_token
 
 # Files are owned by you, mode 600. The containers run as your uid (below), so they can read them.
 chmod 600 secrets/*

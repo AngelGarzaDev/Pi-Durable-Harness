@@ -17,7 +17,7 @@ import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
 import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
-import { runBrowser } from "./browser.js";
+import { browserViaService } from "./browser-client.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -34,6 +34,10 @@ const UPLOAD_MAX_BYTES = 1024 * 1024 * 1024;
 // Shared secret with the app. Without it any container on the internal network could run shell commands.
 const RUNNER_TOKEN = readFileSync(process.env.RUNNER_TOKEN_FILE ?? "/run/secrets/runner_token", "utf8").trim();
 if (RUNNER_TOKEN.length < 32) throw new Error("runner token file is missing or too short (need at least 32 characters)");
+// Browser container token: non-crashing, so the runner still starts (and reports a clear message) when the
+// browser service/secret is not deployed yet. See browser/server.ts and docs/UPGRADING.md.
+const BROWSER_URL = process.env.BROWSER_URL ?? "http://browser:7000";
+const BROWSER_TOKEN = (() => { try { return readFileSync(process.env.BROWSER_TOKEN_FILE ?? "/run/secrets/browser_token", "utf8").trim(); } catch { return process.env.BROWSER_TOKEN ?? ""; } })();
 
 // Methods the app may call on the environment. Anything else is refused.
 const CALLS: Record<string, (...args: any[]) => Promise<Result<unknown, unknown>>> = {
@@ -375,16 +379,22 @@ async function handleExec(body: { command: string | string[]; options?: Record<s
 	void req;
 }
 
-// The browser tool (runner/browser.ts): one agent-browser command per call, argv only, in the chat folder. Confined
-// chats are refused here as well as in the app: the browser (Chrome unsandboxed in this container) is orchestrator-only.
+// The browser tool: the runner forwards one agent-browser command per call to the browser container
+// (browser/server.ts, which runs runner/browser.ts) over the internal browser-net. Confined chats ARE allowed:
+// Chrome now runs in its own container with no workspace volume, so confinement is preserved by mapping
+// /workspace paths onto the chat's scope here (isAllowedHostPath re-checks every file path with insideWorkspace).
 async function handleBrowser(body: { args?: unknown; conversationId?: unknown }) {
 	const scope = requestScope.getStore();
-	if (scope && !scope.orchestrator) {
-		return { ok: false, output: "the browser is not available in confined chats (Orchestrator off). Turn Orchestrator on for this folder to use it." };
-	}
 	const args = Array.isArray(body.args) ? body.args : [];
 	const conversationId = typeof body.conversationId === "string" ? body.conversationId : "unknown";
-	const r = await runBrowser({ args: args as string[], conversationId, cwd: scope ? scopeBase(scope) : ROOT });
+	const baseHost = scope ? scopeBase(scope) : ROOT;
+	const r = await browserViaService({
+		args, conversationId, baseHost, browserUrl: BROWSER_URL, browserToken: BROWSER_TOKEN,
+		isAllowedHostPath: (hostPath: string) => {
+			const rel = hostPath.startsWith(ROOT) ? hostPath.slice(ROOT.length) : "";
+			return rel.startsWith("/") ? insideWorkspace(VIRTUAL_ROOT + rel) : false;
+		},
+	});
 	return { ok: r.ok, output: r.output, ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}) };
 }
 

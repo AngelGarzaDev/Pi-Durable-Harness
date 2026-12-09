@@ -92,9 +92,37 @@ services:
       RUNNER_PORT: "7000"
       WORKSPACE_DIR: /workspace
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
-    secrets: [runner_token]
+      BROWSER_URL: http://browser:7000
+      BROWSER_TOKEN_FILE: /run/secrets/browser_token
+    secrets: [runner_token, browser_token]
     volumes: ["workspace:/workspace"]
-    networks: [tools, egress]
+    networks: [tools, egress, browser-net]
+    depends_on:
+      browser: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  browser:
+    build:
+      context: .
+      target: browser
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+    image: pi-durable-web-browser:local
+    read_only: true
+    tmpfs: [/tmp, /dev/shm]
+    shm_size: 256m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      BROWSER_HOST: 0.0.0.0
+      BROWSER_PORT: "7000"
+      BROWSER_TOKEN_FILE: /run/secrets/browser_token
+    secrets: [browser_token]
+    networks: [browser-net, egress]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
@@ -104,7 +132,8 @@ services:
 networks:
   edge: {}                 # normal bridge: app reaches api.anthropic.com
   tools: { internal: true } # no route to the outside world: app <-> runner only
-  egress: {}                # normal bridge: the runner reaches the internet
+  browser-net: { internal: true } # runner <-> browser only: no route via browser to app/tools/edge
+  egress: {}                # normal bridge: the runner and browser reach the internet
 
 secrets:
   anthropic_api_key:
@@ -119,6 +148,8 @@ secrets:
     file: ./secrets/portal_token
   portal_admin_token:
     file: ./secrets/portal_admin_token
+  browser_token:
+    file: ./secrets/browser_token
 
 volumes:
   app-data: {}

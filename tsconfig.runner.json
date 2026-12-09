@@ -9,5 +9,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["runner"]
+  "include": ["runner", "browser"]
 }
