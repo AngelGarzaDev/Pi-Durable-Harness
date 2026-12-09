@@ -14,6 +14,8 @@ test("Dockerfile has a browser stage with pinned Chrome and the runner stage has
 	assert.match(df, /AGENT_BROWSER_VERSION=0\.43\.0/);
 	assert.match(df, /CHROME_VERSION=158\.0\.8127\.107/);
 	assert.match(df, /browser\/server\.ts/);
+	const browserStage = df.slice(df.indexOf("FROM deps AS browser"));
+	assert.match(browserStage, /ca-certificates/, "browser stage needs ca-certificates for curl https (curl 77 without it)");
 	const runnerStage = df.slice(df.indexOf("FROM deps AS runner"), df.indexOf("FROM deps AS browser"));
 	assert.doesNotMatch(runnerStage, /chrome-linux64/, "runner image must not contain Chrome");
 	assert.doesNotMatch(runnerStage, /agent-browser.*tgz/, "runner image must not contain agent-browser");
