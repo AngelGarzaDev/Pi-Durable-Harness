@@ -66,7 +66,7 @@ COPY tsconfig.json ./
 COPY runner ./runner
 COPY browser ./browser
 ENV NODE_ENV=production
-RUN apt-get update && apt-get install -y --no-install-recommends curl unzip fonts-liberation \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip fonts-liberation \
 		libasound2 libnss3 libgbm1 libgtk-3-0 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
 		libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libatspi2.0-0 \
 	&& rm -rf /var/lib/apt/lists/* \
