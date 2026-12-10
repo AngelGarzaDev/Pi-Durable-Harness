@@ -317,8 +317,19 @@ Check the running commit with `git log --oneline -1`.
 To roll back, check out the previous commit and run `docker compose up -d --build` again. Volumes are kept, but a
 newer version may change the data format in a way an older version cannot read. Always take the backup first.
 
-Planned (design only, not yet implemented): Docker-first auto updates via published signed images pulled by a
-host-side updater — see [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md). Until then, update manually as above.
+Published images (AU2): CI publishes signed `app`/`runner`/`browser`/`portal` images to public GHCR
+(`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on every merge to `main` (preview tags
+`main`, `sha-<short>`) and on a `vX.Y.Z` release tag (semver tags + `latest`). You can run those
+images instead of building locally — for a dev/test slot, not production opt-in:
+
+```sh
+PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml pull
+PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build
+```
+
+The remaining auto-update pieces (release manifest, host-side updater with backup/health-gate/
+rollback, notify surface) are in [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md). Until the owner opts a
+stack in, production keeps updating manually as above.
 
 ## Running without Docker
 
