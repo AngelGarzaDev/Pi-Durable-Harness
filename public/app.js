@@ -14,6 +14,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
+import { notificationsFor, liveKeys } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
@@ -116,6 +117,8 @@ function showWorking(label) {
 // Question cards above the form: one per open ask_user question. Keys already answered stay disabled until the view drops them.
 const answered = new Set();
 let lastQuestions = [];
+// Browser notifications (BN): dedupe keys already notified this page session; forgotten when a key departs.
+const notifiedKeys = new Set();
 const questionsEl = document.getElementById("questions");
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
 let lastQueued = [];
@@ -162,6 +165,35 @@ function renderPushes(pushes) {
 		}
 		card.appendChild(row);
 		questionsEl.prepend(card);
+	}
+}
+// Shows one browser notification per newly pending question/push while the user is not looking at this
+// chat (BN1 rules in notify-view.js). Called on every view, before lastQuestions/lastPushes advance.
+function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
+	const live = liveKeys(currQuestions, currPushes);
+	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
+	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") return;
+	for (const n of notificationsFor({
+		prevQuestions, prevPushes, currQuestions, currPushes,
+		alreadyNotified: notifiedKeys,
+		permission: Notification.permission,
+		enabled: notifyBox.checked,
+		hidden: document.hidden,
+		focused: document.hasFocus(),
+		chatTitle: titleEl.textContent,
+	})) {
+		notifiedKeys.add(n.dedupeKey);
+		const chatId = openId;
+		try {
+			const notification = new Notification(n.title, { body: n.body, tag: n.tag });
+			notification.onclick = () => {
+				window.focus();
+				if (chatId != null && chatId !== openId) ws.send(JSON.stringify({ type: "open", conversationId: chatId }));
+				notification.close();
+			};
+		} catch {
+			// A racing permission change can make the constructor throw; the card in the page still waits.
+		}
 	}
 }
 function renderQueued(queued) {
@@ -531,6 +563,7 @@ function handleMessage(e) {
 		showBillionContext(msg.billionContext);
 		showThinking(msg.thinking);
 		maybeReadAloud(msg.view.entries);
+		notifyPending(lastQuestions, lastPushes, msg.questions ?? [], msg.pushes ?? []);
 		lastQuestions = msg.questions ?? [];
 		renderQuestions(lastQuestions);
 		lastPushes = msg.pushes ?? [];
@@ -713,6 +746,28 @@ let audioEl = null;
 let audioUrl = null;
 readAloud.checked = localStorage.getItem("pdw.readaloud") === "1";
 readAloud.onchange = () => localStorage.setItem("pdw.readaloud", readAloud.checked ? "1" : "0");
+
+// Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
+// on requests Notification permission from that click. Both the pref and permission are required to notify.
+const notifyBox = document.getElementById("notify");
+notifyBox.checked = localStorage.getItem("pdw.notify") === "1";
+notifyBox.onchange = () => {
+	localStorage.setItem("pdw.notify", notifyBox.checked ? "1" : "0");
+	if (!notifyBox.checked) return;
+	if (!("Notification" in window)) {
+		notifyBox.checked = false;
+		localStorage.setItem("pdw.notify", "0");
+		setStatus("Browser notifications are not supported in this browser.");
+		return;
+	}
+	if (Notification.permission === "default") {
+		Notification.requestPermission().then((p) => {
+			if (p !== "granted") setStatus("Browser notifications stay off until permission is granted.");
+		});
+	} else if (Notification.permission === "denied") {
+		setStatus("Browser notifications are blocked in the browser's site settings.");
+	}
+};
 
 function voiceOn(available) {
 	document.documentElement.classList.toggle("voice-on", available === true);

@@ -1,0 +1,93 @@
+// Pure decision helper for browser notifications (BN): notify when the agent needs the user (a new
+// ask_user question or a new git_push approval) while the user is not looking at this chat. The caller
+// (app.js) owns the side effects (Notification constructor, the settings toggle, pruning); everything
+// decidable from data lives here so it is unit-testable without a browser.
+//
+// Rules (BN1 decision, docs/NOTES.md): both the settings pref (enabled) and Notification permission
+// "granted" are required; never notify while the tab is visible AND focused (the user is looking at the
+// open chat these pending items belong to); one notification per pending key per page session
+// (alreadyNotified), with the key forgotten when it leaves the pending lists (see liveKeys).
+
+export const NOTIFY_BODY_MAX = 140;
+export const NOTIFY_DEFAULT_TITLE = "Pi Durable";
+
+export function truncateBody(text) {
+	if (typeof text !== "string") return "";
+	if (text.length <= NOTIFY_BODY_MAX) return text;
+	return text.slice(0, NOTIFY_BODY_MAX - 1) + "…";
+}
+
+function dedupeKey(kind, key) {
+	return `${kind}:${key}`;
+}
+
+/** Dedupe keys (`q:<key>` / `p:<key>`) for everything currently pending; used to forget departed keys. */
+export function liveKeys(questions, pushes) {
+	const out = new Set();
+	for (const [kind, list] of [["q", questions], ["p", pushes]]) {
+		if (!Array.isArray(list)) continue;
+		for (const item of list) {
+			if (item && typeof item === "object" && typeof item.key === "string" && item.key !== "") out.add(dedupeKey(kind, item.key));
+		}
+	}
+	return out;
+}
+
+function pendingKeys(list) {
+	const out = new Set();
+	if (!Array.isArray(list)) return out;
+	for (const item of list) {
+		if (item && typeof item === "object" && typeof item.key === "string") out.add(item.key);
+	}
+	return out;
+}
+
+/**
+ * Notifications to show for newly appeared pending items.
+ * ctx: { prevQuestions, prevPushes, currQuestions, currPushes, alreadyNotified (Set or array of dedupe
+ * keys), permission, enabled, hidden, focused, chatTitle }
+ * Returns [{ dedupeKey, tag, title, body, kind, key }]. Bodies are plain truncated text, never HTML.
+ */
+export function notificationsFor(ctx) {
+	const { prevQuestions, prevPushes, currQuestions, currPushes, permission, enabled, hidden, focused, chatTitle } = ctx ?? {};
+	if (!enabled || permission !== "granted") return [];
+	if (!hidden && focused) return []; // visible and focused: the user is looking at this chat already
+	const already = ctx.alreadyNotified instanceof Set ? ctx.alreadyNotified : new Set(Array.isArray(ctx.alreadyNotified) ? ctx.alreadyNotified : []);
+	const title = typeof chatTitle === "string" && chatTitle.trim() !== "" ? chatTitle : NOTIFY_DEFAULT_TITLE;
+	const out = [];
+	const prevQ = pendingKeys(prevQuestions);
+	if (Array.isArray(currQuestions)) {
+		for (const q of currQuestions) {
+			if (!q || typeof q !== "object" || typeof q.key !== "string" || q.key === "") continue;
+			const dk = dedupeKey("q", q.key);
+			if (prevQ.has(q.key) || already.has(dk)) continue;
+			out.push({
+				dedupeKey: dk,
+				tag: `pdw-q-${q.key}`,
+				title,
+				body: truncateBody(typeof q.question === "string" && q.question !== "" ? q.question : "The agent is asking a question."),
+				kind: "question",
+				key: q.key,
+			});
+		}
+	}
+	const prevP = pendingKeys(prevPushes);
+	if (Array.isArray(currPushes)) {
+		for (const p of currPushes) {
+			if (!p || typeof p !== "object" || typeof p.key !== "string" || p.key === "") continue;
+			const dk = dedupeKey("p", p.key);
+			if (prevP.has(p.key) || already.has(dk)) continue;
+			const branch = typeof p.branch === "string" && p.branch !== "" ? p.branch : null;
+			const reason = typeof p.reason === "string" && p.reason !== "" ? `: ${p.reason}` : "";
+			out.push({
+				dedupeKey: dk,
+				tag: `pdw-p-${p.key}`,
+				title,
+				body: truncateBody((branch ? `Approval needed to push ${branch}` : "Approval needed for a git push") + reason),
+				kind: "push",
+				key: p.key,
+			});
+		}
+	}
+	return out;
+}
