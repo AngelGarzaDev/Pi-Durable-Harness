@@ -1,4 +1,4 @@
-// Browser client: chat list, transcript, settings, and chat actions (send, steer, fork, reset, compact).
+// Browser client: chat list, transcript, settings, and chat actions (send, steer, fork).
 import { reviewLine, isReviewContinuation } from "./review-view.js";
 import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
 import { billionContextLine } from "./billion-context-view.js";
@@ -1375,12 +1375,6 @@ function showReview(r) {
 const chatSettings = document.getElementById("chatsettings");
 document.addEventListener("click", (e) => { if (chatSettings.open && !e.target.closest("#chatsettings")) chatSettings.open = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatSettings.open) chatSettings.open = false; });
-document.getElementById("compact").onclick = () => ws.send(JSON.stringify({ type: "compact" }));
-document.getElementById("reset").onclick = () => {
-	const note = prompt("Optional note to carry over into the fresh context (leave empty for none):", "");
-	if (note === null) return;
-	ws.send(JSON.stringify({ type: "reset", handoff: note.trim() || undefined }));
-};
 
 // Settings bar: model and context limit, applied to every chat. The limit is in tokens; the server checks it.
 const modelSelect = document.getElementById("model");
