@@ -425,7 +425,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
         <label>Thinking <select id="wsthinking"></select></label>
         <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="global"></label>
-        <label>Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="global"></label>
+        <label title="Tool rounds per round. With Keep going on, a round that reaches this limit is checked and may continue within the keep-going limit.">Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="global"></label>
       </div>
     </section>
     <section class="ws-section" aria-labelledby="wsaccess-h">
@@ -497,10 +497,10 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
           <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
         </label>
-        <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat.">
+        <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
           <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
         </label>
-        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on. Default 1 round.">
+        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on, including rounds resumed after Max tool rounds. Default 1 round.">
           <span>Extra rounds</span>
           <select id="keepmax">
             <option value="1" selected>1 round</option><option value="3">3 rounds</option><option value="5">5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
@@ -580,7 +580,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
           <label><span class="flabel">Model</span><span class="fctrl"><select id="model"></select> <span id="modelprovider" class="muted"></span></span></label>
           <label><span class="flabel">Thinking</span><span class="fctrl"><select id="thinking"></select></span></label>
           <label><span class="flabel">Compact at</span><span class="fctrl"><input id="limit" type="number" step="1000"> <span class="muted">tokens</span></span></label>
-          <label><span class="flabel">Max tool rounds</span><span class="fctrl"><input id="maxturns" type="number" min="1" step="1"></span></label>
+          <label title="Tool rounds per round. With Keep going on in a chat, a round that reaches this limit is checked and may continue within that chat's keep-going limit."><span class="flabel">Max tool rounds</span><span class="fctrl"><input id="maxturns" type="number" min="1" step="1"></span></label>
           <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
         </form>
       </section>
