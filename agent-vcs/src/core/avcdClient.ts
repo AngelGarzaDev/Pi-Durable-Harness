@@ -33,7 +33,12 @@ export function avcdRequest(opts: AvcdRequestOpts): Promise<Record<string, unkno
       headers["content-length"] = String(Buffer.byteLength(payload));
     }
     const req = request(
-      { socketPath: opts.socketPath, method, path: opts.path, headers },
+      // agent:false: fresh connection per request. The default global
+      // agent pools keep-alive sockets; after a caller blocks the event
+      // loop for a long stretch (the worker runs the test command via
+      // spawnSync), the pooled socket has been closed by the server
+      // (idle timeout) and the next write fails with EPIPE.
+      { socketPath: opts.socketPath, method, path: opts.path, headers, agent: false },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
