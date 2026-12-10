@@ -134,3 +134,35 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
 - For a permanent layout the owner may pre-create `store`/`main` once and
   chown/setfacl their roots to piagent before first snapshot (amendment 7).
   Prod 8787/8790 untouched.
+
+### agent_d — host-only checks completed: AVC_ZFS_IT, 10k checkpoint timing, full land loop on htpc (2026-12-10)
+
+- Clone-seeded `AVC_ZFS_IT=1` integration test (6538c9a, merged 61060df)
+  run on htpc against `faststore/avc` via the `sudo -n zfs` wrapper
+  (`AVC_ZFS_BIN`): 9/9 pass including real snapshot/clone/diff/destroy;
+  scratch cleaned up (only the `faststore/avc` dataset remained).
+- 10k-file checkpoint timing on real ZFS (seeded clone layout, amendment
+  7): generating + first record of 10,000 added files took 36,236 ms
+  (10,000 write ops — the hashing pass); the acceptance case — one
+  changed file in the 10k workspace — recorded via checkpoint diff in
+  834 ms with exactly 1 op, and a no-change record was clean. (Earlier
+  raw `zfs diff` probe on 10k files: 143 ms.)
+- Bug found by the land-loop smoke and fixed (dd90a0b, merged f9e4362):
+  `POST /test-trees` took candidate entries in the request body,
+  exceeding avcd's 1MB body limit for large manifests (landing stuck in
+  `testing`). Test trees are now created by manifest hash
+  (`{manifestHash}`; the daemon resolves entries from the store blob;
+  `{entries}` still accepted). Worker/avcd/avcd-workspaces tests pass.
+- Full land loop on htpc real ZFS after the fix: `land` queued #1 →
+  `worker --once` (remote test tree via avcd,
+  `AVC_TEST_CMD='grep -q LANDED hello.txt'`) → landing `landed` (result
+  snapshot 4) → main dataset synced: `hello.txt` = "LANDED v2", 10,007
+  entries including the 10k files; test holder dataset clean afterwards.
+- Cleanup: daemon stopped; store/main/ws/test datasets and the seed
+  snapshot destroyed (only `faststore/avc` remains, no snapshots).
+  Empty mountpoint dirs (`itestd2`, `it-scratch-*`, `ws-mounts`) remain
+  under `/mnt/faststore/avc`; harmless, owner can `sudo rm -rf`.
+- Still open (user-gated): ff `origin/agent/d-avc-feat-push` →
+  `origin/feat/agent-vcs`; permanent store/main pre-create layout;
+  T2.6 two-agent container acceptance (E1/E8); T1.9 Pi extension host
+  checks; T3.8 cut-over sign-off. Prod 8787/8790 untouched.
