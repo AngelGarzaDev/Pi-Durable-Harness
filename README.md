@@ -369,7 +369,6 @@ header of each file first. They need a running app.
 | Document | For |
 |---|---|
 | [SECURITY.md](SECURITY.md) | Security model, accepted risks, how to report a problem. |
-| [docs/PRODUCTION.md](docs/PRODUCTION.md) | Operators: deploying and rolling back a production copy. |
 | [docs/DESIGN.md](docs/DESIGN.md) | Developers: design, decisions and open questions. |
 | [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) | Home Assistant voice integration through the OpenAI-compatible API. |
 
