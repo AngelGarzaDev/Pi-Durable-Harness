@@ -578,11 +578,11 @@ function renderChats(chats, granted, pinned) {
 		// Which rows this group will actually render.
 		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
 		// Folder header gets ONE aggregated indicator right of the folder name (FSPIN1): a spinning
-		// ring while any chat in the folder is working, a blinking dot only when a non-open chat
-		// waits for the user's input (attention wins) — whether rows are visible or hidden.
+		// ring while any chat in the folder is working, a blinking dot when any chat waits for the
+		// user's input (attention wins, open chat included) — whether rows are visible or hidden.
 		const workingChats = folderWorkingChats(group.chats, workingById);
-		const waitingChats = folderAttentionChats(group.chats, attentionById, openId);
-		const activityState = folderActivityState(group.chats, workingById, attentionById, openId);
+		const waitingChats = folderAttentionChats(group.chats, attentionById);
+		const activityState = folderActivityState(group.chats, workingById, attentionById);
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
@@ -681,7 +681,9 @@ function renderChats(chats, granted, pinned) {
 			name.textContent = (child ? "↳ " : "") + c.title;
 			b.append(name);
 			const att = attentionLabelFor(attentionById, c.id);
-			if (att && c.id !== openId) {
+			if (att) {
+				// A waiting chat blinks even when it is the open (focused) one: attention takes
+				// precedence over the working spinner below it (user request 2026-12-10).
 				const dot = document.createElement("span");
 				dot.className = "chat-attention-dot";
 				dot.title = att;

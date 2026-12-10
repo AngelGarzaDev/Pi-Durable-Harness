@@ -24,7 +24,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 | 🤖 **Any provider, per chat** | Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat — plus context limit, **thinking level**, turn limit and optional **answer review** (a second model checks each reply, one retry). |
 | 🔌 **MCP everything** | Add your own MCP servers (stdio in the runner, HTTP in the app); built-in **web search/fetch**; per-host **SSH** servers for remote machines; opt-in **REA** static analysis for JavaScript/Electron apps; opt-in **Android** Gradle build/test (build-only, no device/emulator). |
 | 🔁 **Keeps going, folds context** | The **keep-going** loop continues a run until the model signals `DONE` (on by default, 1 extra round), and **fold context** lets the model compress older history into summaries instead of losing it. |
-| 🗣️ **Ask, schedule, notify** | The model can park on a question card and wait for your answer; prompt a chat **on a schedule**; **steer** a running answer; working chats spin in the sidebar, and a background question or push awaiting you blinks until you open that chat and can raise a browser notification. |
+| 🗣️ **Ask, schedule, notify** | The model can park on a question card and wait for your answer; prompt a chat **on a schedule**; **steer** a running answer; working chats spin in the sidebar, and a question or push awaiting you blinks there (even in the open chat, until you answer it) and can raise a browser notification. |
 | 🔐 **Secrets stay secrets** | Token sign-in with lockout. Browser-entered secrets are AES-256-GCM encrypted, write-only and audited; per-folder grants decide which folders may use them (e.g. the GitHub tools). Git pushes always show an approval card — `main` always asks. |
 | 🎙️ **Voice (optional)** | Speak your prompts and have replies read aloud, via an audio.cpp server you run yourself. Also speaks Home Assistant: an OpenAI-compatible endpoint with its own revocable API keys. |
 
@@ -112,8 +112,8 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
   The question card survives reloads and chat switches, and times out after 24 hours. In the
   sidebar, a spinning indicator on a folder shows while any chat in it is working (even
-  collapsed), and a background question or push awaiting approval blinks on its chat/folder
-  until you open it; enable browser notifications in
+  collapsed), and a question or push awaiting approval blinks on its chat/folder
+  (even when that chat is the one open, until you answer it); enable browser notifications in
   Settings to also get an OS notification (auto-closed after a minute).
 - **Schedule:** a chat can take a prompt on a schedule ("Send this prompt…"). It lands as your
   message; a busy chat queues it.
