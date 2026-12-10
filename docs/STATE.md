@@ -1,15 +1,14 @@
 # STATE
 
 ## Current (agent_b, branch agent/b-android-mcp)
-- Android Gradle MCP A1–A3 done in worktree .tmp-android-wt, committed on agent/b-android-mcp: Dockerfile SDK/JDK pins, src/android.ts, mcp internet plumbing, harness/server opt-in, tests/android.test.ts + runner-image pins + mcp-ws fix, README/DESIGN/NOTES/PLAN.
-- Main checkout is concurrently on agent/b-keep-going-default (other session) — do not checkout/stash there without checking stash list. Android stash@{1} applied in the worktree; keep-going stash is separate.
+- Android MCP A1-A4 DONE: commits 1eb9025 + ddd5a77 on agent/b-android-mcp, pushed. TrueNAS dev-verify at ddd5a77 (project pi-durable-web-dev-verify, 18787) healthy, typecheck clean, targeted 16/16, live fixture assembleDebug via gradle_build produced app-debug.apk. Awaiting PR + merge per WORKFLOW.md.
 
 ## Next step
-- A4: dev-verify stack deploy via SSH (own labeled stack, never harness/prod), live fixture-app assembleDebug via the model, healthz ok. Record stack/commit in NOTES. Then typecheck on TrueNAS (this container's tsc panics on /proc/self/exe) + PR/merge per WORKFLOW.md.
+- Open PR agent/b-android-mcp -> main, merge with merge commit (pinned head sha), record PR/merge sha in NOTES, clean up .tmp-android-wt worktree + drop android stash only after merge verified. Main checkout is on agent/b-keep-going-default (other session) - do not touch its working tree.
 
 ## How to run / test
-- In .tmp-android-wt: `node --import tsx --test tests/android.test.ts tests/runner-image.test.ts tests/mcp-ws.test.ts tests/rea.test.ts` (16/16). Full `npm test`: 30 pre-existing runner-spawn fails in this container. `npm run typecheck` panics here — run on TrueNAS.
+- Worktree .tmp-android-wt: node --import tsx --test tests/android.test.ts tests/runner-image.test.ts tests/mcp-ws.test.ts tests/rea.test.ts (16/16). Typecheck must run on TrueNAS via docker node:24-slim (this container tsc panics on /proc/self/exe; TrueNAS host has no npm).
 
 ## Known / needs user
-- A4 deploy needs TrueNAS SSH (mcp__ssh-truenas__remote_exec, sudo docker). Never touch harness pi-durable-web-{app,runner,portal}-1 or prod.
-- Test data s1.txt–s3.txt, turnlimit.txt, turn-test.txt in workspace DB — do not delete without approval.
+- Dev fixture /workspace/androidfixture + /workspace/.android-home in dev-verify runner volume are test data - do not delete without approval. Test files s1.txt-s3.txt etc in workspace DB - do not delete without approval.
+- Never touch harness pi-durable-web-{app,runner,portal}-1 or prod.
