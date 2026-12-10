@@ -8,7 +8,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: app
-      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: pi-durable-prod-app:local
     read_only: true
     tmpfs: [/tmp]
@@ -42,7 +42,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: runner
-      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: pi-durable-prod-runner:local
     read_only: true
     tmpfs: [/tmp]
@@ -80,7 +80,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: browser
-      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: pi-durable-prod-browser:local
     read_only: true
     tmpfs: [/tmp, /dev/shm]
