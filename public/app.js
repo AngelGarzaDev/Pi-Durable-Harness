@@ -13,6 +13,7 @@ import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
+import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards } from "./steer-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
@@ -130,6 +131,16 @@ function showWorking(label) {
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
 	if (text) document.getElementById("workingtext").textContent = text;
+}
+
+// Footer statistics under the composer (cost, tokens, cache hit rate, context fill), from the server's
+// per-view stats payload; hidden until the chat has billed usage or context to show.
+function showChatStats(stats) {
+	const el = document.getElementById("chatstats");
+	const shown = chatStatsText(stats);
+	el.textContent = shown?.text ?? "";
+	el.title = shown?.title ?? "";
+	el.hidden = !shown;
 }
 
 // Question cards above the form: one per open ask_user question. Keys already answered stay disabled until the view drops them.
@@ -727,6 +738,7 @@ function handleMessage(e) {
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
 		showThinking(msg.thinking);
+		showChatStats(msg.stats);
 		maybeReadAloud(msg.view.entries);
 		notifyPending(lastQuestions, lastPushes, msg.questions ?? [], msg.pushes ?? []);
 		lastQuestions = msg.questions ?? [];

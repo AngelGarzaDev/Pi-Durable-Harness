@@ -1,0 +1,57 @@
+// Chat footer statistics (pure formatting, Pi-Agent style): cumulative token arrows, cache hit rate,
+// cost, and context fill. Zero-valued parts are omitted; nothing is shown for a chat with no usage yet.
+// The cache hit rate is cumulative over the chat's billed totals (cacheRead / prompt tokens), like Pi
+// Agent's /session view — its footer CH is the latest message only, which jumps around too much here.
+
+/** Pi-style token counts: 999, 1.2k, 12k, 1.2M, 12M. */
+export function formatTokens(count) {
+	const n = Number(count) || 0;
+	if (n < 1000) return String(Math.round(n));
+	if (n < 10000) return `${(n / 1000).toFixed(1)}k`;
+	if (n < 1000000) return `${Math.round(n / 1000)}k`;
+	if (n < 10000000) return `${(n / 1000000).toFixed(1)}M`;
+	return `${Math.round(n / 1000000)}M`;
+}
+
+function int(count) {
+	return Math.round(Number(count) || 0).toLocaleString("en-US");
+}
+
+/** Cumulative cache hit rate in percent, or null when no prompt tokens have been billed yet. */
+export function cacheHitRate(s) {
+	const prompt = (Number(s?.input) || 0) + (Number(s?.cacheRead) || 0) + (Number(s?.cacheWrite) || 0);
+	return prompt > 0 ? (100 * (Number(s.cacheRead) || 0)) / prompt : null;
+}
+
+/**
+ * Footer text + tooltip for a stats payload ({input, output, cacheRead, cacheWrite, costUsd,
+ * contextTokens, contextLimit, contextWindow}), or null when there is nothing to show.
+ * Context % is against the chat's context limit (the operative cap here), not the model window.
+ */
+export function chatStatsText(s) {
+	if (!s || typeof s !== "object") return null;
+	const parts = [];
+	if (s.input > 0) parts.push(`↑${formatTokens(s.input)}`);
+	if (s.output > 0) parts.push(`↓${formatTokens(s.output)}`);
+	if (s.cacheRead > 0) parts.push(`R${formatTokens(s.cacheRead)}`);
+	if (s.cacheWrite > 0) parts.push(`W${formatTokens(s.cacheWrite)}`);
+	const rate = cacheHitRate(s);
+	if (rate !== null) parts.push(`CH${rate.toFixed(1)}%`);
+	if (s.costUsd > 0) parts.push(`$${Number(s.costUsd).toFixed(3)}`);
+	if (typeof s.contextTokens === "number" && s.contextLimit > 0) {
+		parts.push(`ctx ${((100 * s.contextTokens) / s.contextLimit).toFixed(1)}%`);
+	}
+	if (!parts.length) return null;
+
+	const lines = [];
+	if (typeof s.contextTokens === "number" && s.contextLimit > 0) {
+		const window = s.contextWindow > 0 ? ` (model window ${formatTokens(s.contextWindow)})` : "";
+		lines.push(`Context ~${formatTokens(s.contextTokens)} of ${formatTokens(s.contextLimit)} limit${window}`);
+	}
+	lines.push(`Input ${int(s.input)} · Output ${int(s.output)}`);
+	if ((s.cacheRead || 0) > 0 || (s.cacheWrite || 0) > 0) {
+		lines.push(`Cache read ${int(s.cacheRead)}${rate !== null ? ` (${rate.toFixed(1)}% hit)` : ""} · written ${int(s.cacheWrite)}`);
+	}
+	lines.push(`Cost $${(Number(s.costUsd) || 0).toFixed(3)}`);
+	return { text: parts.join(" "), title: lines.join("\n") };
+}
