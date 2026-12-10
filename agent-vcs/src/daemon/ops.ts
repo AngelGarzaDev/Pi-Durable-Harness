@@ -15,20 +15,28 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { openStoreDatabase } from "../core/db.js";
-import { notFoundError, usageError } from "../core/errors.js";
+import { conflictError, notFoundError, usageError } from "../core/errors.js";
+import { withTx } from "../core/migrations.js";
 import type { ManifestEntry } from "../core/manifest.js";
 import { materialize, removeTrackedPath } from "../core/materialize.js";
 import {
   readState,
   stateFilesFromEntries,
   writeState,
+  writeWorkspaceName,
   type StateFileEntry,
 } from "../core/state.js";
 import {
+  assertValidWorkspaceName,
   entriesForSnapshot,
   getRef,
   getSnapshotOrThrow,
+  getWorkspaceByName,
+  insertSnapshot,
+  listWorkspaceRows,
+  nowIso,
   type SnapshotRow,
+  type WorkspaceRow,
 } from "../core/workspaces.js";
 import type { ZfsDiffEntry } from "./zfs.js";
 
@@ -172,4 +180,260 @@ export async function syncMain(deps: AvcdDeps): Promise<SyncMainResult> {
   if (!(await zfs.exists(snapName))) await zfs.snapshot(snapName);
 
   return { snapshotId: snapshot.id, manifestHash: snapshot.manifest_hash };
+}
+
+export interface AvcdWorkspaceInfo {
+  name: string;
+  path: string;
+  actor: string;
+  status: string;
+  baseSnapshotId: number | null;
+  createdAt: string;
+  dataset?: string;
+}
+
+function workspaceInfo(row: WorkspaceRow, path: string, dataset?: string): AvcdWorkspaceInfo {
+  const info: AvcdWorkspaceInfo = {
+    name: row.name,
+    path,
+    actor: row.actor,
+    status: row.status,
+    baseSnapshotId: row.base_snapshot_id,
+    createdAt: row.created_at,
+  };
+  if (dataset !== undefined) info.dataset = dataset;
+  return info;
+}
+
+export interface CreateAvcdWorkspaceResult {
+  name: string;
+  path: string;
+  baseSnapshotId: number;
+  snapshotId: number;
+  fileCount: number;
+  dataset: string;
+}
+
+/**
+ * Create a workspace as a zfs clone of `main@s<id>` (T2.4), mounting
+ * it at `<wsMountRoot>/<name>` and writing `.avc/workspace` + a
+ * stat-filled `.avc/state` (no hashing). Syncs main first when the
+ * `main@s<id>` snapshot is missing.
+ */
+export async function createAvcdWorkspace(
+  deps: AvcdDeps,
+  opts: { name: string; actor: string },
+): Promise<CreateAvcdWorkspaceResult> {
+  assertValidWorkspaceName(opts.name);
+  const parent = trimParent(deps.parent);
+  const { zfs, storeDir } = deps;
+
+  let snapshot: SnapshotRow;
+  let entries: ManifestEntry[];
+  const db = openStoreDatabase(storeDir);
+  try {
+    if (getWorkspaceByName(db, opts.name) !== null) {
+      throw usageError(`workspace already exists: ${opts.name}`);
+    }
+    const ref = getRef(db, "main");
+    if (ref === null) {
+      throw notFoundError("main does not exist yet (run avc import first)", "main_not_found");
+    }
+    snapshot = getSnapshotOrThrow(db, ref.snapshot_id);
+    entries = entriesForSnapshot(storeDir, snapshot);
+  } finally {
+    db.close();
+  }
+
+  const mainDataset = `${parent}/main`;
+  const snapName = `${mainDataset}@s${snapshot.id}`;
+  if (!(await zfs.exists(snapName))) await syncMain(deps);
+
+  const dataset = `${parent}/ws/${opts.name}`;
+  if (await zfs.exists(dataset)) {
+    throw conflictError(`workspace dataset already exists: ${dataset}`, "workspace_exists");
+  }
+  const mount = join(deps.wsMountRoot, opts.name);
+  await zfs.clone(snapName, dataset, mount);
+  await zfs.mount(dataset);
+  writeWorkspaceName(mount, opts.name);
+
+  let snapshotId: number;
+  const db2 = openStoreDatabase(storeDir);
+  try {
+    snapshotId = withTx(db2, () => {
+      const info = db2
+        .prepare(
+          "INSERT INTO workspaces (name, actor, path, base_snapshot_id, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)",
+        )
+        .run(opts.name, opts.actor, mount, snapshot.id, nowIso());
+      const workspaceId = Number(info.lastInsertRowid);
+      return insertSnapshot(db2, {
+        workspaceId,
+        manifestHash: snapshot.manifest_hash,
+        parentId: snapshot.id,
+        lastOpId: null,
+        label: "base",
+      });
+    });
+  } finally {
+    db2.close();
+  }
+
+  writeState(mount, {
+    snapshotId,
+    lastOpId: null,
+    files: stateFilesFromEntries(mount, entries),
+  });
+  await zfs.snapshot(`${dataset}@r0`);
+
+  return {
+    name: opts.name,
+    path: mount,
+    baseSnapshotId: snapshot.id,
+    snapshotId,
+    fileCount: entries.length,
+    dataset,
+  };
+}
+
+export async function getAvcdWorkspace(
+  deps: AvcdDeps,
+  name: string,
+): Promise<AvcdWorkspaceInfo> {
+  const parent = trimParent(deps.parent);
+  const db = openStoreDatabase(deps.storeDir);
+  let row: WorkspaceRow | null;
+  try {
+    row = getWorkspaceByName(db, name);
+  } finally {
+    db.close();
+  }
+  if (row === null) {
+    throw notFoundError(`workspace not found: ${name}`, "workspace_not_found");
+  }
+  const dataset = `${parent}/ws/${name}`;
+  let path = row.path;
+  try {
+    path = await deps.zfs.mountpoint(dataset);
+  } catch {
+    // dataset gone (deleted workspace): report the recorded path
+  }
+  return workspaceInfo(row, path, dataset);
+}
+
+export async function listAvcdWorkspaces(deps: AvcdDeps): Promise<AvcdWorkspaceInfo[]> {
+  const db = openStoreDatabase(deps.storeDir);
+  try {
+    return listWorkspaceRows(db).map((row) => workspaceInfo(row, row.path));
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Destroy a workspace dataset (T2.4). Refuses (409) while the
+ * workspace is active; after `avc ws abandon` it succeeds. The DB
+ * row stays as history.
+ */
+export async function deleteAvcdWorkspace(
+  deps: AvcdDeps,
+  name: string,
+): Promise<{ name: string; deleted: true }> {
+  const parent = trimParent(deps.parent);
+  const db = openStoreDatabase(deps.storeDir);
+  let row: WorkspaceRow | null;
+  try {
+    row = getWorkspaceByName(db, name);
+  } finally {
+    db.close();
+  }
+  if (row === null) {
+    throw notFoundError(`workspace not found: ${name}`, "workspace_not_found");
+  }
+  if (row.status === "active") {
+    throw conflictError(
+      `workspace ${name} is active; abandon it first (avc ws abandon ${name})`,
+      "workspace_active",
+    );
+  }
+  const dataset = `${parent}/ws/${name}`;
+  if (await deps.zfs.exists(dataset)) {
+    await deps.zfs.destroy(dataset, { recursive: true });
+  }
+  return { name, deleted: true };
+}
+
+export interface TestTreeInfo {
+  id: string;
+  name: string;
+  path: string;
+  dataset: string;
+}
+
+/**
+ * Clone current `main@s<id>` as a test tree at `<parent>/test/<n>`
+ * (mounted under `<wsMountRoot>/_test/<n>`) and apply the candidate
+ * manifest diffs on top (T2.4).
+ */
+export async function createTestTree(
+  deps: AvcdDeps,
+  entries: readonly ManifestEntry[],
+): Promise<TestTreeInfo> {
+  const parent = trimParent(deps.parent);
+  const { zfs, storeDir } = deps;
+
+  let snapshot: SnapshotRow;
+  let mainEntries: ManifestEntry[];
+  const db = openStoreDatabase(storeDir);
+  try {
+    const ref = getRef(db, "main");
+    if (ref === null) {
+      throw notFoundError("main does not exist yet (run avc import first)", "main_not_found");
+    }
+    snapshot = getSnapshotOrThrow(db, ref.snapshot_id);
+    mainEntries = entriesForSnapshot(storeDir, snapshot);
+  } finally {
+    db.close();
+  }
+
+  const snapName = `${parent}/main@s${snapshot.id}`;
+  if (!(await zfs.exists(snapName))) await syncMain(deps);
+
+  let n = 1;
+  while (await zfs.exists(`${parent}/test/${n}`)) n += 1;
+  const dataset = `${parent}/test/${n}`;
+  const mount = join(deps.wsMountRoot, "_test", String(n));
+  await zfs.clone(snapName, dataset, mount);
+  await zfs.mount(dataset);
+
+  const mainByPath = new Map(mainEntries.map((e) => [e.path, e]));
+  const toWrite = entries.filter((entry) => {
+    const current = mainByPath.get(entry.path);
+    return current === undefined || current.hash !== entry.hash || current.mode !== entry.mode;
+  });
+  if (toWrite.length > 0) materialize(storeDir, toWrite, mount);
+
+  const candidatePaths = new Set(entries.map((e) => e.path));
+  for (const entry of mainEntries) {
+    if (!candidatePaths.has(entry.path)) removeTrackedPath(mount, entry.path);
+  }
+
+  return { id: String(n), name: String(n), path: mount, dataset };
+}
+
+export async function deleteTestTree(
+  deps: AvcdDeps,
+  id: string,
+): Promise<{ id: string; deleted: true }> {
+  if (!/^\d+$/.test(id)) {
+    throw usageError(`invalid test tree id: ${JSON.stringify(id)}`);
+  }
+  const parent = trimParent(deps.parent);
+  const dataset = `${parent}/test/${id}`;
+  if (!(await deps.zfs.exists(dataset))) {
+    throw notFoundError(`test tree not found: ${id}`, "test_tree_not_found");
+  }
+  await deps.zfs.destroy(dataset, { recursive: true });
+  return { id, deleted: true };
 }

@@ -31,7 +31,18 @@ import {
   requireZfsParent,
 } from "../core/config.js";
 import { AvcError, conflictError, formatAvcError, usageError } from "../core/errors.js";
-import { setupDatasets, type AvcdDeps } from "./ops.js";
+import type { ManifestEntry } from "../core/manifest.js";
+import {
+  createAvcdWorkspace,
+  createTestTree,
+  deleteAvcdWorkspace,
+  deleteTestTree,
+  getAvcdWorkspace,
+  listAvcdWorkspaces,
+  setupDatasets,
+  syncMain,
+  type AvcdDeps,
+} from "./ops.js";
 import { Zfs } from "./zfs.js";
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -178,9 +189,85 @@ interface RouteResult {
   body: unknown;
 }
 
-async function route(deps: AvcdDeps, method: string, pathname: string): Promise<RouteResult> {
+function parseJsonBody(text: string): Record<string, unknown> {
+  if (text.trim() === "") return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw usageError("invalid JSON body");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw usageError("JSON body must be an object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+async function route(
+  deps: AvcdDeps,
+  method: string,
+  pathname: string,
+  bodyText: string,
+): Promise<RouteResult> {
+  const segments = pathname
+    .split("/")
+    .filter((s) => s !== "")
+    .map((s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    });
+
   if (method === "GET" && pathname === "/health") {
     return { status: 200, body: { ok: true, parent: deps.parent } };
+  }
+  if (method === "POST" && pathname === "/main/sync") {
+    const result = await syncMain(deps);
+    return { status: 200, body: { ok: true, ...result } };
+  }
+  if (method === "POST" && pathname === "/workspaces") {
+    const body = parseJsonBody(bodyText);
+    const name = body.name;
+    const actor = body.actor;
+    if (typeof name !== "string" || name === "" || typeof actor !== "string" || actor === "") {
+      throw usageError("POST /workspaces requires JSON {name, actor}");
+    }
+    const result = await createAvcdWorkspace(deps, { name, actor });
+    return { status: 200, body: result };
+  }
+  if (method === "GET" && pathname === "/workspaces") {
+    return { status: 200, body: { workspaces: await listAvcdWorkspaces(deps) } };
+  }
+  if (segments[0] === "workspaces" && segments.length === 2 && method === "GET") {
+    return { status: 200, body: await getAvcdWorkspace(deps, segments[1] as string) };
+  }
+  if (segments[0] === "workspaces" && segments.length === 2 && method === "DELETE") {
+    return { status: 200, body: await deleteAvcdWorkspace(deps, segments[1] as string) };
+  }
+  if (method === "POST" && pathname === "/test-trees") {
+    const body = parseJsonBody(bodyText);
+    const entries = body.entries;
+    if (!Array.isArray(entries)) {
+      throw usageError("POST /test-trees requires JSON {entries: [...]}");
+    }
+    for (const entry of entries as unknown[]) {
+      if (
+        entry === null ||
+        typeof entry !== "object" ||
+        typeof (entry as ManifestEntry).path !== "string" ||
+        typeof (entry as ManifestEntry).mode !== "string" ||
+        typeof (entry as ManifestEntry).hash !== "string"
+      ) {
+        throw usageError("each test-tree entry needs string path, mode and hash");
+      }
+    }
+    const result = await createTestTree(deps, entries as ManifestEntry[]);
+    return { status: 200, body: result };
+  }
+  if (segments[0] === "test-trees" && segments.length === 2 && method === "DELETE") {
+    return { status: 200, body: await deleteTestTree(deps, segments[1] as string) };
   }
   throw usageUnknown(method, pathname);
 }
@@ -219,10 +306,11 @@ export function createAvcdServer(opts: AvcdServerOpts): AvcdServerHandle {
         sendError(res, 401, "unauthorized", "missing or invalid bearer token");
         return;
       }
+      let bodyText = "";
       if (method === "POST" || method === "PUT" || method === "PATCH") {
-        await readBody(req);
+        bodyText = (await readBody(req)).toString("utf8");
       }
-      const routed = await route(opts.deps, method, pathname);
+      const routed = await route(opts.deps, method, pathname, bodyText);
       status = routed.status;
       sendJson(res, status, routed.body);
     } catch (err) {

@@ -9,7 +9,8 @@
  * (no rename detection: a rename shows as delete + add).
  */
 import {
-  cpSync,
+  chmodSync,
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -17,6 +18,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 import type { ZfsLike } from "../src/daemon/ops.js";
@@ -29,6 +31,24 @@ interface TreeEntry {
   /** Link target for symlinks. */
   target?: string;
   mode?: string;
+}
+
+/** Recursive copy that preserves symlink targets verbatim (fs.cpSync rewrites relative targets to absolute source paths, which would corrupt link hashes). */
+function copyTreePreserving(src: string, dest: string): void {
+  mkdirSync(dest, { recursive: true });
+  for (const name of readdirSync(src)) {
+    const s = join(src, name);
+    const d = join(dest, name);
+    const stat = lstatSync(s);
+    if (stat.isSymbolicLink()) {
+      symlinkSync(readlinkSync(s), d);
+    } else if (stat.isDirectory()) {
+      copyTreePreserving(s, d);
+    } else if (stat.isFile()) {
+      copyFileSync(s, d);
+      chmodSync(d, stat.mode & 0o777);
+    }
+  }
 }
 
 function collectTree(rootDir: string, dir: string, out: Map<string, TreeEntry>): void {
@@ -82,7 +102,7 @@ export class FakeZfs implements ZfsLike {
     if (src === undefined) throw new Error(`dataset ${dataset} does not exist`);
     const dest = this.snapPath(name);
     rmSync(dest, { recursive: true, force: true });
-    cpSync(src, dest, { recursive: true });
+    copyTreePreserving(src, dest);
     this.snaps.set(name, dest);
   }
 
@@ -90,7 +110,7 @@ export class FakeZfs implements ZfsLike {
     const src = this.snaps.get(snap);
     if (src === undefined) throw new Error(`snapshot ${snap} does not exist`);
     mkdirSync(mountpoint, { recursive: true });
-    cpSync(src, mountpoint, { recursive: true });
+    copyTreePreserving(src, mountpoint);
     this.datasets.set(name, mountpoint);
     this.mounts.set(name, mountpoint);
   }

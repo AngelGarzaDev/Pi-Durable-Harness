@@ -14,6 +14,7 @@
 import { Command, CommanderError } from "commander";
 import pkg from "../../package.json" with { type: "json" };
 import { readConfig, requireStore } from "../core/config.js";
+import { createWorkspaceRemote } from "../core/avcdClient.js";
 import { initStore, openStoreDatabase } from "../core/db.js";
 import {
   AvcError,
@@ -96,8 +97,30 @@ export function buildProgram(): Command {
   addJson(ws.command("create").description("register a workspace based on current main")
     .argument("<name>").requiredOption("--actor <a>", "actor for the workspace")
     .requiredOption("--path <dir>", "directory to materialize into"))
-    .action((name: string, options: { json?: boolean; actor: string; path: string }) => {
-      const store = requireStore(readConfig());
+    .action(async (name: string, options: { json?: boolean; actor: string; path: string }) => {
+      const cfg = readConfig();
+      if (cfg.avcdSocket !== null) {
+        if (cfg.avcdToken === null || cfg.avcdToken === "") {
+          throw usageError("AVCD_TOKEN is not set (required with AVCD_SOCKET)");
+        }
+        const remote = await createWorkspaceRemote(cfg.avcdSocket, cfg.avcdToken, {
+          name,
+          actor: options.actor,
+        });
+        if (options.json) {
+          console.log(JSON.stringify({
+            name: remote.name,
+            path: remote.path,
+            baseSnapshotId: remote.baseSnapshotId,
+            snapshotId: remote.snapshotId,
+            fileCount: remote.fileCount,
+          }));
+        } else {
+          console.log(`workspace ${remote.name} at ${remote.path} (base ${remote.baseSnapshotId}, ${remote.fileCount} files)`);
+        }
+        return;
+      }
+      const store = requireStore(cfg);
       const result = createWorkspace(store, { name, actor: options.actor, path: options.path });
       if (options.json) {
         console.log(JSON.stringify({
