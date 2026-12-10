@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,10 +11,11 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   version: string;
 };
 
-function runAvc(args: string[], env: NodeJS.ProcessEnv) {
+function runAvc(args: string[], env: NodeJS.ProcessEnv, cwd?: string) {
   return spawnSync(process.execPath, [cli, ...args], {
     encoding: "utf8",
     env,
+    ...(cwd !== undefined ? { cwd } : {}),
   });
 }
 
@@ -58,6 +59,31 @@ describe("avc cli scaffold (T1.1)", () => {
       expect(second.stdout).toContain("schema 2");
     } finally {
       rmSync(store, { recursive: true, force: true });
+    }
+  });
+
+  it("ws create defaults actor (AVC_ACTOR) and path (./<name>)", () => {
+    const base = mkdtempSync(join(tmpdir(), "avc-cli-wscreate-"));
+    const store = join(base, "store");
+    const src = join(base, "src");
+    const work = join(base, "work");
+    try {
+      mkdirSync(src, { recursive: true });
+      mkdirSync(work, { recursive: true });
+      writeFileSync(join(src, "hello.txt"), "hello\n");
+      const env = { ...process.env, AVC_STORE: store, AVC_ACTOR: "agent_d" };
+      delete env.AVCD_SOCKET;
+      expect(runAvc(["init-store"], env).status).toBe(0);
+      expect(runAvc(["import", src], env).status).toBe(0);
+      const created = runAvc(["ws", "create", "one", "--json"], env, work);
+      expect(created.status).toBe(0);
+      const parsed = JSON.parse(created.stdout.trim()) as { name: string; path: string };
+      expect(parsed.name).toBe("one");
+      expect(parsed.path).toBe(join(work, "one"));
+      expect(readFileSync(join(work, "one", ".avc", "workspace"), "utf8").trim()).toBe("one");
+      expect(readFileSync(join(work, "one", "hello.txt"), "utf8")).toBe("hello\n");
+    } finally {
+      rmSync(base, { recursive: true, force: true });
     }
   });
 

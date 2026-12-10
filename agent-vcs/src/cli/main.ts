@@ -11,6 +11,7 @@
  * with the code's exit status (1 usage, 2 not found, 3 conflict, 4 test
  * failure, 5 internal).
  */
+import { join } from "node:path";
 import { Command, CommanderError } from "commander";
 import pkg from "../../package.json" with { type: "json" };
 import { readConfig, requireGitWorktree, requireStore, requireTestCmd } from "../core/config.js";
@@ -108,17 +109,18 @@ export function buildProgram(): Command {
 
   const ws = program.command("ws").description("workspaces");
   addJson(ws.command("create").description("register a workspace based on current main")
-    .argument("<name>").requiredOption("--actor <a>", "actor for the workspace")
-    .requiredOption("--path <dir>", "directory to materialize into"))
-    .action(async (name: string, options: { json?: boolean; actor: string; path: string }) => {
+    .argument("<name>").option("--actor <a>", "actor for the workspace (default: AVC_ACTOR or $USER)")
+    .option("--path <dir>", "directory to materialize into (default: ./<name>; ignored for avcd workspaces)"))
+    .action(async (name: string, options: { json?: boolean; actor?: string; path?: string }) => {
       const cfg = readConfig();
+      const actor = options.actor ?? cfg.actor;
       if (cfg.avcdSocket !== null) {
         if (cfg.avcdToken === null || cfg.avcdToken === "") {
           throw usageError("AVCD_TOKEN is not set (required with AVCD_SOCKET)");
         }
         const remote = await createWorkspaceRemote(cfg.avcdSocket, cfg.avcdToken, {
           name,
-          actor: options.actor,
+          actor,
         });
         if (options.json) {
           console.log(JSON.stringify({
@@ -134,7 +136,7 @@ export function buildProgram(): Command {
         return;
       }
       const store = requireStore(cfg);
-      const result = createWorkspace(store, { name, actor: options.actor, path: options.path });
+      const result = createWorkspace(store, { name, actor, path: options.path ?? join(process.cwd(), name) });
       if (options.json) {
         console.log(JSON.stringify({
           name: result.workspace.name,
