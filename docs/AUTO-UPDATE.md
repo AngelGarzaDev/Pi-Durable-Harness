@@ -1,10 +1,10 @@
-# Auto updates (design, not yet implemented)
+# Auto updates
 
-Status: design only (2026-12-10, agent_c). No updater code exists yet. The steps
-below are in `docs/PLAN.md` as Goal 15 (AU1–AU6); nothing here should be built
-until the open decisions D1–D6 at the bottom are answered or the stated default
-is accepted. Production (`pi-durable-web` on 8787) stays owner-managed manual
-until the owner opts a stack in.
+Status (2026-12-10, agent_c): AU1 (version identity) and AU2 (GHCR publishing +
+compose.registry.yaml) implemented; AU3 (host updater) not yet. Defaults D1–D6 from
+the design below were adopted 2026-12-10 so work proceeds unattended — the owner may
+override any of them in chat. Production (`pi-durable-web` on 8787) stays
+owner-managed manual until the owner opts a stack in.
 
 ## What "Docker-first" means here
 

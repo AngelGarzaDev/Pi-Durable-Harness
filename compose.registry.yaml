@@ -1,0 +1,29 @@
+# AU2 registry override (docs/AUTO-UPDATE.md, D1): run the published GHCR images instead of
+# building `:local` ones. The plain compose.yaml stays the development default; layer this file
+# on top of it:
+#
+#   docker compose -f compose.yaml -f compose.registry.yaml pull
+#   docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build
+#
+# `--no-build` matters: compose.yaml still carries a build section, and without it Compose would
+# build locally instead of using the pulled images. PDW_VERSION selects the release tag for all
+# four images at once (default `latest`; the `main` preview channel is PDW_VERSION=main). The
+# host updater (AU3) replaces these tags with the release's pinned digests in its own copy of
+# this file, so an applied update is immutable and rollback is re-pinning the previous set.
+#
+# `user:` is set per service because published images are built with uid/gid 1000 baked in,
+# while the secret files and volume contents belong to the host user. Matching HOST_UID/HOST_GID
+# (already used for local builds via .env) keeps those readable without loosening permissions.
+services:
+  app:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/app:${PDW_VERSION:-latest}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  portal:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/portal:${PDW_VERSION:-latest}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  runner:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/runner:${PDW_VERSION:-latest}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  browser:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/browser:${PDW_VERSION:-latest}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
