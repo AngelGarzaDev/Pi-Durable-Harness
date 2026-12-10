@@ -12,6 +12,7 @@
  * returns paths relative to the dataset mountpoint.
  */
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { internalError, usageError } from "../core/errors.js";
 
 export type ZfsExec = (args: string[]) => Promise<{ stdout: string; stderr: string }>;
@@ -72,10 +73,24 @@ export function decodeOctalEscapes(text: string): string {
  */
 export function parseZfsDiff(output: string, mountpoint: string): ZfsDiffEntry[] {
   const entries: ZfsDiffEntry[] = [];
+  // `zfs diff` prints canonical paths (symlinks in the mountpoint
+  // resolved, e.g. /mnt/... -> /var/mnt/... on htpc), while
+  // `zfs get mountpoint` returns the configured path. Strip either
+  // prefix: the configured one and its realpath when it has one.
+  const prefixes: string[] = [];
+  if (mountpoint !== "") {
+    prefixes.push(mountpoint);
+    try {
+      const canonical = realpathSync(mountpoint);
+      if (canonical !== mountpoint) prefixes.push(canonical);
+    } catch {
+      // Mountpoint does not exist locally (fake tests): raw prefix only.
+    }
+  }
   const relative = (p: string): string => {
     const decoded = decodeOctalEscapes(p);
-    if (mountpoint !== "" && decoded.startsWith(`${mountpoint}/`)) {
-      return decoded.slice(mountpoint.length + 1);
+    for (const prefix of prefixes) {
+      if (decoded.startsWith(`${prefix}/`)) return decoded.slice(prefix.length + 1);
     }
     return decoded;
   };

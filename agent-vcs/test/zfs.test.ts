@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -165,6 +165,26 @@ describe("parseZfsDiff / decodeOctalEscapes (T2.1)", () => {
     // Paths outside the mountpoint are returned decoded but untouched.
     expect(parseZfsDiff("+\tF\t/elsewhere/x\n", "/ds")).toEqual([
       { change: "+", type: "F", path: "/elsewhere/x" },
+    ]);
+  });
+
+  it("strips the canonical (realpath) mountpoint when the configured path is a symlink", () => {
+    // Regression (htpc probe): mountpoint configured as /mnt/... while
+    // `zfs diff -FH` prints canonical /var/mnt/... paths. Entries must
+    // still come back mountpoint-relative.
+    const realDir = join(dir, "real-mp");
+    mkdirSync(realDir);
+    const linkMp = join(dir, "link-mp");
+    symlinkSync(realDir, linkMp, "dir");
+    const canonical = realpathSync(linkMp);
+    const out = [
+      `+\tF\t${canonical}/hello.txt`,
+      `R\tF\t${canonical}/old.txt\t${canonical}/new.txt`,
+      "",
+    ].join("\n");
+    expect(parseZfsDiff(out, linkMp)).toEqual([
+      { change: "+", type: "F", path: "hello.txt" },
+      { change: "R", type: "F", path: "old.txt", newPath: "new.txt" },
     ]);
   });
 });
