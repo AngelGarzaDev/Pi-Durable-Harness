@@ -46,9 +46,9 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 ## Requirements
 
 - Docker with Docker Compose (`docker compose`).
-- **One provider API key** to start: an Anthropic key for the Docker path below (the setup script
-  asks for one), or any one of Anthropic / OpenAI / Meta entered later in
-  **Settings → Provider keys**. Optional OpenAI and Meta keys can be added there at any time.
+- **An Anthropic API key** to start with the Docker path below: the setup script asks for one
+  (hidden input; it must start with `sk-ant-`) and stores it in `secrets/anthropic_api_key`.
+  Optional OpenAI and Meta keys can be added later in **Settings → Provider keys**.
 - For development without Docker: Node.js 22.19 or newer (the Docker images use Node 24).
 
 > **Warning:** The app serves plain HTTP. Use it only for yourself on a trusted network, and do not expose
@@ -78,10 +78,13 @@ cat secrets/app_token
 ```
 
 By default the app listens on all host interfaces, so other devices on your network can reach it at
-`http://<your-host-ip>:8787`. To keep it on this machine only, set `APP_BIND=127.0.0.1` in `.env`
-before you run `docker compose up` — and use that address instead of `127.0.0.1` in the health
-check above. (Re-running `setup-secrets.sh` rewrites `.env` with just your user/group IDs, so
-re-add `APP_BIND` afterwards if you set it there.)
+`http://<your-host-ip>:8787`. To keep it on this machine only, add `APP_BIND=127.0.0.1` to `.env`
+*after* `setup-secrets.sh` has created it (the script writes just your user/group IDs there) and
+before the first `docker compose up`; the health check and browser address above then stay
+`http://127.0.0.1:8787`. If instead you set `APP_BIND` to one specific LAN address, use
+`http://<that-address>:8787` for both the health check and the browser. (Re-running
+`setup-secrets.sh` rewrites `.env` with just your user/group IDs, so re-add `APP_BIND`
+afterwards if you set it there.)
 
 To stop the stack, run `docker compose down`. That keeps your data: chats and settings are in the
 `app-data` volume, workspace files in `workspace`, and the portal's SSH key and host list in
@@ -430,7 +433,7 @@ Update the code and redeploy:
 git pull --ff-only origin main          # or copy the new files over your checkout
 scripts/preflight.sh                    # read-only check of secrets and .env; fix any FAIL first
 docker compose up -d --build            # rebuilds the images and restarts the containers
-curl -s http://127.0.0.1:8787/healthz   # prints: ok (use your APP_BIND address if it is not loopback)
+curl -s http://127.0.0.1:8787/healthz   # prints: ok (if APP_BIND is one specific LAN address, use that address instead of 127.0.0.1)
 ```
 
 Check the running commit with `git log --oneline -1`.
@@ -445,7 +448,9 @@ CI is configured (`.github/workflows/publish-images.yml`) to publish signed `app
 to `main` (preview tags `main`, `sha-<short7>`) and on `vX.Y.Z` release tags (`X.Y.Z`, `X.Y` +
 `stable`, with `latest` kept as an alias; the tag must match `package.json`'s version). You
 choose the channel by **which compose file you name** — no `PDW_VERSION` or other `.env`
-setting is needed:
+setting is needed. These commands still run from your checkout — the overrides layer on
+`compose.yaml`, and your `secrets/` files and `.env` (`HOST_UID`/`HOST_GID`) stay in place.
+Take the volume backup above and run `scripts/preflight.sh` before you pull:
 
 ```sh
 docker compose -f compose.yaml -f compose.stable.yaml pull      # released builds (:stable)
@@ -455,7 +460,13 @@ docker compose -f compose.yaml -f compose.main.yaml pull
 docker compose -f compose.yaml -f compose.main.yaml up -d --no-build
 ```
 
-Published `main`/`sha-<short7>` preview images have been live since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). The `stable` tag is published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above.
+After either `up`, verify with `curl -s http://127.0.0.1:8787/healthz` (prints `ok`; use your
+specific `APP_BIND` address instead if you set one) — the same check as the local-build update
+above.
+
+Published `main`/`sha-<short7>` preview images have been live since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). The `stable` tag is published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above. To roll back a published-image deploy, check out
+the previous commit or tag and build locally as above — backup first either way, since a newer
+version may have changed the data format in a way an older version cannot read.
 
 **Host auto-update: implemented, not yet live.** The pieces that remain after pulling images
 exist, but no stack can auto-update end-to-end yet:
