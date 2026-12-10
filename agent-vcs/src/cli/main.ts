@@ -22,6 +22,8 @@ import {
   usageError,
 } from "../core/errors.js";
 import { createSnapshot, recordChanges, workspaceStatus } from "../core/record.js";
+import { restoreWorkspace } from "../core/restore.js";
+import { whyLine } from "../core/why.js";
 import { diffSnapshots, listOperations, operationsForPath, showOperation, type OperationRow } from "../core/history.js";
 import { abandonWorkspace, createWorkspace, importTree, listWorkspaceRows, resolveWorkspace } from "../core/workspaces.js";
 
@@ -271,11 +273,56 @@ export function buildProgram(): Command {
 
   addWs(addJson(program.command("why").description("the operation that last wrote <path>:<line>")
     .argument("<path:line>")))
-    .action(placeholder("why"));
+    .action((arg: string, options: { json?: boolean; ws?: string }) => {
+      const cfg = readConfig();
+      const store = requireStore(cfg);
+      const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
+      const result = whyLine(store, resolved.path, resolved.workspace, arg, {
+        actor: cfg.actor,
+        maxFileBytes: cfg.maxFileBytes,
+      });
+      if (options.json) {
+        console.log(JSON.stringify({ workspace: resolved.name, ...result }));
+      } else if (result.operation !== null) {
+        const op = result.operation;
+        console.log(`${result.path}:${result.line}: ${result.content}`);
+        console.log(
+          `operation #${op.id}: ${op.kind} ${op.path} by ${op.actor} at ${op.ts}` +
+            (op.session_id ? ` session=${op.session_id}` : "") +
+            (op.entry_id ? ` entry=${op.entry_id}` : "") +
+            (op.tool_name ? ` tool=${op.tool_name}` : "") +
+            (op.tool_call_id ? ` call=${op.tool_call_id}` : ""),
+        );
+      } else {
+        console.log(`${result.path}:${result.line}: ${result.content}`);
+        console.log(`from base snapshot ${result.baseSnapshotId}`);
+      }
+    });
 
   addWs(addJson(program.command("restore").description("write files from a snapshot into the workspace")
     .requiredOption("--snapshot <id>").argument("[paths...]")))
-    .action(placeholder("restore"));
+    .action((paths: string[], options: { json?: boolean; ws?: string; snapshot: string }) => {
+      const cfg = readConfig();
+      const store = requireStore(cfg);
+      const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
+      const result = restoreWorkspace(store, resolved.path, resolved.workspace, options.snapshot, paths ?? [], {
+        actor: cfg.actor,
+        maxFileBytes: cfg.maxFileBytes,
+      });
+      if (options.json) {
+        console.log(JSON.stringify({
+          workspace: resolved.name,
+          snapshotId: result.snapshotId,
+          restoredPaths: result.restoredPaths,
+          operations: result.operations,
+        }));
+      } else if (result.restoredPaths.length === 0) {
+        console.log("nothing to restore");
+      } else {
+        console.log(`snapshot ${result.snapshotId}`);
+        for (const p of result.restoredPaths) console.log(`restored ${p}`);
+      }
+    });
 
   addWs(addJson(program.command("land").description("snapshot and queue a landing (Phase 3)")))
     .action(placeholder("land"));
