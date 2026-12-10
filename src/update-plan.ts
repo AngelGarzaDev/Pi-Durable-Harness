@@ -31,6 +31,7 @@ export interface UpdateManifest {
   minFromVersion?: unknown;
   signaturesVerified?: unknown;
   manualActionRequired?: unknown;
+  releaseUrl?: unknown;
   requiredBytes?: unknown;
   images?: Partial<Record<UpdateService, UpdateImageRef | string>>;
 }

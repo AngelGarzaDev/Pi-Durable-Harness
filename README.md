@@ -102,6 +102,9 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 - **Compact** summarizes older messages to free room in the context. With **Fold context** on
   (the default) folding replaces compaction for that chat — turn folding off to use compaction,
   which then also runs automatically when the context nears its limit.
+- **Chat stats:** the row under the composer shows that chat's billed usage as you go — ↑ input
+  tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, and ctx %
+  of the chat's context limit. Hover for exact numbers, including the model window.
 - **Abort** stops the current run.
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
   The question card survives reloads and chat switches, and times out after 24 hours. Background
