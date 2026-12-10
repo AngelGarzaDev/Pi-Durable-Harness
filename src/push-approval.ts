@@ -57,7 +57,7 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			const text = (t: string, isError = false) => ({ output: [{ type: "text" as const, text: t }], isError });
 			if (api.wake !== undefined) {
 				const state = await api.readSignal(PushDecisionSignal, id, context);
-				if (state !== undefined && "value" in state) {
+				if (state !== undefined && state.kind === "value") {
 					if (!state.value.approve) {
 						service.discard(id);
 						return text("The user rejected the push. Nothing was pushed.");
@@ -94,11 +94,10 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			};
 			await api.details(details, context);
 			return {
-				sleep: {
-					checkpoint: { id },
-					signals: [PushDecisionSignal.key(id)],
-					until: api.now() + ASK_TIMEOUT_MS,
-				},
+				kind: "sleep",
+				checkpoint: { id },
+				signals: [PushDecisionSignal.key(id)],
+				until: api.now() + ASK_TIMEOUT_MS,
 			};
 		},
 	});
