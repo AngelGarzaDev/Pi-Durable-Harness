@@ -593,3 +593,26 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   the host-key step is now done, auth remains.
 - Nothing pushed to any trial branch. PR #251 untouched;
   prod 8787/8790 untouched; `origin/main` untouched.
+
+## agent_d follow-up — blocker recheck #2 + htpc sync (2026-12-10)
+
+- Re-checked again: piagent LLM login still pending
+  (`auth.json` 2 bytes; `pi auth check` -> `not_ready`
+  for both `openai` and `anthropic`). GitHub SSH read
+  also denied (`git ls-remote` over SSH ->
+  `Permission denied (publickey)`), confirming the
+  `avc-trial` push credential is still a user-provided
+  gated item, not just a push-side issue.
+- Synced htpc checkout: `git pull --ff-only` to
+  `e0246b1` (docs-only), `npm run build` exit 0,
+  `avc --version` 0.1.0, daemon `/health` OK, trial
+  worktree clean at `6cbda6b`. Clean starting line
+  (daemon running; trial1/2/3 active base 1) intact and
+  current, ready for a real-LLM trial the moment the
+  user logs piagent in.
+- Still gated on the user, unchanged: piagent LLM login
+  in their own terminal; htpc GitHub push credential
+  for `avc-trial` exports; optional ff of
+  `origin/feat/agent-vcs`; T3.8 sign-off. PR #251
+  untouched; prod 8787/8790 untouched; `origin/main`
+  untouched.
