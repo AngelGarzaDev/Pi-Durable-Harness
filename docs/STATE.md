@@ -210,3 +210,29 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   permanent store/main pre-create layout. PR #251 untouched (still
   blocked by the pre-existing typecheck failure). Prod 8787/8790
   untouched; no deploys; no secret values read, printed, or committed.
+
+## agent_d follow-up — T1.9 RPC-mode verification on htpc (2026-12-10)
+
+- Real-Pi load test on htpc (pi 1.9.0, `pi --mode rpc --extension
+  agent-vcs/extension/pi/index.ts`, fake avc argv logger, scratch ws):
+  - With `AVC_WORKSPACE` + `AVC_BIN` set: `get_state` succeeded and
+    RPC `bash` wrote `hello.txt`; the extension loaded with no error.
+  - With `AVC_WORKSPACE` unset: pi exited 0 and exactly one line
+    landed in `~/.pi/agent/avc-extension.log`:
+    `avc-extension: AVC_WORKSPACE is not set; avc recording disabled`
+    — the factory ran under the real pi binary.
+  - Control `--extension <nonexistent>`: pi exits 1 with
+    `Failed to load extension ...`. The contrast proves pi really
+    loads/checks the file; ours passes.
+  - RPC `bash` bypasses the tool pipeline: only a
+    `bash_execution_update` event fired and the fake avc was never
+    called, so record-argv capture still needs a live model run.
+- Live hand-run still blocked: `~/.pi/agent/auth.json` on htpc is
+  still 2 bytes (piagent has not logged in). The app GUI secret store
+  does not feed the standalone pi CLI; the owner must run
+  `pi auth login ...` in a terminal as piagent (never paste a key in
+  chat), after which the scratch acceptance (create+edit+bash, ids in
+  session JSONL, `why`) can be re-run. Scratch `~/avc-rpc-test/` was
+  removed after the test; the one extension-log line remains.
+- Mirror branch `origin/agent/d-avc-feat-push` updated to this tip;
+  `origin/feat/agent-vcs` still needs the owner fast-forward.
