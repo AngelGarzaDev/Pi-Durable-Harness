@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -40,6 +41,22 @@ describe("avc cli scaffold (T1.1)", () => {
     const r = runAvc(["status"], { ...process.env, AVC_STORE: "/tmp/avc-test-store" });
     expect(r.status).toBe(5);
     expect(r.stderr).toContain("avc: internal: command not implemented yet: status");
+  });
+
+  it("init-store twice succeeds, --json prints one JSON object (T1.2)", () => {
+    const store = mkdtempSync(join(tmpdir(), "avc-cli-store-"));
+    try {
+      const env = { ...process.env, AVC_STORE: store };
+      const first = runAvc(["init-store", "--json"], env);
+      expect(first.status).toBe(0);
+      const parsed = JSON.parse(first.stdout.trim()) as { schemaVersion: number };
+      expect(parsed.schemaVersion).toBe(1);
+      const second = runAvc(["init-store"], env);
+      expect(second.status).toBe(0);
+      expect(second.stdout).toContain("schema 1");
+    } finally {
+      rmSync(store, { recursive: true, force: true });
+    }
   });
 
   it("--help lists the interface commands", () => {
