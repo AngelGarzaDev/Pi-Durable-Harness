@@ -385,3 +385,30 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   credential for `avc-trial` exports (both user-terminal only).
   PR #251 untouched; prod 8787/8790 untouched; `origin/main`
   untouched.
+
+## agent_d follow-up — full htpc suite + trial worker script (2026-12-10)
+
+- Full agent-vcs suite on htpc at code tip `f2d273e` (checkout
+  `~/avc-checkout`, mirror branch `agent/d-avc-feat-push`):
+  **23 files, 174 passed | 1 skipped (175)**, duration 4.31s. The
+  skip is the gated real-ZFS IT test (run separately with
+  `AVC_ZFS_IT=1`, passes).
+- Prepared `~/avc-trial/start-worker.sh` (env:
+  `AVC_STORE=/mnt/faststore/avc/store`, `AVC_ZFS_BIN=~/bin/sudo-zfs`,
+  `AVCD_SOCKET=~/avc-trial/avcd.sock`, `AVCD_TOKEN=trial-token`,
+  `AVC_TEST_CMD=~/avc-trial/test-cmd.sh`,
+  `AVC_GIT_WORKTREE=~/avc-trial/worktree`; execs
+  `node dist/cli/main.js worker`). First version pointed
+  `AVC_STORE` at a nonexistent `~/avc-trial/store` -> worker
+  `--once` exit 5 `unable to open database file`; corrected to the
+  daemon's actual `/mnt/faststore/avc/store`. Verified:
+  `start-worker.sh --once --json` exits 0 with
+  `{processed:false,...}` on the empty queue.
+- Trial still at the clean starting line: daemon healthy,
+  `trial1..3` active at base snapshot 1, worktree clean at
+  `6cbda6b`, nothing queued or exported.
+- Blockers unchanged: piagent LLM login (`auth.json` 2 bytes) and
+  htpc GitHub push credential for `avc-trial` exports (both user
+  terminal only); optional ff of `origin/feat/agent-vcs`.
+  PR #251 untouched; prod 8787/8790 untouched; `origin/main`
+  untouched.
