@@ -412,3 +412,28 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   terminal only); optional ff of `origin/feat/agent-vcs`.
   PR #251 untouched; prod 8787/8790 untouched; `origin/main`
   untouched.
+
+## agent_d follow-up — trial agent launch prep (2026-12-10)
+
+- Htpc checkout pulled to `85270eb`, rebuild exit 0;
+  `avc --version` prints `0.1.0` via new wrapper
+  `~/avc-trial/bin/avc` (execs the built CLI).
+- Wrote `~/avc-trial/start-trial-agent.sh <trial1|trial2|trial3>
+  [pi args...]`: exports `AVC_STORE=/mnt/faststore/avc/store`,
+  `AVC_BIN` = wrapper,
+  `AVC_WORKSPACE=/mnt/faststore/avc/ws-mounts/<name>`,
+  `AVCD_SOCKET=~/avc-trial/avcd.sock`, `AVCD_TOKEN=trial-token`,
+  `PI_OFFLINE=1`; creates `~/avc-trial/sessions/<name>`; execs
+  `pi --extension .../agent-vcs/extension/pi/index.ts
+  --session-dir ~/avc-trial/sessions/<name>`. `bash -n` OK.
+- Verified with real Pi 1.9.0 in RPC mode
+  (`start-trial-agent.sh trial1 --mode rpc`, `get_state`):
+  success response; extension log unchanged (still only the
+  earlier unset-`AVC_WORKSPACE` warning) — the extension loads
+  with the workspace env set and emits no warning. Stderr still
+  warns `No models available` (`auth.json` 2 bytes): a real LLM
+  run remains blocked on the user login.
+- Blockers unchanged: piagent LLM login and htpc GitHub push
+  credential for `avc-trial` exports (both user terminal only);
+  optional ff of `origin/feat/agent-vcs`. PR #251 untouched;
+  prod 8787/8790 untouched; `origin/main` untouched.
