@@ -105,3 +105,17 @@ export function notificationsFor(ctx) {
 	}
 	return out;
 }
+
+/**
+ * QN3: should the app surface its in-app "Allow notifications" bar? Browsers only show the
+ * permission prompt from a user gesture, so the bar's Allow click makes the request at the
+ * moment a background chat is actually waiting. Denied cannot be re-prompted via the API
+ * (the user must fix site settings), so no bar. Granted-but-pref-off still needs the click
+ * to enable the pref. ctx: { permission, enabled }.
+ */
+export function notifyPromptNeeded(ctx) {
+	const { permission, enabled } = ctx ?? {};
+	if (permission === "denied") return false;
+	if (permission === "granted") return !enabled;
+	return permission === "default";
+}

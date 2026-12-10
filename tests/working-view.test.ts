@@ -147,8 +147,13 @@ test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN
 	assert.match(app, /isOpenChat: false/, "background-chat notifications are not suppressed by a focused tab");
 	assert.match(app, /attentionOpenId = openId/, "the open chat at the previous attention update is tracked (QN2)");
 	assert.match(app, /String\(id\) === String\(wasOpenId\) \? \[\]/, "a chat that just stopped being open counts its pending items as newly appeared (QN2)");
+	assert.match(app, /notifyPromptNeeded/, "the permission-bar gate helper is consulted (QN3)");
+	assert.match(app, /maybeShowNotifyBar\(\)/, "a blocked background notification surfaces the permission bar (QN3)");
+	assert.match(app, /fireCurrentAttentionNotifications/, "granting from the bar alerts for the currently parked item (QN3)");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	assert.match(html, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
 	assert.match(html, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
 	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
+	assert.match(html, /id="notifybar"/, "sidebar carries the notification permission bar (QN3)");
+	assert.match(html, /id="notifyallow"/, "the bar has an Allow button that makes the browser request (QN3)");
 });

@@ -36,6 +36,9 @@ button.linkish:hover { color: var(--text); background: none; }
 #chats h2 { font-size: .72rem; color: var(--muted); margin: .4rem .5rem .3rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 #newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
 #newmsg { font-size: .8rem; color: var(--muted); }
+#notifybar { border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: .5rem .6rem; font-size: .8rem; display: flex; flex-direction: column; gap: .4rem; }
+#notifybar[hidden] { display: none; }
+#notifybar button { padding: .3rem .6rem; font-size: .8rem; }
 #new { width: 100%; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 #new:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
 #chatlist { display: flex; flex-direction: column; gap: 2px; margin-top: .5rem; }
@@ -420,6 +423,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <input id="newfolder" type="text" maxlength="64" placeholder="Folder (optional)" title="Folder under /workspace for this chat. Fixed once the chat is created.">
   <button type="button" id="new">+ New chat</button>
   <div id="newmsg" class="muted"></div>
+  <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow notifications</button><button type="button" id="notifynotnow">Not now</button></div>
   <div id="chatlist"></div>
 </aside>
 <div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="256" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
