@@ -1,7 +1,7 @@
 # Auto updates
 
 Status (2026-12-10, agent_c): AU1 (version identity) and AU2 (GHCR publishing +
-compose.registry.yaml) implemented; AU3 (host updater: pure planner in src/update-plan.ts + scripts/update.sh with cosign verify, backup, digest-pinned compose, health gate, rollback) implemented; AU4 (notify surface, src/update-check.ts read-only poller + Settings About status, no apply path) implemented; AU5 (systemd timer units in deploy/systemd/: pdw-update.service oneshot host-side + pdw-update.timer weekly/persistent, env-file driven, owner opt-in install — merging does not enable anything) implemented; AU6 (runbook in docs/UPGRADING.md: manifest fields manualActionRequired/dataVersion/minFromVersion/composeDiffNotes, main-channel soak checklist on a dev slot before prod opt-in, rollback drill, disk-prune notes) implemented. Defaults D1–D6 from
+compose.registry.yaml) implemented; AU3 (host updater: pure planner in src/update-plan.ts + scripts/update.sh with cosign verify, backup, digest-pinned compose, health gate, rollback) implemented; AU4 (notify surface, src/update-check.ts read-only poller + Settings About status, no apply path) implemented; AU5 (systemd timer units in deploy/systemd/: pdw-update.service oneshot host-side, env-file driven, owner opt-in install — merging does not enable anything) REMOVED 2026-12-10 per owner request — no timer ships any more; updates are manual image pulls or hand-run scripts/update.sh; AU6 (runbook in docs/UPGRADING.md: manifest fields manualActionRequired/dataVersion/minFromVersion/composeDiffNotes, main-channel soak checklist on a dev slot before prod opt-in, rollback drill, disk-prune notes) implemented. Defaults D1–D6 from
 the design below were adopted 2026-12-10 so work proceeds unattended — the owner may
 override any of them in chat. Production (`pi-durable-web` on 8787) stays
 owner-managed manual until the owner opts a stack in.
@@ -16,8 +16,7 @@ container:
   to a registry (proposed: GHCR, see D1), tagged by release. The host never
   needs a build step or git to update. (Live-test correction: v1's updater
   DOES need the checkout's `node_modules` — `scripts/update-plan.ts` runs via
-  the repo's `tsx`, so `npm ci` in the checkout is a host prerequisite, as
-  deploy/systemd/README.md already said. A Node-free planner is future work.)
+  the repo's `tsx`, so `npm ci` in the checkout is a host prerequisite. A Node-free planner is future work.)
 - A release is one immutable **set**: four image digests plus the `compose.yaml`
   that goes with them and a small manifest (below). The stack always moves as
   a set — never the app alone — because the services talk token-authenticated
@@ -74,7 +73,7 @@ current README backup recipe).
 | What's Up Docker (WUD) | Possible later for notify/auto-update; actively maintained and its docker-compose trigger has healthcheck rollback. But it still puts a Docker-socket container next to the stack, knows nothing about our backups, data versions, or manual-action releases, and compose rollback has had bugs (getwud/wud#1368). Revisit in AU5 spike only if the host script proves insufficient. |
 | Dockhand auto-update | Viable **only if** the production host is Dockhand-managed (a draft Dockhand stack exists in `deploy/dockhand/`, never deployed). Dockhand auto-update is per-container on a schedule — no stack-atomic set, backup, or health-gated rollback today. The host script below works with or without Dockhand. |
 | In-app self-update (docker.sock sidecar called by the app) | **Deferred past v1.** Cleanest UX ("Update now" button) but the socket is host-root; even a scoped updater service widens the app's blast radius (the app already holds the provider keys and portal admin token). If ever built: separate token, allowlisted operations only (pull these digests, recreate this project, report health), never exposed as a model tool, re-auth gated like secrets. See D4. |
-| **Host-side updater script + timer (recommended)** | `scripts/update.sh` (AU3) run by systemd timer/cron on the Docker host, or by hand. No new container, no socket inside the stack, full control of backup/health/rollback, works on any Compose host. Downside: lives on the host, so a GUI-only host (Dockhand without SSH) cannot use it — that is D2. |
+| **Host-side updater script, run by hand (recommended)** | `scripts/update.sh` (AU3) run by hand on the Docker host (no timer ships any more), or simply pull the published `:stable`/`:main` images and recreate. No new container, no socket inside the stack, full control of backup/health/rollback, works on any Compose host. Downside: lives on the host, so a GUI-only host (Dockhand without SSH) cannot use it — that is D2. |
 
 ## Failure behaviour (fail-closed)
 
@@ -87,7 +86,7 @@ Staying on the old version is always the default outcome of any doubt:
   and Settings surface say what to do by hand (today: an UPGRADING.md entry).
 - Disk pressure (images are large; the browser image carries Chrome) → the
   updater checks free space before pulling (planner free-space floor;
-  `PDW_REQUIRED_BYTES`, 1 GiB in the systemd example) and keeps the previous
+  `PDW_REQUIRED_BYTES`, e.g. 1 GiB) and keeps the previous
   digest set after a successful update for rollback. It does NOT prune images
   automatically (live-test wording fix): operators prune dangling images by
   hand (`docker image prune -f`) once the new version has soaked.
@@ -129,8 +128,9 @@ and a channel mismatch is refused fail-closed — that check stays.
   backup, health gate, rollback drill on a dev slot.
 - **AU4 Notify**: Settings shows current vs available version from a cached,
   opt-out manifest poll. Read-only; no apply path.
-- **AU5 Apply trigger**: systemd timer/cron invoking AU3 (decision D2/D3);
-  evaluate WUD/Dockhand only against the AU3 behaviour checklist.
+- **AU5 Apply trigger — REMOVED 2026-12-10**: the systemd timer units
+  shipped in AU5 were deleted per owner request; applying an update is
+  manual (pull images + recreate, or hand-run AU3 by hand).
 - **AU6 Runbook**: UPGRADING.md entries gain the manifest fields; rollback
   drill documented; dev-slot `main` channel soak before any prod opt-in.
 
@@ -144,7 +144,9 @@ Recommended defaults in brackets; AU2+ should not start until D1–D3 settle.
   host only — never in a container), or self-hosted registry?
 - **D2 Host control**: does the production host allow a systemd timer / cron
   script [recommended], is it Dockhand/Portainer GUI-only, or is SSH access
-  the owner's own manual path we should not automate?
+  the owner's own manual path we should not automate? **Superseded
+  2026-12-10**: the owner chose manual updates — no systemd timer ships;
+  hand-run `scripts/update.sh` or pull `:stable`/`:main` images.
 - **D3 Trigger**: notify-only first (AU4), then scheduled auto-apply in a
   window [recommended], or one-click in the UI from day one (forces D4)?
 - **D4 In-app apply**: accept a hardened updater sidecar with the Docker

@@ -473,9 +473,12 @@ exist, but no stack can auto-update end-to-end yet:
   **Settings → About** shows the running version and whether an update is available; the
   app never applies anything itself. Applying is the host script's job, gated by its own
   `PDW_UPDATE_MODE=auto`.
-- `deploy/systemd/` has a weekly timer unit that runs the updater on the host. It is
-  owner-installed and edited first (see its README): start with `PDW_UPDATE_MODE=notify`,
-  rehearse with `--dry-run` on a dev slot, then flip to `auto`.
+- There is no automatic timer any more: updates are applied by hand on the host.
+  Either pull the published images (`docker compose -f compose.yaml -f
+  compose.stable.yaml pull`, then recreate — or `compose.main.yaml` for the
+  `main` channel) or run `scripts/update.sh` yourself: rehearse with
+  `--dry-run` on a dev slot first, with `PDW_UPDATE_MODE=notify`, then flip
+  to `auto` for the real apply.
 
 The missing link is publishing: the CI job that writes `update-manifest.json` is not on `main`
 yet, so the default manifest URLs (the stable GitHub Release asset and the `main` branch

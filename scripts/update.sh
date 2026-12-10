@@ -19,7 +19,7 @@
 # PDW_BASE_COMPOSE_FILE (base stack, default compose.yaml) — applies always run
 # `-f base -f pinned` together; the pinned override alone lacks volumes/secrets/
 # ports/networks. PDW_HEALTH_TIMEOUT_S (180), PDW_KEEP_BACKUPS (2),
-# PDW_REQUIRED_BYTES (extra free-space floor; the systemd example uses 1 GiB),
+# PDW_REQUIRED_BYTES (extra free-space floor; e.g. 1 GiB),
 # PDW_REQUIRE_SIGNATURES (0 waives cosign; testing only),
 # PDW_COSIGN_IDENTITY_REGEXP / PDW_COSIGN_OIDC_ISSUER (keyless verification
 # identity; defaults pin this repo's publish-images workflow on GitHub Actions),

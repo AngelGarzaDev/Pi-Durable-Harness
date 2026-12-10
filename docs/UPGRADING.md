@@ -9,9 +9,10 @@ Volumes (`app-data`, `workspace`, `portal-state`) are never removed by these ste
 
 ## Auto-update releases: manifest fields, rollback drill, disk pruning
 
-Stacks opted into host auto-update (`deploy/systemd/`, design in
-docs/AUTO-UPDATE.md) apply a published release manifest via
-`scripts/update.sh`. The planner is fail-closed; these fields decide what
+Stacks opted into host updates (design in docs/AUTO-UPDATE.md) apply a
+published release manifest by hand via `scripts/update.sh` — there is no
+systemd timer any more; the operator runs it (or simply pulls the published
+`:stable`/`:main` images and recreates, see README "Updating"). The planner is fail-closed; these fields decide what
 happens, and every version section below only exists for releases whose
 manifest carries them:
 
@@ -33,16 +34,16 @@ and a free-disk check before anything stops.
 ### Soak the `main` channel on a dev slot before production opt-in
 
 1. On a throwaway dev/agent-slot stack (its own Compose project — never
-   production), install a renamed copy of the units (e.g.
-   `pdw-update-dev.service`/`.timer`) with `PDW_PROJECT=<slot project>`,
-   `PDW_UPDATE_CHANNEL=main`, `PDW_UPDATE_MODE=auto` in its env file.
+   production), export `PDW_PROJECT=<slot project>`,
+   `PDW_UPDATE_CHANNEL=main`, `PDW_UPDATE_MODE=auto` in your shell (or an
+   env file you source by hand before running update.sh).
 2. Bootstrap once: `scripts/update.sh --init-current <installed-release.json>`
    (or let the first successful update write `update-state/current.json`).
-3. Let at least three timer-fired updates succeed over at least a week,
-   including the rollback drill below. Check `journalctl -u pdw-update-dev`
-   and the slot's `/healthz` after each.
-4. Only then consider the production stack: install the real units there
-   with `PDW_UPDATE_CHANNEL=stable`, rehearse by hand first
+3. Run at least three updates by hand over at least a week
+   (`scripts/update.sh --manifest <url-or-path>`), including the rollback
+   drill below. Check the command output and the slot's `/healthz` after each.
+4. Only then consider the production stack: set
+   `PDW_UPDATE_CHANNEL=stable`, rehearse by hand first
    (`--dry-run`, then one manual apply), and keep the manual UPDATE steps
    in README as the fallback. Production opt-in stays the owner's call.
 
@@ -69,8 +70,7 @@ Rollback drill (dev slot only, never production):
   update can delete the rollback images (they remain re-pullable by digest
   from GHCR, but a network-less rollback then fails).
 - Safe routine cleanup: `docker image prune -f` (dangling images only),
-  old `update-state/backups/` beyond the retention count, and
-  `journalctl --vacuum-time=4weeks` if the journal is large. Check
+  old `update-state/backups/` beyond the retention count. Check
   `df -h` on the host; the planner's free-space check refuses updates when
   disk is tight instead of failing mid-flight.
 
