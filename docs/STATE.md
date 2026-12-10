@@ -505,3 +505,64 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `avc-trial` branch exports; optional ff of
   `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched;
   prod 8787/8790 untouched; `origin/main` untouched.
+
+## agent_d follow-up — daemon-restart recovery + mock 3-agent parallel Pi rehearsal + reseed (2026-12-10)
+
+- Daemon-restart recovery PASSED on htpc (real ZFS): daemon
+  killed pid-safely (bracket/concat pkill pattern; an early
+  kill matched its own shell cmdline and self-terminated
+  exit-15 — the daemon did die), restarted, `/health` OK
+  (parent `faststore/avc`). Trial3 checkpoint `record` then
+  produced exactly op 1 write `docs/daemon-restart-test.md`
+  and op 2 delete after `rm`; status showed only the
+  pre-existing untracked seed artifacts
+  `itestd2/hello.txt`/`itestd2/new.txt`.
+- Mock parallel Pi run 1 FAILED on the mock, not avc: the
+  mock provider answered non-stream JSON while Pi sent
+  stream requests (every server saw step 0 requests only,
+  no tool calls parsed, `Stream ended without finish_reason`,
+  no `call_write_1` in sessions). Fixed the mock server to
+  proper OpenAI SSE chunks (tool_calls deltas,
+  `finish_reason` tool_calls/stop, `[DONE]`); curl SSE
+  smoke OK.
+- Mock run 2 PASSED: three parallel Pi 1.9.0 agents via
+  `start-trial-agent.sh` (cwd inside each ws mount, mock
+  models on ports 18101-18103) each completed write + edit
+  + bash; `docs/mock-N.md` = `mock N edited`,
+  `docs/mock-N.out` = `done` in all three mounts. Verified
+  ops carry real session/entry/tool_call ids present in
+  the session JSONL: trial1 write #5 + edit #7
+  (`docs/mock-1.md`, session
+  `01a26197-22e8-73d7-a469-6077d07d5c4d`, entry `2566041d`,
+  `call_edit_1`; `avc why docs/mock-1.md:1` -> edit op 7),
+  trial2 ops 3/6, trial3 ops 4/8; extension turn_end
+  snapshots taken. Mock servers stopped, temporary
+  `models.json` removed, `auth.json` still 2 bytes
+  (no real LLM login yet).
+- Landings #1/#2/#3 (trial1 snap 12, trial2 snap 11,
+  trial3 snap 10, all base 1) all **landed** through the
+  real worker (`start-worker.sh`, remote test trees, real
+  `npm test`): results 13/14/15, finished
+  20:16:16Z/20:18:11Z/20:20:05Z. Main clone gained all six
+  mock files; export worktree commits `8e48097`
+  (`avc: land trial1 (#1)`), `3a21721` (`avc: land trial2
+  (#2)`), `b8eaa64` (`avc: land trial3 (#3)`) on `6cbda6b`,
+  status clean.
+- Teardown + reseed clean starting line again: worker and
+  daemon stopped; `ws`/`test`/`store`/`main` datasets
+  destroyed and both seed snapshots
+  (`agentdseed1796933485`, leftover
+  `agentdseed1796932252`) destroyed (only `faststore/avc`
+  remained); worktree `reset --hard 6cbda6b`; new seed
+  `agentdseed1796934051` cloned to `store`+`main`;
+  `init-store` schema 2; `import --git-sha 6cbda6b...` ->
+  main snapshot 1, 353 files, manifest `434dda1c...`
+  (unchanged); `avcd setup` holders; daemon restarted
+  (pid 2736557, health + sync OK); trial1/2/3 recreated
+  empty, active, base 1 (snapshots 2/3/4, created
+  2026-12-10T20:21:10Z).
+- Still gated on the user, unchanged: piagent LLM login
+  for a real-LLM trial run; htpc GitHub push credential
+  for `avc-trial` branch exports; optional ff of
+  `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched;
+  prod 8787/8790 untouched; `origin/main` untouched.
