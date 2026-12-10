@@ -86,7 +86,10 @@ class AdminTests(unittest.TestCase):
     def fake_scan(self, host_key=None):
         key = host_key or self.host_key
 
-        async def _scan(host: str, port: int):
+        async def _scan(host: str, port: int, algorithm=None):
+            # The scan probes each algorithm; this fake host offers only ed25519.
+            if algorithm not in (None, "ssh-ed25519"):
+                return None
             return FakeScanKey(key)
 
         return mock.patch.object(admin, "_scan_key", side_effect=_scan)
@@ -151,6 +154,30 @@ class AdminTests(unittest.TestCase):
         self.assertEqual(self.mcp_calls[-1][0], "hosts")
         self.assertEqual(self.mcp_calls[-1][1]["action"], "register")
         self.assertEqual(self.mcp_calls[-1][1]["name"], "nas")
+
+    def test_scan_pins_every_offered_host_key_algorithm(self):
+        # Regression (2026-12-10): a scan that pinned only the negotiated RSA key made the
+        # agent path fail with "Host key is not trusted" when asyncssh negotiated ed25519.
+        self.state.keygen(replace=False)
+        rsa_key = asyncssh.generate_private_key("ssh-rsa", comment="fake-host-rsa")
+        offered = {
+            "ssh-ed25519": FakeScanKey(self.host_key),
+            "ssh-rsa": FakeScanKey(rsa_key),
+        }
+
+        async def _scan(host: str, port: int, algorithm=None):
+            return offered.get(algorithm or "ssh-ed25519")
+
+        with mock.patch.object(admin, "_scan_key", side_effect=_scan):
+            scanned = admin.scan(self.state, {"host": "nas.lan", "port": 22})
+        self.assertEqual(scanned["fingerprint"], self.host_key.get_fingerprint())
+        admin.add_host(self.state, {"scanId": scanned["scanId"], "name": "nas", "user": "piagent",
+                                    "confirmFingerprint": scanned["fingerprint"]})
+        hosts = self.state.load_hosts()
+        self.assertEqual(len(hosts[0]["knownHostsLines"]), 2)
+        known = read_text(os.path.join(self.state.dir, "known_hosts"))
+        self.assertIn("ssh-ed25519", known)
+        self.assertIn("ssh-rsa", known)
 
     def test_hosts_yaml_is_what_portal_mcp_reads(self):
         self.state.keygen(replace=False)
