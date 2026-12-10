@@ -419,11 +419,11 @@ function renderChats(chats, granted, pinned) {
 	for (const group of groups) {
 		const hasFolder = group.folder !== "";
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
-		// Which rows this group will actually render, so a working chat hidden by collapse/the preview
-		// limit can still mark its folder header instead of expanding anything unbidden (SWI1 decision).
+		// Which rows this group will actually render.
 		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
-		const visibleIds = new Set(groupVisible.pairs.map(([c]) => c.id));
-		const hasHiddenWorking = group.chats.some((c) => !visibleIds.has(c.id) && workingLabelFor(workingById, c.id));
+		// Folder header gets one pulsing dot per working chat in this folder (FOLD1), whether
+		// that chat's row is currently visible or hidden by collapse/the preview limit.
+		const workingChats = group.chats.filter((c) => workingLabelFor(workingById, c.id));
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
@@ -442,11 +442,12 @@ function renderChats(chats, granted, pinned) {
 				badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
 				h.append(badge);
 			}
-			if (hasHiddenWorking) {
+			for (const c of workingChats) {
 				const dot = document.createElement("span");
 				dot.className = "folder-working-dot";
-				dot.title = "A chat in this folder is working";
-				dot.setAttribute("aria-label", "A chat in this folder is working");
+				const label = (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id);
+				dot.title = label;
+				dot.setAttribute("aria-label", label);
 				h.append(dot);
 			}
 			h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";

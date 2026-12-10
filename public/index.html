@@ -306,12 +306,13 @@ details.tool[open] .tool-sum { visibility: hidden; }
 #working { margin-top: .4rem; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .85rem; }
 #working .spinner { flex: 0 0 auto; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot { animation: none; } }
-/* Sidebar working markers (SWI): a small spinner after a working chat's name, and a plain dot on a
-   folder header when its working chat is hidden by collapse/the preview limit. Server-driven labels
-   only (see working-view.js); both are decorative spans with the label in title/aria-label. */
+@keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-dot { animation: none; } }
+/* Sidebar working markers (SWI/FOLD1): a small spinner after a working chat's name, and one
+   pulsing dot per working chat on its folder header. Server-driven labels only (see
+   working-view.js); both are decorative spans with the label in title/aria-label. */
 .chat-working-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
-.folder-working-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); }
+.folder-working-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; transition: border-color .15s, box-shadow .15s; }
