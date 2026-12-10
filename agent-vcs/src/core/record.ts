@@ -382,7 +382,7 @@ function hashPathEntry(
   };
 }
 
-function recordLocked(
+export function recordLocked(
   storeDir: string,
   workspaceDir: string,
   workspace: WorkspaceRow,
