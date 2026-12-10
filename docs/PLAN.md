@@ -1,6 +1,6 @@
 # PLAN
 
-## Bug: no activity indicator on a collapsed folder whose chat is working [~] agent_b agent/b-collapsed-folder-activity
+## Bug: no activity indicator on a collapsed folder whose chat is working (MERGED PR #201, merge 006538f, head d0b702e) [x] agent_b agent/b-collapsed-folder-activity
 User (2026-12-10): "There is no activity indicator when a chat is working and the folder is collapsed." Root cause: `groupByFolder` returns `group.chats` as `[chat, isChild]` pairs, but the FOLD1 folder-dot filter in `renderChats` treated each pair as a chat (`group.chats.filter((c) => workingLabelFor(workingById, c.id))` — `c.id` undefined on a pair), so the folder header dot never rendered; invisible when expanded because the chat row draws its own dot. Fix: new pair-aware pure helper `folderWorkingChats` in public/working-view.js used by public/app.js (`folderWorkingChats(group.chats, workingById)`); `folderHasWorking` delegates to it. Tests: behavioral regression test in tests/working-view.test.ts feeding real `groupByFolder` output, plus the static FOLD1 asserts flipped to the helper call / absence of the old filter. Files: public/app.js, public/working-view.js, tests/working-view.test.ts, docs/PLAN.md + STATE.md + NOTES.md. Verify: targeted working-view/chat-order/working-sidebar tests, `node --check`, full suite (known container-env baseline), PR + merge per WORKFLOW.
 
 ## Remove the "Send test notification" button (MERGED PR #196, merge 223b50a, head 8929a71) [x] agent_b agent/b-remove-test-notify
