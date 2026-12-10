@@ -190,6 +190,7 @@ Done:
 - Answer review: an optional second model check per chat, with at most one retry.
 - Web search through the `pi-web-access` package, inside the app container.
 - REA (`rea-agents@7.0.0`, `src/rea.ts`): static JavaScript/Electron analysis as a runner stdio MCP server named `rea`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool JS allowlist of 274 (CLI-only `analyze`/`capabilities` are not MCP tools and are not listed), 10-min per-call timeout, `HOME=/tmp/rea-home`, no internet. Evidence ids render as a transcript badge.
+- Android (`iksnerd/adb-mcp@0.25.0`, `src/android.ts`): Gradle build/test as a runner stdio MCP server named `android`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool Gradle allowlist of the 81 tools adb-mcp advertises (device/emulator/ADB tools excluded — v1 is build-only), 10-min per-call timeout, `HOME=/tmp/android-home`, `ANDROID_HOME=/usr/lib/android-sdk` (JDK 17 + SDK pinned in the runner image), internet on for Gradle dependency downloads. Trust boundary: a Gradle build runs the project's build scripts and downloads dependencies, so only enable it for projects you trust to build.
 - MCP servers from `DATA_DIR/mcp.json`. Local programs run in the runner. Remote URLs are reached from the app.
 - Encrypted secret store with a browser panel (see [README](../README.md#encrypted-secret-store)).
 - OpenAI-compatible API for Home Assistant voice, with API keys created in the web app. Voice tool use is off by default.

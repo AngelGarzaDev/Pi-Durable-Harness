@@ -15,6 +15,7 @@ a separate runner container that holds no credentials. Built on
 - Optional answer review: a second model call checks each answer and retries once.
 - A turn limit for each run and optional web search.
 - Optional REA static JavaScript/Electron analysis (`rea` MCP server in the runner, opt-in per folder).
+- Optional Android Gradle build/test (`android` MCP server in the runner, opt-in per folder; build-only, no device/emulator).
 - Fold context: the model compresses older ranges of a chat into summaries (ported from billion-context, MIT). Per chat, on by default.
 
 ## Contents

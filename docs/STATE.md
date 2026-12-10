@@ -1,16 +1,15 @@
 # STATE
 
-## Current (agent_b, branch agent/b-browser-live-record)
-- Browser in its own container DONE incl. B5 live check: PR #144 (ae2ff5f), record PR #145 (7dcbe80), ca-certificates build fix PR #146 (f404597). Dev-verify redeployed from f404597 and verified live (see NOTES 2026-12-09).
-- Verify: `npm run typecheck` clean, `npm test` 700 tests / 697 pass / 0 fail / 3 skipped.
+## Current (agent_b, branch agent/b-android-mcp)
+- Android Gradle MCP A1–A3 done in worktree .tmp-android-wt, committed on agent/b-android-mcp: Dockerfile SDK/JDK pins, src/android.ts, mcp internet plumbing, harness/server opt-in, tests/android.test.ts + runner-image pins + mcp-ws fix, README/DESIGN/NOTES/PLAN.
+- Main checkout is concurrently on agent/b-keep-going-default (other session) — do not checkout/stash there without checking stash list. Android stash@{1} applied in the worktree; keep-going stash is separate.
 
 ## Next step
-- This record branch: NOTES (PR #146 + live results) + PLAN B5 tick, then PR+merge it. No other browser-container work remains.
+- A4: dev-verify stack deploy via SSH (own labeled stack, never harness/prod), live fixture-app assembleDebug via the model, healthz ok. Record stack/commit in NOTES. Then typecheck on TrueNAS (this container's tsc panics on /proc/self/exe) + PR/merge per WORKFLOW.md.
 
 ## How to run / test
-- `npm run typecheck && npm test`. New secret: `scripts/setup-secrets.sh` creates secrets/browser_token (prod: deploy/production/secrets/browser_token manually, see docs/UPGRADING.md).
+- In .tmp-android-wt: `node --import tsx --test tests/android.test.ts tests/runner-image.test.ts tests/mcp-ws.test.ts tests/rea.test.ts` (16/16). Full `npm test`: 30 pre-existing runner-spawn fails in this container. `npm run typecheck` panics here — run on TrueNAS.
 
 ## Known / needs user
-- Push in this checkout works via git_push tool (no secrets/github_repo_api_key, so askpass recipe cannot run).
-- Residual: address guard does not re-check in-page links/redirects; no TTL sweep for browser sessions (close cleans up).
-- Dev test data left in dev-verify workspace: folder `browsertest/` with shot-c.png/shot-d.png (live check artifacts; delete only with user approval).
+- A4 deploy needs TrueNAS SSH (mcp__ssh-truenas__remote_exec, sudo docker). Never touch harness pi-durable-web-{app,runner,portal}-1 or prod.
+- Test data s1.txt–s3.txt, turnlimit.txt, turn-test.txt in workspace DB — do not delete without approval.

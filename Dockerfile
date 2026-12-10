@@ -29,6 +29,15 @@ ARG APP_UID=1000
 ARG APP_GID=1000
 # REA (rea-agents) pinned, runner only (see src/rea.ts). Installed globally into /usr/local (NODE_RO in sandbox).
 ARG REA_VERSION=7.0.0
+# Android (iksnerd/adb-mcp) pinned, runner only (see src/android.ts). Binary + Android SDK under /usr (SYSTEM_RO in the
+# bwrap sandbox, so no sandbox code change is needed); the binary sits in /usr/local/bin (NODE_RO for MCP servers).
+ARG ADB_MCP_VERSION=0.25.0
+ARG ADB_MCP_SHA256_AMD64=3103faa0fc5841d726d5590a4c006a38c29767aa83346e27b7160048cb5b2e34
+ARG ADB_MCP_SHA256_ARM64=22d9e061f558bec9940bfb6a7953c7dff430b2a4db899404da2deedc05d17ef7
+ARG ANDROID_CMDLINE_TOOLS_VERSION=11076708
+ARG ANDROID_CMDLINE_TOOLS_SHA256=2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258
+ARG ANDROID_BUILD_TOOLS=35.0.0
+ARG ANDROID_PLATFORM=android-35
 COPY tsconfig.json ./
 COPY runner ./runner
 ENV NODE_ENV=production
@@ -42,11 +51,31 @@ ENV NODE_ENV=production
 # a non-setuid binary with effective caps ("Unexpected capabilities but not setuid"), compose's
 # no-new-privileges would block the cap anyway, and exec fails with EPERM when SYS_ADMIN is not
 # in the bounding set. See docs/BUG-BASH-SANDBOX.md.
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap \
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap curl unzip openjdk-17-jdk-headless \
 	&& rm -rf /var/lib/apt/lists/*
 # The browser (Chrome + agent-browser) moved to the browser stage below: the runner image no longer contains Chrome.
 # REA: global install (229 MB, --ignore-scripts: no native steps needed for the JS MCP server). As root, before USER.
 RUN npm install -g --ignore-scripts "rea-agents@${REA_VERSION}" && npm cache clean --force && test -f /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs && node /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs --version || true
+# Android: adb-mcp binary (pinned + checksum-verified) and the Android SDK (cmdline-tools, platform-tools,
+# one build-tools + one platform; no emulator/system-images in v1 — build-only). SDK at /usr/lib/android-sdk so the
+# bwrap sandbox sees it read-only via SYSTEM_RO (/usr); adb is symlinked into /usr/bin so `doctor`/Gradle find it.
+# Licenses are accepted at build time; projects still need network at build time for Gradle dependency downloads.
+RUN set -eu; \
+	case "$(uname -m)" in x86_64) ADB_ARCH=amd64; ADB_SHA="${ADB_MCP_SHA256_AMD64}";; aarch64) ADB_ARCH=arm64; ADB_SHA="${ADB_MCP_SHA256_ARM64}";; *) echo "unsupported arch $(uname -m)" >&2; exit 1;; esac; \
+	curl -fsSL "https://github.com/iksnerd/adb-mcp/releases/download/v${ADB_MCP_VERSION}/adb-mcp_v${ADB_MCP_VERSION}_linux_${ADB_ARCH}.tar.gz" -o /tmp/adb-mcp.tar.gz; \
+	echo "${ADB_SHA}  /tmp/adb-mcp.tar.gz" | sha256sum -c -; \
+	tar -xzf /tmp/adb-mcp.tar.gz -C /usr/local/bin adb-mcp; chmod 755 /usr/local/bin/adb-mcp; rm -f /tmp/adb-mcp.tar.gz; \
+	/usr/local/bin/adb-mcp -version; \
+	curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip" -o /tmp/cmdtools.zip; \
+	echo "${ANDROID_CMDLINE_TOOLS_SHA256}  /tmp/cmdtools.zip" | sha256sum -c -; \
+	mkdir -p /usr/lib/android-sdk/cmdline-tools/latest; \
+	unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools; mv /tmp/cmdtools/cmdline-tools/. /usr/lib/android-sdk/cmdline-tools/latest/; rm -rf /tmp/cmdtools /tmp/cmdtools.zip; \
+	mkdir -p /usr/lib/android-sdk/licenses; printf '\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' > /usr/lib/android-sdk/licenses/android-sdk-license; \
+	yes | /usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/lib/android-sdk --licenses >/dev/null || true; \
+	/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/lib/android-sdk --install "platform-tools" "build-tools;${ANDROID_BUILD_TOOLS}" "platforms;${ANDROID_PLATFORM}" >/dev/null; \
+	ln -sf /usr/lib/android-sdk/platform-tools/adb /usr/bin/adb; \
+	/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/lib/android-sdk --list_installed; \
+	java -version; /usr/bin/adb version
 RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
 USER ${APP_UID}:${APP_GID}
 EXPOSE 7000

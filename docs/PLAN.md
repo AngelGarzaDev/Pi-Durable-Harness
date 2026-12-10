@@ -1,5 +1,13 @@
 # PLAN
 
+## Android SDK/Gradle MCP server (agent_b, branch agent/b-android-mcp) [~] agent_b agent/b-android-mcp
+Goal: built-in runner stdio MCP server `android` (upstream iksnerd/adb-mcp, build-only v1: Gradle build/test, no device/emulator tools), SDK+JDK in runner image, per-folder opt-in via enabledMcp like REA.
+- [x] A0 Spike DONE 2026-12-09: adb-mcp v0.25.0 linux_amd64 (sha256 3103faa0…b2e34) on TrueNAS host: `tools/list` = 81 tools, all fit 64-char limit (max 39), `doctor` reports missing SDK/java cleanly with no SDK. Other candidates dormant (martingeidobler last push 2026-03-18, dev-jackson 2026-07-28 + Glama inactive). See NOTES.
+- [x] A1 Runner image: DONE 2026-12-09 (worktree .tmp-android-wt, see NOTES). JDK 17 + Android cmdline-tools/platform-tools/build-tools/platforms pinned in Dockerfile runner stage; adb-mcp binary pinned+checksum to /usr/local/bin; SDK under /usr/lib/android-sdk (visible in bwrap via SYSTEM_RO /usr + NODE_RO /usr/local, no sandbox code change). Files: Dockerfile, tests/runner-image.test.ts. Verify: docker build on dev stack host, `adb-mcp version` + `sdkmanager --list_installed` in runner.
+- [x] A2 src/android.ts DONE 2026-12-09 (worktree .tmp-android-wt, see NOTES). (reserved builtin, allowlist, 10-min timeout, internet for Gradle downloads) + mcp.ts internet plumbing for builtins + harness/server opt-in wiring like REA. Files: src/android.ts, src/mcp.ts, src/harness.ts, src/server.ts. Verify: tests/android.test.ts (allowlist filter, name limit, opt-in gating).
+- [x] A3 Docs: DONE 2026-12-09 (worktree .tmp-android-wt, see NOTES). README, DESIGN (trust boundary: Gradle runs project build scripts + downloads deps), NOTES, STATE. Verify: typecheck + full suite.
+- [ ] A4 Dev-verify stack deploy (own labeled stack, never harness/prod), live fixture-app assembleDebug via the model, healthz ok. Record stack/commit in NOTES.
+
 ## REA allowlist prune (agent_b, branch agent/b-rea-allowlist)
 - [x] agent_b agent/b-rea-allowlist RL1 DONE 2026-12-08: dropped CLI-only `analyze`/`capabilities` (16→14, both inert — not advertised by `rea mcp` tools/list). Files: src/rea.ts, tests/rea.test.ts, docs/DESIGN.md, docs/NOTES.md. Verify: tools/list intersection 14/14, typecheck clean, `npm test` 691 tests 688 pass 0 fail 3 skipped.
 

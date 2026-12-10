@@ -30,6 +30,7 @@ import { McpManager } from "./mcp.js";
 import { PortalStore } from "./portal.js";
 import { webSearchServer } from "./web-search.js";
 import { reaServer, REA_SERVER, REA_INSTRUCTIONS } from "./rea.js";
+import { androidServer, ANDROID_INSTRUCTIONS } from "./android.js";
 import { GitPushService, GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { githubReadExtension } from "./github-read.js";
 import { githubOpenExtension } from "./github-write.js";
@@ -124,7 +125,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 				},
 			}
 		: undefined;
-	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir), reaServer()], portal);
+	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir), reaServer(), androidServer()], portal);
 	const mcpErrors = await mcp.start();
 	const harness = await Harness.open(storage, {
 		models,
@@ -169,7 +170,7 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean } = {},
 ) {
 	const provider = providerOf(s);
 	const info = modelInfo(models, s.modelId, provider);
@@ -192,7 +193,7 @@ export async function applySettings(
 		model: { provider, modelId: s.modelId },
 		thinkingLevel: model ? clampThinkingLevel(model, level) : level,
 		// Keep-going chats also get the DONE rule (see src/keep-going.ts).
-		instructions: composeInstructions(options.instructions, options.location) + (options.rea ? `\n\n${REA_INSTRUCTIONS}` : "") + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
+		instructions: composeInstructions(options.instructions, options.location) + (options.rea ? `\n\n${REA_INSTRUCTIONS}` : "") + (options.android ? `\n\n${ANDROID_INSTRUCTIONS}` : "") + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
 		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.
 		compaction: { ...compactionFor(s, info), enabled: options.billionContext === false },
 		maxTurns: s.maxTurns,
