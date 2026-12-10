@@ -157,6 +157,10 @@ test("the folder header shows ONE aggregated indicator right of the folder name 
 	assert.match(html, /@keyframes pdw-spin/, "spin keyframes exist");
 	assert.doesNotMatch(html, /button\.folder \.chat-title \{[^}]*flex: 1/, "the folder name never grows full-width (that pushed the dot to the right edge)");
 	assert.match(html, /#chats button\.folder \.chat-title \{[^}]*flex: 0 1 auto/, "the folder name keeps its natural width so the indicator sits next to it, still truncating when long");
+	assert.match(html, /#chats \.grant-badge \{[^}]*margin-left: auto/, "the GitHub badge is pushed to the right edge of the folder button");
+	assert.doesNotMatch(html, /#chats \.grant-badge \{[^}]*margin-left: \.3rem/, "the badge no longer sits right after the name/dot");
+	assert.match(html, /\.folder-working-spinner \{[^}]*margin-left: \.45rem/, "the activity spinner keeps its place right after the folder name");
+	assert.match(html, /\.folder-attention-dot \{[^}]*margin-left: \.45rem/, "the activity dot keeps its place right after the folder name");
 	assert.match(html, /@keyframes pdw-pulse/, "pulse keyframes exist");
 	assert.doesNotMatch(html, /\.folder-working-dot/, "old folder dot CSS removed");
 	assert.match(html, /\.folder-working-spinner \{[^}]*animation: pdw-spin/, "folder spinner spins");
