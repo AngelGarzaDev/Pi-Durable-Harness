@@ -1,16 +1,16 @@
 # STATE
 
-## Current (agent_b, branch agent/b-keep-going-default)
-- Keep-going default (on, 1 round, unless explicitly off) verified green on TrueNAS at 83aec00: typecheck clean, targeted 48/48, full suite 702/690 pass/0 fail/12 skipped. Ready to merge PR #148.
-- This branch also carries 3 docs-only PLAN todos (SWI, SQ, BN) from earlier user requests — noted in PR body.
+## Current (agent_b, branch agent/b-sidebar-working)
+- User approved all three new features (SWI sidebar working indicator, SQ queued steer visibility, BN browser notifications) on 2026-12-10; doing them sequentially, one branch/PR each: SWI first (this branch), then SQ, then BN.
+- SWI1 spike running (researcher delegate); SQ1 spike also running in parallel. Baseline on this host: `npm run typecheck` clean, targeted working/steer tests 10/10 pass. PR #148 already merged to main (e3208d5).
 
 ## Next step
-- Push these docs, merge PR #148 with the verified head sha, then start SWI1/SQ1/BN1 on their own branch when the user asks. Do not touch harness or llama_cpp containers.
+- Land SWI1 decision in NOTES.md, implement SWI2/SWI3, verify SWI4, PR + merge; then repeat for SQ and BN on their own branches. Do not touch harness (capital-P checkout stack) or llama_cpp containers.
 
 ## How to run / test
-- Targeted: node --import tsx --test tests/chat-folder.test.ts tests/folder-rules.test.ts tests/keep-going*.test.ts
-- Full: npm run typecheck && npm test on a normal host (chat container lacks /proc + bwrap); TrueNAS node:24 one-off with cp -a /src/. /w/ works.
+- Targeted: node --import tsx --test tests/working*.test.ts tests/steer*.test.ts
+- Full: npm run typecheck && npm test on this host (normal host here; /proc available).
 
 ## Known / needs user
-- Android work: committed in worktree .tmp-android-wt as 1eb9025 (agent/b-android-mcp); stash@{0} duplicate left in place. Do not pop onto other branches.
-- .tmp-android-wt/ is untracked in this checkout — never commit it.
+- Older PLAN items still user-blocked: 5.2 (second account), 12.6/S4 (prod deploy), SA4 decisions D1-D6, 14.5 (OpenAI/Meta key). Not in scope for this run.
+- Disk /var/home ~98% used (~11G free) — avoid large builds.
