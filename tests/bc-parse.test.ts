@@ -67,6 +67,26 @@ test("invalid entries are dropped and counted with reasons", () => {
   assert.ok((r.diagnostics.invalidReasons ?? []).length >= 1);
 });
 
+test("BC13: a same-line summary is salvaged; a bare header is still refused with a reason", () => {
+  // The missing-summary reason has always promised the summary may sit on the same line as
+  // the refs, but it was rejected unconditionally (2026-12-10 boundary bug: dozens of generic
+  // no-valid-ranges retries). Header-only input is invalid today, so salvaging cannot break
+  // valid calls.
+  const sameLine = parseCompressArgs({ content: "m00748–m00870 — Summary text here." });
+  assert.equal(sameLine.ranges.length, 1);
+  assert.equal(sameLine.ranges[0].summary, "Summary text here.");
+  const colon = parseCompressArgs({ content: "m00748–m00870 topic: Summary text here." });
+  assert.equal(colon.ranges.length, 1);
+  const bare = parseCompressArgs({ content: "m00748–m00870" });
+  assert.equal(bare.ranges.length, 0);
+  assert.equal(bare.diagnostics.kind, "no-valid-ranges");
+  assert.match(bare.diagnostics.invalidReasons?.[0] ?? "", /missing summary/);
+  // A proper next-line summary still wins over the header text (topic case unchanged).
+  const proper = parseCompressArgs({ content: "m00748–m00870 topic\nSummary text." });
+  assert.equal(proper.ranges[0].summary, "Summary text.");
+  assert.equal(proper.ranges[0].topic, "topic");
+});
+
 test("optional topic and per-call summaryMaxChars survive parsing", () => {
   const r = parseCompressArgs({
     content: [{ startRef: "m00001", endRef: "m00002", summary: "S", topic: "setup", summaryMaxChars: 500 }],

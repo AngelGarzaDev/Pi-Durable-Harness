@@ -516,7 +516,7 @@ function parseLineEntry(
 ): EntryOutcome {
   const nl = entry.indexOf("\n");
   const head = (nl === -1 ? entry : entry.slice(0, nl)).trim();
-  const summary = (nl === -1 ? "" : entry.slice(nl + 1)).trim();
+  let summary = (nl === -1 ? "" : entry.slice(nl + 1)).trim();
   const pair = REF_PAIR_IN_LINE.exec(head);
   let startRef: string;
   let endRef: string;
@@ -542,13 +542,32 @@ function parseLineEntry(
     endRef = startRef;
     afterRefs = single.index + single[0].length;
   }
+  let salvagedSameLine = false;
+  if (summary.length === 0) {
+    // BC13: the missing-summary reason below has always promised the summary
+    // text may sit "on the same or the next line", but a same-line summary
+    // was rejected unconditionally — the trailing header text became the
+    // topic and the summary stayed empty, so every such call died with the
+    // generic no-valid-ranges error (see the 2026-12-10 boundary bug report).
+    // A header-only line is invalid today, so salvaging its trailing text
+    // (minus one leading separator) as the summary cannot break valid input.
+    const sameLine = head
+      .slice(afterRefs)
+      .trim()
+      .replace(/^[:\u2014\u2013\-]\s+/, "")
+      .trim();
+    if (sameLine.length > 0) {
+      summary = sameLine;
+      salvagedSameLine = true;
+    }
+  }
   if (summary.length === 0)
     // #4521: name the two most common shapes behind this parse error — a
     // stray note line about an already-folded range, and a block rewrite
     // written as refs — so the model fixes the entry instead of resending it
     // verbatim (each resend was a full failed round-trip).
-    return { reason: "line entry: missing summary after the refs header line (every entry needs refs THEN its summary text on the same or the next line; a note about an already-folded range does not belong in the batch — drop it; to rewrite an existing block use a bN..bM block-id header entry)" };
-  const explicitTopic = head.slice(afterRefs).trim();
+    return { reason: "line entry: missing summary (every entry needs refs THEN its summary text — on the line after the refs header, or after the refs on the header line itself; a note about an already-folded range does not belong in the batch — drop it; to rewrite an existing block use a bN..bM block-id header entry)" };
+  const explicitTopic = salvagedSameLine ? "" : head.slice(afterRefs).trim();
   const range: CompressRangeSpec = {
     startRef,
     endRef,
