@@ -1597,6 +1597,34 @@ document.getElementById("wsagentsform").onsubmit = (e) => {
 let current = null;
 function showSettings(msg) {
 	current = msg;
+	// AU4: About shows the running version and the read-only update check status (never an apply action).
+	const verEl = document.getElementById("appversion");
+	if (verEl) {
+		const sha = msg.gitSha && msg.gitSha !== "unknown" ? ` (${String(msg.gitSha).slice(0, 7)})` : "";
+		verEl.textContent = msg.version ? `Version ${msg.version}${sha}` : "";
+	}
+	const upEl = document.getElementById("appupdate");
+	if (upEl) {
+		upEl.textContent = "";
+		const u = msg.update;
+		if (u) {
+			let text;
+			if (u.state === "off") text = "Update checks are off.";
+			else if (u.state === "available") text = `Update available: ${u.currentVersion} -> ${u.availableVersion}` + (u.manualActionRequired ? " \u2014 this update needs manual action before applying (see the release notes / UPGRADING)." : ".");
+			else if (u.state === "current") text = `You are on the latest version (${u.currentVersion}).`;
+			else text = u.availableVersion ? `Update check could not compare versions (running ${u.currentVersion}, latest seen ${u.availableVersion}).` : "Update check unavailable right now.";
+			upEl.textContent = text;
+			if (u.state === "available" && u.releaseUrl) {
+				upEl.appendChild(document.createTextNode(" "));
+				const a = document.createElement("a");
+				a.href = u.releaseUrl;
+				a.target = "_blank";
+				a.rel = "noopener";
+				a.textContent = "Release notes";
+				upEl.appendChild(a);
+			}
+		}
+	}
 	if (msg.gitRemoteUrl !== undefined && document.activeElement !== gitRemoteInput) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
 		gitRemoteMsg.textContent = msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.";
