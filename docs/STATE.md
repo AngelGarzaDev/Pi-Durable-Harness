@@ -285,3 +285,36 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `origin/feat/agent-vcs`; T2.6 container acceptance (E1/E8 +
   approval); T3.8 sign-off; permanent dataset layout. PR #251
   untouched; prod 8787/8790 untouched; no deploys.
+
+## agent_d follow-up — intensive seeded e2e on htpc (2026-12-10)
+
+- Seeded store/main: snapshot of `faststore/avc`, clones to
+  `store` + `main` (piagent-writable, per amendment 7); `avcd setup`
+  holders required — first `ws create` failed with "parent does not
+  exist" until setup created the `ws`/`test` holders (idempotent).
+- Two workspace landings (`ws1`, `ws2`) via remote test trees both
+  landed after tests; main verified to contain both.
+- Git export guard verified: without a `--git-sha` baseline,
+  `git-export` refuses (usage error). Redo with init commit
+  `c52b850` imported via `--git-sha`: exported snapshot 4 ->
+  `1adeac0` (`avc: land ws1 (#1)`) and snapshot 7 -> `b88e977`
+  (`avc: land ws2 (#2)`); re-export reported nothing to export;
+  exec bit and symlink preserved in the worktree export.
+- 10k checkpoint timing: 10000-file tree imported (main snapshot 8),
+  main sync 2.273s. Checkpoint record after 1 changed file =
+  exactly 1 op in 0.467s real (incl. node startup; <1s acceptance
+  met). Full-scan record took 0.352s but also captured 2
+  pre-existing untracked seed files (`itestd2/*`) present in the
+  clone root; the checkpoint diff vs `@r0` correctly ignored them.
+- `big1` abandon + daemon DELETE verified
+  (`{"deleted":true}`, dataset gone).
+- Cleanup: daemon stopped, seeded datasets + seed snapshot
+  destroyed, scratch dir removed. Only the `faststore/avc` dataset
+  remains (empty root-owned `main`/`store` mountpoint dirs;
+  pre-existing `itestd2`/`ws-mounts` remain).
+- Real-LLM live run still pending an owner-supplied key (terminal
+  login on htpc or portal secret; mock-provider hand-run already
+  passed). Gates unchanged: owner fast-forward of
+  `origin/feat/agent-vcs`; T2.6 container acceptance (E1/E8 +
+  approval); T3.8 sign-off; permanent dataset layout. PR #251
+  untouched; prod 8787/8790 untouched; no deploys.
