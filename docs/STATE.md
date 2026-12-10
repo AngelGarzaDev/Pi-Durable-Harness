@@ -1,6 +1,6 @@
 # STATE
 
-## Current (agent_b, branch agent/b-pi-upgrade-1.9)
+## Current (agent_b, branch agent/b-pi-upgrade-19)
 - Task: upgrade Pi packages 1.6.0 -> 1.9.0 so Muse Ember 1.1 (`muse-ember-1.1`, Meta, 2026-12-08) appears in the picker. pi-ai/pi-durable/chord/pi-mcp are version-locked; all four go to 1.9.0.
 - PLAN claim added. Next: bump package.json versions, `npm install`, typecheck, fix 1.6->1.9 API breaks, full tests.
 
