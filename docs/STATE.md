@@ -6,11 +6,11 @@ Pi packages upgraded 1.6.0 -> 1.9.0 and merged (PR #149, main d92ec4f): muse-emb
 ## Current stack (agent_b)
 - Dev stack: project pi-durable-web-dev-upgrade, 127.0.0.1:18788, checkout ~/Pi-Durable-Web-Dev-Upgrade @ main d92ec4f. Compose override names containers pi-durable-web-dev-upgrade-{app,runner,portal,browser}; secrets/ mode 600, never printed/committed. Healthz ok, all 4 containers healthy.
 - Verified live over WS: 65 models, muse-ember-1.1 present (Meta, contextWindow 1048576, thinkingLevels minimal..max); selecting it is accepted, a run fails only with "Provider is not configured: meta" (no Meta key on fresh stack). Settings restored to anthropic/claude-haiku-5-5.
-- Never touch: harness pi-durable-web-*-1, prod, llama_cpp, dev-verify (18787).
+- Never touch: harness pi-durable-web-*-1, llama_cpp, dev-verify (18787). There is no production stack on htpc anymore: the old pi-durable-prod containers/images/volumes/networks were deleted 2026-12-09 (they had sat exited 10 days on missing secret mounts). Prod lives on a remote host, owner-managed (docs/PRODUCTION.md).
 - The htpc harness stack image is still the 2026-12-05 build (pre-PR148/pre-1.9, keep-going default OFF); redeploy from main to pick up current defaults and the 11.8 fix.
 
 ## Next step
-- Merge PR #154 (11.8), report root cause to the user, then stop. Live Ember call needs a user-supplied Meta key (PLAN 14.5). Next htpc dev deploy should also visually re-check SWI's sidebar dot with a parked run. Older PLAN items remain user-blocked (5.2, 12.6/S4, SA4 D1-D6, 14.5).
+- PR #154 (11.8) merged and reported. Nothing in flight: stop here. Next htpc dev deploy should visually re-check SWI's sidebar dot with a parked run. Older PLAN items remain user-blocked (5.2, SA4 D1-D6, 14.5). Production is not on this host: it runs on a remote host under manual owner management (owner decision 2026-12-09) — agents never deploy/manage prod.
 
 ## How to run / test
 - On this htpc checkout: npm run typecheck && npm test (726 tests) works directly.
