@@ -40,6 +40,7 @@ import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js
 import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
 import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { planFolderDelete } from "./folder-delete.js";
+import { planFolderRename } from "./folder-rename.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { REA_SERVER } from "./rea.js";
@@ -90,6 +91,8 @@ type ClientMessage =
 	| { type: "workspace-agents-save"; folder: string; text: string }
 	// Delete one workspace folder: its files on the runner, its chats hidden, its saved settings dropped. Needs re-auth.
 	| { type: "folder-delete"; folder: string }
+	// Rename one workspace folder: the directory moves on the runner and every saved setting follows. Reversible, so no re-auth.
+	| { type: "folder-rename"; folder: string; newFolder: string }
 	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
@@ -700,6 +703,21 @@ async function deleteFolderOnRunner(name: string): Promise<boolean> {
 	}
 }
 
+// Renames /workspace/<name> to /workspace/<newName> on the runner. False when the runner refused or cannot be reached.
+async function renameFolderOnRunner(name: string, newName: string): Promise<boolean> {
+	try {
+		const r = await fetch(`${runnerUrl}/v1/folder/rename`, {
+			method: "POST",
+			headers: { authorization: `Bearer ${runnerToken}`, "content-type": "application/json" },
+			body: JSON.stringify({ folder: name, newFolder: newName }),
+		});
+		const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+		return r.ok && data.ok === true;
+	} catch {
+		return false;
+	}
+}
+
 // The workspace view: its instructions, its config (only the fields it sets), what those resolve to, and the MCP servers.
 async function workspaceReply(folder: string) {
 	const chats = Object.values(chatFolders).filter((f) => f === folder).length;
@@ -1126,6 +1144,33 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					}
 				}
 				send({ type: "folder-deleted", folder });
+				send(await chatList());
+			} else if (msg.type === "folder-rename") {
+				// Renames a workspace folder: the directory moves on the runner first, then every saved setting
+				// follows to the new name (src/folder-rename.ts). Chats keep ids, history and grants. No re-auth:
+				// unlike delete this is reversible by renaming back.
+				const folder = typeof msg.folder === "string" ? msg.folder : "";
+				const newFolder = typeof msg.newFolder === "string" ? msg.newFolder.trim() : "";
+				const problem = checkFolderName(folder) ?? checkFolderName(newFolder);
+				if (problem) return send({ type: "error", message: problem });
+				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
+				if (newFolder === folder) return send({ type: "error", message: "The new name is the same as the current name." });
+				if (Object.values(chatFolders).includes(newFolder)) return send({ type: "error", message: "Another chat already uses that folder name." });
+				if (!(await renameFolderOnRunner(folder, newFolder))) return send({ type: "error", message: "Could not rename that folder on the runner. The new name may already exist there." });
+				const plan = planFolderRename({ folder, newFolder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
+				for (const id of plan.chatIds) chatFolders[id] = newFolder;
+				saveChatFolders(config.dataDir, chatFolders);
+				delete workspaceConfigs[folder];
+				if (plan.workspaceConfigs[newFolder] !== undefined) workspaceConfigs[newFolder] = plan.workspaceConfigs[newFolder];
+				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+				folderPins = plan.folderPins;
+				saveFolderPins(config.dataDir, folderPins);
+				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
+				voiceChats = plan.voiceChats;
+				saveVoiceChats();
+				folderRules.renameFolder(folder, newFolder);
+				await applyFolder(newFolder);
+				send({ type: "folder-renamed", folder, newFolder });
 				send(await chatList());
 			} else if (msg.type === "review") {
 				// Answer review for this chat only. Takes effect on the next answer.

@@ -67,6 +67,21 @@ export class FolderRules {
 		this.saveLegacy(this.legacy);
 	}
 
+	// Moves the cached rules and any legacy text to a folder's new name (folder rename). The text itself
+	// travels with the folder's files on the runner; this only re-keys the in-memory copies.
+	renameFolder(folder: string, newFolder: string): void {
+		const cached = this.rules.get(folder);
+		if (cached !== undefined) {
+			this.rules.delete(folder);
+			this.rules.set(newFolder, cached);
+		}
+		if (this.legacy[folder] !== undefined) {
+			this.legacy[newFolder] = this.legacy[folder];
+			delete this.legacy[folder];
+			this.saveLegacy(this.legacy);
+		}
+	}
+
 	// Reads AGENTS.md again. A missing file with legacy text moves that text into AGENTS.md (one time). A runner
 	// failure keeps the last rules and reports the error. `changed` tells the caller to re-apply the chats' instructions.
 	async refresh(folder: string): Promise<{ changed: boolean; error?: string }> {

@@ -13,6 +13,18 @@
 export const NOTIFY_BODY_MAX = 140;
 export const NOTIFY_DEFAULT_TITLE = "Pi Durable";
 
+// How long a notification stays on screen before app.js closes it, per kind (user request
+// 2026-12-10: an awaiting-response alert stays 1 minute). A future notification kind gets its
+// own entry here; unknown kinds fall back to the default. The browser/OS may still dismiss a
+// notification sooner (its own timeouts) — this only guarantees close() after the duration.
+export const NOTIFY_DURATIONS_MS = { question: 60_000, push: 60_000 };
+export const NOTIFY_DEFAULT_DURATION_MS = 60_000;
+
+export function durationForKind(kind) {
+	const ms = NOTIFY_DURATIONS_MS[kind];
+	return Number.isFinite(ms) && ms > 0 ? ms : NOTIFY_DEFAULT_DURATION_MS;
+}
+
 export function truncateBody(text) {
 	if (typeof text !== "string") return "";
 	if (text.length <= NOTIFY_BODY_MAX) return text;
@@ -60,7 +72,7 @@ function pendingKeys(list) {
  * Notifications to show for newly appeared pending items.
  * ctx: { prevQuestions, prevPushes, currQuestions, currPushes, alreadyNotified (Set or array of dedupe
  * keys), permission, enabled, hidden, focused, chatTitle, isOpenChat (default true) }
- * Returns [{ dedupeKey, tag, title, body, kind, key }]. Bodies are plain truncated text, never HTML.
+ * Returns [{ dedupeKey, tag, title, body, kind, key, durationMs }]. Bodies are plain truncated text, never HTML.
  */
 export function notificationsFor(ctx) {
 	const { prevQuestions, prevPushes, currQuestions, currPushes, permission, enabled, hidden, focused, chatTitle, isOpenChat } = ctx ?? {};
@@ -82,6 +94,7 @@ export function notificationsFor(ctx) {
 				body: truncateBody(typeof q.question === "string" && q.question !== "" ? q.question : "The agent is asking a question."),
 				kind: "question",
 				key: q.key,
+				durationMs: durationForKind("question"),
 			});
 		}
 	}
@@ -100,6 +113,7 @@ export function notificationsFor(ctx) {
 				body: truncateBody((branch ? `Approval needed to push ${branch}` : "Approval needed for a git push") + reason),
 				kind: "push",
 				key: p.key,
+				durationMs: durationForKind("push"),
 			});
 		}
 	}

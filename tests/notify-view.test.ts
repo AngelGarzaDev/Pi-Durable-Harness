@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, truncateBody, NOTIFY_BODY_MAX, NOTIFY_DURATIONS_MS, NOTIFY_DEFAULT_DURATION_MS, durationForKind } from "../public/notify-view.js";
 
 const base = {
 	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
@@ -21,6 +21,23 @@ test("a new question while hidden notifies once, titled with the chat, body as p
 	assert.equal(out[0].tag, "pdw-q-k1");
 	assert.equal(out[0].dedupeKey, "q:k1");
 	assert.equal(out[0].kind, "question");
+	assert.equal(out[0].durationMs, 60_000, "an awaiting-response alert stays 1 minute");
+});
+
+test("notification lifetime is per-kind with a 1-minute default (future kinds set their own timer)", () => {
+	assert.equal(NOTIFY_DURATIONS_MS.question, 60_000);
+	assert.equal(NOTIFY_DURATIONS_MS.push, 60_000);
+	assert.equal(NOTIFY_DEFAULT_DURATION_MS, 60_000);
+	assert.equal(durationForKind("question"), 60_000);
+	assert.equal(durationForKind("push"), 60_000);
+	assert.equal(durationForKind("something-future"), NOTIFY_DEFAULT_DURATION_MS);
+	assert.equal(durationForKind(undefined), NOTIFY_DEFAULT_DURATION_MS);
+	const push = notificationsFor({ ...base, currPushes: [{ key: "p9", branch: "agent/b-x" }] });
+	assert.equal(push[0].durationMs, 60_000);
+	const app = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
+	assert.match(app, /setTimeout\(\(\) => \{ try \{ notification\.close\(\)/, "app.js auto-closes after the duration");
+	assert.match(app, /durationForKind\(n\.kind\)/, "app.js falls back to the per-kind duration");
+	assert.match(app, /clearTimeout\(dismiss\)/, "click/error cancel the pending auto-close");
 });
 
 test("the same key again (still pending last view, or already notified) does not re-notify", () => {
