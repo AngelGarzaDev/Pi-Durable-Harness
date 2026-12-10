@@ -19,6 +19,7 @@ import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, noti
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
 import { agentsCountText } from "./agents-count.js";
+import { attachCodeSelection } from "./code-selection.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
 let ws;
@@ -54,6 +55,8 @@ function connect() {
 }
 connect();
 const out = document.getElementById("transcript");
+// Drag-selecting inside a code/tool box stays inside that box (public/code-selection.js).
+attachCodeSelection(out);
 const status = document.getElementById("status");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
 function setStatus(text) {
