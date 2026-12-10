@@ -156,4 +156,9 @@ test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN
 	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
 	assert.match(html, /id="notifybar"/, "sidebar carries the notification permission bar (QN3)");
 	assert.match(html, /id="notifyallow"/, "the bar has an Allow button that makes the browser request (QN3)");
+	assert.match(html, /id="notifytest"/, "Settings carries a test-notification button (QN4)");
+	assert.match(app, /getElementById\("notifytest"\)/, "the test button is wired up (QN4)");
+	assert.match(app, /new Notification\("Pi Durable test"/, "the test fires through the real Notification constructor (QN4)");
+	assert.ok(app.indexOf("new Notification(n.title") < app.indexOf("notifiedKeys.add(n.dedupeKey)"), "a dedupe key is only burned after a successful Notification construction (QN4)");
+	assert.match(app, /console\.warn\("notification failed:/, "constructor failures are surfaced, not swallowed (QN4)");
 });

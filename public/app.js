@@ -188,16 +188,20 @@ function renderPushes(pushes) {
 // Shows the given notifications (BN/QN1); clicking one focuses the window and opens its chat.
 function fireNotifications(list, chatId) {
 	for (const n of list) {
-		notifiedKeys.add(n.dedupeKey);
 		try {
 			const notification = new Notification(n.title, { body: n.body, tag: n.tag });
+			notifiedKeys.add(n.dedupeKey);
 			notification.onclick = () => {
 				window.focus();
 				if (chatId != null && chatId !== openId) ws.send(JSON.stringify({ type: "open", conversationId: chatId }));
 				notification.close();
 			};
-		} catch {
-			// A racing permission change can make the constructor throw; the card in the page still waits.
+		} catch (err) {
+			// QN4: never swallow this silently — a throwing constructor is exactly the failure that
+			// made live alerts vanish with no trace. The dedupe key is not burned, and the status
+			// line tells the user where to look (site permission / browser / OS notification settings).
+			console.warn("notification failed:", err);
+			setStatus("A browser notification could not be displayed — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
 		}
 	}
 }
@@ -703,11 +707,8 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
-<<<<<<< HEAD
 		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
-=======
 		if (!restorePending) saveLastChat(openId); // remember as the last open chat (see restorePending above)
->>>>>>> c3da308 (agent_a: reopen the last open chat after a page reload)
 		follow = true; // a newly opened chat starts at its newest message
 		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
@@ -929,6 +930,31 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 	fireCurrentAttentionNotifications();
 };
 if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
+
+// QN4 diagnostic: one click reports the exact gate state and fires through the same Notification
+// constructor the real alerts use, so a silent live alert can be blamed on browser/OS delivery
+// (nothing appears, or the status line shows a failure) vs the attention logic (the test shows
+// but parked-question alerts do not).
+const notifyTestBtn = document.getElementById("notifytest");
+if (notifyTestBtn) notifyTestBtn.onclick = async () => {
+	if (!("Notification" in window)) { setStatus("Browser notifications are not supported in this browser."); return; }
+	let permission = Notification.permission;
+	if (permission === "default") {
+		try { permission = await Notification.requestPermission(); } catch { permission = Notification.permission; }
+	}
+	if (permission !== "granted") {
+		setStatus(`Test notification not sent: permission is ${permission} for this exact site origin (pref ${notifyBox.checked ? "on" : "off"}). Allow notifications for this origin, then try again.`);
+		return;
+	}
+	try {
+		const test = new Notification("Pi Durable test", { body: "Test notification — background question alerts use this same path.", tag: `pdw-test-${Date.now()}` });
+		test.onclick = () => test.close();
+		setStatus(`Test notification sent (permission granted, pref ${notifyBox.checked ? "on" : "OFF — turn on Browser notifications in Settings"}). If nothing appeared, your browser/OS is suppressing notifications for this browser (check Focus / Do Not Disturb and OS notification settings).`);
+	} catch (err) {
+		console.warn("test notification failed:", err);
+		setStatus(`Test notification could not be displayed (${err?.name || "error"}) — check browser/OS notification settings for this site.`);
+	}
+};
 
 function voiceOn(available) {
 	document.documentElement.classList.toggle("voice-on", available === true);
