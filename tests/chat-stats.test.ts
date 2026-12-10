@@ -133,19 +133,19 @@ test("chatStatsText shows nothing until there is usage or context", () => {
 
 test("contextLevel follows the nudge thresholds in the payload, boundaries included", () => {
 	const at = (contextTokens: number, nudgeGentle: number, nudgeEmergency: number) => ({ contextTokens, contextLimit: 100_000, nudgeGentle, nudgeEmergency });
-	assert.equal(contextLevel(at(55_000, 0.5, 0.9)), "gentle", "below the old 0.6 gentle level, but at this payload's gentle level");
-	assert.equal(contextLevel(at(70_000, 0.8, 0.95)), "ok", "above 0.6/0.85, but below this payload's raised levels");
+	assert.equal(contextLevel(at(55_000, 0.5, 0.9)), "gentle", "below the default 0.8 gentle level, but at this payload's gentle level");
+	assert.equal(contextLevel(at(70_000, 0.8, 0.95)), "ok", "below this payload's raised gentle level");
 	assert.equal(contextLevel(at(92_000, 0.6, 0.9)), "emergency");
-	assert.equal(contextLevel(at(60_000, 0.6, 0.85)), "gentle", "at the gentle level is gentle, like nudgeText");
-	assert.equal(contextLevel(at(85_000, 0.6, 0.85)), "emergency", "at the emergency level is emergency, like nudgeText");
-	assert.equal(contextLevel(at(59_999, 0.6, 0.85)), "ok");
+	assert.equal(contextLevel(at(80_000, 0.8, 0.9)), "gentle", "at the gentle level is gentle, like nudgeText");
+	assert.equal(contextLevel(at(90_000, 0.8, 0.9)), "emergency", "at the emergency level is emergency, like nudgeText");
+	assert.equal(contextLevel(at(79_999, 0.8, 0.9)), "ok");
 });
 
 test("contextLevel is null without usable thresholds or context (no colour guessed)", () => {
 	assert.equal(contextLevel({ contextTokens: 90_000, contextLimit: 100_000 }), null);
 	assert.equal(contextLevel({ contextTokens: 90_000, contextLimit: 100_000, nudgeGentle: 0.9, nudgeEmergency: 0.6 }), null, "reversed thresholds");
-	assert.equal(contextLevel({ contextTokens: 90_000, contextLimit: 100_000, nudgeGentle: 0, nudgeEmergency: 0.85 }), null);
-	assert.equal(contextLevel({ contextTokens: null, contextLimit: 100_000, nudgeGentle: 0.6, nudgeEmergency: 0.85 }), null);
+	assert.equal(contextLevel({ contextTokens: 90_000, contextLimit: 100_000, nudgeGentle: 0, nudgeEmergency: 0.9 }), null);
+	assert.equal(contextLevel({ contextTokens: null, contextLimit: 100_000, nudgeGentle: 0.8, nudgeEmergency: 0.9 }), null);
 	assert.equal(contextLevel(null), null);
 });
 
