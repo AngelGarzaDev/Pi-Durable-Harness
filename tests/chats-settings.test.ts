@@ -1,5 +1,9 @@
 // Chats column + Settings in the MA2 style (2026-12): ghost buttons, hairlines, quiet
 // labels, switch checkboxes. Static checks on public/index.html; no behaviour change.
+// 2026-12-10 settings polish (agent_c): the active nav item now uses the sidebar's accent
+// tint (it was identical to hover), panel titles are readable instead of tiny uppercase
+// eyebrows (h4 keeps the eyebrow style), form labels no longer hover-highlight as whole
+// rows, and .muted finally has a colour rule (hints used to render at full strength).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -22,23 +26,46 @@ test("the hairline and ghost-hover tokens are shared from the root, not redefine
 	assert.equal([...html.matchAll(/#main \{ --col: 48rem; --line:/g)].length, 0, "#main no longer redefines the tokens");
 });
 
-test("Settings nav items are ghost buttons with a quiet active state", () => {
+test("Settings nav items are ghost buttons; the active one is the sidebar accent tint, distinct from hover", () => {
 	assert.match(html, /\.settings-nav button:hover:not\(:disabled\) \{ background: var\(--ghost-hover\); color: var\(--text\); \}/);
-	assert.match(html, /\.settings-nav button\.active \{ background: var\(--ghost-hover\); border-color: transparent; color: var\(--text\); \}/);
+	assert.match(html, /\.settings-nav button\.active \{ background: rgba\(122, 162, 247, \.14\); border-color: transparent; color: var\(--text\); font-weight: 600; \}/);
 });
 
-test("panel headings read as quiet uppercase labels, like the Chat options popover", () => {
-	assert.match(html, /\.settings-panel h3 \{ font-size: \.7rem; font-weight: 600; letter-spacing: \.08em; text-transform: uppercase; color: var\(--muted\);/);
+test("panel titles read as titles; subheads keep the quiet uppercase eyebrow style", () => {
+	assert.match(html, /\.settings-panel h3 \{ font-size: 1rem; font-weight: 600; color: var\(--text\);/);
+	assert.match(html, /\.settings-panel h4 \{ font-size: \.72rem; font-weight: 600; letter-spacing: \.08em; text-transform: uppercase; color: var\(--muted\);/);
 });
 
-test("form rows hover like the popover rows, and checkboxes are switches in both places", () => {
-	assert.match(html, /\.settings-form label:hover \{ background: var\(--ghost-hover\); \}/);
+test("form rows do not hover-highlight, checkboxes are switches in both places, and labels align in two columns", () => {
+	assert.doesNotMatch(html, /\.settings-form label:hover \{/);
+	assert.match(html, /\.settings-form label \{ display: grid; grid-template-columns: minmax\(8\.5rem, 11rem\) minmax\(0, 1fr\);/);
 	assert.match(html, /\.settings-form input\[type="checkbox"\], #chatsettings \.opt input\[type="checkbox"\] \{ appearance: none;/);
 	assert.equal([...html.matchAll(/#chatsettings \.opt input\[type="checkbox"\] \{ appearance: none;/g)].length, 1, "the switch rule exists once, shared");
 });
 
+test(".muted is actually muted, once, app-wide", () => {
+	assert.equal([...html.matchAll(/^\.muted \{ color: var\(--muted\); \}/gm)].length, 1);
+});
+
+test("the Settings dialog sizes to its panel and scrolls the panel area, with no fixed-height dead space", () => {
+	assert.match(html, /#globaldlg \{[^}]*max-height: calc\(100dvh - 2rem\);/);
+	assert.match(html, /\.settings-body \{ display: flex; gap: 1\.35rem; flex: 1 1 auto; min-height: 0; \}/);
+	assert.match(html, /\.settings-panels \{ flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto;/);
+	assert.doesNotMatch(html, /max-height: 62vh/, "the old fixed 62vh panel cap is gone");
+	assert.doesNotMatch(html, /#globaldlg \{ height:/, "no fixed dialog height");
+});
+
+test("the General form is a plain settings form, not the old boxed inline bar", () => {
+	assert.doesNotMatch(html, /#settings \{[^}]*background: var\(--panel\);[^}]*border: 1px solid var\(--border\);/, "no box inside the panel");
+	for (const id of ["model", "thinking", "limit", "maxturns"]) assert.ok(html.includes(`id="${id}"`), `#${id}`);
+});
+
+test("settings submit buttons are the accent primary, like New chat and Send", () => {
+	assert.match(html, /\.settings-form button\[type="submit"\] \{ background: var\(--accent\); color: var\(--accent-ink\);/);
+});
+
 test("the Settings header is a slim bar with a hairline, like the main header", () => {
-	assert.match(html, /\.settings-head \{[^}]*padding-bottom: \.6rem; border-bottom: 1px solid var\(--line\); \}/);
+	assert.match(html, /\.settings-head \{[^}]*padding-bottom: \.7rem; border-bottom: 1px solid var\(--line\); \}/);
 	assert.match(html, /dialog \{[^}]*border-radius: 12px;/);
 });
 
