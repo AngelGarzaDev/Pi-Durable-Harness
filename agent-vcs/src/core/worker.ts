@@ -202,7 +202,7 @@ export async function runWorkerOnce(
     const tree = await createTestTreeRemote(
       opts.avcdSocket,
       opts.avcdToken ?? null,
-      merge.manifest,
+      resultManifestHash,
     );
     treePath = tree.path;
     const socket = opts.avcdSocket;

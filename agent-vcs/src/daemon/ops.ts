@@ -28,6 +28,7 @@ import {
 } from "../core/state.js";
 import {
   assertValidWorkspaceName,
+  entriesForManifestHash,
   entriesForSnapshot,
   getRef,
   getSnapshotOrThrow,
@@ -494,6 +495,19 @@ export async function createTestTree(
   }
 
   return { id: String(n), name: String(n), path: mount, dataset };
+}
+
+/**
+ * Like {@link createTestTree} but resolves the candidate entries from a
+ * manifest blob by hash, so clients never ship a whole manifest in the
+ * request body (avcd bodies are capped at 1MB; found on htpc with a
+ * 10k-file workspace whose manifest JSON exceeded the limit).
+ */
+export async function createTestTreeFromManifest(
+  deps: AvcdDeps,
+  manifestHash: string,
+): Promise<TestTreeInfo> {
+  return createTestTree(deps, entriesForManifestHash(deps.storeDir, manifestHash));
 }
 
 export async function deleteTestTree(

@@ -117,14 +117,14 @@ export async function syncMainRemote(
 export async function createTestTreeRemote(
   socketPath: string,
   token: string | null,
-  entries: readonly ManifestEntry[],
+  manifestHash: string,
 ): Promise<{ id: string; name: string; path: string; dataset: string }> {
   const res = await avcdRequest({
     socketPath,
     token,
     method: "POST",
     path: "/test-trees",
-    body: { entries },
+    body: { manifestHash },
   });
   return res as unknown as { id: string; name: string; path: string; dataset: string };
 }
