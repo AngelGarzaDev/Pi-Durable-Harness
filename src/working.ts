@@ -51,3 +51,12 @@ export function workingLabel(docs: Record<string, unknown> | undefined): string 
 	if (Array.isArray(doc.compactions) && doc.compactions.length > 0) return "Working… compacting";
 	return null;
 }
+
+/**
+ * Working label from a bare pi.live document (the LiveDoc value), for callers that watch the document directly
+ * instead of a whole conversation view. Same result as workingLabel({ "pi.live": live }); a missing or
+ * non-object live doc is idle. Label non-null is exactly isWorking, so callers can edge-detect on the label.
+ */
+export function workingLabelFromLive(live: unknown): string | null {
+	return workingLabel({ "pi.live": live });
+}

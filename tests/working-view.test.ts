@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking } from "../public/working-view.js";
 
 test("workingText shows a server label and hides when idle", () => {
 	assert.equal(workingText("Working… running write"), "Working… running write");
@@ -27,4 +27,53 @@ test("the page has a working indicator above the composer and app.js drives it f
 	assert.match(app, /working-view\.js/);
 	assert.match(app, /showWorking\(msg\.working\)/);
 	assert.match(app, /workingText\(label\)/);
+});
+
+test("workingLabelFor reads server working maps and tolerates odd shapes", () => {
+	assert.equal(workingLabelFor({ "7": "Working… running write" }, 7), "Working… running write");
+	assert.equal(workingLabelFor({ "7": "Working… running write" }, "7"), "Working… running write");
+	assert.equal(workingLabelFor(new Map([[7, "Working…"]]), 7), "Working…");
+	assert.equal(workingLabelFor({ "7": "Working… running write" }, 8), null);
+	assert.equal(workingLabelFor({ "7": "" }, 7), null);
+	assert.equal(workingLabelFor({ "7": 42 }, 7), null);
+	assert.equal(workingLabelFor(null, 7), null);
+	assert.equal(workingLabelFor(undefined, 7), null);
+	assert.equal(workingLabelFor({ "7": "Working…" }, null), null);
+});
+
+test("workingByIdFromChats rebuilds the map from chats rows (SWI)", () => {
+	const chats = [
+		{ id: 1, title: "Main chat", working: null },
+		{ id: 2, title: "Busy", working: "Working… waiting on ask_user" },
+		{ id: 3, title: "Idle", working: "" },
+		{ id: 4, title: "Odd", working: 42 },
+		null,
+		"junk",
+	];
+	assert.deepEqual(workingByIdFromChats(chats), { "2": "Working… waiting on ask_user" });
+	assert.deepEqual(workingByIdFromChats(null), {});
+	assert.deepEqual(workingByIdFromChats(undefined), {});
+	assert.deepEqual(workingByIdFromChats("nope"), {});
+});
+
+test("folderHasWorking flags a group with any working chat (SWI folder dot)", () => {
+	const chats = [{ id: 1 }, { id: 2 }, { id: 3 }];
+	assert.equal(folderHasWorking(chats, { "2": "Working…" }), true);
+	assert.equal(folderHasWorking(chats, {}), false);
+	assert.equal(folderHasWorking(chats, null), false);
+	assert.equal(folderHasWorking([], { "2": "Working…" }), false);
+	assert.equal(folderHasWorking(null, { "2": "Working…" }), false);
+});
+
+test("the sidebar renders the working marker and handles chats-working flips (SWI)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /workingLabelFor\(workingById, c\.id\)/, "chat rows read the working map");
+	assert.match(app, /chat-working-dot/, "a working row gets the spinner dot");
+	assert.match(app, /folder-working-dot/, "a folder with a hidden working chat gets the header dot");
+	assert.match(app, /msg\.type === "chats-working"/, "flip messages re-render the sidebar");
+	assert.match(app, /workingByIdFromChats\(msg\.chats\)/, "chats messages rebuild the working map");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /\.chat-working-dot/, "spinner dot CSS exists");
+	assert.match(html, /\.folder-working-dot/, "folder dot CSS exists");
 });

@@ -1,11 +1,11 @@
 # STATE
 
 ## Current (agent_b, branch agent/b-sidebar-working)
-- User approved all three new features (SWI sidebar working indicator, SQ queued steer visibility, BN browser notifications) on 2026-12-10; doing them sequentially, one branch/PR each: SWI first (this branch), then SQ, then BN.
-- SWI1 spike running (researcher delegate); SQ1 spike also running in parallel. Baseline on this host: `npm run typecheck` clean, targeted working/steer tests 10/10 pass. PR #148 already merged to main (e3208d5).
+- SWI (sidebar working indicator) implemented and verified: typecheck clean, full suite 707/707 on this host. Ready for PR + merge. Browser smoke done against a local server (dot renders during a run, clears after); live parked-run visual check deferred to next dev deploy (see NOTES SWI entry).
+- User approved all three new features (SWI, SQ, BN) on 2026-12-10; doing them sequentially, one branch/PR each. SQ1 spike is DONE (researcher del_mxgwfkyo_z5e1: pi.inbox items carry mode steer/followUp — show both, labelled differently; extractor spec in its report) — next branch is SQ.
 
 ## Next step
-- Land SWI1 decision in NOTES.md, implement SWI2/SWI3, verify SWI4, PR + merge; then repeat for SQ and BN on their own branches. Do not touch harness (capital-P checkout stack) or llama_cpp containers.
+- PR + merge SWI, then branch agent/b-steer-queued: claim SQ1, record the SQ1 decision in NOTES, implement src/steer.ts extractor + server `queued` field + browser card (SQ2/SQ3), verify SQ4, PR + merge. Then BN on agent/b-browser-notify. Do not touch harness (capital-P checkout stack) or llama_cpp containers.
 
 ## How to run / test
 - Targeted: node --import tsx --test tests/working*.test.ts tests/steer*.test.ts
