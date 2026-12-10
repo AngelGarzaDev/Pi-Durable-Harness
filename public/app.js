@@ -11,7 +11,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
@@ -565,7 +565,7 @@ function renderChats(chats, granted, pinned) {
 		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
 		// Folder header gets one pulsing dot per working chat in this folder (FOLD1), whether
 		// that chat's row is currently visible or hidden by collapse/the preview limit.
-		const workingChats = group.chats.filter((c) => workingLabelFor(workingById, c.id));
+		const workingChats = folderWorkingChats(group.chats, workingById);
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
