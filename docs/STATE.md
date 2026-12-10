@@ -166,3 +166,47 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `origin/feat/agent-vcs`; permanent store/main pre-create layout;
   T2.6 two-agent container acceptance (E1/E8); T1.9 Pi extension host
   checks; T3.8 cut-over sign-off. Prod 8787/8790 untouched.
+
+### agent_d — T1.9 Pi extension host-verified via jiti; live `pi -p` hand-run blocked on htpc model setup; ws-create defaults fixed (2026-12-10)
+
+- T1.9 implemented (1e43f3e, merged b4df826):
+  `agent-vcs/extension/pi/index.ts` standalone-Pi extension verified
+  against installed `@earendil-works/pi-coding-agent` 1.9.0 types —
+  `tool_execution_start` captures args by toolCallId,
+  `tool_execution_end` runs `avc record` (write/edit path-scoped, other
+  tools pathless), `turn_end` runs `avc snapshot`; entry id = the
+  assistant-message entry containing the toolCallId (fallback leaf id,
+  then toolCallId); `execFile` no shell, 30s timeout, per-workspace
+  promise queue, failures to `~/.pi/agent/avc-extension.log`;
+  `AVC_WORKSPACE` unset or avc binary missing → one startup warning, no
+  handlers. Unit tests (fake Pi API + fake exec) 10/10.
+- Host verification on htpc through Pi's own bundled jiti 2.7.0 loader:
+  all three handlers register; a fake avc received exactly
+  `record hello.txt --session sess-test-1 --entry entry-42 --tool write --call tc1`
+  and `snapshot --session sess-test-1 --entry entry-turn`; unset
+  `AVC_WORKSPACE` registers no handlers with exactly one warning line
+  (harness left at `~/avc-jiti-test/` on htpc).
+- Live card acceptance (scratch `pi -p` run: create+edit+bash ≥3 ops
+  whose ids exist in the session JSONL, `why` returns the edit entry) is
+  **not** completable on htpc today: pi 1.9.0 is installed and
+  `~/.pi/agent/auth.json` exists, but `pi --help` warns `No models
+  available` and `pi -p` produced no output within 90s (killed, empty
+  output). Owner: finish provider/model setup for user piagent
+  (`pi auth login …`), then re-run the scratch acceptance with
+  `AVC_WORKSPACE`/`AVC_BIN` set. Documented in docs/AGENT-VCS.md
+  amendment 8; E5 answered there (Pi 1.9.0, jiti-loaded extensions via
+  `--extension`/`pi install`, not yet installed in agent images).
+- ws-create wart fixed (ae2c761, merged 9c39fc4): `--actor`/`--path`
+  optional — actor defaults to `AVC_ACTOR`/`$USER`, path defaults to
+  `./<name>` and is ignored for avcd workspaces; cli.test 6/6 including
+  a new defaults test. Interface row in AGENT-VCS.md updated.
+- Full agent-vcs suite on feat 9c39fc4: tsc build clean, 22 files /
+  171 tests = 170 pass + 1 skipped (`AVC_ZFS_IT` gated). Vitest hangs
+  after passing in this container, so runs used the timeout wrapper
+  (exit 124 expected even when green); log files removed.
+- Still open (user-gated): ff `origin/agent/d-avc-feat-push` →
+  `origin/feat/agent-vcs`; live T1.9 hand-run after piagent model setup;
+  T2.6 two-agent container acceptance (E1/E8); T3.8 cut-over sign-off;
+  permanent store/main pre-create layout. PR #251 untouched (still
+  blocked by the pre-existing typecheck failure). Prod 8787/8790
+  untouched; no deploys; no secret values read, printed, or committed.
