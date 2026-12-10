@@ -19,7 +19,7 @@ manifest carries them:
 |---|---|---|
 | `version` | Release version (`X.Y.Z` stable; `main-<shortsha>` preview). | None; shown in Settings → About. |
 | `channel` | `stable` or `main`; must match `PDW_UPDATE_CHANNEL`. | A mismatch is refused. Fix the env file, never the manifest. |
-| `images` | `{app, runner, browser, portal}` entries `{repository, digest}` (sha256), all four required. Produced by `scripts/release-manifest.mjs` in CI. | A missing/malformed digest is refused. |
+| `images` | `{app, runner, browser, portal}` entries `{repository, digest}` (sha256), all four required. Built by `scripts/release-manifest.mjs`. Until the CI manifest-publishing job lands on `main`, no `update-manifest.json` is published at the default URLs (they 404) — see README "Host auto-update". | A missing/malformed digest is refused. |
 | `dataVersion` | Data-format version inside the volumes. | If higher than installed, the update migrates data; a health-gate rollback then restores the pre-update backup (data written since the backup is lost — that restore is deliberate: new-format data the old build cannot read is worse). |
 | `minFromVersion` | Oldest installed version allowed to apply this release. | Below it the planner refuses: upgrade stepwise by hand through intermediate releases first. |
 | `manualActionRequired` | True when the release needs human steps (new secret, compose change, migration). | **Never auto-applies.** Read `composeDiffNotes` and this version's section below, do the manual steps, then re-run `scripts/update.sh` by hand. |
