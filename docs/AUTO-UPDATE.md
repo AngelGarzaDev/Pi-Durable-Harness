@@ -14,7 +14,10 @@ container:
 
 - CI builds and publishes the four images (`app`, `runner`, `browser`, `portal`)
   to a registry (proposed: GHCR, see D1), tagged by release. The host never
-  needs Node, git, or a build step to update.
+  needs a build step or git to update. (Live-test correction: v1's updater
+  DOES need the checkout's `node_modules` — `scripts/update-plan.ts` runs via
+  the repo's `tsx`, so `npm ci` in the checkout is a host prerequisite, as
+  deploy/systemd/README.md already said. A Node-free planner is future work.)
 - A release is one immutable **set**: four image digests plus the `compose.yaml`
   that goes with them and a small manifest (below). The stack always moves as
   a set — never the app alone — because the services talk token-authenticated
@@ -83,8 +86,11 @@ Staying on the old version is always the default outcome of any doubt:
   compose change the operator must review) → never auto-apply; the manifest
   and Settings surface say what to do by hand (today: an UPGRADING.md entry).
 - Disk pressure (images are large; the browser image carries Chrome) → the
-  updater checks free space before pulling and keeps the previous digest set
-  until the *next* successful update, then prunes.
+  updater checks free space before pulling (planner free-space floor;
+  `PDW_REQUIRED_BYTES`, 1 GiB in the systemd example) and keeps the previous
+  digest set after a successful update for rollback. It does NOT prune images
+  automatically (live-test wording fix): operators prune dangling images by
+  hand (`docker image prune -f`) once the new version has soaked.
 - Health gate fails for any service → recreate the previous digest set; if the
   new version already migrated data, restore the pre-update backup first and
   say so loudly. A rollback that cannot complete leaves the stack down with

@@ -1625,6 +1625,8 @@ function showSettings(msg) {
 			else if (u.state === "available") text = `Update available: ${u.currentVersion} -> ${u.availableVersion}` + (u.manualActionRequired ? " \u2014 this update needs manual action before applying (see the release notes / UPGRADING)." : ".");
 			else if (u.state === "current") text = `You are on the latest version (${u.currentVersion}).`;
 			else text = u.availableVersion ? `Update check could not compare versions (running ${u.currentVersion}, latest seen ${u.availableVersion}).` : "Update check unavailable right now.";
+			// AU4 fix (live test): surface why the check is unknown instead of hiding lastError.
+			if (u.state === "unknown" && u.lastError) text += ` (Last check failed: ${u.lastError})`;
 			upEl.textContent = text;
 			if (u.state === "available" && u.releaseUrl) {
 				upEl.appendChild(document.createTextNode(" "));

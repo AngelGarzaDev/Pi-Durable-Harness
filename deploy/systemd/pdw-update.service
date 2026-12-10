@@ -20,7 +20,11 @@ EnvironmentFile=-/etc/pdw-update.env
 # (stable|main), PDW_PROJECT etc. come from the env file — see
 # deploy/systemd/pdw-update.env.example. In notify/off mode update.sh
 # refuses before touching Docker, so a timer in those modes only logs.
+# Fail fast (not with an empty --manifest) when the env file is missing/incomplete.
+ExecStartPre=/bin/sh -c 'test -n "$$PDW_MANIFEST_URL"'
 ExecStart=/opt/pi-durable-web/scripts/update.sh --manifest ${PDW_MANIFEST_URL}
 Nice=10
 IOSchedulingClass=idle
-TimeoutStartSec=30min
+# Generous: cold pull of four images + two health gates (180s each) + rollback
+# must fit inside one start; 30min killed slow-host updates mid-flight (live test).
+TimeoutStartSec=90min

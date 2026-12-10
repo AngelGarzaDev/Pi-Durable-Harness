@@ -140,11 +140,24 @@ function validNonNegativeInt(value: unknown): number | null {
     : null;
 }
 
-/** Normalise a manifest into the stored release record. Throws on bad digests. */
+/** Normalise a manifest into the stored release record. Throws on bad digests.
+ * Fail-closed (live-test finding): a missing/blank version or a present-but-
+ * invalid dataVersion throws instead of being laundered into "unknown"/0,
+ * which would silently disable every later version/data comparison. */
 export function normalizeRelease(
   manifest: UpdateManifest,
   fallbackChannel = "stable",
 ): ReleaseState {
+  if (
+    typeof manifest.version !== "string" ||
+    manifest.version.trim() === "" ||
+    /\s/.test(manifest.version.trim())
+  ) {
+    throw new Error("missing-or-invalid-version");
+  }
+  if (manifest.dataVersion !== undefined && validNonNegativeInt(manifest.dataVersion) === null) {
+    throw new Error("invalid-data-version");
+  }
   const images = {} as ReleaseState["images"];
   for (const svc of UPDATE_SERVICES) {
     const entry = manifest.images?.[svc];
@@ -160,7 +173,7 @@ export function normalizeRelease(
   }
   const dataVersion = validNonNegativeInt(manifest.dataVersion) ?? 0;
   return {
-    version: typeof manifest.version === "string" ? manifest.version : "unknown",
+    version: manifest.version.trim(),
     channel:
       typeof manifest.channel === "string" && manifest.channel.trim() !== ""
         ? manifest.channel
@@ -180,6 +193,16 @@ export function planUpdate(input: UpdatePlanInput): UpdatePlan {
       ? candidate.version
       : null;
   if (toVersion === null) reasons.push("invalid-version");
+  // Stable releases are semver by contract (AU2 stamps X.Y.Z on tags). A
+  // non-semver stable candidate would bypass downgrade/major/minFrom checks
+  // below, so refuse it outright; preview builds use the main channel.
+  if (input.channel === "stable" && toVersion !== null && !parseSemver(toVersion)) {
+    reasons.push("invalid-stable-version");
+  }
+  // A present-but-unparseable minFromVersion must not be silently ignored.
+  if (candidate.minFromVersion !== undefined && !parseSemver(candidate.minFromVersion)) {
+    reasons.push("invalid-min-from-version");
+  }
 
   const candidateChannel =
     typeof candidate.channel === "string" ? candidate.channel : null;
@@ -298,7 +321,9 @@ export function planUpdate(input: UpdatePlanInput): UpdatePlan {
   ) {
     return {
       action: "already-current",
-      reasons: [],
+      // Keep any refusal-grade reasons visible for logging; the action and
+      // digest equality are what "nothing to do" keys off.
+      reasons: [...reasons],
       fromVersion: current.version,
       toVersion: current.version,
       channel: current.channel,
@@ -375,8 +400,14 @@ export function planRollback(
     };
   }
   const candidateDataVersion =
-    validNonNegativeInt(candidate.dataVersion) ?? previous.dataVersion;
-  const restoreBackup = candidateDataVersion > previous.dataVersion;
+    candidate.dataVersion === undefined
+      ? previous.dataVersion
+      : validNonNegativeInt(candidate.dataVersion);
+  // Present-but-invalid dataVersion: fail towards restoring the backup
+  // (the safe direction), never towards skipping the restore.
+  const restoreBackup =
+    candidate.dataVersion !== undefined &&
+    (candidateDataVersion === null || candidateDataVersion > previous.dataVersion);
   return {
     action: "rollback",
     reasons: restoreBackup ? ["restore-backup-before-up"] : [],

@@ -48,6 +48,8 @@ export interface UpdateCheckerOptions {
 	mode: UpdateMode;
 	channel: UpdateChannel;
 	currentVersion: string;
+	/** Stamped GIT_SHA; lets non-semver (main) builds compare by commit. */
+	currentGitSha?: string;
 	/** Empty/omitted = the channel default (see defaultManifestUrl). */
 	manifestUrl?: string;
 	/** Cache file path (DATA_DIR/update-check.json from the server). */
@@ -60,6 +62,7 @@ export interface UpdateCheckerOptions {
 
 interface LastGood {
 	availableVersion: string;
+	gitSha: string | null;
 	releaseUrl: string | null;
 	manualActionRequired: boolean;
 	checkedAt: string;
@@ -73,6 +76,19 @@ function httpUrl(value: unknown): string | null {
 	return typeof value === "string" && /^https?:\/\/\S+$/.test(value.trim()) ? value.trim() : null;
 }
 
+function normSha(value: unknown): string | null {
+	if (typeof value !== "string") return null;
+	const v = value.trim().toLowerCase();
+	return /^[0-9a-f]{7,64}$/.test(v) ? v : null;
+}
+
+/** True when two shas name the same commit (full or unambiguous short form). */
+function sameGitSha(a: string, b: string): boolean {
+	if (a === b) return true;
+	const min = Math.min(a.length, b.length);
+	return min >= 7 && (a.startsWith(b) || b.startsWith(a));
+}
+
 function derivedReleaseUrl(version: string): string | null {
 	const semver = parseSemver(version);
 	if (!semver) return null;
@@ -83,6 +99,7 @@ export class UpdateChecker {
 	readonly #mode: UpdateMode;
 	readonly #channel: UpdateChannel;
 	readonly #currentVersion: string;
+	readonly #currentGitSha: string | null;
 	readonly #manifestUrl: string;
 	readonly #cachePath: string;
 	readonly #pollMs: number;
@@ -97,6 +114,7 @@ export class UpdateChecker {
 		this.#mode = options.mode;
 		this.#channel = options.channel;
 		this.#currentVersion = options.currentVersion;
+		this.#currentGitSha = normSha(options.currentGitSha);
 		this.#manifestUrl = options.manifestUrl?.trim() ? options.manifestUrl.trim() : defaultManifestUrl(options.channel);
 		this.#cachePath = options.cachePath;
 		this.#pollMs = options.pollMs && options.pollMs > 0 ? options.pollMs : DEFAULT_UPDATE_POLL_MS;
@@ -121,10 +139,18 @@ export class UpdateChecker {
 		if (!this.#lastGood) return { ...base, state: "unknown" };
 		const current = parseSemver(this.#currentVersion);
 		const candidate = parseSemver(this.#lastGood.availableVersion);
-		const comparable = current !== null && candidate !== null;
+		// Semver when both sides have it; otherwise compare git SHAs. Preview
+		// (main-<shortsha>) builds are never semver, so without the sha path the
+		// main channel could never report "available" (live-test finding S6).
+		let state: UpdateStatus["state"] = "unknown";
+		if (current !== null && candidate !== null) {
+			state = compareSemver(candidate, current) > 0 ? "available" : "current";
+		} else if (this.#currentGitSha !== null && this.#lastGood.gitSha !== null) {
+			state = sameGitSha(this.#currentGitSha, this.#lastGood.gitSha) ? "current" : "available";
+		}
 		return {
 			...base,
-			state: comparable ? (compareSemver(candidate, current) > 0 ? "available" : "current") : "unknown",
+			state,
 			availableVersion: this.#lastGood.availableVersion,
 			releaseUrl: this.#lastGood.releaseUrl,
 			manualActionRequired: this.#lastGood.manualActionRequired,
@@ -170,12 +196,14 @@ export class UpdateChecker {
 	#validate(manifest: UpdateManifest): LastGood {
 		if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error("manifest is not an object");
 		if (!isToken(manifest.version)) throw new Error("manifest has no usable version");
-		if (manifest.channel !== undefined && manifest.channel !== this.#channel) throw new Error("manifest channel mismatch");
+		if (manifest.channel !== this.#channel) throw new Error("manifest channel mismatch");
 		const version = (manifest.version as string).trim();
+		const mar = manifest.manualActionRequired;
 		return {
 			availableVersion: version,
+			gitSha: normSha(manifest.gitSha),
 			releaseUrl: httpUrl(manifest.releaseUrl) ?? derivedReleaseUrl(version),
-			manualActionRequired: manifest.manualActionRequired === true,
+			manualActionRequired: mar === true || (typeof mar === "string" && mar.trim() !== ""),
 			checkedAt: this.#now().toISOString(),
 		};
 	}
@@ -186,8 +214,11 @@ export class UpdateChecker {
 			if (!isToken(parsed.availableVersion) || typeof parsed.checkedAt !== "string") return null;
 			return {
 				availableVersion: (parsed.availableVersion as string).trim(),
+				gitSha: normSha(parsed.gitSha),
 				releaseUrl: httpUrl(parsed.releaseUrl),
-				manualActionRequired: parsed.manualActionRequired === true,
+				manualActionRequired:
+					parsed.manualActionRequired === true ||
+					(typeof parsed.manualActionRequired === "string" && parsed.manualActionRequired.trim() !== ""),
 				checkedAt: parsed.checkedAt,
 			};
 		} catch {

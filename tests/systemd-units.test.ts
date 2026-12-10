@@ -17,6 +17,7 @@ test("AU5 service: oneshot host-side updater, manifest from env file, no socket"
   assert.match(service, /^User=/m);
   assert.match(service, /^WorkingDirectory=\//m);
   assert.match(service, /^TimeoutStartSec=/m);
+  assert.match(service, /^ExecStartPre=.*test -n/m, "fails fast when PDW_MANIFEST_URL is unset instead of updating with an empty manifest");
   // D4: the updater never talks to Docker from inside the app containers.
   assert.doesNotMatch(service, /docker\.sock/);
   assert.doesNotMatch(readme, /docker\.sock.*mount|mount.*docker\.sock/i);
@@ -34,7 +35,7 @@ test("AU5 timer: weekly, jittered, persistent, wired to the service", () => {
 
 test("AU5 env example: safe defaults, every PDW_* name is read by update.sh or the service", () => {
   assert.match(envExample, /^PDW_PROJECT=pi-durable-web$/m);
-  assert.match(envExample, /^PDW_UPDATE_MODE=auto$/m);
+  assert.match(envExample, /^PDW_UPDATE_MODE=notify$/m, "safe default: owner flips to auto only after rehearsal (live-test finding)");
   assert.match(envExample, /^PDW_UPDATE_CHANNEL=stable$/m);
   assert.match(
     envExample,
@@ -42,6 +43,7 @@ test("AU5 env example: safe defaults, every PDW_* name is read by update.sh or t
   );
   assert.match(envExample, /^PDW_REQUIRE_SIGNATURES=1$/m);
   assert.match(envExample, /^PDW_KEEP_BACKUPS=2$/m);
+  assert.match(envExample, /^PDW_REQUIRED_BYTES=1073741824$/m, "planner free-space floor is set, not the no-op default");
   const names = [...envExample.matchAll(/^([A-Z_]+)=/gm)].map((m) => m[1]);
   assert.ok(names.length >= 5);
   for (const name of names) {

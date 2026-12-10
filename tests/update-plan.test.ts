@@ -193,6 +193,41 @@ describe("AU3 update planner", () => {
     assert.equal(same.action, "already-current");
   });
 
+  it("refuses a present-but-invalid minFromVersion instead of ignoring it", () => {
+    const p = plan({
+      candidate: candidate({ version: "1.2.0", minFromVersion: "not-semver" }),
+    });
+    assert.equal(p.action, "refuse");
+    assert.ok(p.reasons.includes("invalid-min-from-version"));
+  });
+
+  it("refuses a non-semver candidate on the stable channel", () => {
+    const p = plan({ candidate: candidate({ version: "main-bbb2222" }) });
+    assert.equal(p.action, "refuse");
+    assert.ok(p.reasons.includes("invalid-stable-version"));
+  });
+
+  it("normalizeRelease throws on missing version or invalid dataVersion (no laundering to unknown/0)", () => {
+    assert.throws(() => normalizeRelease({ channel: "stable", images: imageSet("a") }), /missing-or-invalid-version/);
+    assert.throws(
+      () => normalizeRelease({ version: "1.0.0", channel: "stable", dataVersion: Number.NaN, images: imageSet("a") }),
+      /invalid-data-version/,
+    );
+  });
+
+  it("already-current keeps refusal-grade reasons visible", () => {
+    const p = plan({ mode: "notify", candidate: candidate({ images: imageSet("a") }) });
+    assert.equal(p.action, "already-current");
+    assert.ok(p.reasons.includes("update-mode-notify-does-not-apply"));
+  });
+
+  it("planRollback with invalid candidate dataVersion fails towards restoring the backup", () => {
+    const prev = current();
+    const rb = planRollback(prev, candidate({ dataVersion: Number.NaN }));
+    assert.equal(rb.action, "rollback");
+    assert.equal(rb.restoreBackup, true);
+  });
+
   it("applies on bootstrap when nothing is installed", () => {
     const p = plan({ current: null });
     assert.equal(p.action, "apply");

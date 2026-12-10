@@ -134,6 +134,7 @@ function fixture(): Fixture {
         PDW_UPDATE_STATE_DIR: stateDir,
         PDW_UPDATE_BACKUP_DIR: backupDir,
         PDW_COMPOSE_FILE: join(ROOT, "compose.registry.yaml"),
+        PDW_BASE_COMPOSE_FILE: join(ROOT, "compose.yaml"),
         PDW_APP_DATA_DIR: appData,
         PDW_PORTAL_STATE_DIR: portalState,
         PDW_HEALTH_TIMEOUT_S: "6",
@@ -195,7 +196,9 @@ describe("AU3 update.sh (stubbed docker/cosign)", () => {
     const res = fx.run(["--manifest", candPath, "--dry-run"]);
     assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
     assert.match(res.stdout, /dry-run/);
+    assert.match(res.stdout, /NOT verified/, "dry-run must not imply signature verification");
     assert.equal(fx.readLog(), "");
+    assert.equal(existsSync(fx.stateDir), false, "dry-run creates no state directory");
   });
 
   it("applies a signed update: backup, pinned compose, state rotation", () => {
@@ -219,6 +222,9 @@ describe("AU3 update.sh (stubbed docker/cosign)", () => {
 
     const log = fx.readLog();
     assert.match(log, /cosign verify/);
+    assert.match(log, /--certificate-identity-regexp/, "keyless verify pins the publish workflow identity");
+    assert.match(log, /--certificate-oidc-issuer/, "keyless verify pins the GitHub OIDC issuer");
+    assert.match(log, /-f .*compose\.yaml -f .*compose\.pinned\.yaml pull/, "pull pairs base compose with the pinned override");
     assert.match(log, /pull/);
     assert.match(log, /up -d --no-build/);
     assert.match(log, /stop/);
