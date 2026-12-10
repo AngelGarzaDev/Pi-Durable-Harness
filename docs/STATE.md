@@ -467,3 +467,41 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `avc-trial` branch exports; optional ff of
   `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched;
   prod 8787/8790 untouched; `origin/main` untouched.
+
+## agent_d follow-up — conflict lifecycle rehearsal + reseed (2026-12-10)
+
+- Conflict rehearsal on htpc (real ZFS, real worker + real
+  app test command): trial1 and trial2 both rewrote
+  `README.md` line 1 differently; checkpoint `record` made
+  one op each; landings #1/#2 queued (snapshots 5/6, base 1).
+- Landing #1: testing -> **failed** on the known-flaky
+  delete-chat socket test (`not ok 230 - a new chat can be
+  deleted...`); main untouched, test log recorded — correct
+  worker behaviour. Landing #2: testing -> **landed** (suite
+  passed that run); main `README.md` line 1 = trial2 line;
+  worktree commit `3ac3a1c`.
+- Re-landed trial1 as #3 -> worker merge **conflict**
+  (`README.md`, text; no tests run). `avc rebase` in trial1
+  printed `conflict text README.md`, exited 3, and wrote
+  diff3 markers labelled `workspace`/`base`/`main` into
+  `README.md`; ws base advanced to the new main.
+- Resolved the marker block to
+  `trial1+trial2 resolved rehearsal line`, recorded (op 6),
+  re-landed as #4 (snapshot 8, base 7) -> testing ->
+  **landed**. Main `README.md` line 1 = resolved line;
+  worktree commit `de95214` (`avc: land trial1 (#4)`), status
+  clean. Only #2 and #4 produced commits, as designed.
+- Teardown + reseed clean starting line again: rehearsal
+  worker and daemon stopped; `ws`/`test`/`store`/`main`
+  datasets and seed snapshot destroyed (only `faststore/avc`
+  remained); worktree `reset --hard 6cbda6b`; new seed
+  snapshot cloned to `store`+`main`; `init-store` schema 2;
+  `import --git-sha 6cbda6b...` -> main snapshot 1, 353
+  files, manifest `434dda1c...` (unchanged); `avcd setup`
+  holders; daemon restarted (health + sync OK); trial1/2/3
+  recreated empty, active, base 1 (snapshots 2/3/4).
+- Still gated on the user, unchanged: piagent LLM login for
+  a real-LLM trial run; htpc GitHub push credential for
+  `avc-trial` branch exports; optional ff of
+  `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched;
+  prod 8787/8790 untouched; `origin/main` untouched.
