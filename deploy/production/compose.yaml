@@ -30,7 +30,7 @@ services:
       UPDATE_CHANNEL: ${UPDATE_CHANNEL:-stable}
       UPDATE_MANIFEST_URL: ${UPDATE_MANIFEST_URL:-}
       UPDATE_POLL_MS: ${UPDATE_POLL_MS:-}
-    secrets: [anthropic_api_key, app_token, runner_token, meta_api_key]
+    secrets: [anthropic_api_key, app_token, runner_token, meta_api_key, master_key]
     volumes: ["app-data:/data"]
     # Published address and port come from deploy/production/.env (PROD_BIND, PROD_PORT). Default: all interfaces (LAN). Set PROD_BIND=127.0.0.1 to keep it local.
     ports: ["${PROD_BIND:-0.0.0.0}:${PROD_PORT:-8790}:8787"]
@@ -121,6 +121,8 @@ secrets:
     file: ./secrets/runner_token
   meta_api_key:
     file: ./secrets/meta_api_key
+  master_key:
+    file: ./secrets/master_key
   browser_token:
     file: ./secrets/browser_token
 
