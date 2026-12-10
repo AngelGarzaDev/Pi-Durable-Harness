@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, unreadIdsFromWorkingFlip, attentionLabelFor } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "../public/working-view.js";
+import { groupByFolder } from "../public/chat-order.js";
 
 test("workingText shows a server label and hides when idle", () => {
 	assert.equal(workingText("Working… running write"), "Working… running write");
@@ -65,6 +66,25 @@ test("folderHasWorking flags a group with any working chat (SWI folder dot)", ()
 	assert.equal(folderHasWorking(null, { "2": "Working…" }), false);
 });
 
+test("folderWorkingChats finds a working chat in a real groupByFolder group (collapsed-folder dot regression)", () => {
+	// groupByFolder carries [chat, isChild] pairs; the old folder-dot filter read .id off the pair
+	// (undefined) and found nothing, so a collapsed folder showed no activity indicator.
+	const chats = [
+		{ id: 1, title: "Main", folder: "" },
+		{ id: 2, title: "Busy chat", folder: "proj", working: "Working…" },
+		{ id: 3, title: "Idle chat", folder: "proj", working: null },
+		{ id: 4, title: "Busy fork", folder: "proj", parentId: 3, working: "Working… running write" },
+	];
+	const group = groupByFolder(chats, 1).find((g) => g.folder === "proj");
+	assert.ok(group, "proj group exists");
+	const workingById = workingByIdFromChats(chats);
+	assert.deepEqual(folderWorkingChats(group.chats, workingById).map((c) => c.title), ["Busy fork", "Busy chat"]);
+	assert.deepEqual(folderWorkingChats(group.chats, {}), []);
+	assert.deepEqual(folderWorkingChats(null, workingById), []);
+	// Plain chat lists (no pairs) are tolerated too.
+	assert.deepEqual(folderWorkingChats(chats, workingById).map((c) => c.id), [2, 4]);
+});
+
 test("the sidebar renders the working marker and handles chats-working flips (SWI)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
@@ -93,7 +113,8 @@ test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
 test("the folder header shows one pulsing dot per working chat (FOLD1)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
-	assert.match(app, /const workingChats = group\.chats\.filter\(\(c\) => workingLabelFor\(workingById, c\.id\)\)/, "folder working chats come from the working map");
+	assert.match(app, /const workingChats = folderWorkingChats\(group\.chats, workingById\)/, "folder working chats come from the pair-aware helper");
+	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
 	assert.match(app, /for \(const c of workingChats\)/, "one folder dot is rendered per working chat in the folder");
 	assert.match(app, /dot\.className = "folder-working-dot"/, "each per-chat folder marker uses the folder dot style");
 	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate is gone");

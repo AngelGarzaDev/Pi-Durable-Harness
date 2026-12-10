@@ -34,11 +34,23 @@ export function workingByIdFromChats(chats) {
 	return out;
 }
 
+// The working chats in one sidebar group, as chat objects. A group from groupByFolder carries
+// [chat, isChild] pairs (orderChats), not bare chats — reading .id off a pair finds nothing, which
+// is why a collapsed folder used to show no dot. Plain chat objects are tolerated too (tests, folderHasWorking callers).
+export function folderWorkingChats(groupChats, workingById) {
+	if (!Array.isArray(groupChats)) return [];
+	const out = [];
+	for (const entry of groupChats) {
+		const c = Array.isArray(entry) ? entry[0] : entry;
+		if (c && typeof c === "object" && workingLabelFor(workingById, c.id)) out.push(c);
+	}
+	return out;
+}
+
 // True when any chat in a list is working (used for the folder-header dot when the working chat itself
 // is hidden by a collapsed folder or the preview limit — the row is not rendered, so mark the folder).
 export function folderHasWorking(chats, workingById) {
-	if (!Array.isArray(chats)) return false;
-	return chats.some((c) => c && workingLabelFor(workingById, c.id));
+	return folderWorkingChats(chats, workingById).length > 0;
 }
 
 // QN1: label for a chat's pending-attention entry (parked question/push from the server attention
