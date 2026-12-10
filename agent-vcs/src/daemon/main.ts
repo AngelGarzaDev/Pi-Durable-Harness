@@ -34,6 +34,7 @@ import { AvcError, conflictError, formatAvcError, usageError } from "../core/err
 import type { ManifestEntry } from "../core/manifest.js";
 import {
   createAvcdWorkspace,
+  checkpointWorkspace,
   createTestTree,
   deleteAvcdWorkspace,
   deleteTestTree,
@@ -245,6 +246,9 @@ async function route(
   }
   if (segments[0] === "workspaces" && segments.length === 2 && method === "DELETE") {
     return { status: 200, body: await deleteAvcdWorkspace(deps, segments[1] as string) };
+  }
+  if (segments[0] === "workspaces" && segments.length === 3 && segments[2] === "checkpoint" && method === "POST") {
+    return { status: 200, body: await checkpointWorkspace(deps, segments[1] as string) };
   }
   if (method === "POST" && pathname === "/test-trees") {
     const body = parseJsonBody(bodyText);

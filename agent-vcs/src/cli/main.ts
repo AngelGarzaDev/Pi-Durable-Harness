@@ -22,7 +22,7 @@ import {
   internalError,
   usageError,
 } from "../core/errors.js";
-import { createSnapshot, recordChanges, workspaceStatus } from "../core/record.js";
+import { createSnapshotAsync, recordChangesAsync, workspaceStatus } from "../core/record.js";
 import { restoreWorkspace } from "../core/restore.js";
 import { whyLine } from "../core/why.js";
 import { diffSnapshots, listOperations, operationsForPath, showOperation, type OperationRow } from "../core/history.js";
@@ -158,17 +158,19 @@ export function buildProgram(): Command {
   addWs(addJson(program.command("record").description("record file changes as operations")
     .argument("[paths...]").option("--session <s>").option("--entry <e>")
     .option("--tool <t>").option("--call <c>")))
-    .action((paths: string[], options: { json?: boolean; ws?: string; session?: string; entry?: string; tool?: string; call?: string }) => {
+    .action(async (paths: string[], options: { json?: boolean; ws?: string; session?: string; entry?: string; tool?: string; call?: string }) => {
       const cfg = readConfig();
       const store = requireStore(cfg);
       const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
-      const result = recordChanges(store, resolved.path, resolved.workspace, paths ?? [], {
+      const result = await recordChangesAsync(store, resolved.path, resolved.workspace, paths ?? [], {
         actor: cfg.actor,
         sessionId: options.session ?? null,
         entryId: options.entry ?? null,
         toolName: options.tool ?? null,
         toolCallId: options.call ?? null,
         maxFileBytes: cfg.maxFileBytes,
+        avcdSocket: cfg.avcdSocket,
+        avcdToken: cfg.avcdToken,
       });
       if (options.json) {
         console.log(JSON.stringify({ workspace: resolved.name, operations: result.operations, oversize: result.oversize }));
@@ -181,16 +183,18 @@ export function buildProgram(): Command {
 
   addWs(addJson(program.command("snapshot").description("record, then save the tree as a snapshot")
     .option("--label <l>").option("--session <s>").option("--entry <e>")))
-    .action((options: { json?: boolean; ws?: string; label?: string; session?: string; entry?: string }) => {
+    .action(async (options: { json?: boolean; ws?: string; label?: string; session?: string; entry?: string }) => {
       const cfg = readConfig();
       const store = requireStore(cfg);
       const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
-      const result = createSnapshot(store, resolved.path, resolved.workspace, {
+      const result = await createSnapshotAsync(store, resolved.path, resolved.workspace, {
         actor: cfg.actor,
         label: options.label ?? null,
         sessionId: options.session ?? null,
         entryId: options.entry ?? null,
         maxFileBytes: cfg.maxFileBytes,
+        avcdSocket: cfg.avcdSocket,
+        avcdToken: cfg.avcdToken,
       });
       if (options.json) {
         console.log(JSON.stringify({ workspace: resolved.name, snapshotId: result.snapshotId, created: result.created, manifestHash: result.manifestHash, operations: result.operations }));

@@ -33,6 +33,7 @@ import { join, resolve } from "node:path";
 import ignore from "ignore";
 import type { Ignore } from "ignore";
 import { putBlob } from "./blobs.js";
+import { checkpointWorkspaceRemote } from "./avcdClient.js";
 import { openStoreDatabase } from "./db.js";
 import { conflictError, usageError } from "./errors.js";
 import {
@@ -87,6 +88,9 @@ export interface RecordOptions {
   lockTimeoutMs?: number;
   /** Lock older than this (ms, by mtime) is stale. Default 60000. */
   staleMs?: number;
+  /** avcd unix socket for checkpoint-accelerated no-path records (T2.5). */
+  avcdSocket?: string | null;
+  avcdToken?: string | null;
 }
 
 export interface RecordResult {
@@ -538,6 +542,49 @@ export function recordChanges(
   );
 }
 
+/**
+ * Async record (T2.5): with no explicit paths and an avcd socket
+ * configured, ask the daemon for a ZFS checkpoint and record only
+ * the paths it reports changed. Any daemon failure logs a warning
+ * and falls back to a full scan.
+ */
+export async function recordChangesAsync(
+  storeDir: string,
+  workspaceDir: string,
+  workspace: WorkspaceRow,
+  paths: readonly string[],
+  opts: RecordOptions,
+): Promise<RecordResult> {
+  if (paths.length > 0 || !opts.avcdSocket) {
+    return recordChanges(storeDir, workspaceDir, workspace, paths, opts);
+  }
+  const held = acquireLock(workspaceDir, opts);
+  try {
+    try {
+      const cp = await checkpointWorkspaceRemote(
+        opts.avcdSocket,
+        opts.avcdToken ?? null,
+        workspace.name,
+      );
+      if (cp.changedPaths.length === 0) {
+        return {
+          operations: [],
+          state: loadState(storeDir, workspaceDir, workspace),
+          oversize: [],
+        };
+      }
+      return recordLocked(storeDir, workspaceDir, workspace, cp.changedPaths, opts);
+    } catch (e) {
+      console.error(
+        `avc: warning: avcd checkpoint failed (${e instanceof Error ? e.message : String(e)}); falling back to full scan`,
+      );
+      return recordLocked(storeDir, workspaceDir, workspace, [], opts);
+    }
+  } finally {
+    held.release();
+  }
+}
+
 export interface SnapshotResult {
   snapshotId: number;
   created: boolean;
@@ -559,8 +606,25 @@ export function createSnapshot(
   workspace: WorkspaceRow,
   opts: SnapshotOptions,
 ): SnapshotResult {
-  return withLock(workspaceDir, opts, () => {
-    const rec = recordLocked(storeDir, workspaceDir, workspace, [], opts);
+  return withLock(workspaceDir, opts, () =>
+    snapshotFromRecord(
+      storeDir,
+      workspaceDir,
+      workspace,
+      opts,
+      recordLocked(storeDir, workspaceDir, workspace, [], opts),
+    ),
+  );
+}
+
+/** Snapshot-insert half of createSnapshot; caller holds the lock and passes a fresh rec. */
+function snapshotFromRecord(
+  storeDir: string,
+  workspaceDir: string,
+  workspace: WorkspaceRow,
+  opts: SnapshotOptions,
+  rec: RecordResult,
+): SnapshotResult {
     const entries: ManifestEntry[] = Object.entries(rec.state.files).map(([path, e]) => ({
       mode: e.mode,
       hash: e.hash,
@@ -602,7 +666,45 @@ export function createSnapshot(
     } finally {
       db.close();
     }
-  });
+}
+
+/**
+ * Async snapshot (T2.5): same checkpoint acceleration as
+ * recordChangesAsync, then the usual snapshot insert, all under one
+ * lock acquisition.
+ */
+export async function createSnapshotAsync(
+  storeDir: string,
+  workspaceDir: string,
+  workspace: WorkspaceRow,
+  opts: SnapshotOptions,
+): Promise<SnapshotResult> {
+  if (!opts.avcdSocket) {
+    return createSnapshot(storeDir, workspaceDir, workspace, opts);
+  }
+  const held = acquireLock(workspaceDir, opts);
+  try {
+    let rec: RecordResult;
+    try {
+      const cp = await checkpointWorkspaceRemote(
+        opts.avcdSocket,
+        opts.avcdToken ?? null,
+        workspace.name,
+      );
+      rec =
+        cp.changedPaths.length === 0
+          ? { operations: [], state: loadState(storeDir, workspaceDir, workspace), oversize: [] }
+          : recordLocked(storeDir, workspaceDir, workspace, cp.changedPaths, opts);
+    } catch (e) {
+      console.error(
+        `avc: warning: avcd checkpoint failed (${e instanceof Error ? e.message : String(e)}); falling back to full scan`,
+      );
+      rec = recordLocked(storeDir, workspaceDir, workspace, [], opts);
+    }
+    return snapshotFromRecord(storeDir, workspaceDir, workspace, opts, rec);
+  } finally {
+    held.release();
+  }
 }
 
 export interface StatusChange {
