@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "../public/working-view.js";
 import { groupByFolder } from "../public/chat-order.js";
 
 test("workingText shows a server label and hides when idle", () => {
@@ -90,12 +90,14 @@ test("the sidebar renders the working marker and handles chats-working flips (SW
 	const app = readFileSync(join(dir, "app.js"), "utf8");
 	assert.match(app, /workingLabelFor\(workingById, c\.id\)/, "chat rows read the working map");
 	assert.match(app, /chat-working-dot/, "a working row gets the spinner dot");
-	assert.match(app, /folder-working-dot/, "a folder with a hidden working chat gets the header dot");
+	assert.match(app, /folder-working-spinner/, "a folder with a working chat gets the single spinning header indicator");
+	assert.match(app, /folder-attention-dot/, "a folder with a chat waiting for input gets the blinking header dot");
 	assert.match(app, /msg\.type === "chats-working"/, "flip messages re-render the sidebar");
 	assert.match(app, /workingByIdFromChats\(msg\.chats\)/, "chats messages rebuild the working map");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	assert.match(html, /\.chat-working-dot/, "spinner dot CSS exists");
-	assert.match(html, /\.folder-working-dot/, "folder dot CSS exists");
+	assert.match(html, /\.folder-working-spinner/, "folder spinner CSS exists");
+	assert.match(html, /\.folder-attention-dot/, "folder attention dot CSS exists");
 });
 
 test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
@@ -107,21 +109,55 @@ test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
 	assert.match(html, /#chats button\.chat \{ display: flex/, "chat button is a flex row");
 	assert.match(html, /#chats \.chat-title \{[^}]*min-width: 0[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/, "title span truncates");
 	assert.match(html, /\.chat-working-dot \{[^}]*flex: 0 0 auto/, "dot never shrinks");
-	assert.match(html, /\.folder-working-dot \{[^}]*flex: 0 0 auto/, "folder dot never shrinks");
+	assert.match(html, /\.folder-working-spinner \{[^}]*flex: 0 0 auto/, "folder spinner never shrinks");
+	assert.match(html, /\.folder-attention-dot \{[^}]*flex: 0 0 auto/, "folder attention dot never shrinks");
 });
 
-test("the folder header shows one pulsing dot per working chat (FOLD1)", () => {
+test("folderActivityState aggregates one folder state: attention beats working, open chat excluded (FSPIN1)", () => {
+	const chats = [
+		{ id: 1, title: "Main", folder: "" },
+		{ id: 2, title: "Busy", folder: "proj", working: "Working\u2026" },
+		{ id: 3, title: "Waiting", folder: "proj", working: null },
+		{ id: 4, title: "Idle", folder: "proj", working: null },
+	];
+	const group = groupByFolder(chats, 1).find((g) => g.folder === "proj");
+	assert.ok(group, "proj group exists");
+	const workingById = workingByIdFromChats(chats);
+	const attentionById = { "3": { questions: [{ text: "?" }] } };
+	assert.deepEqual(folderAttentionChats(group.chats, attentionById, 1).map((c) => c.id), [3]);
+	assert.equal(folderActivityState(group.chats, workingById, attentionById, 1), "attention");
+	assert.equal(folderActivityState(group.chats, workingById, {}, 1), "working");
+	assert.equal(folderActivityState(group.chats, {}, {}, 1), null);
+	// The open chat's own question card is on screen, so it never blinks the folder header.
+	assert.deepEqual(folderAttentionChats(group.chats, attentionById, 3), []);
+	assert.equal(folderActivityState(group.chats, {}, attentionById, 3), null);
+	assert.equal(folderActivityState(group.chats, workingById, attentionById, 3), "working");
+	assert.deepEqual(folderAttentionChats(null, attentionById, 1), []);
+	assert.equal(folderActivityState(null, workingById, attentionById, 1), null);
+	assert.equal(folderActivityState(undefined, null, null, null), null);
+});
+
+test("the folder header shows ONE aggregated indicator right of the folder name (FSPIN1)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
 	assert.match(app, /const workingChats = folderWorkingChats\(group\.chats, workingById\)/, "folder working chats come from the pair-aware helper");
+	assert.match(app, /const waitingChats = folderAttentionChats\(group\.chats, attentionById, openId\)/, "folder waiting chats come from the pair-aware helper");
+	assert.match(app, /const activityState = folderActivityState\(group\.chats, workingById, attentionById, openId\)/, "one aggregated state drives the header indicator");
 	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
-	assert.match(app, /for \(const c of workingChats\)/, "one folder dot is rendered per working chat in the folder");
-	assert.match(app, /dot\.className = "folder-working-dot"/, "each per-chat folder marker uses the folder dot style");
-	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate is gone");
+	assert.doesNotMatch(app, /for \(const c of workingChats\)/, "no per-chat folder dots anymore (FOLD1 loop gone)");
+	assert.doesNotMatch(app, /folder-working-dot/, "old per-chat pulsing dot class is gone from app.js");
+	assert.match(app, /dot\.className = "folder-working-spinner"/, "a working folder gets the spinning ring");
+	assert.match(app, /dot\.className = "folder-attention-dot"/, "a folder waiting on input gets the blinking dot");
+	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("lastGranted.includes"), "indicator renders right after the folder name, before the grant badge");
+	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate stays gone");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /@keyframes pdw-spin/, "spin keyframes exist");
 	assert.match(html, /@keyframes pdw-pulse/, "pulse keyframes exist");
-	assert.match(html, /\.folder-working-dot \{[^}]*animation: pdw-pulse/, "folder dot pulses");
-	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-dot \{ animation: none; \}/, "reduced motion stops the pulse");
+	assert.doesNotMatch(html, /\.folder-working-dot/, "old folder dot CSS removed");
+	assert.match(html, /\.folder-working-spinner \{[^}]*animation: pdw-spin/, "folder spinner spins");
+	assert.match(html, /\.folder-attention-dot \{[^}]*animation: pdw-pulse/, "folder attention dot blinks (pulse)");
+	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-spinner \{ animation: none; \}/, "reduced motion stops the spin");
+	assert.match(html, /\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the folder blink");
 });
 
 test("unreadIdsFromWorkingFlip flags chats that stopped working while not open (UNREAD1)", () => {
@@ -174,7 +210,7 @@ test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	assert.match(html, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
 	assert.match(html, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
-	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
+	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
 	assert.match(html, /id="notifybar"/, "sidebar carries the notification permission bar (QN3)");
 	assert.match(html, /id="notifyallow"/, "the bar has an Allow button that makes the browser request (QN3)");
 	assert.doesNotMatch(html, /id="notifytest"/, "there is no test-notification button (removed by user request, 2026-12-10)");
