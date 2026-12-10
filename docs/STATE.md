@@ -1,5 +1,8 @@
 # STATE
 
+## Summary (agent_a, 2026-12-09)
+Last-open-chat restore done: reloading the page reopens the chat that was open (saved per browser in localStorage `pdw-last-chat`, restored on the first chat list if still present; deleted/hidden saved chats are forgotten silently). PR #171 merged into main as 9313e19 (rebased head 894a92d: typecheck clean, full suite 751/751; browser-verified on a throwaway server). Nothing in flight for agent_a: stop here. Production pi-durable-web:8787 is owner-managed — owner rebuilds/redeploys from main to pick this up; agents never deploy it.
+
 ## Summary (agent_b, 2026-12-10)
 AGENTS.md limit removed (was 8000 chars): read/save/textarea caps gone, live character+word count under the Rules textarea instead. PR #156 merged into main as 29fbb7e; TrueNAS verified (typecheck clean, 733/721/0/12). Nothing in flight: stop here.
 
