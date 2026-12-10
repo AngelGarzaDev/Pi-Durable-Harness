@@ -109,6 +109,16 @@ Per stack, environment only (host-side config, never settable from a chat):
 - Auto-apply never crosses a major version and never applies a release whose
   `minFromVersion` is ahead of the running one.
 
+Manual deploys (no updater) choose the channel by image tag, not by env:
+`compose.stable.yaml` pins all four images to `:stable` (published on `vX.Y.Z`
+releases, `latest` kept as an alias) and `compose.main.yaml` pins `:main`
+(published on every merge to main). Layer one on `compose.yaml` and pull — no
+`PDW_VERSION`/`.env` setting is involved. `compose.registry.yaml` (the old
+`PDW_VERSION`-interpolated file) remains only as the host updater's digest-pin
+template. The `UPDATE_CHANNEL`/`PDW_UPDATE_CHANNEL` envs above are a different
+thing: they select which signed *manifest* the notify poller/updater accepts,
+and a channel mismatch is refused fail-closed — that check stays.
+
 ## Steps (detail in PLAN Goal 15)
 
 - **AU1 Identity**: version/SHA build args → OCI labels → app reports version.

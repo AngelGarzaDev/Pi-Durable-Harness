@@ -279,7 +279,7 @@ global browser setting.
 | `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time user/group IDs the containers run as. `scripts/setup-secrets.sh` writes your real IDs into `.env`. |
-| `PDW_VERSION` | `latest` | Tag of the published GHCR images, used only with `compose.registry.yaml` (see [Updating](#published-images-optional)). |
+| `PDW_VERSION` | `latest` | Legacy only: tag used by `compose.registry.yaml` (the host updater's digest-pin template). Manual deploys pick the channel by compose filename instead — `compose.stable.yaml` or `compose.main.yaml` — with no env setting (see [Updating](#published-images-optional)). |
 
 The default context limit for new chats is 100,000 tokens, capped at the model's window minus a
 16,384-token reserve for smaller models.
@@ -436,14 +436,18 @@ newer version may change the data format in a way an older version cannot read. 
 CI is configured (`.github/workflows/publish-images.yml`) to publish signed `app`/`runner`/
 `browser`/`portal` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges
 to `main` (preview tags `main`, `sha-<short>`) and on `vX.Y.Z` release tags (semver tags +
-`latest`). `compose.registry.yaml` runs those images instead of building locally:
+`stable`, with `latest` kept as an alias). You choose the channel by **which compose
+file you name** — no `PDW_VERSION` or other `.env` setting is needed:
 
 ```sh
-PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml pull
-PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build
+docker compose -f compose.yaml -f compose.stable.yaml pull      # released builds (:stable)
+docker compose -f compose.yaml -f compose.stable.yaml up -d --no-build
+# or, for the newest preview builds from main (:main):
+docker compose -f compose.yaml -f compose.main.yaml pull
+docker compose -f compose.yaml -f compose.main.yaml up -d --no-build
 ```
 
-Published `main`/`sha-<short>` preview images exist since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). If a pull is denied, build locally as above. The remaining
+Published `main`/`sha-<short>` preview images exist since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). The `stable` tag is published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above. The remaining
 auto-update pieces (release manifest, host-side updater with backup/health-gate/rollback, notify
 surface) are implemented (host updater `scripts/update.sh` with backup/health-gate/rollback,
 notify surface in Settings → About, systemd timer units in `deploy/systemd/`) and

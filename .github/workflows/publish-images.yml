@@ -1,6 +1,6 @@
 # AU2 (docs/AUTO-UPDATE.md, decision D1/D5): publish the four stack images to public GHCR.
 # - Push to main        -> preview tags `main` and `sha-<short7>` on every image.
-# - Tag `vX.Y.Z` (e.g. a GitHub Release) -> `<X.Y.Z>`, `<X.Y>` and `latest`; fails unless
+# - Tag `vX.Y.Z` (e.g. a GitHub Release) -> `<X.Y.Z>`, `<X.Y>`, `stable` and `latest`; fails unless
 #   package.json version equals the tag (bump it first with scripts/bump-version.mjs).
 # - workflow_dispatch  -> same preview tags for the chosen ref.
 # Every image is stamped PDW_VERSION/GIT_SHA at build time (AU1), built with SBOM/provenance
@@ -95,6 +95,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=semver,pattern={{major}}.{{minor}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=stable,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,format=short,prefix=sha-,enable=${{ github.ref == 'refs/heads/main' }}
