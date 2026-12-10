@@ -16,6 +16,7 @@ import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
+import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
 import { agentsCountText } from "./agents-count.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
@@ -62,6 +63,22 @@ const titleEl = document.getElementById("title");
 const chatList = document.getElementById("chatlist");
 let openId = null;
 let mainChatId = null;
+// Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
+// saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
+// While a restore is pending, an `open` does not save: the server auto-opens the main chat on each
+// new socket, and that must not clobber the saved chat before the restore decision runs.
+function readSavedLastChat() {
+	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
+}
+let pendingRestoreId = readSavedLastChat();
+let restorePending = pendingRestoreId !== null;
+function saveLastChat(id) {
+	if (id === null || id === undefined) return;
+	try { localStorage.setItem(LAST_CHAT_KEY, String(id)); } catch { /* storage may be blocked; the chat still opens */ }
+}
+function forgetLastChat() {
+	try { localStorage.removeItem(LAST_CHAT_KEY); } catch { /* storage may be blocked */ }
+}
 
 function blockText(content) {
 	if (typeof content === "string") return content;
@@ -686,7 +703,11 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
+<<<<<<< HEAD
 		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
+=======
+		if (!restorePending) saveLastChat(openId); // remember as the last open chat (see restorePending above)
+>>>>>>> c3da308 (agent_a: reopen the last open chat after a page reload)
 		follow = true; // a newly opened chat starts at its newest message
 		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
@@ -705,6 +726,15 @@ function handleMessage(e) {
 		noteWorkingMap(workingByIdFromChats(msg.chats));
 		noteAttentionMap(msg.attention ?? {});
 		renderChats(msg.chats, msg.granted, msg.pinned);
+		// First chat list after a load: reopen the last open chat if it is still there.
+		if (restorePending) {
+			restorePending = false;
+			const decision = lastChatDecision(pendingRestoreId, openId, msg.mainId, msg.chats);
+			pendingRestoreId = null;
+			if (decision.action === "open") ws.send(JSON.stringify({ type: "open", conversationId: decision.id }));
+			else if (decision.action === "save-open") saveLastChat(openId);
+			else if (decision.action === "forget") forgetLastChat();
+		}
 	} else if (msg.type === "chats-working") {
 		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
 		noteWorkingMap(msg.working ?? {});
