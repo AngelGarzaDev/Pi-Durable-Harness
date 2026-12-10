@@ -11,7 +11,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText, workingLabelFor, workingByIdFromChats } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
 import { notificationsFor, liveKeys } from "./notify-view.js";
@@ -410,6 +410,22 @@ let lastPinned = [];
 // Server-tracked working labels by chat id (SWI): rebuilt from every `chats` message and replaced by
 // `chats-working` flips. Only rendering reads it; the browser never sets it from local guesses.
 let workingById = {};
+// UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
+// next to their name until opened. Persisted in this browser only; the working map stays server-pure.
+const unreadKey = "pdw-unread-chats";
+let unreadById = {};
+try {
+	const savedUnread = JSON.parse(localStorage.getItem(unreadKey) ?? "{}");
+	if (savedUnread && typeof savedUnread === "object" && !Array.isArray(savedUnread)) unreadById = savedUnread;
+} catch { unreadById = {}; }
+function saveUnread() { try { localStorage.setItem(unreadKey, JSON.stringify(unreadById)); } catch { /* storage may be blocked; the dot still shows this session */ } }
+// Adopt a new working map: any chat that just stopped working and is not open becomes unread.
+function noteWorkingMap(nextById) {
+	const newlyUnread = unreadIdsFromWorkingFlip(workingById, nextById, openId);
+	for (const id of newlyUnread) unreadById[id] = true;
+	if (newlyUnread.length) saveUnread();
+	workingById = nextById ?? {};
+}
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
@@ -520,6 +536,13 @@ function renderChats(chats, granted, pinned) {
 				dot.setAttribute("role", "status");
 				dot.setAttribute("aria-label", wl);
 				b.append(dot);
+			} else if (unreadById[String(c.id)] && c.id !== openId) {
+				const dot = document.createElement("span");
+				dot.className = "chat-unread-dot";
+				dot.title = "Unread";
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", "Unread");
+				b.append(dot);
 			}
 			b.title = c.title;
 			b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));
@@ -611,6 +634,7 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
+		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
 		follow = true; // a newly opened chat starts at its newest message
 		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
@@ -626,11 +650,11 @@ function handleMessage(e) {
 		ws.send(JSON.stringify({ type: "schedules" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
-		workingById = workingByIdFromChats(msg.chats);
+		noteWorkingMap(workingByIdFromChats(msg.chats));
 		renderChats(msg.chats, msg.granted, msg.pinned);
 	} else if (msg.type === "chats-working") {
 		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
-		workingById = msg.working ?? {};
+		noteWorkingMap(msg.working ?? {});
 		if (lastChats.length) renderChats();
 	}
 	else if (msg.type === "voice") {

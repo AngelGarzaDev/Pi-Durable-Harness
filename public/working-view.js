@@ -40,3 +40,18 @@ export function folderHasWorking(chats, workingById) {
 	if (!Array.isArray(chats)) return false;
 	return chats.some((c) => c && workingLabelFor(workingById, c.id));
 }
+
+// UNREAD1: ids (as strings) that finished working between two working maps — working in `prevById`,
+// idle in `nextById` — excluding the currently open chat. The browser marks those unread (their run
+// ended while the person was looking elsewhere); opening a chat clears it. Odd shapes yield [].
+export function unreadIdsFromWorkingFlip(prevById, nextById, openId) {
+	if (!prevById || typeof prevById !== "object") return [];
+	const ids = prevById instanceof Map ? [...prevById.keys()] : Object.keys(prevById);
+	const out = [];
+	for (const rawId of ids) {
+		const id = String(rawId);
+		if (openId !== null && openId !== undefined && id === String(openId)) continue;
+		if (workingLabelFor(prevById, rawId) && !workingLabelFor(nextById, rawId)) out.push(id);
+	}
+	return out;
+}
