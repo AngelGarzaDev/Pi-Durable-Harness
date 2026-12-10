@@ -308,7 +308,7 @@ Deferred (user): block ops acp_retire/acp_restore/acp_rewrite. Not in scope: abs
 - [x] SA1 H1: git token only sent to https://github.com; other git remote hosts refused (src/git-policy.ts, src/git-push.ts). Tests: tests/git-policy.test.ts, tests/git-push.test.ts.
 - [x] SA2 Re-auth gates (app token, 5 min window per socket) on git-remote, auth-set/clear, api-key-create/revoke, portal-scan, mcp-add/update/remove, audio-url, secrets, grants. Tests: tests/reauth-gate.test.ts.
 - [x] SA3 Settings GUI: one unlock bar, left-hand sections, gated areas disabled while locked; unlock errors only in the unlock bar. Test: tests/settings-gui.test.ts. Browser-checked on a throwaway server.
-- [ ] SA4 Audit decisions D1–D6 (stdio MCP sandbox, confined bash network, app port default, Anthropic key encryption, API key expiry, upload cap). Need user decisions; see docs/NOTES.md.
+- [x] SA4 Audit decisions D1–D6 (stdio MCP sandbox, confined bash network, app port default, Anthropic key encryption, API key expiry, upload cap). CLOSED 2026-12-10 (agent_c): D1 stdio MCP in bwrap+per-server internet flag, D2 sandbox --unshare-net + per-folder internet proxy, D3 APP_BIND default 0.0.0.0, D4 Anthropic key encrypted-store only, and D6 1 GiB upload cap were decided/implemented 2026-12-05 (PR #74 etc., see NOTES); D5 API key expiry decided by owner 2026-12-10: API keys (Home Assistant keys in src/api-keys.ts) do NOT expire — manual revoke only, no expiry field/behaviour change. No code change needed.
 
 ## Feature request: taller settings page (agent_b, 2026-12-05, branch agent/b-settings-height-clean)
 - [x] SH1 Global settings dialog: taller on desktop, scrolls inside and shrinks on small screens (public/index.html CSS).
