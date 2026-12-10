@@ -45,7 +45,8 @@ test("AU2 workflow stamps AU1 identity, tags semver+preview, attests and signs b
 	assert.match(workflow, /type=semver,pattern=\{\{version\}\}/, "release tags carry X.Y.Z");
 	assert.match(workflow, /type=semver,pattern=\{\{major\}\}\.\{\{minor\}\}/, "release tags carry X.Y");
 	assert.match(workflow, /type=raw,value=latest/, "stable channel latest moves only on release tags");
-	assert.match(workflow, /type=branch,value=main/, "preview channel main on merges");
+	assert.match(workflow, /type=raw,value=main/, "preview channel main on merges");
+	assert.doesNotMatch(workflow, /type=branch,/, "metadata-action has no branch tag type (run 48478260900 died on it)");
 	assert.match(workflow, /type=sha,format=short,prefix=sha-/, "preview sha-<short> tags");
 	assert.match(workflow, /does not match package\.json version/, "release tag must match the bumped package.json version");
 	assert.match(workflow, /platforms: linux\/amd64/, "single-arch amd64 images (the hosts this runs on)");
