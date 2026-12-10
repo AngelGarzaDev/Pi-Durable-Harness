@@ -204,9 +204,16 @@ export class Zfs {
     await this.run(["set", `mountpoint=${mountpoint}`, name]);
   }
 
-  /** `zfs mount <name>` */
+  /**
+   * `zfs mount <name>` — idempotent: an already-mounted dataset is a
+   * no-op. Real `zfs clone -o mountpoint=…` mounts the clone, so the
+   * explicit mount after clone in ops must not fail with
+   * "filesystem already mounted" (found by the htpc host smoke).
+   */
   async mount(name: string): Promise<void> {
     this.assertWithinParent(name);
+    const { stdout } = await this.run(["get", "-H", "-o", "value", "mounted", name]);
+    if (stdout.trim() === "yes") return;
     await this.run(["mount", name]);
   }
 

@@ -33,6 +33,8 @@ fs.appendFileSync(process.env.FAKE_ZFS_LOG, JSON.stringify(process.argv.slice(2)
 const args = process.argv.slice(2);
 if (args[0] === "diff") {
   process.stdout.write(fs.readFileSync(process.env.FAKE_ZFS_FIXTURE, "utf8"));
+} else if (args[0] === "get" && args.includes("mounted")) {
+  process.stdout.write(process.env.FAKE_ZFS_MOUNTED ?? "no");
 } else if (args[0] === "get") {
   process.stdout.write(process.env.FAKE_ZFS_MOUNTPOINT + "\\n");
 } else if (args[0] === "list") {
@@ -78,7 +80,22 @@ describe("Zfs wrapper (T2.1)", () => {
       ["list", "-H", "-r", "-o", "name", `${PARENT}/ws`],
       ["get", "-H", "-o", "value", "mountpoint", `${PARENT}/main`],
       ["set", "mountpoint=/mnt/ws/three", `${PARENT}/ws/three`],
+      ["get", "-H", "-o", "value", "mounted", `${PARENT}/ws/three`],
       ["mount", `${PARENT}/ws/three`],
+    ]);
+  });
+
+  it("mount() is a no-op when the dataset is already mounted", async () => {
+    // Regression (htpc host smoke): `zfs clone -o mountpoint=…` mounts
+    // the clone, so the explicit mount after clone must not re-run.
+    process.env.FAKE_ZFS_MOUNTED = "yes";
+    try {
+      await zfs().mount(`${PARENT}/ws/one`);
+    } finally {
+      delete process.env.FAKE_ZFS_MOUNTED;
+    }
+    expect(loggedArgv()).toEqual([
+      ["get", "-H", "-o", "value", "mounted", `${PARENT}/ws/one`],
     ]);
   });
 
