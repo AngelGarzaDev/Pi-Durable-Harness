@@ -156,9 +156,9 @@ test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN
 	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
 	assert.match(html, /id="notifybar"/, "sidebar carries the notification permission bar (QN3)");
 	assert.match(html, /id="notifyallow"/, "the bar has an Allow button that makes the browser request (QN3)");
-	assert.match(html, /id="notifytest"/, "Settings carries a test-notification button (QN4)");
-	assert.match(app, /getElementById\("notifytest"\)/, "the test button is wired up (QN4)");
-	assert.match(app, /new Notification\("Pi Durable test"/, "the test fires through the real Notification constructor (QN4)");
+	assert.doesNotMatch(html, /id="notifytest"/, "there is no test-notification button (removed by user request, 2026-12-10)");
+	assert.doesNotMatch(app, /getElementById\("notifytest"\)/, "no test-notification button is wired up");
+	assert.doesNotMatch(app, /new Notification\("Pi Durable test"/, "no diagnostic test notification is fired");
 	assert.ok(app.indexOf("new Notification(n.title") < app.indexOf("notifiedKeys.add(n.dedupeKey)"), "a dedupe key is only burned after a successful Notification construction (QN4)");
 	assert.match(app, /console\.warn\("notification failed:/, "constructor failures are surfaced, not swallowed (QN4)");
 });
@@ -167,7 +167,6 @@ test("notification delivery failures surface and first-load titles resolve (QN6)
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
 	assert.match(app, /notification\.onerror/, "live alerts listen for post-creation delivery failure (QN6)");
-	assert.match(app, /test\.onerror/, "the test notification listens for delivery failure too (QN6)");
 	assert.match(app, /console\.warn\("notification error:/, "onerror failures are surfaced, not swallowed (QN6)");
 	assert.match(app, /notifiedKeys\.delete\(n\.dedupeKey\)/, "a failed delivery releases its dedupe key so a later update can retry (QN6)");
 	assert.match(app, /notifyDeniedPendingSignature\(attentionById, openId\)/, "denied permission is reported for background pending chats (QN6)");
