@@ -469,7 +469,7 @@ const server = createServer(async (req, res) => {
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload() {
 	const info = modelInfo(models, settings.modelId, providerOf(settings));
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow() };
+	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow(), version: config.version, gitSha: config.gitSha };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
