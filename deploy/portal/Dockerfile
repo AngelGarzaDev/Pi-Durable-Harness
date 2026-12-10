@@ -8,6 +8,13 @@ FROM python:3.12-slim
 ARG APP_UID=1000
 ARG APP_GID=1000
 ARG PORTAL_VERSION=4.0.3
+# AU1 version identity (docs/AUTO-UPDATE.md): compose/CI pass PDW_VERSION/GIT_SHA; defaults label local builds dev/unknown.
+ARG PDW_VERSION=dev
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="pi-durable-web-portal" \
+      org.opencontainers.image.version="${PDW_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN pip install "portal-mcp-server==${PORTAL_VERSION}" \
  && groupadd -g ${APP_GID} portal && useradd -u ${APP_UID} -g ${APP_GID} -d /state -M -s /usr/sbin/nologin portal \

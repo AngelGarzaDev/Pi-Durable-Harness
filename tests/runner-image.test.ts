@@ -22,6 +22,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dockerfile = readFileSync(join(repoRoot, "Dockerfile"), "utf8");
 const compose = readFileSync(join(repoRoot, "compose.yaml"), "utf8");
 const prodCompose = readFileSync(join(repoRoot, "deploy/production/compose.yaml"), "utf8");
+const portalDockerfile = readFileSync(join(repoRoot, "deploy/portal/Dockerfile"), "utf8");
 
 function runnerBlock(yaml: string): string {
 	return yaml.slice(yaml.indexOf("\n  runner:"));
@@ -43,4 +44,46 @@ test("Dockerfile does not set a file capability on bwrap (bwrap refuses non-setu
 	assert.doesNotMatch(dockerfile, /^\s*(?:RUN|&&).*\bsetcap\b/m, "no setcap invocation in the Dockerfile (reverted PR #107 approach)");
 	assert.doesNotMatch(dockerfile, /libcap2-bin/, "libcap2-bin no longer needed at build time");
 	assert.match(dockerfile, /bubblewrap/, "bubblewrap is installed for the sandbox");
+});
+
+// AU1 (docs/AUTO-UPDATE.md): every image carries its build identity as OCI labels so the host
+// updater (AU3) and `docker image inspect` can tell what is running without a socket or login.
+function count(haystack: string, needle: string): number {
+	return haystack.split(needle).length - 1;
+}
+
+function stageBlock(name: string): string {
+	const stages = dockerfile.split(/^FROM /m);
+	const stage = stages.find((s) => new RegExp(`\\bAS ${name}\\b`).test(s.split("\n")[0] ?? ""));
+	assert.ok(stage, `Dockerfile stage ${name} exists`);
+	return stage;
+}
+
+test("AU1: app/runner/browser stages stamp PDW_VERSION/GIT_SHA args, OCI labels and ENV", () => {
+	for (const [stage, title] of [["app", "pi-durable-web-app"], ["runner", "pi-durable-web-runner"], ["browser", "pi-durable-web-browser"]] as const) {
+		const block = stageBlock(stage);
+		assert.match(block, /^ARG PDW_VERSION=dev$/m, `${stage}: PDW_VERSION arg defaults to dev`);
+		assert.match(block, /^ARG GIT_SHA=unknown$/m, `${stage}: GIT_SHA arg defaults to unknown`);
+		assert.match(block, new RegExp(`org\\.opencontainers\\.image\\.title="${title}"`), `${stage}: OCI title label`);
+		assert.match(block, /org\.opencontainers\.image\.version="\$\{PDW_VERSION\}"/, `${stage}: OCI version label from PDW_VERSION`);
+		assert.match(block, /org\.opencontainers\.image\.revision="\$\{GIT_SHA\}"/, `${stage}: OCI revision label from GIT_SHA`);
+		assert.match(block, /^ENV PDW_VERSION=\$\{PDW_VERSION\} GIT_SHA=\$\{GIT_SHA\}$/m, `${stage}: ENV carries the stamped identity into the container`);
+	}
+});
+
+test("AU1: portal Dockerfile stamps the same identity", () => {
+	assert.match(portalDockerfile, /^ARG PDW_VERSION=dev$/m, "portal: PDW_VERSION arg defaults to dev");
+	assert.match(portalDockerfile, /^ARG GIT_SHA=unknown$/m, "portal: GIT_SHA arg defaults to unknown");
+	assert.match(portalDockerfile, /org\.opencontainers\.image\.title="pi-durable-web-portal"/, "portal: OCI title label");
+	assert.match(portalDockerfile, /org\.opencontainers\.image\.version="\$\{PDW_VERSION\}"/, "portal: OCI version label from PDW_VERSION");
+	assert.match(portalDockerfile, /org\.opencontainers\.image\.revision="\$\{GIT_SHA\}"/, "portal: OCI revision label from GIT_SHA");
+	assert.match(portalDockerfile, /^ENV PDW_VERSION=\$\{PDW_VERSION\} GIT_SHA=\$\{GIT_SHA\}$/m, "portal: ENV carries the stamped identity");
+});
+
+test("AU1: every compose build passes PDW_VERSION/GIT_SHA build args", () => {
+	// compose.yaml builds all four services; deploy/production/compose.yaml builds app/runner/browser.
+	assert.equal(count(compose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 4, "compose.yaml: all 4 services pass PDW_VERSION");
+	assert.equal(count(compose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 4, "compose.yaml: all 4 services pass GIT_SHA");
+	assert.equal(count(prodCompose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 3, "production compose: all 3 services pass PDW_VERSION");
+	assert.equal(count(prodCompose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 3, "production compose: all 3 services pass GIT_SHA");
 });
