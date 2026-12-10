@@ -362,3 +362,26 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `agent/d-avc-feat-push`).
 - PR #251 untouched; prod 8787/8790 untouched; no deploys;
   `origin/main` untouched.
+
+## agent_d follow-up — avcd client EPIPE fix (2026-12-10)
+
+- Dry-run buglet root-caused: `avcdRequest` used the default global
+  HTTP agent (keep-alive pooling). The worker runs the test command
+  via `spawnSync` (~2 min event-loop block); the server closes the
+  pooled socket at its 5s idle timeout; the worker's cleanup DELETE
+  then wrote to the stale socket -> EPIPE (daemon log showed no
+  DELETE received, daemon stayed healthy).
+- Reproduction on htpc (pre-fix): `avcdRequest` GET /health OK,
+  block the event loop 7s (`Atomics.wait`, simulating spawnSync),
+  second GET /health failed with `write EPIPE`.
+- Fix `f1f4cff` (merged `f2d273e`): `agent: false` in
+  `avcdClient` (fresh connection per request) with an explanatory
+  comment. New `test/avcd-client.test.ts` (2 tests: server sees one
+  connection per request; 404 error remap to exit 2). Local targeted
+  suites pass: avcd-client 2, avcd 5, checkpoint 5.
+- Verified on htpc at `f2d273e`: pull + build, reproduction now
+  passes (second request OK).
+- Trial blockers unchanged: piagent LLM login and htpc GitHub push
+  credential for `avc-trial` exports (both user-terminal only).
+  PR #251 untouched; prod 8787/8790 untouched; `origin/main`
+  untouched.
