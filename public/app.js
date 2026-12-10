@@ -14,7 +14,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded } from "./notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
 import { agentsCountText } from "./agents-count.js";
@@ -195,6 +195,14 @@ function fireNotifications(list, chatId) {
 				window.focus();
 				if (chatId != null && chatId !== openId) ws.send(JSON.stringify({ type: "open", conversationId: chatId }));
 				notification.close();
+			};
+			// QN6: a failure after creation (browser/OS refuses display) fires onerror, not the
+			// constructor catch — surface it too, and release the dedupe key so a later attention
+			// update that counts the item as newly appeared can retry instead of staying silent.
+			notification.onerror = (event) => {
+				console.warn("notification error:", event, n.dedupeKey);
+				notifiedKeys.delete(n.dedupeKey);
+				setStatus("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
 			};
 		} catch (err) {
 			// QN4: never swallow this silently — a throwing constructor is exactly the failure that
@@ -442,6 +450,9 @@ let attentionById = {};
 // chat was still open is skipped then (open-chat path), so on the first update after the user
 // switches away it must count as newly appeared for notifications, or it would never fire.
 let attentionOpenId = null;
+// QN6: signature of background pending keys already reported as "notifications blocked"
+// (permission denied). Prevents the status line repeating on every attention update.
+let deniedNotifyStatusSig = "";
 // UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
 // next to their name until opened. Persisted in this browser only; the working map stays server-pure.
 const unreadKey = "pdw-unread-chats";
@@ -471,10 +482,24 @@ function noteAttentionMap(next) {
 	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") {
 		// QN3: a background chat is waiting but notifications would be blocked — surface the
 		// permission request (the Allow click is the user gesture browsers require).
+		// QN6: permission "denied" cannot be re-prompted and maybeShowNotifyBar correctly hides
+		// the Allow bar for it — but then nothing said anything at all. Report it in the status
+		// line instead, deduped by the pending-keys signature so every attention update does
+		// not repeat the same message.
+		const deniedSig = "Notification" in window && Notification.permission === "denied" ? notifyDeniedPendingSignature(attentionById, openId) : "";
+		if (deniedSig) {
+			if (deniedSig !== deniedNotifyStatusSig) {
+				deniedNotifyStatusSig = deniedSig;
+				setStatus("Browser notifications are blocked for this site — a chat is waiting for you, but alerts cannot show. Allow notifications in your browser's site settings for this origin, then they will work here.");
+			}
+			return;
+		}
+		deniedNotifyStatusSig = "";
 		const hasBackgroundPending = Object.entries(attentionById).some(([id, entry]) => String(id) !== String(openId) && ((entry?.questions?.length ?? 0) > 0 || (entry?.pushes?.length ?? 0) > 0));
 		if (hasBackgroundPending) maybeShowNotifyBar();
 		return;
 	}
+	deniedNotifyStatusSig = ""; // QN6: no longer blocked, so a future denial reports afresh
 	for (const [id, entry] of Object.entries(attentionById)) {
 		if (String(id) === String(openId)) continue; // the open chat's card + notifyPending cover it
 		const known = lastChats.find((c) => String(c.id) === id);
@@ -724,6 +749,9 @@ function handleMessage(e) {
 		ws.send(JSON.stringify({ type: "schedules" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
+		// QN6: store the chat list before handling attention, or a first-load notification
+		// for a background chat finds no title yet and falls back to "Pi Durable".
+		if (Array.isArray(msg.chats)) lastChats = msg.chats;
 		noteWorkingMap(workingByIdFromChats(msg.chats));
 		noteAttentionMap(msg.attention ?? {});
 		renderChats(msg.chats, msg.granted, msg.pinned);
@@ -923,7 +951,7 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 	if (permission === "default") {
 		try { permission = await Notification.requestPermission(); } catch { return; }
 	}
-	if (permission !== "granted") { setStatus("Browser notifications stay off until permission is granted."); return; }
+	if (permission !== "granted") { setStatus(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted."); return; }
 	notifyBox.checked = true;
 	localStorage.setItem("pdw.notify", "1");
 	setStatus("Browser notifications on — we'll alert you when a chat is waiting.");
@@ -949,6 +977,7 @@ if (notifyTestBtn) notifyTestBtn.onclick = async () => {
 	try {
 		const test = new Notification("Pi Durable test", { body: "Test notification — background question alerts use this same path.", tag: `pdw-test-${Date.now()}` });
 		test.onclick = () => test.close();
+		test.onerror = (event) => { console.warn("test notification error:", event); setStatus("Test notification failed to deliver — your browser/OS refused to display it; check notification settings for this browser and site (Focus / Do Not Disturb)."); }; // QN6
 		setStatus(`Test notification sent (permission granted, pref ${notifyBox.checked ? "on" : "OFF — turn on Browser notifications in Settings"}). If nothing appeared, your browser/OS is suppressing notifications for this browser (check Focus / Do Not Disturb and OS notification settings).`);
 	} catch (err) {
 		console.warn("test notification failed:", err);

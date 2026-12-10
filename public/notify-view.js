@@ -119,3 +119,23 @@ export function notifyPromptNeeded(ctx) {
 	if (permission === "granted") return !enabled;
 	return permission === "default";
 }
+
+/**
+ * QN6: fingerprint of the pending keys in background (non-open) chats, used to dedupe the
+ * "notifications are blocked for this site" status line: permission "denied" cannot be
+ * re-prompted via the API and the Allow bar must stay hidden, so without this the page
+ * would say nothing when a background chat is waiting. Returns "" when nothing is pending
+ * in the background (or the map is missing/malformed). Map and plain-object tolerant,
+ * like attentionLiveKeys. attention: server attention map; openId: currently open chat id.
+ */
+export function notifyDeniedPendingSignature(attention, openId) {
+	const keys = [];
+	const entries = attention instanceof Map ? attention.entries() : attention && typeof attention === "object" ? Object.entries(attention) : [];
+	for (const [id, entry] of entries) {
+		if (String(id) === String(openId)) continue;
+		if (Array.isArray(entry?.questions)) for (const q of entry.questions) if (q && typeof q.key === "string" && q.key !== "") keys.push(`q:${q.key}`);
+		if (Array.isArray(entry?.pushes)) for (const p of entry.pushes) if (p && typeof p.key === "string" && p.key !== "") keys.push(`p:${p.key}`);
+	}
+	keys.sort();
+	return keys.join("|");
+}

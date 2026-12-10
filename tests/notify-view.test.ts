@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
 
 const base = {
 	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
@@ -115,4 +115,17 @@ test("notifyPromptNeeded decides when to surface the in-app permission bar (QN3)
 	assert.equal(notifyPromptNeeded({ permission: "denied", enabled: false }), false, "denied cannot be re-prompted via the API");
 	assert.equal(notifyPromptNeeded({}), false, "no Notification API state: no bar");
 	assert.equal(notifyPromptNeeded(null), false, "missing ctx: no bar");
+});
+
+test("notifyDeniedPendingSignature fingerprints background pending keys only (QN6)", () => {
+	assert.equal(notifyDeniedPendingSignature(null, 1), "", "missing map: no signature");
+	assert.equal(notifyDeniedPendingSignature({}, 1), "", "empty map: no signature");
+	assert.equal(notifyDeniedPendingSignature({ "2": { questions: [], pushes: [] } }, 1), "", "no pending items: no signature");
+	assert.equal(
+		notifyDeniedPendingSignature({ "1": { questions: [q("open")], pushes: [] }, "2": { questions: [q("k2"), q("k1")], pushes: [{ key: "p1" }] } }, 1),
+		"p:p1|q:k1|q:k2",
+		"open chat excluded; remaining keys sorted into a stable signature",
+	);
+	assert.equal(notifyDeniedPendingSignature(new Map([[2, { questions: [q("k2")], pushes: [] }]]), 1), "q:k2", "Map input is tolerated");
+	assert.equal(notifyDeniedPendingSignature({ "2": { questions: [q("k2")], pushes: [] } }, "2"), "", "string open id matches numeric chat id");
 });

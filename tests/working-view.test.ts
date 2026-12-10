@@ -162,3 +162,15 @@ test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN
 	assert.ok(app.indexOf("new Notification(n.title") < app.indexOf("notifiedKeys.add(n.dedupeKey)"), "a dedupe key is only burned after a successful Notification construction (QN4)");
 	assert.match(app, /console\.warn\("notification failed:/, "constructor failures are surfaced, not swallowed (QN4)");
 });
+
+test("notification delivery failures surface and first-load titles resolve (QN6)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /notification\.onerror/, "live alerts listen for post-creation delivery failure (QN6)");
+	assert.match(app, /test\.onerror/, "the test notification listens for delivery failure too (QN6)");
+	assert.match(app, /console\.warn\("notification error:/, "onerror failures are surfaced, not swallowed (QN6)");
+	assert.match(app, /notifiedKeys\.delete\(n\.dedupeKey\)/, "a failed delivery releases its dedupe key so a later update can retry (QN6)");
+	assert.match(app, /notifyDeniedPendingSignature\(attentionById, openId\)/, "denied permission is reported for background pending chats (QN6)");
+	assert.match(app, /blocked for this site/, "the denied status tells the user to fix browser site settings (QN6)");
+	assert.ok(app.indexOf("lastChats = msg.chats") < app.indexOf("noteAttentionMap(msg.attention"), "the chats handler stores chat titles before handling attention, so first-load alerts use the chat name (QN6)");
+});
