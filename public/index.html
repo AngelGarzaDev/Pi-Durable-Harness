@@ -159,7 +159,10 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
-#chats .grant-badge { flex: 0 0 auto; font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
+#chats .grant-badge { flex: 0 0 auto; font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: auto; }
+/* margin-left:auto pushes the GitHub badge to the folder button's right edge;
+   the folder name (flex: 0 1 auto above) and the activity dot after it keep
+   their places at the left */
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
 #chats .chat-row { display: flex; align-items: center; gap: .1rem; }
 /* the title sizes to its text, so the × sits right after the text, not at the row edge */
