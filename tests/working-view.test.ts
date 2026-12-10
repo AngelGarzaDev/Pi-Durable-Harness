@@ -89,3 +89,16 @@ test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
 	assert.match(html, /\.chat-working-dot \{[^}]*flex: 0 0 auto/, "dot never shrinks");
 	assert.match(html, /\.folder-working-dot \{[^}]*flex: 0 0 auto/, "folder dot never shrinks");
 });
+
+test("the folder header shows one pulsing dot per working chat (FOLD1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /const workingChats = group\.chats\.filter\(\(c\) => workingLabelFor\(workingById, c\.id\)\)/, "folder working chats come from the working map");
+	assert.match(app, /for \(const c of workingChats\)/, "one folder dot is rendered per working chat in the folder");
+	assert.match(app, /dot\.className = "folder-working-dot"/, "each per-chat folder marker uses the folder dot style");
+	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate is gone");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /@keyframes pdw-pulse/, "pulse keyframes exist");
+	assert.match(html, /\.folder-working-dot \{[^}]*animation: pdw-pulse/, "folder dot pulses");
+	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-dot \{ animation: none; \}/, "reduced motion stops the pulse");
+});
