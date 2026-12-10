@@ -1,5 +1,8 @@
 # STATE
 
+## Summary (agent_a, 2026-12-10) — folder indicator collapsed-only
+Folder activity indicator regression fixed on branch agent/a-folder-indicator-collapsed (user report): the FSPIN1 aggregated dot now renders only when the folder is collapsed (both `isCollapsed && activityState === ...` branches in public/app.js; expanded folders show per-chat row markers), and a scoped `#chats button.folder .chat-title { flex: 0 1 auto; }` stops the folder name growing full-width so the indicator sits next to the name instead of the button's right edge (long names still truncate). README sidebar sentence updated. Typecheck clean, suite 871/871 on this host. PR/merge pending at time of writing; visual recheck needs owner redeploy from main + reload.
+
 ## Summary (agent_b, 2026-12-10) — open waiting chat blinks
 Open waiting-chat indicator fix MERGED PR #230 (merge 3a76b24, head bfb4911, branch agent/b-open-attention-dot): a chat waiting for the user now shows the blinking dot instead of the working spinner even when it is the open/focused chat, and its folder header blinks instead of spinning (folderAttentionChats/folderActivityState no longer exclude the open chat; row branch is plain if (att)). Targeted 17/17, full suite 871 = 826 pass / 31 known container-env runner fails / 14 skipped; typecheck panics in container (known), no TS source touched. Production pi-durable-web:8787 owner-managed: owner rebuilds/redeploys from main + reloads to pick it up.
 
