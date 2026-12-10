@@ -18,6 +18,7 @@ import { createWorkspaceRemote, syncMainRemote } from "../core/avcdClient.js";
 import { initStore, openStoreDatabase } from "../core/db.js";
 import {
   AvcError,
+  conflictError,
   formatAvcError,
   internalError,
   usageError,
@@ -33,6 +34,7 @@ import {
 } from "../core/land.js";
 import { restoreWorkspace } from "../core/restore.js";
 import { runWorkerLoop, runWorkerOnce } from "../core/worker.js";
+import { rebaseWorkspace } from "../core/rebase.js";
 import type { AdvanceHooks } from "../core/advance.js";
 import { whyLine } from "../core/why.js";
 import { diffSnapshots, listOperations, operationsForPath, showOperation, type OperationRow } from "../core/history.js";
@@ -421,8 +423,39 @@ export function buildProgram(): Command {
     }
   });
 
-  addWs(addJson(program.command("rebase").description("merge current main into the workspace (Phase 3)")))
-    .action(placeholder("rebase"));
+  const rebaseCmd = addWs(addJson(program.command("rebase").description("merge current main into the workspace (Phase 3)")));
+  rebaseCmd.action((options: { json?: boolean; ws?: string }) => {
+    const cfg = readConfig();
+    const store = requireStore(cfg);
+    const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
+    const result = rebaseWorkspace(store, resolved.path, resolved.workspace, {
+      actor: cfg.actor,
+      maxFileBytes: cfg.maxFileBytes,
+      avcdSocket: cfg.avcdSocket,
+      avcdToken: cfg.avcdToken,
+    });
+    if (options.json) {
+      console.log(JSON.stringify({
+        workspace: resolved.workspace.name,
+        baseSnapshotId: result.baseSnapshotId,
+        conflicts: result.conflicts,
+        operations: result.operations,
+      }, null, 2));
+    } else {
+      for (const c of result.conflicts) {
+        console.log(`conflict ${c.reason} ${c.path}`);
+      }
+      if (result.conflicts.length === 0) {
+        console.log(`rebased ${resolved.workspace.name} onto main snapshot ${result.baseSnapshotId}`);
+      }
+    }
+    if (result.conflicts.length > 0) {
+      throw conflictError(
+        `rebase conflicts: ${result.conflicts.map((c) => c.path).join(", ")}`,
+        "rebase_conflict",
+      );
+    }
+  });
 
   addJson(program.command("worker").description("run the landing worker (Phase 3)")
     .option("--once", "handle at most one landing"))
