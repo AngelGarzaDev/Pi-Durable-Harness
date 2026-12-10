@@ -11,10 +11,10 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
-import { notificationsFor, liveKeys } from "./notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { agentsCountText } from "./agents-count.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
@@ -168,23 +168,10 @@ function renderPushes(pushes) {
 		questionsEl.prepend(card);
 	}
 }
-// Shows one browser notification per newly pending question/push while the user is not looking at this
-// chat (BN1 rules in notify-view.js). Called on every view, before lastQuestions/lastPushes advance.
-function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
-	const live = liveKeys(currQuestions, currPushes);
-	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
-	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") return;
-	for (const n of notificationsFor({
-		prevQuestions, prevPushes, currQuestions, currPushes,
-		alreadyNotified: notifiedKeys,
-		permission: Notification.permission,
-		enabled: notifyBox.checked,
-		hidden: document.hidden,
-		focused: document.hasFocus(),
-		chatTitle: titleEl.textContent,
-	})) {
+// Shows the given notifications (BN/QN1); clicking one focuses the window and opens its chat.
+function fireNotifications(list, chatId) {
+	for (const n of list) {
 		notifiedKeys.add(n.dedupeKey);
-		const chatId = openId;
 		try {
 			const notification = new Notification(n.title, { body: n.body, tag: n.tag });
 			notification.onclick = () => {
@@ -196,6 +183,23 @@ function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 			// A racing permission change can make the constructor throw; the card in the page still waits.
 		}
 	}
+}
+// Shows one browser notification per newly pending question/push while the user is not looking at this
+// chat (BN1 rules in notify-view.js). Called on every view, before lastQuestions/lastPushes advance.
+function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
+	const live = liveKeys(currQuestions, currPushes);
+	for (const k of attentionLiveKeys(attentionById)) live.add(k); // QN1: background keys stay deduped too
+	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
+	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") return;
+	fireNotifications(notificationsFor({
+		prevQuestions, prevPushes, currQuestions, currPushes,
+		alreadyNotified: notifiedKeys,
+		permission: Notification.permission,
+		enabled: notifyBox.checked,
+		hidden: document.hidden,
+		focused: document.hasFocus(),
+		chatTitle: titleEl.textContent,
+	}), openId);
 }
 function renderQueued(queued) {
 	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
@@ -410,6 +414,9 @@ let lastPinned = [];
 // Server-tracked working labels by chat id (SWI): rebuilt from every `chats` message and replaced by
 // `chats-working` flips. Only rendering reads it; the browser never sets it from local guesses.
 let workingById = {};
+// QN1: per-chat pending questions/pushes from the server attention map (background chats included).
+// Driven only by chats/chats-working messages; renders the blinking dot and fires notifications.
+let attentionById = {};
 // UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
 // next to their name until opened. Persisted in this browser only; the working map stays server-pure.
 const unreadKey = "pdw-unread-chats";
@@ -425,6 +432,31 @@ function noteWorkingMap(nextById) {
 	for (const id of newlyUnread) unreadById[id] = true;
 	if (newlyUnread.length) saveUnread();
 	workingById = nextById ?? {};
+}
+// Adopt a new attention map: notify for newly pending items in background chats (QN1; the open chat
+// is handled by notifyPending on its view stream), then let renderChats show the blinking dots.
+function noteAttentionMap(next) {
+	const prev = attentionById;
+	attentionById = next && typeof next === "object" && !Array.isArray(next) ? next : {};
+	const live = liveKeys(lastQuestions, lastPushes);
+	for (const k of attentionLiveKeys(attentionById)) live.add(k);
+	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
+	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") return;
+	for (const [id, entry] of Object.entries(attentionById)) {
+		if (String(id) === String(openId)) continue; // the open chat's card + notifyPending cover it
+		const known = lastChats.find((c) => String(c.id) === id);
+		fireNotifications(notificationsFor({
+			prevQuestions: prev?.[id]?.questions ?? [], prevPushes: prev?.[id]?.pushes ?? [],
+			currQuestions: entry?.questions ?? [], currPushes: entry?.pushes ?? [],
+			alreadyNotified: notifiedKeys,
+			permission: Notification.permission,
+			enabled: notifyBox.checked,
+			hidden: document.hidden,
+			focused: document.hasFocus(),
+			chatTitle: known?.title ?? "",
+			isOpenChat: false,
+		}), Number(id));
+	}
 }
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
@@ -528,8 +560,16 @@ function renderChats(chats, granted, pinned) {
 			name.className = "chat-title";
 			name.textContent = (child ? "↳ " : "") + c.title;
 			b.append(name);
-			const wl = workingLabelFor(workingById, c.id);
-			if (wl) {
+			const att = attentionLabelFor(attentionById, c.id);
+			if (att && c.id !== openId) {
+				const dot = document.createElement("span");
+				dot.className = "chat-attention-dot";
+				dot.title = att;
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", att);
+				b.append(dot);
+			} else if (workingLabelFor(workingById, c.id)) {
+				const wl = workingLabelFor(workingById, c.id);
 				const dot = document.createElement("span");
 				dot.className = "chat-working-dot";
 				dot.title = wl;
@@ -651,10 +691,12 @@ function handleMessage(e) {
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
 		noteWorkingMap(workingByIdFromChats(msg.chats));
+		noteAttentionMap(msg.attention ?? {});
 		renderChats(msg.chats, msg.granted, msg.pinned);
 	} else if (msg.type === "chats-working") {
 		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
 		noteWorkingMap(msg.working ?? {});
+		noteAttentionMap(msg.attention ?? {});
 		if (lastChats.length) renderChats();
 	}
 	else if (msg.type === "voice") {

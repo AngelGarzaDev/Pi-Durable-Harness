@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, unreadIdsFromWorkingFlip } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, unreadIdsFromWorkingFlip, attentionLabelFor } from "../public/working-view.js";
 
 test("workingText shows a server label and hides when idle", () => {
 	assert.equal(workingText("Working… running write"), "Working… running write");
@@ -124,4 +124,29 @@ test("the sidebar renders a solid unread dot next to the chat name and clears it
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	assert.match(html, /\.chat-unread-dot \{[^}]*flex: 0 0 auto[^}]*background: var\(--accent\)/, "unread dot is a solid filled flex item");
 	assert.doesNotMatch(html, /\.chat-unread-dot \{[^}]*animation:/, "unread dot is solid, not animated");
+});
+
+test("attentionLabelFor labels a pending question/push and ignores odd shapes (QN1)", () => {
+	assert.equal(attentionLabelFor({ "2": { questions: [{ key: "k", question: "Which?" }], pushes: [] } }, 2), "Waiting for your answer");
+	assert.equal(attentionLabelFor({ "2": { questions: [], pushes: [{ key: "p" }] } }, "2"), "Waiting for your approval");
+	assert.equal(attentionLabelFor({ "2": true }, 2), "Waiting for your input");
+	assert.equal(attentionLabelFor(new Map([[3, { questions: [{ key: "k" }], pushes: [] }]]), 3), "Waiting for your answer");
+	assert.equal(attentionLabelFor({ "2": { questions: [], pushes: [] } }, 2), null);
+	assert.equal(attentionLabelFor({ "2": { questions: "nope" } }, 2), null);
+	assert.equal(attentionLabelFor(null, 2), null);
+	assert.equal(attentionLabelFor(undefined, 2), null);
+});
+
+test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /attentionLabelFor\(attentionById, c\.id\)/, "row checks the attention map");
+	assert.match(app, /dot\.className = "chat-attention-dot"/, "awaiting chat gets the blinking dot");
+	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-unread-dot"), "blinking dot takes precedence over the steady unread dot");
+	assert.match(app, /noteAttentionMap\(msg\.attention/, "both chats and chats-working feed the attention map");
+	assert.match(app, /isOpenChat: false/, "background-chat notifications are not suppressed by a focused tab");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
+	assert.match(html, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
+	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
 });

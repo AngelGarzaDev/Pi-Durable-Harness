@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notificationsFor, liveKeys, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
 
 const base = {
 	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
@@ -85,4 +85,24 @@ test("the wiring exists: opt-in checkbox, view-handler call, click-to-open, serv
 	assert.match(app, /requestPermission\(\)/, "permission is requested from the toggle gesture");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	assert.match(server, /"notify-view\.js"/, "notify-view.js is in PUBLIC_FILES so the import does not 404");
+});
+
+test("a background chat notifies even while the tab is visible and focused (QN1)", () => {
+	const ctx = { ...base, hidden: false, focused: true, currQuestions: [q("k9")], chatTitle: "Other chat" };
+	assert.equal(notificationsFor(ctx).length, 0, "open chat: visible+focused is looking at it, no notification");
+	const out = notificationsFor({ ...ctx, isOpenChat: false });
+	assert.equal(out.length, 1, "different chat open: the user is not looking at this one, notify");
+	assert.equal(out[0]?.title, "Other chat");
+	assert.equal(out[0]?.body, "Which colour?");
+	assert.equal(notificationsFor({ ...ctx, isOpenChat: false, permission: "denied" }).length, 0, "denied still suppresses");
+});
+
+test("attentionLiveKeys unions the dedupe keys of a server attention map (QN1)", () => {
+	assert.deepEqual([...attentionLiveKeys(null)], []);
+	assert.deepEqual([...attentionLiveKeys({})], []);
+	assert.deepEqual(
+		[...attentionLiveKeys({ "2": { questions: [q("k1")], pushes: [{ key: "p1" }] }, "3": { questions: [], pushes: [] } })].sort(),
+		["p:p1", "q:k1"],
+	);
+	assert.deepEqual([...attentionLiveKeys(new Map([[2, { questions: [q("k2")], pushes: [] }]]))], ["q:k2"]);
 });
