@@ -1,16 +1,16 @@
 # STATE
 
-## Current (agent_b, branch agent/b-keep-going-default)
-- Keep-going default (on, 1 round, unless explicitly off) verified green on TrueNAS at 83aec00: typecheck clean, targeted 48/48, full suite 702/690 pass/0 fail/12 skipped. Ready to merge PR #148.
-- This branch also carries 3 docs-only PLAN todos (SWI, SQ, BN) from earlier user requests — noted in PR body.
+## Current (agent_b, branch agent/b-pi-upgrade-1.9)
+- Task: upgrade Pi packages 1.6.0 -> 1.9.0 so Muse Ember 1.1 (`muse-ember-1.1`, Meta, 2026-12-08) appears in the picker. pi-ai/pi-durable/chord/pi-mcp are version-locked; all four go to 1.9.0.
+- PLAN claim added. Next: bump package.json versions, `npm install`, typecheck, fix 1.6->1.9 API breaks, full tests.
 
 ## Next step
-- Push these docs, merge PR #148 with the verified head sha, then start SWI1/SQ1/BN1 on their own branch when the user asks. Do not touch harness or llama_cpp containers.
+- After tests pass locally: verify typecheck + full suite in a node:24 container on TrueNAS, push branch, PR + merge (deploys run from main only, WORKFLOW rule 8), then fresh dev-verify deploy and extensive live testing (model list, login, live Ember 1.1 chat if a Meta key is on the dev stack). Never touch harness (pi-durable-web-*-1), prod, or llama_cpp containers.
 
 ## How to run / test
-- Targeted: node --import tsx --test tests/chat-folder.test.ts tests/folder-rules.test.ts tests/keep-going*.test.ts
-- Full: npm run typecheck && npm test on a normal host (chat container lacks /proc + bwrap); TrueNAS node:24 one-off with cp -a /src/. /w/ works.
+- Local: `npm run typecheck && npm test` (npm works via the proxy here; some runner/bwrap tests may fail locally as on clean main — see NOTES).
+- TrueNAS: SSH tool, host `truenas`, user piagent has passwordless sudo for docker. Dev checkout: ~/Pi-Durable-Web-Dev-Verify-fresh, project pi-durable-web-dev-verify, port 18787. ALWAYS `docker compose -p pi-durable-web-dev-verify` there (plain compose targets the harness project!).
 
 ## Known / needs user
-- Android work: committed in worktree .tmp-android-wt as 1eb9025 (agent/b-android-mcp); stash@{0} duplicate left in place. Do not pop onto other branches.
-- .tmp-android-wt/ is untracked in this checkout — never commit it.
+- Live Ember 1.1 call needs a Meta API key on the dev stack (Settings -> Provider keys, or stored key). Without it, verify the model appears in the picker and a call fails only on auth, not "Unknown model".
+- .tmp-android-wt/ is untracked in this checkout - never commit it.

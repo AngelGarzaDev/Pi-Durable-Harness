@@ -1,5 +1,8 @@
 # PLAN
 
+## Upgrade Pi packages 1.6.0 -> 1.9.0 for Muse Ember 1.1 (agent_b, branch agent/b-pi-upgrade-1.9) [~] agent_b agent/b-pi-upgrade-1.9
+Goal: `muse-ember-1.1` (Meta, released 2026-12-08) in the model picker. It is in pi-ai 1.9.0's catalog, not 1.6.0's; pi-durable/chord/pi-mcp are version-locked with pi-ai, so all four move together to 1.9.0. Files: package.json, package-lock.json, any src/ fixes for 1.6->1.9 API changes, tests if behaviour changes, docs/NOTES.md + STATE.md. Verify: `npm run typecheck && npm test` locally and in a node:24 container on TrueNAS, then (per WORKFLOW rule 8, deploys from main only) PR + merge, fresh dev-verify deploy (`docker compose -p pi-durable-web-dev-verify down -v` in the dev checkout only, then `up -d --build`; harness/prod/llama_cpp untouched), healthz, model list contains muse-ember-1.1, live Ember 1.1 chat if a Meta key is available on the dev stack. No own-code model list changes expected.
+
 ## REA allowlist prune (agent_b, branch agent/b-rea-allowlist)
 - [x] agent_b agent/b-rea-allowlist RL1 DONE 2026-12-08: dropped CLI-only `analyze`/`capabilities` (16→14, both inert — not advertised by `rea mcp` tools/list). Files: src/rea.ts, tests/rea.test.ts, docs/DESIGN.md, docs/NOTES.md. Verify: tools/list intersection 14/14, typecheck clean, `npm test` 691 tests 688 pass 0 fail 3 skipped.
 
