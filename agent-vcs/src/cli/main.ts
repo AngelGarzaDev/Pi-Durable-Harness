@@ -14,13 +14,14 @@
 import { Command, CommanderError } from "commander";
 import pkg from "../../package.json" with { type: "json" };
 import { readConfig, requireStore } from "../core/config.js";
-import { initStore } from "../core/db.js";
+import { initStore, openStoreDatabase } from "../core/db.js";
 import {
   AvcError,
   formatAvcError,
   internalError,
   usageError,
 } from "../core/errors.js";
+import { abandonWorkspace, createWorkspace, importTree, listWorkspaceRows } from "../core/workspaces.js";
 
 type Action = (this: Command, ...args: unknown[]) => void;
 
@@ -66,19 +67,61 @@ export function buildProgram(): Command {
 
   addJson(program.command("import").description("scan a directory as the first snapshot of main")
     .argument("<dir>").option("--force", "replace main if it exists")
-    .option("--git-sha <sha>", "git sha this snapshot came from (Phase 3)"))
-    .action(placeholder("import"));
+    .option("--git-sha <sha>", "git sha this snapshot came from (recorded; see T3.6)"))
+    .action((dir: string, options: { json?: boolean; force?: boolean; gitSha?: string }) => {
+      const cfg = readConfig();
+      const store = requireStore(cfg);
+      const result = importTree(store, dir, {
+        ...(options.force === true ? { force: true } : {}),
+        ...(options.gitSha ? { gitSha: options.gitSha } : {}),
+        maxFileBytes: cfg.maxFileBytes,
+      });
+      if (options.json) {
+        console.log(JSON.stringify(result));
+      } else {
+        console.log(`main snapshot ${result.snapshotId}: ${result.fileCount} files from ${result.dir}`);
+      }
+    });
 
   const ws = program.command("ws").description("workspaces");
   addJson(ws.command("create").description("register a workspace based on current main")
     .argument("<name>").requiredOption("--actor <a>", "actor for the workspace")
     .requiredOption("--path <dir>", "directory to materialize into"))
-    .action(placeholder("ws create"));
+    .action((name: string, options: { json?: boolean; actor: string; path: string }) => {
+      const store = requireStore(readConfig());
+      const result = createWorkspace(store, { name, actor: options.actor, path: options.path });
+      if (options.json) {
+        console.log(JSON.stringify({
+          name: result.workspace.name,
+          path: result.workspace.path,
+          baseSnapshotId: result.baseSnapshotId,
+          snapshotId: result.snapshotId,
+          fileCount: result.fileCount,
+        }));
+      } else {
+        console.log(`workspace ${result.workspace.name} at ${result.workspace.path} (base ${result.baseSnapshotId}, ${result.fileCount} files)`);
+      }
+    });
   addJson(ws.command("list").description("list workspaces"))
-    .action(placeholder("ws list"));
+    .action((options: { json?: boolean }) => {
+      const store = requireStore(readConfig());
+      const db = openStoreDatabase(store);
+      try {
+        const rows = listWorkspaceRows(db);
+        if (options.json) {
+          console.log(JSON.stringify(rows));
+        } else {
+          for (const r of rows) console.log(`${r.name}\t${r.status}\t${r.path}\tbase=${r.base_snapshot_id}`);
+        }
+      } finally { db.close(); }
+    });
   addJson(ws.command("abandon").description("mark a workspace abandoned")
     .argument("<name>"))
-    .action(placeholder("ws abandon"));
+    .action((name: string, options: { json?: boolean }) => {
+      const result = abandonWorkspace(requireStore(readConfig()), name);
+      if (options.json) console.log(JSON.stringify(result));
+      else console.log(`workspace ${result.name} abandoned`);
+    });
 
   addWs(addJson(program.command("record").description("record file changes as operations")
     .argument("[paths...]").option("--session <s>").option("--entry <e>")
