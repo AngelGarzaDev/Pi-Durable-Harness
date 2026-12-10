@@ -22,6 +22,7 @@ import {
   usageError,
 } from "../core/errors.js";
 import { createSnapshot, recordChanges, workspaceStatus } from "../core/record.js";
+import { diffSnapshots, listOperations, operationsForPath, showOperation, type OperationRow } from "../core/history.js";
 import { abandonWorkspace, createWorkspace, importTree, listWorkspaceRows, resolveWorkspace } from "../core/workspaces.js";
 
 type Action = (this: Command, ...args: unknown[]) => void;
@@ -43,6 +44,11 @@ function addJson(cmd: Command): Command {
 
 function addWs(cmd: Command): Command {
   return cmd.option("--ws <name>", "workspace name (path from the database)");
+}
+
+function formatOperationLine(op: OperationRow): string {
+  const tool = op.tool_name ? ` tool=${op.tool_name}` : "";
+  return `#${op.id} ${op.kind} ${op.path} ${op.actor} ${op.ts}${tool}`;
 }
 
 export function buildProgram(): Command {
@@ -186,19 +192,82 @@ export function buildProgram(): Command {
   addJson(program.command("log").description("list operations, newest first")
     .option("--path <p>").option("--session <s>").option("--actor <a>")
     .option("--limit <n>"))
-    .action(placeholder("log"));
+    .action((options: { json?: boolean; path?: string; session?: string; actor?: string; limit?: string }) => {
+      const store = requireStore(readConfig());
+      let limit: number | null = null;
+      if (options.limit !== undefined) {
+        limit = Number(options.limit);
+        if (!Number.isSafeInteger(limit) || limit <= 0) {
+          throw usageError(`--limit must be a positive integer, got ${JSON.stringify(options.limit)}`);
+        }
+      }
+      const operations = listOperations(store, {
+        path: options.path ?? null,
+        sessionId: options.session ?? null,
+        actor: options.actor ?? null,
+        limit,
+      });
+      if (options.json) console.log(JSON.stringify({ operations }));
+      else for (const op of operations) console.log(formatOperationLine(op));
+    });
 
   addJson(program.command("history").description("all operations on one path, oldest first")
     .argument("<path>"))
-    .action(placeholder("history"));
+    .action((path: string, options: { json?: boolean }) => {
+      const store = requireStore(readConfig());
+      const operations = operationsForPath(store, path);
+      if (options.json) console.log(JSON.stringify({ path, operations }));
+      else for (const op of operations) console.log(formatOperationLine(op));
+    });
 
   addJson(program.command("show").description("one operation's details plus a unified diff")
     .argument("<op-id>"))
-    .action(placeholder("show"));
+    .action((opId: string, options: { json?: boolean }) => {
+      const store = requireStore(readConfig());
+      if (!/^\d+$/.test(opId) || Number(opId) < 1) {
+        throw usageError(`invalid operation id ${JSON.stringify(opId)}`);
+      }
+      const result = showOperation(store, Number(opId));
+      if (options.json) {
+        console.log(JSON.stringify(result));
+      } else {
+        const op = result.operation;
+        console.log(`operation ${op.id}: ${op.kind} ${op.path}`);
+        console.log(`actor: ${op.actor}`);
+        console.log(`ts: ${op.ts}`);
+        console.log(`mode: ${op.mode ?? "-"}`);
+        console.log(`old: ${op.old_hash ?? "-"}`);
+        console.log(`new: ${op.new_hash ?? "-"}`);
+        console.log(
+          `source: ${op.source}` +
+            (op.session_id ? ` session=${op.session_id}` : "") +
+            (op.entry_id ? ` entry=${op.entry_id}` : "") +
+            (op.tool_name ? ` tool=${op.tool_name}` : "") +
+            (op.tool_call_id ? ` call=${op.tool_call_id}` : ""),
+        );
+        if (result.diff !== "") process.stdout.write(result.diff);
+        else console.log("(no content change)");
+      }
+    });
 
   addJson(program.command("diff").description("diff between two snapshots (main is accepted)")
     .argument("<snap-a>").argument("<snap-b>").option("--stat"))
-    .action(placeholder("diff"));
+    .action((snapA: string, snapB: string, options: { json?: boolean; stat?: boolean }) => {
+      const store = requireStore(readConfig());
+      const result = diffSnapshots(store, snapA, snapB);
+      if (options.json) {
+        console.log(JSON.stringify(result));
+      } else if (options.stat === true) {
+        for (const f of result.files) console.log(`${f.path} +${f.insertions} -${f.deletions}`);
+        console.log(
+          `${result.stat.filesChanged} file(s) changed, ${result.stat.insertions} insertions(+), ${result.stat.deletions} deletions(-)`,
+        );
+      } else if (result.files.length === 0) {
+        console.log("no differences");
+      } else {
+        for (const f of result.files) process.stdout.write(f.diff);
+      }
+    });
 
   addWs(addJson(program.command("why").description("the operation that last wrote <path>:<line>")
     .argument("<path:line>")))

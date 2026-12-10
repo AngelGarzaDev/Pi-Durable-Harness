@@ -38,9 +38,9 @@ describe("avc cli scaffold (T1.1)", () => {
   });
 
   it("with AVC_STORE set, a scaffold command reports not implemented (exit 5)", () => {
-    const r = runAvc(["status"], { ...process.env, AVC_STORE: "/tmp/avc-test-store" });
+    const r = runAvc(["worker"], { ...process.env, AVC_STORE: "/tmp/avc-test-store" });
     expect(r.status).toBe(5);
-    expect(r.stderr).toContain("avc: internal: command not implemented yet: status");
+    expect(r.stderr).toContain("avc: internal: command not implemented yet: worker");
   });
 
   it("init-store twice succeeds, --json prints one JSON object (T1.2)", () => {
