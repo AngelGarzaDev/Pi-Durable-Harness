@@ -152,7 +152,7 @@ export const ReviewTask = defineTask<ReviewInput, ReviewState, YieldDecision, ob
 				verdict = { kind: "error", notes: error instanceof Error ? error.message : String(error) };
 			}
 			await runtime.commit(async (tx) => {
-				await handle.submit(tx, {
+				await handle.admit(tx, {
 					type: "write",
 					entry: { kind: ANSWER_REVIEW_KIND, data: { verdict: verdict.kind, notes: "notes" in verdict ? verdict.notes : "", reviewer } },
 				});
@@ -180,7 +180,7 @@ export function reviewExtension(settings: ReviewSettings) {
 					const text = textOf(latest?.model?.[0]);
 					if (!text || text.startsWith(REVIEW_MARK)) return undefined;
 					const review = settings.get(api.conversationId);
-					return { tasks: [hookTask(ReviewTask, { request: text, answer: answerText(answer), ...(review.reviewerModel ? { reviewerModel: review.reviewerModel } : {}), ...(review.reviewerProvider ? { reviewerProvider: review.reviewerProvider } : {}) })] };
+					return { kind: "tasks", tasks: [hookTask(ReviewTask, { request: text, answer: answerText(answer), ...(review.reviewerModel ? { reviewerModel: review.reviewerModel } : {}), ...(review.reviewerProvider ? { reviewerProvider: review.reviewerProvider } : {}) })] };
 				},
 			}),
 		],

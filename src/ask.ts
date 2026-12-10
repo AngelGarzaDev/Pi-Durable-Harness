@@ -41,10 +41,10 @@ export const askTool = defineTool<typeof AskParameters, AskDetails, AskCheckpoin
 		const key = await api.memo("ask.key", crypto.randomUUID(), context);
 		if (api.wake !== undefined) {
 			const state = await api.readSignal(AnswerSignal, key, context);
-			if (state !== undefined && "value" in state) {
+			if (state !== undefined && state.kind === "value") {
 				return { output: [{ type: "text", text: `The user answered: ${state.value.text}` }] };
 			}
-			if (state !== undefined && "expired" in state) {
+			if (state !== undefined && state.kind === "expired") {
 				return { output: [{ type: "text", text: "The user did not answer in time." }], isError: true };
 			}
 			return { output: [{ type: "text", text: "No answer was recorded." }], isError: true };
@@ -52,11 +52,10 @@ export const askTool = defineTool<typeof AskParameters, AskDetails, AskCheckpoin
 		const details: AskDetails = { question: args.question, options: [...(args.options ?? [])], key };
 		await api.details(details, context);
 		return {
-			sleep: {
-				checkpoint: { key },
-				signals: [AnswerSignal.key(key)],
-				until: api.now() + ASK_TIMEOUT_MS,
-			},
+			kind: "sleep",
+			checkpoint: { key },
+			signals: [AnswerSignal.key(key)],
+			until: api.now() + ASK_TIMEOUT_MS,
 		};
 	},
 });

@@ -53,14 +53,17 @@ test("per-chat override: set, read, clear back to inherit", () => {
 
 test("reasoning models support more than off; non-reasoning only off; clamp falls back", () => {
 	const m = models();
-	const sonnet = modelInfo(m, "claude-sonnet-4-5", "anthropic");
-	assert.ok(sonnet);
-	assert.ok(sonnet.thinkingLevels?.includes("off"));
-	const raw = m.getModel("anthropic", sonnet.id)!;
+	// claude-sonnet-4-5 and gpt-4 were dropped from the pi-ai 1.9 catalog; haiku-5-5 is reasoning with an
+	// explicit "high" level, gpt-4.1 is non-reasoning (only "off").
+	const reasoning = modelInfo(m, "claude-haiku-5-5", "anthropic");
+	assert.ok(reasoning);
+	assert.ok(reasoning.thinkingLevels?.includes("off"));
+	assert.ok((reasoning.thinkingLevels?.length ?? 0) > 1);
+	const raw = m.getModel("anthropic", reasoning.id)!;
 	assert.equal(clampThinkingLevel(raw, "high"), "high");
-	const gpt4 = m.getModel("openai", "gpt-4")!;
-	assert.deepEqual(getSupportedThinkingLevels(gpt4), ["off"]);
-	assert.equal(clampThinkingLevel(gpt4, "high"), "off");
+	const plain = m.getModel("openai", "gpt-4.1")!;
+	assert.deepEqual(getSupportedThinkingLevels(plain), ["off"]);
+	assert.equal(clampThinkingLevel(plain, "high"), "off");
 });
 test("workspace config can override thinking and resolveSettings layers it", () => {
 	const m = models();
