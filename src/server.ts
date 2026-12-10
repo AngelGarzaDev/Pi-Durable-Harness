@@ -21,7 +21,7 @@ import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus,
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
-import { scopeFor } from "./confine.js";
+import { privateFolderFor, scopeFor } from "./confine.js";
 import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
@@ -128,7 +128,7 @@ type ClientMessage =
 const config = loadConfig();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet), (id) => browserOn(folderOf(id)));
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, workspaceConfigs[effectiveFolderOf(id)]?.internet), (id) => browserOn(effectiveFolderOf(id)));
 // Key status for every provider, in one payload (anthropic field kept for older clients).
 async function authPayload() {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
@@ -185,14 +185,22 @@ function effectiveInstructions(id: unknown): string {
 	const folder = chatFolders[key];
 	return combineInstructions(folder ? folderRules.get(folder) : undefined, chatInstructions[key]);
 }
-// The workspace location for a chat (always sent, so editing AGENTS.md cannot remove it).
+// The workspace location for a chat (always sent, so editing AGENTS.md cannot remove it). A folderless chat
+// works in its private folder, so the location names that folder.
 function locationFor(id: unknown): string {
-	return workspaceLocationText(chatFolders[String(id)]);
+	const eff = effectiveFolderOf(id);
+	return workspaceLocationText(eff || undefined);
 }
 // Settings a chat really runs with: the global ones, overridden by its folder's workspace config (if any).
 const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 function folderOf(id: unknown): string {
 	return chatFolders[String(id)] ?? "";
+}
+// The folder a chat's tools really run in: its own folder, or — for a chat with no folder — its private
+// folder (pdw-chat-<id>), so every chat is confined to exactly one folder. The stored folder stays "" for a
+// folderless chat, so it keeps showing as folderless in the sidebar and folder lists.
+function effectiveFolderOf(id: unknown): string {
+	return folderOf(id) || privateFolderFor(id);
 }
 function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings & { warning?: string } {
 	const folder = folderOf(id);
@@ -201,6 +209,11 @@ function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
 async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
 	const folder = folderOf(id);
+	const effFolder = effectiveFolderOf(id);
+	// A folderless chat works in its private folder; make sure it exists on the runner (created lazily here,
+	// so pre-existing folderless chats — the main chat included — get theirs on first apply). Best effort:
+	// a failure leaves the folder missing and the runner refuses file access until a later apply succeeds.
+	if (!folder && effFolder && !(await makeFolder(effFolder))) console.error(`runner: could not create private folder ${effFolder} for chat ${String(id)}`);
 	const voiceNoTools = isVoiceChat(id) && !voiceToolsOn(folder);
 	// REA is opt-in per folder via enabledMcp (like the browser): a legacy folder with only disabledMcp
 	// does not get it by default, so its tools are added to the disabled list unless explicitly enabled.
@@ -210,7 +223,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	await applySettings(conv, models, settingsFor(id, global), {
 		instructions: effectiveInstructions(id),
 		location: locationFor(id),
-		cwd: folder ? folderPath(folder) : undefined,
+		cwd: effFolder ? folderPath(effFolder) : undefined,
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
 		disabledMcp,
 		noTools: voiceNoTools,
@@ -530,8 +543,8 @@ async function writeAgents(name: string, text: string): Promise<boolean> {
 	}
 }
 
-// Where an upload goes: ?folder=<name> (a workspace that a chat uses) or ?chat=<id> (that chat's folder; a chat with
-// no folder gets /workspace/uploads). Returns the directory (virtual path) or an error.
+// Where an upload goes: ?folder=<name> (a workspace that a chat uses) or ?chat=<id> (that chat's folder; a
+// folderless chat's uploads go to its private folder). Returns the directory (virtual path) or an error.
 function uploadDir(url: URL): { dir: string } | { status: number; error: string } {
 	const folder = url.searchParams.get("folder");
 	const chat = url.searchParams.get("chat");
@@ -541,7 +554,7 @@ function uploadDir(url: URL): { dir: string } | { status: number; error: string 
 	}
 	if (chat !== null) {
 		if (!/^\d+$/.test(chat)) return { status: 400, error: "Unknown chat." };
-		const f = folderOf(chat);
+		const f = effectiveFolderOf(chat);
 		return { dir: f ? folderPath(f) : `${WORKSPACE_ROOT}/uploads` };
 	}
 	return { status: 400, error: "Say which workspace or chat the file is for." };
@@ -927,6 +940,9 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const id = String(msg.conversationId);
 				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
 				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
+				// A folderless chat's private folder dies with the chat (its history stays in storage, as for any
+				// deleted chat). Captured now, while the chat still has no stored folder; deleted best-effort below.
+				const privateFolder = folderOf(id) ? "" : privateFolderFor(id);
 				hiddenChats.add(id);
 				saveHiddenChats(config.dataDir, hiddenChats);
 				if (String(active.id) === id) {
@@ -942,6 +958,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 						await openChat(conv);
 					}
 				}
+				if (privateFolder && !(await deleteFolderOnRunner(privateFolder))) console.error(`runner: could not delete private folder ${privateFolder} of deleted chat ${id}`);
 				send(await chatList());
 			} else if (msg.type === "list") {
 				send(await chatList());

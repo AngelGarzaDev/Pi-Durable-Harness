@@ -140,6 +140,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 /* hidden until the row is hovered; visible when focused by keyboard */
 #chats .chat-row:hover button.chat-del, #chats button.chat-del:focus-visible { opacity: 1; }
 #chats button.chat-del:hover:not(:disabled) { color: #e06c75; border-color: transparent; background: var(--ghost-hover); }
+#chats button.chat.chat-main { color: var(--muted); font-size: .85rem; } /* the main chat is a quiet fallback, kept out of the way */
 #chats button.chat.active { background: rgba(122, 162, 247, .14); border-color: transparent; color: var(--text); }
 #chats button.chat-more { display: block; width: 100%; text-align: left; padding: .3rem .6rem; border: 0; background: none; color: var(--muted); font-size: .8rem; }
 #chats button.chat-more:hover { color: var(--text); background: var(--ghost-hover); }

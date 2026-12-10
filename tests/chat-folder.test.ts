@@ -13,8 +13,11 @@ import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 test("folder names: plain single names only", () => {
-	for (const ok of ["notes", "my-project", "a.b_c", "2026", "A1"]) assert.equal(checkFolderName(ok), undefined, ok);
+	for (const ok of ["notes", "my-project", "a.b_c", "2026", "A1", "pdw-chat", "pdw-chats-7"]) assert.equal(checkFolderName(ok), undefined, ok);
 	for (const bad of ["", ".", "..", "a/b", "../x", "x..y", "-start", ".hidden", "sp ace", "a".repeat(65), 5]) assert.ok(checkFolderName(bad), String(bad));
+	// Private folder names (pdw-chat-<id>) are reserved for folderless chats and refused as user folders.
+	assert.ok(checkFolderName("pdw-chat-7"));
+	assert.ok(checkFolderName("pdw-chat-123"));
 	assert.equal(folderPath("notes"), "/workspace/notes");
 });
 
@@ -226,7 +229,7 @@ test("a folder that already has AGENTS.md keeps its file (no write)", async () =
 	}
 });
 
-test("a chat with no folder gets the workspace root as its location", async () => {
+test("a chat with no folder gets its private folder as its location", async () => {
 	const opened = await ask({ type: "new" }, "open");
-	assert.match(opened.modelInstructions, /Your workspace for this chat is \/workspace\./);
+	assert.match(opened.modelInstructions, new RegExp(`Your workspace for this chat is /workspace/pdw-chat-${opened.conversationId}\\.`));
 });
