@@ -76,3 +76,30 @@ Host ZFS follow-up (2026-12-10, no-sudo retest as piagent): explicit `zfs mount`
 ## agent_d — default way to test ZFS on htpc: passwordless `sudo -n zfs` (2026-12-10)
 Owner gave piagent passwordless sudo for the ZFS binaries only (sudoers: `(root) NOPASSWD: /usr/local/sbin/zfs, /usr/local/sbin/zpool`, verified via `sudo -n -l`). This is now the DEFAULT way to exercise real ZFS on htpc: run ZFS commands as plain `sudo -n zfs ...` / `sudo -n zpool ...` from the normal (non-sudo) remote shell. Do NOT use the portal `use_sudo` credential path for this — no sudo password is configured there, it refuses before executing, and passwords are never pasted in chat. Smoke-proved on scratch datasets under `faststore/avc` (all destroyed afterwards, only `faststore/avc` remains): `create` with `-o compression=zstd -o dedup=off -o atime=off -o mountpoint=...`, `set` (lz4 then back to zstd, verified), `snapshot`, `diff -FH`, `clone -o mountpoint=...`, and `unmount`+`mount` all succeed via `sudo -n zfs` — exactly the operations that were permission-denied or "may only be mounted by root" without sudo.
 avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a wrapper script with no arguments, e.g. a file containing `#!/bin/sh\nexec sudo -n zfs "$@"`, so avcd can run as piagent while every zfs call goes through the nopasswd rule. Caveats that remain: (1) sudoers covers only the zfs/zpool binaries — not `tee`, `node`, or `setfacl` — so `sudo -n node avcd` is not available under this rule; (2) dataset mountpoints created by root are root-owned mode 755 with no inherited piagent ACL, so piagent cannot write files directly into such a mountpoint (plain `mkdir` under `/mnt/faststore/avc` DOES inherit piagent's rwx default ACLs). Before a real `avcd setup` + `AVC_ZFS_IT=1` run and the 10k-file checkpoint timing on htpc, decide the write-access path: owner-installed root systemd unit for avcd, or a one-time root `setfacl -m u:piagent:rwx` on the mountpoints `avcd setup` creates. Either way the code (feat/agent-vcs, ahead of origin, unpushed) first has to get onto htpc (push + clone there, or owner copies it). Production 8787/8790 untouched.
+
+### agent_d — htpc real-ZFS probe + diff canonical-mountpoint fix (2026, local)
+
+- On htpc (piagent, `~/avc-checkout` at 933276a then 0a1aa1a), ran the built
+  `Zfs` class against real `faststore/avc` via the `sudo -n zfs` wrapper bin
+  (`AVC_ZFS_BIN`): snapshot of the parent, modify+rename+add in a probe dir
+  plus one change in a 10,000-file dir, `zfs diff`, clone the snapshot and
+  read the pre-change content. First run: diff took 223ms but paths came back
+  absolute (`/var/mnt/faststore/avc/...`) — `zfs diff` prints canonical paths
+  (resolving the `/mnt -> var/mnt` symlink) while `zfs get mountpoint`
+  returns the configured `/mnt/...` path, so prefix stripping failed.
+- Fix (961f92f, merged 0a1aa1a): `parseZfsDiff` now also strips the
+  `realpathSync` of the mountpoint. Regression test added (symlinked
+  mountpoint fixture); zfs.test 8 tests pass (1 AVC_ZFS_IT skip).
+- Re-run after fix: `PROBE2_OK` — diff entries mountpoint-relative
+  (add/modify/rename with newPath), 10k-tree diff 143ms, clone read old
+  content, all probe datasets/dirs cleaned up (only pre-existing `itestd2`
+  remains under /mnt/faststore/avc).
+- Full agent-vcs suite on htpc at 0a1aa1a: 21 files, 160 passed, 1 skipped.
+- Still open: datasets created by root (via sudo zfs) have root-owned
+  mountpoint roots, so an avcd running as piagent cannot write into fresh
+  workspace/test-tree mountpoints (piagent can write plain dirs). Needs
+  avcd as root (systemd unit installed by the user) or a user-approved
+  sudoers/ACL change — not done here.
+- Pushed to origin `agent/d-avc-feat-push` only; origin `feat/agent-vcs`
+  still needs the user fast-forward (feat branch not pushable via tool).
+  Prod 8787/8790 untouched.
