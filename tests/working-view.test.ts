@@ -174,3 +174,17 @@ test("notification delivery failures surface and first-load titles resolve (QN6)
 	assert.match(app, /blocked for this site/, "the denied status tells the user to fix browser site settings (QN6)");
 	assert.ok(app.indexOf("lastChats = msg.chats") < app.indexOf("noteAttentionMap(msg.attention"), "the chats handler stores chat titles before handling attention, so first-load alerts use the chat name (QN6)");
 });
+
+test("the last silent notification gates are surfaced in the status line (QN7)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /backgroundPendingSignature\(attentionById, openId\)/, "unsupported-origin alerts are deduped by the background pending signature (QN7)");
+	assert.match(app, /not available on this origin/, "a missing Notification API (non-secure origin) is reported instead of staying silent (QN7)");
+	assert.match(app, /secure context \(HTTPS, or localhost\/127\.0\.0\.1\)/, "the unsupported status names the origins that do get alerts (QN7)");
+	assert.match(app, /notifySuppressedByDedupeSignature\(\{ attention: attentionById, prev, wasOpenId, openId, alreadyNotified: notifiedKeys \}\)/, "dedupe-suppressed background items are detected from the pre-fire snapshot (QN7)");
+	assert.match(app, /already attempted this session, so no new alert was sent/, "the dedupe-suppressed status explains why no alert arrived (QN7)");
+	assert.ok(
+		app.indexOf("notifySuppressedByDedupeSignature") < app.indexOf("fireNotifications(notificationsFor({", app.indexOf("function noteAttentionMap")),
+		"the suppressed snapshot is taken before firing, so just-fired keys never count as suppressed (QN7)",
+	);
+});

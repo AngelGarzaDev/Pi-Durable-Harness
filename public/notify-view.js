@@ -121,20 +121,62 @@ export function notifyPromptNeeded(ctx) {
 }
 
 /**
- * QN6: fingerprint of the pending keys in background (non-open) chats, used to dedupe the
- * "notifications are blocked for this site" status line: permission "denied" cannot be
- * re-prompted via the API and the Allow bar must stay hidden, so without this the page
- * would say nothing when a background chat is waiting. Returns "" when nothing is pending
- * in the background (or the map is missing/malformed). Map and plain-object tolerant,
- * like attentionLiveKeys. attention: server attention map; openId: currently open chat id.
+ * QN6/QN7: fingerprint of the pending keys in background (non-open) chats, used to dedupe
+ * status lines for gates that block alerts silently. Permission "denied" cannot be re-prompted
+ * via the API and the Allow bar must stay hidden, so without this the page would say nothing
+ * when a background chat is waiting; the same applies when the Notification API is unavailable
+ * on this origin (no secure context). Returns "" when nothing is pending in the background
+ * (or the map is missing/malformed). Map and plain-object tolerant, like attentionLiveKeys.
+ * attention: server attention map; openId: currently open chat id.
  */
-export function notifyDeniedPendingSignature(attention, openId) {
+export function backgroundPendingSignature(attention, openId) {
 	const keys = [];
 	const entries = attention instanceof Map ? attention.entries() : attention && typeof attention === "object" ? Object.entries(attention) : [];
 	for (const [id, entry] of entries) {
 		if (String(id) === String(openId)) continue;
 		if (Array.isArray(entry?.questions)) for (const q of entry.questions) if (q && typeof q.key === "string" && q.key !== "") keys.push(`q:${q.key}`);
 		if (Array.isArray(entry?.pushes)) for (const p of entry.pushes) if (p && typeof p.key === "string" && p.key !== "") keys.push(`p:${p.key}`);
+	}
+	keys.sort();
+	return keys.join("|");
+}
+
+/** QN6 name for the denied-permission status dedupe; same fingerprint as backgroundPendingSignature. */
+export function notifyDeniedPendingSignature(attention, openId) {
+	return backgroundPendingSignature(attention, openId);
+}
+
+/**
+ * QN7: fingerprint of background pending keys that notificationsFor will silently skip because
+ * their dedupe key is already in alreadyNotified (attempted earlier this session — possibly
+ * dropped by the OS with no onerror, QN5 suspect 1) even though they count as newly appeared:
+ * not in the previous attention entry, or in the chat that was open at the previous update
+ * (the QN2 switch-away reset: prev is [] for that chat). The caller snapshots this BEFORE
+ * firing, so keys fired by the current pass never count as suppressed. Returns "" when no
+ * background item is newly appeared-and-suppressed (or inputs are missing/malformed).
+ * ctx: { attention, prev, wasOpenId, openId, alreadyNotified (Set or array of dedupe keys) }
+ */
+export function notifySuppressedByDedupeSignature(ctx) {
+	const { attention, prev, wasOpenId, openId } = ctx ?? {};
+	const already = ctx?.alreadyNotified instanceof Set ? ctx.alreadyNotified : new Set(Array.isArray(ctx?.alreadyNotified) ? ctx.alreadyNotified : []);
+	if (!already.size || !attention || typeof attention !== "object") return "";
+	const keys = [];
+	const entries = attention instanceof Map ? attention.entries() : Object.entries(attention);
+	for (const [id, entry] of entries) {
+		if (String(id) === String(openId)) continue;
+		const prevEntry = String(id) === String(wasOpenId) ? null : prev?.[id] ?? null;
+		const prevQ = pendingKeys(prevEntry?.questions);
+		const prevP = pendingKeys(prevEntry?.pushes);
+		if (Array.isArray(entry?.questions)) for (const q of entry.questions) {
+			if (!q || typeof q.key !== "string" || q.key === "" || prevQ.has(q.key)) continue;
+			const dk = dedupeKey("q", q.key);
+			if (already.has(dk)) keys.push(dk);
+		}
+		if (Array.isArray(entry?.pushes)) for (const p of entry.pushes) {
+			if (!p || typeof p.key !== "string" || p.key === "" || prevP.has(p.key)) continue;
+			const dk = dedupeKey("p", p.key);
+			if (already.has(dk)) keys.push(dk);
+		}
 	}
 	keys.sort();
 	return keys.join("|");
