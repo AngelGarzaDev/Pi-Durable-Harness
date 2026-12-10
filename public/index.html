@@ -409,6 +409,11 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg"></span></div>
     <div class="row"><label>Folder <input type="file" id="wsuploaddir" webkitdirectory multiple></label> <button type="button" class="uploadcancel" hidden>Cancel upload</button></div>
   </form>
+  <section class="ws-section" aria-labelledby="wsrename-h">
+    <h3 id="wsrename-h">Rename this folder</h3>
+    <p class="muted" id="wsrenamehint">Renames /workspace/<folder>. Its files, chats and settings move with it, so everything keeps working under the new name. You can rename it back any time.</p>
+    <div class="row"><label>New name <input type="text" id="wsnewname" maxlength="64" autocomplete="off" data-form-type="other" data-lpignore="true"></label> <button type="button" id="wsrename">Rename folder</button> <span id="wsrenamemsg"></span></div>
+  </section>
   <section class="ws-section" aria-labelledby="wsdelete-h">
     <h3 id="wsdelete-h">Delete this folder</h3>
     <p class="muted" id="wsdeletehint">Deletes /workspace/<folder> and everything in it. Chats in this folder are hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.</p>
@@ -421,7 +426,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 </dialog>
 <aside id="chats">
   <h2>Chats</h2>
-  <input id="newfolder" type="text" maxlength="64" placeholder="Folder (optional)" title="Folder under /workspace for this chat. Fixed once the chat is created.">
+  <input id="newfolder" type="text" maxlength="64" placeholder="Folder (optional)" title="Folder under /workspace for this chat. You can rename the folder later in its workspace settings.">
   <button type="button" id="new">+ New chat</button>
   <div id="newmsg" class="muted"></div>
   <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow notifications</button><button type="button" id="notifynotnow">Not now</button></div>
@@ -464,7 +469,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
           <span>Read replies aloud</span><input type="checkbox" id="readaloud">
         </label>
-        <label class="opt" title="Shows a browser notification when the agent asks a question, or waits for push approval, while this tab is hidden or unfocused. Your choice is kept in this browser; turning it on asks for the browser's notification permission.">
+        <label class="opt" title="Shows a browser notification for 1 minute when the agent asks a question, or waits for push approval, while this tab is hidden or unfocused. Your choice is kept in this browser; turning it on asks for the browser's notification permission.">
           <span>Browser notifications</span><input type="checkbox" id="notify"><button type="button" id="notifytest">Send test notification</button>
         </label>
         <form id="instrform">

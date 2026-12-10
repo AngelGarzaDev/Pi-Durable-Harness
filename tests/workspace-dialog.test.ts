@@ -10,13 +10,14 @@ const js = readFileSync(join(root, "public/app.js"), "utf8");
 
 const dlg = html.slice(html.indexOf('<dialog id="wsdlg"'), html.indexOf("</dialog>", html.indexOf('<dialog id="wsdlg"')));
 
-test("the folder dialog is grouped into the five labeled sections in order", () => {
+test("the folder dialog is grouped into the six labeled sections in order", () => {
 	const headings = [...dlg.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
 	assert.deepEqual(headings, [
 		"Model and limits",
 		"Tools and access",
 		"Rules — AGENTS.md in this folder",
 		"Files — upload to this workspace",
+		"Rename this folder",
 		"Delete this folder",
 	]);
 	assert.match(dlg, /class="ws-section"/);
@@ -30,7 +31,7 @@ test("every control app.js uses for the folder dialog exists exactly once", () =
 		"wsdlg", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking",
 		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsorch", "wsinternet",
 		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsuploadform", "wsupload",
-		"wsuploadmsg", "wsuploaddir", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
+		"wsuploadmsg", "wsuploaddir", "wsrename", "wsrenamemsg", "wsrenamehint", "wsnewname", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
 	];
 	for (const id of ids) {
 		const n = [...html.matchAll(new RegExp(`id="${id}"`, "g"))].length;
@@ -65,7 +66,7 @@ test("Save still submits both forms, and the footer says uploads are not saved b
 });
 
 test("the section headings are labelled by their sections for screen readers", () => {
-	for (const h of ["wsmodel-h", "wsaccess-h", "wsrules-h", "wsfiles-h", "wsdelete-h"]) {
+	for (const h of ["wsmodel-h", "wsaccess-h", "wsrules-h", "wsfiles-h", "wsrename-h", "wsdelete-h"]) {
 		assert.match(dlg, new RegExp(`aria-labelledby="${h}"`), `section labelled by ${h}`);
 		assert.match(dlg, new RegExp(`id="${h}"`), `#${h} exists`);
 	}

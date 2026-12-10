@@ -14,7 +14,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature } from "./notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
 import { agentsCountText } from "./agents-count.js";
@@ -191,7 +191,13 @@ function fireNotifications(list, chatId) {
 		try {
 			const notification = new Notification(n.title, { body: n.body, tag: n.tag });
 			notifiedKeys.add(n.dedupeKey);
+			// Stay up for the kind's duration (1 minute for awaiting-response alerts), then close.
+			// The browser Notification API has no duration option, and an OS may still dismiss
+			// sooner on its own — this timer only guarantees close() at the deadline.
+			const dismissMs = Number.isFinite(n.durationMs) && n.durationMs > 0 ? n.durationMs : durationForKind(n.kind);
+			const dismiss = setTimeout(() => { try { notification.close(); } catch {} }, dismissMs);
 			notification.onclick = () => {
+				clearTimeout(dismiss);
 				window.focus();
 				if (chatId != null && chatId !== openId) ws.send(JSON.stringify({ type: "open", conversationId: chatId }));
 				notification.close();
@@ -200,6 +206,7 @@ function fireNotifications(list, chatId) {
 			// constructor catch — surface it too, and release the dedupe key so a later attention
 			// update that counts the item as newly appeared can retry instead of staying silent.
 			notification.onerror = (event) => {
+				clearTimeout(dismiss);
 				console.warn("notification error:", event, n.dedupeKey);
 				notifiedKeys.delete(n.dedupeKey);
 				setStatus("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
@@ -845,6 +852,7 @@ function handleMessage(e) {
 			wsCfgMsg.textContent = msg.message;
 			wsAgentsMsg.textContent = msg.message;
 			if (wsDeleteMsg) wsDeleteMsg.textContent = msg.message;
+			if (wsRenameMsg) wsRenameMsg.textContent = msg.message;
 		}
 	} else if (msg.type === "chat-instructions") {
 		instrText.value = msg.instructions ?? "";
@@ -855,6 +863,12 @@ function handleMessage(e) {
 		if (msg.folder === wsFolder) wsdlg.close();
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
 		setStatus("connected");
+	} else if (msg.type === "folder-renamed") {
+		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; wsdlg.close(); }
+		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
+		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
+		newMsg.textContent = `Renamed folder ${msg.folder} to ${msg.newFolder}.`;
+		setStatus(msg.newFolder ? "connected · folder " + msg.newFolder : "connected");
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
@@ -1494,6 +1508,9 @@ function updateAgentsCount() {
 wsAgents.addEventListener("input", updateAgentsCount);
 const wsDeleteMsg = document.getElementById("wsdeletemsg");
 const wsDeleteHint = document.getElementById("wsdeletehint");
+const wsRenameMsg = document.getElementById("wsrenamemsg");
+const wsRenameHint = document.getElementById("wsrenamehint");
+const wsNewName = document.getElementById("wsnewname");
 let wsFolder = "";
 let wsMcpNames = [];
 function openWorkspace(folder) {
@@ -1503,6 +1520,8 @@ function openWorkspace(folder) {
 	updateAgentsCount();
 	wsAgentsMsg.textContent = "Loading…";
 	wsCfgMsg.textContent = "";
+	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	if (wsNewName) wsNewName.value = "";
 	wsMcp.textContent = "Loading…";
 	fillWsModels();
 	wsdlg.showModal();
@@ -1545,6 +1564,8 @@ function showWorkspace(msg) {
 	wsCfgMsg.textContent = msg.warning ? msg.warning : "";
 	if (wsDeleteHint) wsDeleteHint.textContent = `Deletes /workspace/${msg.folder} and everything in it. ${msg.chats} chat(s) in this folder will be hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.`;
 	if (wsDeleteMsg) wsDeleteMsg.textContent = "";
+	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	if (wsRenameHint) wsRenameHint.textContent = `Renames /workspace/${msg.folder}. Its files, ${msg.chats} chat(s) and settings move with it, so everything keeps working under the new name. You can rename it back any time.`;
 }
 document.getElementById("wsdelete").onclick = () => {
 	if (!wsFolder) return;
@@ -1552,6 +1573,15 @@ document.getElementById("wsdelete").onclick = () => {
 	if (typed !== wsFolder) return;
 	wsDeleteMsg.textContent = "Deleting…";
 	ws.send(JSON.stringify({ type: "folder-delete", folder: wsFolder }));
+};
+document.getElementById("wsrename").onclick = () => {
+	if (!wsFolder) return;
+	const newFolder = wsNewName.value.trim();
+	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	if (!newFolder) { if (wsRenameMsg) wsRenameMsg.textContent = "Type the new folder name first."; return; }
+	if (newFolder === wsFolder) { if (wsRenameMsg) wsRenameMsg.textContent = "That is already the folder's name."; return; }
+	if (wsRenameMsg) wsRenameMsg.textContent = "Renaming…";
+	ws.send(JSON.stringify({ type: "folder-rename", folder: wsFolder, newFolder }));
 };
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== wsFolder) return;
