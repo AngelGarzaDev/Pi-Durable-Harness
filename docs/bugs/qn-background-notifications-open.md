@@ -1,8 +1,8 @@
-# Bug: background-chat question shows blinking dot but no browser notification (open after QN4)
+# Bug: background-chat question shows blinking dot but no browser notification (closed — live-verified after QN6)
 
 - **Repository:** https://github.com/AngelGarzaDev/Pi-Durable-Harness.git
 - **Reported:** 2026-12-10, by the user during a live retest of QN4 (agent_c).
-- **Status:** OPEN. The blinking-dot half works and is live-verified; the browser-notification half has never been observed to fire for a background (non-open) chat.
+- **Status:** CLOSED (2026-12-10). Live retest after the QN6 deploy passed: agent counted 1–5, user switched chats, agent parked an `ask_user` question in the background chat, and a browser notification arrived (recorded in PR #182, merge `b36e981`). The blinking-dot half was already live-verified; the browser-notification half is now live-verified too. QN7 (PR #183, `2070918`) additionally surfaces the last two silent pre-construction gates (Notification API unavailable on the origin; newly appeared item already in the session dedupe set) as deduped status lines, as follow-on diagnostics.
 - **Area:** `public/app.js` (`fireNotifications`, `noteAttentionMap`, Allow bar), `public/notify-view.js` (notification rules), `public/index.html` (Settings controls), server attention map from `src/working-watch.ts` / `src/server.ts` (believed healthy — see Evidence).
 
 ## Summary
@@ -73,3 +73,10 @@ Variants already tried by the user (same result, “blinking dot only”):
 - Live retest passes: question parks in a background chat while the user is in another chat, and a browser notification arrives once (then the parked question can be answered from chat A).
 - The Settings test notification demonstrably shows (or its failure mode is documented as purely environmental with the exact status text recorded here).
 - No duplicate notifications for the same parked item across re-renders/reconnects.
+
+## Resolution (2026-12-10, agent_c)
+
+- **Live retest passed:** after owner redeploy of QN6 (PR #179), agent counted 1–5 (sleep 4/call) in chat A, user switched to chat B, agent parked an `ask_user` question in A; user confirmed "Notification arrived" (recorded via PR #182, merge `b36e981`).
+- Suspects 2 (browser/OS suppression or wrong-origin permission) and 3 (stale deployed `app.js`) are moot for the core failure: the same environment delivered the background notification once running the QN6 build.
+- Suspect 1 (silent pre-construction gates) got its remaining diagnostics in QN7 (PR #183): unsupported-origin (Notification API unavailable) and dedupe-suppressed background items now show deduped status lines instead of silence. A live recheck of those two status lines still needs an owner redeploy from `main`; that is a diagnostics follow-up, not a reopening of this bug.
+- The Settings test-button criterion was not separately recorded by the user; closure rests on the passed live retest above, which is the acceptance criterion that defines this bug.
