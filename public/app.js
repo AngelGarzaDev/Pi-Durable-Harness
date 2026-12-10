@@ -16,6 +16,7 @@ import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
 import { notificationsFor, liveKeys } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
+import { agentsCountText } from "./agents-count.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
 let ws;
@@ -1242,6 +1243,11 @@ const wsInternet = document.getElementById("wsinternet");
 const wsBrowser = document.getElementById("wbrowser");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
+const wsAgentsCount = document.getElementById("wsagentscount");
+function updateAgentsCount() {
+	if (wsAgentsCount) wsAgentsCount.textContent = agentsCountText(wsAgents.value);
+}
+wsAgents.addEventListener("input", updateAgentsCount);
 const wsDeleteMsg = document.getElementById("wsdeletemsg");
 const wsDeleteHint = document.getElementById("wsdeletehint");
 let wsFolder = "";
@@ -1250,6 +1256,7 @@ function openWorkspace(folder) {
 	wsFolder = folder;
 	wsTitle.textContent = "Workspace /workspace/" + folder;
 	wsAgents.value = "";
+	updateAgentsCount();
 	wsAgentsMsg.textContent = "Loading…";
 	wsCfgMsg.textContent = "";
 	wsMcp.textContent = "Loading…";
@@ -1305,6 +1312,7 @@ document.getElementById("wsdelete").onclick = () => {
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== wsFolder) return;
 	wsAgents.value = msg.found ? msg.text : "";
+	updateAgentsCount();
 	wsAgentsMsg.textContent = msg.found ? "" : "No AGENTS.md in this folder yet.";
 }
 document.getElementById("wsclose").onclick = () => wsdlg.close();

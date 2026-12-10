@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/agents-md.js";
+import { AGENTS_HEADER, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/agents-md.js";
 import { FolderRules, loadLegacyRules, type LegacyRules } from "../src/folder-rules.js";
 import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
@@ -161,11 +161,11 @@ function runnerHandler(req: IncomingMessage, res: ServerResponse) {
 		const cmd = (parsed.command ?? []) as string[];
 		const folder = String(parsed.options?.cwd ?? "").replace(/^\/workspace\/?/, "");
 		const text = folderFiles.get(folder);
-		if ((cmd[0] === "test" || cmd[0] === "head") && text !== undefined) {
-			if (cmd[0] === "head") res.write(JSON.stringify({ t: "out", text, info: {} }) + "\n");
+		if ((cmd[0] === "test" || cmd[0] === "cat") && text !== undefined) {
+			if (cmd[0] === "cat") res.write(JSON.stringify({ t: "out", text, info: {} }) + "\n");
 			return void res.end(JSON.stringify({ t: "done", result: { ok: true, value: { exitCode: 0 } } }) + "\n");
 		}
-		const exitCode = cmd[0] === "test" || cmd[0] === "head" ? 1 : 0;
+		const exitCode = cmd[0] === "test" || cmd[0] === "cat" ? 1 : 0;
 		res.end(JSON.stringify({ t: "done", result: { ok: true, value: { exitCode } } }) + "\n");
 	});
 }
@@ -272,9 +272,12 @@ test("old workspace text is moved into AGENTS.md the first time the folder is us
 	assert.equal(saved.legacy, undefined, "the old store no longer holds the folder");
 });
 
-test("an AGENTS.md longer than the limit is refused and not written", async () => {
-	const count = writes.length;
-	const long = await ask({ type: "workspace-agents-save", folder: "savedrules", text: "a".repeat(AGENTS_MAX_CHARS + 1) }, "error");
-	assert.match(long.message, /longer than/);
-	assert.equal(writes.length, count);
+test("an AGENTS.md past the old 8000-character cap saves and reads back in full (no limit)", async () => {
+	const long = "a".repeat(9000);
+	const saved = await ask({ type: "workspace-agents-save", folder: "savedrules", text: long }, "workspace-agents");
+	assert.equal(saved.found, true);
+	assert.equal(saved.text, long);
+	assert.equal(writes.at(-1)?.text, long);
+	const got = await ask({ type: "workspace-agents-get", folder: "savedrules" }, "workspace-agents");
+	assert.equal(got.text, long);
 });

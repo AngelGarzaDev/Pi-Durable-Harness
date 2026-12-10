@@ -29,7 +29,7 @@ test("every control app.js uses for the folder dialog exists exactly once", () =
 	const ids = [
 		"wsdlg", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking",
 		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsorch", "wsinternet",
-		"wsagentsform", "wsagents", "wsagentsmsg", "wsuploadform", "wsupload",
+		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsuploadform", "wsupload",
 		"wsuploadmsg", "wsuploaddir", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
 	];
 	for (const id of ids) {
@@ -46,8 +46,16 @@ test("each control sits in its own section", () => {
 	for (const id of ["wsmcp", "wsvoice", "wsorch", "wsinternet"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
 	const rules = slice("Rules — AGENTS.md", "Files — upload");
 	assert.match(rules, /id="wsagents"/);
+	assert.match(rules, /id="wsagentscount"/, "the character/word count sits at the bottom of the Rules box");
+	assert.doesNotMatch(rules, /maxlength/, "the AGENTS.md textarea has no maxlength (limit removed)");
 	const files = dlg.slice(dlg.indexOf("Files — upload"));
 	for (const id of ["wsupload", "wsuploaddir"]) assert.match(files, new RegExp(`id="${id}"`), `#${id} in Files`);
+});
+
+test("the count updates live as the user types and when the file loads", () => {
+	assert.match(js, /wsAgents\.addEventListener\("input", updateAgentsCount\)/);
+	assert.match(js, /agentsCountText\(wsAgents\.value\)/);
+	assert.match(js, /from "\.\/agents-count\.js"/);
 });
 
 test("Save still submits both forms, and the footer says uploads are not saved by Save", () => {

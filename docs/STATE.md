@@ -1,21 +1,18 @@
 # STATE
 
 ## Summary (agent_b, 2026-12-10)
-Pi packages upgraded 1.6.0 -> 1.9.0 and merged (PR #149, main d92ec4f): muse-ember-1.1 (Meta) now in picker. SWI/SQ/BN also merged (PR #150/#151/#152). Fresh dev deploy from main verified live on TrueNAS.
+AGENTS.md limit removed (was 8000 chars): read/save/textarea caps gone, live character+word count under the Rules textarea instead. Branch agent/b-agents-md-count (from agent/b-pi-upgrade-record, which was never pushed — its record commit is in this branch's history, so the final PR carries both). Not yet pushed/PR'd.
 
-## Current stack (agent_b)
-- Dev stack: project pi-durable-web-dev-upgrade, 127.0.0.1:18788, checkout ~/Pi-Durable-Web-Dev-Upgrade @ main d92ec4f. Compose override names containers pi-durable-web-dev-upgrade-{app,runner,portal,browser}; secrets/ mode 600, never printed/committed. Healthz ok, all 4 containers healthy.
-- Verified live over WS: 65 models, muse-ember-1.1 present (Meta, contextWindow 1048576, thinkingLevels minimal..max); selecting it is accepted, a run fails only with "Provider is not configured: meta" (no Meta key on fresh stack). Settings restored to anthropic/claude-haiku-5-5.
-- Never touch: harness pi-durable-web-*-1, prod, llama_cpp, dev-verify (18787).
-
-## Next step
-- This docs record PR (agent/b-pi-upgrade-record) -> merge with merge commit, then stop: upgrade task complete. Live Ember call needs a user-supplied Meta key (PLAN 14.5).
+## Current task
+- Branch agent/b-agents-md-count: code + tests done, targeted 58/58 pass, full suite here 688 pass / 27 pre-existing runner-env fails (same as clean tree, see NOTES). Docs (PLAN tick, NOTES) done.
+- Next: commit, push branch, run typecheck + full tests in node:24 on TrueNAS (~/Pi-Durable-Web-Dev-Upgrade checkout pattern: sudo docker run --rm -v "$PWD:/work" -w /work node:24 bash -lc "npm run typecheck && npm test"), then PR + merge per WORKFLOW.md. remote_exec host "truenas" works from here.
+- Never touch: harness pi-durable-web-*-1, prod, llama_cpp, dev-verify (18787), dev-upgrade stack (18788).
 
 ## How to run / test
-- Local typecheck cannot run in chat container (typescript-go panics, no /proc). TrueNAS node:24: in ~/Pi-Durable-Web-Dev-Upgrade, sudo docker run --rm -v "$PWD:/work" -w /work node:24 bash -lc "npm run typecheck && npm test". Upgrade verified: typecheck clean, 702/690/0/12.
-- Dev stack healthz: curl -s http://127.0.0.1:18788/healthz on TrueNAS.
+- Local typecheck cannot run in chat container (typescript-go panics, no /proc). Use TrueNAS node:24 container as above.
+- Local targeted: node --import tsx --test tests/agents-count.test.ts tests/workspace-dialog.test.ts tests/folder-rules.test.ts tests/chat-folder.test.ts tests/workspace-config.test.ts tests/openai-http.test.ts
 
 ## Known / needs user
-- No Meta/OpenAI key on dev-upgrade stack, so a live Ember completion is untested (picker + unconfigured-provider path verified). Dev-verify Anthropic key is a 32-byte dummy (401) - pre-existing, not 1.9.
+- No Meta/OpenAI key on dev-upgrade stack, so a live Ember completion is still untested (PLAN 14.5).
 - Disk /var/home ~98% used (~11G free) - avoid large builds.
 - .tmp-android-wt/ untracked here - never commit.
