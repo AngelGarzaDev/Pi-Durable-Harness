@@ -13,8 +13,8 @@
  */
 import { Command, CommanderError } from "commander";
 import pkg from "../../package.json" with { type: "json" };
-import { readConfig, requireStore } from "../core/config.js";
-import { createWorkspaceRemote } from "../core/avcdClient.js";
+import { readConfig, requireStore, requireTestCmd } from "../core/config.js";
+import { createWorkspaceRemote, syncMainRemote } from "../core/avcdClient.js";
 import { initStore, openStoreDatabase } from "../core/db.js";
 import {
   AvcError,
@@ -32,6 +32,8 @@ import {
   type LandingRow,
 } from "../core/land.js";
 import { restoreWorkspace } from "../core/restore.js";
+import { runWorkerLoop, runWorkerOnce } from "../core/worker.js";
+import type { AdvanceHooks } from "../core/advance.js";
 import { whyLine } from "../core/why.js";
 import { diffSnapshots, listOperations, operationsForPath, showOperation, type OperationRow } from "../core/history.js";
 import { abandonWorkspace, createWorkspace, importTree, listWorkspaceRows, resolveWorkspace } from "../core/workspaces.js";
@@ -424,7 +426,38 @@ export function buildProgram(): Command {
 
   addJson(program.command("worker").description("run the landing worker (Phase 3)")
     .option("--once", "handle at most one landing"))
-    .action(placeholder("worker"));
+    .action(async (options: { once?: boolean; json?: boolean }) => {
+      const cfg = readConfig();
+      const store = requireStore(cfg);
+      const testCmd = requireTestCmd(cfg);
+      const hooks: AdvanceHooks = {};
+      if (cfg.avcdSocket) {
+        const socket = cfg.avcdSocket;
+        const token = cfg.avcdToken;
+        hooks.syncMain = async () => {
+          await syncMainRemote(socket, token);
+        };
+      }
+      const workerOpts = {
+        testCmd,
+        testTimeoutSec: cfg.testTimeoutSec,
+        avcdSocket: cfg.avcdSocket,
+        avcdToken: cfg.avcdToken,
+        hooks,
+      };
+      if (options.once) {
+        const res = await runWorkerOnce(store, workerOpts);
+        if (options.json) {
+          console.log(JSON.stringify(res, null, 2));
+        } else {
+          console.log(
+            res.processed ? `landing #${res.landingId}: ${res.status}` : "no queued landings",
+          );
+        }
+      } else {
+        await runWorkerLoop(store, workerOpts);
+      }
+    });
 
   addJson(program.command("git-export").description("export each main snapshot not yet in git as one commit (Phase 3)")
     .option("--push", "push after exporting"))
