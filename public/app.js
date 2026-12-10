@@ -417,6 +417,10 @@ let workingById = {};
 // QN1: per-chat pending questions/pushes from the server attention map (background chats included).
 // Driven only by chats/chats-working messages; renders the blinking dot and fires notifications.
 let attentionById = {};
+// QN2: the chat that was open at the previous attention update. A question that parked while its
+// chat was still open is skipped then (open-chat path), so on the first update after the user
+// switches away it must count as newly appeared for notifications, or it would never fire.
+let attentionOpenId = null;
 // UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
 // next to their name until opened. Persisted in this browser only; the working map stays server-pure.
 const unreadKey = "pdw-unread-chats";
@@ -437,6 +441,8 @@ function noteWorkingMap(nextById) {
 // is handled by notifyPending on its view stream), then let renderChats show the blinking dots.
 function noteAttentionMap(next) {
 	const prev = attentionById;
+	const wasOpenId = attentionOpenId;
+	attentionOpenId = openId;
 	attentionById = next && typeof next === "object" && !Array.isArray(next) ? next : {};
 	const live = liveKeys(lastQuestions, lastPushes);
 	for (const k of attentionLiveKeys(attentionById)) live.add(k);
@@ -446,7 +452,7 @@ function noteAttentionMap(next) {
 		if (String(id) === String(openId)) continue; // the open chat's card + notifyPending cover it
 		const known = lastChats.find((c) => String(c.id) === id);
 		fireNotifications(notificationsFor({
-			prevQuestions: prev?.[id]?.questions ?? [], prevPushes: prev?.[id]?.pushes ?? [],
+			prevQuestions: String(id) === String(wasOpenId) ? [] : prev?.[id]?.questions ?? [], prevPushes: String(id) === String(wasOpenId) ? [] : prev?.[id]?.pushes ?? [],
 			currQuestions: entry?.questions ?? [], currPushes: entry?.pushes ?? [],
 			alreadyNotified: notifiedKeys,
 			permission: Notification.permission,
