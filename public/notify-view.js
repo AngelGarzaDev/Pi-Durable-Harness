@@ -4,8 +4,10 @@
 // decidable from data lives here so it is unit-testable without a browser.
 //
 // Rules (BN1 decision, docs/NOTES.md): both the settings pref (enabled) and Notification permission
-// "granted" are required; never notify while the tab is visible AND focused (the user is looking at the
-// open chat these pending items belong to); one notification per pending key per page session
+// "granted" are required; never notify while the tab is visible AND focused AND the pending items
+// belong to the chat being viewed (isOpenChat, default true for the open-chat view stream); QN1
+// background chats pass isOpenChat:false, so they notify even while another chat is focused — the
+// user is not looking at that chat. One notification per pending key per page session
 // (alreadyNotified), with the key forgotten when it leaves the pending lists (see liveKeys).
 
 export const NOTIFY_BODY_MAX = 140;
@@ -33,6 +35,18 @@ export function liveKeys(questions, pushes) {
 	return out;
 }
 
+/** Dedupe keys for every pending item in a server attention map ({chatId: {questions, pushes}}). */
+export function attentionLiveKeys(attentionById) {
+	const out = new Set();
+	if (!attentionById || typeof attentionById !== "object") return out;
+	const entries = attentionById instanceof Map ? attentionById.values() : Object.values(attentionById);
+	for (const entry of entries) {
+		if (!entry || typeof entry !== "object") continue;
+		for (const k of liveKeys(entry.questions, entry.pushes)) out.add(k);
+	}
+	return out;
+}
+
 function pendingKeys(list) {
 	const out = new Set();
 	if (!Array.isArray(list)) return out;
@@ -45,13 +59,13 @@ function pendingKeys(list) {
 /**
  * Notifications to show for newly appeared pending items.
  * ctx: { prevQuestions, prevPushes, currQuestions, currPushes, alreadyNotified (Set or array of dedupe
- * keys), permission, enabled, hidden, focused, chatTitle }
+ * keys), permission, enabled, hidden, focused, chatTitle, isOpenChat (default true) }
  * Returns [{ dedupeKey, tag, title, body, kind, key }]. Bodies are plain truncated text, never HTML.
  */
 export function notificationsFor(ctx) {
-	const { prevQuestions, prevPushes, currQuestions, currPushes, permission, enabled, hidden, focused, chatTitle } = ctx ?? {};
+	const { prevQuestions, prevPushes, currQuestions, currPushes, permission, enabled, hidden, focused, chatTitle, isOpenChat } = ctx ?? {};
 	if (!enabled || permission !== "granted") return [];
-	if (!hidden && focused) return []; // visible and focused: the user is looking at this chat already
+	if (!hidden && focused && isOpenChat !== false) return []; // visible, focused, and looking at this chat already
 	const already = ctx.alreadyNotified instanceof Set ? ctx.alreadyNotified : new Set(Array.isArray(ctx.alreadyNotified) ? ctx.alreadyNotified : []);
 	const title = typeof chatTitle === "string" && chatTitle.trim() !== "" ? chatTitle : NOTIFY_DEFAULT_TITLE;
 	const out = [];

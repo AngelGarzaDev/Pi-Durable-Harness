@@ -6,7 +6,13 @@
 // on idle<->working boolean flips: pi.live commits on every streamed partial (<=100ms cadence), and
 // broadcasting on label-only changes (tool name etc.) would spam every socket for no visible gain — the
 // stored label still updates silently and rides along on the next chats/chats-working message.
+// QN1: the same watch also derives the chat's pending-attention items (parked ask_user questions and
+// git_push approvals, from the sleeping tool slots in pi.live — exactly pendingQuestions/pendingPushes
+// on the open chat's view). A change in the pending key set broadcasts too, even though the working
+// boolean does not flip (a parked run stays "working"), so background chats can blink and notify.
 import { type ConversationId, type DocumentWatch, type LiveState } from "@earendil-works/pi-durable";
+import { pendingQuestions } from "./ask.js";
+import { pendingPushes } from "./push-approval.js";
 import { workingLabelFromLive } from "./working.js";
 
 /** The two harness reads the tracker needs, bound to a context by the caller (the server passes its context). */
@@ -15,15 +21,39 @@ export interface LiveSource {
 	snapshotLive(id: ConversationId): Promise<LiveState | undefined>;
 }
 
-type Entry = { watch: DocumentWatch<LiveState> | undefined; label: string | null };
+// One chat's pending-attention items, the wire-light slice the browser needs for the blinking dot
+// and the notification body (full card details stay on the open chat's view message).
+export type AttentionEntry = {
+	questions: { key: string; question: string }[];
+	pushes: { key: string; branch?: string; reason?: string }[];
+};
+export type AttentionMap = Record<string, AttentionEntry>;
+
+function attentionFromLive(live: unknown): AttentionEntry {
+	const docs = { "pi.live": live } as Record<string, unknown>;
+	return {
+		questions: pendingQuestions(docs).map((q) => ({ key: q.key, question: q.question })),
+		pushes: pendingPushes(docs).map((p) => ({
+			key: p.key,
+			...(typeof p.branch === "string" && p.branch ? { branch: p.branch } : {}),
+			...(typeof p.reason === "string" && p.reason ? { reason: p.reason } : {}),
+		})),
+	};
+}
+
+function attentionSignature(entry: AttentionEntry): string {
+	return [...entry.questions.map((q) => `q:${q.key}`), ...entry.pushes.map((p) => `p:${p.key}`)].join("\n");
+}
+
+type Entry = { watch: DocumentWatch<LiveState> | undefined; label: string | null; attention: AttentionEntry };
 
 export class WorkingTracker {
 	readonly #source: LiveSource;
-	readonly #onFlip: (working: Record<string, string>) => void;
+	readonly #onFlip: (working: Record<string, string>, attention: AttentionMap) => void;
 	#entries = new Map<number, Entry>();
 	#tail: Promise<void> = Promise.resolve();
 
-	constructor(source: LiveSource, onFlip: (working: Record<string, string>) => void) {
+	constructor(source: LiveSource, onFlip: (working: Record<string, string>, attention: AttentionMap) => void) {
 		this.#source = source;
 		this.#onFlip = onFlip;
 	}
@@ -40,6 +70,20 @@ export class WorkingTracker {
 		return out;
 	}
 
+	/** Id -> light pending-attention items for every chat with a parked question/push (JSON-ready). */
+	attentionMap(): AttentionMap {
+		const out: AttentionMap = {};
+		for (const [id, entry] of this.#entries) {
+			if (entry.attention.questions.length || entry.attention.pushes.length) out[String(id)] = entry.attention;
+		}
+		return out;
+	}
+
+	/** The pending-attention items for one chat, or undefined when nothing is waiting. */
+	attention(id: number): AttentionEntry | undefined {
+		const entry = this.#entries.get(id)?.attention;
+		return entry && (entry.questions.length || entry.pushes.length) ? entry : undefined;
+	}
 	/** Make the watch set match `ids` (attach missing, stop removed). Serialized; never rejects. */
 	refresh(ids: Iterable<number>): Promise<void> {
 		const wanted = [...ids];
@@ -81,25 +125,29 @@ export class WorkingTracker {
 			} catch {
 				live = undefined;
 			}
-			this.#entries.set(id, { watch: undefined, label: workingLabelFromLive(live) });
+			this.#entries.set(id, { watch: undefined, label: workingLabelFromLive(live), attention: attentionFromLive(live) });
 			return;
 		}
-		const entry: Entry = { watch, label: workingLabelFromLive(watch.value) };
+		const entry: Entry = { watch, label: workingLabelFromLive(watch.value), attention: attentionFromLive(watch.value) };
 		this.#entries.set(id, entry);
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
 			// refresh()/stopAll() may have dropped this entry while the callback was queued.
 			if (this.#entries.get(id) !== entry) return;
-			this.#setLabel(id, entry, workingLabelFromLive(call.value));
+			this.#setState(id, entry, call.value);
 		});
 	}
 
-	#setLabel(id: number, entry: Entry, label: string | null): void {
-		const was = entry.label !== null;
-		entry.label = label;
-		if ((label !== null) === was) return; // label-only change: stored, not broadcast
+	#setState(id: number, entry: Entry, live: unknown): void {
+		const wasWorking = entry.label !== null;
+		const wasAttention = attentionSignature(entry.attention);
+		entry.label = workingLabelFromLive(live);
+		entry.attention = attentionFromLive(live);
+		// Label-only changes (tool name etc.) are stored silently; broadcast on working flips and on
+		// pending-attention key-set changes (a parked question appears while the run stays working).
+		if ((entry.label !== null) === wasWorking && attentionSignature(entry.attention) === wasAttention) return;
 		try {
-			this.#onFlip(this.workingMap());
+			this.#onFlip(this.workingMap(), this.attentionMap());
 		} catch (error) {
 			console.error("working flip broadcast failed:", error);
 		}

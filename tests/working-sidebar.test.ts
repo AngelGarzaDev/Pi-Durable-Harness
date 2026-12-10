@@ -35,12 +35,13 @@ test("tracker marks a busy non-open chat, flips on/off, and clears when the run 
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
 	const flips: Record<string, string>[] = [];
+	const attentions: unknown[] = [];
 	const tracker = new WorkingTracker(
 		{
 			watchDoc: (id) => harness.watchDoc(LiveDoc, id, BACKGROUND_CONTEXT),
 			snapshotLive: (id) => harness.snapshot(LiveDoc, id, BACKGROUND_CONTEXT),
 		},
-		(working) => flips.push({ ...working }),
+		(working, attention) => { flips.push({ ...working }); attentions.push(JSON.parse(JSON.stringify(attention))); },
 	);
 	try {
 		const model = faux.getModel();
@@ -70,6 +71,9 @@ test("tracker marks a busy non-open chat, flips on/off, and clears when the run 
 				return l?.includes("ask_user") ? l : undefined;
 			});
 			assert.match(label, /ask_user/, "parked run is marked working with the waiting tool in the label");
+			const attention = await waitFor(() => { const a = tracker.attention(other.id); return a?.questions[0] ? a : undefined; });
+			assert.equal(attention.questions[0]?.question, "Which colour?", "parked question is in the attention map (QN1)");
+			assert.ok(attentions.some((a) => JSON.stringify(a).includes("Which colour?")), "an attention flip was broadcast while parked");
 			assert.equal(tracker.label(root.id), null, "the idle other chat stays unmarked");
 			assert.ok(flips.some((f) => typeof f[String(other.id)] === "string"), "an idle->working flip was broadcast (with the label at flip time)");
 			assert.ok(flips.every((f) => !f[String(root.id)]), "no flip ever marks the idle chat");
@@ -80,6 +84,8 @@ test("tracker marks a busy non-open chat, flips on/off, and clears when the run 
 
 			await waitFor(() => (tracker.label(other.id) === null ? true : undefined));
 			assert.deepEqual(tracker.workingMap(), {}, "the mark clears when the run ends");
+			assert.equal(tracker.attention(other.id), undefined, "attention clears when the run ends (QN1)");
+			assert.deepEqual(tracker.attentionMap(), {});
 			const last = flips[flips.length - 1];
 			assert.ok(last && !(String(other.id) in last), "a working->idle flip was broadcast without the chat");
 

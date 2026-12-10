@@ -8,7 +8,7 @@ import { clampMaxContinues } from "./keep-going.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
 import { workingLabel } from "./working.js";
-import { WorkingTracker } from "./working-watch.js";
+import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { queuedMessages } from "./steer.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
@@ -477,13 +477,13 @@ const workingTracker = new WorkingTracker(
 		watchDoc: (id) => harness.watchDoc(LiveDoc, id, context),
 		snapshotLive: (id) => harness.snapshot(LiveDoc, id, context),
 	},
-	(working) => {
-		const payload = JSON.stringify({ type: "chats-working", working });
+	(working, attention) => {
+		const payload = JSON.stringify({ type: "chats-working", working, attention });
 		for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
 	},
 );
 
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null }[]; granted: string[]; pinned: string[]; mainId: number }> {
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
 	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)));
 	await workingTracker.refresh(records.map((r) => r.id));
 	const chats = records.map((r) => ({
@@ -495,7 +495,7 @@ async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: 
 	}));
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
-	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id };
+	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id, attention: workingTracker.attentionMap() };
 }
 
 // Creates /workspace/<name> on the runner (mkdir -p). Returns false when the runner refuses or cannot be reached.

@@ -41,6 +41,21 @@ export function folderHasWorking(chats, workingById) {
 	return chats.some((c) => c && workingLabelFor(workingById, c.id));
 }
 
+// QN1: label for a chat's pending-attention entry (parked question/push from the server attention
+// map), or null when nothing is waiting. The entry shape is { questions: [...], pushes: [...] };
+// `true` is tolerated as a bare waiting flag. Odd shapes never throw.
+export function attentionLabelFor(attentionById, id) {
+	if (!attentionById || typeof attentionById !== "object") return null;
+	const entry = attentionById instanceof Map
+		? (attentionById.get(id) ?? attentionById.get(String(id)))
+		: attentionById[String(id)];
+	if (entry === true) return "Waiting for your input";
+	if (!entry || typeof entry !== "object") return null;
+	if (Array.isArray(entry.questions) && entry.questions.length) return "Waiting for your answer";
+	if (Array.isArray(entry.pushes) && entry.pushes.length) return "Waiting for your approval";
+	return null;
+}
+
 // UNREAD1: ids (as strings) that finished working between two working maps — working in `prevById`,
 // idle in `nextById` — excluding the currently open chat. The browser marks those unread (their run
 // ended while the person was looking elsewhere); opening a chat clears it. Odd shapes yield [].
