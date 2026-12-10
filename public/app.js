@@ -577,9 +577,10 @@ function renderChats(chats, granted, pinned) {
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
 		// Which rows this group will actually render.
 		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
-		// Folder header gets ONE aggregated indicator right of the folder name (FSPIN1): a spinning
-		// ring while any chat in the folder is working, a blinking dot when any chat waits for the
-		// user's input (attention wins, open chat included) — whether rows are visible or hidden.
+		// Folder header gets ONE aggregated indicator next to the folder name (FSPIN1), but only
+		// when the folder is collapsed: a spinning ring while any chat in the folder is working,
+		// a blinking dot when any chat waits for the user's input (attention wins, open chat
+		// included) — expanded folders already show each chat's own row marker.
 		const workingChats = folderWorkingChats(group.chats, workingById);
 		const waitingChats = folderAttentionChats(group.chats, attentionById);
 		const activityState = folderActivityState(group.chats, workingById, attentionById);
@@ -594,7 +595,7 @@ function renderChats(chats, granted, pinned) {
 			fname.className = "chat-title";
 			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
 			h.append(fname);
-			if (activityState === "attention") {
+			if (isCollapsed && activityState === "attention") {
 				const dot = document.createElement("span");
 				dot.className = "folder-attention-dot";
 				const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(attentionById, c.id)).join("; ");
@@ -602,7 +603,7 @@ function renderChats(chats, granted, pinned) {
 				dot.setAttribute("role", "status");
 				dot.setAttribute("aria-label", label);
 				h.append(dot);
-			} else if (activityState === "working") {
+			} else if (isCollapsed && activityState === "working") {
 				const dot = document.createElement("span");
 				dot.className = "folder-working-spinner";
 				const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id)).join("; ");

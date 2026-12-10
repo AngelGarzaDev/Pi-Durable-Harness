@@ -149,10 +149,14 @@ test("the folder header shows ONE aggregated indicator right of the folder name 
 	assert.doesNotMatch(app, /folder-working-dot/, "old per-chat pulsing dot class is gone from app.js");
 	assert.match(app, /dot\.className = "folder-working-spinner"/, "a working folder gets the spinning ring");
 	assert.match(app, /dot\.className = "folder-attention-dot"/, "a folder waiting on input gets the blinking dot");
+	assert.match(app, /isCollapsed && activityState === "attention"/, "the folder attention dot only renders when the folder is collapsed");
+	assert.match(app, /isCollapsed && activityState === "working"/, "the folder spinning ring only renders when the folder is collapsed");
 	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("lastGranted.includes"), "indicator renders right after the folder name, before the grant badge");
 	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate stays gone");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	assert.match(html, /@keyframes pdw-spin/, "spin keyframes exist");
+	assert.doesNotMatch(html, /button\.folder \.chat-title \{[^}]*flex: 1/, "the folder name never grows full-width (that pushed the dot to the right edge)");
+	assert.match(html, /#chats button\.folder \.chat-title \{[^}]*flex: 0 1 auto/, "the folder name keeps its natural width so the indicator sits next to it, still truncating when long");
 	assert.match(html, /@keyframes pdw-pulse/, "pulse keyframes exist");
 	assert.doesNotMatch(html, /\.folder-working-dot/, "old folder dot CSS removed");
 	assert.match(html, /\.folder-working-spinner \{[^}]*animation: pdw-spin/, "folder spinner spins");

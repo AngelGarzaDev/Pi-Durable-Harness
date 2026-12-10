@@ -106,9 +106,9 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 - **Abort** stops the current run.
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
   The question card survives reloads and chat switches, and times out after 24 hours. In the
-  sidebar, a spinning indicator on a folder shows while any chat in it is working (even
-  collapsed), and a question or push awaiting approval blinks on its chat/folder
-  (even when that chat is the one open, until you answer it); enable browser notifications in
+  sidebar, a collapsed folder gets a spinning indicator next to its name while any chat in it
+  is working, and a question or push awaiting approval blinks on its chat (and on its folder
+  when collapsed, even when that chat is the one open, until you answer it); enable browser notifications in
   Settings to also get an OS notification (auto-closed after a minute).
 - **Schedule:** a chat can take a prompt on a schedule ("Send this prompt…"). It lands as your
   message; a busy chat queues it.
