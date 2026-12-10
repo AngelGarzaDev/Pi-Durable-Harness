@@ -268,3 +268,20 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   T2.6 container acceptance (E1/E8 + approval); T3.8 sign-off;
   permanent dataset layout. PR #251 untouched; prod 8787/8790
   untouched; no deploys.
+
+## agent_d follow-up — htpc full suite + real-ZFS IT (2026-12-10)
+
+- Pulled `e9dfe69` on htpc (`~/avc-checkout`); `npm run build` clean.
+- Full agent-vcs vitest on htpc: **22 files, 172 passed + 1 skipped**
+  (173 total).
+- `AVC_ZFS_IT=1` run of `test/zfs.test.ts`
+  (`AVC_ZFS_PARENT=faststore/avc`, `AVC_ZFS_BIN=~/bin/sudo-zfs`):
+  **9/9 passed**, including the clone-seeded real-ZFS test. Afterward:
+  only the `faststore/avc` dataset remains, no snapshots; empty
+  `it-scratch-*` mountpoint dirs removed. Pre-existing `itestd2` and
+  the `ws-mounts` scratch dir remain (root-owned subdirs inside
+  `ws-mounts` need an owner `sudo rm` if wanted).
+- Remaining gates unchanged: owner fast-forward of
+  `origin/feat/agent-vcs`; T2.6 container acceptance (E1/E8 +
+  approval); T3.8 sign-off; permanent dataset layout. PR #251
+  untouched; prod 8787/8790 untouched; no deploys.
