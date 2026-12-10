@@ -308,10 +308,12 @@ details.tool[open] .tool-sum { visibility: hidden; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
 @keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-dot { animation: none; } }
-/* Sidebar working markers (SWI/FOLD1): a small spinner after a working chat's name, and one
-   pulsing dot per working chat on its folder header. Server-driven labels only (see
-   working-view.js); both are decorative spans with the label in title/aria-label. */
+/* Sidebar working markers (SWI/FOLD1/UNREAD1): a small spinner after a working chat's name, and one
+   pulsing dot per working chat on its folder header. A chat that finished working while another
+   chat was open gets a solid dot after its name until opened. Server-driven labels only (see
+   working-view.js); all are decorative spans with the label in title/aria-label. */
 .chat-working-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+.chat-unread-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); }
 .folder-working-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */

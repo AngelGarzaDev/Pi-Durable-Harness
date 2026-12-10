@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, unreadIdsFromWorkingFlip } from "../public/working-view.js";
 
 test("workingText shows a server label and hides when idle", () => {
 	assert.equal(workingText("Working… running write"), "Working… running write");
@@ -101,4 +101,27 @@ test("the folder header shows one pulsing dot per working chat (FOLD1)", () => {
 	assert.match(html, /@keyframes pdw-pulse/, "pulse keyframes exist");
 	assert.match(html, /\.folder-working-dot \{[^}]*animation: pdw-pulse/, "folder dot pulses");
 	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-dot \{ animation: none; \}/, "reduced motion stops the pulse");
+});
+
+test("unreadIdsFromWorkingFlip flags chats that stopped working while not open (UNREAD1)", () => {
+	assert.deepEqual(unreadIdsFromWorkingFlip({ "2": "Working\u2026", "3": "Working\u2026", "4": "Working\u2026" }, { "3": "Working\u2026" }, 3), ["2", "4"]);
+	assert.deepEqual(unreadIdsFromWorkingFlip({ "2": "Working\u2026", "4": "Working\u2026" }, {}, "2"), ["4"]);
+	assert.deepEqual(unreadIdsFromWorkingFlip({ "2": "Working\u2026" }, { "2": "Working\u2026" }, null), []);
+	assert.deepEqual(unreadIdsFromWorkingFlip({}, { "2": "Working\u2026" }, null), []);
+	assert.deepEqual(unreadIdsFromWorkingFlip(null, {}, null), []);
+	assert.deepEqual(unreadIdsFromWorkingFlip(new Map([[7, "Working\u2026"]]), {}, null), ["7"]);
+});
+
+test("the sidebar renders a solid unread dot next to the chat name and clears it on open (UNREAD1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /chat-unread-dot/, "an unread chat row gets the solid dot");
+	assert.match(app, /else if \(unreadById\[String\(c\.id\)\] && c\.id !== openId\)/, "unread dot shows only when not working and not open");
+	assert.match(app, /noteWorkingMap\(workingByIdFromChats\(msg\.chats\)\)/, "chats messages feed flip detection");
+	assert.match(app, /noteWorkingMap\(msg\.working/, "chats-working flips feed flip detection");
+	assert.match(app, /delete unreadById\[String\(openId\)\]/, "opening a chat clears its unread dot");
+	assert.match(app, /pdw-unread-chats/, "unread state persists in localStorage");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /\.chat-unread-dot \{[^}]*flex: 0 0 auto[^}]*background: var\(--accent\)/, "unread dot is a solid filled flex item");
+	assert.doesNotMatch(html, /\.chat-unread-dot \{[^}]*animation:/, "unread dot is solid, not animated");
 });
