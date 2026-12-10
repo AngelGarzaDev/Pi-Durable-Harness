@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notificationsFor, liveKeys, attentionLiveKeys, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
 
 const base = {
 	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
@@ -105,4 +105,14 @@ test("attentionLiveKeys unions the dedupe keys of a server attention map (QN1)",
 		["p:p1", "q:k1"],
 	);
 	assert.deepEqual([...attentionLiveKeys(new Map([[2, { questions: [q("k2")], pushes: [] }]]))], ["q:k2"]);
+});
+
+test("notifyPromptNeeded decides when to surface the in-app permission bar (QN3)", () => {
+	assert.equal(notifyPromptNeeded({ permission: "default", enabled: true }), true, "default permission still needs the browser prompt");
+	assert.equal(notifyPromptNeeded({ permission: "default", enabled: false }), true, "default permission needs the prompt even with the pref off");
+	assert.equal(notifyPromptNeeded({ permission: "granted", enabled: false }), true, "granted but pref off: the click enables the pref");
+	assert.equal(notifyPromptNeeded({ permission: "granted", enabled: true }), false, "granted and on: nothing to ask");
+	assert.equal(notifyPromptNeeded({ permission: "denied", enabled: false }), false, "denied cannot be re-prompted via the API");
+	assert.equal(notifyPromptNeeded({}), false, "no Notification API state: no bar");
+	assert.equal(notifyPromptNeeded(null), false, "missing ctx: no bar");
 });

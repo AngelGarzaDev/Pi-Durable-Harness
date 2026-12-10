@@ -14,7 +14,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
-import { notificationsFor, liveKeys, attentionLiveKeys } from "./notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { agentsCountText } from "./agents-count.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
@@ -447,7 +447,13 @@ function noteAttentionMap(next) {
 	const live = liveKeys(lastQuestions, lastPushes);
 	for (const k of attentionLiveKeys(attentionById)) live.add(k);
 	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
-	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") return;
+	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") {
+		// QN3: a background chat is waiting but notifications would be blocked — surface the
+		// permission request (the Allow click is the user gesture browsers require).
+		const hasBackgroundPending = Object.entries(attentionById).some(([id, entry]) => String(id) !== String(openId) && ((entry?.questions?.length ?? 0) > 0 || (entry?.pushes?.length ?? 0) > 0));
+		if (hasBackgroundPending) maybeShowNotifyBar();
+		return;
+	}
 	for (const [id, entry] of Object.entries(attentionById)) {
 		if (String(id) === String(openId)) continue; // the open chat's card + notifyPending cover it
 		const known = lastChats.find((c) => String(c.id) === id);
@@ -848,6 +854,51 @@ notifyBox.onchange = () => {
 		setStatus("Browser notifications are blocked in the browser's site settings.");
 	}
 };
+
+// QN3: browsers only show the permission prompt from a user gesture, and the Settings toggle is
+// easy to miss, so when a background chat is waiting but notifications are not actually
+// granted+on, show an in-app bar whose Allow button makes the request. Granting also enables
+// the pref and immediately alerts for the currently parked background items.
+const notifyBar = document.getElementById("notifybar");
+const notifyAllow = document.getElementById("notifyallow");
+const notifyNotNow = document.getElementById("notifynotnow");
+let notifyPromptDismissed = false;
+function maybeShowNotifyBar() {
+	if (!notifyBar) return;
+	if (notifyPromptDismissed || !("Notification" in window) || !notifyPromptNeeded({ permission: Notification.permission, enabled: notifyBox.checked })) {
+		notifyBar.hidden = true;
+		return;
+	}
+	notifyBar.hidden = false;
+}
+function fireCurrentAttentionNotifications() {
+	for (const [id, entry] of Object.entries(attentionById)) {
+		if (String(id) === String(openId)) continue;
+		const known = lastChats.find((c) => String(c.id) === id);
+		fireNotifications(notificationsFor({
+			prevQuestions: [], prevPushes: [],
+			currQuestions: entry?.questions ?? [], currPushes: entry?.pushes ?? [],
+			alreadyNotified: notifiedKeys, permission: "granted", enabled: true,
+			hidden: document.hidden, focused: document.hasFocus(),
+			chatTitle: known?.title ?? "", isOpenChat: false,
+		}), Number(id));
+	}
+}
+if (notifyAllow) notifyAllow.onclick = async () => {
+	notifyPromptDismissed = true;
+	if (notifyBar) notifyBar.hidden = true;
+	if (!("Notification" in window)) return;
+	let permission = Notification.permission;
+	if (permission === "default") {
+		try { permission = await Notification.requestPermission(); } catch { return; }
+	}
+	if (permission !== "granted") { setStatus("Browser notifications stay off until permission is granted."); return; }
+	notifyBox.checked = true;
+	localStorage.setItem("pdw.notify", "1");
+	setStatus("Browser notifications on — we'll alert you when a chat is waiting.");
+	fireCurrentAttentionNotifications();
+};
+if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
 
 function voiceOn(available) {
 	document.documentElement.classList.toggle("voice-on", available === true);
