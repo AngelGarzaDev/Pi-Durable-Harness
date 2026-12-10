@@ -5,9 +5,9 @@ import { readSettingsFile, writeSettingsFile } from "./settings.js";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { defineExtension, defineTask, GenerationTask, hook, hookTask, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
 import { answerText, textOf } from "./review.js";
-import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
+import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, KEEP_GOING_STOP_KIND, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
 
-export const KEEP_GOING_STOP_KIND = "keep-going-stop";
+export { KEEP_GOING_STOP_KIND };
 
 export type ChatKeepGoing = { on: boolean; maxContinues?: number };
 type KeepGoingFile = Record<string, ChatKeepGoing>;

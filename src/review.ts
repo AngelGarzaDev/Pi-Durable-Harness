@@ -4,6 +4,7 @@ import { readSettingsFile, writeSettingsFile } from "./settings.js";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { defineExtension, defineTask, GenerationTask, hook, hookTask, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
+import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, KEEP_GOING_STOP_KIND, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
 
 // Optional second check on each answer. Off by default, per chat. When an answer is ready, a review task asks the
 // chat's own model whether it is correct and complete. A FAIL sends the answer back to the agent once, with the
@@ -113,7 +114,7 @@ export function textOf(message: Message | undefined): string {
 	return "";
 }
 
-type ReviewInput = { request: string; answer: string; reviewerModel?: string; reviewerProvider?: string };
+type ReviewInput = { request: string; answer: string; reviewerModel?: string; reviewerProvider?: string; keepGoing?: KeepGoingDecision };
 type ReviewState = { phase: "review" };
 
 // The review, as a durable task. It asks the chat's model (the agent's model), writes the verdict as a transcript
@@ -151,11 +152,25 @@ export const ReviewTask = defineTask<ReviewInput, ReviewState, YieldDecision, ob
 			} catch (error) {
 				verdict = { kind: "error", notes: error instanceof Error ? error.message : String(error) };
 			}
+			// Keep-going shares this completion: onYield results are first-wins and this extension is installed
+			// before keep-going (harness.ts), so without this a review PASS would silently disable keep-going.
+			// The hook precomputed the keep-going decision; a FAIL retry supersedes it (the retry answer is then
+			// decided by the keep-going hook itself, since this hook steps aside on review continuations).
+			let keepGoingStop: "done" | "cap" | "empty" | undefined;
+			const keepGoing = task.input.keepGoing;
+			if (verdict.kind !== "fail" && keepGoing) {
+				if ("continue" in keepGoing) decision = { continue: KEEP_GOING_TEXT };
+				else keepGoingStop = keepGoing.stop;
+			}
 			await runtime.commit(async (tx) => {
 				await handle.admit(tx, {
 					type: "write",
 					entry: { kind: ANSWER_REVIEW_KIND, data: { verdict: verdict.kind, notes: "notes" in verdict ? verdict.notes : "", reviewer } },
 				});
+				if (keepGoingStop) {
+					// appendEntry, not a second admit: a transaction may not read (admit) after its first write.
+					await tx.appendEntry(runtime.conversationId, { kind: KEEP_GOING_STOP_KIND, data: { reason: keepGoingStop, text: stopLabel(keepGoingStop) } });
+				}
 				return { status: "terminal", outcome: { status: "completed", result: decision } };
 			}, context);
 		},
@@ -166,7 +181,10 @@ export const ReviewTask = defineTask<ReviewInput, ReviewState, YieldDecision, ob
 });
 
 // Builds the extension. Select it per chat through ReviewSettings; the hook asks for a review only for chats that have it on.
-export function reviewExtension(settings: ReviewSettings) {
+// `keepGoing` (optional) is the per-chat keep-going switch: when it is on for a chat, the hook precomputes the
+// keep-going decision and the review task applies it when the answer stands (PASS or reviewer error), so enabling
+// review does not silently turn keep-going off (onYield is first-result-wins and this extension runs first).
+export function reviewExtension(settings: ReviewSettings, keepGoing?: { isOn(conversationId: number): boolean; get(conversationId: number): { maxContinues?: number } }) {
 	return defineExtension({
 		name: "answer-review",
 		tasks: [ReviewTask],
@@ -180,7 +198,14 @@ export function reviewExtension(settings: ReviewSettings) {
 					const text = textOf(latest?.model?.[0]);
 					if (!text || text.startsWith(REVIEW_MARK)) return undefined;
 					const review = settings.get(api.conversationId);
-					return { kind: "tasks", tasks: [hookTask(ReviewTask, { request: text, answer: answerText(answer), ...(review.reviewerModel ? { reviewerModel: review.reviewerModel } : {}), ...(review.reviewerProvider ? { reviewerProvider: review.reviewerProvider } : {}) })] };
+					const keepGoingDecision = keepGoing?.isOn(api.conversationId)
+						? decideKeepGoing({
+								answer: answerText(answer),
+								continuesSoFar: countContinues(page.items.filter((e: EntryRecord) => e.kind === "pi.user").map((e: EntryRecord) => textOf(e.model?.[0]))),
+								maxContinues: keepGoing.get(api.conversationId).maxContinues ?? DEFAULT_MAX_CONTINUES,
+							})
+						: undefined;
+					return { kind: "tasks", tasks: [hookTask(ReviewTask, { request: text, answer: answerText(answer), ...(review.reviewerModel ? { reviewerModel: review.reviewerModel } : {}), ...(review.reviewerProvider ? { reviewerProvider: review.reviewerProvider } : {}), ...(keepGoingDecision ? { keepGoing: keepGoingDecision } : {}) })] };
 				},
 			}),
 		],
