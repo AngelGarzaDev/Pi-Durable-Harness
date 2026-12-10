@@ -26,7 +26,7 @@ import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemot
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
-import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
+import { AGENTS_FILE, AGENTS_HEADER, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
 import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
@@ -323,7 +323,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "scroll-follow.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "scroll-follow.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -1023,7 +1023,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				const text = typeof msg.text === "string" ? msg.text : undefined;
 				if (text === undefined) return send({ type: "error", message: "AGENTS.md must be text." });
-				if (text.length > AGENTS_MAX_CHARS) return send({ type: "error", message: `AGENTS.md is longer than ${AGENTS_MAX_CHARS} characters.` });
 				if (!(await writeAgents(folder, text))) return send({ type: "error", message: "The runner refused to write AGENTS.md." });
 				folderRules.set(folder, text);
 				folderRules.forgetLegacy(folder);

@@ -50,9 +50,9 @@ function runnerHandler(req: IncomingMessage, res: import("node:http").ServerResp
 			const parsed = JSON.parse(body);
 			runnerCalls.push({ command: parsed.command, cwd: parsed.options?.cwd });
 			const cmd = parsed.command as string[];
-			if (cmd[0] === "test" || cmd[0] === "head") {
+			if (cmd[0] === "test" || cmd[0] === "cat") {
 				res.writeHead(200, { "content-type": "application/x-ndjson" });
-				if (cmd[0] === "head" && agentsText !== null) res.write(JSON.stringify({ t: "out", text: agentsText, info: {} }) + "\n");
+				if (cmd[0] === "cat" && agentsText !== null) res.write(JSON.stringify({ t: "out", text: agentsText, info: {} }) + "\n");
 				const exitCode = agentsText === null ? 1 : 0;
 				res.end(JSON.stringify({ t: "done", result: { ok: true, value: { exitCode } } }) + "\n");
 				return;
@@ -192,11 +192,12 @@ test("the folder rules reach the model without the chat's own note being copied 
 	}
 });
 
-test("an AGENTS.md longer than the instructions limit is refused before a chat exists", async () => {
-	agentsText = "x".repeat(8001);
+test("an AGENTS.md past the old 8000-character cap reaches the model in full (no limit)", async () => {
+	agentsText = "x".repeat(9000);
 	try {
-		const reply = await ask({ type: "new", folder: "toolong" }, "error");
-		assert.match(reply.message, /longer than 8000 characters/);
+		const opened = await ask({ type: "new", folder: "toolong" }, "open");
+		assert.equal(opened.folder, "toolong");
+		assert.ok(opened.modelInstructions.includes("x".repeat(9000)), "the whole file is in the model instructions");
 	} finally {
 		agentsText = null;
 	}

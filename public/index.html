@@ -387,8 +387,9 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   </form>
   <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
     <h3 id="wsrules-h">Rules — AGENTS.md in this folder</h3>
-    <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it.</p>
-    <textarea id="wsagents" rows="8" maxlength="8000" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
+    <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count below is only a guide.</p>
+    <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
+    <div class="row"><span id="wsagentscount" class="muted" aria-live="polite"></span></div>
     <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg"></span></div>
   </form>
   <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
