@@ -1,0 +1,88 @@
+// BN3: pure notification decisions (notify-view.js) + statics for the wiring (Settings opt-in, view
+// handler, PUBLIC_FILES). The Notification constructor itself is app.js side-effect code, not tested here.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { notificationsFor, liveKeys, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
+
+const base = {
+	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
+	alreadyNotified: new Set(), permission: "granted", enabled: true,
+	hidden: true, focused: false, chatTitle: "Main chat",
+};
+const q = (key: string, question = "Which colour?") => ({ key, question, options: ["Red", "Blue"] });
+
+test("a new question while hidden notifies once, titled with the chat, body as plain text", () => {
+	const out = notificationsFor({ ...base, currQuestions: [q("k1")] });
+	assert.equal(out.length, 1);
+	assert.equal(out[0].title, "Main chat");
+	assert.equal(out[0].body, "Which colour?");
+	assert.equal(out[0].tag, "pdw-q-k1");
+	assert.equal(out[0].dedupeKey, "q:k1");
+	assert.equal(out[0].kind, "question");
+});
+
+test("the same key again (still pending last view, or already notified) does not re-notify", () => {
+	assert.deepEqual(notificationsFor({ ...base, prevQuestions: [q("k1")], currQuestions: [q("k1")] }), []);
+	assert.deepEqual(notificationsFor({ ...base, currQuestions: [q("k1")], alreadyNotified: new Set(["q:k1"]) }), []);
+	assert.deepEqual(notificationsFor({ ...base, currQuestions: [q("k1")], alreadyNotified: ["q:k1"] }), []);
+});
+
+test("visible and focused (looking at the chat) never notifies; hidden or unfocused does", () => {
+	assert.deepEqual(notificationsFor({ ...base, currQuestions: [q("k1")], hidden: false, focused: true }), []);
+	assert.equal(notificationsFor({ ...base, currQuestions: [q("k1")], hidden: true, focused: true }).length, 1);
+	assert.equal(notificationsFor({ ...base, currQuestions: [q("k1")], hidden: false, focused: false }).length, 1);
+});
+
+test("permission must be granted and the opt-in pref on", () => {
+	assert.deepEqual(notificationsFor({ ...base, currQuestions: [q("k1")], permission: "denied" }), []);
+	assert.deepEqual(notificationsFor({ ...base, currQuestions: [q("k1")], permission: "default" }), []);
+	assert.deepEqual(notificationsFor({ ...base, currQuestions: [q("k1")], permission: undefined }), []);
+	assert.deepEqual(notificationsFor({ ...base, currQuestions: [q("k1")], enabled: false }), []);
+});
+
+test("a new push approval notifies with the branch; a missing branch falls back gracefully", () => {
+	const out = notificationsFor({ ...base, currPushes: [{ key: "p1", branch: "agent/b-x", reason: "wip" }] });
+	assert.equal(out.length, 1);
+	assert.match(out[0].body, /push agent\/b-x/);
+	assert.match(out[0].body, /wip/);
+	assert.equal(out[0].tag, "pdw-p-p1");
+	const bare = notificationsFor({ ...base, currPushes: [{ key: "p2" }] });
+	assert.equal(bare[0].body, "Approval needed for a git push");
+});
+
+test("bodies are truncated plain text (markup stays text); odd items are skipped", () => {
+	const long = "<b>" + "x".repeat(NOTIFY_BODY_MAX + 30) + "</b>";
+	const out = notificationsFor({ ...base, currQuestions: [q("k9", long), { key: 42, question: "bad key" }, null, "junk", { question: "no key" }] });
+	assert.equal(out.length, 1);
+	assert.ok(out[0].body.length <= NOTIFY_BODY_MAX && out[0].body.endsWith("…"));
+	assert.ok(out[0].body.startsWith("<b>"), "markup is carried as text, never interpreted");
+	assert.equal(truncateBody(42), "");
+	assert.equal(notificationsFor({ ...base, permission: "granted", chatTitle: "", currQuestions: [q("k2")] })[0].title, "Pi Durable");
+});
+
+test("a key that disappears is forgotten (liveKeys), so a reused key can notify again", () => {
+	const before = new Set(["q:k1"]);
+	assert.deepEqual([...liveKeys([], [])], []);
+	assert.deepEqual([...liveKeys([q("k1")], [{ key: "p1" }])].sort(), ["p:p1", "q:k1"]);
+	// app.js prunes alreadyNotified to liveKeys each view; after pruning, the same key notifies afresh.
+	const pruned = new Set([...before].filter((k) => liveKeys([], []).has(k)));
+	assert.equal(pruned.size, 0);
+	assert.equal(notificationsFor({ ...base, currQuestions: [q("k1")], alreadyNotified: pruned }).length, 1);
+});
+
+test("the wiring exists: opt-in checkbox, view-handler call, click-to-open, served module (BN statics)", () => {
+	const root = join(import.meta.dirname, "..");
+	const html = readFileSync(join(root, "public", "index.html"), "utf8");
+	assert.match(html, /id="notify"/, "the Settings opt-in checkbox exists");
+	assert.match(html, /Browser notifications/, "labelled for the user");
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	assert.match(app, /notify-view\.js/, "app.js imports the helper");
+	assert.match(app, /notifyPending\(lastQuestions, lastPushes/, "the view handler checks for new pending items");
+	assert.match(app, /new Notification\(/, "notifications are actually shown");
+	assert.match(app, /pdw\.notify/, "the pref is localStorage-only");
+	assert.match(app, /requestPermission\(\)/, "permission is requested from the toggle gesture");
+	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
+	assert.match(server, /"notify-view\.js"/, "notify-view.js is in PUBLIC_FILES so the import does not 404");
+});
