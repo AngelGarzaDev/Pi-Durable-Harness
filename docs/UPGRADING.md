@@ -81,17 +81,12 @@ APP_BIND=127.0.0.1
 Then run `docker compose up -d`. `scripts/preflight.sh` reports the address it finds. Keep the sign-in token private
 either way.
 
-### 4. Production stack (`deploy/production`)
+### 4. Production stack
 
-The production port is no longer hard-coded to a LAN address. `deploy/production/compose.yaml` publishes
-`${PROD_BIND:-0.0.0.0}:${PROD_PORT:-8790}` (default changed 2026-12-05 from 127.0.0.1). To keep it local only, set in `deploy/production/.env`:
-
-```sh
-PROD_BIND=127.0.0.1
-```
-
-`deploy/production/deploy.sh` reads `PROD_PORT` and `PROD_BIND` from that file. `PROD_CHECK_HOST` overrides the
-host it uses for the health check (default `127.0.0.1`; `0.0.0.0` is mapped to `127.0.0.1` for the check).
+Production is the Compose project `pi-durable-web` on port 8787 (per AGENTS.md: the user's live instance,
+the session this chat runs in). The user deploys it by hand; agents never deploy, restart or otherwise touch it.
+There is no separate production copy or runbook to upgrade — earlier `deploy/production` (8790) instructions are
+superseded by this definition.
 
 ### 5. Check and start
 

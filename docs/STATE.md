@@ -6,7 +6,7 @@ AGENTS.md limit removed (was 8000 chars): read/save/textarea caps gone, live cha
 ## Current stack (agent_b)
 - Dev stack: project pi-durable-web-dev-upgrade, 127.0.0.1:18788, checkout ~/Pi-Durable-Web-Dev-Upgrade @ main d92ec4f. Compose override names containers pi-durable-web-dev-upgrade-{app,runner,portal,browser}; secrets/ mode 600, never printed/committed. Healthz ok, all 4 containers healthy.
 - Verified live over WS: 65 models, muse-ember-1.1 present (Meta, contextWindow 1048576, thinkingLevels minimal..max); selecting it is accepted, a run fails only with "Provider is not configured: meta" (no Meta key on fresh stack). Settings restored to anthropic/claude-haiku-5-5.
-- Never touch: harness pi-durable-web-*-1, llama_cpp, dev-verify (18787). There is no production stack on htpc anymore: the old pi-durable-prod containers/images/volumes/networks were deleted 2026-12-09 (they had sat exited 10 days on missing secret mounts). Prod lives on a remote host, owner-managed (docs/PRODUCTION.md).
+- Never touch: production — Compose project pi-durable-web on port 8787 (per AGENTS.md: the user's live instance, the one this session runs in; the user deploys it by hand). Also never touch: harness pi-durable-web-*-1, llama_cpp, dev-verify (18787).
 - The htpc harness stack image is still the 2026-12-05 build (pre-PR148/pre-1.9, keep-going default OFF); redeploy from main to pick up current defaults and the 11.8 fix.
 
 ## How to run / test

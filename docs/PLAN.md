@@ -1,5 +1,8 @@
 # PLAN
 
+## Delete docs/PRODUCTION.md and correct production references (agent_c, branch agent/c-prod-docs) [x] agent_c agent/c-prod-docs — DONE 2026-12-10: PRODUCTION.md deleted; README.md, docs/README.md, docs/DESIGN.md, docs/IDEAS.md, docs/UPGRADING.md, docs/PLAN.md (12.6/S4/7.4), docs/STATE.md corrected to AGENTS.md definition (pi-durable-web:8787, owner-managed); grep PRODUCTION.md now only historical NOTES.md mentions; docs-only change, npm test 733/692/27 pre-existing runner-env fails (same as main).
+User instruction: delete `docs/PRODUCTION.md`; production is as AGENTS.md states (Compose project `pi-durable-web`, port 8787, user's live instance, user deploys by hand, agents never touch it). Remove all dangling references/links to the deleted file, correct DESIGN/UPGRADING production descriptions to the AGENTS.md definition, update STATE.md's Never-touch line, leave historical NOTES.md entries untouched. Files: docs/PRODUCTION.md (deleted), docs/STATE.md, README.md, docs/README.md, docs/DESIGN.md, docs/IDEAS.md, docs/UPGRADING.md, docs/PLAN.md, docs/NOTES.md. Verify: grep for PRODUCTION.md (only historical NOTES.md mentions remain), typecheck + full test suite.
+
 ## Feature request: remove the AGENTS.md character limit, show a count instead (agent_b, branch agent/b-agents-md-count) [x] agent_b agent/b-agents-md-count — DONE 2026-12-10: limit (8000 chars) removed from read, save and textarea; live character/word count (#wsagentscount) under the Rules textarea via new public/agents-count.js; targeted tests 58/58, full suite 688 pass / 27 pre-existing runner-env fails here; TrueNAS typecheck+suite pending before merge.
 User: current limit was 8000 characters (src/agents-md.ts AGENTS_MAX_CHARS, enforced on save, on read, and by the textarea maxlength). Remove all three; add a live character + word count at the bottom of the Rules textarea in the folder dialog. Files: src/agents-md.ts (drop constant + read cap, read whole file with `cat`), src/server.ts (drop save check + PUBLIC_FILES entry for the new helper), public/index.html (drop maxlength, add #wsagentscount row), public/app.js (live count on input/load), public/agents-count.js (new pure helper, repo pattern cf. chat-width.js), tests/agents-count.test.ts (new), tests/folder-rules.test.ts + tests/chat-folder.test.ts + tests/workspace-config.test.ts (long-file tests flipped to save/read the whole file), tests/workspace-dialog.test.ts (count row + no maxlength), docs/NOTES.md + STATE.md. Note: the per-chat instructions box keeps its own 8000 cap (src/chat-instructions.ts) — that is a different box, not AGENTS.md. Transport still bounds saves (WS/runner bodies 16 MiB). Verify: `npm run typecheck && npm test` (TrueNAS node:24 for typecheck; local container cannot run typescript-go).
 
@@ -76,7 +79,7 @@ Storage: DATA_DIR/credentials.json, mode 600, owner the app user, inside the app
 - [x] 7.1 File-backed CredentialStore (src/credentials.ts) passed to createModels; pi-ai api_key login run with a browser prompt. Tests: store round trip, file mode 600, stored key used by resolve, logout falls back.
 - [x] 7.2 WS messages `auth-status` (never returns the key, only "stored"/"secret"/"none" and last 4 chars), `auth-set` (validates sk-ant- prefix and length only; no live call, so setting a key costs nothing), `auth-clear`. Tests in tests/http.test.ts.
 - [x] 7.3 Browser: settings panel shows key source, password field to enter/replace key, clear button.
-- [x] 7.4 Docs: docs/NOTES.md decision (plaintext in volume vs encrypted), docs/PRODUCTION.md note; verify in dev.
+- [x] 7.4 Docs: docs/NOTES.md decision (plaintext in volume vs encrypted); verify in dev.
 
 ## Goal 8: MCP servers (started 2026-11-22)
 Architecture follows Pi: client library @earendil-works/pi-mcp@1.6.0 (pinned exact, same as pi-durable; deps: cross-spawn only). Config format like Pi's mcp.json (mcpServers map, command/args/env/cwd or url/headers). Stdio servers run in the RUNNER (no credentials, workspace only). HTTP servers run in the APP (needs internet). Tool names mcp__<server>__<tool>.
@@ -124,7 +127,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] 12.3 Tests: tests/web-search.test.ts (3); mcp-ws list/remove expectations ignore built-ins.
 - [x] 12.4 Docs: README config note, NOTES decisions. Commit.
 - [x] 12.5 Dev deploy (docker compose up -d --build), healthz, one live Haiku check that uses web_search (haiku-5-5, ≤100000).
-- [x] 12.6 Prod: owner decision 2026-12-09 — production runs on a remote host, owner-managed manually; agents must not deploy prod. The old local htpc prod stack was deleted the same day. See docs/PRODUCTION.md.
+- [x] 12.6 Prod: owner decision 2026-12-09 — production runs on a remote host, owner-managed manually; agents must not deploy prod. The old local htpc prod stack was deleted the same day.
 
 - [x] Staged folder upload (user m00500): files go to a hidden staging dir in /workspace; commit by rename on success; discard on cancel; sweep stale. Plan: docs/PLAN-STAGED-FOLDER-UPLOAD.md. Waiting for answers to its 4 questions before step 1. Closed 2026-12-05: answers given in m00509 and implemented (see 4.6).
 - [x] 4.6 Staged folder upload: folder files go to `<target>/.staging/<id>`, renamed into place on commit (clash gives -2), cancel or failure deletes, runner sweeps after 24 h. Tests: tests/staging.test.ts, tests/upload.test.ts.
@@ -137,7 +140,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] S1.5 Dev deploy and live WS check (set/refuse/remove, audit, no plaintext on disk).
 - [x] S2 Anthropic key in encrypted store DONE (checkbox was stale): LayeredCredentialStore + startup migrate() in src/credentials.ts, called from src/harness.ts; PR #63 merged as 3c1a9e6; tests/anthropic-store.test.ts (8) pass, re-verified 2026-12-06 (22/22 with secrets-ws).
 - [x] S3 Bundle push tool: runner makes git bundle, app stores it, approval page lists commits and file names, app pushes main only after click. Policy tests.
-- [x] S4 Superseded by owner decision 2026-12-09: prod is on a remote host under manual owner management (no agent SSH/deploy step). Local htpc prod stack removed. See docs/PRODUCTION.md.
+- [x] S4 Superseded by owner decision 2026-12-09: prod is on a remote host under manual owner management (no agent SSH/deploy step). Local htpc prod stack removed.
 
 ## Per-project secret grants (user m01438)
 - [x] G1 Grant store (src/secret-grants.ts) + tests: default none, per folder, audit on change.
