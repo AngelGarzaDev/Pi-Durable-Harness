@@ -236,3 +236,35 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   removed after the test; the one extension-log line remains.
 - Mirror branch `origin/agent/d-avc-feat-push` updated to this tip;
   `origin/feat/agent-vcs` still needs the owner fast-forward.
+
+## agent_d follow-up — T1.9 live hand-run on htpc via mock provider (2026-12-10)
+
+- Blocker workaround: piagent still has no provider login
+  (`auth.json` 2 bytes), so the scratch acceptance was run against
+  the real pi 1.9.0 binary with a local mock OpenAI-compatible
+  provider (`~/.pi/agent/models.json`, dummy key, localhost server;
+  all removed afterward). No external calls, no real keys.
+- Startup hang found: `pi -p` without `--offline` hung >60s before
+  any model request (startup network checks to pi.dev); with
+  `--offline` / `PI_OFFLINE=1` it completed in seconds. Agent and
+  container runs should use `--offline`.
+- Run: scratch store + import + ws `live1` (local materialize, not
+  avcd); `pi -p --provider avc-mock --model mock-1 --extension
+  agent-vcs/extension/pi/index.ts` with `AVC_WORKSPACE`/`AVC_BIN`
+  set. The mock issued write -> edit -> bash tool calls.
+- Evidence: `avc log` shows 3 ops — write `hello.txt`
+  (tool=write, call=call_write_1, entry=0813ef77), write
+  `hello.txt` (tool=edit, call=call_edit_1, entry=25c1dfd2), write
+  `out.txt` (tool=bash, call=call_bash_1, entry=719dbb48); session
+  `01a26150-5c96-77a5-a243-ae81a1757919`; all entry/session/toolCall
+  ids present in the session JSONL; state snapshotId=5 lastOpId=3
+  (turn-end snapshot recorded); `avc why hello.txt:2` returns
+  operation #2 (the edit). T1.9 acceptance met (scratch, not Pi
+  Durable).
+- Cleanup: mock server killed, temporary `models.json` removed,
+  `~/avc-t19-live` removed; `~/.pi/agent/` back to prior contents.
+- Remaining gates unchanged: owner fast-forward of
+  `origin/feat/agent-vcs` (tool pushes only agent/* branches);
+  T2.6 container acceptance (E1/E8 + approval); T3.8 sign-off;
+  permanent dataset layout. PR #251 untouched; prod 8787/8790
+  untouched; no deploys.
