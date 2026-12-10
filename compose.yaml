@@ -45,7 +45,7 @@ services:
 
   # Remote-machine tools (portal-mcp-server, pinned). Holds the SSH key and host pins; no model credentials.
   # The app reaches it on the tools network: MCP on :8000 (portal_token) and the admin API on :8001 (portal_admin_token).
-  # Egress is needed to reach SSH hosts. See deploy/portal/Dockerfile and docs/PRODUCTION.md.
+  # Egress is needed to reach SSH hosts. See deploy/portal/Dockerfile and docs/DESIGN.md.
   portal:
     build:
       context: deploy/portal
