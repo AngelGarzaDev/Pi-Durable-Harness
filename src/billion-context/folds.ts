@@ -34,10 +34,18 @@ export function planFold(entries: readonly EntryRecord[], startRef: string, endR
 	const first = covered[0]!;
 	const last = covered[covered.length - 1]!;
 	const firstRole = first.model?.[0]?.role;
-	if (firstRole === "toolResult") return { ok: false, error: `range starts at a tool result (${startRef}); include its tool call` };
+	if (firstRole === "toolResult") {
+		// BC13: name the nearest valid start (the tool call this result belongs to) so the first
+		// failed attempt is also the last — a bare "include its tool call" sent the model into
+		// trial-and-error retries that grew the very context it was trying to shrink.
+		const prev = lo >= 2 ? map.ordered[lo - 2] : undefined;
+		const prevRef = prev ? map.refOf.get(prev.id) : undefined;
+		return { ok: false, error: `range starts at a tool result (${startRef}); include its tool call${prevRef ? ` — start at ${prevRef} instead` : ""}` };
+	}
 	const after = map.ordered[hi];
 	if (after && after.model?.[0]?.role === "toolResult" && last.model?.at(-1)?.role === "assistant") {
-		return { ok: false, error: `range ends at a tool call whose result follows (${endRef}); include the result` };
+		const afterRef = map.refOf.get(after.id);
+		return { ok: false, error: `range ends at a tool call whose result follows (${endRef}); include the result${afterRef ? ` — end at ${afterRef} instead` : ""}` };
 	}
 	// The model sees the range and how to restore it, so it can call decompress without being told the refs.
 	const shown = `${summary}\n\n[billion-context] Folded ${refs0(covered, map)}–${refs1(covered, map)} (${covered.length} entries). To see the exact original wording, call decompress(ref: "${refs0(covered, map)}") first; do not guess from the summary.`;

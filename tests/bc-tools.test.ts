@@ -83,6 +83,10 @@ test("decompress restores a folded range, and acp_status reports folds", async (
 	await h.send("SECOND-QUESTION-TEXT");
 	await h.send("THIRD-QUESTION-TEXT");
 	assert.ok(h.seen.some((s) => s.includes("Active folds: 1")), "acp_status reports the fold");
+	// BC13: status also carries the fold-boundary anchors/rule (2026-12-10 bug: acp_status gave
+	// no way to construct a valid range).
+	assert.ok(h.seen.some((s) => s.includes("First unfolded ref:")), "acp_status names the first unfolded ref");
+	assert.ok(h.seen.some((s) => s.includes("must not start at a tool-result ref")), "acp_status documents the boundary rule");
 	await h.send("FOURTH-QUESTION-TEXT");
 	const last = h.seen.at(-1)!;
 	assert.ok(last.includes("FIRST-QUESTION-TEXT"), "after decompress the original turn is back in the request");
@@ -99,4 +103,34 @@ test("compress refuses a range that is not in the transcript and reports it", as
 	await h.send("FIRST-QUESTION-TEXT");
 	await h.send("SECOND-QUESTION-TEXT");
 	assert.ok((await h.transcript()).includes("skipped m00090"), "the skipped range is reported");
+});
+
+test("BC13: a zero-range compress error surfaces the parser reason instead of only the kind", async () => {
+	// Regression for the 2026-12-10 boundary bug: dozens of retries died with the bare
+	// "No valid ranges (no-valid-ranges)" while parseCompressArgs had already computed why.
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002" }, "c1"),
+		h.say("done"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	const t = await h.transcript();
+	assert.ok(t.includes("No valid ranges (no-valid-ranges)"), "the kind is still reported");
+	assert.ok(t.includes("dropped entry 0: line entry: missing summary"), "the reason is surfaced on the first failure");
+});
+
+test("BC13: dropped entries are reported even when another block folds", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-OK\nm00003–m00004" }, "c1"),
+		h.say("done"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	const t = await h.transcript();
+	assert.ok(t.includes("folded m00001"), "the good block folds");
+	assert.ok(t.includes("dropped entry 1"), "the bad block is named, not silently swallowed");
 });

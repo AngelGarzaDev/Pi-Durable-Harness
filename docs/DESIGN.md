@@ -43,8 +43,9 @@ Each decision is stated with its reason.
   `DATA_DIR`. A Pi Durable `Harness` is opened on the session database and resumed on start.
 - **Network exposure: plain HTTP on all host interfaces by default**, so devices on the LAN can reach it.
   `APP_BIND=127.0.0.1` restricts it to localhost. The app is not meant for the internet.
-- **Port 8787** for the development stack. Port 8790 is used by the production copy (see
-  [PRODUCTION.md](PRODUCTION.md)).
+- **Production: Compose project `pi-durable-web` on port 8787** (per AGENTS.md: the user's live
+  instance, owner deploys by hand; agents never touch it). Development and test stacks use other
+  projects and ports.
 - **Pinned versions.** `@earendil-works/pi-durable` is pinned to `1.6.0` and not upgraded between releases. Pi
   Durable is experimental, and its API changes between releases.
 

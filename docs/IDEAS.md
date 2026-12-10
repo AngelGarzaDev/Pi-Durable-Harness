@@ -8,7 +8,7 @@
 - Stale PLAN checkboxes: closed by S2/G5/G3 ticks.
 
 ## For the user
-- Prod runner bash needs approval to add `seccomp=unconfined` and redeploy prod; observed in docs/STATE.md Needs you and docs/PRODUCTION.md, benefit: prod bash tools work; size small but touches prod, so user decision first.
+- Prod runner bash needs approval to add `seccomp=unconfined` and redeploy prod; observed in docs/STATE.md Needs you, benefit: prod bash tools work; size small but touches prod, so user decision first.
 - Goal 14.5 live OpenAI/Meta check needs a user API key; observed in docs/PLAN.md 14.5, benefit: proves multi-provider chats work; size half a day including key handling, but needs the key.
 - Tool-result stubbing policy needs a user decision before code; observed in docs/STATE.md agent_c entry, benefit: long chats cost less context; size medium, product trade-off.
 - New features or changed defaults remain product decisions and are not started autonomously; observed in the discovery instruction, benefit: user keeps control of scope.

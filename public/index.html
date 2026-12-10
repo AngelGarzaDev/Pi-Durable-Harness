@@ -36,12 +36,16 @@ button.linkish:hover { color: var(--text); background: none; }
 #chats h2 { font-size: .72rem; color: var(--muted); margin: .4rem .5rem .3rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 #newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
 #newmsg { font-size: .8rem; color: var(--muted); }
+#notifybar { border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: .5rem .6rem; font-size: .8rem; display: flex; flex-direction: column; gap: .4rem; }
+#notifybar[hidden] { display: none; }
+#notifybar button { padding: .3rem .6rem; font-size: .8rem; }
 #new { width: 100%; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 #new:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
 #chatlist { display: flex; flex-direction: column; gap: 2px; margin-top: .5rem; }
-#chats button.chat { display: block; width: 100%; text-align: left; padding: .45rem .6rem; border: 1px solid transparent; background: none; color: #c3c8d4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chats button.chat { display: flex; align-items: center; gap: .35rem; width: 100%; text-align: left; padding: .45rem .6rem; border: 1px solid transparent; background: none; color: #c3c8d4; overflow: hidden; }
+#chats .chat-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chats button.chat:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
-#chats button.folder { display: flex; align-items: center; width: 100%; text-align: left; padding: .4rem .5rem; margin-top: .3rem; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chats button.folder { display: flex; align-items: center; width: 100%; text-align: left; padding: .4rem .5rem; margin-top: .3rem; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; overflow: hidden; }
 #chats .folder-row { display: flex; align-items: center; gap: .2rem; margin-top: .3rem; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
@@ -127,7 +131,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
-#chats .grant-badge { font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
+#chats .grant-badge { flex: 0 0 auto; font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
 #chats .chat-row { display: flex; align-items: center; gap: .1rem; }
 /* the title sizes to its text, so the × sits right after the text, not at the row edge */
@@ -136,6 +140,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 /* hidden until the row is hovered; visible when focused by keyboard */
 #chats .chat-row:hover button.chat-del, #chats button.chat-del:focus-visible { opacity: 1; }
 #chats button.chat-del:hover:not(:disabled) { color: #e06c75; border-color: transparent; background: var(--ghost-hover); }
+#chats button.chat.chat-main { color: var(--muted); font-size: .85rem; } /* the main chat is a quiet fallback, kept out of the way */
 #chats button.chat.active { background: rgba(122, 162, 247, .14); border-color: transparent; color: var(--text); }
 #chats button.chat-more { display: block; width: 100%; text-align: left; padding: .3rem .6rem; border: 0; background: none; color: var(--muted); font-size: .8rem; }
 #chats button.chat-more:hover { color: var(--text); background: var(--ghost-hover); }
@@ -288,12 +293,14 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .review { margin-top: .5rem; padding: .1rem 0 .1rem .75rem; border-left: 2px solid var(--border); color: var(--muted); font-size: .82rem; white-space: pre-wrap; }
 
 /* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
-#notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+#notice, #working, #questions, #queued, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
 #notice, .notice { color: #f5d88a; background: rgba(240, 198, 116, .08); border: 1px solid rgba(240, 198, 116, .25); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: .9rem; }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #0e1a2b; padding: .4rem .6rem; border-radius: var(--radius); }
 .question { background: #17263a; border: 1px solid #294a6e; border-radius: 12px; padding: .7rem .9rem; margin: .5rem 0; }
 .question.done { opacity: .55; }
+.queued-card { opacity: .85; }
+.queued-text { white-space: pre-wrap; word-break: break-word; }
 .question-text { font-weight: 600; margin-bottom: .2rem; }
 .question-hint, .question-note { color: #97a6ba; font-size: .85em; }
 .question-options { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
@@ -303,7 +310,18 @@ details.tool[open] .tool-sum { visibility: hidden; }
 #working { margin-top: .4rem; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .85rem; }
 #working .spinner { flex: 0 0 auto; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #working .spinner { animation: none; } }
+@keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-attention-dot { animation: none; } }
+/* Sidebar working markers (SWI/FOLD1/UNREAD1/QN1): a small spinner after a working chat's name, one
+   pulsing dot per working chat on its folder header, a solid dot for a chat that finished while
+   another was open, and a blinking (pulsing) solid dot when a question/push awaits the user in a
+   non-open chat. Server-driven labels only (see working-view.js); all are decorative spans with
+   the label in title/aria-label. */
+.chat-working-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+.chat-unread-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); }
+.chat-attention-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
+.folder-working-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; transition: border-color .15s, box-shadow .15s; }
@@ -345,7 +363,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #top { padding: 0 .5rem 0 .9rem; }
   #top .ghost span, #chatsettings > summary span { display: none; }
   #transcript { min-height: 50vh; padding: 1rem .9rem; }
-  #notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  #notice, #working, #questions, #queued, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   #actions .hint { display: none; }
   .keyrow input { width: 100%; }
@@ -380,8 +398,9 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   </form>
   <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
     <h3 id="wsrules-h">Rules — AGENTS.md in this folder</h3>
-    <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it.</p>
-    <textarea id="wsagents" rows="8" maxlength="8000" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
+    <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count below is only a guide.</p>
+    <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
+    <div class="row"><span id="wsagentscount" class="muted" aria-live="polite"></span></div>
     <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg"></span></div>
   </form>
   <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
@@ -390,6 +409,11 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg"></span></div>
     <div class="row"><label>Folder <input type="file" id="wsuploaddir" webkitdirectory multiple></label> <button type="button" class="uploadcancel" hidden>Cancel upload</button></div>
   </form>
+  <section class="ws-section" aria-labelledby="wsrename-h">
+    <h3 id="wsrename-h">Rename this folder</h3>
+    <p class="muted" id="wsrenamehint">Renames /workspace/<folder>. Its files, chats and settings move with it, so everything keeps working under the new name. You can rename it back any time.</p>
+    <div class="row"><label>New name <input type="text" id="wsnewname" maxlength="64" autocomplete="off" data-form-type="other" data-lpignore="true"></label> <button type="button" id="wsrename">Rename folder</button> <span id="wsrenamemsg"></span></div>
+  </section>
   <section class="ws-section" aria-labelledby="wsdelete-h">
     <h3 id="wsdelete-h">Delete this folder</h3>
     <p class="muted" id="wsdeletehint">Deletes /workspace/<folder> and everything in it. Chats in this folder are hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.</p>
@@ -402,9 +426,10 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 </dialog>
 <aside id="chats">
   <h2>Chats</h2>
-  <input id="newfolder" type="text" maxlength="64" placeholder="Folder (optional)" title="Folder under /workspace for this chat. Fixed once the chat is created.">
+  <input id="newfolder" type="text" maxlength="64" placeholder="Folder (optional)" title="Folder under /workspace for this chat. You can rename the folder later in its workspace settings.">
   <button type="button" id="new">+ New chat</button>
   <div id="newmsg" class="muted"></div>
+  <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow notifications</button><button type="button" id="notifynotnow">Not now</button></div>
   <div id="chatlist"></div>
 </aside>
 <div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="256" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
@@ -429,13 +454,13 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
           <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
         </label>
-        <label class="opt" title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
-          <span>Keep going</span><input type="checkbox" id="keepgoing">
+        <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat.">
+          <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
         </label>
-        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on.">
+        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on. Default 1 round.">
           <span>Extra rounds</span>
           <select id="keepmax">
-            <option value="3">3 rounds</option><option value="5" selected>5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
+            <option value="1" selected>1 round</option><option value="3">3 rounds</option><option value="5">5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
           </select>
         </label>
         <label class="opt" id="pushallowlabel" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">
@@ -443,6 +468,9 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         </label>
         <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
           <span>Read replies aloud</span><input type="checkbox" id="readaloud">
+        </label>
+        <label class="opt" title="Shows a browser notification for 1 minute when the agent asks a question, or waits for push approval, while this tab is hidden or unfocused. Your choice is kept in this browser; turning it on asks for the browser's notification permission.">
+          <span>Browser notifications</span><input type="checkbox" id="notify">
         </label>
         <form id="instrform">
           <label for="instrtext">Instructions for this chat</label>
@@ -646,6 +674,8 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <section class="settings-panel" data-panel="about" id="aboutpanel" hidden>
         <h3>About Pi Durable</h3>
         <p>Pi Durable web is a single-user browser chat for Claude, built on Pi Durable (<code>@earendil-works/pi-durable</code>).</p>
+        <p id="appversion" class="muted"></p>
+        <p id="appupdate" class="muted"></p>
         <h4>Code attributions</h4>
         <ul id="attributions">
           <li><strong>billion-context</strong> by ranxianglei, MIT License. Source of the context folding tools (compress, decompress, search_context, acp_status). <a href="https://github.com/ranxianglei/billion-context" rel="noopener">github.com/ranxianglei/billion-context</a>. Licence text: <code>THIRD_PARTY/billion-context-LICENSE</code>.</li>
@@ -662,6 +692,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
   <div id="questions"></div>
+  <div id="queued"></div>
   <form id="f" class="bar" autocomplete="off">
     <textarea id="msg" rows="1" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Message Pi Durable"></textarea>
     <div class="bar-tools">
@@ -684,6 +715,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <div id="actions">
     <span class="hint muted">Enter to send · Shift+Enter for a new line</span>
     <span id="audiomsg" class="voicectl" role="status"></span>
+    <span id="chatstats" class="muted" role="status"></span>
     <button type="button" id="compact" title="Summarize older messages to free up room">Compact</button>
     <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>

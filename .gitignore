@@ -14,3 +14,6 @@ AGENTS.md
 
 # npm cache used during development (see docs/NOTES.md)
 .npm-cache/
+
+# AU3 host updater state: current/previous release records + backups
+update-state/

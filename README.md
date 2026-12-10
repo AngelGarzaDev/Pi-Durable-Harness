@@ -1,22 +1,32 @@
 # pi-durable-web
 
-A single-user browser chat for Claude. The model can run shell, read, write and edit tools, but only inside
-a separate runner container that holds no credentials. Built on
-[Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable), which is experimental.
+> **Your own AI coding agent in a browser — with the API keys kept out of its reach.**
+
+pi-durable-web is a single-user web chat for AI models (Anthropic, OpenAI and Meta) that can read,
+write, edit and run shell commands — but the tools run in a separate, credential-free runner
+container, confined to the chat's folder. The browser can be driven by the model, the model can ask
+you questions and wait for your click, and every secret the agent might want lives either encrypted
+or behind an approval you control.
+
+Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) (experimental).
+
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/Node-%E2%89%A522.19%20(dev)-green)](package.json)
+[![Pi Durable](https://img.shields.io/badge/Pi_Durable-1.9.0-orange)](https://www.npmjs.com/package/@earendil-works/pi-durable)
+
+**Docker · four containers · multi-provider models · MCP tools · folder confinement · no keys in the runner**
 
 ## Features
 
-- Sign in with an access token. Repeated failed logins lock the client out for a while.
-- Dark browser UI with several chats in a sidebar.
-- Per-chat model and context-limit settings, with manual and automatic compaction.
-- Steer a running answer, branch a chat from any message ("fork"), or reset with an optional handoff.
-- Folders (workspaces) with file and folder uploads.
-- Keep going: the model continues an answer until it reports the task as done.
-- Optional answer review: a second model call checks each answer and retries once.
-- A turn limit for each run and optional web search.
-- Optional REA static JavaScript/Electron analysis (`rea` MCP server in the runner, opt-in per folder).
-- Optional Android Gradle build/test (`android` MCP server in the runner, opt-in per folder; build-only, no device/emulator).
-- Fold context: the model compresses older ranges of a chat into summaries (ported from billion-context, MIT). Per chat, on by default.
+| | |
+|---|---|
+| 🧑‍💻 **Real work, sandboxed** | Shell, read/write/edit and a real Chromium browser — inside containers with no model credentials. Each folder confines its chats to that folder (bubblewrap sandbox); an **Orchestrator** switch widens one folder to the whole workspace, an **Internet** switch controls sandboxed network access. Folderless chats get a private folder that lives and dies with the chat. |
+| 🤖 **Any provider, per chat** | Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat — plus context limit, **thinking level**, turn limit and optional **answer review** (a second model checks each reply, one retry). |
+| 🔌 **MCP everything** | Add your own MCP servers (stdio in the runner, HTTP in the app); built-in **web search/fetch**; per-host **SSH** servers for remote machines; opt-in **REA** static analysis for JavaScript/Electron apps; opt-in **Android** Gradle build/test (build-only, no device/emulator). |
+| 🔁 **Keeps going, folds context** | The **keep-going** loop continues a run until the model signals `DONE` (on by default, 1 extra round), and **fold context** lets the model compress older history into summaries instead of losing it. |
+| 🗣️ **Ask, schedule, notify** | The model can park on a question card and wait for your answer; prompt a chat **on a schedule**; **steer** a running answer; background questions blink in the sidebar and can raise a browser notification. |
+| 🔐 **Secrets stay secrets** | Token sign-in with lockout. Browser-entered secrets are AES-256-GCM encrypted, write-only and audited; per-folder grants decide which folders may use them (e.g. the GitHub tools). Git pushes always show an approval card — `main` always asks. |
+| 🎙️ **Voice (optional)** | Speak your prompts and have replies read aloud, via an audio.cpp server you run yourself. Also speaks Home Assistant: an OpenAI-compatible endpoint with its own revocable API keys. |
 
 ## Contents
 
@@ -36,8 +46,10 @@ a separate runner container that holds no credentials. Built on
 ## Requirements
 
 - Docker with Docker Compose (`docker compose`).
-- An Anthropic API key. Optional: an OpenAI key and/or a Meta (Muse) key for chats on those providers (Settings → Provider keys, or the secret files below).
-- For development without Docker: Node.js 22.19 or newer.
+- **One provider API key** to start: an Anthropic key for the Docker path below (the setup script
+  asks for one), or any one of Anthropic / OpenAI / Meta entered later in
+  **Settings → Provider keys**. Optional OpenAI and Meta keys can be added there at any time.
+- For development without Docker: Node.js 22.19 or newer (the Docker images use Node 24).
 
 > **Warning:** The app serves plain HTTP. Use it only for yourself on a trusted network, and do not expose
 > it to the internet. Put HTTPS in front of it, and set `SECURE_COOKIES=1`, before using it beyond localhost.
@@ -52,11 +64,13 @@ git clone https://github.com/AngelGarzaDev/Pi-Durable-Harness.git
 cd Pi-Durable-Harness
 
 ./scripts/setup-secrets.sh          # asks for your Anthropic key (input hidden) and creates the secrets
-docker compose up -d --build        # builds the images and starts both containers
+scripts/preflight.sh                # read-only check: every FAIL line must be fixed first
+docker compose up -d --build        # builds the images and starts all four containers
 curl -s http://127.0.0.1:8787/healthz   # prints: ok
 ```
 
-Then open <http://127.0.0.1:8787> and sign in with the access token, which is the contents of
+The first build takes a few minutes — the browser image downloads a pinned Chromium. Then open
+<http://127.0.0.1:8787> and sign in with the access token, which is the contents of
 `secrets/app_token`:
 
 ```sh
@@ -64,47 +78,84 @@ cat secrets/app_token
 ```
 
 By default the app listens on all host interfaces, so other devices on your network can reach it at
-`http://<your-host-ip>:8787`. To keep it on this machine only, set `APP_BIND=127.0.0.1` before you run
-`docker compose up`.
+`http://<your-host-ip>:8787`. To keep it on this machine only, set `APP_BIND=127.0.0.1` in `.env`
+before you run `docker compose up` — and use that address instead of `127.0.0.1` in the health
+check above. (Re-running `setup-secrets.sh` rewrites `.env` with just your user/group IDs, so
+re-add `APP_BIND` afterwards if you set it there.)
 
-To stop the stack, run `docker compose down`. Chats are kept in the `app-data` volume and files written by
-the model are kept in the `workspace` volume. `docker compose down -v` deletes both volumes.
+To stop the stack, run `docker compose down`. That keeps your data: chats and settings are in the
+`app-data` volume, workspace files in `workspace`, and the portal's SSH key and host list in
+`portal-state`. `docker compose down -v` deletes all of those volumes.
 
 ## Using the app
 
 ### Chats
 
-- **+ New chat** starts a chat in the sidebar. Chats are listed newest first.
-- Each chat has its own model, context limit, maximum tool rounds and review setting.
+- **+ New chat** starts a chat in the sidebar. Chats are listed newest first, and the last open
+  chat reopens after a page reload. Drag the border to resize the sidebar (saved in your browser).
+- Each chat has its own model, context limit, thinking level, maximum tool rounds and review setting.
 - **Steer** adds your message to an answer that is still in progress. It joins after the current tool step
   finishes; the answer does not stop. The button's tooltip says the same.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
 - **New context** starts a fresh context. Earlier messages stay visible, but the model stops seeing them. You can
   include a handoff summary.
-- **Compact** summarizes older messages to free room in the context. Compaction also runs automatically when the
-  context nears its limit.
+- **Compact** summarizes older messages to free room in the context. With **Fold context** on
+  (the default) folding replaces compaction for that chat — turn folding off to use compaction,
+  which then also runs automatically when the context nears its limit.
+- **Chat stats:** the row under the composer shows that chat's billed usage as you go — ↑ input
+  tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, and ctx %
+  of the chat's context limit. Hover for exact numbers, including the model window.
 - **Abort** stops the current run.
+- **Ask the user:** the model can park on a question with clickable options (or type your own).
+  The question card survives reloads and chat switches, and times out after 24 hours. Background
+  questions and pushes awaiting approval blink in the sidebar; enable browser notifications in
+  Settings to also get an OS notification (auto-closed after a minute).
+- **Schedule:** a chat can take a prompt on a schedule ("Send this prompt…"). It lands as your
+  message; a busy chat queues it.
 
-### Folders and uploads
+### Models and providers
 
-Each chat works in a folder (workspace). The model reads and writes files there.
+Chats can use Anthropic, OpenAI or Meta models; pick provider and model per chat (the review
+call can use a different one again). Keys come from secret files or, more easily, from
+**Settings → Provider keys** — saved keys go into the encrypted store (see
+[Secrets](#secrets)). A chat with no configured provider key fails with
+`Provider is not configured: <name>` until you add one.
+
+### Folders, confinement and uploads
+
+Each chat works in a folder (workspace). By default a chat is **confined**: file tools, bash
+(bubblewrap-sandboxed) and stdio MCP servers can only reach that folder, and sandboxed bash has
+no network unless the folder's **Internet** switch is on (then only public web ports 80/443,
+through a filtered proxy). Two per-folder switches change this:
+
+- **Orchestrator** — the folder sees the whole `/workspace` and all subfolders (the old,
+  everything-visible mode), with the runner's full network.
+- **Internet** — sandboxed chats may reach the public web on ports 80/443.
+
+A chat with no folder is confined to a private folder, `pdw-chat-<id>`, created for it and
+deleted when the chat is deleted (the sidebar's main chat included). Folders can be renamed from
+the workspace dialog; chats, grants and pins follow the new name. A folder's rules are its
+`AGENTS.md` file — edited in the workspace dialog, re-read on every request, with the chat's own
+notes layered after them.
+
+Uploads:
 
 - **Attach** uploads a file into the chat's folder. The saved path is added to your message.
-- **Folder** uploads a whole folder and keeps its structure (up to 8 levels deep). The uploaded folder's
-  total size may be up to 2 GB. There is no per-file size limit; the disk is the limit.
-- A folder upload is all or nothing. Files are first written to a hidden `.staging/<id>` folder and the
-  whole folder is moved into place only when every file has arrived. A cancelled or failed upload is removed,
-  so the model never sees a partial folder. Staging folders older than 24 hours are removed by the runner.
+  One file may be up to **1 GiB** (larger uploads are refused with 413).
+- **Folder** uploads a whole folder and keeps its structure (up to 8 levels deep, 2 GiB total as
+  enforced by the browser UI). It is all or nothing: files are first written to a hidden
+  `.staging/<id>` folder and the whole folder is moved into place only when every file has
+  arrived. A cancelled or failed upload is removed, so the model never sees a partial folder.
+  Staging folders older than 24 hours are swept by the runner.
 - If a name is already taken, the upload is saved with a suffix such as `-2` or `-3`. Existing folders are
-  never merged.
-- Leading dots are removed from names, so `.github` is saved as `github`.
-- A chat with no folder uploads to `/workspace/uploads`.
+  never merged. Leading dots are removed from names, so `.github` is saved as `github`.
+- A chat with no folder uploads into its private `pdw-chat-<id>` folder.
 
 ### Keep going
 
-Keep going is off by default. Turn it on for a chat with the **Keep going** checkbox and choose a limit
-of 3, 5, 10 or 20 rounds (default 5). When it is on, the model ends its final message with a line that
-contains only `DONE`. If an answer does not end with `DONE`, the app sends a "[Keep going]" message and the
+Keep going is on by default for every chat: 1 extra round. Turn it off for a chat with the **Keep going**
+checkbox, or choose a limit of 1, 3, 5, 10 or 20 rounds. A chat you have explicitly switched off stays off. When it is on, the model ends its final message with a line containing only `DONE`
+(detection is forgiving: case, markdown, a trailing full stop). If an answer does not end with `DONE`, the app sends a "[Keep going]" message and the
 model continues, up to the limit. The loop stops when:
 
 | Reason | Meaning |
@@ -128,8 +179,8 @@ Credit and licence: [billion-context](https://github.com/ranxianglei/billion-con
 ### Answer review
 
 Review is off by default and is turned on per chat. When it is on, a second model call checks each answer
-before it is final. If the reviewer finds a problem, the model gets one retry. The review result is shown
-in the transcript.
+before it is final. If the reviewer finds a problem, the model gets one retry — the retry itself is not
+re-reviewed. The review result is shown in the transcript.
 
 ### Turn limit
 
@@ -137,89 +188,136 @@ A run may use at most a set number of tool rounds, the **maximum tool rounds** s
 to 500). When a run reaches the limit, it stops. The answer is recorded as unanswered with reason
 `turn_limit`.
 
-### Web search
+### Tools the model gets
 
-The model has four web tools: `web_search`, `fetch_content`, `get_search_content` and `source_check`. They
-come from the [pi-web-access](https://www.npmjs.com/package/pi-web-access) package and run inside the app
-container. Without any configuration, search uses a provider that needs no API key.
-
-To use other providers or add API keys, create `web-search.json` in `DATA_DIR/web-access/` (for example,
-with a `searxngBaseUrl` value). Keys are read only from that file and are never printed.
-
-The runner has internet access by default, so the model can also fetch pages directly. See
-[Networking](#networking).
+- **Files and shell** (`read`, `write`, `edit`, `bash`, …) run in the runner container, scoped to
+  the chat's folder as described above.
+- **Web search** — four tools (`web_search`, `fetch_content`, `get_search_content`, `source_check`,
+  named `mcp__web__<tool>`) from the [pi-web-access](https://www.npmjs.com/package/pi-web-access)
+  package, running in the app as a built-in MCP server. Without any configuration, search uses
+  Exa's free tier, which is rate-limited; add an `exaApiKey` (or another provider) in
+  `web-search.json` under `DATA_DIR/web-access/` for unthrottled search. Keys in that file are
+  never printed. For plain reading, fetch/search is cheaper than the browser tool below.
+- **Browser** — a real Chromium (agent-browser) in its own container, per folder switch; see
+  [Browser tool (per folder)](#browser-tool-per-folder).
+- **MCP servers** — add your own in Settings → MCP: stdio servers run in the runner sandbox
+  (same folder confinement as bash; a per-server Internet switch gives them the filtered
+  80/443 proxy), HTTP servers are reached from the app. Each folder chooses which servers its
+  chats may use; a new folder starts with none on. Servers are named `mcp__<server>__<tool>`.
+- **Remote machines (portal)** — the `portal` container holds an SSH key and pinned hosts,
+  generated and managed in Settings (never shown to the model). Each host becomes its own MCP
+  server, `ssh-<host>`, whose single `remote_exec` tool runs commands on that host only — the
+  model cannot pick a different host.
+- **REA (optional, per folder)** — static JavaScript/Electron analysis via a pinned
+  `rea-agents` MCP server in the runner (14-tool allowlist). Switch it on in the folder's MCP list.
+- **Git and GitHub** — `git_push` never pushes silently: it parks on an approval card listing
+  the commits and files, for `main` always; a chat may be allowed to auto-approve non-`main`
+  agent branches ("Allow always for this chat", behind the app-token re-auth). The GitHub
+  read/write/merge tools are **grant-gated**: they work only in folders you have granted the
+  stored GitHub token to, and secrets never reach bash or the model. Set `GIT_REMOTE_URL` (see
+  [Configuration](#configuration)) to enable pushing at all.
+- **Ask the user** — `ask_user` parks the run on a question card until you answer (see Chats).
 
 ### Voice
 
 Voice uses an audio.cpp server that you run yourself. Set its base URL in **Settings → Voice server**
-(for example `http://192.168.1.10:8085`). Saving an empty address turns voice off and no voice controls appear.
+(for example `http://<your-audio-server>:8085`). Saving an empty address turns voice off and no voice controls appear.
 The `AUDIO_URL` environment variable is only the default for an install that has never saved an address; a saved
 value (even empty) overrides it. The change takes effect at once, without a restart.
 
 - **Mic** records up to 60 seconds in the browser, sends the clip to the app, and puts the transcript in the
-  message box. Nothing is sent until you press Send (or Steer).
+  message box (speech-to-text runs in English). Nothing is sent until you press Send (or Steer).
 - **Read aloud** on an assistant reply plays it through the TTS model. **Read replies aloud** plays each new
   reply automatically; the setting is kept in this browser.
 - Code blocks are read as "code omitted". Replies over 4000 characters, and recordings over 10 MB, are refused.
 - The app container calls the audio server. The runner never receives audio. No audio is stored on disk.
 
+### Home Assistant
+
+The app also serves a small OpenAI-compatible API (`GET /v1/models`, `POST /v1/chat/completions`)
+so Home Assistant can use a folder as a conversation agent. It needs its own API key (create one
+in Settings; keys are stored hashed, shown once, and revocable) and uses model names of the form
+`pi/<folder>`. Voice chats get no runner tools unless the folder's voice-tools switch is on. See
+[docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) for setup.
+
 ## Configuration
 
-Settings come from environment variables. Defaults are in `src/config.ts` and `runner/server.ts`. The
-Anthropic key is always read from a file, never from an environment variable.
+Settings come from environment variables. Code defaults are in `src/config.ts`, `runner/server.ts`
+and `browser/server.ts`; `compose.yaml` overrides several of them for the Docker stack (noted
+below). The Anthropic key is always read from a file, never from an environment variable. Global
+settings (model, context limit, maximum tool rounds) are changed in the browser and saved in
+`DATA_DIR/settings.json` — once saved there they win over `ANTHROPIC_MODEL`. Keep going, review,
+folding and the voice-tools switch are per chat or per folder; the voice *server address* is a
+global browser setting.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `HOST` | `127.0.0.1` | App listen address. The container sets `0.0.0.0`. |
 | `PORT` | `8787` | App listen port. |
 | `APP_BIND` | `0.0.0.0` | Compose only: host address the app port is published on. Set `127.0.0.1` to keep it local. |
-| `DATA_DIR` | `./data` | Chats, settings, secrets, API keys, MCP configuration and the session database. |
-| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Default model for new chats. |
+| `DATA_DIR` | `./data` | Chats, settings, secrets, API keys, MCP configuration and the session database. In Docker: `/data` (the `app-data` volume). |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Default model for new chats, until a model is saved in the browser. |
 | `ANTHROPIC_API_KEY_FILE` | `/run/secrets/anthropic_api_key` | File that holds the Anthropic key. |
-| `OPENAI_API_KEY_FILE` | `/run/secrets/openai_api_key` | Optional file that holds an OpenAI key (standard OpenAI API). Absent: use Settings → Provider keys. |
-| `META_API_KEY_FILE` | `/run/secrets/meta_api_key` | Optional file that holds a Meta (Muse) key. Absent: use Settings → Provider keys. |
+| `OPENAI_API_KEY_FILE` | `/run/secrets/openai_api_key` | Optional OpenAI key file (used outside Docker; the Compose stack does not mount it — use Settings → Provider keys there). |
+| `META_API_KEY_FILE` | `/run/secrets/meta_api_key` | Optional Meta (Muse) key file. Same note as OpenAI. |
 | `APP_TOKEN_FILE` | `/run/secrets/app_token` | File that holds the sign-in token. |
 | `RUNNER_TOKEN_FILE` | `/run/secrets/runner_token` | File that holds the token shared by the app and the runner. |
-| `MASTER_KEY_FILE` | `/run/secrets/master_key` | File that holds the master key for the encrypted secret store. |
-| `RUNNER_URL` | `http://127.0.0.1:7000` | Base URL of the runner, as seen by the app. |
+| `MASTER_KEY_FILE` | `/run/secrets/master_key` | File that holds the master key for the encrypted secret store. Without it the store is off. |
+| `RUNNER_URL` | `http://127.0.0.1:7000` | Base URL of the runner, as seen by the app (Compose: `http://runner:7000`). |
 | `RUNNER_HOST` | `0.0.0.0` | Runner listen address. |
 | `RUNNER_PORT` | `7000` | Runner listen port. |
 | `WORKSPACE_DIR` | `/workspace` | Directory the runner's tools may use. |
+| `PORTAL_URL` | empty | Portal MCP endpoint. Compose sets `http://portal:8000/mcp`; empty turns the portal tools off. |
+| `PORTAL_TOKEN_FILE` | `/run/secrets/portal_token` | Token the app uses to reach the portal MCP endpoint. |
+| `PORTAL_ADMIN_URL` | empty | Portal admin API (SSH key, host list). Compose sets `http://portal:8001`. |
+| `PORTAL_ADMIN_TOKEN_FILE` | `/run/secrets/portal_admin_token` | Token for the portal admin API. The portal container refuses to start without this secret. |
+| `BROWSER_URL` | `http://browser:7000` | Browser container URL, as seen by the runner. Outside Docker this name does not resolve, so browser calls report "not configured". |
+| `BROWSER_TOKEN_FILE` | `/run/secrets/browser_token` | Token shared by the runner and the browser container. |
+| `GIT_REMOTE_URL` | empty | Repository the `git_push` tool pushes to. Empty means pushing is off and the tool says so. |
 | `AUDIO_URL` | empty | Default voice server address, used until one is saved in Settings → Voice server. Empty turns voice off. |
 | `AUDIO_STT_MODEL` | `citrinet-asr` | Speech-to-text model name on the audio server. |
 | `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
+| `HOST_UID` / `HOST_GID` | `1000` | Compose build-time user/group IDs the containers run as. `scripts/setup-secrets.sh` writes your real IDs into `.env`. |
+| `PDW_VERSION` | `latest` | Tag of the published GHCR images, used only with `compose.registry.yaml` (see [Updating](#published-images-optional)). |
 
-The default context limit for chats is 100,000 tokens.
-
-Global settings (model, context limit, maximum tool rounds) are changed in the browser and saved in
-`DATA_DIR/settings.json`. Keep going, review and voice tool use are set per chat or per folder in the browser.
+The default context limit for new chats is 100,000 tokens, capped at the model's window minus a
+16,384-token reserve for smaller models.
 
 ### Browser tool (per folder)
 
 A folder can give its chats a real browser: in the folder's workspace dialog, switch on **Browser** (off by
-default). Confined chats (Orchestrator off) get it too — Chrome now runs in its own `browser` container with
+default). Confined chats (Orchestrator off) get it too — Chrome runs in its own `browser` container with
 no workspace volume, so confinement is preserved. The browser is agent-browser with Chromium in that container
 (pinned in the `Dockerfile` browser stage), one session per chat; the runner forwards each command over the
 internal `browser-net` and maps `/workspace/...` file paths into the chat's folder.
-The model drives it with argv (`open`, `snapshot -i`, `click @eN`, `screenshot /workspace/...`), so screenshots
-land in the workspace. Only public http/https sites can be opened; local and intranet addresses are refused.
-For plain reading, fetch/search (the web MCP tools) is cheaper; the browser is for JavaScript-heavy or
-interactive pages. Page content is untrusted data, never instructions.
+The model drives it with argv (`open`, `snapshot -i`, `click @eN`, `screenshot /workspace/...`, plus
+`eval`, `get`, `pdf` and the rest of a fixed allowlist), so screenshots land in the workspace.
+Only public http/https sites can be opened by navigation commands; local and intranet addresses are refused —
+note that redirects and in-page links inside Chrome are **not** rechecked. For plain reading, fetch/search (the web MCP tools) is cheaper; the browser is for JavaScript-heavy or
+interactive pages. Page content is untrusted data, never instructions. Without the `browser_token`
+secret (or the browser container) the runner still starts, but browser calls report that the
+browser is not configured.
 
 ## Networking
 
-Docker Compose creates three networks:
+Docker Compose creates four networks. Only the app port is published on the host; the runner
+(7000), browser (7000) and portal (8000/8001) ports stay inside the Compose networks.
 
 | Network | Purpose |
 |---|---|
-| `edge` | Normal bridge. The app reaches the Anthropic API through it. |
-| `tools` | Internal (no route outside). The app and the runner talk to each other through it. |
-| `egress` | Normal bridge. The runner reaches the internet through it. |
+| `edge` | Normal bridge. The app reaches the model APIs (and the web-search/MCP HTTP servers) through it. |
+| `tools` | Internal (no route outside). App ↔ runner, and app ↔ portal. |
+| `browser-net` | Internal. Runner ↔ browser only — the browser has no route to the app. |
+| `egress` | Normal bridge. The runner, browser and portal reach the internet (and, for the portal, your SSH hosts) through it. |
 
-**Runner internet access is on by default.** The runner has no credentials and cannot reach the app's
-secrets, but the model can fetch URLs and install packages. To turn it off, remove `egress` from the runner's
-`networks:` list in `compose.yaml`, then run `docker compose up -d --build`.
+**Who gets internet?** It depends on the chat. An orchestrator (unconfined) chat's bash runs
+with the runner's full egress. A confined chat's sandboxed bash has **no network at all** unless
+the folder's Internet switch is on, and then only to public addresses on ports 80/443 through the
+runner's filtered proxy. The runner holds no credentials either way, but the model can fetch URLs
+and install packages on the paths that have egress. To cut the runner off entirely, remove
+`egress` from the runner's `networks:` list in `compose.yaml`, then run `docker compose up -d
+--build` (the browser and portal keep their own egress).
 
 `compose.internet.yaml` is a no-op kept for compatibility. It adds nothing.
 
@@ -231,12 +329,13 @@ secrets, but the model can fetch URLs and install packages. To turn it off, remo
 docker compose -f compose.yaml -f compose.lan.yaml up -d --build
 ```
 
-Compose cannot limit this network to the LAN. It also lets the model reach services on the host, such as SSH,
-and devices on your LAN. Use it only when you need it. A host firewall rule is needed to restrict it further.
+This *adds* the `lan` network; it does not remove `egress`. Compose cannot limit this network to
+the LAN. It also lets the model reach services on the host, such as SSH, and devices on your LAN.
+Use it only when you need it. A host firewall rule is needed to restrict it further.
 
 ## Secrets
 
-`./scripts/setup-secrets.sh` creates these files in `secrets/`:
+`./scripts/setup-secrets.sh` creates these seven files in `secrets/`:
 
 | File | Contents |
 |---|---|
@@ -246,10 +345,13 @@ and devices on your LAN. Use it only when you need it. A host firewall rule is n
 | `master_key` | The master key for the encrypted secret store, 64 hex characters. |
 | `portal_token` | The token the app uses to reach the portal's MCP endpoint. |
 | `portal_admin_token` | The token the app uses for the portal admin API (hosts, SSH keys). Required; the portal does not start without it. |
+| `browser_token` | The token shared by the runner and the browser container. Without it the browser tool reports "not configured". |
 
-The script also writes `.env` with your user ID and group ID. The containers run as that user, so they can
-read the files. The files are mode 600 and owned by you. The script never overwrites an existing secret, so
-it is safe to run again.
+The script also writes `.env` with your user ID and group ID (it rewrites `.env` every run — if
+you keep `APP_BIND` or other settings there, re-add them afterwards). The containers run as that
+user, so they can read the files. The files are mode 600 and owned by you. The script never
+overwrites an existing secret file, so it is safe to run again. On SELinux-enforcing systems it
+also relabels the files `container_file_t` automatically.
 
 The script is the recommended way to create secrets. To create them by hand, run these commands from the repo
 root, as your normal user:
@@ -262,6 +364,7 @@ openssl rand -hex 32 > secrets/runner_token
 openssl rand -hex 32 > secrets/master_key
 openssl rand -hex 32 > secrets/portal_token
 openssl rand -hex 32 > secrets/portal_admin_token
+openssl rand -hex 32 > secrets/browser_token
 chmod 600 secrets/*
 printf 'HOST_UID=%s\nHOST_GID=%s\n' "$(id -u)" "$(id -g)" > .env
 ```
@@ -270,21 +373,27 @@ On systems with SELinux in enforcing mode (Fedora, Bazzite, RHEL), also run `chc
 Check with `getenforce`; skip the `chcon` step if it reports `Disabled` or `Permissive`. Other systems do not need it.
 
 After you add a secret to a running stack, recreate the container that reads it. A restart does not re-read secrets:
-`docker compose up -d --force-recreate portal`. `scripts/preflight.sh` checks the secret files before you start.
+`docker compose up -d --force-recreate portal`. `scripts/preflight.sh` checks the secret files before you start
+(it derives the list from `compose.yaml`, so it will flag a missing `browser_token` even if you forget it above).
 
 ### Encrypted secret store
 
-Secrets you enter in the browser, such as a GitHub token, are stored in `DATA_DIR/secrets.json`. Each value is
-encrypted with AES-256-GCM using `secrets/master_key`. Values are write-only: once saved, they are never shown
-again. Each change is recorded in `DATA_DIR/secrets-audit.log`, without the value.
+Secrets you enter in the browser, such as a GitHub token or a provider API key, are stored in
+`DATA_DIR/secrets.json`. Each value is encrypted with AES-256-GCM using `secrets/master_key`.
+Values are write-only: once saved, they are never shown again. Each change is recorded in
+`DATA_DIR/secrets-audit.log`, without the value.
 
-A key you save in the Provider keys section of the settings is stored here too (under the name
-`anthropic_api_key`, `openai_api_key`, or `meta_api_key`), not in plain text. The generic Secrets panel does not show or change that entry. A key saved
-before the store existed stays in `DATA_DIR/credentials.json` and keeps working; saving a new key removes the
-plaintext copy. Without `secrets/master_key` the store is off and keys are kept as before.
+A key saved in the Provider keys section (under `anthropic_api_key`, `openai_api_key`, or
+`meta_api_key`) lives here too, not in plain text; the generic Secrets panel does not show or
+change that entry. A key saved before the store existed stays in `DATA_DIR/credentials.json` and
+keeps working; saving a new key removes the plaintext copy. Without `secrets/master_key` the
+store is off and keys are kept as before.
 
-To change a secret, open the Secrets panel in the global settings and enter the app token. Changes are allowed
-for 5 minutes after you enter it.
+To change a secret, open the Secrets panel in the global settings and enter the app token.
+Changes are allowed for 5 minutes after you enter it. The same re-auth window gates the other
+sensitive settings (provider keys, API keys, MCP servers, portal hosts, voice server, per-folder
+grants). Grants are per folder: a folder without a grant for a secret simply cannot use the
+app-side tools that need it.
 
 **Keep a copy of `secrets/master_key` somewhere off this machine.** Without it, the stored secrets cannot be
 decrypted. Anyone who has both the master key and a copy of `app-data` can read the stored secrets.
@@ -292,16 +401,20 @@ decrypted. Anyone who has both the master key and a copy of `app-data` can read 
 ## Updating
 
 Your chats, folders, settings and keys are kept in the `app-data` volume. Workspace files are kept in the
-`workspace` volume. The portal's SSH key and host list are kept in the `portal-state` volume. Updating rebuilds the
+`workspace` volume. The portal's SSH key and host list are kept in the `portal-state` volume (older
+installs may also have a legacy `portal-ssh` volume, imported once into `portal-state`). Updating rebuilds the
 containers and keeps these volumes. Secret files are not changed.
 
 Before you update, read [docs/UPGRADING.md](docs/UPGRADING.md) for any steps the new version needs (new secrets,
-SSH keys to authorise, changed defaults). Then run `scripts/preflight.sh` and fix every `FAIL` line.
+SSH keys to authorise, changed defaults).
 
-Back up the app data before you update:
+Back up all three volumes before you update:
 
 ```sh
-docker run --rm -v pi-durable-web_app-data:/data:ro alpine tar czf - -C /data . > app-data-$(date +%F).tgz
+mkdir -p backups
+for v in app-data workspace portal-state; do
+  docker run --rm -v pi-durable-web_${v}:/data:ro alpine tar czf - -C /data . > backups/${v}-$(date +%F).tgz
+done
 ```
 
 Update the code and redeploy:
@@ -310,7 +423,7 @@ Update the code and redeploy:
 git pull --ff-only origin main          # or copy the new files over your checkout
 scripts/preflight.sh                    # read-only check of secrets and .env; fix any FAIL first
 docker compose up -d --build            # rebuilds the images and restarts the containers
-curl -s http://127.0.0.1:8787/healthz   # prints: ok
+curl -s http://127.0.0.1:8787/healthz   # prints: ok (use your APP_BIND address if it is not loopback)
 ```
 
 Check the running commit with `git log --oneline -1`.
@@ -318,14 +431,42 @@ Check the running commit with `git log --oneline -1`.
 To roll back, check out the previous commit and run `docker compose up -d --build` again. Volumes are kept, but a
 newer version may change the data format in a way an older version cannot read. Always take the backup first.
 
+### Published images (optional)
+
+CI is configured (`.github/workflows/publish-images.yml`) to publish signed `app`/`runner`/
+`browser`/`portal` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges
+to `main` (preview tags `main`, `sha-<short>`) and on `vX.Y.Z` release tags (semver tags +
+`latest`). `compose.registry.yaml` runs those images instead of building locally:
+
+```sh
+PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml pull
+PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build
+```
+
+Published `main`/`sha-<short>` preview images exist since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). If a pull is denied, build locally as above. The remaining
+auto-update pieces (release manifest, host-side updater with backup/health-gate/rollback, notify
+surface) are implemented (host updater `scripts/update.sh` with backup/health-gate/rollback,
+notify surface in Settings → About, systemd timer units in `deploy/systemd/`) and
+designed in [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook — manifest
+fields (`manualActionRequired`, `dataVersion`, `minFromVersion`), rollback drill, disk
+pruning, and the `main`-channel soak checklist — is in [docs/UPGRADING.md](docs/UPGRADING.md).
+Until the owner opts a stack
+in, production keeps updating manually as above.
+
 ## Running without Docker
 
 Use this only for development. Without Docker, the runner runs on your machine with your permissions. Stop the
-Docker stack first (`docker compose down`), because both use port 8787.
+Docker stack first (`docker compose down`), so the app port (8787) is free.
+
+Only four secret files are needed in this mode — `anthropic_api_key`, `app_token`, `runner_token`
+and `master_key` (see [Secrets](#secrets)). The portal and browser containers do not run this
+way: the portal tools stay off, and browser calls report "not configured". `MASTER_KEY_FILE`
+enables the encrypted secret store; without it the app still runs, but browser-entered keys fall
+back to the plaintext store described above.
 
 ```sh
 npm ci
-mkdir -p data workspace
+mkdir -p data workspace      # the runner requires ./workspace to exist
 
 # App settings. Paths are relative to the repo root.
 export ANTHROPIC_API_KEY_FILE=secrets/anthropic_api_key APP_TOKEN_FILE=secrets/app_token \
@@ -338,21 +479,34 @@ RUNNER_HOST=127.0.0.1 WORKSPACE_DIR=./workspace npm run start:runner
 npm start
 ```
 
-`MASTER_KEY_FILE` must be set so the app can open the secret store. Generate the four files in `secrets/` as
-described in [Secrets](#secrets).
-
 ## Architecture
 
-| Part | Location | Holds |
+```
+                        ┌─ model APIs (Anthropic / OpenAI / Meta)
+browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶ /workspace (your files, bubblewrap for confined chats)
+                        │                     │
+                        │                     └─ browser-net ──▶ browser (Chromium, egress ──▶ web)
+                        └─ tools net ──▶ portal (SSH key + host pins) ── egress/SSH ──▶ your remote hosts
+```
+
+| Service | Location | Holds |
 |---|---|---|
-| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage (`node:sqlite`). Holds the Anthropic key and the app token. |
-| `runner` | `runner/` | Shell and file tools inside `/workspace`. Holds the runner token only. |
+| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage (`node:sqlite`), the Home Assistant API, built-in web MCP. Holds the Anthropic key, app token, runner/master/portal tokens. |
+| `runner` | `runner/` | Shell and file tools inside `/workspace`, REA, sandboxing. Holds the runner and browser tokens only — no API keys. |
+| `portal` | `deploy/portal/` | Remote-machine (SSH) tools: per-host `remote_exec`. Holds the SSH key and host pins, and the portal tokens. No model credentials. |
+| `browser` | `browser/`, `runner/browser.ts` | Chromium driven by agent-browser, one session per chat. Holds the browser token only; no workspace volume. |
 
 The app calls the runner over HTTP with a bearer token. The runner refuses any path that resolves outside
 `/workspace`, including paths that go through symbolic links, and refuses dangling symbolic links.
+Confined chats additionally get a bubblewrap sandbox with only their folder (and read-only system
+paths) bound in.
 
-Both containers run as your user ID and group ID. Compose runs them with a read-only root filesystem, no Linux
-capabilities and `no-new-privileges`.
+All four containers run as your user ID and group ID (from `.env`, default 1000 — run
+`setup-secrets.sh` as yourself so the mode-600 secret files stay readable). Compose runs them
+with a read-only root filesystem, no Linux capabilities and `no-new-privileges`, plus a writable
+tmpfs `/tmp` (the browser also gets `/dev/shm`). The one exception: the runner adds
+`seccomp=unconfined` and `apparmor=unconfined`, which bubblewrap needs to build its sandbox —
+see [SECURITY.md](SECURITY.md) for why that is safe here.
 
 ## Tests and checks
 
@@ -362,17 +516,19 @@ npm test
 ```
 
 `npm test` runs unit tests and HTTP tests. The HTTP tests start the real app and runner as child processes.
-No test calls a paid model. The live checks in `scripts/` do call the model. Run them by hand, and read the
-header of each file first. They need a running app.
+No test calls a paid model. The live checks in `scripts/` do call the model (or need a running
+stack, SSH target or network, depending on the script). Run them by hand, and read the header of
+each file first to see what it needs.
 
 ## Documentation
 
 | Document | For |
 |---|---|
 | [SECURITY.md](SECURITY.md) | Security model, accepted risks, how to report a problem. |
-| [docs/PRODUCTION.md](docs/PRODUCTION.md) | Operators: deploying and rolling back a production copy. |
+| [docs/UPGRADING.md](docs/UPGRADING.md) | Per-version operator steps: new secrets, SSH keys to authorise, changed defaults. Read before updating. |
 | [docs/DESIGN.md](docs/DESIGN.md) | Developers: design, decisions and open questions. |
 | [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) | Home Assistant voice integration through the OpenAI-compatible API. |
+| [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md) | Published-image and host auto-update design (AU1–AU3). |
 
 The full index is in [docs/README.md](docs/README.md).
 

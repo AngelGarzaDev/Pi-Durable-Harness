@@ -8,8 +8,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/agents-md.js";
+import { AGENTS_HEADER, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/agents-md.js";
 import { FolderRules, loadLegacyRules, type LegacyRules } from "../src/folder-rules.js";
+import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 // ---- unit ----
@@ -136,7 +137,7 @@ const messages: Record<string, any>[] = [];
 const folderFiles = new Map<string, string>();
 const writes: { path: string; text: string }[] = [];
 // composeInstructions puts the folder rules, then the chat text, under this heading, after the base rules.
-const FOLDER_RULES_TAIL = (rules: string) => new RegExp("Instructions from the person for this chat[^\\n]*:\\n" + rules.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
+const FOLDER_RULES_TAIL = (rules: string) => new RegExp("Instructions from the person for this chat[^\\n]*:\\n" + rules.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:\n\n[\\s\\S]*)?$");
 const legacySeed: LegacyRules = { legacy: "Use pnpm." };
 
 // Runner stub. The folder is the cwd of the exec call (or the directory of the writeFile path).
@@ -160,11 +161,11 @@ function runnerHandler(req: IncomingMessage, res: ServerResponse) {
 		const cmd = (parsed.command ?? []) as string[];
 		const folder = String(parsed.options?.cwd ?? "").replace(/^\/workspace\/?/, "");
 		const text = folderFiles.get(folder);
-		if ((cmd[0] === "test" || cmd[0] === "head") && text !== undefined) {
-			if (cmd[0] === "head") res.write(JSON.stringify({ t: "out", text, info: {} }) + "\n");
+		if ((cmd[0] === "test" || cmd[0] === "cat") && text !== undefined) {
+			if (cmd[0] === "cat") res.write(JSON.stringify({ t: "out", text, info: {} }) + "\n");
 			return void res.end(JSON.stringify({ t: "done", result: { ok: true, value: { exitCode: 0 } } }) + "\n");
 		}
-		const exitCode = cmd[0] === "test" || cmd[0] === "head" ? 1 : 0;
+		const exitCode = cmd[0] === "test" || cmd[0] === "cat" ? 1 : 0;
 		res.end(JSON.stringify({ t: "done", result: { ok: true, value: { exitCode } } }) + "\n");
 	});
 }
@@ -245,6 +246,7 @@ test("saving the rules writes AGENTS.md in the folder and the model sees it on t
 	assert.equal(writes.at(-1)?.text, "Use tabs.\n");
 	const next = await ask({ type: "new", folder: "savedrules" }, "open");
 	assert.match(next.modelInstructions, FOLDER_RULES_TAIL("Use tabs."));
+	assert.ok(next.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 	assert.equal(next.instructions, "");
 });
 
@@ -263,15 +265,19 @@ test("the rules dialog refuses a folder no chat uses (no AGENTS.md is read for i
 test("old workspace text is moved into AGENTS.md the first time the folder is used", async () => {
 	const opened = await ask({ type: "new", folder: "legacy" }, "open");
 	assert.match(opened.modelInstructions, FOLDER_RULES_TAIL("Use pnpm."));
+	assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 	assert.equal(folderFiles.get("legacy"), "Use pnpm.");
 	assert.equal(writes.at(-1)?.path, "/workspace/legacy/AGENTS.md");
 	const saved = JSON.parse(readFileSync(join(dataDir, "data", "workspace-instructions.json"), "utf8"));
 	assert.equal(saved.legacy, undefined, "the old store no longer holds the folder");
 });
 
-test("an AGENTS.md longer than the limit is refused and not written", async () => {
-	const count = writes.length;
-	const long = await ask({ type: "workspace-agents-save", folder: "savedrules", text: "a".repeat(AGENTS_MAX_CHARS + 1) }, "error");
-	assert.match(long.message, /longer than/);
-	assert.equal(writes.length, count);
+test("an AGENTS.md past the old 8000-character cap saves and reads back in full (no limit)", async () => {
+	const long = "a".repeat(9000);
+	const saved = await ask({ type: "workspace-agents-save", folder: "savedrules", text: long }, "workspace-agents");
+	assert.equal(saved.found, true);
+	assert.equal(saved.text, long);
+	assert.equal(writes.at(-1)?.text, long);
+	const got = await ask({ type: "workspace-agents-get", folder: "savedrules" }, "workspace-agents");
+	assert.equal(got.text, long);
 });

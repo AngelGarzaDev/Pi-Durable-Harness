@@ -20,14 +20,14 @@ let ws: WebSocket;
 let key = "";
 const messages: Record<string, any>[] = [];
 
-// Runner stub: mkdir succeeds; test/head report no AGENTS.md, which is enough to create a folder.
+// Runner stub: mkdir succeeds; test/cat report no AGENTS.md, which is enough to create a folder.
 function runnerHandler(req: IncomingMessage, res: ServerResponse) {
 	let body = "";
 	req.on("data", (c) => (body += c));
 	req.on("end", () => {
 		if (req.url === "/v1/call") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, value: null }));
 		const cmd = (JSON.parse(body || "{}").command ?? []) as string[];
-		const exitCode = cmd[0] === "test" || cmd[0] === "head" ? 1 : 0;
+		const exitCode = cmd[0] === "test" || cmd[0] === "cat" ? 1 : 0;
 		res.writeHead(200, { "content-type": "application/x-ndjson" });
 		res.end(JSON.stringify({ t: "done", result: { ok: true, value: { exitCode } } }) + "\n");
 	});

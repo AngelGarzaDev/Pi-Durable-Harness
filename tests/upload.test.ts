@@ -160,17 +160,17 @@ test("a taken name gets -2, then -3", async () => {
 	assert.equal(stored.get("/workspace/proj/report-2.pdf")?.toString(), "two");
 });
 
-test("a chat uses its folder; a chat with no folder uses /workspace/uploads", async () => {
+test("a chat uses its folder; a chat with no folder uses its private folder", async () => {
 	const inFolder = (await (await upload("chat=1", "chat-note.md", "hi")).json()) as { path: string };
 	assert.equal(inFolder.path, "/workspace/proj/chat-note.md");
 	const loose = (await (await upload("chat=2", "x.txt", "hi")).json()) as { path: string };
-	assert.equal(loose.path, "/workspace/uploads/x.txt");
+	assert.equal(loose.path, "/workspace/pdw-chat-2/x.txt");
 });
 
 test("path tricks in the file name stay inside the target folder", async () => {
 	const r = (await (await upload("chat=2", "../../etc/passwd", "x")).json()) as { path: string; name: string };
 	assert.equal(r.name, "passwd");
-	assert.equal(r.path, "/workspace/uploads/passwd");
+	assert.equal(r.path, "/workspace/pdw-chat-2/passwd");
 });
 
 test("a file over 15 MB is still accepted (the limit is 1 GiB now, see D6)", async () => {

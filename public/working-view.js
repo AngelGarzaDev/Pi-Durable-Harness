@@ -2,10 +2,83 @@
 // The server sends `working` (a label string, or null when idle) with every view, computed from pi.live.run.
 // The page only shows or hides the indicator from that label; there is no local timer or optimistic flag,
 // so it cannot stay on after the run ends, is aborted, or the chat switches.
+// For the sidebar (SWI): the server tracks every chat's label the same way and sends it on each chat row
+// (`working`) plus a `chats-working` message ({id: label}) whenever any chat flips idle<->working. The
+// helpers below read those maps; they never invent state of their own.
 
 export const WORKING_FALLBACK = "Working…";
 
 // The text to show for a server working label. Anything that is not a non-empty string means idle.
 export function workingText(label) {
 	return typeof label === "string" && label.trim() ? label : null;
+}
+
+// The working label for one chat id from a server working map ({id: label} from `chats-working`, or the
+// map built by workingByIdFromChats). Ids arrive as JSON object keys (strings); a Map with numeric keys
+// is accepted too. Anything unusable is null (idle).
+export function workingLabelFor(workingById, id) {
+	if (!workingById || id === undefined || id === null) return null;
+	const value = workingById instanceof Map ? (workingById.get(id) ?? workingById.get(String(id))) : workingById[String(id)] ?? workingById[id];
+	return typeof value === "string" && value.trim() ? value : null;
+}
+
+// The working map implied by a `chats` message: chat id -> label for rows the server marked working.
+export function workingByIdFromChats(chats) {
+	const out = {};
+	if (!Array.isArray(chats)) return out;
+	for (const c of chats) {
+		if (!c || typeof c !== "object") continue;
+		const label = workingText(c.working);
+		if (label && c.id !== undefined && c.id !== null) out[String(c.id)] = label;
+	}
+	return out;
+}
+
+// The working chats in one sidebar group, as chat objects. A group from groupByFolder carries
+// [chat, isChild] pairs (orderChats), not bare chats — reading .id off a pair finds nothing, which
+// is why a collapsed folder used to show no dot. Plain chat objects are tolerated too (tests, folderHasWorking callers).
+export function folderWorkingChats(groupChats, workingById) {
+	if (!Array.isArray(groupChats)) return [];
+	const out = [];
+	for (const entry of groupChats) {
+		const c = Array.isArray(entry) ? entry[0] : entry;
+		if (c && typeof c === "object" && workingLabelFor(workingById, c.id)) out.push(c);
+	}
+	return out;
+}
+
+// True when any chat in a list is working (used for the folder-header dot when the working chat itself
+// is hidden by a collapsed folder or the preview limit — the row is not rendered, so mark the folder).
+export function folderHasWorking(chats, workingById) {
+	return folderWorkingChats(chats, workingById).length > 0;
+}
+
+// QN1: label for a chat's pending-attention entry (parked question/push from the server attention
+// map), or null when nothing is waiting. The entry shape is { questions: [...], pushes: [...] };
+// `true` is tolerated as a bare waiting flag. Odd shapes never throw.
+export function attentionLabelFor(attentionById, id) {
+	if (!attentionById || typeof attentionById !== "object") return null;
+	const entry = attentionById instanceof Map
+		? (attentionById.get(id) ?? attentionById.get(String(id)))
+		: attentionById[String(id)];
+	if (entry === true) return "Waiting for your input";
+	if (!entry || typeof entry !== "object") return null;
+	if (Array.isArray(entry.questions) && entry.questions.length) return "Waiting for your answer";
+	if (Array.isArray(entry.pushes) && entry.pushes.length) return "Waiting for your approval";
+	return null;
+}
+
+// UNREAD1: ids (as strings) that finished working between two working maps — working in `prevById`,
+// idle in `nextById` — excluding the currently open chat. The browser marks those unread (their run
+// ended while the person was looking elsewhere); opening a chat clears it. Odd shapes yield [].
+export function unreadIdsFromWorkingFlip(prevById, nextById, openId) {
+	if (!prevById || typeof prevById !== "object") return [];
+	const ids = prevById instanceof Map ? [...prevById.keys()] : Object.keys(prevById);
+	const out = [];
+	for (const rawId of ids) {
+		const id = String(rawId);
+		if (openId !== null && openId !== undefined && id === String(openId)) continue;
+		if (workingLabelFor(prevById, rawId) && !workingLabelFor(nextById, rawId)) out.push(id);
+	}
+	return out;
 }

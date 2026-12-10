@@ -24,6 +24,23 @@ test("a fork whose parent is missing is listed as a root", () => {
 	assert.deepEqual(out.map(([c, child]) => [c.id, child]), [[7, false]]);
 });
 
+test("the main chat sorts last among its siblings when mainId is given", () => {
+	// Main normally holds the smallest id (already last); pin the rule with the main id newest here.
+	const out = orderChats([{ id: 1, title: "a" }, { id: 9, title: "Main chat" }, { id: 3, title: "b" }], 9);
+	assert.deepEqual(out.map(([c]) => c.id), [3, 1, 9]);
+	// Without mainId the order is unchanged (newest first).
+	assert.deepEqual(orderChats([{ id: 1, title: "a" }, { id: 9, title: "Main chat" }]).map(([c]) => c.id), [9, 1]);
+});
+
+test("groupByFolder passes mainId through: main last in the no-folder group", () => {
+	const groups = groupByFolder([
+		{ id: 5, title: "Main chat", folder: "" },
+		{ id: 1, title: "a", folder: "" },
+		{ id: 3, title: "b", folder: "" },
+	], 5);
+	assert.deepEqual(groups[0].chats.map(([c]) => c.id), [3, 1, 5]);
+});
+
 import { groupByFolder } from "../public/chat-order.js";
 
 test("sidebar groups: one group per folder, newest folder first, no-folder chats last", () => {

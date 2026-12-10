@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "../public/working-view.js";
+import { groupByFolder } from "../public/chat-order.js";
 
 test("workingText shows a server label and hides when idle", () => {
 	assert.equal(workingText("Working… running write"), "Working… running write");
@@ -27,4 +28,183 @@ test("the page has a working indicator above the composer and app.js drives it f
 	assert.match(app, /working-view\.js/);
 	assert.match(app, /showWorking\(msg\.working\)/);
 	assert.match(app, /workingText\(label\)/);
+});
+
+test("workingLabelFor reads server working maps and tolerates odd shapes", () => {
+	assert.equal(workingLabelFor({ "7": "Working… running write" }, 7), "Working… running write");
+	assert.equal(workingLabelFor({ "7": "Working… running write" }, "7"), "Working… running write");
+	assert.equal(workingLabelFor(new Map([[7, "Working…"]]), 7), "Working…");
+	assert.equal(workingLabelFor({ "7": "Working… running write" }, 8), null);
+	assert.equal(workingLabelFor({ "7": "" }, 7), null);
+	assert.equal(workingLabelFor({ "7": 42 }, 7), null);
+	assert.equal(workingLabelFor(null, 7), null);
+	assert.equal(workingLabelFor(undefined, 7), null);
+	assert.equal(workingLabelFor({ "7": "Working…" }, null), null);
+});
+
+test("workingByIdFromChats rebuilds the map from chats rows (SWI)", () => {
+	const chats = [
+		{ id: 1, title: "Main chat", working: null },
+		{ id: 2, title: "Busy", working: "Working… waiting on ask_user" },
+		{ id: 3, title: "Idle", working: "" },
+		{ id: 4, title: "Odd", working: 42 },
+		null,
+		"junk",
+	];
+	assert.deepEqual(workingByIdFromChats(chats), { "2": "Working… waiting on ask_user" });
+	assert.deepEqual(workingByIdFromChats(null), {});
+	assert.deepEqual(workingByIdFromChats(undefined), {});
+	assert.deepEqual(workingByIdFromChats("nope"), {});
+});
+
+test("folderHasWorking flags a group with any working chat (SWI folder dot)", () => {
+	const chats = [{ id: 1 }, { id: 2 }, { id: 3 }];
+	assert.equal(folderHasWorking(chats, { "2": "Working…" }), true);
+	assert.equal(folderHasWorking(chats, {}), false);
+	assert.equal(folderHasWorking(chats, null), false);
+	assert.equal(folderHasWorking([], { "2": "Working…" }), false);
+	assert.equal(folderHasWorking(null, { "2": "Working…" }), false);
+});
+
+test("folderWorkingChats finds a working chat in a real groupByFolder group (collapsed-folder dot regression)", () => {
+	// groupByFolder carries [chat, isChild] pairs; the old folder-dot filter read .id off the pair
+	// (undefined) and found nothing, so a collapsed folder showed no activity indicator.
+	const chats = [
+		{ id: 1, title: "Main", folder: "" },
+		{ id: 2, title: "Busy chat", folder: "proj", working: "Working…" },
+		{ id: 3, title: "Idle chat", folder: "proj", working: null },
+		{ id: 4, title: "Busy fork", folder: "proj", parentId: 3, working: "Working… running write" },
+	];
+	const group = groupByFolder(chats, 1).find((g) => g.folder === "proj");
+	assert.ok(group, "proj group exists");
+	const workingById = workingByIdFromChats(chats);
+	assert.deepEqual(folderWorkingChats(group.chats, workingById).map((c) => c.title), ["Busy fork", "Busy chat"]);
+	assert.deepEqual(folderWorkingChats(group.chats, {}), []);
+	assert.deepEqual(folderWorkingChats(null, workingById), []);
+	// Plain chat lists (no pairs) are tolerated too.
+	assert.deepEqual(folderWorkingChats(chats, workingById).map((c) => c.id), [2, 4]);
+});
+
+test("the sidebar renders the working marker and handles chats-working flips (SWI)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /workingLabelFor\(workingById, c\.id\)/, "chat rows read the working map");
+	assert.match(app, /chat-working-dot/, "a working row gets the spinner dot");
+	assert.match(app, /folder-working-dot/, "a folder with a hidden working chat gets the header dot");
+	assert.match(app, /msg\.type === "chats-working"/, "flip messages re-render the sidebar");
+	assert.match(app, /workingByIdFromChats\(msg\.chats\)/, "chats messages rebuild the working map");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /\.chat-working-dot/, "spinner dot CSS exists");
+	assert.match(html, /\.folder-working-dot/, "folder dot CSS exists");
+});
+
+test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /className = "chat-title"/, "chat and folder labels render in a truncating span");
+	assert.ok(app.indexOf("b.append(name)") > -1 && app.indexOf("b.append(name)") < app.indexOf("b.append(dot)"), "dot is a flex sibling after the title span, not inline text after it");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /#chats button\.chat \{ display: flex/, "chat button is a flex row");
+	assert.match(html, /#chats \.chat-title \{[^}]*min-width: 0[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/, "title span truncates");
+	assert.match(html, /\.chat-working-dot \{[^}]*flex: 0 0 auto/, "dot never shrinks");
+	assert.match(html, /\.folder-working-dot \{[^}]*flex: 0 0 auto/, "folder dot never shrinks");
+});
+
+test("the folder header shows one pulsing dot per working chat (FOLD1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /const workingChats = folderWorkingChats\(group\.chats, workingById\)/, "folder working chats come from the pair-aware helper");
+	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
+	assert.match(app, /for \(const c of workingChats\)/, "one folder dot is rendered per working chat in the folder");
+	assert.match(app, /dot\.className = "folder-working-dot"/, "each per-chat folder marker uses the folder dot style");
+	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate is gone");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /@keyframes pdw-pulse/, "pulse keyframes exist");
+	assert.match(html, /\.folder-working-dot \{[^}]*animation: pdw-pulse/, "folder dot pulses");
+	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-dot \{ animation: none; \}/, "reduced motion stops the pulse");
+});
+
+test("unreadIdsFromWorkingFlip flags chats that stopped working while not open (UNREAD1)", () => {
+	assert.deepEqual(unreadIdsFromWorkingFlip({ "2": "Working\u2026", "3": "Working\u2026", "4": "Working\u2026" }, { "3": "Working\u2026" }, 3), ["2", "4"]);
+	assert.deepEqual(unreadIdsFromWorkingFlip({ "2": "Working\u2026", "4": "Working\u2026" }, {}, "2"), ["4"]);
+	assert.deepEqual(unreadIdsFromWorkingFlip({ "2": "Working\u2026" }, { "2": "Working\u2026" }, null), []);
+	assert.deepEqual(unreadIdsFromWorkingFlip({}, { "2": "Working\u2026" }, null), []);
+	assert.deepEqual(unreadIdsFromWorkingFlip(null, {}, null), []);
+	assert.deepEqual(unreadIdsFromWorkingFlip(new Map([[7, "Working\u2026"]]), {}, null), ["7"]);
+});
+
+test("the sidebar renders a solid unread dot next to the chat name and clears it on open (UNREAD1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /chat-unread-dot/, "an unread chat row gets the solid dot");
+	assert.match(app, /else if \(unreadById\[String\(c\.id\)\] && c\.id !== openId\)/, "unread dot shows only when not working and not open");
+	assert.match(app, /noteWorkingMap\(workingByIdFromChats\(msg\.chats\)\)/, "chats messages feed flip detection");
+	assert.match(app, /noteWorkingMap\(msg\.working/, "chats-working flips feed flip detection");
+	assert.match(app, /delete unreadById\[String\(openId\)\]/, "opening a chat clears its unread dot");
+	assert.match(app, /pdw-unread-chats/, "unread state persists in localStorage");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /\.chat-unread-dot \{[^}]*flex: 0 0 auto[^}]*background: var\(--accent\)/, "unread dot is a solid filled flex item");
+	assert.doesNotMatch(html, /\.chat-unread-dot \{[^}]*animation:/, "unread dot is solid, not animated");
+});
+
+test("attentionLabelFor labels a pending question/push and ignores odd shapes (QN1)", () => {
+	assert.equal(attentionLabelFor({ "2": { questions: [{ key: "k", question: "Which?" }], pushes: [] } }, 2), "Waiting for your answer");
+	assert.equal(attentionLabelFor({ "2": { questions: [], pushes: [{ key: "p" }] } }, "2"), "Waiting for your approval");
+	assert.equal(attentionLabelFor({ "2": true }, 2), "Waiting for your input");
+	assert.equal(attentionLabelFor(new Map([[3, { questions: [{ key: "k" }], pushes: [] }]]), 3), "Waiting for your answer");
+	assert.equal(attentionLabelFor({ "2": { questions: [], pushes: [] } }, 2), null);
+	assert.equal(attentionLabelFor({ "2": { questions: "nope" } }, 2), null);
+	assert.equal(attentionLabelFor(null, 2), null);
+	assert.equal(attentionLabelFor(undefined, 2), null);
+});
+
+test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /attentionLabelFor\(attentionById, c\.id\)/, "row checks the attention map");
+	assert.match(app, /dot\.className = "chat-attention-dot"/, "awaiting chat gets the blinking dot");
+	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-unread-dot"), "blinking dot takes precedence over the steady unread dot");
+	assert.match(app, /noteAttentionMap\(msg\.attention/, "both chats and chats-working feed the attention map");
+	assert.match(app, /isOpenChat: false/, "background-chat notifications are not suppressed by a focused tab");
+	assert.match(app, /attentionOpenId = openId/, "the open chat at the previous attention update is tracked (QN2)");
+	assert.match(app, /String\(id\) === String\(wasOpenId\) \? \[\]/, "a chat that just stopped being open counts its pending items as newly appeared (QN2)");
+	assert.match(app, /notifyPromptNeeded/, "the permission-bar gate helper is consulted (QN3)");
+	assert.match(app, /maybeShowNotifyBar\(\)/, "a blocked background notification surfaces the permission bar (QN3)");
+	assert.match(app, /fireCurrentAttentionNotifications/, "granting from the bar alerts for the currently parked item (QN3)");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
+	assert.match(html, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
+	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
+	assert.match(html, /id="notifybar"/, "sidebar carries the notification permission bar (QN3)");
+	assert.match(html, /id="notifyallow"/, "the bar has an Allow button that makes the browser request (QN3)");
+	assert.doesNotMatch(html, /id="notifytest"/, "there is no test-notification button (removed by user request, 2026-12-10)");
+	assert.doesNotMatch(app, /getElementById\("notifytest"\)/, "no test-notification button is wired up");
+	assert.doesNotMatch(app, /new Notification\("Pi Durable test"/, "no diagnostic test notification is fired");
+	assert.ok(app.indexOf("new Notification(n.title") < app.indexOf("notifiedKeys.add(n.dedupeKey)"), "a dedupe key is only burned after a successful Notification construction (QN4)");
+	assert.match(app, /console\.warn\("notification failed:/, "constructor failures are surfaced, not swallowed (QN4)");
+});
+
+test("notification delivery failures surface and first-load titles resolve (QN6)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /notification\.onerror/, "live alerts listen for post-creation delivery failure (QN6)");
+	assert.match(app, /console\.warn\("notification error:/, "onerror failures are surfaced, not swallowed (QN6)");
+	assert.match(app, /notifiedKeys\.delete\(n\.dedupeKey\)/, "a failed delivery releases its dedupe key so a later update can retry (QN6)");
+	assert.match(app, /notifyDeniedPendingSignature\(attentionById, openId\)/, "denied permission is reported for background pending chats (QN6)");
+	assert.match(app, /blocked for this site/, "the denied status tells the user to fix browser site settings (QN6)");
+	assert.ok(app.indexOf("lastChats = msg.chats") < app.indexOf("noteAttentionMap(msg.attention"), "the chats handler stores chat titles before handling attention, so first-load alerts use the chat name (QN6)");
+});
+
+test("the last silent notification gates are surfaced in the status line (QN7)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /backgroundPendingSignature\(attentionById, openId\)/, "unsupported-origin alerts are deduped by the background pending signature (QN7)");
+	assert.match(app, /not available on this origin/, "a missing Notification API (non-secure origin) is reported instead of staying silent (QN7)");
+	assert.match(app, /secure context \(HTTPS, or localhost\/127\.0\.0\.1\)/, "the unsupported status names the origins that do get alerts (QN7)");
+	assert.match(app, /notifySuppressedByDedupeSignature\(\{ attention: attentionById, prev, wasOpenId, openId, alreadyNotified: notifiedKeys \}\)/, "dedupe-suppressed background items are detected from the pre-fire snapshot (QN7)");
+	assert.match(app, /already attempted this session, so no new alert was sent/, "the dedupe-suppressed status explains why no alert arrived (QN7)");
+	assert.ok(
+		app.indexOf("notifySuppressedByDedupeSignature") < app.indexOf("fireNotifications(notificationsFor({", app.indexOf("function noteAttentionMap")),
+		"the suppressed snapshot is taken before firing, so just-fired keys never count as suppressed (QN7)",
+	);
 });

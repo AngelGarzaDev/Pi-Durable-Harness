@@ -1,6 +1,8 @@
 // Order of the chat list: newest first (reverse chronological). Chat ids come from storage in creation order, so sorting by id descending is newest-first.
 // A fork (child chat) is listed right under the chat it was branched from, also newest first.
-export function orderChats(chats) {
+// The main chat (mainId, when given) is the exception: it always sorts last among its siblings, so it sits
+// at the bottom of the list, out of the way (it is only a fallback landing chat now).
+export function orderChats(chats, mainId) {
 	const byId = new Map(chats.map((c) => [c.id, c]));
 	const byNewest = (a, b) => b.id - a.id;
 	const kids = new Map();
@@ -11,6 +13,9 @@ export function orderChats(chats) {
 			kids.get(c.parentId).push(c);
 		} else roots.push(c);
 	}
+	// Main last: move the main root (and only it) to the end of the roots, keeping the rest newest-first.
+	const mainIdx = mainId === undefined || mainId === null ? -1 : roots.findIndex((c) => c.id === mainId);
+	if (mainIdx >= 0) roots.push(roots.splice(mainIdx, 1)[0]);
 	const out = [];
 	const walk = (c, child) => {
 		out.push([c, child]);
@@ -33,7 +38,7 @@ export function visibleChatPairs(pairs, openId, expanded) {
 	const visible = pairs.filter((pair, i) => i < CHAT_PREVIEW_COUNT || pair[0].id === openId);
 	return { pairs: visible, hidden: pairs.length - visible.length };
 }
-export function groupByFolder(chats) {
+export function groupByFolder(chats, mainId) {
 	const groups = new Map();
 	for (const c of chats) {
 		const key = c.folder || NO_FOLDER;
@@ -43,5 +48,5 @@ export function groupByFolder(chats) {
 	const newest = (list) => Math.max(...list.map((c) => c.id));
 	return [...groups.entries()]
 		.sort(([ka, la], [kb, lb]) => (ka === NO_FOLDER) - (kb === NO_FOLDER) || newest(lb) - newest(la))
-		.map(([folder, list]) => ({ folder, chats: orderChats(list) }));
+		.map(([folder, list]) => ({ folder, chats: orderChats(list, mainId) }));
 }

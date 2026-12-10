@@ -1,0 +1,134 @@
+# AU2 (docs/AUTO-UPDATE.md, decision D1/D5): publish the four stack images to public GHCR.
+# - Push to main        -> preview tags `main` and `sha-<short7>` on every image.
+# - Tag `vX.Y.Z` (e.g. a GitHub Release) -> `<X.Y.Z>`, `<X.Y>` and `latest`; fails unless
+#   package.json version equals the tag (bump it first with scripts/bump-version.mjs).
+# - workflow_dispatch  -> same preview tags for the chosen ref.
+# Every image is stamped PDW_VERSION/GIT_SHA at build time (AU1), built with SBOM/provenance
+# attestations, and signed keylessly with cosign (GitHub OIDC); the host updater (AU3) verifies
+# that signature by digest before applying anything. The run summary prints the digest set.
+name: Publish images to GHCR
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_PREFIX: ghcr.io/angelgarzadev/pi-durable-harness
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: app
+            context: .
+            file: ./Dockerfile
+            target: app
+          - service: runner
+            context: .
+            file: ./Dockerfile
+            target: runner
+          - service: browser
+            context: .
+            file: ./Dockerfile
+            target: browser
+          - service: portal
+            context: ./deploy/portal
+            file: ./deploy/portal/Dockerfile
+            target: ""
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Compute the stamped version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::tag does not match ^v[0-9]+\\.[0-9]+\\.[0-9]+$ (got $GITHUB_REF_NAME)"
+              exit 1
+            fi
+            pkg="$(node -p "require('./package.json').version")"
+            if [[ "$pkg" != "$version" ]]; then
+              echo "::error::tag v$version does not match package.json version $pkg - bump it with scripts/bump-version.mjs first"
+              exit 1
+            fi
+          else
+            version="main-$(printf %s "$GITHUB_SHA" | cut -c1-7)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Stamping PDW_VERSION=$version GIT_SHA=$GITHUB_SHA"
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}
+          tags: |
+            type=semver,pattern={{version}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,format=short,prefix=sha-,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build and push ${{ matrix.service }}
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            PDW_VERSION=${{ steps.version.outputs.version }}
+            GIT_SHA=${{ github.sha }}
+          sbom: true
+          provenance: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign ${{ matrix.service }} by digest (keyless, GitHub OIDC)
+        run: cosign sign --yes "${{ env.IMAGE_PREFIX }}/${{ matrix.service }}@${{ steps.build.outputs.digest }}"
+
+      - name: Record the digest
+        run: |
+          {
+            echo "### ${{ matrix.service }}"
+            echo "- image: \`${{ env.IMAGE_PREFIX }}/${{ matrix.service }}@${{ steps.build.outputs.digest }}\`"
+            echo "- version: \`${{ steps.version.outputs.version }}\`"
+            echo "- tags: ${{ steps.meta.outputs.tags }}"
+          } >> "$GITHUB_STEP_SUMMARY"

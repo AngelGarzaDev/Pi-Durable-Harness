@@ -79,11 +79,13 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	const registry = createRegistry();
 	registry.install(createCodingTools());
 	// Answer review: installed for all chats, but it only acts in chats that have it switched on (reviews.json).
+	// Keep-going settings are created first and handed to the review extension: onYield is first-result-wins, so
+	// a review PASS must apply the keep-going decision itself or keep-going would silently never run in those chats.
 	const reviews = new ReviewSettings(config.dataDir);
 	const thinking = new ThinkingSettings(config.dataDir);
-	registry.install(reviewExtension(reviews));
-	// Keep-going loop: per chat (settings.json "keepGoing"), off by default.
+	// Keep-going loop: per chat (settings.json "keepGoing"), on by default for 1 extra round.
 	const keepGoing = new KeepGoingSettings(config.dataDir);
+	registry.install(reviewExtension(reviews, keepGoing));
 	registry.install(keepGoingExtension(keepGoing));
 	// billion-context folding: installed for all chats, default on; a chat switches it off (settings.json "billionContext").
 	const billionContext = new BillionContextSettings(config.dataDir);

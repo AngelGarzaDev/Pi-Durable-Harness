@@ -172,13 +172,14 @@ test("empty defaults clear the folder back to global", async () => {
 	assert.doesNotMatch(readFileSync(join(dataDir, "data", "workspace-config.json"), "utf8"), /cfgws/);
 });
 
-test("AGENTS.md save: refused for a folder no chat uses, refused when too long, written to the folder", async () => {
+test("AGENTS.md save: refused for a folder no chat uses, written to the folder with no length limit", async () => {
 	const unknown = await ask({ type: "workspace-agents-save", folder: "nochatagents", text: "x" }, "error");
 	assert.equal(unknown.message, "No chat uses that folder.");
 
 	await ask({ type: "new", folder: "agentsws" }, "open");
-	const long = await ask({ type: "workspace-agents-save", folder: "agentsws", text: "a".repeat(8001) }, "error");
-	assert.match(long.message, /longer than/);
+	const long = "a".repeat(9000); // past the old 8000-character cap: must save in full
+	const longSaved = await ask({ type: "workspace-agents-save", folder: "agentsws", text: long }, "workspace-agents");
+	assert.equal(longSaved.text, long);
 
 	calls.length = 0;
 	const saved = await ask({ type: "workspace-agents-save", folder: "agentsws", text: "Use tabs.\n" }, "workspace-agents");

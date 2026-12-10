@@ -8,7 +8,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: app
-      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: pi-durable-prod-app:local
     read_only: true
     tmpfs: [/tmp]
@@ -24,6 +24,12 @@ services:
       APP_TOKEN_FILE: /run/secrets/app_token
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
       ANTHROPIC_MODEL: claude-haiku-5-5
+      # AU4 read-only update check (docs/AUTO-UPDATE.md): forwarded so UPDATE_* in the
+      # production .env reaches the app; defaults keep checks off until the owner opts in.
+      UPDATE_MODE: ${UPDATE_MODE:-off}
+      UPDATE_CHANNEL: ${UPDATE_CHANNEL:-stable}
+      UPDATE_MANIFEST_URL: ${UPDATE_MANIFEST_URL:-}
+      UPDATE_POLL_MS: ${UPDATE_POLL_MS:-}
     secrets: [anthropic_api_key, app_token, runner_token]
     volumes: ["app-data:/data"]
     # Published address and port come from deploy/production/.env (PROD_BIND, PROD_PORT). Default: all interfaces (LAN). Set PROD_BIND=127.0.0.1 to keep it local.
@@ -42,7 +48,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: runner
-      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: pi-durable-prod-runner:local
     read_only: true
     tmpfs: [/tmp]
@@ -80,7 +86,7 @@ services:
       context: ../..
       dockerfile: Dockerfile
       target: browser
-      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}" }
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: pi-durable-prod-browser:local
     read_only: true
     tmpfs: [/tmp, /dev/shm]

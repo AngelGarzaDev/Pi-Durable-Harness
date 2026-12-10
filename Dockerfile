@@ -12,6 +12,13 @@ FROM deps AS app
 # secret files, which are owned by that user and mode 600, are readable without loosening permissions.
 ARG APP_UID=1000
 ARG APP_GID=1000
+# AU1 version identity (docs/AUTO-UPDATE.md): compose/CI pass PDW_VERSION/GIT_SHA; defaults label local builds dev/unknown.
+ARG PDW_VERSION=dev
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="pi-durable-web-app" \
+      org.opencontainers.image.version="${PDW_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 # git runs the push from the app (approval-gated; see docs/DESIGN.md). The token is passed per command, never stored.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY tsconfig.json ./
@@ -27,6 +34,13 @@ CMD ["node", "--import", "tsx", "src/server.ts"]
 FROM deps AS runner
 ARG APP_UID=1000
 ARG APP_GID=1000
+# AU1 version identity (docs/AUTO-UPDATE.md): compose/CI pass PDW_VERSION/GIT_SHA; defaults label local builds dev/unknown.
+ARG PDW_VERSION=dev
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="pi-durable-web-runner" \
+      org.opencontainers.image.version="${PDW_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 # REA (rea-agents) pinned, runner only (see src/rea.ts). Installed globally into /usr/local (NODE_RO in sandbox).
 ARG REA_VERSION=7.0.0
 # Android (iksnerd/adb-mcp) pinned, runner only (see src/android.ts). Binary + Android SDK under /usr (SYSTEM_RO in the
@@ -88,6 +102,13 @@ CMD ["node", "--import", "tsx", "runner/server.ts"]
 FROM deps AS browser
 ARG APP_UID=1000
 ARG APP_GID=1000
+# AU1 version identity (docs/AUTO-UPDATE.md): compose/CI pass PDW_VERSION/GIT_SHA; defaults label local builds dev/unknown.
+ARG PDW_VERSION=dev
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="pi-durable-web-browser" \
+      org.opencontainers.image.version="${PDW_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 # Pinned browser for the browser tool (runner/browser.ts). Bump only with a spike re-check (docs/NOTES.md).
 ARG AGENT_BROWSER_VERSION=0.43.0
 ARG CHROME_VERSION=158.0.8127.107

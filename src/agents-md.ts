@@ -5,8 +5,8 @@ import type { RemoteExecutionEnv } from "./tools/remote-env.js";
 export const AGENTS_FILE = "AGENTS.md";
 // Marker of the block that step 3 copied into chat boxes. Only used to strip those old copies.
 export const AGENTS_HEADER = "--- AGENTS.md from this chat's folder ---";
-// Same cap as the instructions box (MAX_CHAT_INSTRUCTIONS in chat-instructions.ts); a bigger file is refused, not cut.
-export const AGENTS_MAX_CHARS = 8000;
+// No length limit (user 2026-12-10): the folder dialog shows a character/word count instead. Saves are still
+// bounded by the transports (WebSocket and runner bodies, 16 MiB each), not by an AGENTS.md-specific cap.
 
 // The folder rules first, then the chat's own text. Empty parts are left out.
 export function combineInstructions(rules: string | undefined, chat: string | undefined): string {
@@ -27,14 +27,13 @@ export async function readFolderAgents(env: Pick<RemoteExecutionEnv, "exec">, fo
 	if (!probe.ok) return { error: "Could not reach the runner." };
 	if (probe.value.exitCode !== 0) return { found: false };
 	let text = "";
-	const read = await env.exec(["head", "-c", String(AGENTS_MAX_CHARS + 1), "--", AGENTS_FILE], {
+	const read = await env.exec(["cat", "--", AGENTS_FILE], {
 		cwd: folder,
 		onOutput: (chunk) => {
 			text += chunk;
 		},
 	}, context);
 	if (!read.ok || read.value.exitCode !== 0) return { error: `Could not read ${AGENTS_FILE} in the folder.` };
-	if (text.length > AGENTS_MAX_CHARS) return { error: `${AGENTS_FILE} is longer than ${AGENTS_MAX_CHARS} characters. Shorten it or paste the part you need.` };
 	return { found: true, text };
 }
 

@@ -65,6 +65,7 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 	}
 
 	absolutePath(path: string, context: Context) { return this.call<string>("absolutePath", [path], context); }
+	flushDir(path: string, context: Context) { return this.call<void>("flushDir", [path], context); }
 	joinPath(parts: string[], context: Context) { return this.call<string>("joinPath", [parts], context); }
 	canonicalPath(path: string, context: Context) { return this.call<string>("canonicalPath", [path], context); }
 	exists(path: string, context: Context) { return this.call<boolean>("exists", [path], context); }

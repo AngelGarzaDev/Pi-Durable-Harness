@@ -7,6 +7,73 @@ an operator must do before `docker compose up`. Run `scripts/preflight.sh` after
 Volumes (`app-data`, `workspace`, `portal-state`) are never removed by these steps. Back up `app-data` first
 (see README, "Updating").
 
+## Auto-update releases: manifest fields, rollback drill, disk pruning
+
+Stacks opted into host auto-update (`deploy/systemd/`, design in
+docs/AUTO-UPDATE.md) apply a published release manifest via
+`scripts/update.sh`. The planner is fail-closed; these fields decide what
+happens, and every version section below only exists for releases whose
+manifest carries them:
+
+| Field | Meaning | Operator action |
+|---|---|---|
+| `version` | Release version (`X.Y.Z` stable; `main-<shortsha>` preview). | None; shown in Settings → About. |
+| `channel` | `stable` or `main`; must match `PDW_UPDATE_CHANNEL`. | A mismatch is refused. Fix the env file, never the manifest. |
+| `images` | `{app, runner, browser, portal}` entries `{repository, digest}` (sha256), all four required. Produced by `scripts/release-manifest.mjs` in CI. | A missing/malformed digest is refused. |
+| `dataVersion` | Data-format version inside the volumes. | If higher than installed, the update migrates data; a health-gate rollback then restores the pre-update backup (data written since the backup is lost — that restore is deliberate: new-format data the old build cannot read is worse). |
+| `minFromVersion` | Oldest installed version allowed to apply this release. | Below it the planner refuses: upgrade stepwise by hand through intermediate releases first. |
+| `manualActionRequired` | True when the release needs human steps (new secret, compose change, migration). | **Never auto-applies.** Read `composeDiffNotes` and this version's section below, do the manual steps, then re-run `scripts/update.sh` by hand. |
+| `composeDiffNotes` | Plain-text summary of compose/config changes in the release. | Review whenever `manualActionRequired` is true; skim it for every release. |
+
+Also enforced by the planner: no downgrade, no major-version jump without
+`--allow-major`, cosign signatures on every digest
+(`PDW_REQUIRE_SIGNATURES=1`; `0` is a throwaway-slot testing waiver only),
+and a free-disk check before anything stops.
+
+### Soak the `main` channel on a dev slot before production opt-in
+
+1. On a throwaway dev/agent-slot stack (its own Compose project — never
+   production), install a renamed copy of the units (e.g.
+   `pdw-update-dev.service`/`.timer`) with `PDW_PROJECT=<slot project>`,
+   `PDW_UPDATE_CHANNEL=main`, `PDW_UPDATE_MODE=auto` in its env file.
+2. Bootstrap once: `scripts/update.sh --init-current <installed-release.json>`
+   (or let the first successful update write `update-state/current.json`).
+3. Let at least three timer-fired updates succeed over at least a week,
+   including the rollback drill below. Check `journalctl -u pdw-update-dev`
+   and the slot's `/healthz` after each.
+4. Only then consider the production stack: install the real units there
+   with `PDW_UPDATE_CHANNEL=stable`, rehearse by hand first
+   (`--dry-run`, then one manual apply), and keep the manual UPDATE steps
+   in README as the fallback. Production opt-in stays the owner's call.
+
+Rollback drill (dev slot only, never production):
+
+- Drill A (refusal before anything stops): run update.sh with a candidate
+  manifest whose `app` digest is bogus and `PDW_REQUIRE_SIGNATURES=0`
+  (throwaway slot only). Expect exit 1 at pull/verify time with the old
+  stack untouched.
+- Drill B (health-gate rollback): if a known-bad published build is
+  available, apply it on the throwaway slot with signatures waived and
+  expect exit 4, rollback to the digests in `update-state/previous.json`,
+  healthy `/healthz`, and — when the candidate raised `dataVersion` — the
+  pre-update backup restored. If no known-bad build exists, drill B is
+  covered by the stubbed-Docker drill in `tests/update-sh.test.ts`; record
+  that limitation in NOTES and sign it off before production opt-in.
+
+### Disk pruning after updates
+
+- `update.sh` keeps the last-good digest set (in `update-state/previous.json`)
+  until the *next* successful update, and keeps the newest
+  `PDW_KEEP_BACKUPS` (default 2) backups. Do not prune aggressively in
+  between: `docker image prune -a` / `docker system prune -a` right after an
+  update can delete the rollback images (they remain re-pullable by digest
+  from GHCR, but a network-less rollback then fails).
+- Safe routine cleanup: `docker image prune -f` (dangling images only),
+  old `update-state/backups/` beyond the retention count, and
+  `journalctl --vacuum-time=4weeks` if the journal is large. Check
+  `df -h` on the host; the planner's free-space check refuses updates when
+  disk is tight instead of failing mid-flight.
+
 ## Unreleased: browser in its own container (new secret `browser_token`)
 
 The browser (Chrome + agent-browser) moved from the runner image into a dedicated `browser` compose service
@@ -81,17 +148,12 @@ APP_BIND=127.0.0.1
 Then run `docker compose up -d`. `scripts/preflight.sh` reports the address it finds. Keep the sign-in token private
 either way.
 
-### 4. Production stack (`deploy/production`)
+### 4. Production stack
 
-The production port is no longer hard-coded to a LAN address. `deploy/production/compose.yaml` publishes
-`${PROD_BIND:-0.0.0.0}:${PROD_PORT:-8790}` (default changed 2026-12-05 from 127.0.0.1). To keep it local only, set in `deploy/production/.env`:
-
-```sh
-PROD_BIND=127.0.0.1
-```
-
-`deploy/production/deploy.sh` reads `PROD_PORT` and `PROD_BIND` from that file. `PROD_CHECK_HOST` overrides the
-host it uses for the health check (default `127.0.0.1`; `0.0.0.0` is mapped to `127.0.0.1` for the check).
+Production is the Compose project `pi-durable-web` on port 8787 (per AGENTS.md: the user's live instance,
+the session this chat runs in). The user deploys it by hand; agents never deploy, restart or otherwise touch it.
+There is no separate production copy or runbook to upgrade — earlier `deploy/production` (8790) instructions are
+superseded by this definition.
 
 ### 5. Check and start
 

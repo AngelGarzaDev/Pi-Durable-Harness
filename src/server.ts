@@ -2,29 +2,33 @@ import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { ConversationBusy } from "@earendil-works/pi-durable";
+import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { clampMaxContinues } from "./keep-going.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
 import { workingLabel } from "./working.js";
+import { chatStats, type StatsEntry } from "./chat-stats.js";
+import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
+import { queuedMessages } from "./steer.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { loadConfig } from "./config.js";
+import { UpdateChecker } from "./update-check.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
-import { scopeFor } from "./confine.js";
+import { privateFolderFor, scopeFor } from "./confine.js";
 import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
-import { AGENTS_FILE, AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
+import { AGENTS_FILE, AGENTS_HEADER, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
 import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
@@ -38,6 +42,7 @@ import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js
 import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
 import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { planFolderDelete } from "./folder-delete.js";
+import { planFolderRename } from "./folder-rename.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { REA_SERVER } from "./rea.js";
@@ -89,6 +94,8 @@ type ClientMessage =
 	| { type: "workspace-agents-save"; folder: string; text: string }
 	// Delete one workspace folder: its files on the runner, its chats hidden, its saved settings dropped. Needs re-auth.
 	| { type: "folder-delete"; folder: string }
+	// Rename one workspace folder: the directory moves on the runner and every saved setting follows. Reversible, so no re-auth.
+	| { type: "folder-rename"; folder: string; newFolder: string }
 	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
@@ -125,9 +132,21 @@ type ClientMessage =
 	| { type: "secret-grant"; name: string; folder: string; on: boolean };
 
 const config = loadConfig();
+// AU4 read-only update check: polls the release manifest and caches the last good result in
+// DATA_DIR so Settings can show current-vs-available. Never applies anything (host updater, AU3/AU5).
+const updateChecker = new UpdateChecker({
+	mode: config.updateMode,
+	channel: config.updateChannel,
+	currentVersion: config.version,
+	currentGitSha: config.gitSha,
+	manifestUrl: config.updateManifestUrl,
+	cachePath: join(config.dataDir, "update-check.json"),
+	pollMs: config.updatePollMs,
+});
+updateChecker.start();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => folderOf(id), (id) => scopeFor(folderOf(id), workspaceConfigs[folderOf(id)]?.orchestrator, workspaceConfigs[folderOf(id)]?.internet), (id) => browserOn(folderOf(id)));
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, workspaceConfigs[effectiveFolderOf(id)]?.internet), (id) => browserOn(effectiveFolderOf(id)));
 // Key status for every provider, in one payload (anthropic field kept for older clients).
 async function authPayload() {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
@@ -184,14 +203,22 @@ function effectiveInstructions(id: unknown): string {
 	const folder = chatFolders[key];
 	return combineInstructions(folder ? folderRules.get(folder) : undefined, chatInstructions[key]);
 }
-// The workspace location for a chat (always sent, so editing AGENTS.md cannot remove it).
+// The workspace location for a chat (always sent, so editing AGENTS.md cannot remove it). A folderless chat
+// works in its private folder, so the location names that folder.
 function locationFor(id: unknown): string {
-	return workspaceLocationText(chatFolders[String(id)]);
+	const eff = effectiveFolderOf(id);
+	return workspaceLocationText(eff || undefined);
 }
 // Settings a chat really runs with: the global ones, overridden by its folder's workspace config (if any).
 const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 function folderOf(id: unknown): string {
 	return chatFolders[String(id)] ?? "";
+}
+// The folder a chat's tools really run in: its own folder, or — for a chat with no folder — its private
+// folder (pdw-chat-<id>), so every chat is confined to exactly one folder. The stored folder stays "" for a
+// folderless chat, so it keeps showing as folderless in the sidebar and folder lists.
+function effectiveFolderOf(id: unknown): string {
+	return folderOf(id) || privateFolderFor(id);
 }
 function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings & { warning?: string } {
 	const folder = folderOf(id);
@@ -200,6 +227,11 @@ function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
 async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
 	const folder = folderOf(id);
+	const effFolder = effectiveFolderOf(id);
+	// A folderless chat works in its private folder; make sure it exists on the runner (created lazily here,
+	// so pre-existing folderless chats — the main chat included — get theirs on first apply). Best effort:
+	// a failure leaves the folder missing and the runner refuses file access until a later apply succeeds.
+	if (!folder && effFolder && !(await makeFolder(effFolder))) console.error(`runner: could not create private folder ${effFolder} for chat ${String(id)}`);
 	const voiceNoTools = isVoiceChat(id) && !voiceToolsOn(folder);
 	// REA is opt-in per folder via enabledMcp (like the browser): a legacy folder with only disabledMcp
 	// does not get it by default, so its tools are added to the disabled list unless explicitly enabled.
@@ -212,7 +244,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	await applySettings(conv, models, settingsFor(id, global), {
 		instructions: effectiveInstructions(id),
 		location: locationFor(id),
-		cwd: folder ? folderPath(folder) : undefined,
+		cwd: effFolder ? folderPath(effFolder) : undefined,
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
 		disabledMcp,
 		noTools: voiceNoTools,
@@ -330,7 +362,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "scroll-follow.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -463,7 +495,7 @@ const server = createServer(async (req, res) => {
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload() {
 	const info = modelInfo(models, settings.modelId, providerOf(settings));
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow() };
+	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow(), version: config.version, gitSha: config.gitSha, update: updateChecker.getStatus() };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -476,17 +508,33 @@ async function allConversations(): Promise<ConversationRecord[]> {
 // granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
 let folderPins: string[] = loadFolderPins(config.dataDir);
 
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[]; granted: string[]; pinned: string[]; mainId: number }> {
+// Working state for every chat (the sidebar indicator), tracked server-side from pi.live in one global
+// tracker shared by all sockets (SWI1 decision in NOTES). chatList() refreshes the watch set; flips are
+// broadcast to every socket as their boolean edge happens, not only when the list is re-sent.
+const workingTracker = new WorkingTracker(
+	{
+		watchDoc: (id) => harness.watchDoc(LiveDoc, id, context),
+		snapshotLive: (id) => harness.snapshot(LiveDoc, id, context),
+	},
+	(working, attention) => {
+		const payload = JSON.stringify({ type: "chats-working", working, attention });
+		for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
+	},
+);
+
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
 	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)));
+	await workingTracker.refresh(records.map((r) => r.id));
 	const chats = records.map((r) => ({
 		id: r.id,
 		title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
 		parentId: r.parent?.conversationId,
 		folder: chatFolders[String(r.id)] ?? "",
+		working: workingTracker.label(r.id),
 	}));
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
-	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id };
+	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id, attention: workingTracker.attentionMap() };
 }
 
 // Creates /workspace/<name> on the runner (mkdir -p). Returns false when the runner refuses or cannot be reached.
@@ -521,8 +569,8 @@ async function writeAgents(name: string, text: string): Promise<boolean> {
 	}
 }
 
-// Where an upload goes: ?folder=<name> (a workspace that a chat uses) or ?chat=<id> (that chat's folder; a chat with
-// no folder gets /workspace/uploads). Returns the directory (virtual path) or an error.
+// Where an upload goes: ?folder=<name> (a workspace that a chat uses) or ?chat=<id> (that chat's folder; a
+// folderless chat's uploads go to its private folder). Returns the directory (virtual path) or an error.
 function uploadDir(url: URL): { dir: string } | { status: number; error: string } {
 	const folder = url.searchParams.get("folder");
 	const chat = url.searchParams.get("chat");
@@ -532,7 +580,7 @@ function uploadDir(url: URL): { dir: string } | { status: number; error: string 
 	}
 	if (chat !== null) {
 		if (!/^\d+$/.test(chat)) return { status: 400, error: "Unknown chat." };
-		const f = folderOf(chat);
+		const f = effectiveFolderOf(chat);
 		return { dir: f ? folderPath(f) : `${WORKSPACE_ROOT}/uploads` };
 	}
 	return { status: 400, error: "Say which workspace or chat the file is for." };
@@ -678,6 +726,21 @@ async function deleteFolderOnRunner(name: string): Promise<boolean> {
 	}
 }
 
+// Renames /workspace/<name> to /workspace/<newName> on the runner. False when the runner refused or cannot be reached.
+async function renameFolderOnRunner(name: string, newName: string): Promise<boolean> {
+	try {
+		const r = await fetch(`${runnerUrl}/v1/folder/rename`, {
+			method: "POST",
+			headers: { authorization: `Bearer ${runnerToken}`, "content-type": "application/json" },
+			body: JSON.stringify({ folder: name, newFolder: newName }),
+		});
+		const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+		return r.ok && data.ok === true;
+	} catch {
+		return false;
+	}
+}
+
 // The workspace view: its instructions, its config (only the fields it sets), what those resolve to, and the MCP servers.
 async function workspaceReply(folder: string) {
 	const chats = Object.values(chatFolders).filter((f) => f === folder).length;
@@ -799,12 +862,18 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		let members = chatSockets.get(joined);
 		if (members === undefined) chatSockets.set(joined, (members = new Set()));
 		members.add(socket);
+		// Footer statistics (cost, tokens, cache, context fill) from the view's pi.usage ledger + window.
+		const statsFor = (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => {
+			const eff = settingsFor(conv.id);
+			const info = modelInfo(models, eff.modelId, eff.provider);
+			return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0);
+		};
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), pushes: pendingPushes(call.value.docs) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), pushes: pendingPushes(watch.value.docs) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
@@ -918,6 +987,9 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const id = String(msg.conversationId);
 				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
 				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
+				// A folderless chat's private folder dies with the chat (its history stays in storage, as for any
+				// deleted chat). Captured now, while the chat still has no stored folder; deleted best-effort below.
+				const privateFolder = folderOf(id) ? "" : privateFolderFor(id);
 				hiddenChats.add(id);
 				saveHiddenChats(config.dataDir, hiddenChats);
 				if (String(active.id) === id) {
@@ -933,6 +1005,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 						await openChat(conv);
 					}
 				}
+				if (privateFolder && !(await deleteFolderOnRunner(privateFolder))) console.error(`runner: could not delete private folder ${privateFolder} of deleted chat ${id}`);
 				send(await chatList());
 			} else if (msg.type === "list") {
 				send(await chatList());
@@ -1014,7 +1087,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				const text = typeof msg.text === "string" ? msg.text : undefined;
 				if (text === undefined) return send({ type: "error", message: "AGENTS.md must be text." });
-				if (text.length > AGENTS_MAX_CHARS) return send({ type: "error", message: `AGENTS.md is longer than ${AGENTS_MAX_CHARS} characters.` });
 				if (!(await writeAgents(folder, text))) return send({ type: "error", message: "The runner refused to write AGENTS.md." });
 				folderRules.set(folder, text);
 				folderRules.forgetLegacy(folder);
@@ -1101,6 +1173,33 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					}
 				}
 				send({ type: "folder-deleted", folder });
+				send(await chatList());
+			} else if (msg.type === "folder-rename") {
+				// Renames a workspace folder: the directory moves on the runner first, then every saved setting
+				// follows to the new name (src/folder-rename.ts). Chats keep ids, history and grants. No re-auth:
+				// unlike delete this is reversible by renaming back.
+				const folder = typeof msg.folder === "string" ? msg.folder : "";
+				const newFolder = typeof msg.newFolder === "string" ? msg.newFolder.trim() : "";
+				const problem = checkFolderName(folder) ?? checkFolderName(newFolder);
+				if (problem) return send({ type: "error", message: problem });
+				if (!Object.values(chatFolders).includes(folder)) return send({ type: "error", message: "No chat uses that folder." });
+				if (newFolder === folder) return send({ type: "error", message: "The new name is the same as the current name." });
+				if (Object.values(chatFolders).includes(newFolder)) return send({ type: "error", message: "Another chat already uses that folder name." });
+				if (!(await renameFolderOnRunner(folder, newFolder))) return send({ type: "error", message: "Could not rename that folder on the runner. The new name may already exist there." });
+				const plan = planFolderRename({ folder, newFolder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
+				for (const id of plan.chatIds) chatFolders[id] = newFolder;
+				saveChatFolders(config.dataDir, chatFolders);
+				delete workspaceConfigs[folder];
+				if (plan.workspaceConfigs[newFolder] !== undefined) workspaceConfigs[newFolder] = plan.workspaceConfigs[newFolder];
+				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+				folderPins = plan.folderPins;
+				saveFolderPins(config.dataDir, folderPins);
+				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
+				voiceChats = plan.voiceChats;
+				saveVoiceChats();
+				folderRules.renameFolder(folder, newFolder);
+				await applyFolder(newFolder);
+				send({ type: "folder-renamed", folder, newFolder });
 				send(await chatList());
 			} else if (msg.type === "review") {
 				// Answer review for this chat only. Takes effect on the next answer.
@@ -1420,6 +1519,7 @@ const shutdown = async () => {
 	force.unref();
 	for (const client of wss.clients) client.terminate();
 	server.close();
+	await workingTracker.stopAll().catch(() => {});
 	await mcp.stopAll().catch(() => {});
 	try {
 		await harness.close(context);

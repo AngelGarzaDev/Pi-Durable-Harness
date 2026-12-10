@@ -9,11 +9,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { checkFolderName, folderPath, loadChatFolders, saveChatFolders } from "../src/chat-folder.js";
+import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 test("folder names: plain single names only", () => {
-	for (const ok of ["notes", "my-project", "a.b_c", "2026", "A1"]) assert.equal(checkFolderName(ok), undefined, ok);
+	for (const ok of ["notes", "my-project", "a.b_c", "2026", "A1", "pdw-chat", "pdw-chats-7"]) assert.equal(checkFolderName(ok), undefined, ok);
 	for (const bad of ["", ".", "..", "a/b", "../x", "x..y", "-start", ".hidden", "sp ace", "a".repeat(65), 5]) assert.ok(checkFolderName(bad), String(bad));
+	// Private folder names (pdw-chat-<id>) are reserved for folderless chats and refused as user folders.
+	assert.ok(checkFolderName("pdw-chat-7"));
+	assert.ok(checkFolderName("pdw-chat-123"));
 	assert.equal(folderPath("notes"), "/workspace/notes");
 });
 
@@ -49,9 +53,9 @@ function runnerHandler(req: IncomingMessage, res: import("node:http").ServerResp
 			const parsed = JSON.parse(body);
 			runnerCalls.push({ command: parsed.command, cwd: parsed.options?.cwd });
 			const cmd = parsed.command as string[];
-			if (cmd[0] === "test" || cmd[0] === "head") {
+			if (cmd[0] === "test" || cmd[0] === "cat") {
 				res.writeHead(200, { "content-type": "application/x-ndjson" });
-				if (cmd[0] === "head" && agentsText !== null) res.write(JSON.stringify({ t: "out", text: agentsText, info: {} }) + "\n");
+				if (cmd[0] === "cat" && agentsText !== null) res.write(JSON.stringify({ t: "out", text: agentsText, info: {} }) + "\n");
 				const exitCode = agentsText === null ? 1 : 0;
 				res.end(JSON.stringify({ t: "done", result: { ok: true, value: { exitCode } } }) + "\n");
 				return;
@@ -163,7 +167,8 @@ test("a new chat in a folder with AGENTS.md: the model gets the file, the chat b
 	try {
 		const opened = await ask({ type: "new", folder: "withagents" }, "open");
 		assert.equal(opened.instructions, "");
-		assert.match(opened.modelInstructions, /Instructions from the person[^\n]*:\nUse tabs\.\nRun npm test\.$/);
+		assert.match(opened.modelInstructions, /Instructions from the person[^\n]*:\nUse tabs\.\nRun npm test\.(?:\n\n[\s\S]*)?$/);
+		assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 	} finally {
 		agentsText = null;
 	}
@@ -180,7 +185,8 @@ test("the folder rules reach the model without the chat's own note being copied 
 	agentsText = "Folder rule.";
 	try {
 		const opened = await ask({ type: "new", folder: "ownnote" }, "open");
-		assert.match(opened.modelInstructions, /:\nFolder rule\.$/);
+		assert.match(opened.modelInstructions, /:\nFolder rule\.(?:\n\n[\s\S]*)?$/);
+		assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 		await ask({ type: "chat-instructions", text: "My own note." }, "chat-instructions");
 		const reopened = await ask({ type: "chat-instructions", text: "My own note." }, "chat-instructions");
 		assert.equal(reopened.instructions, "My own note.");
@@ -189,11 +195,12 @@ test("the folder rules reach the model without the chat's own note being copied 
 	}
 });
 
-test("an AGENTS.md longer than the instructions limit is refused before a chat exists", async () => {
-	agentsText = "x".repeat(8001);
+test("an AGENTS.md past the old 8000-character cap reaches the model in full (no limit)", async () => {
+	agentsText = "x".repeat(9000);
 	try {
-		const reply = await ask({ type: "new", folder: "toolong" }, "error");
-		assert.match(reply.message, /longer than 8000 characters/);
+		const opened = await ask({ type: "new", folder: "toolong" }, "open");
+		assert.equal(opened.folder, "toolong");
+		assert.ok(opened.modelInstructions.includes("x".repeat(9000)), "the whole file is in the model instructions");
 	} finally {
 		agentsText = null;
 	}
@@ -222,7 +229,7 @@ test("a folder that already has AGENTS.md keeps its file (no write)", async () =
 	}
 });
 
-test("a chat with no folder gets the workspace root as its location", async () => {
+test("a chat with no folder gets its private folder as its location", async () => {
 	const opened = await ask({ type: "new" }, "open");
-	assert.match(opened.modelInstructions, /Your workspace for this chat is \/workspace\./);
+	assert.match(opened.modelInstructions, new RegExp(`Your workspace for this chat is /workspace/pdw-chat-${opened.conversationId}\\.`));
 });

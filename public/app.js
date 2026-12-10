@@ -11,9 +11,15 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
+import { chatStatsText } from "./chat-stats-view.js";
+import { queuedCards } from "./steer-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
+import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
+import { agentsCountText } from "./agents-count.js";
+import { attachCodeSelection } from "./code-selection.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
 let ws;
@@ -49,6 +55,8 @@ function connect() {
 }
 connect();
 const out = document.getElementById("transcript");
+// Drag-selecting inside a code/tool box stays inside that box (public/code-selection.js).
+attachCodeSelection(out);
 const status = document.getElementById("status");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
 function setStatus(text) {
@@ -59,6 +67,22 @@ const titleEl = document.getElementById("title");
 const chatList = document.getElementById("chatlist");
 let openId = null;
 let mainChatId = null;
+// Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
+// saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
+// While a restore is pending, an `open` does not save: the server auto-opens the main chat on each
+// new socket, and that must not clobber the saved chat before the restore decision runs.
+function readSavedLastChat() {
+	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
+}
+let pendingRestoreId = readSavedLastChat();
+let restorePending = pendingRestoreId !== null;
+function saveLastChat(id) {
+	if (id === null || id === undefined) return;
+	try { localStorage.setItem(LAST_CHAT_KEY, String(id)); } catch { /* storage may be blocked; the chat still opens */ }
+}
+function forgetLastChat() {
+	try { localStorage.removeItem(LAST_CHAT_KEY); } catch { /* storage may be blocked */ }
+}
 
 function blockText(content) {
 	if (typeof content === "string") return content;
@@ -112,10 +136,25 @@ function showWorking(label) {
 	if (text) document.getElementById("workingtext").textContent = text;
 }
 
+// Footer statistics under the composer (cost, tokens, cache hit rate, context fill), from the server's
+// per-view stats payload; hidden until the chat has billed usage or context to show.
+function showChatStats(stats) {
+	const el = document.getElementById("chatstats");
+	const shown = chatStatsText(stats);
+	el.textContent = shown?.text ?? "";
+	el.title = shown?.title ?? "";
+	el.hidden = !shown;
+}
+
 // Question cards above the form: one per open ask_user question. Keys already answered stay disabled until the view drops them.
 const answered = new Set();
 let lastQuestions = [];
+// Browser notifications (BN): dedupe keys already notified this page session; forgotten when a key departs.
+const notifiedKeys = new Set();
 const questionsEl = document.getElementById("questions");
+// Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
+let lastQueued = [];
+const queuedEl = document.getElementById("queued");
 // Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
 let lastPushes = [];
@@ -158,6 +197,73 @@ function renderPushes(pushes) {
 		}
 		card.appendChild(row);
 		questionsEl.prepend(card);
+	}
+}
+// Shows the given notifications (BN/QN1); clicking one focuses the window and opens its chat.
+function fireNotifications(list, chatId) {
+	for (const n of list) {
+		try {
+			const notification = new Notification(n.title, { body: n.body, tag: n.tag });
+			notifiedKeys.add(n.dedupeKey);
+			// Stay up for the kind's duration (1 minute for awaiting-response alerts), then close.
+			// The browser Notification API has no duration option, and an OS may still dismiss
+			// sooner on its own — this timer only guarantees close() at the deadline.
+			const dismissMs = Number.isFinite(n.durationMs) && n.durationMs > 0 ? n.durationMs : durationForKind(n.kind);
+			const dismiss = setTimeout(() => { try { notification.close(); } catch {} }, dismissMs);
+			notification.onclick = () => {
+				clearTimeout(dismiss);
+				window.focus();
+				if (chatId != null && chatId !== openId) ws.send(JSON.stringify({ type: "open", conversationId: chatId }));
+				notification.close();
+			};
+			// QN6: a failure after creation (browser/OS refuses display) fires onerror, not the
+			// constructor catch — surface it too, and release the dedupe key so a later attention
+			// update that counts the item as newly appeared can retry instead of staying silent.
+			notification.onerror = (event) => {
+				clearTimeout(dismiss);
+				console.warn("notification error:", event, n.dedupeKey);
+				notifiedKeys.delete(n.dedupeKey);
+				setStatus("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
+			};
+		} catch (err) {
+			// QN4: never swallow this silently — a throwing constructor is exactly the failure that
+			// made live alerts vanish with no trace. The dedupe key is not burned, and the status
+			// line tells the user where to look (site permission / browser / OS notification settings).
+			console.warn("notification failed:", err);
+			setStatus("A browser notification could not be displayed — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
+		}
+	}
+}
+// Shows one browser notification per newly pending question/push while the user is not looking at this
+// chat (BN1 rules in notify-view.js). Called on every view, before lastQuestions/lastPushes advance.
+function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
+	const live = liveKeys(currQuestions, currPushes);
+	for (const k of attentionLiveKeys(attentionById)) live.add(k); // QN1: background keys stay deduped too
+	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
+	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") return;
+	fireNotifications(notificationsFor({
+		prevQuestions, prevPushes, currQuestions, currPushes,
+		alreadyNotified: notifiedKeys,
+		permission: Notification.permission,
+		enabled: notifyBox.checked,
+		hidden: document.hidden,
+		focused: document.hasFocus(),
+		chatTitle: titleEl.textContent,
+	}), openId);
+}
+function renderQueued(queued) {
+	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
+	for (const card of queuedCards(queued)) {
+		const box = document.createElement("div");
+		box.className = "question queued-card";
+		const head = document.createElement("div");
+		head.className = "question-hint";
+		head.textContent = card.label;
+		const body = document.createElement("div");
+		body.className = "queued-text";
+		body.textContent = card.text;
+		box.append(head, body);
+		queuedEl.appendChild(box);
 	}
 }
 function renderQuestions(questions) {
@@ -355,15 +461,125 @@ splitEl.addEventListener("keydown", (e) => {
 let lastChats = [];
 let lastGranted = [];
 let lastPinned = [];
+// Server-tracked working labels by chat id (SWI): rebuilt from every `chats` message and replaced by
+// `chats-working` flips. Only rendering reads it; the browser never sets it from local guesses.
+let workingById = {};
+// QN1: per-chat pending questions/pushes from the server attention map (background chats included).
+// Driven only by chats/chats-working messages; renders the blinking dot and fires notifications.
+let attentionById = {};
+// QN2: the chat that was open at the previous attention update. A question that parked while its
+// chat was still open is skipped then (open-chat path), so on the first update after the user
+// switches away it must count as newly appeared for notifications, or it would never fire.
+let attentionOpenId = null;
+// QN6: signature of background pending keys already reported as "notifications blocked"
+// (permission denied). Prevents the status line repeating on every attention update.
+let deniedNotifyStatusSig = "";
+// QN7: same dedupe for the two remaining silent gates — Notification API unavailable on this
+// origin, and a newly appeared background item suppressed by the session dedupe set.
+let unsupportedNotifyStatusSig = "";
+let dedupeNotifyStatusSig = "";
+// UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
+// next to their name until opened. Persisted in this browser only; the working map stays server-pure.
+const unreadKey = "pdw-unread-chats";
+let unreadById = {};
+try {
+	const savedUnread = JSON.parse(localStorage.getItem(unreadKey) ?? "{}");
+	if (savedUnread && typeof savedUnread === "object" && !Array.isArray(savedUnread)) unreadById = savedUnread;
+} catch { unreadById = {}; }
+function saveUnread() { try { localStorage.setItem(unreadKey, JSON.stringify(unreadById)); } catch { /* storage may be blocked; the dot still shows this session */ } }
+// Adopt a new working map: any chat that just stopped working and is not open becomes unread.
+function noteWorkingMap(nextById) {
+	const newlyUnread = unreadIdsFromWorkingFlip(workingById, nextById, openId);
+	for (const id of newlyUnread) unreadById[id] = true;
+	if (newlyUnread.length) saveUnread();
+	workingById = nextById ?? {};
+}
+// Adopt a new attention map: notify for newly pending items in background chats (QN1; the open chat
+// is handled by notifyPending on its view stream), then let renderChats show the blinking dots.
+function noteAttentionMap(next) {
+	const prev = attentionById;
+	const wasOpenId = attentionOpenId;
+	attentionOpenId = openId;
+	attentionById = next && typeof next === "object" && !Array.isArray(next) ? next : {};
+	const live = liveKeys(lastQuestions, lastPushes);
+	for (const k of attentionLiveKeys(attentionById)) live.add(k);
+	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
+	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") {
+		// QN7: no Notification API on this origin (non-secure context — a LAN-IP http origin is
+		// not exempt the way localhost/127.0.0.1 are). The Allow bar cannot show either, so a
+		// waiting background chat was completely silent. Report it, deduped like the QN6 denied case.
+		if (!("Notification" in window)) {
+			const unsupportedSig = backgroundPendingSignature(attentionById, openId);
+			if (unsupportedSig && unsupportedSig !== unsupportedNotifyStatusSig) {
+				unsupportedNotifyStatusSig = unsupportedSig;
+				setStatus("Browser notifications are not available on this origin — a chat is waiting for you, but alerts cannot show. The Notification API needs a secure context (HTTPS, or localhost/127.0.0.1); open the app from one of those to get alerts.");
+			}
+			if (!unsupportedSig) unsupportedNotifyStatusSig = "";
+			return;
+		}
+		unsupportedNotifyStatusSig = ""; // QN7: API present again, so a future gap reports afresh
+		dedupeNotifyStatusSig = ""; // QN7: blocked gates supersede the dedupe-suppressed report
+		// QN3: a background chat is waiting but notifications would be blocked — surface the
+		// permission request (the Allow click is the user gesture browsers require).
+		// QN6: permission "denied" cannot be re-prompted and maybeShowNotifyBar correctly hides
+		// the Allow bar for it — but then nothing said anything at all. Report it in the status
+		// line instead, deduped by the pending-keys signature so every attention update does
+		// not repeat the same message.
+		const deniedSig = "Notification" in window && Notification.permission === "denied" ? notifyDeniedPendingSignature(attentionById, openId) : "";
+		if (deniedSig) {
+			if (deniedSig !== deniedNotifyStatusSig) {
+				deniedNotifyStatusSig = deniedSig;
+				setStatus("Browser notifications are blocked for this site — a chat is waiting for you, but alerts cannot show. Allow notifications in your browser's site settings for this origin, then they will work here.");
+			}
+			return;
+		}
+		deniedNotifyStatusSig = "";
+		const hasBackgroundPending = Object.entries(attentionById).some(([id, entry]) => String(id) !== String(openId) && ((entry?.questions?.length ?? 0) > 0 || (entry?.pushes?.length ?? 0) > 0));
+		if (hasBackgroundPending) maybeShowNotifyBar();
+		return;
+	}
+	deniedNotifyStatusSig = ""; // QN6: no longer blocked, so a future denial reports afresh
+	unsupportedNotifyStatusSig = ""; // QN7: API present, so a future gap reports afresh
+	// QN7: snapshot BEFORE firing — keys this pass fires are added to notifiedKeys below and
+	// must not count as suppressed. A newly appeared background item already in the session
+	// dedupe set (attempted earlier, possibly dropped by the OS with no onerror) is skipped
+	// silently forever; say so once per signature instead (QN5 suspect 1).
+	const suppressedSig = notifySuppressedByDedupeSignature({ attention: attentionById, prev, wasOpenId, openId, alreadyNotified: notifiedKeys });
+	for (const [id, entry] of Object.entries(attentionById)) {
+		if (String(id) === String(openId)) continue; // the open chat's card + notifyPending cover it
+		const known = lastChats.find((c) => String(c.id) === id);
+		fireNotifications(notificationsFor({
+			prevQuestions: String(id) === String(wasOpenId) ? [] : prev?.[id]?.questions ?? [], prevPushes: String(id) === String(wasOpenId) ? [] : prev?.[id]?.pushes ?? [],
+			currQuestions: entry?.questions ?? [], currPushes: entry?.pushes ?? [],
+			alreadyNotified: notifiedKeys,
+			permission: Notification.permission,
+			enabled: notifyBox.checked,
+			hidden: document.hidden,
+			focused: document.hasFocus(),
+			chatTitle: known?.title ?? "",
+			isOpenChat: false,
+		}), Number(id));
+	}
+	if (suppressedSig && suppressedSig !== dedupeNotifyStatusSig) {
+		dedupeNotifyStatusSig = suppressedSig;
+		setStatus("A chat is waiting for you, but its notification was already attempted this session, so no new alert was sent — open that chat to answer it. If no alert appeared earlier, your browser/OS may have suppressed it.");
+	}
+	if (!suppressedSig) dedupeNotifyStatusSig = "";
+}
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
 	if (pinned) lastPinned = pinned;
 	chatList.textContent = "";
-	const groups = orderFolderGroups(groupByFolder(lastChats), lastPinned);
+	const groups = orderFolderGroups(groupByFolder(lastChats, mainChatId), lastPinned);
 	for (const group of groups) {
 		const hasFolder = group.folder !== "";
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
+		// Which rows this group will actually render.
+		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
+		// Folder header gets one pulsing dot per working chat in this folder (FOLD1), whether
+		// that chat's row is currently visible or hidden by collapse/the preview limit.
+		const workingChats = folderWorkingChats(group.chats, workingById);
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
@@ -371,13 +587,24 @@ function renderChats(chats, granted, pinned) {
 			h.type = "button";
 			h.className = "folder";
 			h.setAttribute("aria-expanded", String(!isCollapsed));
-			h.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
+			const fname = document.createElement("span");
+			fname.className = "chat-title";
+			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
+			h.append(fname);
 			if (lastGranted.includes(group.folder)) {
 				const badge = document.createElement("span");
 				badge.className = "grant-badge";
 				badge.textContent = " GitHub";
 				badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
 				h.append(badge);
+			}
+			for (const c of workingChats) {
+				const dot = document.createElement("span");
+				dot.className = "folder-working-dot";
+				const label = (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id);
+				dot.title = label;
+				dot.setAttribute("aria-label", label);
+				h.append(dot);
 			}
 			h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 			h.onclick = () => {
@@ -431,13 +658,40 @@ function renderChats(chats, granted, pinned) {
 			chatList.appendChild(row);
 		}
 		if (isCollapsed) continue;
-		const { pairs: visible, hidden } = visibleChatPairs(group.chats, openId, expanded.has(group.folder));
+		const { pairs: visible, hidden } = groupVisible;
 		for (const [c, child] of visible) {
 			const row = document.createElement("div");
 			row.className = "chat-row";
 			const b = document.createElement("button");
-			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "");
-			b.textContent = (child ? "↳ " : "") + c.title;
+			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === mainChatId ? " chat-main" : "");
+			const name = document.createElement("span");
+			name.className = "chat-title";
+			name.textContent = (child ? "↳ " : "") + c.title;
+			b.append(name);
+			const att = attentionLabelFor(attentionById, c.id);
+			if (att && c.id !== openId) {
+				const dot = document.createElement("span");
+				dot.className = "chat-attention-dot";
+				dot.title = att;
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", att);
+				b.append(dot);
+			} else if (workingLabelFor(workingById, c.id)) {
+				const wl = workingLabelFor(workingById, c.id);
+				const dot = document.createElement("span");
+				dot.className = "chat-working-dot";
+				dot.title = wl;
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", wl);
+				b.append(dot);
+			} else if (unreadById[String(c.id)] && c.id !== openId) {
+				const dot = document.createElement("span");
+				dot.className = "chat-unread-dot";
+				dot.title = "Unread";
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", "Unread");
+				b.append(dot);
+			}
 			b.title = c.title;
 			b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));
 			row.appendChild(b);
@@ -487,11 +741,15 @@ function handleMessage(e) {
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
 		showThinking(msg.thinking);
+		showChatStats(msg.stats);
 		maybeReadAloud(msg.view.entries);
+		notifyPending(lastQuestions, lastPushes, msg.questions ?? [], msg.pushes ?? []);
 		lastQuestions = msg.questions ?? [];
 		renderQuestions(lastQuestions);
 		lastPushes = msg.pushes ?? [];
 		renderPushes(lastPushes);
+		lastQueued = msg.queued ?? [];
+		renderQueued(lastQueued);
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
 			pushAllowBox.checked = msg.on === true;
@@ -525,6 +783,8 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
+		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
+		if (!restorePending) saveLastChat(openId); // remember as the last open chat (see restorePending above)
 		follow = true; // a newly opened chat starts at its newest message
 		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
@@ -540,7 +800,26 @@ function handleMessage(e) {
 		ws.send(JSON.stringify({ type: "schedules" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
+		// QN6: store the chat list before handling attention, or a first-load notification
+		// for a background chat finds no title yet and falls back to "Pi Durable".
+		if (Array.isArray(msg.chats)) lastChats = msg.chats;
+		noteWorkingMap(workingByIdFromChats(msg.chats));
+		noteAttentionMap(msg.attention ?? {});
 		renderChats(msg.chats, msg.granted, msg.pinned);
+		// First chat list after a load: reopen the last open chat if it is still there.
+		if (restorePending) {
+			restorePending = false;
+			const decision = lastChatDecision(pendingRestoreId, openId, msg.mainId, msg.chats);
+			pendingRestoreId = null;
+			if (decision.action === "open") ws.send(JSON.stringify({ type: "open", conversationId: decision.id }));
+			else if (decision.action === "save-open") saveLastChat(openId);
+			else if (decision.action === "forget") forgetLastChat();
+		}
+	} else if (msg.type === "chats-working") {
+		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
+		noteWorkingMap(msg.working ?? {});
+		noteAttentionMap(msg.attention ?? {});
+		if (lastChats.length) renderChats();
 	}
 	else if (msg.type === "voice") {
 		voiceOn(msg.available);
@@ -588,6 +867,7 @@ function handleMessage(e) {
 			wsCfgMsg.textContent = msg.message;
 			wsAgentsMsg.textContent = msg.message;
 			if (wsDeleteMsg) wsDeleteMsg.textContent = msg.message;
+			if (wsRenameMsg) wsRenameMsg.textContent = msg.message;
 		}
 	} else if (msg.type === "chat-instructions") {
 		instrText.value = msg.instructions ?? "";
@@ -598,6 +878,12 @@ function handleMessage(e) {
 		if (msg.folder === wsFolder) wsdlg.close();
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
 		setStatus("connected");
+	} else if (msg.type === "folder-renamed") {
+		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; wsdlg.close(); }
+		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
+		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
+		newMsg.textContent = `Renamed folder ${msg.folder} to ${msg.newFolder}.`;
+		setStatus(msg.newFolder ? "connected · folder " + msg.newFolder : "connected");
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
@@ -663,6 +949,73 @@ let audioEl = null;
 let audioUrl = null;
 readAloud.checked = localStorage.getItem("pdw.readaloud") === "1";
 readAloud.onchange = () => localStorage.setItem("pdw.readaloud", readAloud.checked ? "1" : "0");
+
+// Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
+// on requests Notification permission from that click. Both the pref and permission are required to notify.
+const notifyBox = document.getElementById("notify");
+notifyBox.checked = localStorage.getItem("pdw.notify") === "1";
+notifyBox.onchange = () => {
+	localStorage.setItem("pdw.notify", notifyBox.checked ? "1" : "0");
+	if (!notifyBox.checked) return;
+	if (!("Notification" in window)) {
+		notifyBox.checked = false;
+		localStorage.setItem("pdw.notify", "0");
+		setStatus("Browser notifications are not supported in this browser.");
+		return;
+	}
+	if (Notification.permission === "default") {
+		Notification.requestPermission().then((p) => {
+			if (p !== "granted") setStatus("Browser notifications stay off until permission is granted.");
+		});
+	} else if (Notification.permission === "denied") {
+		setStatus("Browser notifications are blocked in the browser's site settings.");
+	}
+};
+
+// QN3: browsers only show the permission prompt from a user gesture, and the Settings toggle is
+// easy to miss, so when a background chat is waiting but notifications are not actually
+// granted+on, show an in-app bar whose Allow button makes the request. Granting also enables
+// the pref and immediately alerts for the currently parked background items.
+const notifyBar = document.getElementById("notifybar");
+const notifyAllow = document.getElementById("notifyallow");
+const notifyNotNow = document.getElementById("notifynotnow");
+let notifyPromptDismissed = false;
+function maybeShowNotifyBar() {
+	if (!notifyBar) return;
+	if (notifyPromptDismissed || !("Notification" in window) || !notifyPromptNeeded({ permission: Notification.permission, enabled: notifyBox.checked })) {
+		notifyBar.hidden = true;
+		return;
+	}
+	notifyBar.hidden = false;
+}
+function fireCurrentAttentionNotifications() {
+	for (const [id, entry] of Object.entries(attentionById)) {
+		if (String(id) === String(openId)) continue;
+		const known = lastChats.find((c) => String(c.id) === id);
+		fireNotifications(notificationsFor({
+			prevQuestions: [], prevPushes: [],
+			currQuestions: entry?.questions ?? [], currPushes: entry?.pushes ?? [],
+			alreadyNotified: notifiedKeys, permission: "granted", enabled: true,
+			hidden: document.hidden, focused: document.hasFocus(),
+			chatTitle: known?.title ?? "", isOpenChat: false,
+		}), Number(id));
+	}
+}
+if (notifyAllow) notifyAllow.onclick = async () => {
+	notifyPromptDismissed = true;
+	if (notifyBar) notifyBar.hidden = true;
+	if (!("Notification" in window)) return;
+	let permission = Notification.permission;
+	if (permission === "default") {
+		try { permission = await Notification.requestPermission(); } catch { return; }
+	}
+	if (permission !== "granted") { setStatus(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted."); return; }
+	notifyBox.checked = true;
+	localStorage.setItem("pdw.notify", "1");
+	setStatus("Browser notifications on — we'll alert you when a chat is waiting.");
+	fireCurrentAttentionNotifications();
+};
+if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
 
 function voiceOn(available) {
 	document.documentElement.classList.toggle("voice-on", available === true);
@@ -988,7 +1341,7 @@ function showBillionContext(on) {
 }
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
-	keepMax.value = String(k?.maxContinues ?? 5);
+	keepMax.value = String(k?.maxContinues ?? 1);
 }
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
 const thinkingChat = document.getElementById("thinkingchat");
@@ -1137,16 +1490,27 @@ const wsInternet = document.getElementById("wsinternet");
 const wsBrowser = document.getElementById("wbrowser");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
+const wsAgentsCount = document.getElementById("wsagentscount");
+function updateAgentsCount() {
+	if (wsAgentsCount) wsAgentsCount.textContent = agentsCountText(wsAgents.value);
+}
+wsAgents.addEventListener("input", updateAgentsCount);
 const wsDeleteMsg = document.getElementById("wsdeletemsg");
 const wsDeleteHint = document.getElementById("wsdeletehint");
+const wsRenameMsg = document.getElementById("wsrenamemsg");
+const wsRenameHint = document.getElementById("wsrenamehint");
+const wsNewName = document.getElementById("wsnewname");
 let wsFolder = "";
 let wsMcpNames = [];
 function openWorkspace(folder) {
 	wsFolder = folder;
 	wsTitle.textContent = "Workspace /workspace/" + folder;
 	wsAgents.value = "";
+	updateAgentsCount();
 	wsAgentsMsg.textContent = "Loading…";
 	wsCfgMsg.textContent = "";
+	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	if (wsNewName) wsNewName.value = "";
 	wsMcp.textContent = "Loading…";
 	fillWsModels();
 	wsdlg.showModal();
@@ -1189,6 +1553,8 @@ function showWorkspace(msg) {
 	wsCfgMsg.textContent = msg.warning ? msg.warning : "";
 	if (wsDeleteHint) wsDeleteHint.textContent = `Deletes /workspace/${msg.folder} and everything in it. ${msg.chats} chat(s) in this folder will be hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.`;
 	if (wsDeleteMsg) wsDeleteMsg.textContent = "";
+	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	if (wsRenameHint) wsRenameHint.textContent = `Renames /workspace/${msg.folder}. Its files, ${msg.chats} chat(s) and settings move with it, so everything keeps working under the new name. You can rename it back any time.`;
 }
 document.getElementById("wsdelete").onclick = () => {
 	if (!wsFolder) return;
@@ -1197,9 +1563,19 @@ document.getElementById("wsdelete").onclick = () => {
 	wsDeleteMsg.textContent = "Deleting…";
 	ws.send(JSON.stringify({ type: "folder-delete", folder: wsFolder }));
 };
+document.getElementById("wsrename").onclick = () => {
+	if (!wsFolder) return;
+	const newFolder = wsNewName.value.trim();
+	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	if (!newFolder) { if (wsRenameMsg) wsRenameMsg.textContent = "Type the new folder name first."; return; }
+	if (newFolder === wsFolder) { if (wsRenameMsg) wsRenameMsg.textContent = "That is already the folder's name."; return; }
+	if (wsRenameMsg) wsRenameMsg.textContent = "Renaming…";
+	ws.send(JSON.stringify({ type: "folder-rename", folder: wsFolder, newFolder }));
+};
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== wsFolder) return;
 	wsAgents.value = msg.found ? msg.text : "";
+	updateAgentsCount();
 	wsAgentsMsg.textContent = msg.found ? "" : "No AGENTS.md in this folder yet.";
 }
 document.getElementById("wsclose").onclick = () => wsdlg.close();
@@ -1236,6 +1612,36 @@ document.getElementById("wsagentsform").onsubmit = (e) => {
 let current = null;
 function showSettings(msg) {
 	current = msg;
+	// AU4: About shows the running version and the read-only update check status (never an apply action).
+	const verEl = document.getElementById("appversion");
+	if (verEl) {
+		const sha = msg.gitSha && msg.gitSha !== "unknown" ? ` (${String(msg.gitSha).slice(0, 7)})` : "";
+		verEl.textContent = msg.version ? `Version ${msg.version}${sha}` : "";
+	}
+	const upEl = document.getElementById("appupdate");
+	if (upEl) {
+		upEl.textContent = "";
+		const u = msg.update;
+		if (u) {
+			let text;
+			if (u.state === "off") text = "Update checks are off.";
+			else if (u.state === "available") text = `Update available: ${u.currentVersion} -> ${u.availableVersion}` + (u.manualActionRequired ? " \u2014 this update needs manual action before applying (see the release notes / UPGRADING)." : ".");
+			else if (u.state === "current") text = `You are on the latest version (${u.currentVersion}).`;
+			else text = u.availableVersion ? `Update check could not compare versions (running ${u.currentVersion}, latest seen ${u.availableVersion}).` : "Update check unavailable right now.";
+			// AU4 fix (live test): surface why the check is unknown instead of hiding lastError.
+			if (u.state === "unknown" && u.lastError) text += ` (Last check failed: ${u.lastError})`;
+			upEl.textContent = text;
+			if (u.state === "available" && u.releaseUrl) {
+				upEl.appendChild(document.createTextNode(" "));
+				const a = document.createElement("a");
+				a.href = u.releaseUrl;
+				a.target = "_blank";
+				a.rel = "noopener";
+				a.textContent = "Release notes";
+				upEl.appendChild(a);
+			}
+		}
+	}
 	if (msg.gitRemoteUrl !== undefined && document.activeElement !== gitRemoteInput) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
 		gitRemoteMsg.textContent = msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.";

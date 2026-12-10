@@ -19,7 +19,7 @@ test("app.js renders no pin/move buttons and makes folder rows draggable", () =>
 
 test("app.js takes the pinned list from the chats message and orders the sidebar with it", () => {
 	assert.match(js, /renderChats\(msg\.chats, msg\.granted, msg\.pinned\)/);
-	assert.match(js, /orderFolderGroups\(groupByFolder\(lastChats\), lastPinned\)/);
+	assert.match(js, /orderFolderGroups\(groupByFolder\(lastChats, mainChatId\), lastPinned\)/);
 });
 
 test("the server accepts folder-order and sends the pinned list", () => {
