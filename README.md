@@ -22,9 +22,9 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 |---|---|
 | 🧑‍💻 **Real work, sandboxed** | Shell, read/write/edit and a real Chromium browser — inside containers with no model credentials. Each folder confines its chats to that folder (bubblewrap sandbox); an **Orchestrator** switch widens one folder to the whole workspace, an **Internet** switch controls sandboxed network access. Folderless chats get a private folder that lives and dies with the chat. |
 | 🤖 **Any provider, per chat** | Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat — plus context limit, **thinking level**, turn limit and optional **answer review** (a second model checks each reply, one retry). |
-| 🔌 **MCP everything** | Add your own MCP servers (stdio in the runner, HTTP in the app); built-in **web search/fetch**; per-host **SSH** servers for remote machines; opt-in **REA** static analysis for JavaScript/Electron apps. |
+| 🔌 **MCP everything** | Add your own MCP servers (stdio in the runner, HTTP in the app); built-in **web search/fetch**; per-host **SSH** servers for remote machines; opt-in **REA** static analysis for JavaScript/Electron apps; opt-in **Android** Gradle build/test (build-only, no device/emulator). |
 | 🔁 **Keeps going, folds context** | The **keep-going** loop continues a run until the model signals `DONE` (on by default, 1 extra round), and **fold context** lets the model compress older history into summaries instead of losing it. |
-| 🗣️ **Ask, schedule, notify** | The model can park on a question card and wait for your answer; prompt a chat **on a schedule**; **steer** a running answer; background questions blink in the sidebar and can raise a browser notification. |
+| 🗣️ **Ask, schedule, notify** | The model can park on a question card and wait for your answer; prompt a chat **on a schedule**; **steer** a running answer; working chats spin in the sidebar, and a background question or push awaiting you blinks until you open that chat and can raise a browser notification. |
 | 🔐 **Secrets stay secrets** | Token sign-in with lockout. Browser-entered secrets are AES-256-GCM encrypted, write-only and audited; per-folder grants decide which folders may use them (e.g. the GitHub tools). Git pushes always show an approval card — `main` always asks. |
 | 🎙️ **Voice (optional)** | Speak your prompts and have replies read aloud, via an audio.cpp server you run yourself. Also speaks Home Assistant: an OpenAI-compatible endpoint with its own revocable API keys. |
 
@@ -107,8 +107,10 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   of the chat's context limit. Hover for exact numbers, including the model window.
 - **Abort** stops the current run.
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
-  The question card survives reloads and chat switches, and times out after 24 hours. Background
-  questions and pushes awaiting approval blink in the sidebar; enable browser notifications in
+  The question card survives reloads and chat switches, and times out after 24 hours. In the
+  sidebar, a spinning indicator on a folder shows while any chat in it is working (even
+  collapsed), and a background question or push awaiting approval blinks on its chat/folder
+  until you open it; enable browser notifications in
   Settings to also get an OS notification (auto-closed after a minute).
 - **Schedule:** a chat can take a prompt on a schedule ("Send this prompt…"). It lands as your
   message; a busy chat queues it.
@@ -279,7 +281,12 @@ global browser setting.
 | `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time user/group IDs the containers run as. `scripts/setup-secrets.sh` writes your real IDs into `.env`. |
-| `PDW_VERSION` | `latest` | Legacy only: tag used by `compose.registry.yaml` (the host updater's digest-pin template). Manual deploys pick the channel by compose filename instead — `compose.stable.yaml` or `compose.main.yaml` — with no env setting (see [Updating](#published-images-optional)). |
+| `PDW_VERSION` | `latest` (registry) / `dev` (local build) | Legacy for manual deploys: tag used by `compose.registry.yaml` (the host updater's digest-pin template). Manual deploys pick the channel by compose filename instead — `compose.stable.yaml` or `compose.main.yaml` — with no env setting. Also stamped into built images as the version shown in Settings → About (see [Updating](#published-images-optional)). |
+| `GIT_SHA` | `unknown` | Git commit stamped into built/published images alongside `PDW_VERSION`; the `main`-channel update check compares builds by it. |
+| `UPDATE_MODE` | `off` | App update-check mode: `off` never polls, `notify`/`auto` poll the release manifest and report in **Settings → About**. The app never applies an update itself — applying is the host updater's job (see [Updating](#published-images-optional)). |
+| `UPDATE_CHANNEL` | `stable` | Update channel, `stable` or `main`; selects the default manifest URL when `UPDATE_MANIFEST_URL` is empty. |
+| `UPDATE_MANIFEST_URL` | empty (= channel default) | Release manifest to poll. Defaults: the GitHub Release asset on `stable`, `update-manifest.json` on `main` — neither is published yet, so the defaults currently 404 (see [Updating](#published-images-optional)). |
+| `UPDATE_POLL_MS` | `86400000` | How often the app re-polls the manifest in `notify`/`auto` mode (24 h). |
 
 The default context limit for new chats is 100,000 tokens, capped at the model's window minus a
 16,384-token reserve for smaller models.
@@ -435,9 +442,10 @@ newer version may change the data format in a way an older version cannot read. 
 
 CI is configured (`.github/workflows/publish-images.yml`) to publish signed `app`/`runner`/
 `browser`/`portal` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges
-to `main` (preview tags `main`, `sha-<short>`) and on `vX.Y.Z` release tags (semver tags +
-`stable`, with `latest` kept as an alias). You choose the channel by **which compose
-file you name** — no `PDW_VERSION` or other `.env` setting is needed:
+to `main` (preview tags `main`, `sha-<short7>`) and on `vX.Y.Z` release tags (`X.Y.Z`, `X.Y` +
+`stable`, with `latest` kept as an alias; the tag must match `package.json`'s version). You
+choose the channel by **which compose file you name** — no `PDW_VERSION` or other `.env`
+setting is needed:
 
 ```sh
 docker compose -f compose.yaml -f compose.stable.yaml pull      # released builds (:stable)
@@ -447,15 +455,35 @@ docker compose -f compose.yaml -f compose.main.yaml pull
 docker compose -f compose.yaml -f compose.main.yaml up -d --no-build
 ```
 
-Published `main`/`sha-<short>` preview images exist since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). The `stable` tag is published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above. The remaining
-auto-update pieces (release manifest, host-side updater with backup/health-gate/rollback, notify
-surface) are implemented (host updater `scripts/update.sh` with backup/health-gate/rollback,
-notify surface in Settings → About, systemd timer units in `deploy/systemd/`) and
-designed in [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook — manifest
-fields (`manualActionRequired`, `dataVersion`, `minFromVersion`), rollback drill, disk
-pruning, and the `main`-channel soak checklist — is in [docs/UPGRADING.md](docs/UPGRADING.md).
-Until the owner opts a stack
-in, production keeps updating manually as above.
+Published `main`/`sha-<short7>` preview images have been live since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). The `stable` tag is published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above.
+
+**Host auto-update: implemented, not yet live.** The pieces that remain after pulling images
+exist, but no stack can auto-update end-to-end yet:
+
+- `scripts/release-manifest.mjs` builds the release manifest (the four image digests plus
+  version/channel/`dataVersion` fields) that both consumers below read.
+- `scripts/update.sh` is the host-side updater (it runs **on the Docker host, never inside
+  the containers**; the checkout needs `npm ci` done). It verifies the cosign signatures,
+  backs up `app-data` and `portal-state` (not the workspace — back that up separately),
+  applies `-f compose.yaml -f compose.registry.yaml` with the exact digests, health-gates
+  all four services, and rolls back to the previous set on failure. `--dry-run` rehearses
+  without touching the stack; `--init-current` bootstraps a stack that predates the
+  updater. It covers the full four-service stack only.
+- In the app, `UPDATE_MODE=notify` (or `auto`) makes a read-only poll of the manifest and
+  **Settings → About** shows the running version and whether an update is available; the
+  app never applies anything itself. Applying is the host script's job, gated by its own
+  `PDW_UPDATE_MODE=auto`.
+- `deploy/systemd/` has a weekly timer unit that runs the updater on the host. It is
+  owner-installed and edited first (see its README): start with `PDW_UPDATE_MODE=notify`,
+  rehearse with `--dry-run` on a dev slot, then flip to `auto`.
+
+The missing link is publishing: the CI job that writes `update-manifest.json` is not on `main`
+yet, so the default manifest URLs (the stable GitHub Release asset and the `main` branch
+copy) currently return 404 and the notify check finds nothing. Until that job lands and the
+owner opts a stack in, keep updating manually as above. Design:
+[docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook — manifest fields
+(`manualActionRequired`, `dataVersion`, `minFromVersion`),
+rollback drill, disk pruning, and the `main`-channel soak checklist — is in [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ## Running without Docker
 
@@ -532,7 +560,7 @@ each file first to see what it needs.
 | [docs/UPGRADING.md](docs/UPGRADING.md) | Per-version operator steps: new secrets, SSH keys to authorise, changed defaults. Read before updating. |
 | [docs/DESIGN.md](docs/DESIGN.md) | Developers: design, decisions and open questions. |
 | [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) | Home Assistant voice integration through the OpenAI-compatible API. |
-| [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md) | Published-image and host auto-update design (AU1–AU3). |
+| [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md) | Published-image and host auto-update design (AU1–AU6); note the manifest-publishing CI job is not on `main` yet. |
 
 The full index is in [docs/README.md](docs/README.md).
 

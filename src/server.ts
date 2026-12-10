@@ -46,6 +46,7 @@ import { planFolderRename } from "./folder-rename.js";
 import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { REA_SERVER } from "./rea.js";
+import { ANDROID_SERVER } from "./android.js";
 import { PortalStore } from "./portal.js";
 import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
 import { checkAudioUrl, loadAudioUrl, saveAudioUrl } from "./audio-settings.js";
@@ -235,8 +236,11 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	// REA is opt-in per folder via enabledMcp (like the browser): a legacy folder with only disabledMcp
 	// does not get it by default, so its tools are added to the disabled list unless explicitly enabled.
 	const reaOn = reaEnabledFor(folder) && !voiceNoTools;
+	const androidOn = androidEnabledFor(folder) && !voiceNoTools;
 	const disabled = voiceNoTools ? mcp.list().map((s) => s.name) : folder ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined;
-	const disabledMcp = disabled && !reaOn && disabled.includes(REA_SERVER)===false && mcp.list().some(s=>s.name===REA_SERVER) ? [...disabled, REA_SERVER] : disabled;
+	// REA/Android are opt-in via enabledMcp: a legacy folder with only disabledMcp does not get them by default,
+	// so force-disable each one unless explicitly enabled (mcpDisabledFor already excludes them when enabledMcp is set).
+	const disabledMcp = disabled === undefined ? undefined : [...disabled, ...(!reaOn && !disabled.includes(REA_SERVER) && mcp.list().some((s) => s.name === REA_SERVER) ? [REA_SERVER] : []), ...(!androidOn && !disabled.includes(ANDROID_SERVER) && mcp.list().some((s) => s.name === ANDROID_SERVER) ? [ANDROID_SERVER] : [])];
 	await applySettings(conv, models, settingsFor(id, global), {
 		instructions: effectiveInstructions(id),
 		location: locationFor(id),
@@ -251,11 +255,16 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		// The browser needs Browser on for the folder (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.
 		browser: browserOn(folder) && !voiceNoTools,
 		rea: reaOn,
+		android: androidOn,
 	});
 }
 // REA is on only when the folder explicitly lists it in enabledMcp (opt-in, off for legacy folders).
 function reaEnabledFor(folder: string): boolean {
 	return workspaceConfigs[folder]?.enabledMcp?.includes(REA_SERVER) === true;
+}
+// Android is on only when the folder explicitly lists it in enabledMcp (opt-in, off for legacy folders).
+function androidEnabledFor(folder: string): boolean {
+	return workspaceConfigs[folder]?.enabledMcp?.includes(ANDROID_SERVER) === true;
 }
 // One voice chat per folder, for the OpenAI-compatible API. Stored in DATA_DIR/voice-chats.json (folder -> conversation id).
 const voiceFile = join(config.dataDir, "voice-chats.json");

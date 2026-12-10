@@ -1,6 +1,11 @@
 # STATE
 
+## Summary (agent_b, 2026-12-10) — Android MCP
+Android Gradle MCP A1-A4 DONE on branch agent/b-android-mcp (commits 1eb9025, ddd5a77, 2557b5e, plus merge of origin/main bfd35f0 to resolve PR #218 conflicts): runner stdio server `android` (adb-mcp 0.25.0, 14-tool Gradle allowlist, build-only, no device/emulator), SDK/JDK pinned in runner image, per-folder opt-in via enabledMcp like REA. Typecheck clean on TrueNAS, targeted tests 16/16, live fixture assembleDebug built app-debug.apk on dev-verify (pi-durable-web-dev-verify). Merged to main as PR #218, merge commit 53e6d65 (head 1ee196d; typecheck clean, full suite on TrueNAS docker: 868 tests, 856 pass, 0 fail, 12 skipped). See NOTES 2026-12-09 Android entries.
+
+
 ## Summary (agent_a, 2026-12-10)
+README re-audit after auto-update (branch agent/a-readme-after-au): README now states host auto-update is implemented but NOT live — CI manifest-publishing job still held in part 2 (both default update-manifest.json URLs 404, re-verified 2026-12-10), adds UPDATE_*/GIT_SHA config rows, FSPIN1 (#219) sidebar wording, AU1–AU6 docs-table fix; same fix in docs/UPGRADING.md. Typecheck clean, suite 864/864 on this host. MERGED PR #221 (merge cb7281b, head 8e01d4a).
 AU live-test fixes part 1 MERGED PR #213 (merge 2747c9e, head 4e92b94): base+pinned compose applies, cosign identity, flock, atomic state, fail-closed planner/checker (main-channel gitSha compare), UPDATE_* forwarding, release-manifest.mjs, systemd hardening, docs. Typecheck clean, suite 851/851 on part-1 tree. PART 2 HELD LOCALLY (commit b1d3d79 on agent/a-autoupdate-live-test, rebased onto merged main): .github/workflows/publish-images.yml manifest job + publish-images test pins — the PAT in secrets/github_repo_api_key lacks workflow scope, so OWNER must push agent/a-autoupdate-live-test with a workflow-scoped credential (or push that one workflow file from a credentialed machine). Until then update-manifest.json is still not published (checker default URLs 404) — PLAN item stays [~]. Also OPEN in PLAN: production-shaped stack (pi-durable-prod, 3 services) not updatable by 4-service updater — owner decision. Previous: chat stats PR #206.
 
 ## Summary (agent_b, 2026-12-10)

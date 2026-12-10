@@ -13,7 +13,8 @@ export type ServerState = "connecting" | "ready" | "error" | "stopped";
 // this process: it needs the workspace volume / sandbox and must not run untrusted code next to the API key.
 // allowedTools, when set, filters the tools the server advertises down to that allowlist.
 // timeoutMs, when set, is the per-call timeout for this server (default 60 s).
-export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string; runner?: boolean; allowedTools?: ReadonlySet<string>; timeoutMs?: number };
+// internet, when true, lets a runner builtin reach the internet through the runner's filtered egress (Gradle downloads).
+export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string; runner?: boolean; allowedTools?: ReadonlySet<string>; timeoutMs?: number; internet?: boolean };
 // The portal server (portal-mcp-server, remote machines over SSH) is an http server configured in code, not mcp.json.
 // Its bearer token is read from a file at each connect, so a rotated token needs only a reconnect. The token never
 // reaches the browser (mcp-list shows configs from mcp.json only).
@@ -253,7 +254,7 @@ export class McpManager {
 		await this.stopOne(b.name);
 		const kind = b.runner ? "stdio" : "builtin";
 		const status: ServerStatus = { name: b.name, kind, state: "connecting", toolCount: 0, exposure: "direct", description: b.description };
-		const entry = { name: b.name, config: { command: b.command, args: b.args, env: b.env, description: b.description, ...(b.timeoutMs ? { timeoutMs: b.timeoutMs } : {}) } } as McpEntry;
+		const entry = { name: b.name, config: { command: b.command, args: b.args, env: b.env, description: b.description, ...(b.timeoutMs ? { timeoutMs: b.timeoutMs } : {}), ...(b.internet ? { internet: true } : {}) } } as McpEntry;
 		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${b.name}`, tools: [] }), timeoutMs: b.timeoutMs };
 		this.live.set(b.name, live);
 		try {
