@@ -15,7 +15,6 @@
  */
 import {
   chmodSync,
-  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -43,10 +42,19 @@ function destInside(rootAbs: string, rel: string): string {
   return dest;
 }
 
+/** lstat that returns null when missing (existsSync follows links, so it misses broken symlinks). */
+function lstatOrNull(dest: string) {
+  try {
+    return lstatSync(dest);
+  } catch {
+    return null;
+  }
+}
+
 /** Remove whatever sits at `dest` (file, symlink or empty-ish tree). */
 function clearDest(dest: string, rel: string): void {
-  if (!existsSync(dest)) return;
-  const stat = lstatSync(dest);
+  const stat = lstatOrNull(dest);
+  if (!stat) return;
   if (stat.isDirectory() && !stat.isSymbolicLink()) {
     throw internalError(`cannot materialize ${JSON.stringify(rel)}: a directory is in the way`);
   }
@@ -86,8 +94,8 @@ export function materialize(
  */
 export function removeTrackedPath(dir: string, rel: string): void {
   const dest = destInside(resolve(dir), rel);
-  if (!existsSync(dest)) return;
-  const stat = lstatSync(dest);
+  const stat = lstatOrNull(dest);
+  if (!stat) return;
   if (stat.isDirectory() && !stat.isSymbolicLink()) {
     throw internalError(`cannot remove ${JSON.stringify(rel)}: it is a directory`);
   }
