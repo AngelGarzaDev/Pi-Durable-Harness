@@ -24,9 +24,31 @@ export function cacheHitRate(s) {
 }
 
 /**
+ * Context-fill level for colouring the ctx percentage, classified against the nudge thresholds the server
+ * sends in the payload (`nudgeGentle`/`nudgeEmergency`, fractions of contextLimit, sourced from
+ * GENTLE_AT/EMERGENCY_AT in src/billion-context/nudge.ts — the levels that trigger a billion-context nudge).
+ * No thresholds are hardcoded here: retuning the nudge levels on the server moves these colours with them.
+ * Returns "ok" | "gentle" | "emergency", or null when there is no context fill or no usable thresholds
+ * (malformed/reversed thresholds colour nothing rather than guessing). Boundaries match nudgeText: at the
+ * gentle level is "gentle", at the emergency level is "emergency".
+ */
+export function contextLevel(s) {
+	if (!s || typeof s.contextTokens !== "number" || !(s.contextLimit > 0)) return null;
+	const gentle = Number(s.nudgeGentle);
+	const emergency = Number(s.nudgeEmergency);
+	if (!Number.isFinite(gentle) || !Number.isFinite(emergency) || gentle <= 0 || emergency <= gentle) return null;
+	const ratio = s.contextTokens / s.contextLimit;
+	if (ratio >= emergency) return "emergency";
+	if (ratio >= gentle) return "gentle";
+	return "ok";
+}
+
+/**
  * Footer text + tooltip for a stats payload ({input, output, cacheRead, cacheWrite, costUsd,
- * contextTokens, contextLimit, contextWindow}), or null when there is nothing to show.
- * Context % is against the chat's context limit (the operative cap here), not the model window.
+ * contextTokens, contextLimit, contextWindow, nudgeGentle, nudgeEmergency}), or null when there is
+ * nothing to show. Context % is against the chat's context limit (the operative cap here), not the model
+ * window, and the limit is shown right after the % (`ctx 6.2% of 200k`). `segments` splits the text so the
+ * caller can colour just the percentage: [{text}, {text: "ctx "}, {text: "6.2%", level}, {text: " of 200k"}].
  */
 export function chatStatsText(s) {
 	if (!s || typeof s !== "object") return null;
@@ -38,10 +60,10 @@ export function chatStatsText(s) {
 	const rate = cacheHitRate(s);
 	if (rate !== null) parts.push(`CH${rate.toFixed(1)}%`);
 	if (s.costUsd > 0) parts.push(`$${Number(s.costUsd).toFixed(3)}`);
-	if (typeof s.contextTokens === "number" && s.contextLimit > 0) {
-		parts.push(`ctx ${((100 * s.contextTokens) / s.contextLimit).toFixed(1)}%`);
-	}
-	if (!parts.length) return null;
+	const hasContext = typeof s.contextTokens === "number" && s.contextLimit > 0;
+	const pct = hasContext ? `${((100 * s.contextTokens) / s.contextLimit).toFixed(1)}%` : null;
+	const level = hasContext ? contextLevel(s) : null;
+	if (!parts.length && !hasContext) return null;
 
 	const lines = [];
 	if (typeof s.contextTokens === "number" && s.contextLimit > 0) {
@@ -53,5 +75,13 @@ export function chatStatsText(s) {
 		lines.push(`Cache read ${int(s.cacheRead)}${rate !== null ? ` (${rate.toFixed(1)}% hit)` : ""} · written ${int(s.cacheWrite)}`);
 	}
 	lines.push(`Cost $${(Number(s.costUsd) || 0).toFixed(3)}`);
-	return { text: parts.join(" "), title: lines.join("\n") };
+	const segments = [];
+	if (parts.length) segments.push({ text: parts.join(" ") });
+	if (hasContext) {
+		if (segments.length) segments.push({ text: " " });
+		segments.push({ text: "ctx " });
+		segments.push(level ? { text: pct, level } : { text: pct });
+		segments.push({ text: ` of ${formatTokens(s.contextLimit)}` });
+	}
+	return { text: segments.map((seg) => seg.text).join(""), title: lines.join("\n"), segments, contextLevel: level, contextPercent: pct };
 }

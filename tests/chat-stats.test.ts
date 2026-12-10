@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { usageTotals, contextTokens, chatStats, type StatsEntry } from "../src/chat-stats.ts";
-import { chatStatsText, formatTokens, cacheHitRate } from "../public/chat-stats-view.js";
+import { EMERGENCY_AT, GENTLE_AT } from "../src/billion-context/nudge.ts";
+import { chatStatsText, formatTokens, cacheHitRate, contextLevel } from "../public/chat-stats-view.js";
 
 const usage = (over: Record<string, number> = {}) => ({
 	input: 1000, output: 200, cacheRead: 800, cacheWrite: 100, totalTokens: 2100,
@@ -78,6 +79,10 @@ test("chatStats combines totals, context estimate and limits", () => {
 	assert.equal(s.contextTokens, 50_000);
 	assert.equal(s.contextLimit, 100_000);
 	assert.equal(s.contextWindow, 1_000_000);
+	// The footer colours follow the nudge levels: the payload carries the nudge.ts constants themselves,
+	// so retuning GENTLE_AT/EMERGENCY_AT there retunes the colours (this fails if they are ever hardcoded).
+	assert.equal(s.nudgeGentle, GENTLE_AT);
+	assert.equal(s.nudgeEmergency, EMERGENCY_AT);
 });
 
 test("formatTokens follows Pi's k/M formatting", () => {
@@ -108,7 +113,11 @@ test("chatStatsText renders the Pi-style parts and omits zero ones", () => {
 	// 450 / (1234+450+120) = 24.9%
 	assert.match(shown.text, /CH24\.9%/);
 	assert.match(shown.text, /\$0\.420/);
-	assert.match(shown.text, /ctx 6\.2%/);
+	assert.match(shown.text, /ctx 6\.2% of 200k/);
+	// No nudge thresholds in this payload: the % is shown with its max but coloured at no level.
+	assert.equal(shown.contextLevel, null);
+	assert.deepEqual(shown.segments.at(-2), { text: "6.2%" });
+	assert.deepEqual(shown.segments.at(-1), { text: " of 200k" });
 	assert.match(shown.title, /Context ~12k of 200k limit \(model window 1\.0M\)/);
 	assert.match(shown.title, /Input 1,234/);
 	assert.match(shown.title, /Cost \$0\.420/);
@@ -119,17 +128,64 @@ test("chatStatsText shows nothing until there is usage or context", () => {
 	assert.equal(chatStatsText(undefined), null);
 	assert.equal(chatStatsText({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, contextTokens: null, contextLimit: 100_000, contextWindow: 0 }), null);
 	const onlyCtx = chatStatsText({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, contextTokens: 5000, contextLimit: 100_000, contextWindow: 0 });
-	assert.equal(onlyCtx?.text, "ctx 5.0%");
+	assert.equal(onlyCtx?.text, "ctx 5.0% of 100k");
+});
+
+test("contextLevel follows the nudge thresholds in the payload, boundaries included", () => {
+	const at = (contextTokens: number, nudgeGentle: number, nudgeEmergency: number) => ({ contextTokens, contextLimit: 100_000, nudgeGentle, nudgeEmergency });
+	assert.equal(contextLevel(at(55_000, 0.5, 0.9)), "gentle", "below the old 0.6 gentle level, but at this payload's gentle level");
+	assert.equal(contextLevel(at(70_000, 0.8, 0.95)), "ok", "above 0.6/0.85, but below this payload's raised levels");
+	assert.equal(contextLevel(at(92_000, 0.6, 0.9)), "emergency");
+	assert.equal(contextLevel(at(60_000, 0.6, 0.85)), "gentle", "at the gentle level is gentle, like nudgeText");
+	assert.equal(contextLevel(at(85_000, 0.6, 0.85)), "emergency", "at the emergency level is emergency, like nudgeText");
+	assert.equal(contextLevel(at(59_999, 0.6, 0.85)), "ok");
+});
+
+test("contextLevel is null without usable thresholds or context (no colour guessed)", () => {
+	assert.equal(contextLevel({ contextTokens: 90_000, contextLimit: 100_000 }), null);
+	assert.equal(contextLevel({ contextTokens: 90_000, contextLimit: 100_000, nudgeGentle: 0.9, nudgeEmergency: 0.6 }), null, "reversed thresholds");
+	assert.equal(contextLevel({ contextTokens: 90_000, contextLimit: 100_000, nudgeGentle: 0, nudgeEmergency: 0.85 }), null);
+	assert.equal(contextLevel({ contextTokens: null, contextLimit: 100_000, nudgeGentle: 0.6, nudgeEmergency: 0.85 }), null);
+	assert.equal(contextLevel(null), null);
+});
+
+test("chatStatsText colours only the percentage segment, by the payload's nudge level", () => {
+	const base = { input: 1000, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, contextLimit: 100_000, contextWindow: 0, nudgeGentle: 0.5, nudgeEmergency: 0.9 };
+	const gentle = chatStatsText({ ...base, contextTokens: 70_000 });
+	assert.ok(gentle);
+	assert.equal(gentle.contextLevel, "gentle");
+	assert.equal(gentle.contextPercent, "70.0%");
+	assert.match(gentle.text, /ctx 70\.0% of 100k$/);
+	assert.deepEqual(gentle.segments.find((seg: { level?: string }) => seg.level), { text: "70.0%", level: "gentle" });
+	assert.deepEqual(gentle.segments.at(-1), { text: " of 100k" }, "the max sits next to the %, itself uncoloured");
+	const emergency = chatStatsText({ ...base, contextTokens: 95_000 });
+	assert.equal(emergency?.contextLevel, "emergency");
+	assert.deepEqual(emergency?.segments.find((seg: { level?: string }) => seg.level), { text: "95.0%", level: "emergency" });
+	const ok = chatStatsText({ ...base, contextTokens: 40_000 });
+	assert.equal(ok?.contextLevel, "ok");
 });
 
 test("wiring: span in the actions row, view handler, server payload and PUBLIC_FILES", () => {
 	const html = readFileSync(join(process.cwd(), "public/index.html"), "utf8");
 	assert.match(html, /id="chatstats"/);
+	assert.match(html, /#chatstats \.ctxpct-gentle \{ color: var\(--call-fg\)/);
+	assert.match(html, /#chatstats \.ctxpct-emergency \{ color: var\(--error-fg\)/);
 	const app = readFileSync(join(process.cwd(), "public/app.js"), "utf8");
 	assert.match(app, /chat-stats-view\.js/);
 	assert.match(app, /showChatStats\(msg\.stats\)/);
+	assert.match(app, /ctxpct-\$\{seg\.level\}/, "app.js gives the pct span its level class");
+	assert.match(app, /dataset\.contextLevel = seg\.level/);
+	assert.match(app, /replaceChildren\(\)/, "app.js rebuilds the footer from segments instead of textContent");
 	const server = readFileSync(join(process.cwd(), "src/server.ts"), "utf8");
 	assert.match(server, /"chat-stats-view\.js"/);
 	assert.match(server, /stats: statsFor\(call\.value\)/);
 	assert.match(server, /stats: statsFor\(watch\.value\)/);
+	// The thresholds are linked, not copied: chat-stats.ts imports the nudge constants and the browser
+	// view classifies against the payload values, with no threshold numbers hardcoded in the view.
+	const stats = readFileSync(join(process.cwd(), "src/chat-stats.ts"), "utf8");
+	assert.match(stats, /import \{ EMERGENCY_AT, GENTLE_AT \} from "\.\/billion-context\/nudge\.js"/);
+	assert.match(stats, /nudgeGentle: GENTLE_AT/);
+	assert.match(stats, /nudgeEmergency: EMERGENCY_AT/);
+	const view = readFileSync(join(process.cwd(), "public/chat-stats-view.js"), "utf8");
+	assert.doesNotMatch(view, /0\.6|0\.85/, "no nudge threshold numbers hardcoded in the browser view");
 });
