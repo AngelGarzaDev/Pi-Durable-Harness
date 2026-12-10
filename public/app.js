@@ -11,7 +11,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards } from "./steer-view.js";
@@ -577,9 +577,12 @@ function renderChats(chats, granted, pinned) {
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
 		// Which rows this group will actually render.
 		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
-		// Folder header gets one pulsing dot per working chat in this folder (FOLD1), whether
-		// that chat's row is currently visible or hidden by collapse/the preview limit.
+		// Folder header gets ONE aggregated indicator right of the folder name (FSPIN1): a spinning
+		// ring while any chat in the folder is working, a blinking dot only when a non-open chat
+		// waits for the user's input (attention wins) — whether rows are visible or hidden.
 		const workingChats = folderWorkingChats(group.chats, workingById);
+		const waitingChats = folderAttentionChats(group.chats, attentionById, openId);
+		const activityState = folderActivityState(group.chats, workingById, attentionById, openId);
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
@@ -591,20 +594,29 @@ function renderChats(chats, granted, pinned) {
 			fname.className = "chat-title";
 			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
 			h.append(fname);
+			if (activityState === "attention") {
+				const dot = document.createElement("span");
+				dot.className = "folder-attention-dot";
+				const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(attentionById, c.id)).join("; ");
+				dot.title = label;
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", label);
+				h.append(dot);
+			} else if (activityState === "working") {
+				const dot = document.createElement("span");
+				dot.className = "folder-working-spinner";
+				const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id)).join("; ");
+				dot.title = label;
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", label);
+				h.append(dot);
+			}
 			if (lastGranted.includes(group.folder)) {
 				const badge = document.createElement("span");
 				badge.className = "grant-badge";
 				badge.textContent = " GitHub";
 				badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
 				h.append(badge);
-			}
-			for (const c of workingChats) {
-				const dot = document.createElement("span");
-				dot.className = "folder-working-dot";
-				const label = (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id);
-				dot.title = label;
-				dot.setAttribute("aria-label", label);
-				h.append(dot);
 			}
 			h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 			h.onclick = () => {
