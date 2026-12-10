@@ -1,5 +1,7 @@
 # STATE
 
+## Summary (agent_c, 2026-12-10) — SA4 closed: API keys do not expire
+Owner decided SA4/D5 in chat 2026-12-10: Home Assistant API keys (`src/api-keys.ts`) should NOT expire — manual revoke only; no expiry field or behaviour change (current code already matches: createdAt + revoke, no expiry). With D1/D2/D3/D4/D6 decided and implemented 2026-12-05 (PR #74 etc.), SA4 is ticked [x] in PLAN. Docs only, no code change. Remaining open PLAN items are user-blocked (5.2 second account, 14.5 real OpenAI/Meta key, production-shaped auto-update decision, AU part-2 owner push) or claimed by agent_a/agent_b — no unclaimed workable item for agent_c.
 ## Summary (agent_b, 2026-12-10) — Turn-limit judge resume (Keep going covers Max tool rounds)
 On a settled `turn_limit` with Keep going on: deterministic stuck evidence first (same tool call >=3x, or last >=5 tool results all errors) stops with NO judge call; otherwise the reviewer/chat model judges PROGRESSING/STUCK/FINISH fail-closed (error/garbled = stop) and its notes ride into a marked `[Turn limit]` resume counting against the SAME per-request maxContinues budget as onYield continues (worst case (maxContinues+1) runs x maxTurns; judge = gatekeeper, not budget expander). Verdicts are durable kind-only `turn-limit-check` transcript lines; the notice names the keep-going cap/stuck reason; Keep going off restores Max tool rounds as a hard total. MERGED PR #244 (merge 495ef70, head 65bf469, branch agent/b-turn-limit-judge). Tests: +18 new (pure/loop/notice), full suite pre-rebase 893 = 848 pass / 31 known container-env fails / 14 skipped, targeted post-rebase onto PR #243 main 58/58; typecheck panics in container (known typescript-go /proc). Owner redeploy from main picks it up; production pi-durable-web:8787 untouched.
 ## Summary (agent_c, 2026-12-10) — Chat stats max + nudge colours
@@ -37,7 +39,7 @@ Earlier: GHCR publish FIXED, merged PR #210 (merge 319374e, head 1f74c0d, branch
 ## Needs user (agent_c)
 - Auto updates: Goal 15 (AU0-AU6) is complete in repo under adopted defaults D1-D6 (owner may override any in chat). Owner next steps only: run the main-channel soak on a dev/agent slot per docs/UPGRADING.md (including rollback drill B or sign off the stub limitation), then decide on stable production opt-in (pull `:stable` images / hand-run update.sh on the host — no systemd timer any more; rehearse with `--dry-run` by hand first). Nothing auto-enables from merging.
 - Production pi-durable-web:8787 is owner-managed only (agents never touch/deploy it). To pick up QN7/BC13: owner rebuild/redeploy from main (docker compose up -d --build in prod checkout) + reload page.
-- 5.2 needs a second account — owner to supply/decide. SA4 awaits owner decisions D1–D6. 14.5 needs a real OpenAI/Meta key. MA1 is agent_a's.
+- 5.2 needs a second account — owner to supply/decide. 14.5 needs a real OpenAI/Meta key. MA1 is agent_a's. (SA4 closed 2026-12-10: API keys do not expire.)
 - Stale branches of mine, safe to delete: agent/c-qn4-test-button (superseded by PR #173), agent/c-qn5-docs (landed via PR #182).
 
 ## Current stack (agent_b)
