@@ -2,6 +2,16 @@
 
 Dec 10, 2026 · @Ang
 
+## Amendments from Phase 0 spikes (agent_a, 2026-12-10 — these override the plan text below where they conflict)
+
+Read with docs/PLAN.md (Agent VCS item) and docs/NOTES.md. Proven against the installed stack in this repo and the htpc host (owner pool `faststore` was created for this project):
+
+1. **Pi stack is `@earendil-works/pi-durable` 1.9.0** (no `@mariozechner/pi-coding-agent` here). Extensions are pi-durable `defineExtension` + `hook(ToolTask, { afterTool })` / `hook(GenerationTask, { afterTools })`, installed in the app process via the registry in `src/harness.ts`. There is no SessionId and no JSONL: the record key is **conversationId + assistant EntryId + toolCallId**, with result EntryIds available at `afterTools` per round (at `afterTool` the result entry is not committed yet). Sessions live in SQLite (`session.sqlite`).
+2. **Recording topology in pi-durable-web:** the app container does not mount the workspace (runner does). An app-side extension captures ids/arguments/edit-diff intent; ground-truth filesystem effects of `bash` need runner-side snapshot/diff over the existing runner HTTP, correlated by toolCallId (runner calls carry no ids today — the integration tasks must thread them). The standalone `avc` CLI (Phase 1) is unchanged.
+3. **SQLite via built-in `node:sqlite`** (Node 24), not `better-sqlite3` — the native-dependency question (E3) is dropped.
+4. **ZFS on htpc is ready and delegated:** pool `faststore`, parent dataset `faststore/avc` (zstd, dedup off, atime off) at `/mnt/faststore/avc`; user `angel` holds broad delegation on it. Delegated create/snapshot/clone/diff work non-root (clone of a 5,000-file tree ≈ 0.014s, `zfs diff` ≈ 0.04s); **delegated mount does not work on this host** (SELinux permissive tested — not the cause), so **avcd runs as a root systemd service** on htpc, confined by its bearer token and `AVC_ZFS_PARENT` exactly as specced. Host setup gotchas (device perms `/dev/zfs` 0660 root:wheel via udev rule, invalid-permission `zfs allow` failures) are in docs/NOTES.md.
+5. **Safety amendments** (full text in docs/PLAN.md): oversize-skip must not silently truncate a manifest; whole-tree `restore` must not delete untracked files; wider secret denylist; `.avc/state` loss recoverable from the DB; `record <path>` always hashes.
+
 ## Summary
 
 Agent VCS is a self-hosted version control layer for coding agents that records every file change, links each change to the agent conversation turn that made it, and lands work on `main` one verified change at a time. It runs on one machine, stores data on ZFS, and keeps the existing GitHub repository as an export target. The working name is Agent VCS and the CLI is `avc`; both can be renamed before Phase 1 starts.
