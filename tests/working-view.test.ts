@@ -145,6 +145,8 @@ test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN
 	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-unread-dot"), "blinking dot takes precedence over the steady unread dot");
 	assert.match(app, /noteAttentionMap\(msg\.attention/, "both chats and chats-working feed the attention map");
 	assert.match(app, /isOpenChat: false/, "background-chat notifications are not suppressed by a focused tab");
+	assert.match(app, /attentionOpenId = openId/, "the open chat at the previous attention update is tracked (QN2)");
+	assert.match(app, /String\(id\) === String\(wasOpenId\) \? \[\]/, "a chat that just stopped being open counts its pending items as newly appeared (QN2)");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	assert.match(html, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
 	assert.match(html, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
