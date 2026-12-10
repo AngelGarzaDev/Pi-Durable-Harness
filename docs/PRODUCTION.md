@@ -1,8 +1,15 @@
 # Production runbook
 
-This runbook covers deploying and rolling back the production copy of pi-durable-web. The production copy is a
-live app in daily use. Do not modify, restart or wipe it unless the owner asks you to. The development stack (the
-repository root `compose.yaml`, port 8787) is separate and can be rebuilt freely.
+**2026-12-09 (owner decision): production now runs on a remote host and the owner manages it manually.** Agents
+must not deploy, restart or otherwise manage production, and must not treat any stack on this host (htpc) as
+production. The old local production stack on htpc (`pi-durable-prod-*`, project `pi-durable-prod`) was removed
+entirely on 2026-12-09 — containers, images, volumes and networks — after sitting exited for 10 days (its secret
+mounts pointed at a checkout path that does not exist on htpc). The runbook below is kept as the record of how the
+production stack is built and run (the owner's remote install follows the same `deploy/production` layout); it is
+no longer an agent-operated procedure on this host.
+
+The production copy is a live app in daily use. The development stack (the repository root `compose.yaml`, port
+8787) is separate and can be rebuilt freely.
 
 ## Stacks
 
@@ -24,9 +31,11 @@ version that adds a secret.
 The port and bind address come from `deploy/production/.env` (`PROD_PORT`, `PROD_BIND`). The defaults are port 8790
 and `0.0.0.0` (all interfaces, LAN reachable). Set `PROD_BIND=127.0.0.1` to keep it local only.
 
-Which stack runs where: this runbook describes the `deploy/production` stack (project `pi-durable-prod`, no portal
-service). Other installs, such as a TrueNAS host, may run the repository root `compose.yaml` as project
-`pi-durable-web` (app, runner and portal). Check which project is running with `docker compose ls` before you deploy. `deploy/production/.env` holds `HOST_UID` and `HOST_GID`, so the containers run as your user.
+Which stack runs where: production runs on the owner's remote host (project `pi-durable-prod`, no portal service,
+owner-managed). On htpc there is no production stack — only development (`pi-durable-web`, port 8787) and test
+stacks. Other installs, such as a TrueNAS host, may run the repository root `compose.yaml` as project
+`pi-durable-web` (app, runner and portal). `deploy/production/.env` holds `HOST_UID` and `HOST_GID`, so the
+containers run as your user.
 
 ## Rules
 

@@ -124,7 +124,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] 12.3 Tests: tests/web-search.test.ts (3); mcp-ws list/remove expectations ignore built-ins.
 - [x] 12.4 Docs: README config note, NOTES decisions. Commit.
 - [x] 12.5 Dev deploy (docker compose up -d --build), healthz, one live Haiku check that uses web_search (haiku-5-5, ≤100000).
-- [ ] 12.6 Prod only when user asks (deploy/production/deploy.sh).
+- [x] 12.6 Prod: owner decision 2026-12-09 — production runs on a remote host, owner-managed manually; agents must not deploy prod. The old local htpc prod stack was deleted the same day. See docs/PRODUCTION.md.
 
 - [x] Staged folder upload (user m00500): files go to a hidden staging dir in /workspace; commit by rename on success; discard on cancel; sweep stale. Plan: docs/PLAN-STAGED-FOLDER-UPLOAD.md. Waiting for answers to its 4 questions before step 1. Closed 2026-12-05: answers given in m00509 and implemented (see 4.6).
 - [x] 4.6 Staged folder upload: folder files go to `<target>/.staging/<id>`, renamed into place on commit (clash gives -2), cancel or failure deletes, runner sweeps after 24 h. Tests: tests/staging.test.ts, tests/upload.test.ts.
@@ -137,7 +137,7 @@ Stop rules to implement: the model says DONE (marker agreed in the prompt), max 
 - [x] S1.5 Dev deploy and live WS check (set/refuse/remove, audit, no plaintext on disk).
 - [x] S2 Anthropic key in encrypted store DONE (checkbox was stale): LayeredCredentialStore + startup migrate() in src/credentials.ts, called from src/harness.ts; PR #63 merged as 3c1a9e6; tests/anthropic-store.test.ts (8) pass, re-verified 2026-12-06 (22/22 with secrets-ws).
 - [x] S3 Bundle push tool: runner makes git bundle, app stores it, approval page lists commits and file names, app pushes main only after click. Policy tests.
-- [ ] S4 Deploy dev, then new prod host (backup app-data first; one SSH step for master key and app token).
+- [x] S4 Superseded by owner decision 2026-12-09: prod is on a remote host under manual owner management (no agent SSH/deploy step). Local htpc prod stack removed. See docs/PRODUCTION.md.
 
 ## Per-project secret grants (user m01438)
 - [x] G1 Grant store (src/secret-grants.ts) + tests: default none, per folder, audit on change.
