@@ -54,7 +54,13 @@ test("per-chat settings live in Chat options, not under the box", () => {
 	assert.ok(!actions.includes('id="review"'), "review left the actions row");
 });
 
-test("session actions stay under the box as quiet buttons", () => {
+test("the Compact and New context buttons are gone, and the token metrics sit at the right", () => {
 	for (const id of ["compact", "reset"])
-		assert.ok(actions.includes(`id="${id}"`), `#${id} stays in the actions row`);
+		assert.ok(!actions.includes(`id="${id}"`), `#${id} is no longer in the actions row`);
+	assert.ok(!html.includes('id="compact"') && !html.includes('id="reset"'), "neither button exists anywhere");
+	assert.ok(!app.includes('getElementById("compact")') && !app.includes('getElementById("reset")'), "no client handlers remain");
+	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
+	assert.ok(!server.includes('type: "compact"') && !server.includes('type: "reset"'), "no server compact/reset messages remain");
+	assert.ok(actions.includes('id="chatstats"'), "token metrics are still in the actions row");
+	assert.match(html, /#actions #chatstats \{ margin-left: auto; \}/, "token metrics are pushed to the right");
 });

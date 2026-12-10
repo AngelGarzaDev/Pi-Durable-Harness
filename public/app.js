@@ -1,4 +1,4 @@
-// Browser client: chat list, transcript, settings, and chat actions (send, steer, fork, reset, compact).
+// Browser client: chat list, transcript, settings, and chat actions (send, steer, fork).
 import { reviewLine, isReviewContinuation } from "./review-view.js";
 import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
 import { billionContextLine } from "./billion-context-view.js";
@@ -589,9 +589,10 @@ function renderChats(chats, granted, pinned) {
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
 		// Which rows this group will actually render.
 		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
-		// Folder header gets ONE aggregated indicator right of the folder name (FSPIN1): a spinning
-		// ring while any chat in the folder is working, a blinking dot when any chat waits for the
-		// user's input (attention wins, open chat included) — whether rows are visible or hidden.
+		// Folder header gets ONE aggregated indicator next to the folder name (FSPIN1), but only
+		// when the folder is collapsed: a spinning ring while any chat in the folder is working,
+		// a blinking dot when any chat waits for the user's input (attention wins, open chat
+		// included) — expanded folders already show each chat's own row marker.
 		const workingChats = folderWorkingChats(group.chats, workingById);
 		const waitingChats = folderAttentionChats(group.chats, attentionById);
 		const activityState = folderActivityState(group.chats, workingById, attentionById);
@@ -606,7 +607,7 @@ function renderChats(chats, granted, pinned) {
 			fname.className = "chat-title";
 			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
 			h.append(fname);
-			if (activityState === "attention") {
+			if (isCollapsed && activityState === "attention") {
 				const dot = document.createElement("span");
 				dot.className = "folder-attention-dot";
 				const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(attentionById, c.id)).join("; ");
@@ -614,7 +615,7 @@ function renderChats(chats, granted, pinned) {
 				dot.setAttribute("role", "status");
 				dot.setAttribute("aria-label", label);
 				h.append(dot);
-			} else if (activityState === "working") {
+			} else if (isCollapsed && activityState === "working") {
 				const dot = document.createElement("span");
 				dot.className = "folder-working-spinner";
 				const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id)).join("; ");
@@ -1386,12 +1387,6 @@ function showReview(r) {
 const chatSettings = document.getElementById("chatsettings");
 document.addEventListener("click", (e) => { if (chatSettings.open && !e.target.closest("#chatsettings")) chatSettings.open = false; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatSettings.open) chatSettings.open = false; });
-document.getElementById("compact").onclick = () => ws.send(JSON.stringify({ type: "compact" }));
-document.getElementById("reset").onclick = () => {
-	const note = prompt("Optional note to carry over into the fresh context (leave empty for none):", "");
-	if (note === null) return;
-	ws.send(JSON.stringify({ type: "reset", handoff: note.trim() || undefined }));
-};
 
 // Settings bar: model and context limit, applied to every chat. The limit is in tokens; the server checks it.
 const modelSelect = document.getElementById("model");

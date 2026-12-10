@@ -48,6 +48,9 @@ button.linkish:hover { color: var(--text); background: none; }
 #chats .chat-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chats button.chat:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 #chats button.folder { display: flex; align-items: center; width: 100%; text-align: left; padding: .4rem .5rem; margin-top: .3rem; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; overflow: hidden; }
+/* the folder name must not grow like a chat title (flex: 1 above), or the collapsed-folder
+   activity dot after it is pushed to the button's right edge instead of sitting next to the name */
+#chats button.folder .chat-title { flex: 0 1 auto; }
 #chats .folder-row { display: flex; align-items: center; gap: .2rem; margin-top: .3rem; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
@@ -336,7 +339,7 @@ details.tool[open] .tool-sum { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-spinner { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
 /* Sidebar working markers (SWI/FSPIN1/UNREAD1/QN1): a small spinner after a working chat's name, ONE
-   aggregated indicator right of each folder name (spinning ring while any chat in the folder works;
+   aggregated indicator next to a collapsed folder's name (spinning ring while any chat in the folder works;
    blinking solid dot when any chat there waits for the user's input, open chat included), a solid dot for a
    chat that finished while another was open, and a blinking (pulsing) solid dot when a question/push
    awaits the user. Server-driven labels only (see working-view.js); all are
@@ -374,11 +377,9 @@ body:not(.busy) #steer, body:not(.busy) #stop { display: none; }
 #f .voicebtn.recording { background: #7a2e2e; color: #fff; border-color: transparent; }
 html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 .speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: .75rem; background: transparent; border-color: transparent; color: var(--muted); }
-/* the row under the box: a hint on the left, session actions as plain text buttons on the right */
+/* the row under the box: a hint and voice status on the left, token metrics (#chatstats) on the right */
 #actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: #6b7280; font-size: .75rem; }
-#actions .hint { margin-right: auto; }
-#actions button { padding: .15rem .5rem; border: 0; background: none; color: var(--muted); font-size: .75rem; }
-#actions button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+#actions #chatstats { margin-left: auto; }
 /* ctx % in the chat-stats footer: amber at the gentle nudge level, red at the emergency level.
    The thresholds themselves come from the server payload (nudge.ts GENTLE_AT/EMERGENCY_AT), only the colours live here. */
 #chatstats .ctxpct-gentle { color: var(--call-fg); font-weight: 600; }
@@ -744,8 +745,6 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <span class="hint muted">Enter to send · Shift+Enter for a new line</span>
     <span id="audiomsg" class="voicectl" role="status"></span>
     <span id="chatstats" class="muted" role="status"></span>
-    <button type="button" id="compact" title="Summarize older messages to free up room">Compact</button>
-    <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>
 </div>
 <script type="module" src="chat-width.js"></script>

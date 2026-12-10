@@ -100,12 +100,7 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 - **Steer** adds your message to an answer that is still in progress. It joins after the current tool step
   finishes; the answer does not stop. The button's tooltip says the same.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
-- **New context** starts a fresh context. Earlier messages stay visible, but the model stops seeing them. You can
-  include a handoff summary.
-- **Compact** summarizes older messages to free room in the context. With **Fold context** on
-  (the default) folding replaces compaction for that chat — turn folding off to use compaction,
-  which then also runs automatically when the context nears its limit.
-- **Chat stats:** the row under the composer shows that chat's billed usage as you go — ↑ input
+- **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
   tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, and ctx %
   of the chat's context limit, with the limit itself right after it (e.g. `ctx 62.0% of 200k`).
   The percentage takes the billion-context nudge colours: amber once it reaches the gentle nudge
@@ -115,9 +110,9 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 - **Abort** stops the current run.
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
   The question card survives reloads and chat switches, and times out after 24 hours. In the
-  sidebar, a spinning indicator on a folder shows while any chat in it is working (even
-  collapsed), and a question or push awaiting approval blinks on its chat/folder
-  (even when that chat is the one open, until you answer it); enable browser notifications in
+  sidebar, a collapsed folder gets a spinning indicator next to its name while any chat in it
+  is working, and a question or push awaiting approval blinks on its chat (and on its folder
+  when collapsed, even when that chat is the one open, until you answer it); enable browser notifications in
   Settings to also get an OS notification (auto-closed after a minute).
 - **Schedule:** a chat can take a prompt on a schedule ("Send this prompt…"). It lands as your
   message; a busy chat queues it.
