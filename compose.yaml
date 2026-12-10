@@ -29,6 +29,12 @@ services:
       PORTAL_ADMIN_URL: http://portal:8001
       PORTAL_ADMIN_TOKEN_FILE: /run/secrets/portal_admin_token
       AUDIO_URL: ${AUDIO_URL:-}
+      # AU4 read-only update check (docs/AUTO-UPDATE.md): forwarded so UPDATE_* in .env
+      # actually reaches the app (config.ts reads them; off/stable defaults keep today's behaviour).
+      UPDATE_MODE: ${UPDATE_MODE:-off}
+      UPDATE_CHANNEL: ${UPDATE_CHANNEL:-stable}
+      UPDATE_MANIFEST_URL: ${UPDATE_MANIFEST_URL:-}
+      UPDATE_POLL_MS: ${UPDATE_POLL_MS:-}
     secrets: [anthropic_api_key, app_token, runner_token, master_key, portal_token, portal_admin_token]
     volumes: ["app-data:/data"]
     # Published on all interfaces by default (LAN access). Set APP_BIND=127.0.0.1 in .env to keep it on this machine only.

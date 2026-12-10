@@ -124,6 +124,53 @@ test("manualActionRequired is propagated", async () => {
 	assert.equal(status.manualActionRequired, true);
 });
 
+test("main channel compares by gitSha: different sha => available, same sha => current (live-test S6)", async () => {
+	const shaA = "1111111" + "a".repeat(33);
+	const shaB = "2222222" + "b".repeat(33);
+	const newer = checker({
+		channel: "main",
+		currentVersion: "main-1111111",
+		currentGitSha: shaA,
+		fetchFn: jsonFetch({ version: "main-2222222", channel: "main", gitSha: shaB }),
+	});
+	const avail = await newer.refresh();
+	assert.equal(avail.state, "available");
+	assert.equal(avail.availableVersion, "main-2222222");
+
+	const same = checker({
+		channel: "main",
+		currentVersion: "main-1111111",
+		currentGitSha: shaA,
+		fetchFn: jsonFetch({ version: "main-9999999", channel: "main", gitSha: shaA }),
+	});
+	assert.equal((await same.refresh()).state, "current");
+});
+
+test("main channel without usable SHAs stays unknown", async () => {
+	const c = checker({
+		channel: "main",
+		currentVersion: "main-1111111",
+		fetchFn: jsonFetch({ version: "main-2222222", channel: "main" }),
+	});
+	const status = await c.refresh();
+	assert.equal(status.state, "unknown");
+	assert.equal(status.availableVersion, "main-2222222");
+});
+
+test("manifest without a channel is rejected (live-test finding)", async () => {
+	const c = checker({ fetchFn: jsonFetch({ version: "1.2.0" }) });
+	const status = await c.refresh();
+	assert.equal(status.state, "unknown");
+	assert.equal(status.availableVersion, null);
+	assert.match(status.lastError ?? "", /channel/);
+});
+
+test("string manualActionRequired propagates like the planner's truthy check", async () => {
+	const c = checker({ fetchFn: jsonFetch({ version: "1.2.0", channel: "stable", manualActionRequired: "rotate the app token first" }) });
+	const status = await c.refresh();
+	assert.equal(status.manualActionRequired, true);
+});
+
 test("cache preload: a previous run's last-good shows without fetching", () => {
 	const cachePath = tmpCache();
 	writeFileSync(cachePath, JSON.stringify({ availableVersion: "2.0.0", releaseUrl: "https://example.com/r", manualActionRequired: true, checkedAt: "2026-01-01T00:00:00.000Z" }) + "\n");
