@@ -56,7 +56,8 @@ test("a DONE answer wins even at the cap", () => {
 	assert.deepEqual(decideKeepGoing({ answer: "x\nDONE", continuesSoFar: 5, maxContinues: 5 }), { stop: "done" });
 });
 
-test("max continues is clamped to 1..20 with default 5", () => {
+test("max continues is clamped to 1..20 with default 1", () => {
+	assert.equal(DEFAULT_MAX_CONTINUES, 1);
 	assert.equal(clampMaxContinues(undefined), DEFAULT_MAX_CONTINUES);
 	assert.equal(clampMaxContinues(NaN), DEFAULT_MAX_CONTINUES);
 	assert.equal(clampMaxContinues(0), 1);

@@ -1,10 +1,11 @@
-// Keep-going loop, wired into a run. Per chat, off by default (settings.json key "keepGoing"). The decision itself is
+// Keep-going loop, wired into a run. Per chat, on by default for 1 extra round (settings.json key "keepGoing";
+// a missing entry means on/1, an explicit on:false stays off). The decision itself is
 // in keep-going.ts; this file stores the per-chat switch, reads the transcript, and records why a run stopped.
 import { readSettingsFile, writeSettingsFile } from "./settings.js";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { defineExtension, defineTask, GenerationTask, hook, hookTask, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
 import { answerText, textOf } from "./review.js";
-import { countContinues, decideKeepGoing, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
+import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
 
 export const KEEP_GOING_STOP_KIND = "keep-going-stop";
 
@@ -20,8 +21,9 @@ export class KeepGoingSettings {
 	get(conversationId: number): ChatKeepGoing {
 		const entry = this.all()[String(conversationId)];
 		return {
-			on: entry?.on === true,
-			maxContinues: typeof entry?.maxContinues === "number" ? entry.maxContinues : undefined,
+			// No entry = the new default (on, 1 round). Only an explicit false turns a chat off.
+			on: entry?.on !== false,
+			maxContinues: typeof entry?.maxContinues === "number" ? entry.maxContinues : DEFAULT_MAX_CONTINUES,
 		};
 	}
 	isOn(conversationId: number): boolean {
@@ -32,7 +34,7 @@ export class KeepGoingSettings {
 		const keepGoing = this.all();
 		const current = this.get(conversationId);
 		const next: ChatKeepGoing = { on: patch.on ?? current.on, maxContinues: current.maxContinues };
-		if (patch.maxContinues !== undefined) next.maxContinues = patch.maxContinues ?? undefined;
+		if (patch.maxContinues !== undefined) next.maxContinues = patch.maxContinues ?? DEFAULT_MAX_CONTINUES;
 		keepGoing[String(conversationId)] = next;
 		writeSettingsFile(this.dataDir, { ...data, keepGoing });
 		return next;
@@ -44,7 +46,7 @@ export function keepGoingYield(input: { answer: string; userTextsNewestFirst: st
 	return decideKeepGoing({
 		answer: input.answer,
 		continuesSoFar: countContinues(input.userTextsNewestFirst),
-		maxContinues: input.maxContinues ?? 5,
+		maxContinues: input.maxContinues ?? DEFAULT_MAX_CONTINUES,
 	});
 }
 

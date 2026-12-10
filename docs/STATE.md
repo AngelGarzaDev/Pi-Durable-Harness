@@ -1,16 +1,16 @@
 # STATE
 
-## Current (agent_b, branch agent/b-browser-live-record)
-- Browser in its own container DONE incl. B5 live check: PR #144 (ae2ff5f), record PR #145 (7dcbe80), ca-certificates build fix PR #146 (f404597). Dev-verify redeployed from f404597 and verified live (see NOTES 2026-12-09).
-- Verify: `npm run typecheck` clean, `npm test` 700 tests / 697 pass / 0 fail / 3 skipped.
+## Current (agent_b, branch agent/b-keep-going-default)
+- Keep-going default DONE in code+tests+docs: every chat now keeps going for 1 round unless explicitly switched off (see NOTES 2026-12-09). Committed on this branch, NOT yet pushed/merged.
+- Verify here: keep-going tests 18/18 pass. `npm run typecheck` panics in this sandbox (no /proc for typescript-go) and full `npm test` has 27-31 pre-existing env failures (bwrap/runner, same on clean tree). Re-run typecheck+suite on a normal host before merging.
 
 ## Next step
-- This record branch: NOTES (PR #146 + live results) + PLAN B5 tick, then PR+merge it. No other browser-container work remains.
+- Push agent/b-keep-going-default, open PR, merge once typecheck+suite pass on a normal host. Then redeploy dev if wanted (not done here).
 
 ## How to run / test
-- `npm run typecheck && npm test`. New secret: `scripts/setup-secrets.sh` creates secrets/browser_token (prod: deploy/production/secrets/browser_token manually, see docs/UPGRADING.md).
+- `npm run typecheck && npm test` (needs a normal host; this chat container lacks /proc + bwrap).
 
 ## Known / needs user
-- Push in this checkout works via git_push tool (no secrets/github_repo_api_key, so askpass recipe cannot run).
-- Residual: address guard does not re-check in-page links/redirects; no TTL sweep for browser sessions (close cleans up).
-- Dev test data left in dev-verify workspace: folder `browsertest/` with shot-c.png/shot-d.png (live check artifacts; delete only with user approval).
+- Android work: committed in worktree .tmp-android-wt as 1eb9025 (agent/b-android-mcp); duplicate stash@{0} "android-wip-agent_b-before-keepgoing-default" left in place in this repo. Do not pop it onto other branches.
+- Push works via git_push tool (no secrets/github_repo_api_key in this checkout).
+- Dev test data: folder `browsertest/` in dev-verify workspace (delete only with user approval).
