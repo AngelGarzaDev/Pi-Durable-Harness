@@ -2,10 +2,41 @@
 // The server sends `working` (a label string, or null when idle) with every view, computed from pi.live.run.
 // The page only shows or hides the indicator from that label; there is no local timer or optimistic flag,
 // so it cannot stay on after the run ends, is aborted, or the chat switches.
+// For the sidebar (SWI): the server tracks every chat's label the same way and sends it on each chat row
+// (`working`) plus a `chats-working` message ({id: label}) whenever any chat flips idle<->working. The
+// helpers below read those maps; they never invent state of their own.
 
 export const WORKING_FALLBACK = "Working…";
 
 // The text to show for a server working label. Anything that is not a non-empty string means idle.
 export function workingText(label) {
 	return typeof label === "string" && label.trim() ? label : null;
+}
+
+// The working label for one chat id from a server working map ({id: label} from `chats-working`, or the
+// map built by workingByIdFromChats). Ids arrive as JSON object keys (strings); a Map with numeric keys
+// is accepted too. Anything unusable is null (idle).
+export function workingLabelFor(workingById, id) {
+	if (!workingById || id === undefined || id === null) return null;
+	const value = workingById instanceof Map ? (workingById.get(id) ?? workingById.get(String(id))) : workingById[String(id)] ?? workingById[id];
+	return typeof value === "string" && value.trim() ? value : null;
+}
+
+// The working map implied by a `chats` message: chat id -> label for rows the server marked working.
+export function workingByIdFromChats(chats) {
+	const out = {};
+	if (!Array.isArray(chats)) return out;
+	for (const c of chats) {
+		if (!c || typeof c !== "object") continue;
+		const label = workingText(c.working);
+		if (label && c.id !== undefined && c.id !== null) out[String(c.id)] = label;
+	}
+	return out;
+}
+
+// True when any chat in a list is working (used for the folder-header dot when the working chat itself
+// is hidden by a collapsed folder or the preview limit — the row is not rendered, so mark the folder).
+export function folderHasWorking(chats, workingById) {
+	if (!Array.isArray(chats)) return false;
+	return chats.some((c) => c && workingLabelFor(workingById, c.id));
 }

@@ -2,12 +2,13 @@ import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { ConversationBusy } from "@earendil-works/pi-durable";
+import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { clampMaxContinues } from "./keep-going.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
 import { workingLabel } from "./working.js";
+import { WorkingTracker } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { readFile } from "node:fs/promises";
@@ -467,13 +468,29 @@ async function allConversations(): Promise<ConversationRecord[]> {
 // granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
 let folderPins: string[] = loadFolderPins(config.dataDir);
 
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string }[]; granted: string[]; pinned: string[]; mainId: number }> {
+// Working state for every chat (the sidebar indicator), tracked server-side from pi.live in one global
+// tracker shared by all sockets (SWI1 decision in NOTES). chatList() refreshes the watch set; flips are
+// broadcast to every socket as their boolean edge happens, not only when the list is re-sent.
+const workingTracker = new WorkingTracker(
+	{
+		watchDoc: (id) => harness.watchDoc(LiveDoc, id, context),
+		snapshotLive: (id) => harness.snapshot(LiveDoc, id, context),
+	},
+	(working) => {
+		const payload = JSON.stringify({ type: "chats-working", working });
+		for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
+	},
+);
+
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null }[]; granted: string[]; pinned: string[]; mainId: number }> {
 	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)));
+	await workingTracker.refresh(records.map((r) => r.id));
 	const chats = records.map((r) => ({
 		id: r.id,
 		title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
 		parentId: r.parent?.conversationId,
 		folder: chatFolders[String(r.id)] ?? "",
+		working: workingTracker.label(r.id),
 	}));
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
@@ -1411,6 +1428,7 @@ const shutdown = async () => {
 	force.unref();
 	for (const client of wss.clients) client.terminate();
 	server.close();
+	await workingTracker.stopAll().catch(() => {});
 	await mcp.stopAll().catch(() => {});
 	try {
 		await harness.close(context);

@@ -11,7 +11,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
@@ -355,6 +355,9 @@ splitEl.addEventListener("keydown", (e) => {
 let lastChats = [];
 let lastGranted = [];
 let lastPinned = [];
+// Server-tracked working labels by chat id (SWI): rebuilt from every `chats` message and replaced by
+// `chats-working` flips. Only rendering reads it; the browser never sets it from local guesses.
+let workingById = {};
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
@@ -364,6 +367,11 @@ function renderChats(chats, granted, pinned) {
 	for (const group of groups) {
 		const hasFolder = group.folder !== "";
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
+		// Which rows this group will actually render, so a working chat hidden by collapse/the preview
+		// limit can still mark its folder header instead of expanding anything unbidden (SWI1 decision).
+		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
+		const visibleIds = new Set(groupVisible.pairs.map(([c]) => c.id));
+		const hasHiddenWorking = group.chats.some((c) => !visibleIds.has(c.id) && workingLabelFor(workingById, c.id));
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
@@ -378,6 +386,13 @@ function renderChats(chats, granted, pinned) {
 				badge.textContent = " GitHub";
 				badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
 				h.append(badge);
+			}
+			if (hasHiddenWorking) {
+				const dot = document.createElement("span");
+				dot.className = "folder-working-dot";
+				dot.title = "A chat in this folder is working";
+				dot.setAttribute("aria-label", "A chat in this folder is working");
+				h.append(dot);
 			}
 			h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 			h.onclick = () => {
@@ -431,13 +446,22 @@ function renderChats(chats, granted, pinned) {
 			chatList.appendChild(row);
 		}
 		if (isCollapsed) continue;
-		const { pairs: visible, hidden } = visibleChatPairs(group.chats, openId, expanded.has(group.folder));
+		const { pairs: visible, hidden } = groupVisible;
 		for (const [c, child] of visible) {
 			const row = document.createElement("div");
 			row.className = "chat-row";
 			const b = document.createElement("button");
 			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "");
 			b.textContent = (child ? "↳ " : "") + c.title;
+			const wl = workingLabelFor(workingById, c.id);
+			if (wl) {
+				const dot = document.createElement("span");
+				dot.className = "chat-working-dot";
+				dot.title = wl;
+				dot.setAttribute("role", "status");
+				dot.setAttribute("aria-label", wl);
+				b.append(" ", dot);
+			}
 			b.title = c.title;
 			b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));
 			row.appendChild(b);
@@ -540,7 +564,12 @@ function handleMessage(e) {
 		ws.send(JSON.stringify({ type: "schedules" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
+		workingById = workingByIdFromChats(msg.chats);
 		renderChats(msg.chats, msg.granted, msg.pinned);
+	} else if (msg.type === "chats-working") {
+		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
+		workingById = msg.working ?? {};
+		if (lastChats.length) renderChats();
 	}
 	else if (msg.type === "voice") {
 		voiceOn(msg.available);
