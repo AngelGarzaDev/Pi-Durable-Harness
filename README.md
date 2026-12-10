@@ -443,7 +443,7 @@ PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml pull
 PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build
 ```
 
-If a pull is denied, no successful publish exists yet — build locally as above. The remaining
+Published `main`/`sha-<short>` preview images exist since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). If a pull is denied, build locally as above. The remaining
 auto-update pieces (release manifest, host-side updater with backup/health-gate/rollback, notify
 surface) are implemented (host updater `scripts/update.sh` with backup/health-gate/rollback,
 notify surface in Settings → About, systemd timer units in `deploy/systemd/`) and
