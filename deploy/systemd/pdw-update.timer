@@ -1,0 +1,13 @@
+# Weekly, jittered auto-update check (AU5). Persistent=true fires a missed
+# run at next boot if the host was off (e.g. powered down over the weekend).
+[Unit]
+Description=Weekly pi-durable-web auto-update check
+
+[Timer]
+OnCalendar=Mon *-*-* 04:30:00
+RandomizedDelaySec=1h
+Persistent=true
+Unit=pdw-update.service
+
+[Install]
+WantedBy=timers.target

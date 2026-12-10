@@ -1,0 +1,26 @@
+# pi-durable-web host auto-updater (AU5; docs/AUTO-UPDATE.md, decision D2/D3).
+# Runs scripts/update.sh ON THE DOCKER HOST — never inside the app containers
+# (no Docker socket in the stack; D4). Installed and enabled by the host owner
+# only; see deploy/systemd/README.md. Edit WorkingDirectory and the env file
+# path below to match where this checkout lives on the host.
+[Unit]
+Description=pi-durable-web auto-update (signed digest set, health-gated)
+Documentation=file:///opt/pi-durable-web/docs/AUTO-UPDATE.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The user that owns the checkout and may talk to the Docker daemon
+# (docker group, or root). Keeping backups/state under WorkingDirectory.
+User=pi-durable-web
+WorkingDirectory=/opt/pi-durable-web
+EnvironmentFile=-/etc/pdw-update.env
+# PDW_MANIFEST_URL, PDW_UPDATE_MODE (auto|notify|off), PDW_UPDATE_CHANNEL
+# (stable|main), PDW_PROJECT etc. come from the env file — see
+# deploy/systemd/pdw-update.env.example. In notify/off mode update.sh
+# refuses before touching Docker, so a timer in those modes only logs.
+ExecStart=/opt/pi-durable-web/scripts/update.sh --manifest ${PDW_MANIFEST_URL}
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min
