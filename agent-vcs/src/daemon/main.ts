@@ -36,6 +36,7 @@ import {
   createAvcdWorkspace,
   checkpointWorkspace,
   createTestTree,
+  createTestTreeFromManifest,
   deleteAvcdWorkspace,
   deleteTestTree,
   getAvcdWorkspace,
@@ -252,9 +253,13 @@ async function route(
   }
   if (method === "POST" && pathname === "/test-trees") {
     const body = parseJsonBody(bodyText);
+    if (typeof body.manifestHash === "string") {
+      const result = await createTestTreeFromManifest(deps, body.manifestHash);
+      return { status: 200, body: result };
+    }
     const entries = body.entries;
     if (!Array.isArray(entries)) {
-      throw usageError("POST /test-trees requires JSON {entries: [...]}");
+      throw usageError("POST /test-trees requires JSON {manifestHash} or {entries: [...]}");
     }
     for (const entry of entries as unknown[]) {
       if (
