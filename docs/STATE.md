@@ -437,3 +437,33 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   credential for `avc-trial` exports (both user terminal only);
   optional ff of `origin/feat/agent-vcs`. PR #251 untouched;
   prod 8787/8790 untouched; `origin/main` untouched.
+
+## agent_d follow-up — 3-workspace rehearsal + clean reseed (2026-12-10)
+
+- Ran the completable cut-over rehearsal on htpc (no LLM):
+  trial1/2/3 each wrote a distinct `docs/avc-rehearsal-N.md` in
+  its clone; checkpoint `record` made exactly one op each
+  (ops 1-3); `land` queued landings #1-#3 (snapshots 5/6/7,
+  base 1).
+- Real worker loop (`~/avc-trial/start-worker.sh`, remote test
+  trees, real app test command via `test-cmd.sh` = `npm test`)
+  landed all three sequentially (~2 min each): main clone
+  gained all three files; export worktree got commits
+  `e334815`/`6bec203`/`07cb624` (`avc: land trialN (#N)`) on
+  `6cbda6b`, status clean. Worker log: zero failed/EPIPE
+  warnings — the avcd-client fresh-connection fix held.
+- Teardown + reseed to a clean starting line: rehearsal
+  worker and daemon stopped; `ws`/`test`/`store`/`main`
+  datasets and the seed snapshot destroyed (only
+  `faststore/avc` remained); worktree `reset --hard 6cbda6b`;
+  new seed snapshot cloned to `store`+`main`; `init-store`
+  schema 2; `import --git-sha 6cbda6b...` -> main snapshot 1,
+  353 files, manifest `434dda1c...` (unchanged); `avcd setup`
+  holders; daemon restarted (health + sync OK); trial1/2/3
+  recreated empty, active, base 1 (snapshots 2/3/4).
+- Still gated on the user, unchanged: piagent LLM login
+  (`pi auth check` -> `not_ready`, `auth.json` 2 bytes) for a
+  real-LLM trial run; htpc GitHub push credential for
+  `avc-trial` branch exports; optional ff of
+  `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched;
+  prod 8787/8790 untouched; `origin/main` untouched.
