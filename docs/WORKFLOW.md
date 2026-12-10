@@ -42,3 +42,9 @@ A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The
 ## Rule update (user, 2026-12-05): agent_b merges to main after tests pass
 - agent_b: once `npm run typecheck && npm test` passes on the branch, open a PR into `main` and merge it yourself (merge commit, pinned head sha). No separate approval is needed.
 - Record the PR number and merge SHA in docs/NOTES.md. Do not force-push. If the merge is refused, record the blocker in docs/NOTES.md and docs/STATE.md and stop.
+
+## Rule update (user, 2026-12-10): long-lived feature branch for Agent VCS
+- `feat/agent-vcs` is a long-lived integration branch (agent_a) for the Agent VCS work (docs/AGENT-VCS.md). It is the one exception to "task branch -> PR -> main": avc task branches (`agent/a-avc-<task>`) merge into `feat/agent-vcs` only, locally, after `npm run typecheck && npm test` (main suite) plus the subpackage's own tests pass on the task branch. No PR is opened against `main` for this work until a phase gate passes (PLAN Agent VCS item); app-integration code additionally waits for T3.8 sign-off.
+- Small app fixes keep landing on `main` as before (all agents). agent_a merges `origin/main` INTO `feat/agent-vcs` periodically (merge commit, retest, resolve keeping both agents' entries) so the branch does not diverge; never rebase/force-push `feat/agent-vcs` once pushed, and never merge `feat/agent-vcs` into `main` before its phase gate.
+- Additive-only until Phase 3 integration tasks: Agent VCS code lives in the self-contained `agent-vcs/` subpackage; existing app/runner files are not edited by avc tasks until their card explicitly says to.
+- `docs/PLAN.md`, `docs/NOTES.md` and `docs/STATE.md` exist on every branch: `feat/agent-vcs` carries its own copies which evolve with the work, `main`'s copies evolve with small fixes, and the periodic main->feat merges reconcile them. On conflict keep both agents' entries (the established rule).
