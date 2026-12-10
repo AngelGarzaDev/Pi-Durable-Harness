@@ -46,6 +46,22 @@ test("Dockerfile does not set a file capability on bwrap (bwrap refuses non-setu
 	assert.match(dockerfile, /bubblewrap/, "bubblewrap is installed for the sandbox");
 });
 
+test("Dockerfile runner stage pins adb-mcp + Android SDK build-only (A1)", () => {
+	// Pinned versions + checksums (see src/android.ts); a silent upgrade would change the tool surface.
+	assert.match(dockerfile, /ARG ADB_MCP_VERSION=0\.25\.0/, "adb-mcp version pinned");
+	assert.match(dockerfile, /ARG ADB_MCP_SHA256_AMD64=3103faa0fc5841d726d5590a4c006a38c29767aa83346e27b7160048cb5b2e34/, "adb-mcp amd64 sha pinned");
+	assert.match(dockerfile, /ARG ADB_MCP_SHA256_ARM64=22d9e061f558bec9940bfb6a7953c7dff430b2a4db899404da2deedc05d17ef7/, "adb-mcp arm64 sha pinned");
+	assert.match(dockerfile, /ARG ANDROID_CMDLINE_TOOLS_VERSION=11076708/, "cmdline-tools pinned");
+	assert.match(dockerfile, /ARG ANDROID_CMDLINE_TOOLS_SHA256=2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258/, "cmdline-tools sha pinned");
+	assert.match(dockerfile, /ARG ANDROID_BUILD_TOOLS=35\.0\.0/, "build-tools pinned");
+	assert.match(dockerfile, /ARG ANDROID_PLATFORM=android-35/, "platform pinned");
+	assert.match(dockerfile, /openjdk-17-jdk-headless/, "JDK 17 installed");
+	assert.match(dockerfile, /\/usr\/local\/bin\/adb-mcp/, "adb-mcp installed to /usr/local/bin (NODE_RO in sandbox)");
+	assert.match(dockerfile, /\/usr\/lib\/android-sdk/, "SDK under /usr/lib/android-sdk (SYSTEM_RO in sandbox)");
+	assert.match(dockerfile, /sha256sum -c/, "binaries checksum-verified at build");
+	assert.match(dockerfile, /sdkmanager --sdk_root=\/usr\/lib\/android-sdk --install "platform-tools" "build-tools;\$\{ANDROID_BUILD_TOOLS\}" "platforms;\$\{ANDROID_PLATFORM\}"/, "only platform-tools/build-tools/platforms installed (build-only, no emulator/system-images)");
+});
+
 // AU1 (docs/AUTO-UPDATE.md): every image carries its build identity as OCI labels so the host
 // updater (AU3) and `docker image inspect` can tell what is running without a socket or login.
 function count(haystack: string, needle: string): number {
