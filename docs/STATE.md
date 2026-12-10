@@ -566,3 +566,30 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   for `avc-trial` branch exports; optional ff of
   `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched;
   prod 8787/8790 untouched; `origin/main` untouched.
+
+## agent_d follow-up — blocker recheck + GitHub SSH host-key probe on htpc (2026-12-10)
+
+- Re-checked user-gated blockers on htpc: piagent LLM login
+  still pending (`~/.pi/agent/auth.json` still 2 bytes,
+  mtime Dec 10 10:52; `pi auth check` requires a
+  provider/model argument). Daemon healthy
+  (`/health` parent `faststore/avc`); trial1/2/3 active,
+  base 1.
+- GitHub SSH probe: first `ssh -T git@github.com` failed
+  host-key verification (github.com absent from
+  `known_hosts`). `ssh-keyscan` Ed25519 fingerprint
+  `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`
+  was verified against GitHub's official published
+  fingerprints page before being trusted (my from-memory
+  expected suffix differed; the official docs value is
+  authoritative and matched the scan). Scanned key added
+  to piagent `known_hosts`.
+- With host key resolved, `ssh -o BatchMode=yes -T
+  git@github.com` -> `Permission denied (publickey)`,
+  exit 255: piagent's existing `id_ed25519` is not
+  authorized on GitHub. So the htpc push credential for
+  `avc-trial` exports (deploy key on the repo, or
+  registering a key) is still a user-provided gated item;
+  the host-key step is now done, auth remains.
+- Nothing pushed to any trial branch. PR #251 untouched;
+  prod 8787/8790 untouched; `origin/main` untouched.
