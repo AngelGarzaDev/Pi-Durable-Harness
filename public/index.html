@@ -30,6 +30,8 @@ button:focus-visible { outline: none; box-shadow: var(--focus); }
 button:disabled { opacity: .5; cursor: default; }
 button.linkish { background: none; border: 0; color: inherit; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
 button.linkish:hover { color: var(--text); background: none; }
+/* secondary text everywhere (hints, status lines, list empties): quieter than body text */
+.muted { color: var(--muted); }
 
 /* sidebar */
 #chats { width: 256px; flex: 0 0 auto; border-right: 1px solid var(--line); padding: 1rem .75rem; overflow-y: auto; background: var(--side); display: flex; flex-direction: column; gap: .4rem; }
@@ -50,27 +52,47 @@ button.linkish:hover { color: var(--text); background: none; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; width: min(48rem, 92vw); max-height: 88vh; }
-/* Settings dialog: unlock bar on top, sections in a left column. Gated areas are disabled while locked. */
-#globaldlg { width: min(60rem, 94vw); text-align: left; }
-.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
-.settings-head h2 { margin: 0; }
-.settings-intro { margin: .5rem 0 .75rem; font-size: .88rem; }
-.unlockbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .6rem .75rem; margin-bottom: .75rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+/* Settings dialog: unlock bar on top, sections in a left column. Gated areas are disabled while locked.
+   The dialog sizes to its panel (capped by the viewport) and the panel area scrolls, so short panels
+   like General do not sit in a tall mostly-empty box. */
+#globaldlg { width: min(58rem, 94vw); text-align: left; padding: 1.1rem 1.25rem; box-shadow: 0 24px 64px rgba(0, 0, 0, .55); }
+#globaldlg::backdrop { background: rgba(3, 5, 9, .62); backdrop-filter: blur(3px); }
+.settings-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
+.settings-head h2 { margin: 0; font-size: 1.12rem; }
+.settings-intro { margin: .45rem 0 .8rem; font-size: .88rem; }
+.unlockbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .55rem .8rem; margin-bottom: .9rem; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; flex: 0 0 auto; font-size: .88rem; }
 .unlockbar.open { border-color: #3d6b4f; background: #17251d; }
-.unlock-text { flex: 1 1 18rem; display: flex; flex-direction: column; gap: .15rem; font-size: .9rem; }
+.unlock-text { flex: 1 1 16rem; display: flex; flex-direction: column; gap: .1rem; }
 .unlockbar .keyrow { margin: 0; }
-.settings-body { display: flex; gap: 1rem; min-height: 0; }
-.settings-nav { display: flex; flex-direction: column; gap: .25rem; flex: 0 0 11rem; }
-.settings-nav button { text-align: left; background: transparent; border-color: transparent; color: var(--muted); font-size: .9rem; }
+.settings-body { display: flex; gap: 1.35rem; flex: 1 1 auto; min-height: 0; }
+.settings-nav { display: flex; flex-direction: column; gap: .2rem; flex: 0 0 12.5rem; border-right: 1px solid var(--line); padding-right: 1.1rem; }
+.settings-nav button { text-align: left; background: transparent; border-color: transparent; color: var(--muted); font-size: .9rem; padding: .5rem .7rem; border-radius: 8px; }
 .settings-nav button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
-.settings-nav button.active { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
-.settings-panels { flex: 1 1 auto; min-width: 0; overflow-y: auto; max-height: 62vh; padding-right: .25rem; }
-.settings-panel h3 { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: .25rem 0 .5rem; }
-.settings-panel h4 { font-size: .85rem; font-weight: 600; margin: .75rem 0 .35rem; }
-.settings-panel .hint { font-size: .85rem; margin: .25rem 0 .6rem; }
-.settings-form { display: flex; flex-direction: column; gap: .15rem; margin: 0 0 .75rem; }
-.settings-form label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .35rem .5rem; border-radius: 8px; }
-.settings-form label:hover { background: var(--ghost-hover); }
+/* the current section reads like the active chat in the sidebar: accent tint, not just hover */
+.settings-nav button.active { background: rgba(122, 162, 247, .14); border-color: transparent; color: var(--text); font-weight: 600; }
+.settings-panels { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding-right: .4rem; }
+.settings-panel { max-width: 35rem; padding-bottom: .25rem; }
+.settings-panel h3 { font-size: 1rem; font-weight: 600; color: var(--text); margin: .1rem 0 .35rem; }
+.settings-panel h3:not(:first-child) { margin-top: 1.3rem; padding-top: 1.05rem; border-top: 1px solid var(--line); }
+.settings-panel h4 { font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 1.1rem 0 .4rem; }
+.settings-panel .hint { font-size: .85rem; line-height: 1.5; margin: 0 0 .8rem; }
+.settings-panel p { line-height: 1.5; }
+.settings-panel a { color: var(--accent); text-underline-offset: 2px; }
+.settings-panel pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: .6rem .75rem; overflow: auto; font-size: .8rem; }
+.settings-form { display: flex; flex-direction: column; gap: .3rem; margin: 0 0 .9rem; }
+/* label/control rows align in two columns; switch rows (checkbox + text) stay a single row */
+.settings-form label { display: grid; grid-template-columns: minmax(8.5rem, 11rem) minmax(0, 1fr); align-items: center; column-gap: .85rem; padding: .3rem 0; min-width: 0; }
+.settings-form label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: .55rem; }
+.settings-form .fctrl { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-width: 0; }
+.settings-form .fctrl select { flex: 1 1 12rem; min-width: 0; max-width: 24rem; }
+.settings-form .fctrl input[type="number"] { width: 8.5rem; max-width: 100%; }
+.settings-form label > select, .settings-form label > input:not([type="checkbox"]) { width: 100%; max-width: 21rem; min-width: 0; justify-self: start; }
+.settings-form .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .35rem; }
+.settings-form .row > input { flex: 1 1 11rem; min-width: 0; }
+.settings-form .row > button { flex: 0 0 auto; }
+/* one primary action per form, the same accent as New chat and Send */
+.settings-form button[type="submit"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+.settings-form button[type="submit"]:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
 /* checkboxes are switches, same as the Chat options popover */
 .settings-form input[type="checkbox"], #chatsettings .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4152; cursor: pointer; transition: background .15s; }
 .settings-form input[type="checkbox"]::after, #chatsettings .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: 50%; background: #e6e8ee; transition: transform .15s; }
@@ -83,22 +105,25 @@ fieldset:disabled { opacity: .5; }
 fieldset:disabled button, fieldset:disabled input { cursor: not-allowed; }
 .item-list { list-style: none; padding: 0; margin: 0 0 .6rem; }
 .item-list li { padding: .3rem 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
-.newkey { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; margin-top: .5rem; }
+.newkey { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .6rem; margin-top: .5rem; background: var(--panel-2); }
+.newkey input { width: 100%; box-sizing: border-box; margin: .2rem 0 .5rem; }
 @media (max-width: 760px) {
-  .settings-body { flex-direction: column; }
-  .settings-nav { flex-direction: row; flex-wrap: wrap; flex-basis: auto; }
-  .settings-panels { max-height: none; }
+  .settings-body { flex-direction: column; gap: .8rem; }
+  /* sections become one scrollable row of chips instead of a wrapped block */
+  .settings-nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 .6rem; }
+  .settings-nav button { flex: 0 0 auto; white-space: nowrap; }
+  .settings-panels { flex: 1 1 auto; min-height: 0; padding-right: 0; }
+  /* label above its control on narrow panels */
+  .settings-form label { grid-template-columns: 1fr; row-gap: .3rem; }
 }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
-/* Global settings: tall on desktop, shrinks with the viewport on small screens.
-   The header and Close button stay put; the middle scrolls. */
-#globaldlg { height: min(90vh, 60rem); max-height: calc(100dvh - 1.5rem); width: min(56rem, 94vw); padding: 1rem 1.2rem; box-sizing: border-box; }
+/* Global settings: height fits the open panel up to the viewport cap; the header, intro and
+   unlock bar stay put and the panel area scrolls (short panels no longer leave dead space). */
+#globaldlg { max-height: calc(100dvh - 2rem); box-sizing: border-box; }
 /* flex only while open: a plain display rule here would override the browser's hidden state for closed dialogs */
 #globaldlg[open] { display: flex; flex-direction: column; }
-#globaldlg > h2, #globaldlg > .muted { flex: 0 0 auto; }
-#globaldlg > form, #globaldlg > details { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-#globaldlg > p:last-child { flex: 0 0 auto; margin: .6rem 0 0; text-align: right; }
-@media (max-width: 40rem) { #globaldlg { height: calc(100dvh - 1.5rem); width: 96vw; padding: .8rem; } }
+#globaldlg > .settings-head, #globaldlg > .settings-intro { flex: 0 0 auto; }
+@media (max-width: 40rem) { #globaldlg { width: 96vw; padding: .85rem .9rem; max-height: calc(100dvh - 1rem); } }
 dialog h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 #wsdelete { color: #f08c8c; border-color: #58461c; }
 #wsfooter { position: sticky; bottom: -1rem; margin: 1rem -1rem -1rem; padding: .75rem 1rem; background: var(--panel); border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
@@ -169,11 +194,8 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* The update bar must obey the hidden attribute. Its display is set here, not inline, because an inline display beats [hidden]. */
 [hidden] { display: none !important; }
 #updatebar { background:#4a3b00;color:#fff3c4;padding:.4rem .75rem;border-radius:4px;margin-bottom:.5rem;display:flex;gap:.75rem;align-items:center; }
-#settings { margin: 0 0 .5rem; display: flex; gap: .6rem .9rem; align-items: center; flex-wrap: wrap; color: var(--muted); font-size: .85rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem .7rem; }
-#settings label { display: flex; align-items: center; gap: .4rem; }
-#settings select, #settings input { padding: .3rem .5rem; }
-#settings input { width: 8rem; }
-#settings button { padding: .3rem .7rem; }
+/* (The General form used to be a boxed inline bar, #settings.panel/border/padding; inside the
+   Settings panels it is now a plain .settings-form like every other form there.) */
 #settings-msg { color: var(--muted); }
 /* Chat options: a popover under its header button. It is a <details>, so it opens without script; app.js only closes it on an outside click or Escape. */
 #chatsettings { position: relative; flex: none; }
@@ -533,10 +555,10 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <section class="settings-panel" data-panel="general">
         <h3>Model and limits</h3>
         <form id="settings" class="settings-form">
-          <label>Model <select id="model"></select> <span id="modelprovider" class="muted"></span></label>
-          <label>Thinking <select id="thinking"></select></label>
-          <label>Compact at <input id="limit" type="number" step="1000"> tokens</label>
-          <label>Max tool rounds <input id="maxturns" type="number" min="1" step="1" style="width:6rem"></label>
+          <label><span class="flabel">Model</span><span class="fctrl"><select id="model"></select> <span id="modelprovider" class="muted"></span></span></label>
+          <label><span class="flabel">Thinking</span><span class="fctrl"><select id="thinking"></select></span></label>
+          <label><span class="flabel">Compact at</span><span class="fctrl"><input id="limit" type="number" step="1000"> <span class="muted">tokens</span></span></label>
+          <label><span class="flabel">Max tool rounds</span><span class="fctrl"><input id="maxturns" type="number" min="1" step="1"></span></label>
           <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
         </form>
       </section>
@@ -544,7 +566,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <h3>Voice server</h3>
         <form id="audioform" class="settings-form">
           <fieldset data-gated disabled>
-            <label>Voice server (audio.cpp) <input id="audiourl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
+            <label><span class="flabel">Voice server (audio.cpp)</span> <input id="audiourl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
             <div class="row"><button type="submit">Save</button> <span id="audiomsg2" class="muted"></span></div>
           </fieldset>
           <p class="muted hint">Empty turns voice off. Saved here, it overrides the AUDIO_URL default. Takes effect at once.</p>
@@ -554,7 +576,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <form id="voicekeyform" class="settings-form">
           <fieldset data-gated disabled>
             <ul id="voicekeys" class="item-list"></ul>
-            <label>New key label <input id="voicelabel" maxlength="60" placeholder="e.g. Home Assistant (kitchen)" size="30" autocomplete="off"></label>
+            <label><span class="flabel">New key label</span> <input id="voicelabel" maxlength="60" placeholder="e.g. Home Assistant (kitchen)" size="30" autocomplete="off"></label>
             <div class="row"><button type="submit">Create key</button> <span id="voicemsg" class="muted"></span></div>
           </fieldset>
         </form>
@@ -570,7 +592,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <p class="muted hint">Current key: <span id="keysource">checking…</span>. The key is never shown again.</p>
         <form id="keyform" class="settings-form">
           <fieldset data-gated disabled>
-            <div class="row"><label>Provider <select id="keyprovider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="meta">Meta (Muse)</option></select></label></div>
+            <div class="row"><label><span class="flabel">Provider</span> <select id="keyprovider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="meta">Meta (Muse)</option></select></label></div>
             <div class="row">
               <input id="keyinput" type="password" autocomplete="off" placeholder="sk-ant-… (stored in this app's data)" aria-label="Provider key">
               <button type="submit">Save key</button>
