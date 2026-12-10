@@ -23,6 +23,14 @@ import {
   usageError,
 } from "../core/errors.js";
 import { createSnapshotAsync, recordChangesAsync, workspaceStatus } from "../core/record.js";
+import {
+  formatLandingText,
+  getLanding,
+  landingToJson,
+  submitLanding,
+  waitForLanding,
+  type LandingRow,
+} from "../core/land.js";
 import { restoreWorkspace } from "../core/restore.js";
 import { whyLine } from "../core/why.js";
 import { diffSnapshots, listOperations, operationsForPath, showOperation, type OperationRow } from "../core/history.js";
@@ -351,12 +359,65 @@ export function buildProgram(): Command {
       }
     });
 
-  addWs(addJson(program.command("land").description("snapshot and queue a landing (Phase 3)")))
-    .action(placeholder("land"));
+  const landCmd = addWs(addJson(program.command("land").description("snapshot and queue a landing")));
+  landCmd.action(async (options: { json?: boolean; ws?: string }) => {
+    const cfg = readConfig();
+    const store = requireStore(cfg);
+    const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
+    const result = await submitLanding(store, resolved.path, resolved.workspace, {
+      actor: cfg.actor,
+      maxFileBytes: cfg.maxFileBytes,
+      avcdSocket: cfg.avcdSocket,
+      avcdToken: cfg.avcdToken,
+    });
+    if (result.kind === "nothing-to-land") {
+      if (options.json) {
+        console.log(JSON.stringify({
+          workspace: resolved.workspace.name,
+          nothingToLand: true,
+          snapshotId: result.snapshotId,
+        }, null, 2));
+      } else {
+        console.log("nothing to land");
+      }
+      return;
+    }
+    if (options.json) {
+      console.log(JSON.stringify(landingToJson(store, result.landing), null, 2));
+    } else {
+      console.log(formatLandingText(store, result.landing));
+    }
+  });
 
-  addJson(program.command("land-status").description("a landing's status (Phase 3)")
-    .argument("[id]").option("--wait", "block until landed, conflict or failed"))
-    .action(placeholder("land-status"));
+  const landStatusCmd = addJson(program.command("land-status").description("a landing's status")
+    .argument("[id]").option("--wait", "block until landed, conflict or failed"));
+  landStatusCmd.action(async (idArg: string | undefined, options: { json?: boolean; wait?: boolean }) => {
+    const cfg = readConfig();
+    const store = requireStore(cfg);
+    let id: number | undefined;
+    if (idArg !== undefined) {
+      id = Number(idArg);
+      if (!Number.isInteger(id) || id <= 0) {
+        throw usageError(`invalid landing id: ${idArg}`);
+      }
+    }
+    let landing: LandingRow;
+    if (options.wait) {
+      landing = await waitForLanding(store, id);
+    } else {
+      const db = openStoreDatabase(store);
+      try {
+        landing = getLanding(db, id);
+      } finally {
+        db.close();
+      }
+    }
+    if (options.json) {
+      console.log(JSON.stringify(landingToJson(store, landing), null, 2));
+    } else {
+      console.log(formatLandingText(store, landing));
+    }
+  });
 
   addWs(addJson(program.command("rebase").description("merge current main into the workspace (Phase 3)")))
     .action(placeholder("rebase"));
