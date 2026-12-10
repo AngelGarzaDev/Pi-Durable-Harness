@@ -103,3 +103,34 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
 - Pushed to origin `agent/d-avc-feat-push` only; origin `feat/agent-vcs`
   still needs the user fast-forward (feat branch not pushable via tool).
   Prod 8787/8790 untouched.
+
+### agent_d — existing-dataset-root host testing + end-to-end ZFS smoke (2026-12-10)
+
+- Decision (user): the existing `faststore/avc` dataset is the root for host
+  testing; all test datasets are subdatasets of it. No sudoers helper.
+- Probe on htpc: a fresh subdataset mountpoint is `root:root 755` (piagent
+  write denied, setfacl denied), but a clone of a snapshot of `faststore/avc`
+  inherits the root inode ownership + ACLs and **is** piagent-writable.
+- Procedure used (now AGENT-VCS amendment 7): snapshot `faststore/avc`,
+  clone it to `<parent>/store` + `<parent>/main` as piagent via the
+  `sudo -n zfs` wrapper; `avcd setup` skipped the existing datasets and
+  created only the `ws`/`test` holders.
+- End-to-end smoke passed: init-store (schema 2) → import 3 files → avcd
+  health + `POST /main/sync` → `ws create` via CLI remote → modify + rename
+  + add in the ws mount → checkpoint-diff record produced exactly 4 ops
+  (write new.txt, write hello.txt, delete sub/world.md, write
+  sub/renamed.md), second record: no changes → abandon + `DELETE
+  /workspaces/one` OK (dataset gone) → `POST /test-trees` with an empty
+  candidate applied the candidate diffs on real ZFS (main files removed).
+- Bug found by the smoke and fixed (98ec83e, merged b6807e1): `zfs clone
+  -o mountpoint=…` already mounts, so `Zfs.mount()` is now idempotent
+  (checks `zfs get mounted` first); zfs tests 9 pass (1 AVC_ZFS_IT skip).
+- Minor wart noted: CLI `ws create` requires `--actor`/`--path` even on the
+  remote path (parser-level `requiredOption`); harmless, left as-is.
+- Cleanup: all seeded datasets destroyed (only `faststore/avc` remains);
+  empty `main`/`store` mountpoint dirs removed by piagent; empty
+  root-owned `ws-mounts/_test` dirs remain (`sudo rm -rf
+  /mnt/faststore/avc/ws-mounts` by the owner if tidiness is wanted).
+- For a permanent layout the owner may pre-create `store`/`main` once and
+  chown/setfacl their roots to piagent before first snapshot (amendment 7).
+  Prod 8787/8790 untouched.
