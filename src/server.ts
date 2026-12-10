@@ -62,8 +62,6 @@ type ClientMessage =
 	| { type: "voice-tts"; text: string }
 	| { type: "audio-url"; url: string }
 	| { type: "abort" }
-	| { type: "compact"; instructions?: string }
-	| { type: "reset"; handoff?: string }
 	| { type: "fork"; entryId: number }
 	| { type: "delete"; conversationId: number | string }
 	| { type: "new"; folder?: string }
@@ -925,10 +923,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				send(await chatList());
 			} else if (msg.type === "abort") {
 				await active.abort(context);
-			} else if (msg.type === "reset") {
-				// Starts a new context in this chat. Older messages stay in storage but the model no longer sees them.
-				const handoff = typeof msg.handoff === "string" && msg.handoff.trim() ? msg.handoff.trim() : undefined;
-				await active.reset(handoff, context);
 			} else if (msg.type === "fork") {
 				// Branch: a new chat with the history up to and including entryId, then switch to it.
 				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
@@ -1281,8 +1275,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), on));
 				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for chat ${active.id}` });
 				broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on });
-			} else if (msg.type === "compact") {
-				await active.compact(typeof msg.instructions === "string" ? msg.instructions : undefined, context);
 			} else if (msg.type === "build-status") {
 				send({ type: "build", id: BUILD_ID });
 			} else if (msg.type === "auth-status") {

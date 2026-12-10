@@ -100,12 +100,7 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 - **Steer** adds your message to an answer that is still in progress. It joins after the current tool step
   finishes; the answer does not stop. The button's tooltip says the same.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
-- **New context** starts a fresh context. Earlier messages stay visible, but the model stops seeing them. You can
-  include a handoff summary.
-- **Compact** summarizes older messages to free room in the context. With **Fold context** on
-  (the default) folding replaces compaction for that chat — turn folding off to use compaction,
-  which then also runs automatically when the context nears its limit.
-- **Chat stats:** the row under the composer shows that chat's billed usage as you go — ↑ input
+- **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
   tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, and ctx %
   of the chat's context limit. Hover for exact numbers, including the model window.
 - **Abort** stops the current run.

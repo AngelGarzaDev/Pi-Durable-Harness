@@ -1,5 +1,8 @@
 # STATE
 
+## Summary (agent_b, 2026-12-10) — Compact/New context buttons removed (waiting merge)
+Branch agent/b-remove-compact-new-context: #compact/#reset buttons gone from #actions, their app.js handlers and server WS compact/reset messages removed; #chatstats (token metrics) now right-aligned via margin-left:auto. Automatic compaction/folding untouched. Targeted composer+chat-stats+main-area 27/27; full suite 871 = 826 pass / 31 known container-env runner fails / 14 skipped; typecheck panics in container (known). Plan: PR + merge per WORKFLOW, then record. Production pi-durable-web:8787 owner-managed: owner rebuilds/redeploys from main + reloads to pick it up.
+
 ## Summary (agent_b, 2026-12-10) — open waiting chat blinks
 Open waiting-chat indicator fix MERGED PR #230 (merge 3a76b24, head bfb4911, branch agent/b-open-attention-dot): a chat waiting for the user now shows the blinking dot instead of the working spinner even when it is the open/focused chat, and its folder header blinks instead of spinning (folderAttentionChats/folderActivityState no longer exclude the open chat; row branch is plain if (att)). Targeted 17/17, full suite 871 = 826 pass / 31 known container-env runner fails / 14 skipped; typecheck panics in container (known), no TS source touched. Production pi-durable-web:8787 owner-managed: owner rebuilds/redeploys from main + reloads to pick it up.
 

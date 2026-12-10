@@ -352,11 +352,9 @@ body:not(.busy) #steer, body:not(.busy) #stop { display: none; }
 #f .voicebtn.recording { background: #7a2e2e; color: #fff; border-color: transparent; }
 html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 .speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: .75rem; background: transparent; border-color: transparent; color: var(--muted); }
-/* the row under the box: a hint on the left, session actions as plain text buttons on the right */
+/* the row under the box: a hint and voice status on the left, token metrics (#chatstats) on the right */
 #actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: #6b7280; font-size: .75rem; }
-#actions .hint { margin-right: auto; }
-#actions button { padding: .15rem .5rem; border: 0; background: none; color: var(--muted); font-size: .75rem; }
-#actions button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+#actions #chatstats { margin-left: auto; }
 
 @media (max-width: 760px) {
   body { flex-direction: column; height: auto; min-height: 100%; }
@@ -718,8 +716,6 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <span class="hint muted">Enter to send · Shift+Enter for a new line</span>
     <span id="audiomsg" class="voicectl" role="status"></span>
     <span id="chatstats" class="muted" role="status"></span>
-    <button type="button" id="compact" title="Summarize older messages to free up room">Compact</button>
-    <button type="button" id="reset" title="Start a fresh context. Old messages stay visible but Claude stops seeing them.">New context</button>
   </div>
 </div>
 <script type="module" src="chat-width.js"></script>
