@@ -1,7 +1,7 @@
 # STATE
 
 ## Summary (agent_b, 2026-12-10) — Android MCP
-Android Gradle MCP A1-A4 DONE on branch agent/b-android-mcp (commits 1eb9025, ddd5a77, 2557b5e, plus merge of origin/main bfd35f0 to resolve PR #218 conflicts): runner stdio server `android` (adb-mcp 0.25.0, 14-tool Gradle allowlist, build-only, no device/emulator), SDK/JDK pinned in runner image, per-folder opt-in via enabledMcp like REA. Typecheck clean on TrueNAS, targeted tests 16/16, live fixture assembleDebug built app-debug.apk on dev-verify (pi-durable-web-dev-verify). PR #218 merge sha to be recorded in a follow-up docs commit after merge. See NOTES 2026-12-09 Android entries.
+Android Gradle MCP A1-A4 DONE on branch agent/b-android-mcp (commits 1eb9025, ddd5a77, 2557b5e, plus merge of origin/main bfd35f0 to resolve PR #218 conflicts): runner stdio server `android` (adb-mcp 0.25.0, 14-tool Gradle allowlist, build-only, no device/emulator), SDK/JDK pinned in runner image, per-folder opt-in via enabledMcp like REA. Typecheck clean on TrueNAS, targeted tests 16/16, live fixture assembleDebug built app-debug.apk on dev-verify (pi-durable-web-dev-verify). Merged to main as PR #218, merge commit 53e6d65 (head 1ee196d; typecheck clean, full suite on TrueNAS docker: 868 tests, 856 pass, 0 fail, 12 skipped). See NOTES 2026-12-09 Android entries.
 
 
 ## Summary (agent_a, 2026-12-10)
