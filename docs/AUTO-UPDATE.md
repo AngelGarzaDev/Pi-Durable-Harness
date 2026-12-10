@@ -1,7 +1,7 @@
 # Auto updates
 
 Status (2026-12-10, agent_c): AU1 (version identity) and AU2 (GHCR publishing +
-compose.registry.yaml) implemented; AU3 (host updater: pure planner in src/update-plan.ts + scripts/update.sh with cosign verify, backup, digest-pinned compose, health gate, rollback) implemented; AU4 (notify surface, src/update-check.ts read-only poller + Settings About status, no apply path) implemented; AU5 (systemd timer units in deploy/systemd/: pdw-update.service oneshot host-side + pdw-update.timer weekly/persistent, env-file driven, owner opt-in install — merging does not enable anything) implemented; AU6 not yet. Defaults D1–D6 from
+compose.registry.yaml) implemented; AU3 (host updater: pure planner in src/update-plan.ts + scripts/update.sh with cosign verify, backup, digest-pinned compose, health gate, rollback) implemented; AU4 (notify surface, src/update-check.ts read-only poller + Settings About status, no apply path) implemented; AU5 (systemd timer units in deploy/systemd/: pdw-update.service oneshot host-side + pdw-update.timer weekly/persistent, env-file driven, owner opt-in install — merging does not enable anything) implemented; AU6 (runbook in docs/UPGRADING.md: manifest fields manualActionRequired/dataVersion/minFromVersion/composeDiffNotes, main-channel soak checklist on a dev slot before prod opt-in, rollback drill, disk-prune notes) implemented. Defaults D1–D6 from
 the design below were adopted 2026-12-10 so work proceeds unattended — the owner may
 override any of them in chat. Production (`pi-durable-web` on 8787) stays
 owner-managed manual until the owner opts a stack in.

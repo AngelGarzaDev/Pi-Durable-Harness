@@ -445,7 +445,12 @@ PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml up -d -
 
 If a pull is denied, no successful publish exists yet — build locally as above. The remaining
 auto-update pieces (release manifest, host-side updater with backup/health-gate/rollback, notify
-surface) are designed in [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md). Until the owner opts a stack
+surface) are implemented (host updater `scripts/update.sh` with backup/health-gate/rollback,
+notify surface in Settings → About, systemd timer units in `deploy/systemd/`) and
+designed in [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook — manifest
+fields (`manualActionRequired`, `dataVersion`, `minFromVersion`), rollback drill, disk
+pruning, and the `main`-channel soak checklist — is in [docs/UPGRADING.md](docs/UPGRADING.md).
+Until the owner opts a stack
 in, production keeps updating manually as above.
 
 ## Running without Docker
