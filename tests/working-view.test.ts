@@ -77,3 +77,15 @@ test("the sidebar renders the working marker and handles chats-working flips (SW
 	assert.match(html, /\.chat-working-dot/, "spinner dot CSS exists");
 	assert.match(html, /\.folder-working-dot/, "folder dot CSS exists");
 });
+
+test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /className = "chat-title"/, "chat and folder labels render in a truncating span");
+	assert.ok(app.indexOf("b.append(name)") > -1 && app.indexOf("b.append(name)") < app.indexOf("b.append(dot)"), "dot is a flex sibling after the title span, not inline text after it");
+	const html = readFileSync(join(dir, "index.html"), "utf8");
+	assert.match(html, /#chats button\.chat \{ display: flex/, "chat button is a flex row");
+	assert.match(html, /#chats \.chat-title \{[^}]*min-width: 0[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/, "title span truncates");
+	assert.match(html, /\.chat-working-dot \{[^}]*flex: 0 0 auto/, "dot never shrinks");
+	assert.match(html, /\.folder-working-dot \{[^}]*flex: 0 0 auto/, "folder dot never shrinks");
+});
