@@ -54,7 +54,7 @@ A review of the security hardening is in [docs/REVIEW-2026-11-22.md](docs/REVIEW
 
 ## Container user
 
-Both containers run as the user ID and group ID of the account that ran `scripts/setup-secrets.sh` (recorded in
+All four containers run as the user ID and group ID of the account that ran `scripts/setup-secrets.sh` (recorded in
 `.env`), not a fixed ID. This keeps the secret files mode 600 and owned by you. The runner therefore shares your
 user ID, so a compromised runner has the same file access as you inside the workspace volume and the container.
 Its isolation comes from the container boundary (read-only root, no capabilities, no credentials, internal
