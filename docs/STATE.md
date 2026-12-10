@@ -1,5 +1,8 @@
 # STATE
 
+## Summary (agent_c, 2026-12-10) — Settings dialog polish
+Settings polish MERGED PR #232 (merge 9d30cef, head e368964, branch agent/c-settings-polish) per user request "settings page is not pleasant to look at": global #globaldlg only (workspace dialog untouched), CSS+small markup, no JS behaviour, ids/nav/panels preserved. .muted now var(--muted) once; dialog fits panel to calc(100dvh-2rem) with panels scrolling full height (no 90vh/62vh dead space); active nav accent tint distinct from hover; h3 readable titles / h4 quiet eyebrows; General form unboxed; label/control grid with flex-fill controls, accent submit. Targeted settings tests 31/31; full suite 875 = 829 pass / 32 runner-bwrap env fails / 14 skipped, none settings-related. Visual recheck: owner redeploy from main + reload. Production pi-durable-web:8787 owner-managed, untouched.
+
 ## Summary (agent_b, 2026-12-10) — open waiting chat blinks
 Open waiting-chat indicator fix MERGED PR #230 (merge 3a76b24, head bfb4911, branch agent/b-open-attention-dot): a chat waiting for the user now shows the blinking dot instead of the working spinner even when it is the open/focused chat, and its folder header blinks instead of spinning (folderAttentionChats/folderActivityState no longer exclude the open chat; row branch is plain if (att)). Targeted 17/17, full suite 871 = 826 pass / 31 known container-env runner fails / 14 skipped; typecheck panics in container (known), no TS source touched. Production pi-durable-web:8787 owner-managed: owner rebuilds/redeploys from main + reloads to pick it up.
 
