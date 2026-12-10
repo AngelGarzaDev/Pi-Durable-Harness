@@ -236,6 +236,7 @@ The commands, flags, variables and endpoints below are the contract between task
 | `AVCD_SOCKET` | CLI, extension | avcd's Unix socket. Set: Phase 2 behavior is on | none |
 | `AVCD_TOKEN` | CLI, avcd | Shared secret, sent as `Authorization: Bearer` | none |
 | `AVC_ZFS_PARENT` | avcd | Parent dataset, e.g. `tank/avc` | required for avcd |
+| `AVC_ZFS_BIN` | avcd | zfs executable avcd runs; use a wrapper script (no arguments) for e.g. `sudo -n zfs` when avcd is not root | `zfs` |
 | `AVC_WS_MOUNT_ROOT` | avcd | Host directory where workspace clones mount | required for avcd |
 | `AVC_TEST_CMD` | worker | Shell command that tests a candidate tree; exit 0 means pass | required for worker |
 | `AVC_TEST_TIMEOUT_SEC` | worker | Test time limit in seconds | 1800 |
