@@ -1,20 +1,309 @@
 #!/usr/bin/env node
 /**
- * avcd entry point.
+ * avcd entry point (docs/AGENT-VCS.md T2.2/T2.3).
  *
- * `avcd setup` creates the dataset tree under AVC_ZFS_PARENT (T2.2).
- * The HTTP daemon itself is built in T2.3; until then the bare command
- * exits 5 like the scaffold did.
+ * `avcd setup` creates the dataset tree under AVC_ZFS_PARENT.
+ * Bare `avcd` runs the HTTP daemon on the AVCD_SOCKET unix socket:
+ * bearer-token auth (AVCD_TOKEN), JSON bodies up to 1 MB, errors as
+ * `{error:{code,message}}` with status 400/401/404/409/500, one log
+ * line per request on stdout. A lock file next to the socket enforces
+ * a single instance; stale sockets/locks from dead processes are
+ * taken over. The socket is chmod 0660 after listen.
  */
-import { readConfig, requireStore, requireZfsParent } from "../core/config.js";
-import { AvcError, formatAvcError } from "../core/errors.js";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  readConfig,
+  requireStore,
+  requireWsMountRoot,
+  requireZfsParent,
+} from "../core/config.js";
+import { AvcError, conflictError, formatAvcError, usageError } from "../core/errors.js";
 import { setupDatasets, type AvcdDeps } from "./ops.js";
 import { Zfs } from "./zfs.js";
 
+const MAX_BODY_BYTES = 1_000_000;
+
+export interface AvcdServerOpts {
+  deps: AvcdDeps;
+  token: string | null;
+  logger?: (line: string) => void;
+}
+
+export interface AvcdServerHandle {
+  server: Server;
+  readonly socketPath: string | null;
+  readonly lockPath: string | null;
+  listen(socketPath: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Lock paths currently held by this process (same-pid second instance guard). */
+const heldLockPaths = new Set<string>();
+
+/** Create the lock file (`<socket>.lock`, wx) holding our pid; returns its fd. */
+function acquireDaemonLock(lockPath: string): number {
+  const key = resolve(lockPath);
+  if (heldLockPaths.has(key)) {
+    throw conflictError(`avcd already running (lock ${lockPath})`, "daemon_running");
+  }
+  if (existsSync(lockPath)) {
+    let pid = Number.NaN;
+    try {
+      pid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
+    } catch {
+      pid = Number.NaN;
+    }
+    if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && pidAlive(pid)) {
+      throw conflictError(
+        `avcd already running (pid ${pid}, lock ${lockPath})`,
+        "daemon_running",
+      );
+    }
+    try {
+      unlinkSync(lockPath); // stale lock from a dead process
+    } catch {
+      // raced removal; the wx create below still guards us
+    }
+  }
+  const fd = openSync(lockPath, "wx");
+  try {
+    writeFileSync(fd, `${process.pid}\n`);
+    fsyncSync(fd);
+  } catch (err) {
+    try {
+      closeSync(fd);
+    } catch {
+      // already closed
+    }
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      // best effort
+    }
+    throw err;
+  }
+  heldLockPaths.add(key);
+  return fd;
+}
+
+function releaseDaemonLock(lockPath: string, fd: number): void {
+  heldLockPaths.delete(resolve(lockPath));
+  try {
+    closeSync(fd);
+  } catch {
+    // already closed
+  }
+  try {
+    if (readFileSync(lockPath, "utf8").trim() === String(process.pid)) {
+      unlinkSync(lockPath);
+    }
+  } catch {
+    // lock file already gone
+  }
+}
+
+function statusForError(err: AvcError): number {
+  switch (err.exitCode) {
+    case 1:
+      return 400;
+    case 2:
+      return 404;
+    case 3:
+      return 409;
+    default:
+      return 500;
+  }
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+function sendError(res: ServerResponse, status: number, code: string, message: string): void {
+  sendJson(res, status, { error: { code, message } });
+}
+
+/** Drain a request body, enforcing the 1 MB limit (oversize bodies are discarded, then rejected). */
+function readBody(req: IncomingMessage): Promise<Buffer> {
+  return new Promise((resolvePromise, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let tooLarge = false;
+    req.on("data", (chunk: Buffer) => {
+      if (tooLarge) return;
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (tooLarge) {
+        reject(usageError(`request body too large (limit ${MAX_BODY_BYTES} bytes)`));
+      } else {
+        resolvePromise(Buffer.concat(chunks));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+interface RouteResult {
+  status: number;
+  body: unknown;
+}
+
+async function route(deps: AvcdDeps, method: string, pathname: string): Promise<RouteResult> {
+  if (method === "GET" && pathname === "/health") {
+    return { status: 200, body: { ok: true, parent: deps.parent } };
+  }
+  throw usageUnknown(method, pathname);
+}
+
+function usageUnknown(method: string, pathname: string): AvcError {
+  return new AvcError("not_found", 2, `unknown route ${method} ${pathname}`);
+}
+
+export function createAvcdServer(opts: AvcdServerOpts): AvcdServerHandle {
+  const logger =
+    opts.logger ??
+    ((line: string) => {
+      console.log(line);
+    });
+  let socketPath: string | null = null;
+  let lockPath: string | null = null;
+  let lockFd: number | null = null;
+
+  const server = createServer((req, res) => {
+    void handle(req, res);
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const method = req.method ?? "GET";
+    let pathname = "/";
+    try {
+      pathname = new URL(req.url ?? "/", "http://avcd").pathname;
+    } catch {
+      pathname = req.url ?? "/";
+    }
+    let status = 500;
+    try {
+      const auth = req.headers.authorization;
+      if (opts.token === null || opts.token === "" || auth !== `Bearer ${opts.token}`) {
+        status = 401;
+        sendError(res, 401, "unauthorized", "missing or invalid bearer token");
+        return;
+      }
+      if (method === "POST" || method === "PUT" || method === "PATCH") {
+        await readBody(req);
+      }
+      const routed = await route(opts.deps, method, pathname);
+      status = routed.status;
+      sendJson(res, status, routed.body);
+    } catch (err) {
+      if (err instanceof AvcError) {
+        status = statusForError(err);
+        sendError(res, status, err.code, err.message);
+      } else {
+        status = 500;
+        sendError(res, 500, "internal", err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      logger(`${method} ${pathname} ${status}`);
+    }
+  }
+
+  const handleApi: AvcdServerHandle = {
+    server,
+    get socketPath(): string | null {
+      return socketPath;
+    },
+    get lockPath(): string | null {
+      return lockPath;
+    },
+    async listen(path: string): Promise<void> {
+      if (socketPath !== null) throw usageError("avcd server already listening");
+      const lp = `${path}.lock`;
+      const fd = acquireDaemonLock(lp);
+      lockPath = lp;
+      lockFd = fd;
+      socketPath = path;
+      try {
+        if (existsSync(path)) unlinkSync(path); // stale socket
+        await new Promise<void>((resolve, reject) => {
+          const onError = (err: Error): void => {
+            server.off("listening", onOk);
+            reject(err);
+          };
+          const onOk = (): void => {
+            server.off("error", onError);
+            resolve();
+          };
+          server.once("error", onError);
+          server.once("listening", onOk);
+          server.listen(path);
+        });
+        chmodSync(path, 0o660);
+      } catch (err) {
+        releaseDaemonLock(lp, fd);
+        lockPath = null;
+        lockFd = null;
+        socketPath = null;
+        throw err;
+      }
+    },
+    async close(): Promise<void> {
+      if (server.listening) {
+        await new Promise<void>((resolve) => {
+          server.close(() => resolve());
+        });
+      }
+      if (socketPath !== null && existsSync(socketPath)) {
+        try {
+          unlinkSync(socketPath);
+        } catch {
+          // already gone
+        }
+      }
+      if (lockPath !== null && lockFd !== null) releaseDaemonLock(lockPath, lockFd);
+      socketPath = null;
+      lockPath = null;
+      lockFd = null;
+    },
+  };
+  return handleApi;
+}
+
 async function main(): Promise<number> {
   const command = process.argv[2];
+  const cfg = readConfig();
+
   if (command === "setup") {
-    const cfg = readConfig();
     const storeDir = requireStore(cfg);
     const parent = requireZfsParent(cfg);
     const deps: AvcdDeps = {
@@ -30,20 +319,59 @@ async function main(): Promise<number> {
     );
     return 0;
   }
-  console.error("avcd: internal: not implemented yet (Phase 2, T2.3; see docs/AGENT-VCS.md)");
-  return 5;
+
+  if (command !== undefined) {
+    throw usageError(
+      `unknown avcd command ${JSON.stringify(command)} (expected "setup" or no arguments)`,
+    );
+  }
+
+  const storeDir = requireStore(cfg);
+  const parent = requireZfsParent(cfg);
+  const wsMountRoot = requireWsMountRoot(cfg);
+  if (cfg.avcdSocket === null) {
+    throw usageError("AVCD_SOCKET is not set (unix socket path avcd listens on)");
+  }
+  if (cfg.avcdToken === null || cfg.avcdToken === "") {
+    throw usageError("AVCD_TOKEN is not set (shared bearer token for avcd)");
+  }
+  const deps: AvcdDeps = { storeDir, zfs: new Zfs(parent), parent, wsMountRoot };
+  const handle = createAvcdServer({ deps, token: cfg.avcdToken });
+  await handle.listen(cfg.avcdSocket);
+  console.log(`avcd listening on ${cfg.avcdSocket} (parent ${parent})`);
+  await new Promise<void>((resolve) => {
+    const shutdown = (): void => resolve();
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+  });
+  await handle.close();
+  return 0;
 }
 
-main().then(
-  (code) => {
-    process.exit(code);
-  },
-  (err: unknown) => {
-    if (err instanceof AvcError) {
-      console.error(formatAvcError(err));
-      process.exit(err.exitCode);
-    }
-    console.error(`avcd: internal: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(5);
-  },
-);
+/** True when this module is the process entry point (not imported, e.g. by tests). */
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (entry === undefined) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync(resolve(entry)) === realpathSync(self);
+  } catch {
+    return resolve(entry) === resolve(self);
+  }
+}
+
+if (isMainModule()) {
+  main().then(
+    (code) => {
+      process.exit(code);
+    },
+    (err: unknown) => {
+      if (err instanceof AvcError) {
+        console.error(formatAvcError(err));
+        process.exit(err.exitCode);
+      }
+      console.error(`avcd: internal: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(5);
+    },
+  );
+}
