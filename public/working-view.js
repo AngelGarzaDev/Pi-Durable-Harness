@@ -53,6 +53,30 @@ export function folderHasWorking(chats, workingById) {
 	return folderWorkingChats(chats, workingById).length > 0;
 }
 
+// FSPIN1: the chats in one folder group with a pending question/push, as chat objects
+// ([chat, isChild] pairs or plain chats, like folderWorkingChats). The open chat is excluded:
+// its question card is on screen, so the folder header must not blink for it (row dots agree).
+export function folderAttentionChats(groupChats, attentionById, openId) {
+	if (!Array.isArray(groupChats)) return [];
+	const out = [];
+	for (const entry of groupChats) {
+		const c = Array.isArray(entry) ? entry[0] : entry;
+		if (!c || typeof c !== "object") continue;
+		if (openId !== null && openId !== undefined && String(c.id) === String(openId)) continue;
+		if (attentionLabelFor(attentionById, c.id)) out.push(c);
+	}
+	return out;
+}
+
+// FSPIN1: ONE aggregated folder-header state across all chats in the folder: "attention"
+// when any non-open chat waits for the user's input (blinking dot, takes precedence),
+// else "working" when any chat is working (spinning ring), else null (no indicator).
+export function folderActivityState(groupChats, workingById, attentionById, openId) {
+	if (folderAttentionChats(groupChats, attentionById, openId).length) return "attention";
+	if (folderWorkingChats(groupChats, workingById).length) return "working";
+	return null;
+}
+
 // QN1: label for a chat's pending-attention entry (parked question/push from the server attention
 // map), or null when nothing is waiting. The entry shape is { questions: [...], pushes: [...] };
 // `true` is tolerated as a bare waiting flag. Odd shapes never throw.

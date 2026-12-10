@@ -311,17 +311,19 @@ details.tool[open] .tool-sum { visibility: hidden; }
 #working .spinner { flex: 0 0 auto; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
 @keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-dot { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .chat-attention-dot { animation: none; } }
-/* Sidebar working markers (SWI/FOLD1/UNREAD1/QN1): a small spinner after a working chat's name, one
-   pulsing dot per working chat on its folder header, a solid dot for a chat that finished while
-   another was open, and a blinking (pulsing) solid dot when a question/push awaits the user in a
-   non-open chat. Server-driven labels only (see working-view.js); all are decorative spans with
-   the label in title/aria-label. */
+@media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
+/* Sidebar working markers (SWI/FSPIN1/UNREAD1/QN1): a small spinner after a working chat's name, ONE
+   aggregated indicator right of each folder name (spinning ring while any chat in the folder works;
+   blinking solid dot only when a non-open chat there waits for the user's input), a solid dot for a
+   chat that finished while another was open, and a blinking (pulsing) solid dot when a question/push
+   awaits the user in a non-open chat. Server-driven labels only (see working-view.js); all are
+   decorative spans with the label in title/aria-label. */
 .chat-working-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 .chat-unread-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); }
 .chat-attention-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
-.folder-working-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
+.folder-working-spinner { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; margin-left: .45rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+.folder-attention-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; transition: border-color .15s, box-shadow .15s; }
