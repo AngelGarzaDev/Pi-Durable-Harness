@@ -317,6 +317,9 @@ Check the running commit with `git log --oneline -1`.
 To roll back, check out the previous commit and run `docker compose up -d --build` again. Volumes are kept, but a
 newer version may change the data format in a way an older version cannot read. Always take the backup first.
 
+Planned (design only, not yet implemented): Docker-first auto updates via published signed images pulled by a
+host-side updater — see [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md). Until then, update manually as above.
+
 ## Running without Docker
 
 Use this only for development. Without Docker, the runner runs on your machine with your permissions. Stop the
