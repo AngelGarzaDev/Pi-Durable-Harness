@@ -137,6 +137,7 @@ const updateChecker = new UpdateChecker({
 	mode: config.updateMode,
 	channel: config.updateChannel,
 	currentVersion: config.version,
+	currentGitSha: config.gitSha,
 	manifestUrl: config.updateManifestUrl,
 	cachePath: join(config.dataDir, "update-check.json"),
 	pollMs: config.updatePollMs,

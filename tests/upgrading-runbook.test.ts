@@ -10,7 +10,9 @@ const readme = read("README.md");
 
 test("AU6 UPGRADING runbook carries every manifest field with its operator action", () => {
   assert.match(upgrading, /^## Auto-update releases: manifest fields, rollback drill, disk pruning$/m);
-  for (const field of ["version", "channel", "digests", "dataVersion", "minFromVersion", "manualActionRequired", "composeDiffNotes"]) {
+  // "images" (not "digests"): the manifest field is images.{svc}.{repository,digest};
+  // the old pin encoded the wrong schema the live test found in UPGRADING.md.
+  for (const field of ["version", "channel", "images", "dataVersion", "minFromVersion", "manualActionRequired", "composeDiffNotes"]) {
     assert.ok(upgrading.includes(`\`${field}\``), `UPGRADING must document manifest field ${field}`);
   }
   // The three fields a release author must set deliberately (PLAN AU6).

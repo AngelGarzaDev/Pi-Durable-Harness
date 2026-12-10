@@ -15,14 +15,22 @@
 # Key env: PDW_PROJECT (default pi-durable-web), PDW_UPDATE_MODE (auto, default;
 # off/notify never apply), PDW_UPDATE_CHANNEL (stable|main, default stable),
 # PDW_UPDATE_STATE_DIR (default <repo>/update-state), PDW_UPDATE_BACKUP_DIR,
-# PDW_COMPOSE_FILE (default compose.registry.yaml), PDW_HEALTH_TIMEOUT_S (180),
-# PDW_KEEP_BACKUPS (2), PDW_REQUIRED_BYTES, PDW_REQUIRE_SIGNATURES (0 waives
-# cosign; testing only), PDW_APP_DATA_DIR / PDW_PORTAL_STATE_DIR (override the
-# named-volume mountpoint lookup; testing/non-standard layouts).
+# PDW_COMPOSE_FILE (registry override, default compose.registry.yaml),
+# PDW_BASE_COMPOSE_FILE (base stack, default compose.yaml) — applies always run
+# `-f base -f pinned` together; the pinned override alone lacks volumes/secrets/
+# ports/networks. PDW_HEALTH_TIMEOUT_S (180), PDW_KEEP_BACKUPS (2),
+# PDW_REQUIRED_BYTES (extra free-space floor; the systemd example uses 1 GiB),
+# PDW_REQUIRE_SIGNATURES (0 waives cosign; testing only),
+# PDW_COSIGN_IDENTITY_REGEXP / PDW_COSIGN_OIDC_ISSUER (keyless verification
+# identity; defaults pin this repo's publish-images workflow on GitHub Actions),
+# PDW_APP_DATA_DIR / PDW_PORTAL_STATE_DIR (override the named-volume mountpoint
+# lookup; testing/non-standard layouts).
+# Host prerequisite: this checkout with `npm ci` done (the planner runs via the
+# tsx in node_modules). There is no Node-free path in v1 (docs/AUTO-UPDATE.md).
 #
 # Exit codes: 0 ok (applied / already-current / dry-run / bootstrapped),
-# 3 refused by planner, 4 health gate failed and rollback attempted,
-# 1 usage / IO / verification error before any change.
+# 3 refused by planner, 4 apply failed (up or health gate) and rollback
+# attempted, 1 usage / IO / verification error before any change.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,6 +41,12 @@ PROJECT="${PDW_PROJECT:-pi-durable-web}"
 STATE_DIR="${PDW_UPDATE_STATE_DIR:-$ROOT/update-state}"
 BACKUP_DIR="${PDW_UPDATE_BACKUP_DIR:-$STATE_DIR/backups}"
 COMPOSE_FILE="${PDW_COMPOSE_FILE:-$ROOT/compose.registry.yaml}"
+BASE_COMPOSE_FILE="${PDW_BASE_COMPOSE_FILE:-$ROOT/compose.yaml}"
+# Keyless cosign verification (live-test finding): modern cosign REFUSES keyless
+# verify without an identity, and an unpinned identity would accept any Fulcio
+# cert. Defaults pin this repo's publish-images workflow (main or vX.Y.Z tag refs).
+COSIGN_IDENTITY_REGEXP="${PDW_COSIGN_IDENTITY_REGEXP:-^https://github\\.com/AngelGarzaDev/Pi-Durable-Harness/\\.github/workflows/publish-images\\.yml@(refs/heads/main|refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+)$}"
+COSIGN_OIDC_ISSUER="${PDW_COSIGN_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 HEALTH_TIMEOUT="${PDW_HEALTH_TIMEOUT_S:-180}"
 KEEP_BACKUPS="${PDW_KEEP_BACKUPS:-2}"
 ALLOW_MAJOR=0
@@ -45,6 +59,22 @@ trap 'rm -rf "$WORKDIR"' EXIT
 
 log() { printf '[update] %s\n' "$*"; }
 die() { printf '[update] ERROR: %s\n' "$*" >&2; exit 1; }
+
+# compose_cmd <override-file> <compose-args...>: base stack + one override.
+# The pinned registry override alone is NOT a runnable stack (no volumes,
+# secrets, ports, networks, healthchecks) — always pair it with the base file.
+compose_cmd() {
+  local override="$1"; shift
+  docker compose -p "$PROJECT" -f "$BASE_COMPOSE_FILE" -f "$override" "$@"
+}
+
+# write_atomic <src> <dest>: copy via a same-directory temp file + rename, so a
+# crash mid-write can never truncate current.json/previous.json.
+write_atomic() {
+  local src="$1" dest="$2"
+  local tmp="${dest}.tmp.$$"
+  cp "$src" "$tmp" && mv "$tmp" "$dest"
+}
 
 usage() {
   printf '%s\n' \
@@ -78,17 +108,19 @@ run_planner() {
   # $@ passed through to scripts/update-plan.ts; echoes plan JSON.
   # Caller captures rc: 0 ok, 3 refusal, other = error.
   PDW_ALLOW_MAJOR="$ALLOW_MAJOR" PDW_FREE_BYTES="${FREE_BYTES:-}" \
+    PDW_REQUIRED_BYTES="${PDW_REQUIRED_BYTES:-0}" \
     "$TSX" "$ROOT/scripts/update-plan.ts" "$@"
 }
 
 wait_healthy() {
-  # $1 = compose file. Returns 0 when all four services report healthy/running.
+  # $1 = override compose file (paired with the base via compose_cmd).
+  # Returns 0 when all four services report healthy/running.
   local compose="$1" deadline ok svc cid status
   deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
   while :; do
     ok=1
     for svc in "${SERVICES[@]}"; do
-      cid="$(docker compose -p "$PROJECT" -f "$compose" ps -q "$svc" 2>/dev/null || true)"
+      cid="$(compose_cmd "$compose" ps -q "$svc" 2>/dev/null || true)"
       status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
       case "$status" in
         healthy|running) ;;
@@ -114,6 +146,18 @@ resolve_volume_dir() {
   printf '%s' "$mountpoint"
 }
 
+try_restart_previous() {
+  # Best-effort: put the pre-update release back up (used when we stopped the
+  # stack but cannot proceed). Non-zero when it could not be restarted.
+  if [ -f "$STATE_DIR/current.json" ]; then
+    local prev_pinned="$WORKDIR/restart-previous.yaml"
+    node "$ROOT/scripts/pin-images.mjs" "$STATE_DIR/current.json" "$COMPOSE_FILE" > "$prev_pinned" 2>/dev/null || return 1
+    compose_cmd "$prev_pinned" up -d --no-build
+  else
+    docker compose -p "$PROJECT" -f "$BASE_COMPOSE_FILE" -f "$COMPOSE_FILE" up -d --no-build
+  fi
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --manifest) [ $# -ge 2 ] || usage; MANIFEST_ARG="$2"; shift 2 ;;
@@ -127,16 +171,30 @@ done
 
 [ -x "$TSX" ] || die "tsx not found at $TSX — run npm ci in this checkout first"
 
-mkdir -p "$STATE_DIR" "$BACKUP_DIR"
-FREE_BYTES="$(df -PB1 "$STATE_DIR" 2>/dev/null | awk 'NR==2{print $4}' || true)"
+# Free-space probe (fail-closed): a failed df must not degrade into "no space
+# requirement" in the planner. Probe the state dir when it exists, else the repo.
+FREE_TARGET="$ROOT"
+[ -d "$STATE_DIR" ] && FREE_TARGET="$STATE_DIR"
+FREE_BYTES="$(df -PB1 "$FREE_TARGET" 2>/dev/null | awk 'NR==2{print $4}' || true)"
+[ -n "$FREE_BYTES" ] || die "cannot determine free disk space (df failed on $FREE_TARGET); refusing (fail-closed)"
+
+# Serialize applies: one updater at a time per state dir. Dry-run takes no lock
+# and creates nothing (no state/backup directories, no lock file).
+if [ "$DRY_RUN" != 1 ]; then
+  command -v flock >/dev/null 2>&1 || die "flock not found (util-linux); refusing to run unlocked"
+  mkdir -p "$STATE_DIR"
+  exec 9>"$STATE_DIR/update.lock"
+  flock -n 9 || die "another update.sh run holds $STATE_DIR/update.lock; refusing concurrent run"
+fi
 
 # One-time bootstrap: record what is already installed as the current release
 # so later updates have a rollback target. Does not touch Docker at all.
 if [ -n "$INIT_CURRENT" ]; then
   [ -f "$INIT_CURRENT" ] || die "init-current file not found: $INIT_CURRENT"
+  mkdir -p "$STATE_DIR"
   "$TSX" "$ROOT/scripts/update-plan.ts" --normalize "$INIT_CURRENT" > "$WORKDIR/boot.json" \
     || die "init-current manifest is invalid: $INIT_CURRENT"
-  cp "$WORKDIR/boot.json" "$STATE_DIR/current.json"
+  write_atomic "$WORKDIR/boot.json" "$STATE_DIR/current.json"
   log "bootstrapped current.json from $INIT_CURRENT (version $(json_get "$STATE_DIR/current.json" version))"
   exit 0
 fi
@@ -181,9 +239,11 @@ fi
 [ "$ACTION" = "apply" ] || die "unexpected planner action: $ACTION"
 
 if [ "$DRY_RUN" = 1 ]; then
-  log "dry-run: would apply ${FROM_VERSION:-<none>} -> ${TO_VERSION} (mode=${PDW_UPDATE_MODE:-auto}, channel=${PDW_UPDATE_CHANNEL:-stable}); no Docker commands run"
+  log "dry-run: would apply ${FROM_VERSION:-<none>} -> ${TO_VERSION} (mode=${PDW_UPDATE_MODE:-auto}, channel=${PDW_UPDATE_CHANNEL:-stable}); no Docker commands run and signatures NOT verified in dry-run"
   exit 0
 fi
+
+mkdir -p "$STATE_DIR" "$BACKUP_DIR"
 
 # Normalised candidate (stored as current.json only after a healthy apply).
 NORMALIZED_FILE="$WORKDIR/normalized.json"
@@ -198,8 +258,10 @@ if [ "${PDW_REQUIRE_SIGNATURES:-1}" != "0" ]; then
     digest="$(json_image "$NORMALIZED_FILE" "$svc" digest)"
     [ -n "$repo" ] && [ -n "$digest" ] || die "normalised manifest missing image for $svc"
     log "verifying signature: ${repo}@${digest}"
-    cosign verify "${repo}@${digest}" >/dev/null 2>&1 \
-      || die "signature verification FAILED for ${svc} (${repo}@${digest}); refusing to apply"
+    cosign verify --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" \
+      --certificate-identity-regexp "$COSIGN_IDENTITY_REGEXP" \
+      "${repo}@${digest}" >"$WORKDIR/cosign.out" 2>"$WORKDIR/cosign.err" \
+      || { cat "$WORKDIR/cosign.err" >&2; die "signature verification FAILED for ${svc} (${repo}@${digest}); refusing to apply"; }
   done
 fi
 
@@ -207,12 +269,14 @@ command -v docker >/dev/null 2>&1 || die "docker CLI not found on this host"
 
 # --- Pin digests and pull (old stack still running if this fails) -------------
 PINNED_FILE="$STATE_DIR/compose.pinned.yaml"
-node "$ROOT/scripts/pin-images.mjs" "$MANIFEST_FILE" "$COMPOSE_FILE" > "$PINNED_FILE" \
-  || die "failed to pin images from $COMPOSE_FILE + manifest"
+PINNED_TMP="${PINNED_FILE}.tmp.$$"
+node "$ROOT/scripts/pin-images.mjs" "$MANIFEST_FILE" "$COMPOSE_FILE" > "$PINNED_TMP" \
+  || { rm -f "$PINNED_TMP"; die "failed to pin images from $COMPOSE_FILE + manifest"; }
+mv "$PINNED_TMP" "$PINNED_FILE"
 
 log "applying ${FROM_VERSION:-<none>} -> ${TO_VERSION} (project $PROJECT)"
 log "pulling pinned digest set..."
-docker compose -p "$PROJECT" -f "$PINNED_FILE" pull \
+compose_cmd "$PINNED_FILE" pull \
   || die "docker pull failed; current stack untouched"
 
 # --- Quiesce and back up mutable state ---------------------------------------
@@ -222,30 +286,49 @@ APP_PARENT="$(dirname "$APP_DATA_DIR")"; APP_BASE="$(basename "$APP_DATA_DIR")"
 PORTAL_PARENT="$(dirname "$PORTAL_STATE_DIR")"; PORTAL_BASE="$(basename "$PORTAL_STATE_DIR")"
 
 log "stopping services (quiesce)..."
-docker compose -p "$PROJECT" -f "$COMPOSE_FILE" stop \
-  || log "warning: stop returned non-zero (stack may not have been running)"
+compose_cmd "$PINNED_FILE" stop \
+  || die "stop failed; aborting before backup/recreate (stack may be partially stopped — check with docker compose ps; no backup was taken)"
 
 mkdir -p "$APP_DATA_DIR" "$PORTAL_STATE_DIR"
-BACKUP_FILE="$BACKUP_DIR/backup-$(date +%Y%m%d%H%M%S).tar.gz"
+BACKUP_FILE="$BACKUP_DIR/backup-$(date +%Y%m%d%H%M%S)-$$.tar.gz"
 log "backing up app-data + portal-state -> $BACKUP_FILE"
-tar -czf "$BACKUP_FILE" -C "$APP_PARENT" "$APP_BASE" -C "$PORTAL_PARENT" "$PORTAL_BASE" \
-  || die "backup failed; aborting before recreate"
+if ! tar -czf "$BACKUP_FILE" -C "$APP_PARENT" "$APP_BASE" -C "$PORTAL_PARENT" "$PORTAL_BASE"; then
+  log "backup FAILED; attempting to restart the previous stack"
+  try_restart_previous || true
+  die "backup failed; previous-stack restart attempted (possible partial backup: $BACKUP_FILE)"
+fi
 
 # --- Recreate and health-gate --------------------------------------------------
 log "recreating services from pinned compose..."
-docker compose -p "$PROJECT" -f "$PINNED_FILE" up -d --no-build \
-  || die "docker up failed; previous stack left stopped — investigate, backup at $BACKUP_FILE"
+UP_FAILED=0
+compose_cmd "$PINNED_FILE" up -d --no-build || UP_FAILED=1
 
-if ! wait_healthy "$PINNED_FILE"; then
-  printf '[update] HEALTH GATE FAILED for %s — rolling back\n' "$TO_VERSION" >&2
-  docker compose -p "$PROJECT" -f "$PINNED_FILE" stop >/dev/null 2>&1 || true
+if [ "$UP_FAILED" = 0 ] && wait_healthy "$PINNED_FILE"; then
+  : # healthy candidate — fall through to state rotation below
+else
+  if [ "$UP_FAILED" = 1 ]; then
+    printf '[update] APPLY FAILED: docker up failed for %s — rolling back\n' "$TO_VERSION" >&2
+  else
+    printf '[update] HEALTH GATE FAILED for %s — rolling back\n' "$TO_VERSION" >&2
+  fi
+  compose_cmd "$PINNED_FILE" stop >/dev/null 2>&1 || true
 
   if [ -f "$STATE_DIR/current.json" ]; then
     # Rollback target is the pre-update current release (still on disk).
     RB_FILE="$WORKDIR/rollback.json"
-    run_planner --rollback "$STATE_DIR/current.json" "$MANIFEST_FILE" > "$RB_FILE" 2>/dev/null || true
-    if [ "$(json_get "$RB_FILE" restoreBackup)" = "true" ]; then
-      log "candidate raised dataVersion: restoring backup $BACKUP_FILE before rollback up"
+    RB_RC=0
+    run_planner --rollback "$STATE_DIR/current.json" "$MANIFEST_FILE" > "$RB_FILE" 2> "$WORKDIR/rollback.err" || RB_RC=$?
+    RB_RESTORE=""
+    [ -s "$RB_FILE" ] && RB_RESTORE="$(json_get "$RB_FILE" restoreBackup 2>/dev/null || true)"
+    # Fail-closed: restore the backup unless the rollback plan explicitly said
+    # no restore (a planner failure must never skip the restore).
+    if [ "$RB_RC" != 0 ] || [ "$RB_RESTORE" != "false" ]; then
+      if [ "$RB_RC" != 0 ]; then
+        cat "$WORKDIR/rollback.err" >&2
+        log "rollback planner failed (rc=$RB_RC); restoring backup (safe direction)"
+      else
+        log "candidate raised dataVersion: restoring backup $BACKUP_FILE before rollback up"
+      fi
       find "$APP_DATA_DIR" -mindepth 1 -delete
       find "$PORTAL_STATE_DIR" -mindepth 1 -delete
       tar -xzf "$BACKUP_FILE" -C "$APP_PARENT" "$APP_BASE" \
@@ -254,9 +337,11 @@ if ! wait_healthy "$PINNED_FILE"; then
         || die "backup restore FAILED for portal-state; manual intervention required"
     fi
     ROLLBACK_PINNED="$STATE_DIR/compose.rollback.yaml"
-    node "$ROOT/scripts/pin-images.mjs" "$STATE_DIR/current.json" "$COMPOSE_FILE" > "$ROLLBACK_PINNED" \
-      || die "cannot pin rollback compose; manual intervention required"
-    docker compose -p "$PROJECT" -f "$ROLLBACK_PINNED" up -d --no-build \
+    ROLLBACK_TMP="${ROLLBACK_PINNED}.tmp.$$"
+    node "$ROOT/scripts/pin-images.mjs" "$STATE_DIR/current.json" "$COMPOSE_FILE" > "$ROLLBACK_TMP" \
+      || { rm -f "$ROLLBACK_TMP"; die "cannot pin rollback compose; manual intervention required"; }
+    mv "$ROLLBACK_TMP" "$ROLLBACK_PINNED"
+    compose_cmd "$ROLLBACK_PINNED" up -d --no-build \
       || die "rollback up failed; manual intervention required (backup at $BACKUP_FILE)"
     if wait_healthy "$ROLLBACK_PINNED"; then
       log "rollback healthy: previous release restored (backup kept at $BACKUP_FILE)"
@@ -271,12 +356,14 @@ fi
 
 # --- Success: rotate state (keep last-good previous set, D6) ------------------
 if [ -f "$STATE_DIR/current.json" ]; then
-  cp "$STATE_DIR/current.json" "$WORKDIR/previous.json"
-  mv "$WORKDIR/previous.json" "$STATE_DIR/previous.json"
+  write_atomic "$STATE_DIR/current.json" "$STATE_DIR/previous.json"
 fi
-cp "$NORMALIZED_FILE" "$STATE_DIR/current.json"
+write_atomic "$NORMALIZED_FILE" "$STATE_DIR/current.json"
 
 # Prune backups to the newest KEEP_BACKUPS (current.json/previous.json stay).
+# Image pruning is deliberately NOT automatic: the previous digest set stays
+# pullable/present for rollback until the NEXT successful update rotates it
+# (docs/AUTO-UPDATE.md D6); operators prune dangling images manually.
 if [ "$KEEP_BACKUPS" -ge 0 ] 2>/dev/null; then
   ls -t "$BACKUP_DIR"/backup-*.tar.gz 2>/dev/null | tail -n +$((KEEP_BACKUPS + 1)) | \
     while read -r old; do rm -f "$old"; done || true
