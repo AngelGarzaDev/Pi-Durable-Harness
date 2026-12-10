@@ -96,6 +96,11 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 
 - **+ New chat** starts a chat in the sidebar. Chats are listed newest first, and the last open
   chat reopens after a page reload. Drag the border to resize the sidebar (saved in your browser).
+- **Focus** (top-right button, or `Ctrl+.` anywhere) hides the sidebar and header, leaving just
+  the open chat — transcript, composer and stats in a wider column, like Pi in a fullscreen
+  terminal. `Ctrl+.` or `Esc`, or the corner **Exit focus** button, leaves it; your choice is
+  kept in this browser. While focused, a blinking dot on **Exit focus** says when another chat
+  is waiting for you (its sidebar dot is hidden).
 - Each chat has its own model, context limit, thinking level, maximum tool rounds and review setting.
 - **Steer** adds your message to an answer that is still in progress. It joins after the current tool step
   finishes; the answer does not stop. The button's tooltip says the same.

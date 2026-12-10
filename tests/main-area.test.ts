@@ -16,10 +16,10 @@ const between = (open: string, close: string) => {
 	return html.slice(start, end);
 };
 
-test("the header holds the title, the status and the two menu buttons, and nothing else that needs a click", () => {
+test("the header holds the title, the status, the Focus button and the two menu buttons, and nothing else that needs a click", () => {
 	const top = between('<div id="top">', '<dialog id="globaldlg"');
-	for (const id of ["title", "status", "chatsettings", "globalbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
-	assert.equal([...top.matchAll(/<button /g)].length, 3, "three buttons: Save instructions and Add schedule (inside the popover) and Settings");
+	for (const id of ["title", "status", "focusbtn", "chatsettings", "globalbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
+	assert.equal([...top.matchAll(/<button /g)].length, 4, "four buttons: Focus, Save instructions and Add schedule (inside the popover) and Settings");
 });
 
 test("Chat options holds the per-chat switches and the instructions box", () => {
