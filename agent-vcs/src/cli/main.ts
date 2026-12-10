@@ -13,7 +13,7 @@
  */
 import { Command, CommanderError } from "commander";
 import pkg from "../../package.json" with { type: "json" };
-import { readConfig, requireStore, requireTestCmd } from "../core/config.js";
+import { readConfig, requireGitWorktree, requireStore, requireTestCmd } from "../core/config.js";
 import { createWorkspaceRemote, syncMainRemote } from "../core/avcdClient.js";
 import { initStore, openStoreDatabase } from "../core/db.js";
 import {
@@ -35,6 +35,7 @@ import {
 import { restoreWorkspace } from "../core/restore.js";
 import { runWorkerLoop, runWorkerOnce } from "../core/worker.js";
 import { rebaseWorkspace } from "../core/rebase.js";
+import { exportMain } from "../core/gitexport.js";
 import type { AdvanceHooks } from "../core/advance.js";
 import { whyLine } from "../core/why.js";
 import { diffSnapshots, listOperations, operationsForPath, showOperation, type OperationRow } from "../core/history.js";
@@ -471,6 +472,12 @@ export function buildProgram(): Command {
           await syncMainRemote(socket, token);
         };
       }
+      if (cfg.gitWorktree) {
+        const wt = cfg.gitWorktree;
+        hooks.exportGit = () => {
+          exportMain(store, wt, { actor: cfg.actor });
+        };
+      }
       const workerOpts = {
         testCmd,
         testTimeoutSec: cfg.testTimeoutSec,
@@ -492,9 +499,28 @@ export function buildProgram(): Command {
       }
     });
 
-  addJson(program.command("git-export").description("export each main snapshot not yet in git as one commit (Phase 3)")
-    .option("--push", "push after exporting"))
-    .action(placeholder("git-export"));
+  const gitExportCmd = addJson(program.command("git-export").description("export each main snapshot not yet in git as one commit (Phase 3)")
+    .option("--push", "push after exporting")
+    .option("--branch <name>", "branch to push to (default: current branch)"));
+  gitExportCmd.action((options: { push?: boolean; branch?: string; json?: boolean }) => {
+    const cfg = readConfig();
+    const store = requireStore(cfg);
+    const worktree = requireGitWorktree(cfg);
+    const res = exportMain(store, worktree, {
+      actor: cfg.actor,
+      push: options.push === true,
+      ...(options.branch !== undefined ? { branch: options.branch } : {}),
+    });
+    if (options.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else if (res.exported.length === 0) {
+      console.log("nothing to export");
+    } else {
+      for (const e of res.exported) {
+        console.log(`exported snapshot ${e.snapshotId} -> ${e.commitSha}${e.pushed ? " (pushed)" : ""}`);
+      }
+    }
+  });
 
   return program;
 }

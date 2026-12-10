@@ -37,10 +37,12 @@ describe("avc cli scaffold (T1.1)", () => {
     expect(r.stderr).toContain("avc: usage: AVC_STORE is not set");
   });
 
-  it("with AVC_STORE set, a scaffold command reports not implemented (exit 5)", () => {
-    const r = runAvc(["worker"], { ...process.env, AVC_STORE: "/tmp/avc-test-store" });
-    expect(r.status).toBe(5);
-    expect(r.stderr).toContain("avc: internal: command not implemented yet: worker");
+  it("worker without AVC_TEST_CMD gives usage exit 1 (T3.3)", () => {
+    const env = { ...process.env, AVC_STORE: "/tmp/avc-test-store" };
+    delete env.AVC_TEST_CMD;
+    const r = runAvc(["worker", "--once"], env);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("avc: usage: AVC_TEST_CMD is not set");
   });
 
   it("init-store twice succeeds, --json prints one JSON object (T1.2)", () => {
@@ -50,10 +52,10 @@ describe("avc cli scaffold (T1.1)", () => {
       const first = runAvc(["init-store", "--json"], env);
       expect(first.status).toBe(0);
       const parsed = JSON.parse(first.stdout.trim()) as { schemaVersion: number };
-      expect(parsed.schemaVersion).toBe(1);
+      expect(parsed.schemaVersion).toBe(2);
       const second = runAvc(["init-store"], env);
       expect(second.status).toBe(0);
-      expect(second.stdout).toContain("schema 1");
+      expect(second.stdout).toContain("schema 2");
     } finally {
       rmSync(store, { recursive: true, force: true });
     }

@@ -125,8 +125,19 @@ CREATE TABLE landings (
 );
 `;
 
+const MIGRATION_2_SQL = `
+CREATE TABLE git_exports (
+  snapshot_id INTEGER PRIMARY KEY REFERENCES snapshots(id),
+  commit_sha  TEXT NOT NULL,
+  pushed_at   TEXT
+);
+`;
+
 /** Append new migrations here; never edit a shipped migration. */
-export const MIGRATIONS: readonly Migration[] = [{ version: 1, sql: MIGRATION_1_SQL }];
+export const MIGRATIONS: readonly Migration[] = [
+  { version: 1, sql: MIGRATION_1_SQL },
+  { version: 2, sql: MIGRATION_2_SQL },
+];
 
 /** Run every migration above the current schema_version, each in one tx. */
 export function runMigrations(db: DatabaseSync): number {

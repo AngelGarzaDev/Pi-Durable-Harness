@@ -230,6 +230,10 @@ export function importTree(storeDir: string, dir: string, opts: ImportOpts = {})
           "INSERT INTO meta (key, value) VALUES ('main_git_sha', ?) " +
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         ).run(opts.gitSha);
+        db.prepare(
+          "INSERT INTO git_exports (snapshot_id, commit_sha, pushed_at) VALUES (?, ?, NULL) " +
+            "ON CONFLICT(snapshot_id) DO UPDATE SET commit_sha = excluded.commit_sha",
+        ).run(id, opts.gitSha);
       }
       return id;
     });

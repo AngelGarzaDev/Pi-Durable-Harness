@@ -18,21 +18,21 @@ describe("store database (T1.2)", () => {
     rmSync(store, { recursive: true, force: true });
   });
 
-  it("initStore creates store/blobs/tmp and the database at schema 1", () => {
+  it("initStore creates store/blobs/tmp and the database at schema 2", () => {
     const result = initStore(store);
-    expect(result.schemaVersion).toBe(1);
+    expect(result.schemaVersion).toBe(2);
     expect(existsSync(join(store, "avc.db"))).toBe(true);
     expect(existsSync(join(store, "blobs"))).toBe(true);
     expect(existsSync(join(store, "tmp"))).toBe(true);
   });
 
-  it("running initStore twice succeeds and leaves schema_version at 1", () => {
+  it("running initStore twice succeeds and leaves schema_version at 2", () => {
     initStore(store);
     const again = initStore(store);
-    expect(again.schemaVersion).toBe(1);
+    expect(again.schemaVersion).toBe(2);
     const db = openStoreDatabase(store);
     try {
-      expect(getSchemaVersion(db)).toBe(1);
+      expect(getSchemaVersion(db)).toBe(2);
     } finally {
       db.close();
     }
@@ -91,8 +91,8 @@ describe("store database (T1.2)", () => {
   it("runMigrations is a no-op once at head", () => {
     const db = openStoreDatabase(store);
     try {
-      expect(runMigrations(db)).toBe(1);
-      expect(runMigrations(db)).toBe(1);
+      expect(runMigrations(db)).toBe(2);
+      expect(runMigrations(db)).toBe(2);
     } finally {
       db.close();
     }
