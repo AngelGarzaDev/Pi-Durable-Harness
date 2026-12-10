@@ -1,15 +1,21 @@
 # AU2 registry override (docs/AUTO-UPDATE.md, D1): run the published GHCR images instead of
-# building `:local` ones. The plain compose.yaml stays the development default; layer this file
-# on top of it:
+# building `:local` ones. The plain compose.yaml stays the development default.
 #
-#   docker compose -f compose.yaml -f compose.registry.yaml pull
-#   docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build
+# Manual deploys should NOT use this file any more: pick the channel by filename —
+# compose.stable.yaml for released builds, compose.main.yaml for main previews —
+# no PDW_VERSION or .env setting needed:
+#
+#   docker compose -f compose.yaml -f compose.stable.yaml pull
+#   docker compose -f compose.yaml -f compose.stable.yaml up -d --no-build
+#
+# This file remains the host updater's template: scripts/update.sh rewrites its image
+# lines to the release's pinned digests (scripts/pin-images.mjs), so an applied update
+# is immutable and rollback is re-pinning the previous set. The PDW_VERSION tag
+# interpolation below is kept only for that template role and for older commands
+# (e.g. `PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build`).
 #
 # `--no-build` matters: compose.yaml still carries a build section, and without it Compose would
-# build locally instead of using the pulled images. PDW_VERSION selects the release tag for all
-# four images at once (default `latest`; the `main` preview channel is PDW_VERSION=main). The
-# host updater (AU3) replaces these tags with the release's pinned digests in its own copy of
-# this file, so an applied update is immutable and rollback is re-pinning the previous set.
+# build locally instead of using the pulled images.
 #
 # `user:` is set per service because published images are built with uid/gid 1000 baked in,
 # while the secret files and volume contents belong to the host user. Matching HOST_UID/HOST_GID

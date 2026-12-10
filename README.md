@@ -281,7 +281,7 @@ global browser setting.
 | `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time user/group IDs the containers run as. `scripts/setup-secrets.sh` writes your real IDs into `.env`. |
-| `PDW_VERSION` | `latest` (registry) / `dev` (local build) | Tag of the published GHCR images, used with `compose.registry.yaml` (see [Updating](#published-images-optional)); also stamped into built images as the version shown in Settings → About. |
+| `PDW_VERSION` | `latest` (registry) / `dev` (local build) | Legacy for manual deploys: tag used by `compose.registry.yaml` (the host updater's digest-pin template). Manual deploys pick the channel by compose filename instead — `compose.stable.yaml` or `compose.main.yaml` — with no env setting. Also stamped into built images as the version shown in Settings → About (see [Updating](#published-images-optional)). |
 | `GIT_SHA` | `unknown` | Git commit stamped into built/published images alongside `PDW_VERSION`; the `main`-channel update check compares builds by it. |
 | `UPDATE_MODE` | `off` | App update-check mode: `off` never polls, `notify`/`auto` poll the release manifest and report in **Settings → About**. The app never applies an update itself — applying is the host updater's job (see [Updating](#published-images-optional)). |
 | `UPDATE_CHANNEL` | `stable` | Update channel, `stable` or `main`; selects the default manifest URL when `UPDATE_MANIFEST_URL` is empty. |
@@ -443,14 +443,19 @@ newer version may change the data format in a way an older version cannot read. 
 CI is configured (`.github/workflows/publish-images.yml`) to publish signed `app`/`runner`/
 `browser`/`portal` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges
 to `main` (preview tags `main`, `sha-<short7>`) and on `vX.Y.Z` release tags (`X.Y.Z`, `X.Y` +
-`latest`; the tag must match `package.json`'s version). `compose.registry.yaml` runs those images instead of building locally:
+`stable`, with `latest` kept as an alias; the tag must match `package.json`'s version). You
+choose the channel by **which compose file you name** — no `PDW_VERSION` or other `.env`
+setting is needed:
 
 ```sh
-PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml pull
-PDW_VERSION=main docker compose -f compose.yaml -f compose.registry.yaml up -d --no-build
+docker compose -f compose.yaml -f compose.stable.yaml pull      # released builds (:stable)
+docker compose -f compose.yaml -f compose.stable.yaml up -d --no-build
+# or, for the newest preview builds from main (:main):
+docker compose -f compose.yaml -f compose.main.yaml pull
+docker compose -f compose.yaml -f compose.main.yaml up -d --no-build
 ```
 
-Published `main`/`sha-<short7>` preview images have been live since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). If a pull is denied, build locally as above.
+Published `main`/`sha-<short7>` preview images have been live since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). The `stable` tag is published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above.
 
 **Host auto-update: implemented, not yet live.** The pieces that remain after pulling images
 exist, but no stack can auto-update end-to-end yet:

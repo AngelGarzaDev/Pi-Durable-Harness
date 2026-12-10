@@ -1,0 +1,28 @@
+# Stable published images (docs/AUTO-UPDATE.md): run the `:stable` GHCR images instead of
+# building local ones. Layer on top of compose.yaml — the choice of channel is this
+# filename, no PDW_VERSION or other .env setting is needed:
+#
+#   docker compose -f compose.yaml -f compose.stable.yaml pull
+#   docker compose -f compose.yaml -f compose.stable.yaml up -d --no-build
+#
+# `stable` moves only on a vX.Y.Z release tag (the publish-images workflow tags it
+# alongside `latest`). For preview builds from main, use compose.main.yaml instead.
+# The host updater (scripts/update.sh) does not use this file directly: it takes
+# compose.registry.yaml as its template and pins the exact release digests into it.
+#
+# `user:` is set per service because published images are built with uid/gid 1000 baked in,
+# while the secret files and volume contents belong to the host user. The defaults match
+# the baked-in ids, so no .env is needed unless your host uid/gid differ.
+services:
+  app:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/app:stable
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  portal:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/portal:stable
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  runner:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/runner:stable
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  browser:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/browser:stable
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"

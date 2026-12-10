@@ -44,6 +44,7 @@ test("AU2 workflow stamps AU1 identity, tags semver+preview, attests and signs b
 	assert.match(workflow, /GIT_SHA=\$\{\{ github\.sha \}\}/, "built images carry the git SHA (AU1)");
 	assert.match(workflow, /type=semver,pattern=\{\{version\}\}/, "release tags carry X.Y.Z");
 	assert.match(workflow, /type=semver,pattern=\{\{major\}\}\.\{\{minor\}\}/, "release tags carry X.Y");
+	assert.match(workflow, /type=raw,value=stable/, "stable channel tag on release tags (compose.stable.yaml pulls it)");
 	assert.match(workflow, /type=raw,value=latest/, "stable channel latest moves only on release tags");
 	assert.match(workflow, /type=raw,value=main/, "preview channel main on merges");
 	assert.doesNotMatch(workflow, /type=branch,/, "metadata-action has no branch tag type (run 48478260900 died on it)");
@@ -69,6 +70,23 @@ test("AU2 registry compose override swaps all four images and sets the host user
 	assert.match(registryCompose, /digest/, "AU3 updater pins the applied set by digest");
 	assert.doesNotMatch(registryCompose, /docker\.sock/, "no Docker socket in the stack (host-side updater only)");
 	assert.doesNotMatch(registryCompose, /build:/, "registry override carries no build sections of its own");
+});
+
+test("channel compose files pin literal main/stable tags for all four images, no env needed", () => {
+	for (const [file, tag] of [["compose.stable.yaml", "stable"], ["compose.main.yaml", "main"]] as const) {
+		const channelCompose = readFileSync(join(repoRoot, file), "utf8");
+		for (const service of ["app", "portal", "runner", "browser"]) {
+			assert.ok(
+				channelCompose.includes(`ghcr.io/angelgarzadev/pi-durable-harness/${service}:${tag}`),
+				`${file}: ${service} runs the literal :${tag} image (choose the channel by filename, not .env)`,
+			);
+		}
+		assert.equal(count(channelCompose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 4, `${file}: every service runs as the host uid/gid defaults (no .env needed)`);
+		assert.doesNotMatch(channelCompose, /\$\{PDW_VERSION/, `${file}: tag is literal, never interpolated from the environment`);
+		assert.match(channelCompose, /--no-build/, `${file}: documented pull path never builds locally`);
+		assert.doesNotMatch(channelCompose, /docker\.sock/, `${file}: no Docker socket in the stack`);
+		assert.doesNotMatch(channelCompose, /^\s+build:/m, `${file}: channel override carries no build sections of its own`);
+	}
 });
 
 function runBump(cwd: string, ...args: string[]) {
