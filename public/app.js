@@ -14,7 +14,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature } from "./notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
 import { agentsCountText } from "./agents-count.js";
@@ -191,7 +191,13 @@ function fireNotifications(list, chatId) {
 		try {
 			const notification = new Notification(n.title, { body: n.body, tag: n.tag });
 			notifiedKeys.add(n.dedupeKey);
+			// Stay up for the kind's duration (1 minute for awaiting-response alerts), then close.
+			// The browser Notification API has no duration option, and an OS may still dismiss
+			// sooner on its own — this timer only guarantees close() at the deadline.
+			const dismissMs = Number.isFinite(n.durationMs) && n.durationMs > 0 ? n.durationMs : durationForKind(n.kind);
+			const dismiss = setTimeout(() => { try { notification.close(); } catch {} }, dismissMs);
 			notification.onclick = () => {
+				clearTimeout(dismiss);
 				window.focus();
 				if (chatId != null && chatId !== openId) ws.send(JSON.stringify({ type: "open", conversationId: chatId }));
 				notification.close();
@@ -200,6 +206,7 @@ function fireNotifications(list, chatId) {
 			// constructor catch — surface it too, and release the dedupe key so a later attention
 			// update that counts the item as newly appeared can retry instead of staying silent.
 			notification.onerror = (event) => {
+				clearTimeout(dismiss);
 				console.warn("notification error:", event, n.dedupeKey);
 				notifiedKeys.delete(n.dedupeKey);
 				setStatus("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
