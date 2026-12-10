@@ -364,6 +364,80 @@ export async function deleteAvcdWorkspace(
   return { name, deleted: true };
 }
 
+export interface CheckpointInfo {
+  name: string;
+  snapshot: string;
+  changedPaths: string[];
+}
+
+/**
+ * Checkpoint a workspace dataset (T2.5): diff the live tree against
+ * the newest `@r<N>` snapshot, take `@r<N+1>`, and destroy older `@r`
+ * snapshots keeping only the newest two. Returns the paths changed
+ * since the previous checkpoint (renames contribute both old and new
+ * paths) so `avc record` can record exactly those. Avc's own `.avc/`
+ * metadata is excluded (the state file changes on every record).
+ * With no prior `@r`, takes `@r0` and returns every tracked path.
+ */
+export async function checkpointWorkspace(
+  deps: AvcdDeps,
+  name: string,
+): Promise<CheckpointInfo> {
+  const parent = trimParent(deps.parent);
+  const db = openStoreDatabase(deps.storeDir);
+  let row: WorkspaceRow | null;
+  try {
+    row = getWorkspaceByName(db, name);
+  } finally {
+    db.close();
+  }
+  if (row === null) {
+    throw notFoundError(`workspace not found: ${name}`, "workspace_not_found");
+  }
+  const dataset = `${parent}/ws/${name}`;
+  const { zfs } = deps;
+  const snaps = await zfs.listSnapshots(dataset);
+  const rNums: number[] = [];
+  for (const full of snaps) {
+    const at = full.lastIndexOf("@");
+    const m = at >= 0 ? /^r(\d+)$/.exec(full.slice(at + 1)) : null;
+    if (m !== null) rNums.push(Number(m[1]));
+  }
+  if (rNums.length === 0) {
+    await zfs.snapshot(`${dataset}@r0`);
+    let mountpoint = row.path;
+    try {
+      mountpoint = await zfs.mountpoint(dataset);
+    } catch {
+      mountpoint = row.path;
+    }
+    let paths: string[] = [];
+    try {
+      const st = readState(mountpoint);
+      if (st !== null) paths = Object.keys(st.files);
+    } catch {
+      paths = [];
+    }
+    return { name, snapshot: "r0", changedPaths: paths };
+  }
+  const prev = Math.max(...rNums);
+  const entries = await zfs.diff(`${dataset}@r${prev}`, dataset);
+  const changed = new Set<string>();
+  for (const e of entries) {
+    for (const p of [e.path, e.newPath]) {
+      if (p && p !== ".avc" && !p.startsWith(".avc/")) changed.add(p);
+    }
+  }
+  const next = prev + 1;
+  await zfs.snapshot(`${dataset}@r${next}`);
+  for (const n of rNums) {
+    if (n < next - 1) {
+      await zfs.destroy(`${dataset}@r${n}`);
+    }
+  }
+  return { name, snapshot: `r${next}`, changedPaths: [...changed] };
+}
+
 export interface TestTreeInfo {
   id: string;
   name: string;
