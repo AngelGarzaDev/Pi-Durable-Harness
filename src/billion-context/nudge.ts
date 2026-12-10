@@ -30,8 +30,8 @@ export function refNoteText(validRange: string): string {
 	return `Valid refs in this chat: ${validRange}. Use only these refs with compress and decompress.`;
 }
 
-export const GENTLE_AT = 0.6;
-export const EMERGENCY_AT = 0.85;
+export const GENTLE_AT = 0.8;
+export const EMERGENCY_AT = 0.9;
 
 /** Rough token count: characters of the serialised messages / 4 (no tokenizer is available offline). */
 export function estimateTokens(messages: readonly Message[]): number {
