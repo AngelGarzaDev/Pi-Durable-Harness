@@ -379,6 +379,10 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 #actions .hint { margin-right: auto; }
 #actions button { padding: .15rem .5rem; border: 0; background: none; color: var(--muted); font-size: .75rem; }
 #actions button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+/* ctx % in the chat-stats footer: amber at the gentle nudge level, red at the emergency level.
+   The thresholds themselves come from the server payload (nudge.ts GENTLE_AT/EMERGENCY_AT), only the colours live here. */
+#chatstats .ctxpct-gentle { color: var(--call-fg); font-weight: 600; }
+#chatstats .ctxpct-emergency { color: var(--error-fg); font-weight: 600; }
 
 @media (max-width: 760px) {
   body { flex-direction: column; height: auto; min-height: 100%; }

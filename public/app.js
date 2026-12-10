@@ -137,13 +137,25 @@ function showWorking(label) {
 }
 
 // Footer statistics under the composer (cost, tokens, cache hit rate, context fill), from the server's
-// per-view stats payload; hidden until the chat has billed usage or context to show.
+// per-view stats payload; hidden until the chat has billed usage or context to show. The ctx percentage
+// is its own span so it can be coloured by nudge level (ctxpct-gentle/ctxpct-emergency in index.html);
+// the thresholds come from the payload (server-sourced from the nudge levels), not hardcoded here.
 function showChatStats(stats) {
 	const el = document.getElementById("chatstats");
 	const shown = chatStatsText(stats);
-	el.textContent = shown?.text ?? "";
 	el.title = shown?.title ?? "";
 	el.hidden = !shown;
+	el.replaceChildren();
+	if (!shown) return;
+	for (const seg of shown.segments ?? [{ text: shown.text }]) {
+		const span = document.createElement("span");
+		span.textContent = seg.text;
+		if (seg.level) {
+			span.dataset.contextLevel = seg.level;
+			if (seg.level !== "ok") span.className = `ctxpct-${seg.level}`;
+		}
+		el.append(span);
+	}
 }
 
 // Question cards above the form: one per open ask_user question. Keys already answered stay disabled until the view drops them.

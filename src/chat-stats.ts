@@ -7,9 +7,13 @@
 // it can be briefly stale.
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { Message } from "@earendil-works/pi-ai";
+import { EMERGENCY_AT, GENTLE_AT } from "./billion-context/nudge.js";
 
 export type UsageTotals = { input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number };
-export type ChatStats = UsageTotals & { contextTokens: number | null; contextLimit: number; contextWindow: number };
+// nudgeGentle/nudgeEmergency are the billion-context nudge thresholds (fractions of contextLimit), sent so the
+// browser footer colours the context % at exactly the levels that trigger a nudge — one source of truth in
+// nudge.ts; retuning GENTLE_AT/EMERGENCY_AT there moves the footer colours with them.
+export type ChatStats = UsageTotals & { contextTokens: number | null; contextLimit: number; contextWindow: number; nudgeGentle: number; nudgeEmergency: number };
 
 type UsageDoc = { models?: unknown; tools?: unknown };
 
@@ -75,5 +79,7 @@ export function chatStats(
 		contextTokens: contextTokens(entries),
 		contextLimit: num(contextLimit),
 		contextWindow: num(contextWindow),
+		nudgeGentle: GENTLE_AT,
+		nudgeEmergency: EMERGENCY_AT,
 	};
 }
