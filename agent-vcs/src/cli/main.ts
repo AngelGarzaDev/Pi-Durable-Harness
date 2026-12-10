@@ -21,7 +21,8 @@ import {
   internalError,
   usageError,
 } from "../core/errors.js";
-import { abandonWorkspace, createWorkspace, importTree, listWorkspaceRows } from "../core/workspaces.js";
+import { createSnapshot, recordChanges, workspaceStatus } from "../core/record.js";
+import { abandonWorkspace, createWorkspace, importTree, listWorkspaceRows, resolveWorkspace } from "../core/workspaces.js";
 
 type Action = (this: Command, ...args: unknown[]) => void;
 
@@ -126,14 +127,61 @@ export function buildProgram(): Command {
   addWs(addJson(program.command("record").description("record file changes as operations")
     .argument("[paths...]").option("--session <s>").option("--entry <e>")
     .option("--tool <t>").option("--call <c>")))
-    .action(placeholder("record"));
+    .action((paths: string[], options: { json?: boolean; ws?: string; session?: string; entry?: string; tool?: string; call?: string }) => {
+      const cfg = readConfig();
+      const store = requireStore(cfg);
+      const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
+      const result = recordChanges(store, resolved.path, resolved.workspace, paths ?? [], {
+        actor: cfg.actor,
+        sessionId: options.session ?? null,
+        entryId: options.entry ?? null,
+        toolName: options.tool ?? null,
+        toolCallId: options.call ?? null,
+        maxFileBytes: cfg.maxFileBytes,
+      });
+      if (options.json) {
+        console.log(JSON.stringify({ workspace: resolved.name, operations: result.operations, oversize: result.oversize }));
+      } else if (result.operations.length === 0) {
+        console.log("no changes");
+      } else {
+        for (const op of result.operations) console.log(`op ${op.id}: ${op.kind} ${op.path}`);
+      }
+    });
 
   addWs(addJson(program.command("snapshot").description("record, then save the tree as a snapshot")
     .option("--label <l>").option("--session <s>").option("--entry <e>")))
-    .action(placeholder("snapshot"));
+    .action((options: { json?: boolean; ws?: string; label?: string; session?: string; entry?: string }) => {
+      const cfg = readConfig();
+      const store = requireStore(cfg);
+      const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
+      const result = createSnapshot(store, resolved.path, resolved.workspace, {
+        actor: cfg.actor,
+        label: options.label ?? null,
+        sessionId: options.session ?? null,
+        entryId: options.entry ?? null,
+        maxFileBytes: cfg.maxFileBytes,
+      });
+      if (options.json) {
+        console.log(JSON.stringify({ workspace: resolved.name, snapshotId: result.snapshotId, created: result.created, manifestHash: result.manifestHash, operations: result.operations }));
+      } else {
+        console.log(`snapshot ${result.snapshotId}${result.created ? "" : " (unchanged)"}`);
+      }
+    });
 
   addWs(addJson(program.command("status").description("list files changed since the last record")))
-    .action(placeholder("status"));
+    .action((options: { json?: boolean; ws?: string }) => {
+      const cfg = readConfig();
+      const store = requireStore(cfg);
+      const resolved = resolveWorkspace(store, { wsName: options.ws ?? null });
+      const changes = workspaceStatus(store, resolved.path, resolved.workspace, { maxFileBytes: cfg.maxFileBytes });
+      if (options.json) {
+        console.log(JSON.stringify({ workspace: resolved.name, changes }));
+      } else if (changes.length === 0) {
+        console.log("clean");
+      } else {
+        for (const c of changes) console.log(`${c.kind} ${c.path}`);
+      }
+    });
 
   addJson(program.command("log").description("list operations, newest first")
     .option("--path <p>").option("--session <s>").option("--actor <a>")
