@@ -5,6 +5,9 @@
 // continues per user request. Continuations are marked with KEEP_GOING_MARK so they can be counted and skipped.
 
 export const KEEP_GOING_MARK = "[Keep going]";
+// Transcript entry kind for the stop note (written by the keep-going stop task, and by the review task when
+// review and keep-going are both on and the review passes; see review.ts).
+export const KEEP_GOING_STOP_KIND = "keep-going-stop";
 export const DONE_MARKER = "DONE";
 export const DEFAULT_MAX_CONTINUES = 1;
 export const HARD_MAX_CONTINUES = 20;
