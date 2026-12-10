@@ -288,12 +288,14 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .review { margin-top: .5rem; padding: .1rem 0 .1rem .75rem; border-left: 2px solid var(--border); color: var(--muted); font-size: .82rem; white-space: pre-wrap; }
 
 /* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
-#notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+#notice, #working, #questions, #queued, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
 #notice, .notice { color: #f5d88a; background: rgba(240, 198, 116, .08); border: 1px solid rgba(240, 198, 116, .25); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: .9rem; }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #0e1a2b; padding: .4rem .6rem; border-radius: var(--radius); }
 .question { background: #17263a; border: 1px solid #294a6e; border-radius: 12px; padding: .7rem .9rem; margin: .5rem 0; }
 .question.done { opacity: .55; }
+.queued-card { opacity: .85; }
+.queued-text { white-space: pre-wrap; word-break: break-word; }
 .question-text { font-weight: 600; margin-bottom: .2rem; }
 .question-hint, .question-note { color: #97a6ba; font-size: .85em; }
 .question-options { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
@@ -350,7 +352,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #top { padding: 0 .5rem 0 .9rem; }
   #top .ghost span, #chatsettings > summary span { display: none; }
   #transcript { min-height: 50vh; padding: 1rem .9rem; }
-  #notice, #working, #questions, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  #notice, #working, #questions, #queued, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   #actions .hint { display: none; }
   .keyrow input { width: 100%; }
@@ -667,6 +669,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
   <div id="questions"></div>
+  <div id="queued"></div>
   <form id="f" class="bar" autocomplete="off">
     <textarea id="msg" rows="1" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Message Pi Durable"></textarea>
     <div class="bar-tools">

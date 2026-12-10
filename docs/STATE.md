@@ -1,14 +1,14 @@
 # STATE
 
 ## Current (agent_b, branch agent/b-steer-queued)
-- SWI merged to main (PR #150, 3afef68) and re-verified on pi-durable 1.9.0 (707/707). Main now runs pi 1.9.0 (PR #149).
-- SQ in progress: SQ1 spike done and recorded in NOTES (show queued steer AND follow-up, labelled differently; re-verified on 1.9). Implementing SQ2 (src/steer.ts extractor + server `queued` field) and SQ3 (public/steer-view.js + queued card above composer).
+- SQ (queued steer/follow-up visibility) implemented and verified: typecheck clean, full suite 714/714. Ready for PR + merge. Browser check recorded in NOTES (queued card rendered from a live steer; success-path leave-with-entry proven by tests/steer-queued.test.ts).
+- Merged to main so far this run: SWI (PR #150). Main is on pi-durable 1.9.0.
 
 ## Next step
-- Finish SQ2/SQ3 with tests (tests/steer-queued.test.ts, tests/steer-view.test.ts), full suite + typecheck, browser smoke, then PR + merge SQ. Then BN on agent/b-browser-notify. Do not touch harness (capital-P checkout stack) or llama_cpp containers.
+- PR + merge SQ, then BN on branch agent/b-browser-notify: BN1 decision in NOTES, public/notify-view.js pure helper + Settings opt-in + notifications in the view handler, tests/notify-view.test.ts, browser smoke, PR + merge. Do not touch harness (capital-P checkout stack) or llama_cpp containers.
 
 ## How to run / test
-- Targeted: node --import tsx --test tests/steer*.test.ts tests/working*.test.ts
+- Targeted: node --import tsx --test tests/steer*.test.ts tests/notify*.test.ts
 - Full: npm run typecheck && npm test on this host.
 
 ## Known / needs user
