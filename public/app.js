@@ -496,7 +496,7 @@ function renderChats(chats, granted, pinned) {
 	if (granted) lastGranted = granted;
 	if (pinned) lastPinned = pinned;
 	chatList.textContent = "";
-	const groups = orderFolderGroups(groupByFolder(lastChats), lastPinned);
+	const groups = orderFolderGroups(groupByFolder(lastChats, mainChatId), lastPinned);
 	for (const group of groups) {
 		const hasFolder = group.folder !== "";
 		const isCollapsed = hasFolder && collapsed.has(group.folder);
@@ -588,7 +588,7 @@ function renderChats(chats, granted, pinned) {
 			const row = document.createElement("div");
 			row.className = "chat-row";
 			const b = document.createElement("button");
-			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "");
+			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === mainChatId ? " chat-main" : "");
 			const name = document.createElement("span");
 			name.className = "chat-title";
 			name.textContent = (child ? "↳ " : "") + c.title;
