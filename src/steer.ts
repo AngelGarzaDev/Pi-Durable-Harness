@@ -1,0 +1,44 @@
+// Queued steer/follow-up visibility (SQ): a message sent while a run is busy sits in the conversation's
+// pi.inbox doc until the next boundary places it as a transcript entry. The browser could not see it, so a
+// steer appeared to vanish until the agent acted. queuedMessages() extracts the queued user inputs from the
+// watch docs so the server can send them with every `view` (server-derived, like pendingQuestions in ask.ts);
+// the browser renders them as queued cards that disappear in the same view that gains the transcript entry
+// (placement and inbox removal are one commit in pi-durable, so there is no duplicate and no gap).
+//
+// pi.inbox shape (pi-durable harness InboxState/InboxItem): { items: [{ id, mode: "steer"|"followUp"|"write",
+// content, ... }] } where user content is a string or an array of text/image parts, and "write" items are
+// display-only entry writes with no content. Anything odd is skipped, never thrown on.
+
+export interface QueuedMessage {
+	text: string;
+	kind: "steer" | "followUp";
+	id?: number;
+}
+
+function textFromContent(content: unknown): string | undefined {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return undefined;
+	let text = "";
+	for (const part of content) {
+		const p = part as { type?: unknown; text?: unknown } | undefined;
+		if (p && typeof p === "object" && p.type === "text" && typeof p.text === "string") text += p.text;
+	}
+	return text;
+}
+
+export function queuedMessages(docs: Record<string, unknown> | undefined): QueuedMessage[] {
+	const items = (docs?.["pi.inbox"] as { items?: unknown } | undefined)?.items;
+	if (!Array.isArray(items)) return [];
+	const out: QueuedMessage[] = [];
+	for (const raw of items) {
+		if (!raw || typeof raw !== "object") continue;
+		const item = raw as { id?: unknown; mode?: unknown; content?: unknown };
+		if (item.mode !== "steer" && item.mode !== "followUp") continue;
+		const text = textFromContent(item.content);
+		if (text === undefined || text === "") continue;
+		const queued: QueuedMessage = { text, kind: item.mode };
+		if (typeof item.id === "number") queued.id = item.id;
+		out.push(queued);
+	}
+	return out;
+}

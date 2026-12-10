@@ -13,6 +13,7 @@ import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats } from "./working-view.js";
 import { statusState } from "./status-view.js";
+import { queuedCards } from "./steer-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
@@ -116,6 +117,9 @@ function showWorking(label) {
 const answered = new Set();
 let lastQuestions = [];
 const questionsEl = document.getElementById("questions");
+// Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
+let lastQueued = [];
+const queuedEl = document.getElementById("queued");
 // Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
 let lastPushes = [];
@@ -158,6 +162,21 @@ function renderPushes(pushes) {
 		}
 		card.appendChild(row);
 		questionsEl.prepend(card);
+	}
+}
+function renderQueued(queued) {
+	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
+	for (const card of queuedCards(queued)) {
+		const box = document.createElement("div");
+		box.className = "question queued-card";
+		const head = document.createElement("div");
+		head.className = "question-hint";
+		head.textContent = card.label;
+		const body = document.createElement("div");
+		body.className = "queued-text";
+		body.textContent = card.text;
+		box.append(head, body);
+		queuedEl.appendChild(box);
 	}
 }
 function renderQuestions(questions) {
@@ -516,6 +535,8 @@ function handleMessage(e) {
 		renderQuestions(lastQuestions);
 		lastPushes = msg.pushes ?? [];
 		renderPushes(lastPushes);
+		lastQueued = msg.queued ?? [];
+		renderQueued(lastQueued);
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
 			pushAllowBox.checked = msg.on === true;
