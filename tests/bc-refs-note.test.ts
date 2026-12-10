@@ -38,6 +38,11 @@ test("acp_status reports the valid ref range on demand", () => {
 	const s = statusOf(entries);
 	assert.equal(s.validRange, "m00001–m00003");
 	assert.equal(s.lastRef, "m00003");
+	// BC13: foldable-boundary anchors for constructing a compress range without trial and error.
+	assert.equal(s.firstUnfoldedRef, "m00001");
+	assert.equal(s.newestToolResultRef, undefined);
+	const withResult = statusOf([...entries, entry(4, "pi.tool", "toolResult")]);
+	assert.equal(withResult.newestToolResultRef, "m00004");
 });
 
 async function runFaux(contextLimit: number) {

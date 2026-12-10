@@ -38,19 +38,33 @@ export function activeFolds(entries: readonly EntryRecord[]): { id: string; data
 		.map((e) => ({ id: String(e.id), data: e.data as unknown as FoldData }));
 }
 
-export type StatusSummary = { modelEntries: number; lastRef: string | undefined; validRange: string; folds: number; foldedRefs: number };
+export type StatusSummary = {
+	modelEntries: number;
+	lastRef: string | undefined;
+	validRange: string;
+	folds: number;
+	foldedRefs: number;
+	/** BC13: first ref not covered by an active fold (where the next fold can start). */
+	firstUnfoldedRef: string | undefined;
+	/** BC13: newest tool-result ref (a valid end for a fold range). */
+	newestToolResultRef: string | undefined;
+};
 
 export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 	const refs = assignEntryRefs(entries);
 	const folds = activeFolds(entries);
 	const foldedRefs = new Set(folds.flatMap((f) => f.data.refs));
 	const last = refs.ordered.at(-1);
+	const firstUnfolded = refs.ordered.find((e) => !foldedRefs.has(refs.refOf.get(e.id)!));
+	const newestResult = [...refs.ordered].reverse().find((e) => e.model?.[0]?.role === "toolResult");
 	return {
 		modelEntries: refs.ordered.length,
 		lastRef: last ? refs.refOf.get(last.id) : undefined,
 		validRange: validRefRange(refs.ordered.length),
 		folds: folds.length,
 		foldedRefs: foldedRefs.size,
+		firstUnfoldedRef: firstUnfolded ? refs.refOf.get(firstUnfolded.id) : undefined,
+		newestToolResultRef: newestResult ? refs.refOf.get(newestResult.id) : undefined,
 	};
 }
 
@@ -64,11 +78,20 @@ export const compressTool = defineTool({
 		"Replace consumed conversation ranges with self-contained summaries you write, identified by their refs. " +
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
 		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
-		"Call acp_status first if you need the valid ref range; an out-of-range call returns it.",
+		"Call acp_status first if you need the valid ref range; an out-of-range call returns it. " +
+		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
 		const parsed = parseCompressArgs({ content: args.content });
-		if (parsed.ranges.length === 0) return text(`No valid ranges (${parsed.diagnostics.kind}). Use: m00150–m00220 topic, then the summary.`, true);
+		// BC13: surface the parser's per-entry reasons. Discarding them here was the 2026-12-10
+		// boundary bug's core: 50+ retries all died with the same generic kind and no hint what
+		// was actually wrong, each retry growing the context it meant to relieve.
+		const dropped = (parsed.diagnostics.invalidReasons ?? []).map((r) => `dropped ${r}`);
+		if (parsed.ranges.length === 0)
+			return text(
+				`No valid ranges (${parsed.diagnostics.kind})${dropped.length ? `: ${dropped.join("; ")}` : ""}. Use: m00150–m00220 topic, then the summary on the next line.`,
+				true,
+			);
 		const conversationId = api.conversationId;
 		const result = await api.commit(async (tx) => {
 			const entries = await allEntries(tx, conversationId);
@@ -95,7 +118,7 @@ export const compressTool = defineTool({
 			for (const d of drafts) await tx.appendEntry(conversationId, d);
 			return { folded: drafts.length, lines };
 		}, context);
-		return text(result.lines.join("\n") + (result.folded ? "" : "\nNothing folded."), result.folded === 0);
+		return text([...result.lines, ...dropped, result.folded === 0 ? "Nothing folded." : ""].filter(Boolean).join("\n"), result.folded === 0);
 	},
 });
 
@@ -134,7 +157,9 @@ export const acpStatusTool = defineTool({
 		const conversationId = api.conversationId;
 		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId)), context);
 		return text(
-			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}.`,
+			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
+				`First unfolded ref: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
+				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length.`,
 		);
 	},
 });

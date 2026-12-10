@@ -53,6 +53,14 @@ test("planFold replaces the first covered entry and omits the rest, and refuses 
 	assert.deepEqual(ok.draft.edits?.map((e) => [e.target, e.action]), [[1, "replace"], [2, "omit"], [3, "omit"]]);
 	assert.equal(planFold(entries, "m00003", "m00004", "x").ok, false, "range starting at a tool result is refused");
 	assert.equal(planFold(entries, "m00002", "m00002", "x").ok, false, "an assistant that calls a tool is refused when its result is outside the range");
+	// BC13 (2026-12-10 boundary bug): the refusal must name the nearest valid boundary so the
+	// first failed attempt is the last — no trial-and-error ref guessing.
+	const endErr = planFold(entries, "m00001", "m00002", "x");
+	assert.equal(endErr.ok, false);
+	if (!endErr.ok) assert.match(endErr.error, /end at m00003 instead/, "end-at-call error names the result ref to end at");
+	const startErr = planFold(entries, "m00003", "m00004", "x");
+	assert.equal(startErr.ok, false);
+	if (!startErr.ok) assert.match(startErr.error, /start at m00002 instead/, "start-at-result error names the call ref to start at");
 	assert.equal(planFold(entries, "m00004", "m00004", "x").ok, true, "a final assistant answer with no result after it is fine");
 	assert.equal(planFold(entries, "m00002", "m00002", "  ").ok, false, "an empty summary is refused");
 	assert.equal(planFold(entries, "m00001", "m00009", "x").ok, false, "unknown ref is refused");
