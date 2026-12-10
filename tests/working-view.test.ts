@@ -113,7 +113,7 @@ test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
 	assert.match(html, /\.folder-attention-dot \{[^}]*flex: 0 0 auto/, "folder attention dot never shrinks");
 });
 
-test("folderActivityState aggregates one folder state: attention beats working, open chat excluded (FSPIN1)", () => {
+test("folderActivityState aggregates one folder state: attention beats working, open chat included (FSPIN1)", () => {
 	const chats = [
 		{ id: 1, title: "Main", folder: "" },
 		{ id: 2, title: "Busy", folder: "proj", working: "Working\u2026" },
@@ -124,25 +124,26 @@ test("folderActivityState aggregates one folder state: attention beats working, 
 	assert.ok(group, "proj group exists");
 	const workingById = workingByIdFromChats(chats);
 	const attentionById = { "3": { questions: [{ text: "?" }] } };
-	assert.deepEqual(folderAttentionChats(group.chats, attentionById, 1).map((c) => c.id), [3]);
-	assert.equal(folderActivityState(group.chats, workingById, attentionById, 1), "attention");
-	assert.equal(folderActivityState(group.chats, workingById, {}, 1), "working");
-	assert.equal(folderActivityState(group.chats, {}, {}, 1), null);
-	// The open chat's own question card is on screen, so it never blinks the folder header.
-	assert.deepEqual(folderAttentionChats(group.chats, attentionById, 3), []);
-	assert.equal(folderActivityState(group.chats, {}, attentionById, 3), null);
-	assert.equal(folderActivityState(group.chats, workingById, attentionById, 3), "working");
-	assert.deepEqual(folderAttentionChats(null, attentionById, 1), []);
-	assert.equal(folderActivityState(null, workingById, attentionById, 1), null);
-	assert.equal(folderActivityState(undefined, null, null, null), null);
+	assert.deepEqual(folderAttentionChats(group.chats, attentionById).map((c) => c.id), [3]);
+	assert.equal(folderActivityState(group.chats, workingById, attentionById), "attention");
+	assert.equal(folderActivityState(group.chats, workingById, {}), "working");
+	assert.equal(folderActivityState(group.chats, {}, {}), null);
+	// The waiting chat is the open (focused) one: it still blinks, and attention still beats
+	// the working spinner of the other chat in the folder (user request 2026-12-10).
+	assert.deepEqual(folderAttentionChats(group.chats, attentionById).map((c) => c.id), [3]);
+	assert.equal(folderActivityState(group.chats, {}, attentionById), "attention");
+	assert.equal(folderActivityState(group.chats, workingById, attentionById), "attention");
+	assert.deepEqual(folderAttentionChats(null, attentionById), []);
+	assert.equal(folderActivityState(null, workingById, attentionById), null);
+	assert.equal(folderActivityState(undefined, null, null), null);
 });
 
 test("the folder header shows ONE aggregated indicator right of the folder name (FSPIN1)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
 	assert.match(app, /const workingChats = folderWorkingChats\(group\.chats, workingById\)/, "folder working chats come from the pair-aware helper");
-	assert.match(app, /const waitingChats = folderAttentionChats\(group\.chats, attentionById, openId\)/, "folder waiting chats come from the pair-aware helper");
-	assert.match(app, /const activityState = folderActivityState\(group\.chats, workingById, attentionById, openId\)/, "one aggregated state drives the header indicator");
+	assert.match(app, /const waitingChats = folderAttentionChats\(group\.chats, attentionById\)/, "folder waiting chats come from the pair-aware helper (open chat included)");
+	assert.match(app, /const activityState = folderActivityState\(group\.chats, workingById, attentionById\)/, "one aggregated state drives the header indicator");
 	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
 	assert.doesNotMatch(app, /for \(const c of workingChats\)/, "no per-chat folder dots anymore (FOLD1 loop gone)");
 	assert.doesNotMatch(app, /folder-working-dot/, "old per-chat pulsing dot class is gone from app.js");
@@ -194,11 +195,13 @@ test("attentionLabelFor labels a pending question/push and ignores odd shapes (Q
 	assert.equal(attentionLabelFor(undefined, 2), null);
 });
 
-test("the sidebar blinks the solid dot for a non-open chat awaiting the user (QN1)", () => {
+test("the sidebar blinks the solid dot for a chat awaiting the user, even the open one (QN1)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
 	assert.match(app, /attentionLabelFor\(attentionById, c\.id\)/, "row checks the attention map");
 	assert.match(app, /dot\.className = "chat-attention-dot"/, "awaiting chat gets the blinking dot");
+	assert.doesNotMatch(app, /if \(att && c\.id !== openId\)/, "the open (focused) waiting chat still blinks instead of falling through to the working spinner");
+	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-working-dot"), "blinking dot takes precedence over the working spinner");
 	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-unread-dot"), "blinking dot takes precedence over the steady unread dot");
 	assert.match(app, /noteAttentionMap\(msg\.attention/, "both chats and chats-working feed the attention map");
 	assert.match(app, /isOpenChat: false/, "background-chat notifications are not suppressed by a focused tab");

@@ -315,9 +315,9 @@ details.tool[open] .tool-sum { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
 /* Sidebar working markers (SWI/FSPIN1/UNREAD1/QN1): a small spinner after a working chat's name, ONE
    aggregated indicator right of each folder name (spinning ring while any chat in the folder works;
-   blinking solid dot only when a non-open chat there waits for the user's input), a solid dot for a
+   blinking solid dot when any chat there waits for the user's input, open chat included), a solid dot for a
    chat that finished while another was open, and a blinking (pulsing) solid dot when a question/push
-   awaits the user in a non-open chat. Server-driven labels only (see working-view.js); all are
+   awaits the user. Server-driven labels only (see working-view.js); all are
    decorative spans with the label in title/aria-label. */
 .chat-working-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 .chat-unread-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); }
