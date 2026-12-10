@@ -209,22 +209,37 @@ describe("parseZfsDiff / decodeOctalEscapes (T2.1)", () => {
 // Integration: only with a real zfs and AVC_ZFS_IT=1 (scratch dataset).
 const itIT = process.env.AVC_ZFS_IT === "1" ? it : it.skip;
 describe("Zfs integration (AVC_ZFS_IT=1 only)", () => {
-  itIT("create/snapshot/clone/diff/destroy on a scratch dataset", async () => {
+  itIT("clone/snapshot/diff/destroy on a clone-seeded scratch dataset", async () => {
     const parent = process.env.AVC_ZFS_PARENT ?? "";
     if (parent === "") throw new Error("AVC_ZFS_PARENT required for integration test");
-    const z = new Zfs(parent);
+    // Clone-seeded scratch (AGENT-VCS amendment 7): a fresh `zfs create`
+    // mountpoint root is root-owned, so a non-root test user (piagent via
+    // the sudo-zfs wrapper in AVC_ZFS_BIN) cannot write into it. A clone
+    // of a parent snapshot inherits the parent root's ownership/ACLs.
+    const z = new Zfs(parent, { bin: process.env.AVC_ZFS_BIN || "zfs" });
+    const seedSnap = `${parent}@itseed${process.pid}`;
     const scratch = `${parent}/it-scratch-${process.pid}`;
-    await z.create(scratch, {});
+    const parentMp = await z.mountpoint(parent);
+    await z.snapshot(seedSnap);
     try {
+      await z.clone(seedSnap, scratch, join(parentMp, `it-scratch-${process.pid}`));
       expect(await z.exists(scratch)).toBe(true);
       const mp = await z.mountpoint(scratch);
       writeFileSync(join(mp, "hello.txt"), "hello\n");
       await z.snapshot(`${scratch}@s1`);
       writeFileSync(join(mp, "hello.txt"), "changed\n");
+      writeFileSync(join(mp, "new.txt"), "new\n");
       const changed = await z.diff(`${scratch}@s1`, scratch);
       expect(changed).toContainEqual({ change: "M", type: "F", path: "hello.txt" });
+      expect(changed).toContainEqual({ change: "+", type: "F", path: "new.txt" });
+      // Every path must be mountpoint-relative (canonical-mountpoint fix).
+      for (const e of changed) {
+        expect(e.path.startsWith("/")).toBe(false);
+        if (e.newPath !== undefined) expect(e.newPath.startsWith("/")).toBe(false);
+      }
     } finally {
       await z.destroy(scratch, { recursive: true });
+      await z.destroy(seedSnap);
     }
     expect(await z.exists(scratch)).toBe(false);
   });
