@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { clampMaxContinues } from "./keep-going.js";
+import { createTurnLimitWatcher, latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
 import { workingLabel } from "./working.js";
@@ -145,6 +146,9 @@ updateChecker.start();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
 const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, workspaceConfigs[effectiveFolderOf(id)]?.internet), (id) => browserOn(effectiveFolderOf(id)));
+// Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
+// is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
+const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
 // Key status for every provider, in one payload (anthropic field kept for older clients).
 async function authPayload() {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
@@ -360,7 +364,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "turn-limit-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -815,7 +819,7 @@ async function submitSchedulePrompt(rec: ScheduleRecord, requestId: string): Pro
 	try {
 		const conv = await harness.conversation(rec.chatId as unknown as ConversationId, context);
 		if (!conv) return "error: Chat not found.";
-		await conv.submit({ type: "input", content: rec.content, whenBusy: "followUp", requestId }, context);
+		watchTurnLimit(conv, await conv.submit({ type: "input", content: rec.content, whenBusy: "followUp", requestId }, context));
 		return "submitted";
 	} catch (error) {
 		return `error: ${publicError(error)}`;
@@ -868,10 +872,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		};
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
@@ -914,7 +918,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					if (refreshed.error) send({ type: "error", message: refreshed.error });
 					if (refreshed.changed) await applyChat(active, active.id);
 				}
-				await active.submit({ type: "input", content: msg.content, whenBusy }, context);
+				watchTurnLimit(active, await active.submit({ type: "input", content: msg.content, whenBusy }, context));
 				const key = String(active.id);
 				if (!titles[key] || titles[key] === "Chat") {
 					titles[key] = titleFrom(msg.content);

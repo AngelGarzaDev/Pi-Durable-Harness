@@ -1,6 +1,7 @@
 // Browser client: chat list, transcript, settings, and chat actions (send, steer, fork).
 import { reviewLine, isReviewContinuation } from "./review-view.js";
 import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
+import { turnLimitLine, isTurnLimitContinuation } from "./turn-limit-view.js";
 import { billionContextLine } from "./billion-context-view.js";
 import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
@@ -94,7 +95,9 @@ function blockText(content) {
 function items(entry) {
 	const review = reviewLine(entry);
 	if (review) return [{ cls: "review", label: "", text: review }];
-	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry)) return [];
+	const turnLimit = turnLimitLine(entry);
+	if (turnLimit) return [{ cls: "review", label: "", text: turnLimit }];
+	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry) || isTurnLimitContinuation(entry)) return [];
 	const stop = keepGoingLine(entry);
 	if (stop) return [{ cls: "review", label: "", text: stop }];
 	const fold = billionContextLine(entry);

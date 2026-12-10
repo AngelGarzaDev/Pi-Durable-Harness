@@ -5,6 +5,9 @@
 // continues per user request. Continuations are marked with KEEP_GOING_MARK so they can be counted and skipped.
 
 export const KEEP_GOING_MARK = "[Keep going]";
+// A run that stopped at Max tool rounds and was resumed after a progress check (src/turn-limit.ts).
+// These count against the same per-request budget as keep-going continuations (see countContinues).
+export const TURN_LIMIT_MARK = "[Turn limit]";
 // Transcript entry kind for the stop note (written by the keep-going stop task, and by the review task when
 // review and keep-going are both on and the review passes; see review.ts).
 export const KEEP_GOING_STOP_KIND = "keep-going-stop";
@@ -51,11 +54,17 @@ export function decideKeepGoing(input: { answer: string; continuesSoFar: number;
 	return { continue: KEEP_GOING_TEXT };
 }
 
+// True for any continuation message (keep-going, or a turn-limit resume), i.e. not a real user request.
+export function isContinuationText(text: string): boolean {
+	return text.startsWith(KEEP_GOING_MARK) || text.startsWith(TURN_LIMIT_MARK);
+}
+
 // Given the user messages of a chat, newest first, count the continuations that follow the latest real request.
+// Turn-limit resumes count too: both kinds of continuation spend the same per-request budget.
 export function countContinues(userTextsNewestFirst: string[]): number {
 	let count = 0;
 	for (const text of userTextsNewestFirst) {
-		if (!text.startsWith(KEEP_GOING_MARK)) break;
+		if (!isContinuationText(text)) break;
 		count++;
 	}
 	return count;

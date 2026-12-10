@@ -174,7 +174,7 @@ model continues, up to the limit. The loop stops when:
 | `empty` | The last answer was empty. |
 
 The transcript shows a "Keep going stopped" line with the reason. The count starts again each time you send a
-message. The maximum tool rounds limit still applies to each run.
+message. The maximum tool rounds limit applies to each round: when a round stops at that limit and keep going is on, a progress check (deterministic stuck-work checks first, then a judge model) decides whether another round is spent, counting against this same limit.
 
 ### Fold context
 
@@ -196,6 +196,14 @@ re-reviewed. The review result is shown in the transcript.
 A run may use at most a set number of tool rounds, the **maximum tool rounds** setting (default 50, from 1
 to 500). When a run reaches the limit, it stops. The answer is recorded as unanswered with reason
 `turn_limit`.
+
+With keep going on for the chat, that stop is checked instead of final: obvious stuck work (the same tool
+call repeated, or a run of failures) stops with no model call; otherwise a judge model (the chat's review
+model if set, otherwise its own model) answers `PROGRESSING` (the run continues with the judge's notes),
+`STUCK` (it stops with the reason), or `FINISH` (one last round for the final answer). A judge that errors
+or replies unclearly stops the run. Each resume counts against the same keep-going limit as ordinary
+continuations, so the worst case is the limit plus one rounds of the maximum. The outcome is shown in the
+transcript as a turn-limit check line. With keep going off, the maximum is a hard total, as before.
 
 ### Tools the model gets
 
