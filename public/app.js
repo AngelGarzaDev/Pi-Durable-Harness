@@ -431,7 +431,10 @@ function renderChats(chats, granted, pinned) {
 			h.type = "button";
 			h.className = "folder";
 			h.setAttribute("aria-expanded", String(!isCollapsed));
-			h.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
+			const fname = document.createElement("span");
+			fname.className = "chat-title";
+			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
+			h.append(fname);
 			if (lastGranted.includes(group.folder)) {
 				const badge = document.createElement("span");
 				badge.className = "grant-badge";
@@ -504,7 +507,10 @@ function renderChats(chats, granted, pinned) {
 			row.className = "chat-row";
 			const b = document.createElement("button");
 			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "");
-			b.textContent = (child ? "↳ " : "") + c.title;
+			const name = document.createElement("span");
+			name.className = "chat-title";
+			name.textContent = (child ? "↳ " : "") + c.title;
+			b.append(name);
 			const wl = workingLabelFor(workingById, c.id);
 			if (wl) {
 				const dot = document.createElement("span");
@@ -512,7 +518,7 @@ function renderChats(chats, granted, pinned) {
 				dot.title = wl;
 				dot.setAttribute("role", "status");
 				dot.setAttribute("aria-label", wl);
-				b.append(" ", dot);
+				b.append(dot);
 			}
 			b.title = c.title;
 			b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));

@@ -39,9 +39,10 @@ button.linkish:hover { color: var(--text); background: none; }
 #new { width: 100%; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 #new:hover:not(:disabled) { background: #8fb0fa; border-color: transparent; }
 #chatlist { display: flex; flex-direction: column; gap: 2px; margin-top: .5rem; }
-#chats button.chat { display: block; width: 100%; text-align: left; padding: .45rem .6rem; border: 1px solid transparent; background: none; color: #c3c8d4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chats button.chat { display: flex; align-items: center; gap: .35rem; width: 100%; text-align: left; padding: .45rem .6rem; border: 1px solid transparent; background: none; color: #c3c8d4; overflow: hidden; }
+#chats .chat-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chats button.chat:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
-#chats button.folder { display: flex; align-items: center; width: 100%; text-align: left; padding: .4rem .5rem; margin-top: .3rem; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chats button.folder { display: flex; align-items: center; width: 100%; text-align: left; padding: .4rem .5rem; margin-top: .3rem; border: 0; background: none; color: var(--muted); font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; overflow: hidden; }
 #chats .folder-row { display: flex; align-items: center; gap: .2rem; margin-top: .3rem; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
@@ -127,7 +128,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
-#chats .grant-badge { font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
+#chats .grant-badge { flex: 0 0 auto; font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
 #chats .chat-row { display: flex; align-items: center; gap: .1rem; }
 /* the title sizes to its text, so the × sits right after the text, not at the row edge */
@@ -309,8 +310,8 @@ details.tool[open] .tool-sum { visibility: hidden; }
 /* Sidebar working markers (SWI): a small spinner after a working chat's name, and a plain dot on a
    folder header when its working chat is hidden by collapse/the preview limit. Server-driven labels
    only (see working-view.js); both are decorative spans with the label in title/aria-label. */
-.chat-working-dot { display: inline-block; width: .6rem; height: .6rem; margin-left: .35rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
-.folder-working-dot { display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); }
+.chat-working-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+.folder-working-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; transition: border-color .15s, box-shadow .15s; }
