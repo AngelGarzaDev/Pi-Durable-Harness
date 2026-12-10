@@ -8,6 +8,7 @@ import { usageError } from "./errors.js";
 
 export const DEFAULT_MAX_FILE_BYTES = 52428800; // 50 MiB
 export const DEFAULT_TEST_TIMEOUT_SEC = 1800;
+export const DEFAULT_ZFS_BIN = "zfs";
 
 export interface AvcConfig {
   /** AVC_STORE — store directory. Required by every store command. */
@@ -26,6 +27,9 @@ export interface AvcConfig {
   avcdToken: string | null;
   /** AVC_ZFS_PARENT — parent dataset, e.g. faststore/avc. Required for avcd. */
   zfsParent: string | null;
+  /** AVC_ZFS_BIN — zfs executable avcd runs. Default "zfs"; point at a wrapper
+   * script (e.g. one exec'ing `sudo -n zfs`) when avcd is not root. */
+  zfsBin: string;
   /** AVC_WS_MOUNT_ROOT — host directory where workspace clones mount. */
   wsMountRoot: string | null;
   /** AVC_TEST_CMD — shell command that tests a candidate tree. Required for worker. */
@@ -78,6 +82,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): AvcConfig {
     avcdSocket: nonEmpty(env.AVCD_SOCKET),
     avcdToken: nonEmpty(env.AVCD_TOKEN),
     zfsParent: nonEmpty(env.AVC_ZFS_PARENT),
+    zfsBin: nonEmpty(env.AVC_ZFS_BIN) ?? DEFAULT_ZFS_BIN,
     wsMountRoot: nonEmpty(env.AVC_WS_MOUNT_ROOT),
     testCmd: nonEmpty(env.AVC_TEST_CMD),
     testTimeoutSec: positiveIntOrDefault(
