@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, truncateBody, NOTIFY_BODY_MAX } from "../public/notify-view.js";
 
 const base = {
 	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
@@ -128,4 +128,37 @@ test("notifyDeniedPendingSignature fingerprints background pending keys only (QN
 	);
 	assert.equal(notifyDeniedPendingSignature(new Map([[2, { questions: [q("k2")], pushes: [] }]]), 1), "q:k2", "Map input is tolerated");
 	assert.equal(notifyDeniedPendingSignature({ "2": { questions: [q("k2")], pushes: [] } }, "2"), "", "string open id matches numeric chat id");
+});
+
+test("backgroundPendingSignature is the QN6 fingerprint under its general name (QN7)", () => {
+	const attention = { "1": { questions: [q("open")], pushes: [] }, "2": { questions: [q("k1")], pushes: [{ key: "p1" }] } };
+	assert.equal(backgroundPendingSignature(attention, 1), "p:p1|q:k1");
+	assert.equal(backgroundPendingSignature(attention, 1), notifyDeniedPendingSignature(attention, 1), "the QN6 name remains an alias so existing wiring/tests keep working");
+	assert.equal(backgroundPendingSignature(null, 1), "", "missing map: no signature");
+});
+
+test("notifySuppressedByDedupeSignature finds newly appeared background items already attempted (QN7)", () => {
+	const ctx = (over: Record<string, unknown>) => ({
+		attention: { "2": { questions: [q("k1"), q("k2")], pushes: [{ key: "p1" }] } },
+		prev: {}, wasOpenId: null, openId: 1, alreadyNotified: new Set(["q:k1", "p:p1"]), ...over,
+	});
+	assert.equal(notifySuppressedByDedupeSignature(ctx({})), "p:p1|q:k1", "new + already attempted: suppressed, sorted; k2 not attempted so it will fire");
+	assert.equal(
+		notifySuppressedByDedupeSignature(ctx({ prev: { "2": { questions: [q("k1")], pushes: [{ key: "p1" }] } } })),
+		"",
+		"already pending at the previous update: not newly appeared, no suppression report",
+	);
+	assert.equal(
+		notifySuppressedByDedupeSignature(ctx({ prev: { "2": { questions: [q("k1")], pushes: [] } }, wasOpenId: 2 })),
+		"p:p1|q:k1",
+		"chat was open at the previous update: prev resets (QN2), so its items count as newly appeared",
+	);
+	assert.equal(
+		notifySuppressedByDedupeSignature(ctx({ attention: { "1": { questions: [q("k1")], pushes: [] }, "2": { questions: [q("k9")], pushes: [] } } })),
+		"",
+		"open chat excluded; a background key never attempted is not suppressed",
+	);
+	assert.equal(notifySuppressedByDedupeSignature(ctx({ alreadyNotified: ["q:k1"] })), "q:k1", "array alreadyNotified tolerated, same signature as a Set");
+	assert.equal(notifySuppressedByDedupeSignature(null), "", "missing ctx: no signature");
+	assert.equal(notifySuppressedByDedupeSignature(ctx({ attention: null })), "", "missing attention map: no signature");
 });

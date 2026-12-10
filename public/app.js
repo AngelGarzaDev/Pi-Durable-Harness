@@ -14,7 +14,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { queuedCards } from "./steer-view.js";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature } from "./notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
 import { agentsCountText } from "./agents-count.js";
@@ -453,6 +453,10 @@ let attentionOpenId = null;
 // QN6: signature of background pending keys already reported as "notifications blocked"
 // (permission denied). Prevents the status line repeating on every attention update.
 let deniedNotifyStatusSig = "";
+// QN7: same dedupe for the two remaining silent gates — Notification API unavailable on this
+// origin, and a newly appeared background item suppressed by the session dedupe set.
+let unsupportedNotifyStatusSig = "";
+let dedupeNotifyStatusSig = "";
 // UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
 // next to their name until opened. Persisted in this browser only; the working map stays server-pure.
 const unreadKey = "pdw-unread-chats";
@@ -480,6 +484,20 @@ function noteAttentionMap(next) {
 	for (const k of attentionLiveKeys(attentionById)) live.add(k);
 	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
 	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") {
+		// QN7: no Notification API on this origin (non-secure context — a LAN-IP http origin is
+		// not exempt the way localhost/127.0.0.1 are). The Allow bar cannot show either, so a
+		// waiting background chat was completely silent. Report it, deduped like the QN6 denied case.
+		if (!("Notification" in window)) {
+			const unsupportedSig = backgroundPendingSignature(attentionById, openId);
+			if (unsupportedSig && unsupportedSig !== unsupportedNotifyStatusSig) {
+				unsupportedNotifyStatusSig = unsupportedSig;
+				setStatus("Browser notifications are not available on this origin — a chat is waiting for you, but alerts cannot show. The Notification API needs a secure context (HTTPS, or localhost/127.0.0.1); open the app from one of those to get alerts.");
+			}
+			if (!unsupportedSig) unsupportedNotifyStatusSig = "";
+			return;
+		}
+		unsupportedNotifyStatusSig = ""; // QN7: API present again, so a future gap reports afresh
+		dedupeNotifyStatusSig = ""; // QN7: blocked gates supersede the dedupe-suppressed report
 		// QN3: a background chat is waiting but notifications would be blocked — surface the
 		// permission request (the Allow click is the user gesture browsers require).
 		// QN6: permission "denied" cannot be re-prompted and maybeShowNotifyBar correctly hides
@@ -500,6 +518,12 @@ function noteAttentionMap(next) {
 		return;
 	}
 	deniedNotifyStatusSig = ""; // QN6: no longer blocked, so a future denial reports afresh
+	unsupportedNotifyStatusSig = ""; // QN7: API present, so a future gap reports afresh
+	// QN7: snapshot BEFORE firing — keys this pass fires are added to notifiedKeys below and
+	// must not count as suppressed. A newly appeared background item already in the session
+	// dedupe set (attempted earlier, possibly dropped by the OS with no onerror) is skipped
+	// silently forever; say so once per signature instead (QN5 suspect 1).
+	const suppressedSig = notifySuppressedByDedupeSignature({ attention: attentionById, prev, wasOpenId, openId, alreadyNotified: notifiedKeys });
 	for (const [id, entry] of Object.entries(attentionById)) {
 		if (String(id) === String(openId)) continue; // the open chat's card + notifyPending cover it
 		const known = lastChats.find((c) => String(c.id) === id);
@@ -515,6 +539,11 @@ function noteAttentionMap(next) {
 			isOpenChat: false,
 		}), Number(id));
 	}
+	if (suppressedSig && suppressedSig !== dedupeNotifyStatusSig) {
+		dedupeNotifyStatusSig = suppressedSig;
+		setStatus("A chat is waiting for you, but its notification was already attempted this session, so no new alert was sent — open that chat to answer it. If no alert appeared earlier, your browser/OS may have suppressed it.");
+	}
+	if (!suppressedSig) dedupeNotifyStatusSig = "";
 }
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
