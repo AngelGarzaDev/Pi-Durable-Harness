@@ -185,6 +185,16 @@ body.resizing { cursor: col-resize; user-select: none; }
 
 /* main column: a slim header, a transcript that scrolls edge to edge, and a composer. All three share one centred column (--col). */
 #main { --col: 48rem; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+/* Focus mode (single chat): like Pi in a fullscreen terminal — no chats bar, no header, just the
+   transcript, composer and stats footer, with a wider column. app.js toggles body.focus-mode
+   from the #focusbtn button / Ctrl+. and keeps the choice in this browser (public/focus-view.js). */
+body.focus-mode #chats, body.focus-mode #chatsplit, body.focus-mode #top { display: none; }
+body.focus-mode #main { --col: 64rem; }
+#focusexit { position: fixed; top: .55rem; right: .8rem; z-index: 30; display: inline-flex; align-items: center; gap: .45rem; opacity: .55; }
+#focusexit:hover, #focusexit:focus-visible { opacity: 1; }
+#focusexit[hidden] { display: none; }
+.focus-dot { flex: 0 0 auto; display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
+.focus-dot[hidden] { display: none; }
 #top { flex: 0 0 auto; display: flex; align-items: center; gap: .35rem; height: 3.25rem; padding: 0 .9rem 0 1.5rem; border-bottom: 1px solid var(--line); }
 #title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
 /* connection state: a coloured dot and short text. app.js sets data-state to ok, off or error (public/status-view.js). */
@@ -341,6 +351,7 @@ details.tool[open] .tool-sum { visibility: hidden; }
 @keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-spinner { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }
 /* Sidebar working markers (SWI/FSPIN1/UNREAD1/QN1): a small spinner after a working chat's name, ONE
    aggregated indicator next to a collapsed folder's name (spinning ring while any chat in the folder works;
    blinking solid dot when any chat there waits for the user's input, open chat included), a solid dot for a
@@ -531,6 +542,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <div id="schedlist"></div>
       </div>
     </details>
+    <button type="button" id="focusbtn" class="ghost" aria-pressed="false" title="Focus mode: hide the chats bar and this header, leaving just the open chat (Ctrl+. toggles it)">Focus</button>
     <button type="button" id="globalbtn" class="ghost" title="Settings for every chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
   </div>
   <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
@@ -749,6 +761,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     <span id="audiomsg" class="voicectl" role="status"></span>
     <span id="chatstats" class="muted" role="status"></span>
   </div>
+  <button type="button" id="focusexit" hidden title="Exit focus mode (Ctrl+. or Esc)"><span id="focusdot" class="focus-dot" hidden></span>Exit focus</button>
 </div>
 <script type="module" src="chat-width.js"></script>
 <script type="module" src="app.js"></script>

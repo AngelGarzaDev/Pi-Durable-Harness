@@ -18,6 +18,7 @@ import { queuedCards } from "./steer-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
+import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
@@ -756,6 +757,8 @@ function renderChats(chats, granted, pinned) {
 			chatList.appendChild(more);
 		}
 	}
+	// Focus mode hides this sidebar, so its waiting count rides on the exit-focus button instead.
+	updateFocusDot();
 }
 
 function handleMessage(e) {
@@ -962,6 +965,48 @@ document.getElementById("f").onsubmit = (e) => {
 	send("followUp");
 };
 document.getElementById("steer").onclick = () => send("steer");
+
+// Focus mode (single chat): hide the chats bar, splitter and header and widen the transcript
+// column (CSS under body.focus-mode in index.html) — just transcript, composer and stats, like
+// Pi in a fullscreen terminal. This browser only (public/focus-view.js), restored on load;
+// toggled by the Focus button, Ctrl+. anywhere, or Esc when nothing that owns Esc has focus.
+// Exiting returns focus to the composer.
+const focusBtn = document.getElementById("focusbtn");
+const focusExit = document.getElementById("focusexit");
+const focusDot = document.getElementById("focusdot");
+let focusMode = false;
+function updateFocusDot() {
+	const waiting = backgroundWaitingCount(attentionById, openId);
+	if (focusDot) focusDot.hidden = waiting === 0;
+	if (focusExit) focusExit.setAttribute("aria-label", waiting > 0 ? `Exit focus mode. ${waiting} background chat${waiting === 1 ? " is" : "s are"} waiting for your input.` : "Exit focus mode");
+}
+function applyFocusMode(on, save = true) {
+	focusMode = on;
+	document.body.classList.toggle("focus-mode", on);
+	focusBtn.setAttribute("aria-pressed", String(on));
+	focusExit.hidden = !on;
+	updateFocusDot();
+	if (save) {
+		try { localStorage.setItem(FOCUS_KEY, on ? "1" : "0"); } catch { /* storage may be blocked; focus still applies this session */ }
+	}
+	if (!on) input.focus();
+}
+focusBtn.onclick = () => applyFocusMode(true);
+focusExit.onclick = () => applyFocusMode(false);
+document.addEventListener("keydown", (e) => {
+	const dialogOpen = !!document.querySelector("dialog[open]");
+	if (e.key === "." && e.ctrlKey && !e.altKey && !e.metaKey) {
+		if (!dialogOpen) {
+			e.preventDefault();
+			applyFocusMode(!focusMode);
+		}
+		return;
+	}
+	if (focusMode && escapeExitsFocus({ key: e.key, tagName: document.activeElement?.tagName, contentEditable: document.activeElement?.isContentEditable, dialogOpen })) applyFocusMode(false);
+});
+let savedFocusMode = false;
+try { savedFocusMode = parseFocusMode(localStorage.getItem(FOCUS_KEY)); } catch { savedFocusMode = false; }
+applyFocusMode(savedFocusMode, false);
 
 // Voice (audio.cpp via the app server). Audio is not stored: a clip is sent, its text goes into the input box for
 // checking, and replies are spoken on request or, with "Read replies aloud" on, once each when they arrive.
