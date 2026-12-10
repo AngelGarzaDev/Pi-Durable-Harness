@@ -48,6 +48,7 @@ const CALLS: Record<string, (...args: any[]) => Promise<Result<unknown, unknown>
 	fileInfo: (p: string, ctx: Context) => env.fileInfo(p, ctx),
 	readTextFile: (p: string, ctx: Context) => env.readTextFile(p, ctx),
 	writeFile: (p: string, content: string, ctx: Context) => env.writeFile(p, content, ctx),
+	flushDir: (p: string, ctx: Context) => env.flushDir(p, ctx),
 };
 
 // Defense in depth: file paths must resolve inside WORKSPACE (symlinks followed). The container mount is the real boundary.
@@ -97,7 +98,7 @@ function refusedOutside(path: string) {
 		: `path is outside the workspace: ${path}`;
 	return { ok: false, error: { kind: "file", code: "permission_denied", message, path } };
 }
-const PATH_METHODS = new Set(["absolutePath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile"]);
+const PATH_METHODS = new Set(["absolutePath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile", "flushDir"]);
 
 type Handle = { reader: BinaryReader; timer: NodeJS.Timeout };
 const handles = new Map<string, Handle>();

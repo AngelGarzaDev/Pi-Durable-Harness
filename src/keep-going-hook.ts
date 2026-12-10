@@ -62,7 +62,7 @@ export const KeepGoingStopTask = defineTask<StopInput, StopState, YieldDecision,
 		note: async (task, runtime, context) => {
 			const handle = (await runtime.conversation(runtime.conversationId, context))!;
 			return runtime.commit(async (tx) => {
-				await handle.submit(tx, {
+				await handle.admit(tx, {
 					type: "write",
 					entry: { kind: KEEP_GOING_STOP_KIND, data: { reason: task.input.reason, text: stopLabel(task.input.reason) } },
 				});
@@ -90,8 +90,8 @@ export function keepGoingExtension(settings: KeepGoingSettings) {
 						userTextsNewestFirst: texts,
 						maxContinues: settings.get(api.conversationId).maxContinues,
 					});
-					if ("continue" in decision) return { continue: KEEP_GOING_TEXT };
-					return { tasks: [hookTask(KeepGoingStopTask, { reason: decision.stop })] };
+					if ("continue" in decision) return { kind: "continue", continue: KEEP_GOING_TEXT };
+					return { kind: "tasks", tasks: [hookTask(KeepGoingStopTask, { reason: decision.stop })] };
 				},
 			}),
 		],
