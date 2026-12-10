@@ -1,6 +1,6 @@
 # PLAN
 
-## GitHub badge right-aligned in folder header (agent_b, branch agent/b-github-badge-right) [~] agent_b agent/b-github-badge-right
+## GitHub badge right-aligned in folder header (MERGED PR #238, merge ae59cfc, head e472f36) [x] agent_b agent/b-github-badge-right
 User (2026-12-10): "Let's align the GITHUB indicator in the folder name to the right. Make sure the activity indicator remains in it's current place." The GitHub grant badge (`.grant-badge`, in `renderChats` after the collapsed-folder activity dot) moves to the right edge of the folder button via `margin-left: auto` (was `.3rem`, sitting right after the name/dot). The activity indicator stays where PR #234 put it: the folder name keeps `flex: 0 1 auto`, so the dot/spinner still sits immediately after the name (its own `.45rem` margin untouched) — only the badge, which follows it in the flex row, absorbs the free space. Long names still truncate (badge is `flex: 0 0 auto`). Files: public/index.html, tests/working-view.test.ts, docs/PLAN.md + STATE.md + NOTES.md. Verify: targeted working-view tests, full suite (known container-env baseline; no TS touched), PR + merge per WORKFLOW.
 
 ## Remove "Compact" and "New context" buttons (MERGED PR #236, merge 89063c5, head b165fd0) [x] agent_b agent/b-remove-compact-new-context
