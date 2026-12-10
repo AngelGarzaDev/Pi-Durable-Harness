@@ -429,13 +429,13 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
           <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
         </label>
-        <label class="opt" title="Keep working after an answer until the model ends with DONE. Stops at the limit, when you send a message, or on Abort. Only this chat.">
-          <span>Keep going</span><input type="checkbox" id="keepgoing">
+        <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat.">
+          <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
         </label>
-        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on.">
+        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on. Default 1 round.">
           <span>Extra rounds</span>
           <select id="keepmax">
-            <option value="3">3 rounds</option><option value="5" selected>5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
+            <option value="1" selected>1 round</option><option value="3">3 rounds</option><option value="5">5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
           </select>
         </label>
         <label class="opt" id="pushallowlabel" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">

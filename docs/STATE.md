@@ -1,16 +1,16 @@
 # STATE
 
-## Current (agent_b, branch agent/b-browser-live-record)
-- Browser in its own container DONE incl. B5 live check: PR #144 (ae2ff5f), record PR #145 (7dcbe80), ca-certificates build fix PR #146 (f404597). Dev-verify redeployed from f404597 and verified live (see NOTES 2026-12-09).
-- Verify: `npm run typecheck` clean, `npm test` 700 tests / 697 pass / 0 fail / 3 skipped.
+## Current (agent_b, branch agent/b-keep-going-default)
+- Keep-going default (on, 1 round, unless explicitly off) verified green on TrueNAS at 83aec00: typecheck clean, targeted 48/48, full suite 702/690 pass/0 fail/12 skipped. Ready to merge PR #148.
+- This branch also carries 3 docs-only PLAN todos (SWI, SQ, BN) from earlier user requests — noted in PR body.
 
 ## Next step
-- This record branch: NOTES (PR #146 + live results) + PLAN B5 tick, then PR+merge it. No other browser-container work remains.
+- Push these docs, merge PR #148 with the verified head sha, then start SWI1/SQ1/BN1 on their own branch when the user asks. Do not touch harness or llama_cpp containers.
 
 ## How to run / test
-- `npm run typecheck && npm test`. New secret: `scripts/setup-secrets.sh` creates secrets/browser_token (prod: deploy/production/secrets/browser_token manually, see docs/UPGRADING.md).
+- Targeted: node --import tsx --test tests/chat-folder.test.ts tests/folder-rules.test.ts tests/keep-going*.test.ts
+- Full: npm run typecheck && npm test on a normal host (chat container lacks /proc + bwrap); TrueNAS node:24 one-off with cp -a /src/. /w/ works.
 
 ## Known / needs user
-- Push in this checkout works via git_push tool (no secrets/github_repo_api_key, so askpass recipe cannot run).
-- Residual: address guard does not re-check in-page links/redirects; no TTL sweep for browser sessions (close cleans up).
-- Dev test data left in dev-verify workspace: folder `browsertest/` with shot-c.png/shot-d.png (live check artifacts; delete only with user approval).
+- Android work: committed in worktree .tmp-android-wt as 1eb9025 (agent/b-android-mcp); stash@{0} duplicate left in place. Do not pop onto other branches.
+- .tmp-android-wt/ is untracked in this checkout — never commit it.

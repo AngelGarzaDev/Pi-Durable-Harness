@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { checkFolderName, folderPath, loadChatFolders, saveChatFolders } from "../src/chat-folder.js";
+import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 test("folder names: plain single names only", () => {
@@ -163,7 +164,8 @@ test("a new chat in a folder with AGENTS.md: the model gets the file, the chat b
 	try {
 		const opened = await ask({ type: "new", folder: "withagents" }, "open");
 		assert.equal(opened.instructions, "");
-		assert.match(opened.modelInstructions, /Instructions from the person[^\n]*:\nUse tabs\.\nRun npm test\.$/);
+		assert.match(opened.modelInstructions, /Instructions from the person[^\n]*:\nUse tabs\.\nRun npm test\.(?:\n\n[\s\S]*)?$/);
+		assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 	} finally {
 		agentsText = null;
 	}
@@ -180,7 +182,8 @@ test("the folder rules reach the model without the chat's own note being copied 
 	agentsText = "Folder rule.";
 	try {
 		const opened = await ask({ type: "new", folder: "ownnote" }, "open");
-		assert.match(opened.modelInstructions, /:\nFolder rule\.$/);
+		assert.match(opened.modelInstructions, /:\nFolder rule\.(?:\n\n[\s\S]*)?$/);
+		assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 		await ask({ type: "chat-instructions", text: "My own note." }, "chat-instructions");
 		const reopened = await ask({ type: "chat-instructions", text: "My own note." }, "chat-instructions");
 		assert.equal(reopened.instructions, "My own note.");

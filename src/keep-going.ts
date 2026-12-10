@@ -1,11 +1,12 @@
-// Keep-going loop, pure decisions (no I/O). Per chat, off by default. When a run ends with an answer, the chat's
+// Keep-going loop, pure decisions (no I/O). Per chat, on by default for 1 extra round (user 2026-12-09); a chat
+// that was explicitly switched off stays off. When a run ends with an answer, the chat's
 // model is asked to finish the work. The model ends its final answer with a line that is exactly DONE when the task
 // is complete. If the answer does not end that way, the run continues with KEEP_GOING_TEXT, up to a cap of
 // continues per user request. Continuations are marked with KEEP_GOING_MARK so they can be counted and skipped.
 
 export const KEEP_GOING_MARK = "[Keep going]";
 export const DONE_MARKER = "DONE";
-export const DEFAULT_MAX_CONTINUES = 5;
+export const DEFAULT_MAX_CONTINUES = 1;
 export const HARD_MAX_CONTINUES = 20;
 
 // Added to the system prompt of a chat with keep-going on. The model is told the marker before it first answers.

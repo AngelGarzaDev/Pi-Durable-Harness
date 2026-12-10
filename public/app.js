@@ -988,7 +988,7 @@ function showBillionContext(on) {
 }
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
-	keepMax.value = String(k?.maxContinues ?? 5);
+	keepMax.value = String(k?.maxContinues ?? 1);
 }
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
 const thinkingChat = document.getElementById("thinkingchat");

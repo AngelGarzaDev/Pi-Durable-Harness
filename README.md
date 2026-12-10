@@ -101,8 +101,8 @@ Each chat works in a folder (workspace). The model reads and writes files there.
 
 ### Keep going
 
-Keep going is off by default. Turn it on for a chat with the **Keep going** checkbox and choose a limit
-of 3, 5, 10 or 20 rounds (default 5). When it is on, the model ends its final message with a line that
+Keep going is on by default for every chat: 1 extra round. Turn it off for a chat with the **Keep going**
+checkbox, or choose a limit of 1, 3, 5, 10 or 20 rounds. A chat you have explicitly switched off stays off. When it is on, the model ends its final message with a line that
 contains only `DONE`. If an answer does not end with `DONE`, the app sends a "[Keep going]" message and the
 model continues, up to the limit. The loop stops when:
 

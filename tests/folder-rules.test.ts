@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { AGENTS_HEADER, AGENTS_MAX_CHARS, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/agents-md.js";
 import { FolderRules, loadLegacyRules, type LegacyRules } from "../src/folder-rules.js";
+import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 // ---- unit ----
@@ -136,7 +137,7 @@ const messages: Record<string, any>[] = [];
 const folderFiles = new Map<string, string>();
 const writes: { path: string; text: string }[] = [];
 // composeInstructions puts the folder rules, then the chat text, under this heading, after the base rules.
-const FOLDER_RULES_TAIL = (rules: string) => new RegExp("Instructions from the person for this chat[^\\n]*:\\n" + rules.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
+const FOLDER_RULES_TAIL = (rules: string) => new RegExp("Instructions from the person for this chat[^\\n]*:\\n" + rules.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:\n\n[\\s\\S]*)?$");
 const legacySeed: LegacyRules = { legacy: "Use pnpm." };
 
 // Runner stub. The folder is the cwd of the exec call (or the directory of the writeFile path).
@@ -245,6 +246,7 @@ test("saving the rules writes AGENTS.md in the folder and the model sees it on t
 	assert.equal(writes.at(-1)?.text, "Use tabs.\n");
 	const next = await ask({ type: "new", folder: "savedrules" }, "open");
 	assert.match(next.modelInstructions, FOLDER_RULES_TAIL("Use tabs."));
+	assert.ok(next.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 	assert.equal(next.instructions, "");
 });
 
@@ -263,6 +265,7 @@ test("the rules dialog refuses a folder no chat uses (no AGENTS.md is read for i
 test("old workspace text is moved into AGENTS.md the first time the folder is used", async () => {
 	const opened = await ask({ type: "new", folder: "legacy" }, "open");
 	assert.match(opened.modelInstructions, FOLDER_RULES_TAIL("Use pnpm."));
+	assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
 	assert.equal(folderFiles.get("legacy"), "Use pnpm.");
 	assert.equal(writes.at(-1)?.path, "/workspace/legacy/AGENTS.md");
 	const saved = JSON.parse(readFileSync(join(dataDir, "data", "workspace-instructions.json"), "utf8"));
