@@ -69,7 +69,7 @@ RUN set -eu; \
 	curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_VERSION}_latest.zip" -o /tmp/cmdtools.zip; \
 	echo "${ANDROID_CMDLINE_TOOLS_SHA256}  /tmp/cmdtools.zip" | sha256sum -c -; \
 	mkdir -p /usr/lib/android-sdk/cmdline-tools/latest; \
-	unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools; mv /tmp/cmdtools/cmdline-tools/. /usr/lib/android-sdk/cmdline-tools/latest/; rm -rf /tmp/cmdtools /tmp/cmdtools.zip; \
+	unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools; cp -a /tmp/cmdtools/cmdline-tools/. /usr/lib/android-sdk/cmdline-tools/latest/; rm -rf /tmp/cmdtools /tmp/cmdtools.zip; \
 	mkdir -p /usr/lib/android-sdk/licenses; printf '\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' > /usr/lib/android-sdk/licenses/android-sdk-license; \
 	yes | /usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/lib/android-sdk --licenses >/dev/null || true; \
 	/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/lib/android-sdk --install "platform-tools" "build-tools;${ANDROID_BUILD_TOOLS}" "platforms;${ANDROID_PLATFORM}" >/dev/null; \
