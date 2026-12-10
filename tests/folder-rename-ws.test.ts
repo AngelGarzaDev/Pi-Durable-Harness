@@ -1,0 +1,144 @@
+// Folder rename over WebSocket, end to end: app (child process) + real runner (child process).
+// Checks: bad, same, in-use and unknown names are refused; a rename needs no re-auth (it is reversible),
+// moves the files on the runner, repoints the chats and their saved state, and a runner refusal changes nothing.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+import { freePort } from "./helpers/free-port.ts";
+
+const APP_PORT = await freePort();
+const RUNNER_PORT = await freePort();
+const BASE = `http://127.0.0.1:${APP_PORT}`;
+const TOKEN = "s".repeat(40);
+const RUNNER_TOKEN = "r".repeat(48);
+let runner: ChildProcess;
+let child: ChildProcess;
+let ws: WebSocket;
+let dataDir = "";
+let workspace = "";
+const messages: Record<string, any>[] = [];
+
+async function waitUp(url: string, child: ChildProcess, out: { text: string }): Promise<void> {
+	for (let i = 0; i < 100; i++) {
+		try {
+			if ((await fetch(url)).ok) return;
+		} catch {}
+		if (child.exitCode !== null) throw new Error("child exited: " + out.text);
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	throw new Error("did not start: " + out.text);
+}
+
+before(async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-foldren-ws-"));
+	workspace = join(dir, "workspace");
+	mkdirSync(workspace);
+	const runnerTokenFile = join(dir, "runner_token");
+	writeFileSync(runnerTokenFile, RUNNER_TOKEN + "\n");
+	runner = spawn(process.execPath, ["--import", "tsx", "runner/server.ts"], {
+		cwd: join(import.meta.dirname, ".."),
+		env: { ...process.env, RUNNER_HOST: "127.0.0.1", RUNNER_PORT: String(RUNNER_PORT), WORKSPACE_DIR: workspace, RUNNER_TOKEN_FILE: runnerTokenFile },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	const routerOut = { text: "" };
+	runner.stdout!.on("data", (d) => { routerOut.text += d; });
+	runner.stderr!.on("data", (d) => { routerOut.text += d; });
+	await waitUp(`http://127.0.0.1:${RUNNER_PORT}/healthz`, runner, routerOut);
+
+	dataDir = join(dir, "data");
+	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
+	writeFileSync(join(dir, "token"), TOKEN + "\n");
+	writeFileSync(join(dir, "master_key"), "ab".repeat(32) + "\n");
+	child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+		cwd: join(import.meta.dirname, ".."),
+		env: {
+			...process.env, HOST: "127.0.0.1", PORT: String(APP_PORT), DATA_DIR: dataDir,
+			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: runnerTokenFile,
+			MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: `http://127.0.0.1:${RUNNER_PORT}`,
+		},
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	const out = { text: "" };
+	child.stdout!.on("data", (d) => { out.text += d; });
+	child.stderr!.on("data", (d) => { out.text += d; });
+	for (let i = 0; i < 100 && !out.text.includes("listening"); i++) {
+		if (child.exitCode !== null) throw new Error("server exited: " + out.text);
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	if (!out.text.includes("listening")) throw new Error("server did not listen: " + out.text);
+	const r = await fetch(`${BASE}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: TOKEN }), redirect: "manual" });
+	const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+	assert.ok(cookie, "login cookie");
+	ws = new WebSocket(`ws://127.0.0.1:${APP_PORT}/ws`, { headers: { cookie, origin: BASE } });
+	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
+	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
+	for (let i = 0; i < 100 && !messages.some((m) => m.type === "chats"); i++) await new Promise((r) => setTimeout(r, 50));
+	messages.length = 0;
+});
+
+after(() => { ws?.close(); child?.kill(); runner?.kill(); });
+
+async function ask(payload: Record<string, unknown>, type: string): Promise<Record<string, any>> {
+	for (let i = messages.length - 1; i >= 0; i--) if (messages[i].type === type) messages.splice(i, 1);
+	ws.send(JSON.stringify(payload));
+	const end = Date.now() + 10_000;
+	while (Date.now() < end) {
+		const i = messages.findIndex((m) => m.type === type);
+		if (i >= 0) return messages.splice(i, 1)[0];
+		await new Promise((r) => setTimeout(r, 20));
+	}
+	throw new Error("no " + type);
+}
+
+test("setup: chats exist in two folders and notes holds a file", async () => {
+	await ask({ type: "new", folder: "notes" }, "chats");
+	await ask({ type: "new", folder: "other" }, "chats");
+	assert.equal(existsSync(join(workspace, "notes")), true);
+	writeFileSync(join(workspace, "notes", "a.txt"), "hello");
+});
+
+test("bad, same, in-use, reserved and unknown renames are refused and change nothing", async () => {
+	const bad = await ask({ type: "folder-rename", folder: "notes", newFolder: "a/b" }, "error");
+	assert.match(bad.message, /Folder must be/);
+	const same = await ask({ type: "folder-rename", folder: "notes", newFolder: "notes" }, "error");
+	assert.match(same.message, /same as the current name/);
+	const inUse = await ask({ type: "folder-rename", folder: "notes", newFolder: "other" }, "error");
+	assert.match(inUse.message, /already uses that folder name/);
+	const reserved = await ask({ type: "folder-rename", folder: "notes", newFolder: "pdw-chat-123" }, "error");
+	assert.match(reserved.message, /reserved/);
+	const unknown = await ask({ type: "folder-rename", folder: "ghost", newFolder: "journal" }, "error");
+	assert.equal(unknown.message, "No chat uses that folder.");
+	assert.equal(existsSync(join(workspace, "notes")), true);
+	assert.equal(readFileSync(join(workspace, "notes", "a.txt"), "utf8"), "hello");
+});
+
+test("a name taken on the runner (but by no chat) is refused and saved state is unchanged", async () => {
+	mkdirSync(join(workspace, "stray"));
+	const reply = await ask({ type: "folder-rename", folder: "notes", newFolder: "stray" }, "error");
+	assert.match(reply.message, /Could not rename/);
+	assert.equal(existsSync(join(workspace, "notes")), true);
+	const saved = readFileSync(join(dataDir, "chat-folders.json"), "utf8");
+	assert.match(saved, /"notes"/);
+	assert.doesNotMatch(saved, /stray/);
+});
+
+test("rename without re-auth moves the files, repoints the chats and follows through", async () => {
+	const reply = await ask({ type: "folder-rename", folder: "notes", newFolder: "journal" }, "folder-renamed");
+	assert.equal(reply.folder, "notes");
+	assert.equal(reply.newFolder, "journal");
+	assert.equal(existsSync(join(workspace, "notes")), false, "old folder gone on the runner");
+	assert.equal(readFileSync(join(workspace, "journal", "a.txt"), "utf8"), "hello", "files moved with the folder");
+	const list = await ask({ type: "list" }, "chats");
+	const chats = list.chats as { id: number; folder: string }[];
+	assert.ok(chats.some((c) => c.folder === "journal"), "a visible chat now sits in journal");
+	assert.equal(chats.some((c) => c.folder === "notes"), false, "no chat left in notes");
+	const saved = JSON.parse(readFileSync(join(dataDir, "chat-folders.json"), "utf8")) as Record<string, string>;
+	assert.ok(Object.values(saved).includes("journal"));
+	assert.equal(Object.values(saved).includes("notes"), false);
+	// The other folder and its chat are untouched.
+	assert.ok(chats.some((c) => c.folder === "other"));
+});

@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Each chat can work in its own folder directly under the workspace (/workspace/<name>). The folder is chosen when
-// the chat is created and never changes, so the chat's files, AGENTS.md and history stay together.
+// the chat is created; the folder itself can be renamed later (src/folder-rename.ts), which repoints the chat.
 export const WORKSPACE_ROOT = "/workspace";
 export const FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export type ChatFolders = Record<string, string>;
