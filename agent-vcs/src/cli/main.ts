@@ -3,9 +3,10 @@
  * avc command line (docs/AGENT-VCS.md, Interfaces).
  *
  * T1.1 scaffold: every command from the interface table is registered with
- * its documented options, but the actions are placeholders — they validate
- * configuration (AVC_STORE) and then report not-implemented. Each phase
- * task replaces its command's placeholder with the real implementation.
+ * its documented options. Actions are placeholders (validate configuration
+ * AVC_STORE, then report not-implemented) until their phase task lands;
+ * `init-store` is real since T1.2. Each phase task replaces its command's
+ * placeholder with the real implementation.
  * Errors always print as one stderr line `avc: <code>: <message>` and exit
  * with the code's exit status (1 usage, 2 not found, 3 conflict, 4 test
  * failure, 5 internal).
@@ -13,6 +14,7 @@
 import { Command, CommanderError } from "commander";
 import pkg from "../../package.json" with { type: "json" };
 import { readConfig, requireStore } from "../core/config.js";
+import { initStore } from "../core/db.js";
 import {
   AvcError,
   formatAvcError,
@@ -52,7 +54,15 @@ export function buildProgram(): Command {
     .version(pkg.version);
 
   addJson(program.command("init-store").description("create the store, blobs/, tmp/ and the database"))
-    .action(placeholder("init-store"));
+    .action((options: { json?: boolean }) => {
+      const store = requireStore(readConfig());
+      const result = initStore(store);
+      if (options.json) {
+        console.log(JSON.stringify({ store: result.store, schemaVersion: result.schemaVersion }));
+      } else {
+        console.log(`store initialized at ${result.store} (schema ${result.schemaVersion})`);
+      }
+    });
 
   addJson(program.command("import").description("scan a directory as the first snapshot of main")
     .argument("<dir>").option("--force", "replace main if it exists")
