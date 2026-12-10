@@ -318,3 +318,47 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `origin/feat/agent-vcs`; T2.6 container acceptance (E1/E8 +
   approval); T3.8 sign-off; permanent dataset layout. PR #251
   untouched; prod 8787/8790 untouched; no deploys.
+
+## agent_d follow-up — T3.8 cut-over prep on htpc (2026-12-10)
+
+- User approved starting the cut-over and confirmed the guardrail:
+  `origin/main` unchanged (`6cbda6b`, no `avc-trial` branch). Trial
+  exports go only to `avc-trial` after tests pass; `main` only after
+  the user approves the trial and signs off.
+- Trial infra on htpc (`~/avc-trial`): worktree = clone of `main` at
+  `6cbda6b` with `npm ci --include=dev` done; seeded ZFS store/main
+  clones under the existing `faststore/avc` dataset (amendment 7);
+  `init-store` schema 2; `import --git-sha 6cbda6b...` -> main
+  snapshot 1 (353 files, manifest `434dda1c...`); `avcd setup`
+  holders; daemon running on a unix socket (test token);
+  workspaces `trial1..3` created (353 files each, base snapshot 1).
+- Test gate: worker `AVC_TEST_CMD=~/avc-trial/test-cmd.sh` (symlinks
+  the worktree `node_modules` into the test tree, then runs the real
+  `npm test`).
+- Dry-run landing #1 on trial1 (new `docs/avc-trial-dryrun.md`):
+  checkpoint record op 1, land queued, worker merged and tested in
+  remote test tree `test/1`, landed (result snapshot 6) in ~2 min;
+  worker git-export committed locally in the worktree only
+  (`f55f5ac` "avc: land trial1 (#1)", no push — no credential yet);
+  main clone verified to contain the file. Trial mechanics proven
+  with the real test suite.
+- Buglet: the worker's test-tree cleanup DELETE failed with EPIPE
+  (daemon log shows no DELETE received; daemon stayed healthy);
+  a manual curl DELETE then succeeded
+  (`{"id":"1","deleted":true}`). Leftover test tree destroyed
+  during re-seed. Investigate client connection handling later if
+  it recurs.
+- After the dry run: re-seeded clean — worktree reset `--hard` to
+  `6cbda6b` (export commit discarded locally), seeded datasets
+  destroyed/recreated, fresh import (snapshot 1, same manifest),
+  daemon restarted, `trial1..3` recreated empty. The trial is at a
+  clean starting line; nothing has been exported anywhere.
+- Blockers before real agents run: (1) real LLM login for `piagent`
+  on htpc (`auth.json` still 2 bytes; mock-provider hand-run already
+  passed) — user terminal only, never chat; (2) GitHub push
+  credential on htpc for `avc-trial` exports (deploy key) — user
+  terminal only; (3) optional user fast-forward of
+  `origin/feat/agent-vcs` (htpc uses mirror branch
+  `agent/d-avc-feat-push`).
+- PR #251 untouched; prod 8787/8790 untouched; no deploys;
+  `origin/main` untouched.
