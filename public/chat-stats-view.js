@@ -1,7 +1,10 @@
 // Chat footer statistics (pure formatting, Pi-Agent style): cumulative token arrows, cache hit rate,
-// cost, and context fill. Zero-valued parts are omitted; nothing is shown for a chat with no usage yet.
-// The cache hit rate is cumulative over the chat's billed totals (cacheRead / prompt tokens), like Pi
-// Agent's /session view — its footer CH is the latest message only, which jumps around too much here.
+// cost, context fill, and the last response's output tok/s. Zero-valued parts are omitted; nothing is
+// shown for a chat with no usage yet. The cache hit rate is cumulative over the chat's billed totals
+// (cacheRead / prompt tokens), like Pi Agent's /session view — its footer CH is the latest message only,
+// which jumps around too much here. The tok/s is likewise the newest completed response only (the server
+// sends it as `outputTps`, with `lastOutputTokens`/`lastDurationMs` behind it for the tooltip); a
+// cumulative average would need per-response timings the cumulative ledger does not keep.
 
 /** Pi-style token counts: 999, 1.2k, 12k, 1.2M, 12M. */
 export function formatTokens(count) {
@@ -21,6 +24,13 @@ function int(count) {
 export function cacheHitRate(s) {
 	const prompt = (Number(s?.input) || 0) + (Number(s?.cacheRead) || 0) + (Number(s?.cacheWrite) || 0);
 	return prompt > 0 ? (100 * (Number(s.cacheRead) || 0)) / prompt : null;
+}
+
+/** Tok/s display value: one decimal under 10 tok/s, whole tok/s at or above it; null when not a positive finite rate. */
+export function formatTps(tps) {
+	const n = Number(tps);
+	if (!Number.isFinite(n) || n <= 0) return null;
+	return n < 10 ? n.toFixed(1) : String(Math.round(n));
 }
 
 /**
@@ -45,10 +55,11 @@ export function contextLevel(s) {
 
 /**
  * Footer text + tooltip for a stats payload ({input, output, cacheRead, cacheWrite, costUsd,
- * contextTokens, contextLimit, contextWindow, nudgeGentle, nudgeEmergency}), or null when there is
- * nothing to show. Context % is against the chat's context limit (the operative cap here), not the model
- * window, and the limit is shown right after the % (`ctx 6.2% of 200k`). `segments` splits the text so the
- * caller can colour just the percentage: [{text}, {text: "ctx "}, {text: "6.2%", level}, {text: " of 200k"}].
+ * contextTokens, contextLimit, contextWindow, nudgeGentle, nudgeEmergency, outputTps,
+ * lastOutputTokens, lastDurationMs}), or null when there is nothing to show. Context % is against the
+ * chat's context limit (the operative cap here), not the model window, and the limit is shown right
+ * after the % (`ctx 6.2% of 200k`). `segments` splits the text so the caller can colour just the
+ * percentage: [{text}, {text: "ctx "}, {text: "6.2%", level}, {text: " of 200k"}].
  */
 export function chatStatsText(s) {
 	if (!s || typeof s !== "object") return null;
@@ -60,6 +71,8 @@ export function chatStatsText(s) {
 	const rate = cacheHitRate(s);
 	if (rate !== null) parts.push(`CH${rate.toFixed(1)}%`);
 	if (s.costUsd > 0) parts.push(`$${Number(s.costUsd).toFixed(3)}`);
+	const tps = formatTps(s.outputTps);
+	if (tps !== null) parts.push(`${tps} tok/s`);
 	const hasContext = typeof s.contextTokens === "number" && s.contextLimit > 0;
 	const pct = hasContext ? `${((100 * s.contextTokens) / s.contextLimit).toFixed(1)}%` : null;
 	const level = hasContext ? contextLevel(s) : null;
@@ -75,6 +88,10 @@ export function chatStatsText(s) {
 		lines.push(`Cache read ${int(s.cacheRead)}${rate !== null ? ` (${rate.toFixed(1)}% hit)` : ""} · written ${int(s.cacheWrite)}`);
 	}
 	lines.push(`Cost $${(Number(s.costUsd) || 0).toFixed(3)}`);
+	if (tps !== null) {
+		const detail = (s.lastOutputTokens || 0) > 0 && (s.lastDurationMs || 0) > 0 ? ` ${int(s.lastOutputTokens)} tok in ${(Number(s.lastDurationMs) / 1000).toFixed(1)}s ·` : "";
+		lines.push(`Last response${detail} ${tps} tok/s`);
+	}
 	const segments = [];
 	if (parts.length) segments.push({ text: parts.join(" ") });
 	if (hasContext) {

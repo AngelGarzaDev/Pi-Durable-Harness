@@ -9,6 +9,7 @@
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import type { Message } from "@earendil-works/pi-ai";
 import type { Conversation, Submission } from "@earendil-works/pi-durable";
+import type { JsonValue } from "@earendil-works/chord/json";
 import { clampMaxContinues, countContinues, isContinuationText, TURN_LIMIT_MARK } from "./keep-going.js";
 
 export { TURN_LIMIT_MARK };
@@ -256,7 +257,7 @@ async function fetchSegment(conv: Conversation, context: ConvContext): Promise<S
 }
 
 async function recordCheck(conv: Conversation, context: ConvContext, data: TurnLimitCheckData): Promise<void> {
-	const entry: Record<string, unknown> = { verdict: data.verdict, continues: data.continues, maxContinues: data.maxContinues };
+	const entry: Record<string, JsonValue> = { verdict: data.verdict, continues: data.continues, maxContinues: data.maxContinues };
 	if (data.reason) entry.reason = data.reason;
 	if (data.notes) entry.notes = data.notes;
 	if (data.toolCalls !== undefined) entry.toolCalls = data.toolCalls;

@@ -106,7 +106,8 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   finishes; the answer does not stop. The button's tooltip says the same.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
 - **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
-  tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, and ctx %
+  tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last
+  completed response's tok/s when the provider reported its duration, and ctx %
   of the chat's context limit, with the limit itself right after it (e.g. `ctx 62.0% of 200k`).
   The percentage takes the billion-context nudge colours: amber once it reaches the gentle nudge
   level, red at the emergency level — the same thresholds that trigger the model's compress
@@ -139,7 +140,10 @@ through a filtered proxy). Two per-folder switches change this:
 
 - **Orchestrator** — the folder sees the whole `/workspace` and all subfolders (the old,
   everything-visible mode), with the runner's full network.
-- **Internet** — sandboxed chats may reach the public web on ports 80/443.
+- **Internet** — sandboxed chats may reach the public web on ports 80/443. Each chat inherits
+  its folder's switch; the globe button in the chat box (next to attach and the mic) toggles an
+  explicit per-chat override that wins over the folder until toggled again. Orchestrator chats are
+  unsandboxed either way.
 
 A chat with no folder is confined to a private folder, `pdw-chat-<id>`, created for it and
 deleted when the chat is deleted (the sidebar's main chat included). Folders can be renamed from
@@ -230,8 +234,10 @@ transcript as a turn-limit check line. With keep going off, the maximum is a har
 - **Git and GitHub** — `git_push` never pushes silently: it parks on an approval card listing
   the commits and files, for `main` always; a chat may be allowed to auto-approve non-`main`
   agent branches ("Allow always for this chat", behind the app-token re-auth). The GitHub
-  read/write/merge tools are **grant-gated**: they work only in folders you have granted the
-  stored GitHub token to, and secrets never reach bash or the model. Set `GIT_REMOTE_URL` (see
+  read/open/merge/close tools are **grant-gated**: they work only in folders you have granted the
+  stored GitHub token to, and secrets never reach bash or the model. Close can shut a stale
+  issue or pull request with an optional explanatory comment (it never merges, and never
+  deletes the head branch). Set `GIT_REMOTE_URL` (see
   [Configuration](#configuration)) to enable pushing at all.
 - **Ask the user** — `ask_user` parks the run on a question card until you answer (see Chats).
 
@@ -335,7 +341,8 @@ Docker Compose creates four networks. Only the app port is published on the host
 
 **Who gets internet?** It depends on the chat. An orchestrator (unconfined) chat's bash runs
 with the runner's full egress. A confined chat's sandboxed bash has **no network at all** unless
-the folder's Internet switch is on, and then only to public addresses on ports 80/443 through the
+internet is on for that chat — by its folder's Internet switch, or by the per-chat globe toggle in
+the chat box overriding it — and then only to public addresses on ports 80/443 through the
 runner's filtered proxy. The runner holds no credentials either way, but the model can fetch URLs
 and install packages on the paths that have egress. To cut the runner off entirely, remove
 `egress` from the runner's `networks:` list in `compose.yaml`, then run `docker compose up -d
