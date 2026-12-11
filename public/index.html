@@ -502,7 +502,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
           <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
         </label>
-        <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents are read-only. Off by default: each delegate call costs a full extra run. Only this chat.">
+        <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. Off by default: each delegate call costs a full extra run. Only this chat.">
           <span>Delegates</span><input type="checkbox" id="delegates">
         </label>
         <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">

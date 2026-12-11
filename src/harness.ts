@@ -142,7 +142,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// billion-context delegates: installed for all chats, default OFF; a chat switches it on (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
 	const delegates = new DelegateSettings(config.dataDir);
-	registry.install(delegateExtension({ onChildCreated: registerChildFolder, stripExtensionNames: () => mcp.list().map((s) => `mcp:${s.name}`) }));
+	registry.install(delegateExtension({ onChildCreated: registerChildFolder }));
 	const harness = await Harness.open(storage, {
 		models,
 		registry,
