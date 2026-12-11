@@ -45,3 +45,17 @@ Notes:
 - Before any update that changes data formats, take the volume backup the updater makes
   (or `docker run` tar of `pi-durable-prod_app-data` and `pi-durable-prod_workspace`) and
   keep `master_key` with it.
+
+## HTTPS (optional Caddy profile)
+
+`compose.yaml` has a `caddy` service behind the `https` profile that reverse-proxies the app
+(`deploy/Caddyfile`) and terminates TLS. To enable it:
+
+- Set `PDW_DOMAIN` in the env file to a public hostname that resolves to this host (Caddy obtains
+  and renews a Let's Encrypt certificate for it; the default `localhost` name uses Caddy's internal
+  CA instead). Ports 80/443 must be reachable for issuance and renewal.
+- Set `TRUST_PROXY=1` and `SECURE_COOKIES=1` in the same env file, so the app keys its login rate
+  limits on Caddy's `X-Forwarded-For` and marks the session cookie `Secure`. Leave both off when
+  the profile is not in use.
+- Start with `--profile https` (or `COMPOSE_PROFILES=https` in the env file). Ports follow
+  `APP_BIND` (`PDW_HTTP_PORT`/`PDW_HTTPS_PORT` override 80/443).

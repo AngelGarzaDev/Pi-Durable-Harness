@@ -67,10 +67,11 @@ test("Phase 6 one compose: every service image is PDW_IMAGE_PREFIX/<svc>:PDW_TAG
 			`${service} image comes from PDW_IMAGE_PREFIX/PDW_TAG (published or local by env)`,
 		);
 	}
-	assert.equal(count(compose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 5, "every service runs as the host uid/gid (published images bake 1000)");
+	assert.equal(count(compose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 4, "every built service runs as the host uid/gid (published images bake 1000); runner + runner-android share the x-runner-common anchor, and the profile-only caddy service runs as its image user");
 	assert.doesNotMatch(compose, /docker\.sock/, "no Docker socket in the stack (host-side updater only)");
 	assert.match(compose, /profiles: \[browser\]/, "browser is behind the browser profile");
 	assert.match(compose, /profiles: \[android\]/, "runner-android is behind the android profile");
+	assert.match(compose, /profiles: \[https\]/, "caddy is behind the https profile");
 });
 
 test("Phase 6: channel override compose files are gone; env examples carry the channel/project", () => {

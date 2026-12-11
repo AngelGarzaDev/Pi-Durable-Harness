@@ -1568,10 +1568,14 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
 					return send({ type: "error", message: "Enter the app token again to change secrets." });
 				}
-				const problem = folder === "" ? undefined : checkFolderName(folder);
+				if (folder === "") {
+					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "workspace-root grant refused" });
+					return send({ type: "error", message: "Secrets are granted per folder; there is no workspace-wide grant." });
+				}
+				const problem = checkFolderName(folder);
 				if (problem) return send({ type: "error", message: problem });
 				saveGrants(config.dataDir, withGrant(loadGrants(config.dataDir), folder, name, on));
-				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: folder === "" ? "workspace root" : `folder ${folder}` });
+				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: `folder ${folder}` });
 				send(secretsReply());
 				send(await chatList());
 			} else if (msg.type === "portal-status") {

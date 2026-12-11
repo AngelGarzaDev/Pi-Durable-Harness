@@ -168,6 +168,8 @@ test("a grant needs the GitHub token to exist and a valid folder name", async ()
 	assert.match(other.message, /Only github_repo_token/);
 	const bad = await ask({ type: "secret-grant", name: "github_repo_token", folder: "../etc", on: true }, "error");
 	assert.ok(bad.message.length > 0);
+	const root = await ask({ type: "secret-grant", name: "github_repo_token", folder: "", on: true }, "error");
+	assert.match(root.message, /no workspace-wide grant/, "the retired root folder refuses new grants");
 });
 
 test("granting a folder shows it in the grants list and only that folder; revoke removes it", async () => {

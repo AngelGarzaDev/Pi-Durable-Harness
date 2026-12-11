@@ -6,7 +6,7 @@
 // refused (fail closed, like exec): there is no unsandboxed fallback.
 import { spawn, type ChildProcess } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sandboxArgvForDir } from "./sandbox.js";
 
@@ -44,9 +44,16 @@ function isRealFile(path: string): boolean {
 // `"type": "module"` and falls back to a CJS transform, which then cannot resolve import-only package
 // exports (e.g. @earendil-works/chord/context) and the worker exits on startup. Same-path binds, like the
 // MCP servers' NODE_RO.
+function nodeInstallDir(): string {
+	try {
+		return dirname(realpathSync(process.execPath));
+	} catch {
+		return dirname(process.execPath);
+	}
+}
 const EXTRA_RO = [
-	...new Set([runnerDir, join(appRoot, "node_modules"), dirname(realpathSync(process.execPath))]),
-].filter((d) => d !== "/" && isRealDir(d));
+	...new Set([runnerDir, join(appRoot, "node_modules"), nodeInstallDir()]),
+].filter((d) => isAbsolute(d) && d !== "/" && isRealDir(d));
 const PACKAGE_JSON = join(appRoot, "package.json");
 if (isRealFile(PACKAGE_JSON)) EXTRA_RO.push(PACKAGE_JSON);
 

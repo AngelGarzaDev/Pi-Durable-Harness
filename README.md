@@ -53,8 +53,9 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 - For development without Docker: Node.js 22.19 or newer (the Docker images use Node 24).
 
 > **Warning:** The app serves plain HTTP. Use it only for yourself on a trusted network, and do not expose
-> it to the internet. Put HTTPS in front of it, and set `SECURE_COOKIES=1`, before using it beyond localhost.
-> See [SECURITY.md](SECURITY.md).
+> it to the internet. Put HTTPS in front of it — the compose file has an optional Caddy profile
+> (`--profile https`, with `PDW_DOMAIN`, `TRUST_PROXY=1` and `SECURE_COOKIES=1` set) — before using it
+> beyond localhost. See [SECURITY.md](SECURITY.md) and [docs/PRODUCTION.md](docs/PRODUCTION.md).
 
 ## Quick start
 

@@ -2,11 +2,46 @@
 # this, differing only by env vars (see deploy/production.env and deploy/dockhand.env) and project name.
 # Images come from ${PDW_IMAGE_PREFIX}/${PDW_TAG} (local builds by default; published GHCR images when
 # PDW_IMAGE_PREFIX/PDW_TAG point there); build sections stay for local builds. Profiles: `browser`
-# (Chrome service) and `android` (runner-android variant with JDK/Android SDK/REA). Production:
+# (Chrome service), `android` (runner-android variant with JDK/Android SDK/REA) and `https` (Caddy
+# reverse proxy terminating TLS in front of the app). Production:
 #   docker compose -p pi-durable-prod --env-file deploy/production.env up -d
 # Agent traffic reaches the internet only through the egress container's filter; the runner and browser
 # have no bridge of their own. The runner holds no credentials and cannot reach the app's secrets.
 name: ${PDW_PROJECT:-pi-durable-web}
+
+# Shared runner settings: runner and runner-android differ only in build target, image and profile.
+x-runner-common: &runner-common
+  user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  # Sandbox for chained bash commands: bubblewrap creates a user namespace (--unshare-user-try in
+  # runner/sandbox.ts). That needs the shipped seccomp profile (deploy/seccomp-runner.json: Docker's
+  # default plus what bwrap needs) AND apparmor=unconfined in compose. Set PDW_SECCOMP=unconfined as the
+  # documented fallback for kernels where the shipped profile fails. No SYS_ADMIN cap is given: as a
+  # non-root user it never becomes effective. See docs/BUG-BASH-SANDBOX.md.
+  security_opt: ["no-new-privileges:true", "seccomp=${PDW_SECCOMP:-deploy/seccomp-runner.json}", "apparmor=unconfined"]
+  restart: unless-stopped
+  environment:
+    RUNNER_HOST: 0.0.0.0
+    RUNNER_PORT: "7000"
+    WORKSPACE_DIR: /workspace
+    RUNNER_TOKEN_FILE: /run/secrets/runner_token
+    BROWSER_URL: http://browser:7000
+    BROWSER_TOKEN_FILE: /run/secrets/browser_token
+    EGRESS_HOST: egress
+    EGRESS_PORT: "3128"
+  secrets: [runner_token, browser_token]
+  volumes: ["workspace:/workspace"]
+  networks: [tools, private]
+  depends_on:
+    browser: { condition: service_healthy, required: false }
+    egress: { condition: service_healthy }
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
 
 services:
   app:
@@ -31,6 +66,8 @@ services:
       APP_TOKEN_FILE: /run/secrets/app_token
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
       MASTER_KEY_FILE: /run/secrets/master_key
+      TRUST_PROXY: "${TRUST_PROXY:-0}"
+      SECURE_COOKIES: "${SECURE_COOKIES:-0}"
       AUDIO_URL: ${AUDIO_URL:-}
     secrets: [anthropic_api_key, app_token, runner_token, master_key]
     volumes: ["app-data:/data"]
@@ -51,37 +88,7 @@ services:
       target: runner
       args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/runner:${PDW_TAG:-local}
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    # Sandbox for chained bash commands: bubblewrap creates a user namespace (--unshare-user-try in
-    # runner/sandbox.ts). That needs the shipped seccomp profile (deploy/seccomp-runner.json: Docker's
-    # default plus what bwrap needs) AND apparmor=unconfined in compose. Set PDW_SECCOMP=unconfined as the
-    # documented fallback for kernels where the shipped profile fails. No SYS_ADMIN cap is given: as a
-    # non-root user it never becomes effective. See docs/BUG-BASH-SANDBOX.md.
-    security_opt: ["no-new-privileges:true", "seccomp=${PDW_SECCOMP:-deploy/seccomp-runner.json}", "apparmor=unconfined"]
-    restart: unless-stopped
-    environment:
-      RUNNER_HOST: 0.0.0.0
-      RUNNER_PORT: "7000"
-      WORKSPACE_DIR: /workspace
-      RUNNER_TOKEN_FILE: /run/secrets/runner_token
-      BROWSER_URL: http://browser:7000
-      BROWSER_TOKEN_FILE: /run/secrets/browser_token
-      EGRESS_HOST: egress
-      EGRESS_PORT: "3128"
-    secrets: [runner_token, browser_token]
-    volumes: ["workspace:/workspace"]
-    networks: [tools, private]
-    depends_on:
-      browser: { condition: service_healthy, required: false }
-      egress: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    <<: *runner-common
 
   # Android/REA variant of the runner (Phase 5): adds JDK, the Android SDK, REA and adb-mcp.
   # Off by default; enable with --profile android (or COMPOSE_PROFILES=android,browser in the env file)
@@ -93,32 +100,7 @@ services:
       target: runner-android
       args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
     image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/runner-android:${PDW_TAG:-local}
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true", "seccomp=${PDW_SECCOMP:-deploy/seccomp-runner.json}", "apparmor=unconfined"]
-    restart: unless-stopped
-    environment:
-      RUNNER_HOST: 0.0.0.0
-      RUNNER_PORT: "7000"
-      WORKSPACE_DIR: /workspace
-      RUNNER_TOKEN_FILE: /run/secrets/runner_token
-      BROWSER_URL: http://browser:7000
-      BROWSER_TOKEN_FILE: /run/secrets/browser_token
-      EGRESS_HOST: egress
-      EGRESS_PORT: "3128"
-    secrets: [runner_token, browser_token]
-    volumes: ["workspace:/workspace"]
-    networks: [tools, private]
-    depends_on:
-      browser: { condition: service_healthy, required: false }
-      egress: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+    <<: *runner-common
 
   browser:
     profiles: [browser]
@@ -172,6 +154,24 @@ services:
       timeout: 5s
       retries: 3
 
+  # Optional HTTPS terminator: Caddy reverse-proxies the app and obtains/renews certificates for
+  # PDW_DOMAIN (deploy/Caddyfile). Off by default; enable with --profile https, set PDW_DOMAIN to a
+  # public hostname that resolves to this host, and set TRUST_PROXY=1 + SECURE_COOKIES=1 in the env
+  # file so the app keys its login rate limits on Caddy's X-Forwarded-For and marks the cookie Secure.
+  caddy:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${PDW_HTTP_PORT:-80}:80"
+      - "${APP_BIND:-0.0.0.0}:${PDW_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [app]
+    networks: [edge]
+
 networks:
   edge: {}                 # normal bridge: app and egress reach the outside
   tools: { internal: true } # no route to the outside world: app <-> runner only
@@ -192,3 +192,5 @@ secrets:
 volumes:
   app-data: {}
   workspace: {}
+  caddy-data: {}
+  caddy-config: {}

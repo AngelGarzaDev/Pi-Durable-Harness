@@ -28,11 +28,13 @@ function runnerBlock(yaml: string): string {
 
 test("compose runs the runner with apparmor=unconfined and the shipped seccomp profile (Phase 5)", () => {
 	const block = runnerBlock(compose);
-	assert.match(block, /"apparmor=unconfined"/, "runner has apparmor=unconfined (docker-default blocks bwrap namespaces)");
-	assert.match(block, /"seccomp=\$\{PDW_SECCOMP:-deploy\/seccomp-runner\.json\}"/, "runner uses the shipped seccomp profile by default");
-	assert.doesNotMatch(block, /"seccomp=unconfined"/, "seccomp=unconfined is only the PDW_SECCOMP fallback, not the default");
-	assert.match(block, /"no-new-privileges:true"/, "runner keeps no-new-privileges");
-	assert.doesNotMatch(block, /cap_add:/, "runner has no cap_add (SYS_ADMIN never becomes effective for non-root bwrap)");
+	const anchor = compose.slice(compose.indexOf("x-runner-common:"), compose.indexOf("\nservices:"));
+	assert.match(block, /<<: \*runner-common/, "runner uses the shared runner anchor (x-runner-common)");
+	assert.match(anchor, /"apparmor=unconfined"/, "runner has apparmor=unconfined (docker-default blocks bwrap namespaces)");
+	assert.match(anchor, /"seccomp=\$\{PDW_SECCOMP:-deploy\/seccomp-runner\.json\}"/, "runner uses the shipped seccomp profile by default");
+	assert.doesNotMatch(anchor, /"seccomp=unconfined"/, "seccomp=unconfined is only the PDW_SECCOMP fallback, not the default");
+	assert.match(anchor, /"no-new-privileges:true"/, "runner keeps no-new-privileges");
+	assert.doesNotMatch(anchor + block, /cap_add:/, "runner has no cap_add (SYS_ADMIN never becomes effective for non-root bwrap)");
 });
 
 test("Phase 5: shipped seccomp profile is Docker's default plus the calls bubblewrap needs", () => {

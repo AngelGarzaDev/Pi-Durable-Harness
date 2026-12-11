@@ -1,0 +1,7 @@
+# HTTPS reverse proxy for the app (compose profile `https`, phase 6 follow-up). Set PDW_DOMAIN to a
+# public hostname resolving to this host for a Let's Encrypt certificate; the default localhost name
+# provisions Caddy's internal CA certificate instead. Enable together with TRUST_PROXY=1 and
+# SECURE_COOKIES=1 in the env file (see compose.yaml).
+{$PDW_DOMAIN:localhost} {
+	reverse_proxy app:8787
+}
