@@ -37,4 +37,4 @@ if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = "Enforcing" ] &&
 fi
 
 echo "Secrets ready in ./secrets (mode 600, owner $(id -un)). Containers will run as uid $(id -u), gid $(id -g)."
-echo "Next: docker compose up -d --build"
+echo "Next: docker compose --profile browser up -d --build --wait"

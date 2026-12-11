@@ -50,6 +50,27 @@ test("Published images still need the checkout, backup, preflight, and a rollbac
 	assert.match(readme, /To roll back a\s+published-image deploy, re-tag the previous digest/, "published deploys have a documented rollback");
 });
 
+// Owner 2026-12-11: "the getting started section … is not working for me". A literal
+// follow-through of the Quick start failed three ways the seccomp pins above missed:
+// (1) `up -d` returns before the app listens, so the immediate health curl prints nothing;
+// (2) the Quick start ended at healthz, but the runner/compose healthchecks only prove the
+// processes are up — the startup bwrap probe can have failed (runner/server.ts logs
+// "bubblewrap sandbox unavailable") while healthz prints ok;
+// (3) three master_key sentences still promised a plaintext/no-store fallback that
+// src/secret-store.ts readMasterKey removed (mandatory fail-closed, PR #313).
+test("Quick start waits for healthy, verifies the bwrap probe, and master_key is mandatory everywhere", () => {
+	assert.ok(readme.includes("docker compose --profile browser up -d --build --wait --wait-timeout 300"), "quick start/update wait for healthy instead of racing the health curl");
+	assert.ok(readme.includes("Verify the sandbox, not just health."), "quick start verifies the sandbox probe, not only healthz");
+	assert.ok(readme.includes('grep "bubblewrap sandbox unavailable"'), "the exact runner probe-failure log line is the documented check");
+	assert.ok(readme.includes("the app refuses to start"), "master_key is documented as mandatory fail-closed");
+	assert.ok(readme.includes("Run this export block in BOTH terminals"), "non-Docker mode says the env exports are needed in both terminals");
+	assert.doesNotMatch(readme, /store is off/, "stale 'store is off without master_key' wording is gone");
+	assert.doesNotMatch(readme, /without it the app still runs/, "stale 'app still runs without master_key' wording is gone");
+	assert.doesNotMatch(readme, /fall back to the plaintext store/, "stale plaintext-fallback wording is gone");
+	const setupScript = readFileSync(join(repoRoot, "scripts/setup-secrets.sh"), "utf8");
+	assert.ok(setupScript.includes("Next: docker compose --profile browser up -d --build --wait"), "setup-secrets.sh next step matches the quick start (browser profile + wait)");
+});
+
 test("Getting started + Updating document the seccomp/bwrap sandbox (2026-12-11 prod fix)", () => {
 	assert.ok(readme.includes("docker compose --profile browser up -d --build"), "quick start enables the browser profile (browser is profile-gated in the one compose)");
 	assert.ok(readme.includes("PDW_SECCOMP=unconfined"), "the documented seccomp fallback is named");
