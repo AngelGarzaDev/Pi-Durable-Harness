@@ -97,6 +97,11 @@ test("end to end: a real harness run records write+bash and snapshots, with ids 
 			const records = posts.filter((p) => p.url === "http://runner:7000/v1/avc/record");
 			const snapshots = posts.filter((p) => p.url === "http://runner:7000/v1/avc/snapshot");
 			assert.equal(records.length, 2, `expected 2 record posts, got ${JSON.stringify(posts.map((p) => p.url))}`);
+			const ensures = posts.filter((p) => p.url === "http://runner:7000/v1/avc/ensure");
+			assert.ok(ensures.length >= 1, "workspace ensured before the run's tools");
+			assert.ok(posts.indexOf(ensures[0]!) < posts.indexOf(records[0]!), "ensure posts before the first record");
+			assert.equal(ensures[0]?.body.conversationId, String(root.id));
+			assert.equal(ensures[0]?.body.workspace, "/workspace/avc-live");
 
 			const writeRec = records[0]?.body;
 			assert.equal(writeRec?.conversationId, String(root.id));

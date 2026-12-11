@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   AVC_EXTENSION,
+  avcEnsureWorkspace,
   avcExtension,
   avcRecord,
   buildAvcRecords,
@@ -227,6 +228,46 @@ describe("avcRecord posting", () => {
     assert.equal(ok, false);
     assert.match(errors[0] ?? "", /501/);
   });
+
+  it("posts ensure JSON with bearer token and x-confine scope", async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      seen.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ ok: true, created: true }), { status: 200 });
+    }) as typeof fetch;
+    const ok = await avcEnsureWorkspace(
+      {
+        runnerUrl: "http://runner:7000",
+        runnerToken: "secret-token",
+        scopeOf: () => ({ folder: "pdw-chat-1", orchestrator: false }),
+        fetchImpl,
+      },
+      { conversationId: "conv-1", workspace: "/workspace/pdw-chat-1" },
+    );
+    assert.equal(ok, true);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0]?.url, "http://runner:7000/v1/avc/ensure");
+    const headers = seen[0]?.init.headers as Record<string, string>;
+    assert.equal(headers.authorization, "Bearer secret-token");
+    assert.equal(headers["x-confine"], JSON.stringify({ folder: "pdw-chat-1", orchestrator: false }));
+    const body = JSON.parse(String(seen[0]?.init.body)) as Record<string, unknown>;
+    assert.equal(body.conversationId, "conv-1");
+    assert.equal(body.workspace, "/workspace/pdw-chat-1");
+  });
+
+  it("ensure does nothing when disabled for the conversation", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    const ok = await avcEnsureWorkspace(
+      { runnerUrl: "http://runner:7000", runnerToken: "t", enabled: () => false, fetchImpl },
+      { conversationId: "c", workspace: "/workspace/pdw-chat-1" },
+    );
+    assert.equal(ok, false);
+    assert.equal(calls, 0);
+  });
 });
 
 describe("avcExtension", () => {
@@ -241,5 +282,6 @@ describe("avcExtension", () => {
     const handlers = (gen as { handlers: Record<string, unknown> }).handlers;
     assert.equal(typeof handlers.afterTools, "function");
     assert.equal(typeof handlers.afterRun, "function");
+    assert.equal(typeof handlers.beforeRequest, "function");
   });
 });

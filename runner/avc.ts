@@ -3,9 +3,10 @@
 // execFile (no shell), cwd at the workspace root and AVC_STORE/AVC_WORKSPACE in the environment. The runner
 // holds no credentials and AVC_STORE is configured by the deployment; without it these endpoints answer 501
 // and recording is simply off. Path confinement is re-checked here against the request scope, and the target
-// directory must be an avc workspace (`.avc/workspace` marker) before anything runs.
+// directory must be an avc workspace (`.avc/workspace` marker) before anything runs — except /v1/avc/ensure,
+// which provisions that workspace in an empty folder at run start (see handleAvcEnsure below).
 import { execFile } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { insideRoot } from "./guard.js";
 
@@ -76,7 +77,7 @@ export function toWorkspaceRelative(payloadPath: unknown, virtualRoot: string, w
 	return parts.join("/");
 }
 
-function resolveAvcDir(deps: AvcDeps, body: Record<string, unknown>): { dir: string } | { response: AvcResponse } {
+function resolveCandidateDir(deps: AvcDeps, body: Record<string, unknown>): { dir: string; virtual: string } | { response: AvcResponse } {
 	const rootReal = deps.root;
 	let candidateHost: string;
 	const workspaceRaw = body.workspace;
@@ -104,8 +105,44 @@ function resolveAvcDir(deps: AvcDeps, body: Record<string, unknown>): { dir: str
 		return { response: fail(404, "avc workspace not found") };
 	}
 	if (!isDir) return { response: fail(404, "avc workspace not found") };
-	if (!existsSync(join(dir, ".avc", "workspace"))) return { response: fail(404, "no avc workspace at that path (missing .avc/workspace)") };
-	return { dir };
+	const virtual = dir === rootReal ? deps.virtualRoot : `${deps.virtualRoot}${dir.slice(rootReal.length)}`;
+	return { dir, virtual: virtual.startsWith(deps.virtualRoot) ? virtual : deps.virtualRoot };
+}
+
+function resolveAvcDir(deps: AvcDeps, body: Record<string, unknown>): { dir: string } | { response: AvcResponse } {
+	const resolved = resolveCandidateDir(deps, body);
+	if ("response" in resolved) return resolved;
+	if (!existsSync(join(resolved.dir, ".avc", "workspace"))) return { response: fail(404, "no avc workspace at that path (missing .avc/workspace)") };
+	return { dir: resolved.dir };
+}
+
+// The avc workspace name for a folder provisioned by handleAvcEnsure: the folder basename sanitized to the
+// avc name rules (^[a-z0-9][a-z0-9-]{0,40}$), so app-created folders like pdw-chat-1 keep their own name.
+export function deriveAvcWorkspaceName(virtual: string): string | undefined {
+	const base = virtual.split("/").filter((part) => part !== "").pop() ?? "";
+	const cleaned = base
+		.toLowerCase()
+		.replace(/[^a-z0-9-]+/g, "-")
+		.replace(/^[^a-z0-9]+/, "")
+		.replace(/-+$/, "")
+		.slice(0, 41)
+		.replace(/-+$/, "");
+	return /^[a-z0-9][a-z0-9-]{0,40}$/.test(cleaned) ? cleaned : undefined;
+}
+
+function storeDirOf(deps: AvcDeps): string | undefined {
+	return deps.storeDir ?? str((deps.env ?? process.env).AVC_STORE);
+}
+
+function avcExecContext(deps: AvcDeps, body: Record<string, unknown>, storeDir: string, dir: string): { env: NodeJS.ProcessEnv; bin: string; actor: string } {
+	const envBase = deps.env ?? process.env;
+	const conversationId = str(body.conversationId) ?? "";
+	const actor = str(body.actor) ?? str(envBase.AVC_ACTOR) ?? `chat-${conversationId}`;
+	return {
+		env: { ...envBase, AVC_STORE: storeDir, AVC_WORKSPACE: dir, AVC_ACTOR: actor },
+		bin: deps.bin ?? str(envBase.AVC_BIN) ?? "avc",
+		actor,
+	};
 }
 
 // The virtual prefix of the workspace the payload names (absolute), or null when it names none. Mirrors the
@@ -117,15 +154,11 @@ function virtualWorkspaceOf(deps: AvcDeps, body: Record<string, unknown>): strin
 }
 
 async function executeAvc(deps: AvcDeps, body: Record<string, unknown>, args: readonly string[]): Promise<AvcResponse> {
-	const envBase = deps.env ?? process.env;
-	const storeDir = deps.storeDir ?? str(envBase.AVC_STORE);
+	const storeDir = storeDirOf(deps);
 	if (!storeDir) return fail(501, "AVC_STORE is not set in the runner");
 	const resolved = resolveAvcDir(deps, body);
 	if ("response" in resolved) return resolved.response;
-	const conversationId = str(body.conversationId) ?? "";
-	const actor = str(body.actor) ?? str(envBase.AVC_ACTOR) ?? `chat-${conversationId}`;
-	const env: NodeJS.ProcessEnv = { ...envBase, AVC_STORE: storeDir, AVC_WORKSPACE: resolved.dir, AVC_ACTOR: actor };
-	const bin = deps.bin ?? str(envBase.AVC_BIN) ?? "avc";
+	const { env, bin } = avcExecContext(deps, body, storeDir, resolved.dir);
 	const exec = deps.exec ?? defaultAvcExec;
 	try {
 		const result = await exec(bin, args, { cwd: resolved.dir, env, timeoutMs: deps.timeoutMs ?? AVC_TIMEOUT_MS });
@@ -153,4 +186,55 @@ export async function handleAvcSnapshot(body: Record<string, unknown>, deps: Avc
 	const entryId = str(body.entryId);
 	if (!conversationId || !entryId) return fail(400, "conversationId and entryId are required");
 	return executeAvc(deps, body, ["snapshot", "--session", conversationId, "--entry", entryId]);
+}
+
+// Provision the chat folder's avc workspace before the run's first tool runs (called from the app's
+// beforeRequest hook). Policy, deliberately narrow:
+// - a folder that already has a `.avc/workspace` marker is left alone ({created:false});
+// - an EMPTY folder gets a workspace cloned from current main (`avc ws create`), named after the folder;
+// - a non-empty folder without a marker is REFUSED (409): recording stays off for that folder until an
+//   admin creates/imports a workspace there. We never materialize main over existing files, never adopt a
+//   pre-existing tree silently, and never walk up to an ancestor workspace — each confined chat folder is
+//   its own clone, which keeps concurrent chats isolated and landing bases honest. Root/orchestrator
+//   chats resolve to the workspace root, where an admin-provisioned marker (or the same refusal) applies.
+export async function handleAvcEnsure(body: Record<string, unknown>, deps: AvcDeps): Promise<AvcResponse> {
+	const conversationId = str(body.conversationId);
+	if (!conversationId) return fail(400, "conversationId is required");
+	const storeDir = storeDirOf(deps);
+	if (!storeDir) return fail(501, "AVC_STORE is not set in the runner");
+	const resolved = resolveCandidateDir(deps, body);
+	if ("response" in resolved) return resolved.response;
+	const marker = join(resolved.dir, ".avc", "workspace");
+	if (existsSync(marker)) {
+		let name = "";
+		try {
+			name = readFileSync(marker, "utf8").trim();
+		} catch {
+			name = "";
+		}
+		return { status: 200, body: { ok: true, created: false, workspace: name, path: resolved.virtual } };
+	}
+	let entries: string[];
+	try {
+		entries = readdirSync(resolved.dir).filter((entry) => entry !== ".avc");
+	} catch {
+		return fail(404, "avc workspace not found");
+	}
+	if (entries.length > 0) {
+		return fail(409, "no avc workspace at that path and the folder is not empty; recording stays off for this folder until an admin creates a workspace there");
+	}
+	const name = deriveAvcWorkspaceName(resolved.virtual);
+	if (!name) return fail(400, "cannot derive an avc workspace name from the folder path");
+	const { env, bin, actor } = avcExecContext(deps, body, storeDir, resolved.dir);
+	const exec = deps.exec ?? defaultAvcExec;
+	try {
+		const result = await exec(bin, ["ws", "create", name, "--path", resolved.dir, "--actor", actor], { cwd: resolved.dir, env, timeoutMs: deps.timeoutMs ?? AVC_TIMEOUT_MS });
+		if (result.exitCode !== 0) {
+			const detail = (result.stderr || result.stdout).trim();
+			return fail(409, `avc ws create failed (exit ${result.exitCode})${detail ? `: ${detail}` : ""}`);
+		}
+		return { status: 200, body: { ok: true, created: true, workspace: name, path: resolved.virtual } };
+	} catch (error) {
+		return fail(500, error instanceof Error ? error.message : String(error));
+	}
 }
