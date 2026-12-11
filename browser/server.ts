@@ -4,7 +4,7 @@
 // and writes artifacts[] back into the chat's scope. This wrapper revalidates, stages, runs, and collects artifacts.
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { runBrowser, checkBrowserArgs, sessionForConversation } from "../runner/browser.js";
 import { safeRelativePath } from "../runner/browser-client.js";
@@ -65,9 +65,24 @@ async function handleBrowser(body: any) {
     if (artifacts.length >= MAX_ARTIFACTS) break;
     try { artifacts.push({ path: rel, data: readFileSync(join(work, rel)).toString("base64") }); } catch { /* skip */ }
   }
+  if (args[0] === "close") removeWorkDir(work);
   return { ok: r.ok, output: r.output, ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}), artifacts };
 }
 
+// BUG-16: a close ends the session, so its per-chat work dir goes too (the HOME is removed runner-side).
+// Done after artifact collection (close produces none); sweepStaleWorkDirs covers leftovers from a previous process.
+function removeWorkDir(work: string): void {
+  try { rmSync(work, { recursive: true, force: true }); } catch { /* best effort */ }
+}
+function sweepStaleWorkDirs(): void {
+  try {
+    for (const entry of readdirSync(WORK_BASE)) {
+      try { rmSync(join(WORK_BASE, entry), { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  } catch { /* WORK_BASE may not exist yet */ }
+}
+
+sweepStaleWorkDirs();
 createServer(async (req, res) => {
   const send = (code: number, obj: unknown) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(obj)); };
   try {

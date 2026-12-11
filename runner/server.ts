@@ -1,19 +1,19 @@
 // Runner: executes the agent's file and shell operations. It holds NO credentials and only sees WORKSPACE.
 // Runs in its own container in production; the app reaches it over an internal network only.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createWriteStream, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createWriteStream, linkSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { Transform } from "node:stream";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { bearerMatches, insideRoot } from "./guard.js";
+import { bearerMatches, hasSymlinkComponent, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
 import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from "./sandbox.js";
 import { startEgress } from "./egress.js";
 import { execFileSync } from "node:child_process";
-import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
+import { makeBranchBundle, repoGitDirOk, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
 import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
@@ -95,7 +95,7 @@ function refusedOutside(path: string) {
 	const scope = requestScope.getStore();
 	const confined = scope !== undefined && !scope.orchestrator;
 	const message = confined
-		? `path is outside this chat's folder ${scope.folder}: ${path}. Use a path inside /workspace (this chat's folder is /workspace).`
+		? `path is outside this chat's folder ${scope.folder}: ${path}. Use a path inside /workspace/${scope.folder} (this chat's folder is /workspace/${scope.folder}).`
 		: `path is outside the workspace: ${path}`;
 	return { ok: false, error: { kind: "file", code: "permission_denied", message, path } };
 }
@@ -183,13 +183,28 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 		return send(res, 413, { ok: false, error: "file too large" });
 	}
 	const host = toHost(path);
+	// BUG-09: refuse a symlinked parent before creating anything through it.
+	if (hasSymlinkComponent(ROOT, host)) {
+		req.resume();
+		return send(res, 400, { ok: false, error: `path is outside the workspace: ${String(path)}` });
+	}
 	const dir = dirname(host);
 	const base = basename(host);
 	const prefix = path.slice(0, path.length - base.length);
 	mkdirSync(dir, { recursive: true });
+	{ // BUG-09: after creating parents, confirm the real directory is still inside this chat's scope base.
+		const scope = requestScope.getStore();
+		const baseHost = scope ? scopeBase(scope) : ROOT;
+		const realDir = realpathSync(dir);
+		const realBase = realpathSync(baseHost);
+		if (realDir !== realBase && !realDir.startsWith(realBase + "/")) {
+			req.resume();
+			return send(res, 400, { ok: false, error: `path is outside the workspace: ${String(path)}` });
+		}
+	}
 	const tmp = join(dir, `.upload-${randomBytes(8).toString("hex")}`);
 	// Clean up the temp file before replying, so a client that reads the reply can rely on nothing being left behind.
-	let reply: { status: number; body: object };
+	let reply: { status: number; body: object } = { status: 500, body: { ok: false, error: "upload failed" } };
 	try {
 		// Counts the bytes as they arrive, so a body without a Content-Length is also capped at 1 GiB.
 		let size = 0;
@@ -204,17 +219,20 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 			await pipeline(req, limit, createWriteStream(tmp, { flags: "wx" }));
 		} catch (error) {
 			if (size <= UPLOAD_MAX_BYTES) throw error;
-			return send(res, 413, { ok: false, error: "file too large" });
+			// BUG-15: record the 413 instead of sending it here, so the finally cleanup runs before the reply.
+			reply = { status: 413, body: { ok: false, error: "file too large" } };
 		}
-		reply = { status: 409, body: { ok: false, error: "exists" } };
-		for (let n = 1; n <= tries; n++) {
-			const candidate = candidateName(base, n);
-			try {
-				linkSync(tmp, join(dir, candidate));
-				reply = { status: 200, body: { ok: true, name: candidate, path: prefix + candidate } };
-				break;
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		if (reply.status !== 413) {
+			reply = { status: 409, body: { ok: false, error: "exists" } };
+			for (let n = 1; n <= tries; n++) {
+				const candidate = candidateName(base, n);
+				try {
+					linkSync(tmp, join(dir, candidate));
+					reply = { status: 200, body: { ok: true, name: candidate, path: prefix + candidate } };
+					break;
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+				}
 			}
 		}
 	} finally {
@@ -269,8 +287,9 @@ async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res
 		return send(res, 400, { ok: false, error: "Folder must be a plain folder name under the workspace." });
 	}
 	const repo = folder === "" ? WORKSPACE : join(WORKSPACE, folder);
-	// Only a folder with its own .git is a repo; never fall back to a parent repository.
-	if (!existsSync(join(repo, ".git"))) {
+	// Only a folder with its own .git directory is a repo; never fall back to a parent repository (BUG-03:
+	// a .git file/symlink pointing elsewhere is refused by repoGitDirOk).
+	if (!repoGitDirOk(repo)) {
 		return send(res, 422, { ok: false, error: `Could not make a bundle: the workspace has no repository or no ${branch} branch.` });
 	}
 	const made = await makeBranchBundle(repo, branch);
@@ -319,7 +338,11 @@ async function handleReaderOp(body: { handle: string; op: string; args: any[] })
 // The filtered proxy for sandboxed commands with internet on (runner/egress.ts). Started on first use, once per process.
 let egressReady: Promise<EgressSetup> | undefined;
 function egressSetup(): Promise<EgressSetup> {
-	egressReady ??= startEgress(join(tmpdir(), `pdw-egress-${process.pid}`)).then((e) => ({ socketDir: e.dir, node: process.execPath }));
+	// BUG-12: a rejected start must not be cached forever; clear it so the next request retries.
+	if (!egressReady) {
+		egressReady = startEgress(join(tmpdir(), `pdw-egress-${process.pid}`)).then((e) => ({ socketDir: e.dir, node: process.execPath }));
+		egressReady.catch(() => { egressReady = undefined; });
+	}
 	return egressReady;
 }
 
@@ -398,6 +421,7 @@ async function handleBrowser(body: { args?: unknown; conversationId?: unknown })
 	const baseHost = scope ? scopeBase(scope) : ROOT;
 	const r = await browserViaService({
 		args, conversationId, baseHost, browserUrl: BROWSER_URL, browserToken: BROWSER_TOKEN,
+		virtualBase: scope && !scope.orchestrator ? `${VIRTUAL_ROOT}/${scope.folder}` : VIRTUAL_ROOT,
 		isAllowedHostPath: (hostPath: string) => {
 			const rel = hostPath.startsWith(ROOT) ? hostPath.slice(ROOT.length) : "";
 			return rel.startsWith("/") ? insideWorkspace(VIRTUAL_ROOT + rel) : false;
@@ -472,6 +496,12 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 }
 
 function handleError(error: unknown, req: IncomingMessage, res: ServerResponse) {
+	// BUG-15: a malformed JSON body is a client error, not a 500.
+	if (error instanceof SyntaxError) {
+		if (!res.headersSent) send(res, 400, { ok: false, error: "invalid JSON" });
+		else res.end();
+		return;
+	}
 	if (error instanceof Error && error.message === "body too large") {
 		// Close the connection: the rest of the oversized upload is not read.
 		if (!res.headersSent) res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ error: "body too large" }));

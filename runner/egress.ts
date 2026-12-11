@@ -94,7 +94,9 @@ async function handleConnect(req: IncomingMessage, client: Socket, head: Buffer)
 	if (!decided.ok) return refuse(client, decided.status, decided.reason);
 	const upstream = connect({ host: decided.address, port: target.port });
 	upstream.setTimeout(CONNECT_TIMEOUT_MS, () => upstream.destroy());
+	let established = false;
 	upstream.once("connect", () => {
+		established = true;
 		upstream.setTimeout(IDLE_TIMEOUT_MS, () => upstream.destroy());
 		client.setTimeout(IDLE_TIMEOUT_MS, () => client.destroy());
 		client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -102,7 +104,11 @@ async function handleConnect(req: IncomingMessage, client: Socket, head: Buffer)
 		upstream.pipe(client);
 		client.pipe(upstream);
 	});
-	upstream.on("error", () => refuse(client, 502, "connection failed"));
+	// BUG-17: once the tunnel is established (200 sent), an upstream error must tear the tunnel down, not
+	// write a fresh HTTP response into a client socket that is already carrying tunneled data.
+	upstream.on("error", () => {
+		if (established) { client.destroy(); upstream.destroy(); } else refuse(client, 502, "connection failed");
+	});
 	upstream.on("close", () => client.destroy());
 	client.on("close", () => upstream.destroy());
 }
