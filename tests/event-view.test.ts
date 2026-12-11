@@ -1,0 +1,96 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { COMPACTION_KIND, pillFor, pillLabel } from "../public/event-view.js";
+import { reviewLine } from "../public/review-view.js";
+import { keepGoingLine } from "../public/keep-going-view.js";
+import { turnLimitLine } from "../public/turn-limit-view.js";
+import { billionContextLine } from "../public/billion-context-view.js";
+
+test("pillLabel maps known kinds and never returns its input", () => {
+	assert.equal(pillLabel("pi.compaction"), "Older history folded");
+	assert.equal(pillLabel("answer-review"), "Review");
+	assert.equal(pillLabel("keep-going-stop"), "Keep going");
+	assert.equal(pillLabel("turn-limit-check"), "Turn limit");
+	assert.equal(pillLabel("bc.fold"), "Older history folded");
+	assert.equal(pillLabel("bc.unfold"), "History unfolded");
+	assert.equal(pillLabel("pi.something-else"), "System event");
+	assert.equal(pillLabel("constructor"), "System event");
+	for (const kind of ["pi.compaction", "answer-review", "keep-going-stop", "turn-limit-check", "bc.fold", "bc.unfold", "pi.something-else", "totally.unknown"]) {
+		assert.notEqual(pillLabel(kind), kind);
+	}
+});
+
+test("a review pill carries the review line as its detail", () => {
+	const pass = { kind: "answer-review", data: { verdict: "pass", notes: "" } };
+	assert.deepEqual(pillFor(pass), { tone: "ok", text: "Review passed", detail: reviewLine(pass) });
+	assert.equal(pillFor(pass).detail, "Review: PASS. The reviewer accepted the answer.");
+
+	const fail = { kind: "answer-review", data: { verdict: "fail", notes: "needs work" } };
+	assert.deepEqual(pillFor(fail), { tone: "fail", text: "Review failed — answer sent back", detail: reviewLine(fail) });
+	assert.equal(pillFor(fail).detail, "Review: FAIL. The answer was sent back once.\nneeds work");
+
+	for (const entry of [{ kind: "answer-review", data: { verdict: "error", notes: "boom" } }, { kind: "answer-review", data: {} }]) {
+		assert.deepEqual(pillFor(entry), { tone: "muted", text: "Review could not run", detail: reviewLine(entry) });
+	}
+});
+
+test("a keep-going pill carries the keep-going line as its detail", () => {
+	const entry = { kind: "keep-going-stop", data: { reason: "cap" } };
+	assert.deepEqual(pillFor(entry), { tone: "muted", text: "Keep going stopped", detail: keepGoingLine(entry) });
+	assert.equal(pillFor(entry).detail, "Keep going stopped: the limit was reached. Send a message to continue.");
+});
+
+test("a turn-limit pill distinguishes stopped, superseded and continuing verdicts", () => {
+	const stuck = { kind: "turn-limit-check", data: { verdict: "stuck", reason: "same error three times." } };
+	assert.deepEqual(pillFor(stuck), { tone: "fail", text: "Stopped at the turn limit", detail: turnLimitLine(stuck) });
+
+	for (const verdict of ["deterministic", "cap", "error"]) {
+		const entry = { kind: "turn-limit-check", data: { verdict, continues: 5, maxContinues: 5 } };
+		assert.deepEqual(pillFor(entry), { tone: "fail", text: "Stopped at the turn limit", detail: turnLimitLine(entry) });
+	}
+
+	const superseded = { kind: "turn-limit-check", data: { verdict: "superseded", continues: 1, maxContinues: 5 } };
+	assert.deepEqual(pillFor(superseded), { tone: "muted", text: "Turn limit check finished", detail: turnLimitLine(superseded) });
+
+	for (const verdict of ["progressing", "finish"]) {
+		const entry = { kind: "turn-limit-check", data: { verdict, continues: 2, maxContinues: 5 } };
+		assert.deepEqual(pillFor(entry), { tone: "muted", text: "Turn limit reached — continuing", detail: turnLimitLine(entry) });
+	}
+});
+
+test("a fold pill counts refs and a compaction pill uses its summary", () => {
+	const fold = { kind: "bc.fold", data: { startRef: "m00003", endRef: "m00005", refs: ["m00003", "m00004", "m00005"], summary: "SUMMARY-TEXT" } };
+	assert.deepEqual(pillFor(fold), { tone: "muted", text: "Older history folded · 3 entries", detail: billionContextLine(fold) });
+
+	const one = { kind: "bc.fold", data: { startRef: "m00007", endRef: "m00007", refs: ["m00007"], summary: "s" } };
+	assert.deepEqual(pillFor(one), { tone: "muted", text: "Older history folded · 1 entry", detail: billionContextLine(one) });
+
+	const noRefs = { kind: "bc.fold", data: { summary: "s" } };
+	assert.equal(pillFor(noRefs).text, "Older history folded · 0 entries");
+
+	const unfold = { kind: "bc.unfold", data: { fold: "e1", refs: ["m00003", "m00004"] } };
+	assert.deepEqual(pillFor(unfold), { tone: "muted", text: "History unfolded", detail: billionContextLine(unfold) });
+
+	assert.equal(COMPACTION_KIND, "pi.compaction");
+	assert.deepEqual(pillFor({ kind: COMPACTION_KIND, data: { summary: "earlier turns, condensed" } }), { tone: "muted", text: "Older history folded", detail: "earlier turns, condensed" });
+	assert.deepEqual(pillFor({ kind: "pi.compaction", data: {} }), { tone: "muted", text: "Older history folded", detail: null });
+	assert.deepEqual(pillFor({ kind: "pi.compaction", data: { summary: 42 } }), { tone: "muted", text: "Older history folded", detail: null });
+});
+
+test("an unknown kind without model messages is a generic pill, never the raw kind", () => {
+	for (const kind of ["pi.explode", "some.internal.event"]) {
+		const pill = pillFor({ kind, data: {} });
+		assert.deepEqual(pill, { tone: "muted", text: "System event", detail: null });
+		assert.notEqual(pill.text, kind);
+	}
+	assert.deepEqual(pillFor({ kind: "pi.mystery", model: [] }), { tone: "muted", text: "System event", detail: null });
+});
+
+test("entries with model messages and entries without a string kind get no pill", () => {
+	assert.equal(pillFor({ kind: "pi.user", model: [{ role: "user", content: "hello" }] }), null);
+	assert.equal(pillFor({ kind: "pi.mystery", model: [{ role: "assistant", content: [] }] }), null);
+	assert.equal(pillFor(null), null);
+	assert.equal(pillFor(undefined), null);
+	assert.equal(pillFor({}), null);
+	assert.equal(pillFor({ kind: 42 }), null);
+});

@@ -1,13 +1,14 @@
 // Browser client: chat list, transcript, settings, and chat actions (send, steer, fork).
-import { reviewLine, isReviewContinuation } from "./review-view.js";
-import { keepGoingLine, isKeepGoingContinuation } from "./keep-going-view.js";
-import { turnLimitLine, isTurnLimitContinuation } from "./turn-limit-view.js";
-import { billionContextLine } from "./billion-context-view.js";
+import { isReviewContinuation } from "./review-view.js";
+import { isKeepGoingContinuation } from "./keep-going-view.js";
+import { isTurnLimitContinuation } from "./turn-limit-view.js";
 import { answerMessage, questionHint } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
+import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./run-view.js";
+import { pillFor } from "./event-view.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
@@ -94,19 +95,13 @@ function blockText(content) {
 
 // Each entry holds zero or more messages. One display item per message part.
 function items(entry) {
-	const review = reviewLine(entry);
-	if (review) return [{ cls: "review", label: "", text: review }];
-	const turnLimit = turnLimitLine(entry);
-	if (turnLimit) return [{ cls: "review", label: "", text: turnLimit }];
 	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry) || isTurnLimitContinuation(entry)) return [];
-	const stop = keepGoingLine(entry);
-	if (stop) return [{ cls: "review", label: "", text: stop }];
-	const fold = billionContextLine(entry);
-	if (fold) return [{ cls: "review", label: "", text: fold }];
+	const pill = pillFor(entry);
+	if (pill) return [{ cls: "pill", pill, text: pill.text }];
 	const msgs = Array.isArray(entry.model) ? entry.model : [];
-	if (msgs.length === 0) return [{ cls: "other", label: entry.kind, text: "" }];
+	if (msgs.length === 0) return [{ cls: "other", label: "System event", text: "" }];
 	const result = [];
-	for (const msg of msgs) {
+	for (const [msgIndex, msg] of msgs.entries()) {
 		if (msg.role === "system") continue;
 		if (msg.role === "user") {
 			result.push({ cls: "user", label: "you", text: blockText(msg.content) });
@@ -117,8 +112,8 @@ function items(entry) {
 			// its child chat id (msg.details, with the older "child chat N" text as fallback) so the row
 			// can offer Open subagent. Details-less results (e.g. unknown role) keep the generic row.
 			const dinfo = msg.toolName === "delegate" ? delegateResultInfo(msg.details, msg.isError, text) : null;
-			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, key: `${entry.id}:${result.length}`, delegate: dinfo });
-			else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}` });
+			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
+			else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 		} else {
 			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
 				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
@@ -126,8 +121,8 @@ function items(entry) {
 					// Subagent visibility: a delegate call is labelled with its role and summarised by its
 					// task text, not the JSON arguments blob. The full arguments stay as the row body.
 					const cinfo = b.name === "delegate" ? delegateCallInfo(b.arguments) : null;
-					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}` });
-					else result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}` });
+					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
+					else result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
 				}
 			}
 		}
@@ -415,6 +410,8 @@ out.addEventListener("scroll", () => {
 
 // Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
 const openTools = new Set();
+// Runs the reader has expanded. Keys are the first tool item key of the run, as for openTools.
+const runOpen = new Set();
 
 // One tool call or result: a one-line row that opens to the full text.
 function renderToolRow(it) {
@@ -468,18 +465,110 @@ function renderToolRow(it) {
 	return row;
 }
 
+// One collapsed run: a summary line over the steps, each step keeping its full tool rows below.
+function renderRun(items) {
+	const steps = pairSteps(items);
+	const summary = summarizeRun(steps);
+	const text = formatRunSummary(summary);
+	if (!text) return null;
+	const run = document.createElement("details");
+	run.className = "run";
+	const runKey = items[0].key;
+	run.open = runOpen.has(runKey);
+	run.addEventListener("toggle", () => {
+		if (run.open) runOpen.add(runKey);
+		else runOpen.delete(runKey);
+	});
+	const head = document.createElement("summary");
+	head.className = "run-summary";
+	const summaryText = document.createElement("span");
+	summaryText.className = "run-text";
+	summaryText.textContent = text + (summary.errors > 0 ? ` · ${summary.errors} failed` : "");
+	head.appendChild(summaryText);
+	const stepsEl = document.createElement("div");
+	stepsEl.className = "run-steps";
+	for (const step of steps) {
+		const stepEl = document.createElement("div");
+		stepEl.className = "step" + (step.ok ? "" : " step-error");
+		const stepHead = document.createElement("div");
+		stepHead.className = "step-head";
+		const mark = document.createElement("span");
+		mark.className = step.ok ? "step-mark ok" : "step-mark err";
+		mark.textContent = step.ok ? "✓" : "✗";
+		const label = document.createElement("span");
+		label.className = "step-label";
+		let labelText = [step.tool, step.call ? targetOf(step.call.args) : ""].filter(Boolean).join(" ");
+		const diff = diffCounts(step.tool, step.call?.args);
+		if (diff && (diff.added || diff.removed)) labelText += ` +${diff.added} −${diff.removed}`;
+		label.textContent = labelText;
+		stepHead.append(mark, label);
+		stepEl.appendChild(stepHead);
+		if (!step.ok && step.result) {
+			const tail = tailLines(step.result.text, 5);
+			if (tail) {
+				const tailEl = document.createElement("pre");
+				tailEl.className = "step-tail";
+				tailEl.textContent = tail;
+				stepEl.appendChild(tailEl);
+			}
+		}
+		if (step.call) stepEl.appendChild(renderToolRow(step.call));
+		if (step.result) stepEl.appendChild(renderToolRow(step.result));
+		stepsEl.appendChild(stepEl);
+	}
+	run.append(head, stepsEl);
+	return run;
+}
+
 function render(entries) {
 	const top = out.scrollTop;
 	out.textContent = "";
+	let pending = [];
+	const flushRun = () => {
+		const run = renderRun(pending);
+		pending = [];
+		if (run) out.appendChild(run);
+	};
 	for (const e of entries) {
 		const list = items(e);
 		if (list.length === 0) continue;
 		// One box per entry, so the branch button can sit under the whole entry and show on hover.
 		const box = document.createElement("div");
 		box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
+		let entryHasContent = false;
+		let flushedAtEntryStart = false;
+		let entryToolCount = 0;
+		const copyButtons = [];
+		const speakButtons = [];
 		for (const it of list) {
 			if (it.key) {
-				box.appendChild(renderToolRow(it));
+				pending.push(it);
+			entryToolCount += 1;
+				continue;
+			}
+			if (!entryHasContent && entryToolCount === 0) {
+				flushRun();
+				flushedAtEntryStart = true;
+			}
+			entryHasContent = true;
+			if (it.cls === "pill") {
+				if (it.pill.detail) {
+					const pill = document.createElement("details");
+					pill.className = `event-pill pill-${it.pill.tone}`;
+					const head = document.createElement("summary");
+					head.className = "pill-text";
+					head.textContent = it.pill.text;
+					const detail = document.createElement("pre");
+					detail.className = "pill-detail";
+					detail.textContent = it.pill.detail;
+					pill.append(head, detail);
+					box.appendChild(pill);
+				} else {
+					const pill = document.createElement("div");
+					pill.className = `pill pill-${it.pill.tone}`;
+					pill.textContent = it.pill.text;
+					box.appendChild(pill);
+				}
 				continue;
 			}
 			const div = document.createElement("div");
@@ -493,8 +582,11 @@ function render(entries) {
 				body.innerHTML = renderMarkdown(it.text);
 				enhanceCode(body);
 				div.append(role, body);
-				if (it.speak) div.append(speakButton(it.text));
-			} else div.textContent = it.cls === "review" || it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+				if (it.speak) {
+					copyButtons.push(copyButton(it.text));
+					speakButtons.push(speakButton(it.text));
+				}
+			} else div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
 			box.appendChild(div);
 		}
 		if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) {
@@ -507,11 +599,15 @@ function render(entries) {
 			b.onclick = () => {
 				if (confirm("Start a new chat that copies the history up to this message?")) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
 			};
-			actions.appendChild(b);
+			actions.append(...copyButtons, ...speakButtons, b);
 			box.appendChild(actions);
 		}
-		out.appendChild(box);
+		if (entryHasContent) {
+			if (!flushedAtEntryStart) flushRun();
+			out.appendChild(box);
+		}
 	}
+	flushRun();
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
 	if (follow) out.scrollTop = out.scrollHeight;
 	else out.scrollTo({ top, behavior: "instant" });
@@ -1258,6 +1354,23 @@ function playWav(b64) {
 	audioEl = new Audio(audioUrl);
 	audioEl.onended = stopSpeech;
 	audioEl.play().catch(() => setVoiceMsg("The browser blocked playback. Press Read aloud again."));
+}
+function copyButton(text) {
+	const b = document.createElement("button");
+	b.type = "button";
+	b.className = "copybtn";
+	b.textContent = "Copy";
+	b.title = "Copy this reply as markdown";
+	b.onclick = async () => {
+		try {
+			await navigator.clipboard.writeText(text);
+			b.textContent = "Copied";
+		} catch {
+			b.textContent = "Copy failed";
+		}
+		setTimeout(() => (b.textContent = "Copy"), 1500);
+	};
+	return b;
 }
 function speakButton(text) {
 	const b = document.createElement("button");

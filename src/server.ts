@@ -11,7 +11,7 @@ import { workingLabel } from "./working.js";
 import { chatStats, type StatsEntry } from "./chat-stats.js";
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
-import { hasStrandedDelegateReport, queuedMessages } from "./steer.js";
+import { hasStrandedQueuedMessage, queuedMessages } from "./steer.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -486,7 +486,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "turn-limit-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js", "delegate-view.js", "app.css", "vendor/fonts/inter-latin-wght-normal.woff2", "vendor/fonts/jetbrains-mono-latin-wght-normal.woff2"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "turn-limit-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js", "delegate-view.js", "run-view.js", "event-view.js", "app.css", "vendor/fonts/inter-latin-wght-normal.woff2", "vendor/fonts/jetbrains-mono-latin-wght-normal.woff2"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -1016,16 +1016,18 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			const info = modelInfo(models, eff.modelId, eff.provider);
 			return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0);
 		};
-		// A delegate report stranded in pi.inbox with no live run (its parent run failed or was
-		// stopped after the report queued) never places at a boundary — nothing is coming. Submit
-		// a continue when we see one: it places queued items first and starts a run on them, so
-		// the agent receives the report. Busy races reject with ConversationBusy and are ignored;
-		// the in-flight guard stops this socket resubmitting on every view while one is landing.
-		let reportDrainInFlight = false;
-		const drainStrandedReport = (docs: Record<string, unknown> | undefined) => {
-			if (reportDrainInFlight || !hasStrandedDelegateReport(docs)) return;
-			reportDrainInFlight = true;
-			void conv.submit({ type: "continue" }, context).catch(() => {}).finally(() => { reportDrainInFlight = false; });
+		// A queued input stranded in pi.inbox with no live run (its run failed or turn-limited
+		// after the input queued; pi-durable's default afterFailedRun "keep" leaves it there)
+		// never places at a boundary — nothing is coming, so user messages and delegate reports
+		// alike would sit in the queue forever. Submit a continue when we see one: it places
+		// queued items first and starts a run on them, so the agent receives them. Busy races
+		// reject with ConversationBusy and are ignored; the in-flight guard stops this socket
+		// resubmitting on every view while one is landing.
+		let drainInFlight = false;
+		const drainStrandedQueued = (docs: Record<string, unknown> | undefined) => {
+			if (drainInFlight || !hasStrandedQueuedMessage(docs)) return;
+			drainInFlight = true;
+			void conv.submit({ type: "continue" }, context).catch(() => {}).finally(() => { drainInFlight = false; });
 		};
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
@@ -1033,10 +1035,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			if (String(active.id) !== String(conv.id)) return;
 			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
-			drainStrandedReport(call.kind === "value" ? call.value.docs : undefined);
+			drainStrandedQueued(call.kind === "value" ? call.value.docs : undefined);
 		});
 		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), stats: statsFor(watch.value) });
-		drainStrandedReport(watch.value.docs);
+		drainStrandedQueued(watch.value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id) });

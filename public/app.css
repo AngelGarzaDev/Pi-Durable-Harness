@@ -336,6 +336,34 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .other { display: flex; align-items: center; gap: .75rem; margin-top: .9rem; color: var(--muted); font-size: .72rem; letter-spacing: .04em; }
 .other::before, .other::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .review { margin-top: .5rem; padding: .1rem 0 .1rem .75rem; border-left: 2px solid var(--line); color: var(--muted); font-size: .82rem; white-space: pre-wrap; }
+/* Collapsed tool runs: one summary line per run, the steps expand inside it. */
+.run { margin-top: .6rem; }
+.run-summary { display: flex; align-items: baseline; gap: .4rem; padding: .2rem .5rem; border-radius: 6px; cursor: pointer; list-style: none; color: var(--muted); font-size: .82rem; }
+.run-summary::-webkit-details-marker { display: none; }
+.run-summary:hover { color: var(--text-dim); background: var(--surface-2); }
+.run-summary::after { content: " · Show steps"; color: var(--faint); }
+.run[open] summary::after { content: " · Hide steps"; }
+.run-steps { display: flex; flex-direction: column; gap: .45rem; margin: .35rem 0 .5rem .45rem; padding-left: .9rem; border-left: 1px solid var(--line); }
+.step-head { display: flex; align-items: baseline; gap: .5rem; font-size: .82rem; color: var(--text-dim); }
+.step-mark.ok { color: var(--ok); }
+.step-mark.err { color: var(--err); }
+.step-error .step-label { color: var(--err); }
+.step-tail { margin: .3rem 0 .3rem 1.4rem; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--muted); font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* System-event pills: a quiet rounded label, expandable when there is a detail line. */
+.pill, details.event-pill>summary { display: inline-block; padding: .1rem .6rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: .72rem; }
+.pill { margin-top: .6rem; }
+details.event-pill { margin-top: .6rem; }
+details.event-pill>summary { cursor: pointer; list-style: none; }
+details.event-pill>summary::-webkit-details-marker { display: none; }
+.pill-ok { color: var(--ok); border-color: var(--ok-border); }
+details.event-pill.pill-ok>summary { color: var(--ok); border-color: var(--ok-border); }
+.pill-fail { color: var(--err); }
+details.event-pill.pill-fail>summary { color: var(--err); }
+.pill-detail { margin: .35rem 0 .5rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text-dim); font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry > .pill, .entry > .event-pill { align-self: flex-start; }
+.entry-actions .copybtn { padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: .72rem; }
+.entry-actions .copybtn:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text-dim); }
+.entry-actions .speakbtn { margin: 0; }
 
 /* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
 #notice, #working, #questions, #queued, #subagents, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }

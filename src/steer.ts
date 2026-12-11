@@ -62,16 +62,20 @@ export function queuedMessages(docs: Record<string, unknown> | undefined): Queue
 }
 
 /**
- * True when a delegate report is stranded in pi.inbox with no live run: deliverable inputs only
- * place at a boundary, and a run that failed (or was stopped) after the report queued never reaches
- * one, so nothing places it until the next input or continue. No live run is `pi.live.run` absent;
- * a run in its after-run tasks still counts as busy (`run.afterRun`), so this stays false then.
- * The server checks this on every view of the open chat and submits a continue, which places
- * queued items first and starts a run on them — so the agent receives the report. Reports admitted
- * before the reporter steered (follow-ups) strand the same way and drain the same way.
+ * True when a deliverable input is stranded in pi.inbox with no live run: deliverable inputs only
+ * place at a boundary, and a run that failed (model error, turn limit) after the input queued
+ * never reaches one — under pi-durable's default `afterFailedRun: "keep"` the failed run leaves
+ * queued steer/follow-up inputs in the inbox, so nothing places them until the next input or
+ * continue. That strands ordinary user messages exactly like background-delegate reports
+ * (owner report 2026-12-11: queued messages stay queued forever). No live run is `pi.live.run`
+ * absent; a run in its after-run tasks still counts as busy (`run.afterRun`), so this stays
+ * false then. The server checks this on every view of the open chat and submits a continue,
+ * which places queued items first and starts a run on them — so the agent receives them.
+ * Reports admitted before the reporter steered (follow-ups) strand the same way and drain the
+ * same way.
  */
-export function hasStrandedDelegateReport(docs: Record<string, unknown> | undefined): boolean {
+export function hasStrandedQueuedMessage(docs: Record<string, unknown> | undefined): boolean {
 	const live = docs?.["pi.live"] as { run?: unknown } | undefined;
 	if (!live || typeof live !== "object" || live.run !== undefined) return false;
-	return queuedMessages(docs).some((queued) => queued.delegateReport === true);
+	return queuedMessages(docs).length > 0;
 }
