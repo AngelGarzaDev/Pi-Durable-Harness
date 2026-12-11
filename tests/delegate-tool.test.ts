@@ -15,7 +15,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
 import { DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
-import { DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, createDelegateTool } from "../src/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, capDetailTask, createDelegateTool, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -264,4 +264,78 @@ test("delegate: two calls in one block run parallel children with distinct ids a
 	assert.equal(childIds.length, 2, "two child conversations were created");
 	assert.notEqual(childIds[0], childIds[1], "parallel calls do not share a child (dedupe keys are per tool-call task)");
 	assert.equal(maxActive, 2, "child runs overlapped instead of running one after another");
+});
+
+// The delegate tool-result message in a transcript JSON string, for details assertions.
+function delegateResultMessage(transcriptJson: string) {
+	const entries = JSON.parse(transcriptJson) as Array<{ model?: Array<Record<string, unknown>> }>;
+	for (const e of entries) {
+		for (const m of e.model ?? []) if (m.role === "toolResult" && m.toolName === DELEGATE_TOOL_NAME) return m;
+	}
+	return undefined;
+}
+
+test("delegate visibility: a finished result carries details {agent,status,conversationId} for the UI", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	h.faux.setResponses([
+		h.delegate("researcher", "investigate for visibility", "t1"),
+		h.say("CHILD-ANSWER-TEXT"),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate please");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.equal(childIds.length, 1, "one child conversation was created");
+	const msg = delegateResultMessage(t);
+	assert.ok(msg, "transcript carries the delegate tool-result message");
+	assert.deepEqual(msg.details, { agent: "researcher", status: "done", conversationId: Number(childIds[0]) }, "result details name the child chat for the Open-subagent button");
+});
+
+test("delegate visibility: a timed-out result carries timeout details naming the child chat", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ timeoutMs: 80, onChildCreated: (childId) => childIds.push(childId) });
+	const hang = async (_ctx: unknown) => {
+		await new Promise((r) => setTimeout(r, 400));
+		return fauxAssistantMessage("LATE-CHILD-ANSWER");
+	};
+	h.faux.setResponses([h.delegate("oracle", "hang", "t1"), hang, h.say("PARENT-AFTER-TIMEOUT")]);
+	await Promise.race([h.send("delegate please"), new Promise((r) => setTimeout(r, 3000))]);
+	const t = await h.transcript("PARENT-AFTER-TIMEOUT");
+	assert.ok(t.includes("PARENT-AFTER-TIMEOUT"), "parent continued after the timeout error result");
+	const msg = delegateResultMessage(t);
+	assert.ok(msg, "transcript carries the delegate tool-result message");
+	assert.deepEqual(msg.details, { agent: "oracle", status: "timeout", conversationId: Number(childIds[0]) }, "timeout details still name the partial child transcript");
+});
+
+test("delegate visibility: runningSubagents reads sleeping/running delegate slots and drops the rest", () => {
+	const docs = (tools: unknown) => ({ "pi.live": { tools } }) as Record<string, unknown>;
+	assert.deepEqual(runningSubagents(undefined), []);
+	assert.deepEqual(runningSubagents({}), []);
+	assert.deepEqual(runningSubagents(docs("nope")), []);
+	assert.deepEqual(
+		runningSubagents(docs([
+			{ name: "delegate", status: "sleeping", taskId: 7, details: { conversationId: 42, agent: "researcher", task: "investigate visibility" } },
+			{ name: "delegate", status: "running", taskId: 8, details: { conversationId: "43", agent: "oracle" } },
+			{ name: "delegate", status: "done", taskId: 9, details: { conversationId: 44, agent: "planner", task: "finished" } },
+			{ name: "ask_user", status: "sleeping", taskId: 10, details: { conversationId: 45, agent: "researcher" } },
+			{ name: "delegate", status: "sleeping", taskId: "11", details: { conversationId: 46, agent: "researcher" } },
+			{ name: "delegate", status: "sleeping", taskId: 12, details: { agent: "researcher" } },
+			{ name: "delegate", status: "sleeping", taskId: 13 },
+			null,
+		])),
+		[
+			{ taskId: 7, conversationId: 42, agent: "researcher", task: "investigate visibility" },
+			{ taskId: 8, conversationId: "43", agent: "oracle", task: "" },
+		],
+		"only live delegate slots with details survive; a missing task defaults to empty",
+	);
+});
+
+test("delegate visibility: spawn-details task text is capped at the bound", () => {
+	assert.equal(capDetailTask("short task"), "short task");
+	const exact = "y".repeat(DELEGATE_DETAILS_TASK_MAX);
+	assert.equal(capDetailTask(exact), exact, "a task at the bound stays whole");
+	const capped = capDetailTask("y".repeat(DELEGATE_DETAILS_TASK_MAX + 100));
+	assert.equal(capped, `${"y".repeat(DELEGATE_DETAILS_TASK_MAX)}…`, "an over-bound task is sliced and ellipsised for the stored details");
 });
