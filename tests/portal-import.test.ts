@@ -188,3 +188,16 @@ test("a bare-array hosts.json is tolerated and the fingerprint derives from know
 	assert.equal(local.hosts[0].fingerprint, fp(bareBody));
 	assert.equal(local.hosts[0].knownHostsLine, `bare.example ssh-ed25519 ${bareBody}`);
 });
+
+test("importLegacy aborts without overwriting when the existing local hosts.json is unreadable (review #9)", () => {
+	const f = buildFullFixture();
+	const hostsPath = join(f.dataDir, "ssh", "hosts.json");
+	writeFileSync(hostsPath, "{ this is not json");
+	const summary = f.store.importLegacy(f.stateDir, f.legacyDir);
+	assert.ok(summary);
+	assert.deepEqual(summary.addedHosts, [], "nothing imported");
+	assert.equal(summary.keyImported, false, "key not imported either");
+	assert.ok(summary.warnings.some((w) => w.includes("existing local SSH hosts")), summary.warnings.join("; "));
+	assert.equal(readFileSync(hostsPath, "utf8"), "{ this is not json", "corrupt local hosts file left untouched");
+	assert.equal(existsSync(join(f.dataDir, "ssh", "imported.json")), false, "no marker written, so a later run can retry after repair");
+});

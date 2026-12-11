@@ -13,7 +13,6 @@ import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { STAGE_MAX_AGE_MS } from "./staging.js";
 import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "./file-worker-client.js";
-import { adoptPrivateFolder } from "./folder-adopt.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { browserViaService } from "./browser-client.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -212,6 +211,8 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 	const uploadId = begin.uploadId;
 	let size = 0;
 	let tooLarge = false;
+	let readFailed = false;
+	const declaredLength = Number(req.headers["content-length"] ?? NaN);
 	try {
 		for await (const chunk of req) {
 			const buf = chunk as Buffer;
@@ -226,12 +227,25 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 			}
 		}
 	} catch {
-		tooLarge = size > UPLOAD_MAX_BYTES;
+		// Any read failure (browser disconnect mid-body, socket error, a failed worker chunk)
+		// aborts the upload. Falling through to uploadEnd here would link the partial temp file
+		// into place under the user's file name (post-merge review #3).
+		readFailed = true;
+	}
+	if (readFailed) {
+		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
+		try { return send(res, 400, { ok: false, error: "upload aborted" }); } catch { return; }
 	}
 	if (tooLarge) {
 		// Clean up the temp file in the worker before replying (the old finally-cleanup guarantee, BUG-15).
 		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
 		return send(res, 413, { ok: false, error: "file too large" });
+	}
+	if (Number.isFinite(declaredLength) && size !== declaredLength) {
+		// The body ended cleanly but short of (or past) its declared length: not the file the
+		// client meant to send, so abort instead of linking the temp file into place.
+		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
+		return send(res, 400, { ok: false, error: "upload incomplete" });
 	}
 	let end: any;
 	try {
@@ -275,11 +289,19 @@ async function handleFolderRename(body: { folder?: unknown; newFolder?: unknown 
 	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
-// Adopts a retired pdw-chat-<id> folder into chat-<id> at app start-up (runner/folder-adopt.ts). Same scope
-// note as delete/rename: the app only calls this for numeric ids the start-up migration assigned chat-<id>.
-function handleFolderAdopt(body: { id?: unknown }) {
-	const result = adoptPrivateFolder(ROOT, body?.id);
+// Adopts retired pdw-chat-<id> folders into chat-<id> at app start-up (runner/folder-adopt.ts),
+// executed by the file worker on the whole-workspace bind like delete/rename (post-merge review
+// #11: the runner process itself does not touch workspace files). The batch route adopts every
+// pdw-chat-<id> present in one call (#10); the single route stays for older app versions.
+async function handleFolderAdopt(body: { id?: unknown }) {
+	const result = await workerCall("folderAdopt", { id: body?.id }, wholeBind());
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true, moved: result.moved } : { ok: false, status: result.status, error: result.error };
+}
+async function handleFolderAdoptAll() {
+	const result = await workerCall("folderAdoptAll", {}, wholeBind());
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
+	return result.ok ? { ok: true, adopted: result.adopted, moved: result.moved, refused: result.refused } : { ok: false, status: result.status, error: result.error };
 }
 function send(res: ServerResponse, status: number, body: unknown) {
 	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -531,7 +553,8 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(await handleStageDiscard(await readBody(req))));
 		if (url.pathname === "/v1/folder/delete") return send(res, 200, await handleFolderDelete(await readBody(req)));
 		if (url.pathname === "/v1/folder/rename") return send(res, 200, await handleFolderRename(await readBody(req)));
-		if (url.pathname === "/v1/folder/adopt-private") return send(res, 200, handleFolderAdopt(await readBody(req)));
+		if (url.pathname === "/v1/folder/adopt-private") return send(res, 200, await handleFolderAdopt(await readBody(req)));
+		if (url.pathname === "/v1/folder/adopt-private-all") return send(res, 200, await handleFolderAdoptAll());
 		if (url.pathname === "/v1/git/bundle") return await handleGitBundle(await readBody(req), res);
 		if (url.pathname === "/v1/call") return send(res, 200, await handleCall(await readBody(req)));
 		if (url.pathname === "/v1/reader/open") return send(res, 200, await handleOpenReader(await readBody(req)));

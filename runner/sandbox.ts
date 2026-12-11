@@ -51,10 +51,12 @@ export function sandboxArgv(root: string, scope: Scope, program: string, args: s
 // `chdir` (default: the mount) is the working directory inside the sandbox; `extraRo` adds read-only paths (MCP servers
 // need /usr/local, where the runner image keeps node).
 // `--unshare-user-try` (2026-12-05, agent_b, docs/BUG-BASH-SANDBOX.md): ask for a user namespace, but do not fail if
-// the host blocks unprivileged user namespaces (e.g. apparmor_restrict_unprivileged_userns). On such a host bwrap
-// then falls back to creating the pid/ipc/uts/net namespaces with the container's CAP_SYS_ADMIN (compose.yaml adds
-// it for the runner only), instead of refusing before the first namespace is even tried. Where neither userns nor
-// CAP_SYS_ADMIN is available the probe in runner/server.ts still fails and confined bash stays refused (fail-closed,
+// the host blocks unprivileged user namespaces (e.g. apparmor_restrict_unprivileged_userns). compose.yaml gives the
+// runner NO CAP_SYS_ADMIN: it drops all capabilities (cap_drop ALL) and runs non-root, a combination under which a
+// SYS_ADMIN cap would never become effective anyway (post-merge review #12 corrected an earlier version of this
+// comment that claimed such a fallback). The user namespace instead relies on the host allowing unprivileged
+// userns, with the shipped seccomp profile and apparmor=unconfined from compose. On a host that blocks userns,
+// namespace creation simply fails: the probe in runner/server.ts fails and confined bash stays refused (fail-closed,
 // user decision 2026-12-05: security over a cwd-only fallback).
 export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap", mount = "/workspace", egress?: EgressSetup, chdir = mount, extraRo: string[] = []): string[] {
 	const argv = [bwrap, "--die-with-parent", "--unshare-user-try", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net", "--new-session", "--dev-bind", "/dev", "/dev", "--tmpfs", "/tmp"];

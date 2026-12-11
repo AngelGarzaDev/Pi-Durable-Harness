@@ -19,6 +19,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { loadConfig, readRunnerToken } from "./config.js";
+import { clientIp } from "./client-ip.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
@@ -147,26 +148,49 @@ const accessToken = readAccessToken(config.tokenFile);
 // root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
 const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir });
 // The app container has no workspace mount, so the migration's directory moves cannot land here in
-// deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
-// pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
+// deployment. Ask the runner (which owns the workspace) to adopt every pdw-chat-<id> folder into
+// its chat-<id> folder in one batch call below. Best-effort and idempotent: a missing source is a
 // no-op on the runner, failures are logged and retried next start, and startup never blocks beyond
 // a few short attempts.
 if (folderMigration.adoptIds.length > 0) {
 	const adoptToken = readRunnerToken(config.runnerTokenFile);
-	for (const id of folderMigration.adoptIds) {
-		for (let attempt = 1; attempt <= 2; attempt++) {
-			try {
-				const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private`, {
-					method: "POST",
-					headers: { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" },
-					body: JSON.stringify({ id }),
-					signal: AbortSignal.timeout(3000),
-				});
-				const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
-				if (r.ok && data.ok === true) break;
-				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner status ${r.status}); will retry next start`);
-			} catch {
-				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner unreachable); will retry next start`);
+	const adoptHeaders = { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" };
+	// One batch call first (post-merge review #10): the runner scans pdw-chat-<id> itself, so
+	// start-up no longer makes one adopt request per numeric chat on every start (adoptIds lists
+	// every chat-<id> folder, adopted or not). The per-chat route remains as a fallback for an
+	// older runner that answers 404 on the batch route (rolling update); an unreachable runner
+	// just retries next start, as before.
+	let saw404 = false;
+	for (let attempt = 1; attempt <= 2; attempt++) {
+		try {
+			const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private-all`, {
+				method: "POST", headers: adoptHeaders, body: "{}", signal: AbortSignal.timeout(3000),
+			});
+			const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean; moved?: string[]; refused?: string[] };
+			if (r.ok && data.ok === true) {
+				if (data.moved?.length) console.log(`folder-adopt: adopted private folder(s) for chat(s) ${data.moved.join(", ")}`);
+				if (data.refused?.length) console.log(`folder-adopt: refused non-folder pdw-chat entry for chat(s) ${data.refused.join(", ")}`);
+				break;
+			}
+			if (r.status === 404) { saw404 = true; break; }
+			if (attempt === 2) console.log(`folder-adopt: batch adopt not done (runner status ${r.status}); will retry next start`);
+		} catch {
+			if (attempt === 2) console.log("folder-adopt: batch adopt not done (runner unreachable); will retry next start");
+		}
+	}
+	if (saw404) {
+		for (const id of folderMigration.adoptIds) {
+			for (let attempt = 1; attempt <= 2; attempt++) {
+				try {
+					const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private`, {
+						method: "POST", headers: adoptHeaders, body: JSON.stringify({ id }), signal: AbortSignal.timeout(3000),
+					});
+					const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+					if (r.ok && data.ok === true) break;
+					if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner status ${r.status}); will retry next start`);
+				} catch {
+					if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner unreachable); will retry next start`);
+				}
 			}
 		}
 	}
@@ -501,6 +525,9 @@ const MAX_WS_MESSAGE = 16 * 1024 * 1024;
 
 // Sign-in guesses per client address: after 5 wrong tokens the address is refused for 15 minutes.
 const limiter = new LoginLimiter(5, 15 * 60_000);
+if (config.trustProxy && config.trustedProxyIps.length === 0) {
+	console.log("warning: TRUST_PROXY=1 but TRUSTED_PROXY_IPS is empty — X-Forwarded-For is ignored, so all clients share the proxy's rate-limit bucket");
+}
 // Set SECURE_COOKIES=1 when served over HTTPS (for example behind a TLS proxy).
 const SECURE = process.env.SECURE_COOKIES === "1" ? "; Secure" : "";
 const sessionCookie = (value: string, maxAge?: number) =>
@@ -508,13 +535,9 @@ const sessionCookie = (value: string, maxAge?: number) =>
 
 function clientKey(req: import("node:http").IncomingMessage): string {
 	// Behind a proxy every client shares the proxy's address, so the login/reauth limits would be one
-	// shared bucket (BUG-21). Only when TRUST_PROXY=1 was set at startup do we believe X-Forwarded-For.
-	if (config.trustProxy) {
-		const xff = req.headers["x-forwarded-for"];
-		const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
-		if (first && /^[0-9a-fA-F:.]+$/.test(first)) return first;
-	}
-	return req.socket.remoteAddress ?? "unknown";
+	// shared bucket (BUG-21). X-Forwarded-For is believed only for a trusted proxy peer (review #5):
+	// TRUST_PROXY=1 alone would let anyone reaching the app directly spoof a fresh bucket per attempt.
+	return clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"], config.trustProxy, config.trustedProxyIps);
 }
 
 // Browser-facing error: the full error goes to the log under a reference id; the client sees only the id.

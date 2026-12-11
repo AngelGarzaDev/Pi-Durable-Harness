@@ -28,8 +28,8 @@ deploy/production/deploy.sh
 Updating published images:
 
 ```sh
-PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_TAG=stable scripts/update.sh --dry-run
-PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_TAG=stable scripts/update.sh
+PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable scripts/update.sh --dry-run
+PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable scripts/update.sh
 ```
 
 Notes:
@@ -56,6 +56,11 @@ Notes:
   CA instead). Ports 80/443 must be reachable for issuance and renewal.
 - Set `TRUST_PROXY=1` and `SECURE_COOKIES=1` in the same env file, so the app keys its login rate
   limits on Caddy's `X-Forwarded-For` and marks the session cookie `Secure`. Leave both off when
-  the profile is not in use.
+  the profile is not in use. The app believes `X-Forwarded-For` only from Caddy's pinned edge
+  address (`TRUSTED_PROXY_IPS`, default `172.31.254.10` in `compose.yaml`), so a client reaching
+  the app's published port directly gets its own socket address as its rate-limit bucket and
+  cannot spoof a fresh one per attempt; set `TRUSTED_PROXY_IPS` yourself if you front the app
+  with a different proxy. Also set `APP_BIND=127.0.0.1` for https deployments so the plain-HTTP
+  port is not reachable from the LAN (Caddy still reaches the app over the docker network).
 - Start with `--profile https` (or `COMPOSE_PROFILES=https` in the env file). Ports follow
   `APP_BIND` (`PDW_HTTP_PORT`/`PDW_HTTPS_PORT` override 80/443).
