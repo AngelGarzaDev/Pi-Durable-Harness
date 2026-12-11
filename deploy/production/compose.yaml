@@ -70,11 +70,14 @@ services:
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
       BROWSER_URL: http://browser:7000
       BROWSER_TOKEN_FILE: /run/secrets/browser_token
+      EGRESS_HOST: egress
+      EGRESS_PORT: "3128"
     secrets: [runner_token, browser_token]
     volumes: ["workspace:/workspace"]
-    networks: [tools, lan, browser-net]   # lan: runner reaches the LAN (user-approved, see docs/PRODUCTION.md)
+    networks: [tools, private]
     depends_on:
       browser: { condition: service_healthy }
+      egress: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
@@ -98,10 +101,36 @@ services:
       BROWSER_HOST: 0.0.0.0
       BROWSER_PORT: "7000"
       BROWSER_TOKEN_FILE: /run/secrets/browser_token
+      EGRESS_PROXY_URL: http://egress:3128
     secrets: [browser_token]
-    networks: [browser-net, lan]   # lan: browser reaches public websites (address guard in runner/browser.ts)
+    networks: [private]
+    depends_on:
+      egress: { condition: service_started }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # The one egress filter for agent traffic (Phase 1; was the runner's in-process proxy + the lan bridge).
+  # LAN access, if wanted, is EGRESS_ALLOW_CIDRS ranges in the environment - never a bridge on the runner.
+  egress:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: egress
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
+    image: pi-durable-prod-egress:local
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      EGRESS_ALLOW_CIDRS: "${EGRESS_ALLOW_CIDRS:-}"
+    networks: [private, edge]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const n=require('net');const s=n.connect(3128,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),3000)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -109,8 +138,7 @@ services:
 networks:
   edge: {}
   tools: { internal: true }
-  browser-net: { internal: true } # runner <-> browser only
-  lan: {}                  # normal bridge: runner can reach the LAN and the internet
+  private: { internal: true } # runner <-> browser <-> egress only
 
 secrets:
   anthropic_api_key:

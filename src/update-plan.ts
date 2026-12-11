@@ -3,7 +3,7 @@
 // scripts/update.sh does the side effects; this file decides whether they
 // are allowed to happen. Fail-closed: anything malformed refuses.
 
-export const UPDATE_SERVICES = ["app", "runner", "browser", "portal"] as const;
+export const UPDATE_SERVICES = ["app", "runner", "browser", "portal", "egress"] as const;
 export type UpdateService = (typeof UPDATE_SERVICES)[number];
 export type UpdateMode = "off" | "notify" | "auto";
 export type UpdateChannel = "stable" | "main";
@@ -13,6 +13,7 @@ export const DEFAULT_IMAGE_REPOSITORIES: Record<UpdateService, string> = {
   runner: "ghcr.io/angelgarzadev/pi-durable-harness/runner",
   browser: "ghcr.io/angelgarzadev/pi-durable-harness/browser",
   portal: "ghcr.io/angelgarzadev/pi-durable-harness/portal",
+  egress: "ghcr.io/angelgarzadev/pi-durable-harness/egress",
 };
 
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;

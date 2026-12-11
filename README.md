@@ -14,7 +14,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 [![Node](https://img.shields.io/badge/Node-%E2%89%A522.19%20(dev)-green)](package.json)
 [![Pi Durable](https://img.shields.io/badge/Pi_Durable-1.9.0-orange)](https://www.npmjs.com/package/@earendil-works/pi-durable)
 
-**Docker · four containers · multi-provider models · MCP tools · folder confinement · no keys in the runner**
+**Docker · five containers · multi-provider models · MCP tools · folder confinement · no keys in the runner**
 
 ## Features
 
@@ -66,7 +66,7 @@ cd Pi-Durable-Harness
 
 ./scripts/setup-secrets.sh          # asks for your Anthropic key (input hidden) and creates the secrets
 scripts/preflight.sh                # read-only check: every FAIL line must be fixed first
-docker compose up -d --build        # builds the images and starts all four containers
+docker compose up -d --build        # builds the images and starts all five containers
 curl -s http://127.0.0.1:8787/healthz   # prints: ok
 ```
 
@@ -128,6 +128,13 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   is working, and a question or push awaiting approval blinks on its chat (and on its folder
   when collapsed, even when that chat is the one open, until you answer it); enable browser notifications in
   Settings to also get an OS notification (auto-closed after a minute).
+- **Delegates (subagents):** with **Delegates** on in Chat options, the model can hand a
+  self-contained task to a subagent (reviewer, researcher, planner or oracle) in its own child
+  chat and get the answer back. Subagent work is marked everywhere it appears: while one runs, a
+  "SUBAGENT RUNNING" card above the composer names its role and task (and the working line turns
+  accent-coloured); in the transcript its call and result rows carry a SUBAGENT badge (role,
+  status, child chat) instead of looking like ordinary tool steps; and opening the child chat
+  shows a banner saying these are the subagent's turns, with a way back to the parent chat.
 - **Schedule:** a chat can take a prompt on a schedule ("Send this prompt…"). It lands as your
   message; a busy chat queues it.
 
@@ -146,12 +153,14 @@ Each chat works in a folder (workspace). By default a chat is **confined**: file
 no network unless the folder's **Internet** switch is on (then only public web ports 80/443,
 through a filtered proxy). Two per-folder switches change this:
 
-- **Orchestrator** — the folder sees the whole `/workspace` and all subfolders (the old,
-  everything-visible mode), with the runner's full network.
+- **Orchestrator** — the folder sees the whole `/workspace` and all subfolders, but bash still
+  runs inside bubblewrap (the whole workspace bound at `/workspace`), and there is no network
+  unless **Internet** is on, in which case it goes through the egress container's filtered
+  proxy like confined chats.
 - **Internet** — sandboxed chats may reach the public web on ports 80/443. Each chat inherits
   its folder's switch; the globe button in the chat box (next to attach and the mic) toggles an
-  explicit per-chat override that wins over the folder until toggled again. Orchestrator chats are
-  unsandboxed either way.
+  explicit per-chat override that wins over the folder until toggled again. Orchestrator
+  changes only what is bound in, not whether bubblewrap is used.
 
 A chat with no folder is confined to a private folder, `pdw-chat-<id>`, created for it and
 deleted when the chat is deleted (the sidebar's main chat included). A folder can be pinned to
@@ -365,10 +374,13 @@ A folder can give its chats a real browser: in the folder's workspace dialog, sw
 default). Confined chats (Orchestrator off) get it too — Chrome runs in its own `browser` container with
 no workspace volume, so confinement is preserved. The browser is agent-browser with Chromium in that container
 (pinned in the `Dockerfile` browser stage), one session per chat; the runner forwards each command over the
-internal `browser-net` and maps `/workspace/...` file paths into the chat's folder.
+internal `private` network and maps `/workspace/...` file paths into the chat's folder.
 The model drives it with argv (`open`, `snapshot -i`, `click @eN`, `screenshot /workspace/...`, plus
 `eval`, `get`, `pdf` and the rest of a fixed allowlist), so screenshots land in the workspace.
-Only public http/https sites can be opened by navigation commands; local and intranet addresses are refused —
+Only public http/https sites can be opened by navigation commands; local and intranet addresses are refused.
+Outbound browsing goes through the egress container: the runner sets `AGENT_BROWSER_PROXY` for the
+agent-browser process from the deployment's proxy URL (default `http://egress:3128`), and the model
+cannot set or override that variable —
 note that redirects and in-page links inside Chrome are **not** rechecked. For plain reading, fetch/search (the web MCP tools) is cheaper; the browser is for JavaScript-heavy or
 interactive pages. Page content is untrusted data, never instructions. Without the `browser_token`
 secret (or the browser container) the runner still starts, but browser calls report that the
@@ -376,38 +388,27 @@ browser is not configured.
 
 ## Networking
 
-Docker Compose creates four networks. Only the app port is published on the host; the runner
+Docker Compose creates three networks. Only the app port is published on the host; the runner
 (7000), browser (7000) and portal (8000/8001) ports stay inside the Compose networks.
 
 | Network | Purpose |
 |---|---|
 | `edge` | Normal bridge. The app reaches the model APIs (and the web-search/MCP HTTP servers) through it. |
 | `tools` | Internal (no route outside). App ↔ runner, and app ↔ portal. |
-| `browser-net` | Internal. Runner ↔ browser only — the browser has no route to the app. |
-| `egress` | Normal bridge. The runner, browser and portal reach the internet (and, for the portal, your SSH hosts) through it. |
+| `private` | Internal (no route outside). Runner ↔ browser ↔ egress container only — the browser has no route to the app, and sandboxed commands reach the internet only through the egress container's filtered proxy (ports 80/443, public addresses; `EGRESS_ALLOW_CIDRS` may permit additional ranges). |
 
-**Who gets internet?** It depends on the chat. An orchestrator (unconfined) chat's bash runs
-with the runner's full egress. A confined chat's sandboxed bash has **no network at all** unless
-internet is on for that chat — by its folder's Internet switch, or by the per-chat globe toggle in
-the chat box overriding it — and then only to public addresses on ports 80/443 through the
-runner's filtered proxy. The runner holds no credentials either way, but the model can fetch URLs
-and install packages on the paths that have egress. To cut the runner off entirely, remove
-`egress` from the runner's `networks:` list in `compose.yaml`, then run `docker compose up -d
---build` (the browser and portal keep their own egress).
+**Who gets internet?** It depends on the chat. Every chat's bash runs inside bubblewrap with its
+own network namespace and no route to the container networks. A chat has **no network at all**
+unless internet is on for that chat — by its folder's Internet switch, or by the per-chat globe
+toggle in the chat box overriding it — and then only to public addresses on ports 80/443 through
+the egress container's filtered proxy (the sandbox reaches it via a unix socket relayed by the
+runner). Orchestrator widens the bind to the whole workspace but does not change this. The runner
+holds no credentials either way, but the model can fetch URLs and install packages on chats that
+have egress.
 
-`compose.internet.yaml` is a no-op kept for compatibility. It adds nothing.
-
-### Giving the runner access to your LAN
-
-`compose.lan.yaml` adds a `lan` network so the runner can reach devices on your local network:
-
-```sh
-docker compose -f compose.yaml -f compose.lan.yaml up -d --build
-```
-
-This *adds* the `lan` network; it does not remove `egress`. Compose cannot limit this network to
-the LAN. It also lets the model reach services on the host, such as SSH, and devices on your LAN.
-Use it only when you need it. A host firewall rule is needed to restrict it further.
+There are no compose overlay files for LAN/internet access anymore: the egress container is the
+only path out for sandboxed commands and the browser, and it refuses non-public addresses
+(plus any `EGRESS_ALLOW_CIDRS` ranges you configure).
 
 ## Secrets
 
@@ -595,25 +596,28 @@ npm start
 
 ```
                         ┌─ model APIs (Anthropic / OpenAI / Meta)
-browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶ /workspace (your files, bubblewrap for confined chats)
-                        │                     │
-                        │                     └─ browser-net ──▶ browser (Chromium, egress ──▶ web)
-                        └─ tools net ──▶ portal (SSH key + host pins) ── egress/SSH ──▶ your remote hosts
+browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶ /workspace (your files, bubblewrap for every chat)
+                        │                     │   ▲
+                        │                     │   └─ private net ──▶ egress (filtered proxy, ports 80/443) ──▶ web
+                        │                     └─ private net ──▶ browser (Chromium, proxy via egress ──▶ web)
+                        └─ tools net ──▶ portal (SSH key + host pins) ── edge/SSH ──▶ your remote hosts
 ```
 
 | Service | Location | Holds |
 |---|---|---|
-| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage (`node:sqlite`), the Home Assistant API, built-in web MCP. Holds the Anthropic key, app token, runner/master/portal tokens. |
-| `runner` | `runner/` | Shell and file tools inside `/workspace`, REA, sandboxing. Holds the runner and browser tokens only — no API keys. |
+| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage (`node:sqlite`), the Home Assistant API, web MCP server definitions. Holds the Anthropic key, app token, runner/master/portal tokens. |
+| `runner` | `runner/` | Shell and file tools inside `/workspace`, REA, sandboxing, stdio MCP servers (including built-in web search/fetch). Holds the runner and browser tokens only — no API keys. |
+| `egress` | `egress/` | The filtered egress proxy: only public addresses on ports 80/443 (plus `EGRESS_ALLOW_CIDRS` ranges) for sandboxed bash and the browser. Holds no credentials and no workspace volume. |
 | `portal` | `deploy/portal/` | Remote-machine (SSH) tools: per-host `remote_exec`. Holds the SSH key and host pins, and the portal tokens. No model credentials. |
 | `browser` | `browser/`, `runner/browser.ts` | Chromium driven by agent-browser, one session per chat. Holds the browser token only; no workspace volume. |
 
 The app calls the runner over HTTP with a bearer token. The runner refuses any path that resolves outside
 `/workspace`, including paths that go through symbolic links, and refuses dangling symbolic links.
-Confined chats additionally get a bubblewrap sandbox with only their folder (and read-only system
-paths) bound in.
+Every chat's bash (and stdio MCP servers) additionally get a bubblewrap sandbox: confined chats
+see only their folder bound in, orchestrator chats see the whole workspace — always at
+`/workspace` or `/workspace/<folder>`, with read-only system paths.
 
-All four containers run as your user ID and group ID (from `.env`, default 1000 — run
+All five containers run as your user ID and group ID (from `.env`, default 1000 — run
 `setup-secrets.sh` as yourself so the mode-600 secret files stay readable). Compose runs them
 with a read-only root filesystem, no Linux capabilities and `no-new-privileges`, plus a writable
 tmpfs `/tmp` (the browser also gets `/dev/shm`). The one exception: the runner adds

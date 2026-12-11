@@ -1,5 +1,7 @@
 // Browser container: holds Chrome (via runner/browser.ts) and nothing else. No workspace volume, no secrets except
-// its own browser_token, egress for public web only (address guard in runner/browser.ts). The runner is the only
+// its own browser_token, and (Phase 1) no direct route out: Chrome is launched with the egress service as its
+// proxy (EGRESS_PROXY_URL, set here from the service environment, never from model args), so redirects and
+// in-page links pass the same filter as every other agent request. The runner is the only
 // caller: it validates args, rewrites /workspace file paths to relative paths, stages upload bytes here as files[],
 // and writes artifacts[] back into the chat's scope. This wrapper revalidates, stages, runs, and collects artifacts.
 import { createServer } from "node:http";
@@ -57,7 +59,7 @@ async function handleBrowser(body: any) {
     writeFileSync(dest, bytes);
   }
   const before = snapshot(work);
-  const r = await runBrowser({ args: args as string[], conversationId, cwd: work });
+  const r = await runBrowser({ args: args as string[], conversationId, cwd: work, proxyServer: process.env.EGRESS_PROXY_URL?.trim() || "http://egress:3128" });
   const after = snapshot(work);
   const artifacts: { path: string; data: string }[] = [];
   for (const [rel, hash] of after) {

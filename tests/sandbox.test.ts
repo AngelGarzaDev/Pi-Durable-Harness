@@ -46,9 +46,17 @@ test("the startup probe uses the same argv as a real confined command", () => {
 	assert.deepEqual(probeLike, real);
 });
 
-test("sandboxArgv is not used for an orchestrator or an invalid scope", () => {
-	assert.equal(sandboxArgv(ROOT, { folder: "alpha", orchestrator: true }, "sh", []), undefined);
+test("sandboxArgv binds the whole workspace for an orchestrator, and still refuses an invalid scope", () => {
+	// Phase 2: an orchestrator runs in the same sandbox, with the workspace root bound at /workspace.
+	const argv = sandboxArgv(ROOT, { folder: "alpha", orchestrator: true }, "/bin/sh", ["-c", "ls"], "bwrap")!;
+	assert.ok(argv, "an orchestrator gets sandbox argv");
+	const bind = argv.indexOf("--bind");
+	assert.equal(argv[bind + 1], "/workspace", "the workspace root is the bind source");
+	assert.equal(argv[bind + 2], "/workspace", "bound at the virtual workspace root");
+	assert.equal(argv[argv.indexOf("--chdir") + 1], "/workspace");
+	assert.ok(argv.includes("--unshare-net"));
 	assert.equal(sandboxArgv(ROOT, { folder: "../etc", orchestrator: false } as any, "sh", []), undefined);
+	assert.equal(sandboxArgv(ROOT, { folder: "../etc", orchestrator: true } as any, "sh", []), undefined);
 });
 
 const bwrapOk = (() => {

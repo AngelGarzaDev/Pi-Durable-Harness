@@ -1,9 +1,9 @@
 // Runner: executes the agent's file and shell operations. It holds NO credentials and only sees WORKSPACE.
 // Runs in its own container in production; the app reaches it over an internal network only.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createWriteStream, linkSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { createWriteStream, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { Transform } from "node:stream";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { bearerMatches, hasSymlinkComponent, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
 import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from "./sandbox.js";
-import { startEgress } from "./egress.js";
+import { startEgressRelay } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, repoGitDirOk, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
@@ -41,6 +41,41 @@ if (RUNNER_TOKEN.length < 32) throw new Error("runner token file is missing or t
 const BROWSER_URL = process.env.BROWSER_URL ?? "http://browser:7000";
 const BROWSER_TOKEN = (() => { try { return readFileSync(process.env.BROWSER_TOKEN_FILE ?? "/run/secrets/browser_token", "utf8").trim(); } catch { return process.env.BROWSER_TOKEN ?? ""; } })();
 
+// The write tool, with the BUG-09 symlink check the env's writeFile does not do (simplification report
+// Phase 0): the env version creates parent directories and then writes, following symlinks in the path,
+// so a directory swapped for a symlink between the path check in handleCall and the write could land the
+// file outside the chat's folder. Refuse any write whose path has a symlinked component under the scope
+// base (the same strictness uploads and staged commits already have), create the parents, then re-check
+// (symlink components and the real parent directory) immediately before writing.
+async function writeCheckedFile(hostPath: string, content: string | Uint8Array, ctx: Context): Promise<Result<void, unknown>> {
+	const scope = requestScope.getStore();
+	const base = scope ? scopeBase(scope) : ROOT;
+	const denied = (): Result<void, unknown> => ({ ok: false, error: new FileError("permission_denied", `refusing to write through a symlinked path: ${hostPath}`, hostPath) });
+	if (hasSymlinkComponent(base, hostPath)) return denied();
+	try {
+		mkdirSync(dirname(hostPath), { recursive: true });
+	} catch (error) {
+		return { ok: false, error: new FileError("unknown", String(error), hostPath, error instanceof Error ? error : undefined) };
+	}
+	if (hasSymlinkComponent(base, hostPath)) return denied();
+	try {
+		const realDir = realpathSync(dirname(hostPath));
+		const realBase = realpathSync(base);
+		if (realDir !== realBase && !realDir.startsWith(realBase + sep)) return denied();
+	} catch {
+		return denied();
+	}
+	if ((ctx as { abortSignal?: AbortSignal }).abortSignal?.aborted) {
+		return { ok: false, error: new FileError("aborted", `write aborted: ${hostPath}`, hostPath) };
+	}
+	try {
+		writeFileSync(hostPath, content);
+		return { ok: true, value: undefined };
+	} catch (error) {
+		return { ok: false, error: error instanceof FileError ? error : new FileError("unknown", String(error), hostPath, error instanceof Error ? error : undefined) };
+	}
+}
+
 // Methods the app may call on the environment. Anything else is refused.
 const CALLS: Record<string, (...args: any[]) => Promise<Result<unknown, unknown>>> = {
 	absolutePath: (p: string, ctx: Context) => env.absolutePath(p, ctx),
@@ -49,7 +84,7 @@ const CALLS: Record<string, (...args: any[]) => Promise<Result<unknown, unknown>
 	exists: (p: string, ctx: Context) => env.exists(p, ctx),
 	fileInfo: (p: string, ctx: Context) => env.fileInfo(p, ctx),
 	readTextFile: (p: string, ctx: Context) => env.readTextFile(p, ctx),
-	writeFile: (p: string, content: string, ctx: Context) => env.writeFile(p, content, ctx),
+	writeFile: (p: string, content: string, ctx: Context) => writeCheckedFile(p, content, ctx),
 	flushDir: (p: string, ctx: Context) => env.flushDir(p, ctx),
 };
 
@@ -293,13 +328,22 @@ async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res
 	if (typeof folder !== "string" || (folder !== "" && (!FOLDER_OK.test(folder) || folder.includes("..")))) {
 		return send(res, 400, { ok: false, error: "Folder must be a plain folder name under the workspace." });
 	}
-	const repo = folder === "" ? WORKSPACE : join(WORKSPACE, folder);
+	const repo = folder === "" ? ROOT : join(ROOT, folder);
 	// Only a folder with its own .git directory is a repo; never fall back to a parent repository (BUG-03:
 	// a .git file/symlink pointing elsewhere is refused by repoGitDirOk).
 	if (!repoGitDirOk(repo)) {
 		return send(res, 422, { ok: false, error: `Could not make a bundle: the workspace has no repository or no ${branch} branch.` });
 	}
-	const made = await makeBranchBundle(repo, branch);
+	// Phase 2: the bundle runs inside the sandbox (one execution path) and the bytes come back on stdout.
+	// A root repo gets the orchestrator scope (whole workspace bound); a folder repo only its folder bound.
+	if (!BWRAP_AVAILABLE) {
+		return send(res, 503, { ok: false, error: "Could not make a bundle: the sandbox (bwrap) is not available in the runner." });
+	}
+	const scope: Scope = folder === "" ? { folder: "workspace", orchestrator: true } : { folder, orchestrator: false };
+	const repoInside = folder === "" ? VIRTUAL_ROOT : `${VIRTUAL_ROOT}/${folder}`;
+	const made = await makeBranchBundle(repoInside, branch, {
+		argvFor: (program, args) => sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT)!,
+	}, repo);
 	if (!made.ok) return send(res, made.status, { ok: false, error: made.error });
 	res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(made.bytes.length) }).end(made.bytes);
 }
@@ -342,22 +386,28 @@ async function handleReaderOp(body: { handle: string; op: string; args: any[] })
 
 // Streams shell output as NDJSON lines: {t:"out",text,info} ..., then {t:"done",result}.
 // If the app disconnects, the command is aborted.
-// The filtered proxy for sandboxed commands with internet on (runner/egress.ts). Started on first use, once per process.
+// The filtered proxy path for sandboxed commands with internet on (runner/egress.ts, Phase 1): the
+// filter itself is the egress container; the runner only relays the sandbox unix socket to it.
+// Started on first use, once per process. EGRESS_HOST/EGRESS_PORT name the service (compose sets them).
 let egressReady: Promise<EgressSetup> | undefined;
 function egressSetup(): Promise<EgressSetup> {
-	// BUG-12: a rejected start must not be cached forever; clear it so the next request retries.
+	// A rejected start must not be cached forever; clear it so the next request retries.
 	if (!egressReady) {
-		egressReady = startEgress(join(tmpdir(), `pdw-egress-${process.pid}`)).then((e) => ({ socketDir: e.dir, node: process.execPath }));
+		const host = process.env.EGRESS_HOST ?? "egress";
+		const port = Number(process.env.EGRESS_PORT ?? 3128);
+		egressReady = startEgressRelay(join(tmpdir(), `pdw-egress-${process.pid}`), host, port).then((e) => ({ socketDir: e.dir, node: process.execPath }));
 		egressReady.catch(() => { egressReady = undefined; });
 	}
 	return egressReady;
 }
 
-// Runs a confined chat's command inside bubblewrap (see runner/sandbox.ts). Refuses when bwrap is not available.
-// Only string commands run through the shell; argv commands are passed to bwrap directly (no shell parsing).
+// Runs a chat command inside bubblewrap (see runner/sandbox.ts). Phase 2: every chat runs this way — confined
+// (its folder bound) and orchestrator (the whole workspace bound) alike. Refuses when bwrap is not available:
+// there is no unsandboxed fallback. Only string commands run through the shell; argv commands are passed to
+// bwrap directly (no shell parsing).
 async function runSandboxed(command: string | string[], hostCwd: string, ctx: Context, options: any, scope: Scope): Promise<unknown> {
 	if (!BWRAP_AVAILABLE) {
-		return { ok: false, error: { kind: "exec", code: "sandbox_unavailable", message: "bash is unavailable in this folder: the sandbox (bwrap) is not available in the runner. Turn on Orchestrator for this folder, or ask the operator to enable the sandbox." } };
+		return { ok: false, error: { kind: "exec", code: "sandbox_unavailable", message: "bash is unavailable: the sandbox (bwrap) is not available in the runner. Ask the operator to enable the sandbox." } };
 	}
 	const shell = ["/bin/sh", "-c"];
 	const argvInner = typeof command === "string" ? [...shell, command] : command;
@@ -366,11 +416,17 @@ async function runSandboxed(command: string | string[], hostCwd: string, ctx: Co
 	const egress = scope.internet === true ? await egressSetup() : undefined;
 	const argv = sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT, egress);
 	if (!argv) return { ok: false, error: { kind: "exec", code: "invalid", message: "sandbox refused the scope" } };
-	// cwd inside the sandbox: the folder itself, or a subdirectory of it. Host cwd is already checked to be inside the folder.
+	// cwd inside the sandbox. Host cwd is already checked to be inside the scope. Confined: the folder or a
+	// subdirectory of it. Orchestrator: the same relative path under the workspace bind at VIRTUAL_ROOT.
 	const rel = hostCwd.startsWith(ROOT + "/") ? hostCwd.slice(ROOT.length + 1) : "";
-	const folderPrefix = scope.folder + "/";
-	const inside = rel === scope.folder ? "" : rel.startsWith(folderPrefix) ? rel.slice(folderPrefix.length) : "";
-	const sandboxCwd = `${VIRTUAL_ROOT}/${scope.folder}` + (inside ? `/${inside}` : "");
+	let sandboxCwd: string;
+	if (scope.orchestrator) {
+		sandboxCwd = VIRTUAL_ROOT + (rel ? `/${rel}` : "");
+	} else {
+		const folderPrefix = scope.folder + "/";
+		const inside = rel === scope.folder ? "" : rel.startsWith(folderPrefix) ? rel.slice(folderPrefix.length) : "";
+		sandboxCwd = `${VIRTUAL_ROOT}/${scope.folder}` + (inside ? `/${inside}` : "");
+	}
 	const wrapped = [...argv.slice(0, argv.indexOf("--chdir") + 1), sandboxCwd, ...argv.slice(argv.indexOf("--chdir") + 2)];
 	// Keep the tail of the output so a failed command can be explained after it ends (see sandboxHint).
 	let tail = "";
@@ -380,7 +436,7 @@ async function runSandboxed(command: string | string[], hostCwd: string, ctx: Co
 	};
 	const r = await env.exec(wrapped, { ...options, cwd: "/", onOutput } as any, ctx);
 	if (r.ok && (r.value as { exitCode?: number }).exitCode !== 0) {
-		const hint = sandboxHint(tail, scope.folder);
+		const hint = sandboxHint(tail, scope.folder, scope.orchestrator);
 		if (hint !== undefined) options.onOutput(`\n${hint}\n`, ctx, { stream: "stderr" });
 	}
 	return r.ok ? { ok: true, value: r.value } : { ok: false, error: encodeError(r.error) };
@@ -402,18 +458,12 @@ async function handleExec(body: { command: string | string[]; options?: Record<s
 		res.end(JSON.stringify({ t: "done", result: { ok: false, error: { kind: "exec", code: "invalid", message: "command must be a string or an array of strings" } } }) + "\n");
 		return;
 	}
-	const scope = requestScope.getStore();
-	// A confined chat (orchestrator off) runs its shell inside bubblewrap, where only its own folder exists.
-	// If bwrap is missing or cannot start, the command is refused: never run unsandboxed for a confined chat.
-	if (scope && !scope.orchestrator) {
-		const r = await runSandboxed(body.command, cwd, ctx, options as any, scope);
-		res.end(JSON.stringify({ t: "done", result: r }) + "\n");
-		void req;
-		return;
-	}
-	const r = await env.exec(body.command, options as any, ctx);
-	const payload = r.ok ? { ok: true, value: r.value } : { ok: false, error: encodeError(r.error) };
-	res.end(JSON.stringify({ t: "done", result: payload }) + "\n");
+	// One execution path (Phase 2): every command runs inside bubblewrap. A request with no scope (the old
+	// behaviour) gets the orchestrator scope: the whole workspace bound, no internet. If bwrap is missing or
+	// cannot start, the command is refused: never run unsandboxed.
+	const scope = requestScope.getStore() ?? { folder: "workspace", orchestrator: true };
+	const r = await runSandboxed(body.command, cwd, ctx, options as any, scope);
+	res.end(JSON.stringify({ t: "done", result: r }) + "\n");
 	void req;
 }
 
@@ -437,6 +487,16 @@ async function handleBrowser(body: { args?: unknown; conversationId?: unknown })
 	return { ok: r.ok, output: r.output, ...(r.exitCode !== undefined ? { exitCode: r.exitCode } : {}) };
 }
 
+// The (server, scope-bind) instance key suffix for MCP calls from a scoped request (see handleMcp). A scopeless
+// request (the app's global servers) passes undefined, which resolves to the live instance by name and, for stop,
+// stops every instance of that server.
+function mcpBindKey(): string | undefined {
+	const scope = requestScope.getStore();
+	if (!scope) return undefined;
+	const mount = scope.orchestrator ? VIRTUAL_ROOT : `${VIRTUAL_ROOT}/${scope.folder}`;
+	return `${scopeBase(scope)}@${mount}`;
+}
+
 // MCP stdio servers. Errors are returned as {ok:false, error:{message}} so the app can show them.
 async function handleMcp(op: string, body: any): Promise<unknown> {
 	try {
@@ -446,22 +506,28 @@ async function handleMcp(op: string, body: any): Promise<unknown> {
 			if (requested !== undefined && !insideWorkspace(requested)) return { ok: false, error: { message: "cwd is outside the workspace" } };
 			// Stdio servers always run in the sandbox. If bwrap is missing, the server is refused, not started unconfined.
 			if (!BWRAP_AVAILABLE) return { ok: false, error: { message: MCP_SANDBOX_UNAVAILABLE } };
-			const egress = body.internet === true ? await egressSetup() : undefined;
-			const sandbox = { bwrap: BWRAP_BIN, root: ROOT, virtualRoot: VIRTUAL_ROOT, egress };
+			// Phase 2 scope bind: a confined chat's folder only (at /workspace/<folder>), so the server cannot read
+			// sibling folders; an orchestrator (or a scopeless app request) gets the whole workspace at VIRTUAL_ROOT.
+			// Instances are per (server, bind) in runner/mcp.ts and stop after an idle period.
+			const scope = requestScope.getStore();
+			const bindDir = scope ? scopeBase(scope) : ROOT;
+			const mount = scope && !scope.orchestrator ? `${VIRTUAL_ROOT}/${scope.folder}` : VIRTUAL_ROOT;
+			const egress = body.internet === true || body.name === "web" ? await egressSetup() : undefined;
+			const sandbox = { bwrap: BWRAP_BIN, root: ROOT, virtualRoot: VIRTUAL_ROOT, egress, bindDir, mount, internet: scope ? scope.internet === true : undefined };
 			const { tools } = await startServer({ name: body.name, command: body.command, args: body.args, env: body.env, internet: body.internet === true, timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined, cwd: requested === undefined ? undefined : toHost(requested) }, ROOT, sandbox);
 			return { ok: true, tools: tools.map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema })) };
 		}
 		if (op === "stop") {
-			await stopServer(String(body.name));
+			await stopServer(String(body.name), mcpBindKey());
 			return { ok: true };
 		}
 		if (op === "tools") {
-			const tools = listTools(String(body.name));
+			const tools = listTools(String(body.name), mcpBindKey());
 			if (!tools) return { ok: false, error: { message: "server is not running" } };
 			return { ok: true, tools: tools.map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema })) };
 		}
 		if (op === "call") {
-			return { ok: true, ...(await callTool(String(body.name), String(body.tool), body.arguments ?? {})) };
+			return { ok: true, ...(await callTool(String(body.name), String(body.tool), body.arguments ?? {}, mcpBindKey())) };
 		}
 		return { ok: false, error: { message: "unknown mcp operation" } };
 	} catch (error) {

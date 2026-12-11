@@ -11,6 +11,7 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { checkBrowserArgs } from "./browser.js";
+import { hasSymlinkComponent } from "./guard.js";
 
 export const BROWSER_FILE_COMMANDS = new Set(["screenshot", "pdf", "download", "upload"]);
 export const BROWSER_CLIENT_TIMEOUT_MS = 70_000;
@@ -126,7 +127,11 @@ export async function browserViaService(opts: {
 	}
 	// Write artifact bytes into the chat's scope (traversal-safe; anything escaping the scope is skipped).
 	const write = opts.writeHostFile ?? ((p: string, bytes: Buffer) => {
+		// Phase 0 (BUG-09 extended to artifact writes): refuse a symlinked component BEFORE creating
+		// parents through it, then re-check after mkdir that the real directory is still inside the base.
+		if (hasSymlinkComponent(opts.baseHost, p)) throw new Error("artifact path escapes the chat folder");
 		mkdirSync(dirname(p), { recursive: true });
+		if (hasSymlinkComponent(opts.baseHost, p)) throw new Error("artifact path escapes the chat folder");
 		// BUG-09: re-check after creating parents that the real directory is still inside the base (a symlinked
 		// parent planted by the chat must not redirect the artifact write outside the chat folder).
 		const realDir = realpathSync(dirname(p));

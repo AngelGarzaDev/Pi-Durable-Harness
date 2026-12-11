@@ -132,3 +132,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 USER ${APP_UID}:${APP_GID}
 EXPOSE 7000
 CMD ["node", "--import", "tsx", "browser/server.ts"]
+
+# The egress filter (Phase 1): the one network exit for agent traffic. Holds no secrets, no workspace;
+# listens on TCP 3128 (CONNECT 80/443 + plain HTTP 80, public addresses or EGRESS_ALLOW_CIDRS only).
+FROM deps AS egress
+ARG APP_UID=1000
+ARG APP_GID=1000
+ARG PDW_VERSION=dev
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="pi-durable-web-egress" \
+      org.opencontainers.image.version="${PDW_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
+COPY tsconfig.json ./
+COPY runner ./runner
+COPY egress ./egress
+ENV NODE_ENV=production
+USER ${APP_UID}:${APP_GID}
+EXPOSE 3128
+CMD ["node", "--import", "tsx", "egress/server.ts"]

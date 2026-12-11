@@ -11,12 +11,13 @@
 
 import { readFileSync } from "node:fs";
 
-const SERVICES = ["app", "runner", "browser", "portal"];
+const SERVICES = ["app", "runner", "browser", "portal", "egress"];
 const DEFAULT_REPOSITORIES = {
   app: "ghcr.io/angelgarzadev/pi-durable-harness/app",
   runner: "ghcr.io/angelgarzadev/pi-durable-harness/runner",
   browser: "ghcr.io/angelgarzadev/pi-durable-harness/browser",
   portal: "ghcr.io/angelgarzadev/pi-durable-harness/portal",
+  egress: "ghcr.io/angelgarzadev/pi-durable-harness/egress",
 };
 const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -164,6 +164,26 @@ test("runBrowser: runs the fake binary with the session, cwd, HOME and env, and 
 	assert.match(String(got.exe), /chrome/);
 });
 
+test("runBrowser (Phase 1): a service-set proxyServer reaches agent-browser as AGENT_BROWSER_PROXY, never from model args", async (t) => {
+	const dir = makeExecDir(t);
+	const bin = fakeBin(dir, `console.log(JSON.stringify({ argv: process.argv.slice(2), proxy: process.env.AGENT_BROWSER_PROXY, bypass: process.env.AGENT_BROWSER_PROXY_BYPASS }));`);
+	const r = await runBrowser({ args: ["open", "https://example.com"], conversationId: "42", cwd: dir, bin, lookup: publicLookup, proxyServer: "http://egress:3128" });
+	assert.equal(r.ok, true, r.output);
+	const got = JSON.parse(r.output) as Record<string, unknown>;
+	assert.equal(got.proxy, "http://egress:3128");
+	assert.equal(got.bypass, "", "no proxy bypass: redirects cannot skip the egress filter");
+	assert.ok(!(got.argv as string[]).some((a) => a.includes("egress:3128")), "the proxy is not a model-visible argv flag");
+});
+
+test("runBrowser (Phase 1 review): an explicitly empty proxyServer refuses instead of launching unproxied", async (t) => {
+	const dir = makeExecDir(t);
+	const bin = fakeBin(dir, `console.log("LAUNCHED");`);
+	const r = await runBrowser({ args: ["snapshot", "-i"], conversationId: "42", cwd: dir, bin, homeBase: join(dir, "homes"), proxyServer: "" });
+	assert.equal(r.ok, false);
+	assert.match(r.output, /egress proxy/);
+	assert.doesNotMatch(r.output, /LAUNCHED/, "the binary never runs");
+});
+
 test("runBrowser: a failing command returns ok false with the exit code and output", async (t) => {
 	const dir = makeExecDir(t);
 	const bin = fakeBin(dir, `console.error("no ref @e9"); process.exit(1);`);
@@ -233,6 +253,23 @@ test("browserViaService (BUG-04): a confined chat's /workspace/<folder>/shot.png
 	});
 	assert.equal(outside.ok, false);
 	assert.match(outside.output, /outside this chat's folder/);
+	rmSync(dir, { recursive: true, force: true });
+});
+
+test("browserViaService (Phase 0): an artifact through a symlinked directory is not written outside the folder", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-client-"));
+	const base = join(dir, "chatfolder");
+	const outside = join(dir, "outside");
+	mkdirSync(base, { recursive: true });
+	mkdirSync(outside, { recursive: true });
+	symlinkSync(outside, join(base, "link"));
+	const r = await browserViaService({
+		args: ["screenshot", "/workspace/link/shot.png"], conversationId: "5", baseHost: base,
+		browserUrl: "http://browser:7000", browserToken: "tok", isAllowedHostPath: () => true,
+		fetchImpl: (async () => new Response(JSON.stringify({ ok: true, output: "saved", artifacts: [{ path: "link/shot.png", data: Buffer.from("PNG").toString("base64") }] }), { headers: { "content-type": "application/json" } })) as typeof fetch,
+	});
+	assert.equal(r.ok, true, "the browser command's own output is not hidden by a refused artifact write");
+	assert.equal(existsSync(join(outside, "shot.png")), false, "nothing landed through the symlink");
 	rmSync(dir, { recursive: true, force: true });
 });
 

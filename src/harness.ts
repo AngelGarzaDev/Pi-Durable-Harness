@@ -149,7 +149,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 				},
 			}
 		: undefined;
-	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir), reaServer(), androidServer()], portal);
+	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(), reaServer(), androidServer()], portal);
 	const mcpErrors = await mcp.start();
 	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).

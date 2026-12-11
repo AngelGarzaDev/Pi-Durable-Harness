@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sandboxArgv, sandboxArgvForDir, bridgeScript, EGRESS_SANDBOX_DIR } from "../runner/sandbox.js";
-import { startEgress } from "../runner/egress.js";
+import { egressServer, startEgressRelay } from "../runner/egress.js";
 
 const EGRESS = { socketDir: "/tmp/pdw-egress-x", node: "/usr/local/bin/node" };
 
@@ -37,8 +37,17 @@ test("internet on with no egress setup (no proxy started) falls back to no netwo
 	assert.equal(argv.includes(EGRESS_SANDBOX_DIR), false);
 });
 
-test("an orchestrator is not sandboxed, so its internet switch changes nothing here", () => {
-	assert.equal(sandboxArgv("/ws", { folder: "alpha", orchestrator: true, internet: true }, "sh", [], "bwrap", "/workspace", EGRESS), undefined);
+test("an orchestrator is sandboxed too (Phase 2): whole-workspace bind, internet only through the egress socket", () => {
+	const off = sandboxArgv("/ws", { folder: "alpha", orchestrator: true }, "/bin/sh", ["-c", "x"], "bwrap", "/workspace", EGRESS)!;
+	assert.ok(off.includes("--unshare-net"), "orchestrator runs with its own network namespace");
+	assert.equal(off.includes(EGRESS.socketDir), false, "internet off: no socket bind for an orchestrator either");
+	const on = sandboxArgv("/ws", { folder: "alpha", orchestrator: true, internet: true }, "/bin/sh", ["-c", "x"], "bwrap", "/workspace", EGRESS)!;
+	assert.ok(on.includes("--unshare-net"));
+	assert.ok(on.includes(EGRESS.socketDir), "internet on: the egress socket is bound for an orchestrator too");
+	assert.ok(on.includes("HTTPS_PROXY"), "proxy variables set");
+	const bind = on.indexOf("--bind");
+	assert.equal(on[bind + 1], "/ws", "the whole workspace is bound");
+	assert.equal(on[bind + 2], "/workspace");
 });
 
 test("bridge script: starts the local bridge, waits for it, then runs the command", () => {
@@ -97,7 +106,10 @@ test("internet off: the sandbox cannot reach a service on the host's loopback", 
 
 test("internet on: the sandbox still cannot reach the host service, directly or through the proxy", { skip: SKIP }, async () => {
 	await withHostService(async (port, hits) => {
-		const proxy = await startEgress(mkdtempSync(join(tmpdir(), "pdw-net-on-")));
+		// Phase 1: the filter is the egress service on TCP; the runner socket is a relay to it.
+		const egress = egressServer();
+		await new Promise<void>((r) => egress.listen(0, "127.0.0.1", () => r()));
+		const proxy = await startEgressRelay(mkdtempSync(join(tmpdir(), "pdw-net-on-")), "127.0.0.1", (egress.address() as { port: number }).port);
 		try {
 			const folder = mkdtempSync(join(tmpdir(), "pdw-net-on-f-"));
 			const node = process.execPath;
@@ -109,6 +121,7 @@ test("internet on: the sandbox still cannot reach the host service, directly or 
 			assert.equal(hits(), 0, "the host service was never contacted");
 		} finally {
 			await proxy.close();
+			await new Promise<void>((r) => egress.close(() => r()));
 		}
 	});
 });
