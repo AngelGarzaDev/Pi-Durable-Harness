@@ -10,7 +10,7 @@ import { checkBranch, checkBundleHeads, tokenGitConfig, checkFastForward, EMPTY_
 export const GITHUB_TOKEN_SECRET = "github_repo_token";
 export const NO_TOKEN = `No GitHub token is set. Add it in Secrets as ${GITHUB_TOKEN_SECRET}.`;
 
-export type Proposal = { id: string; branch: string; tip: string; remoteTip?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
+export type Proposal = { id: string; branch: string; tip: string; remoteTip?: string; remoteUrl?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
 export type PushOutcome = { ok: true; message: string } | { ok: false; error: string };
 
 export type PushServiceOptions = {
@@ -29,6 +29,15 @@ export class GitPushService {
 	private readonly dir: string;
 	private readonly mirror: string;
 	private readonly fetchImpl: typeof fetch;
+	// Serialises mirror mutations (propose/push). Concurrent calls would race on the shared mirror:
+	// ensureMirror re-points origin, and each proposal fetches into refs/bundles/<id> and then deletes it.
+	private queue: Promise<unknown> = Promise.resolve();
+
+	private serial<T>(fn: () => Promise<T>): Promise<T> {
+		const run = this.queue.then(fn, fn);
+		this.queue = run.then(() => undefined, () => undefined);
+		return run;
+	}
 
 	private remote(): string {
 		return this.opts.getRemoteUrl?.() || this.opts.remoteUrl;
@@ -43,11 +52,16 @@ export class GitPushService {
 	// Asks the runner for a bundle, checks it and lists what it would send. Nothing is pushed here. `id` is the
 	// approval's id (memoized by the tool), so a rerun writes the same files.
 	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = ""): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+		return this.serial(() => this.proposeInner(id, branch, folder));
+	}
+
+	private async proposeInner(id: string, branch: unknown = PUSH_BRANCH, folder = ""): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
 		const policy = checkBranch(branch);
 		if (!policy.ok) return policy;
 		const name = branch as string;
 		if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Bad push id." };
 		if (!this.remote()) return { ok: false, error: "No git remote is set. Enter it under Settings, Git remote." };
+		const remoteUrl = this.remote();
 		if (!this.opts.getToken()) return { ok: false, error: NO_TOKEN };
 		mkdirSync(this.dir, { recursive: true });
 		const bundlePath = join(this.dir, `${id}.bundle`);
@@ -90,6 +104,7 @@ export class GitPushService {
 				branch: name,
 				tip,
 				remoteTip,
+				remoteUrl,
 				commitCount: count,
 				commits,
 				files: parseNameStatus(files),
@@ -100,16 +115,26 @@ export class GitPushService {
 			return { ok: false, error: this.clean(error instanceof Error ? error.message : String(error)) };
 		} finally {
 			rmSync(bundlePath, { force: true });
+			// The proposal is listed from `tip` and the JSON is written, so the bundle ref is no longer
+			// needed; the objects stay in the mirror until gc. Deleting it keeps the mirror bounded.
+			await this.git(["update-ref", "-d", `refs/bundles/${id}`]).catch(() => undefined);
 		}
 	}
 
 	// Pushes the proposal's tip to origin's branch. Re-checks the fast-forward rule against the current origin branch first.
 	async push(id: string): Promise<PushOutcome> {
+		return this.serial(() => this.pushInner(id));
+	}
+
+	private async pushInner(id: string): Promise<PushOutcome> {
 		const file = join(this.dir, `${id}.json`);
 		if (!/^[0-9a-f-]{36}$/.test(id) || !existsSync(file)) return { ok: false, error: "This push is no longer pending." };
 		const proposal = JSON.parse(readFileSync(file, "utf8")) as Proposal;
 		const branch = proposal.branch ?? PUSH_BRANCH;
 		try {
+			// The push goes where the proposal was made for. If the remote setting changed since,
+			// refuse and make the caller propose again, rather than pushing to a different origin.
+			if (proposal.remoteUrl && proposal.remoteUrl !== this.remote()) return { ok: false, error: "The git remote changed since this push was proposed; propose it again." };
 			const remoteTip = await this.fetchRemoteBranch(branch);
 			const ancestor = remoteTip === undefined ? true : await this.isAncestor(remoteTip, proposal.tip);
 			const ff = checkFastForward(remoteTip, proposal.tip, ancestor);
@@ -119,6 +144,7 @@ export class GitPushService {
 		} catch (error) {
 			return { ok: false, error: this.clean(error instanceof Error ? error.message : String(error)) };
 		} finally {
+			await this.git(["update-ref", "-d", `refs/bundles/${id}`]).catch(() => undefined);
 			this.discard(id);
 		}
 	}
@@ -145,9 +171,13 @@ export class GitPushService {
 
 	private async ensureMirror(): Promise<void> {
 		if (!existsSync(join(this.mirror, "HEAD"))) await this.gitRaw(["init", "--bare", "--quiet", this.mirror]);
-		// Re-point origin on every call, so a changed remote takes effect without deleting the mirror.
-		await this.git(["remote", "remove", "origin"]).catch(() => undefined);
-		await this.git(["remote", "add", "origin", this.remote()]);
+		// Point origin at the current remote, so a changed remote takes effect without deleting the mirror.
+		// Callers run under the serial lock, so this cannot race another propose/push.
+		const want = this.remote();
+		const current = await this.git(["remote", "get-url", "origin"]).catch(() => "");
+		if (current.trim() === want) return;
+		if (current) await this.git(["remote", "set-url", "origin", want]);
+		else await this.git(["remote", "add", "origin", want]);
 	}
 
 	// Asks origin for a branch tip. Errors (auth, network) propagate: a failed lookup must never look like "no branch yet".

@@ -1,4 +1,4 @@
-// github_merge: merges a pull request in the GitHub repository in the Git remote setting, with the app's token. Base main is allowed (owner decision 31 revised, 2026-12-05).
+// github_merge: merges a pull request in the GitHub repository in the Git remote setting, with the app's token. Only base main is allowed (github_open only opens into main; BUG-23).
 // Only merge commits (never squash or rebase). Refused for fork pull requests,
 // for a head that is not an agent/<name>-<task> branch, and unless the head sha is the one the caller checked and GitHub says the merge is clean.
 // Needs a grant for the GitHub token in the chat's folder. Not replayed after a crash, same as github_open.
@@ -59,6 +59,7 @@ export function checkPullForMerge(pull: PullForMerge, expectedSha: string | unde
 	if (pull.draft === true) return "The pull request is a draft and cannot be merged.";
 	const base = typeof pull.base?.ref === "string" ? pull.base.ref : "";
 	if (!base) return "The pull request has no base branch.";
+	if (base !== "main") return "The pull request base must be main. Nothing was merged.";
 	const baseRepo = typeof pull.base?.repo?.full_name === "string" ? pull.base.repo.full_name : "";
 	const headRepo = typeof pull.head?.repo?.full_name === "string" ? pull.head.repo.full_name : "";
 	if (!baseRepo || baseRepo !== headRepo) return "The pull request comes from a fork. Only branches of this repository can be merged.";
@@ -139,7 +140,7 @@ export function githubMergeExtension(opts: GithubMergeOptions) {
 	const tool = defineTool({
 		name: GITHUB_MERGE_TOOL,
 		description:
-			"Merge a pull request in the GitHub repository in the Git remote setting (into main or another base), with a merge commit. " +
+			"Merge a pull request in the GitHub repository in the Git remote setting (into main), with a merge commit. " +
 			"Only for open, non-draft pull requests from a branch of this repository (not a fork) whose head is an agent/<name>-<task> branch, " +
 			"and only when GitHub reports the merge as clean. sha is required: the head commit sha you checked; if the head has moved, the merge is refused. " +
 			"Needs a grant for the GitHub token in this folder; without one it says so. Only merge after typecheck and tests pass.",

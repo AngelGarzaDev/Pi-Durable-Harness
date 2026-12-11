@@ -7,7 +7,7 @@ const TOKEN = "ghp_mergetoken1234567890";
 const SHA = "abc123abc123abc123abc123abc123abc123abcd";
 const OPEN_PULL = {
 	number: 29, state: "open", merged: false, draft: false, mergeable: true, mergeable_state: "clean", title: "Allow always",
-	base: { ref: "dev", repo: { full_name: "acme/widgets" } },
+	base: { ref: "main", repo: { full_name: "acme/widgets" } },
 	head: { ref: "agent/b-push-allow-always-v2", sha: SHA, repo: { full_name: "acme/widgets" } },
 };
 
@@ -48,11 +48,11 @@ test("no token: refused without a call", async () => {
 	assert.deepEqual(calls, []);
 });
 
-test("an open agent pull request into a branch is merged with a merge commit pinned to the checked head", async () => {
+test("an open agent pull request into main is merged with a merge commit pinned to the checked head", async () => {
 	const calls: Call[] = [];
 	const r = await githubMerge(opts({ calls }), "7", input("29"));
 	assert.equal(r.isError, false);
-	assert.equal(r.output, "Merged pull request #29 into dev with a merge commit (merge999).");
+	assert.equal(r.output, "Merged pull request #29 into main with a merge commit (merge999).");
 	assert.equal(calls[0]?.url, "https://api.github.com/repos/acme/widgets/pulls/29");
 	assert.equal(calls[0]?.method, "GET");
 	assert.equal(calls[1]?.url, "https://api.github.com/repos/acme/widgets/pulls/29/merge");
@@ -95,6 +95,16 @@ test("a PR into main is still refused unless its head sha is pinned and clean", 
 
 test("a missing base is refused", () => {
 	assert.match(checkPullForMerge({ ...OPEN_PULL, base: undefined } as never, SHA) ?? "", /no base branch/);
+});
+
+test("a base other than main is refused before merging (BUG-23)", async () => {
+	assert.match(checkPullForMerge({ ...OPEN_PULL, base: { ref: "release", repo: { full_name: "acme/widgets" } } } as never, SHA) ?? "", /base must be main/);
+	const calls: Call[] = [];
+	const pull = { ...OPEN_PULL, base: { ref: "dev", repo: { full_name: "acme/widgets" } } };
+	const r = await githubMerge(opts({ pull, calls }), "7", input());
+	assert.equal(r.isError, true);
+	assert.match(r.output, /base must be main/);
+	assert.equal(calls.some((c) => c.method === "PUT"), false, "no merge call was made");
 });
 
 test("a fork pull request is refused before merging", async () => {
