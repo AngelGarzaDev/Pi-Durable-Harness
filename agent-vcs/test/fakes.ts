@@ -169,6 +169,12 @@ export class FakeZfs implements ZfsLike {
     mkdirSync(await this.mountpoint(name), { recursive: true });
   }
 
+  async unmount(name: string): Promise<void> {
+    // Fake datasets stay in place; destroy() removes them. No-op so
+    // delete flows can unmount-before-destroy unconditionally.
+    void name;
+  }
+
   async diff(fromSnap: string, to: string): Promise<ZfsDiffEntry[]> {
     const fromPath = this.snaps.get(fromSnap);
     if (fromPath === undefined) throw new Error(`snapshot ${fromSnap} does not exist`);

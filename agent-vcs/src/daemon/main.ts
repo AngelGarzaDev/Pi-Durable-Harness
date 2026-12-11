@@ -405,7 +405,7 @@ async function main(): Promise<number> {
     const parent = requireZfsParent(cfg);
     const deps: AvcdDeps = {
       storeDir,
-      zfs: new Zfs(parent, { bin: cfg.zfsBin }),
+      zfs: new Zfs(parent, { bin: cfg.zfsBin, mountBin: cfg.zfsMountBin }),
       parent,
       wsMountRoot: cfg.wsMountRoot ?? "",
     };
@@ -432,7 +432,12 @@ async function main(): Promise<number> {
   if (cfg.avcdToken === null || cfg.avcdToken === "") {
     throw usageError("AVCD_TOKEN is not set (shared bearer token for avcd)");
   }
-  const deps: AvcdDeps = { storeDir, zfs: new Zfs(parent, { bin: cfg.zfsBin }), parent, wsMountRoot };
+  const deps: AvcdDeps = {
+    storeDir,
+    zfs: new Zfs(parent, { bin: cfg.zfsBin, mountBin: cfg.zfsMountBin }),
+    parent,
+    wsMountRoot,
+  };
   const handle = createAvcdServer({ deps, token: cfg.avcdToken });
   await handle.listen(cfg.avcdSocket);
   console.log(`avcd listening on ${cfg.avcdSocket} (parent ${parent})`);

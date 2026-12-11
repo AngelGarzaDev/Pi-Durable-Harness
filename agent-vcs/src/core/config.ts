@@ -30,6 +30,10 @@ export interface AvcConfig {
   /** AVC_ZFS_BIN — zfs executable avcd runs. Default "zfs"; point at a wrapper
    * script (e.g. one exec'ing `sudo -n zfs`) when avcd is not root. */
   zfsBin: string;
+  /** AVC_ZFS_MOUNT_BIN — helper binary used ONLY for `zfs mount`/`unmount`
+   * when avcd runs unprivileged (delegated admin cannot mount into the
+   * host namespace on Linux). Null: mounts use AVC_ZFS_BIN. */
+  zfsMountBin: string | null;
   /** AVC_WS_MOUNT_ROOT — host directory where workspace clones mount. */
   wsMountRoot: string | null;
   /** AVC_TEST_CMD — shell command that tests a candidate tree. Required for worker. */
@@ -83,6 +87,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): AvcConfig {
     avcdToken: nonEmpty(env.AVCD_TOKEN),
     zfsParent: nonEmpty(env.AVC_ZFS_PARENT),
     zfsBin: nonEmpty(env.AVC_ZFS_BIN) ?? DEFAULT_ZFS_BIN,
+    zfsMountBin: nonEmpty(env.AVC_ZFS_MOUNT_BIN),
     wsMountRoot: nonEmpty(env.AVC_WS_MOUNT_ROOT),
     testCmd: nonEmpty(env.AVC_TEST_CMD),
     testTimeoutSec: positiveIntOrDefault(

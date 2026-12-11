@@ -52,6 +52,7 @@ export interface ZfsLike {
   mountpoint(name: string): Promise<string>;
   setMountpoint(name: string, mountpoint: string): Promise<void>;
   mount(name: string): Promise<void>;
+  unmount(name: string): Promise<void>;
   diff(fromSnap: string, to: string): Promise<ZfsDiffEntry[]>;
 }
 
@@ -360,6 +361,7 @@ export async function deleteAvcdWorkspace(
   }
   const dataset = `${parent}/ws/${name}`;
   if (await deps.zfs.exists(dataset)) {
+    await deps.zfs.unmount(dataset);
     await deps.zfs.destroy(dataset, { recursive: true });
   }
   return { name, deleted: true };
@@ -522,6 +524,7 @@ export async function deleteTestTree(
   if (!(await deps.zfs.exists(dataset))) {
     throw notFoundError(`test tree not found: ${id}`, "test_tree_not_found");
   }
+  await deps.zfs.unmount(dataset);
   await deps.zfs.destroy(dataset, { recursive: true });
   return { id, deleted: true };
 }
