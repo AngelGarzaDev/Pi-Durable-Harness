@@ -375,8 +375,11 @@ form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 1
 #f button { height: 2.1rem; padding: 0 .75rem; border-radius: 999px; font-size: .88rem; }
 #f .icon { width: 2.1rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 #f svg { width: 1.05rem; height: 1.05rem; }
-#attach, #mic, #steer { background: none; border-color: transparent; color: var(--muted); }
-#attach:hover:not(:disabled), #mic:hover:not(:disabled), #steer:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+#attach, #mic, #steer, #internet { background: none; border-color: transparent; color: var(--muted); }
+#attach:hover:not(:disabled), #mic:hover:not(:disabled), #steer:hover:not(:disabled), #internet:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+/* the internet globe, on: accent tint so the state reads at a glance (app.js sets aria-pressed + .on) */
+#internet.on { color: var(--accent); background: rgba(122, 162, 247, .14); }
+#internet.on:hover:not(:disabled) { color: var(--accent); background: rgba(122, 162, 247, .22); }
 #steer { border-color: var(--border); color: var(--text); }
 #stop { background: none; border-color: rgba(240, 140, 140, .35); color: var(--error-fg); }
 #stop:hover:not(:disabled) { background: rgba(240, 140, 140, .1); border-color: rgba(240, 140, 140, .5); }
@@ -434,7 +437,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
       <label class="ws-check"><input type="checkbox" id="wsvoice"> <span>Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</span></label>
       <label class="ws-check"><input type="checkbox" id="wsorch"> <span>Orchestrator: chats in this folder may use the whole workspace (the parent folder and every other folder). Off (default): a chat sees only its own folder.</span></label>
-      <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers.</span></label>
+      <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers. A chat inherits this switch and can override it with the globe button in its message box.</span></label>
       <label class="ws-check" title="Gives chats a real browser (Chromium in its own container, separate from the runner) for JavaScript-heavy pages. Works in confined chats too — the browser container has no access to the workspace. Only public websites can be opened. Takes effect on the next request."><input type="checkbox" id="wbrowser"> <span>Browser: chats may browse the web with a real browser. Off (default): no browser tool in this folder.</span></label>
     </section>
     <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
@@ -750,6 +753,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <input type="file" id="attachfile" hidden multiple>
       <input type="file" id="attachdirpick" hidden webkitdirectory multiple>
       <button type="button" id="mic" class="voicebtn" hidden title="Record a message. Press again to stop; the words go into the box for you to check before you send.">Mic</button>
+      <button type="button" id="internet" class="icon" aria-pressed="false" aria-label="Internet access" title="Internet access for this chat. Click to toggle. Applies to sandboxed bash commands (Orchestrator off) from their next run, through the filtered proxy on ports 80/443 only."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
       <span class="bar-gap"></span>
       <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
       <button type="button" id="stop" title="Abort the current answer">Stop</button>
