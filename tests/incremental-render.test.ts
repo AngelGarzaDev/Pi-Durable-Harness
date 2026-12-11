@@ -1,0 +1,58 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+test("render no longer clears the transcript wholesale", () => {
+	assert.doesNotMatch(app, /out\.textContent\s*=\s*""/, "the transcript is reconciled block by block, not cleared");
+	assert.doesNotMatch(app, /out\.textContent\s*=\s*''/);
+	assert.ok(app.includes("function render(entries, conversationId)"), "render takes the conversation id");
+});
+
+test("app.js imports the block cache and routes entries and runs through it", () => {
+	assert.ok(
+		app.includes('import { createBlockCache, blockSignature } from "./block-cache.js";'),
+		"block-cache is imported next to the other public modules",
+	);
+	assert.ok(app.includes("const blockCache = createBlockCache();"), "one module-level block cache");
+	assert.ok(app.includes("blockCache.get("), "blocks are obtained through the cache");
+	assert.ok(app.includes("`entry:${e.id ?? entryIndex}`"), "entry boxes are keyed by entry id, with an index fallback");
+	assert.ok(app.includes("`run:${flushing[0].key}`"), "runs are keyed by their first tool item key");
+	assert.ok(
+		app.includes("blockCache.get(key, blockSignature(flushing), () => renderRun(flushing))"),
+		"runs reuse renderRun through the cache, signed by the pending tool items",
+	);
+	assert.ok(
+		app.includes("blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems })"),
+		"entry boxes are signed by kind, actions, endsWithTool and the rendered content items",
+	);
+});
+
+test("render reconciles ordered blocks and prunes the cache to the used keys", () => {
+	assert.ok(app.includes("const ordered = [];"), "blocks are collected in display order");
+	assert.ok(app.includes("for (const node of ordered) out.appendChild(node);"), "ordered blocks are appended in order");
+	assert.ok(app.includes("blockCache.prune(usedKeys);"), "the cache is pruned to the blocks still shown");
+	assert.ok(app.includes("if (!orderedSet.has(child)) child.remove();"), "stale transcript children are removed");
+});
+
+test("the cache is cleared when the conversation changes, and handleMessage passes the id", () => {
+	assert.match(
+		app,
+		/conversationId !== undefined && conversationId !== null && conversationId !== blockCacheConversationId\) \{\s*blockCache\.clear\(\);/,
+		"a changed conversation id clears the cache before rendering",
+	);
+	assert.ok(app.includes("blockCache.clear();"), "the cache clear is present");
+	assert.ok(
+		app.includes("render(msg.view.entries, msg.conversationId);"),
+		"handleMessage passes msg.conversationId into render",
+	);
+});
+
+test("scroll save and restore and the pinned tool-row strings are unchanged", () => {
+	assert.ok(app.includes("const top = out.scrollTop;"), "scroll position is saved at the start of render");
+	assert.ok(app.includes('out.scrollTo({ top, behavior: "instant" })'), "scroll position is restored at the end of render");
+	assert.ok(app.includes("function renderToolRow("), "renderToolRow exists");
+	assert.ok(app.includes("row.className = `tool ${it.cls}`"), "tool rows keep their class template");
+	assert.ok(app.includes('"Branch from here"'), "the branch action keeps its label");
+});
