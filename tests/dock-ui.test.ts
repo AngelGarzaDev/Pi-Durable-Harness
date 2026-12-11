@@ -1,0 +1,73 @@
+// Needs-you dock + composer quick chips (Phase 3, Card 3B part 1): static pins on the page shell,
+// the column CSS, and the client wiring. Behaviour of the pure helpers lives in dock-view.test.ts.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+const segment = (from: string, to: string) => {
+	const start = app.indexOf(from);
+	assert.ok(start >= 0, `${from} is in app.js`);
+	const end = app.indexOf(to, start);
+	assert.ok(end > start, `${from} is followed by ${to}`);
+	return app.slice(start, end);
+};
+
+test("the dock wraps pushes, questions, queued and subagents above the composer, notice and working outside it", () => {
+	assert.match(html, /<div id="dock" hidden>/, "the dock starts hidden");
+	const order = ['id="notice"', 'id="working"', 'id="dock"', 'id="dockhead"', 'id="pushes"', 'id="questions"', 'id="queued"', 'id="subagents"', '<form id="f"'].map((s) => html.indexOf(s));
+	assert.ok(order.every((n) => n >= 0), "notice, working, dock, its strips and the composer all exist");
+	assert.deepEqual([...order].sort((a, b) => a - b), order, "they are in transcript-to-composer order");
+	const dock = html.slice(html.indexOf('<div id="dock"'), html.indexOf('<form id="f"'));
+	assert.ok(!dock.includes('id="notice"') && !dock.includes('id="working"'), "notice and working are not inside the dock");
+	assert.match(dock, /<div id="subagents" hidden>/, "the subagents strip keeps its own hidden state inside the dock");
+});
+
+test("the column width rides on the dock, not on the strips it wraps", () => {
+	assert.ok(css.includes("#notice, #working, #dock, form.bar, #actions"), "desktop and mobile selectors carry #dock");
+	assert.ok(!css.includes("#questions, #queued, #subagents"), "the old strip selector is gone");
+	assert.match(css, /\.dock-head \{/, "dock heading style exists");
+	assert.match(css, /#pushes:empty/, "an empty pushes strip takes no space");
+	assert.match(css, /\.chip\[aria-pressed="true"\] \{/, "a pressed chip has an accent state");
+});
+
+test("renderPushes renders into #pushes, never into #questions", () => {
+	assert.ok(app.includes('const pushesEl = document.getElementById("pushes");'), "pushesEl reads #pushes");
+	const pushes = segment("function renderPushes(", "// Shows the given notifications");
+	assert.ok(pushes.includes('pushesEl.querySelectorAll(".push-card")'), "push cleanup reads #pushes");
+	assert.ok(pushes.includes("pushesEl.prepend(card)"), "push cards are prepended into #pushes");
+	assert.ok(!pushes.includes("questionsEl"), "renderPushes never touches #questions");
+	assert.ok(!app.includes("questionsEl.prepend"), "no client code renders pushes into #questions");
+});
+
+test("renderQuestions cleanup stays scoped to #questions, so it cannot remove push cards", () => {
+	const questions = segment("function renderQuestions(", "// Needs-you dock heading");
+	assert.ok(questions.includes('questionsEl.querySelectorAll(".question:not(.push-card)")'), "question cleanup only selects inside #questions");
+});
+
+test("renderDock heads the dock with the waiting count and hides it when all four strips are empty", () => {
+	assert.ok(app.includes('import { waitingCount, dockHeaderText } from "./dock-view.js";'), "app.js imports the dock helpers");
+	const dock = segment("function renderDock(questions, pushes, queued, subagents)", "// Auto-scroll:");
+	assert.ok(dock.includes("dockHeaderText(waitingCount({ questions, pushes }))"), "the header counts questions + pushes only");
+	assert.ok(dock.includes("dockheadEl.hidden = header === null"), "the heading hides when nothing waits");
+	assert.ok(dock.includes("dockEl.hidden = ![questions, pushes, queued, subagents].some("), "the dock hides unless a strip has content");
+});
+
+test("the view handler renders the dock after the four strips", () => {
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
+	const order = ["renderQuestions(lastQuestions)", "renderPushes(lastPushes)", "renderQueued(lastQueued)", "renderSubagents(msg.subagents ?? [])", "renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? [])"].map((s) => view.indexOf(s));
+	assert.ok(order.every((n) => n >= 0), "all four strip renders and renderDock are in the view branch");
+	assert.deepEqual([...order].sort((a, b) => a - b), order, "renderDock runs last, after the strips it summarizes");
+});
+
+test("quick chips toggle their Chat options checkboxes and sync aria-pressed in the show functions", () => {
+	assert.ok(app.includes("reviewChip.onclick = () => reviewBox.click();"), "the Review chip clicks #review");
+	assert.ok(app.includes("keepGoingChip.onclick = () => keepBox.click();"), "the Keep going chip clicks #keepgoing");
+	assert.ok(app.includes("delegatesChip.onclick = () => delegatesBox.click();"), "the Delegates chip clicks #delegates");
+	assert.ok(segment("function showReview(r)", "// Chat options popover").includes('reviewChip.setAttribute("aria-pressed", String(reviewBox.checked))'), "showReview syncs the Review chip");
+	assert.ok(segment("function showKeepGoing(k)", "// Internet is folder-level").includes('keepGoingChip.setAttribute("aria-pressed", String(keepBox.checked))'), "showKeepGoing syncs the Keep going chip");
+	assert.ok(segment("function showDelegates(on)", "function showKeepGoing").includes('delegatesChip.setAttribute("aria-pressed", String(delegatesBox.checked))'), "showDelegates syncs the Delegates chip");
+});

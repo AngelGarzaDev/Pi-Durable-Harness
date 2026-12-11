@@ -19,6 +19,7 @@ import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats,
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage } from "./steer-view.js";
+import { waitingCount, dockHeaderText } from "./dock-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
@@ -177,6 +178,9 @@ let lastQuestions = [];
 // Browser notifications (BN): dedupe keys already notified this page session; forgotten when a key departs.
 const notifiedKeys = new Set();
 const questionsEl = document.getElementById("questions");
+const pushesEl = document.getElementById("pushes");
+const dockEl = document.getElementById("dock");
+const dockheadEl = document.getElementById("dockhead");
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
 let lastQueued = [];
 const queuedEl = document.getElementById("queued");
@@ -189,7 +193,7 @@ const subagentsEl = document.getElementById("subagents");
 const decided = new Set();
 let lastPushes = [];
 function renderPushes(pushes) {
-	questionsEl.querySelectorAll(".push-card").forEach((el) => el.remove());
+	pushesEl.querySelectorAll(".push-card").forEach((el) => el.remove());
 	for (const p of pushes ?? []) {
 		if (decided.has(p.key)) continue;
 		const card = document.createElement("div");
@@ -226,7 +230,7 @@ function renderPushes(pushes) {
 			row.appendChild(b);
 		}
 		card.appendChild(row);
-		questionsEl.prepend(card);
+		pushesEl.prepend(card);
 	}
 }
 // Shows the given notifications (BN/QN1); clicking one focuses the window and opens its chat.
@@ -399,6 +403,14 @@ function renderQuestions(questions) {
 		}
 		questionsEl.appendChild(card);
 	}
+}
+// Needs-you dock heading/visibility (Phase 3): the header counts only questions + pushes waiting for
+// the user; the dock itself shows whenever any of its four strips has content.
+function renderDock(questions, pushes, queued, subagents) {
+	const header = dockHeaderText(waitingCount({ questions, pushes }));
+	dockheadEl.textContent = header ?? "";
+	dockheadEl.hidden = header === null;
+	dockEl.hidden = ![questions, pushes, queued, subagents].some((list) => Array.isArray(list) && list.length > 0);
 }
 
 // Auto-scroll: the transcript follows the newest text until the person scrolls up (public/scroll-follow.js).
@@ -1060,6 +1072,7 @@ function handleMessage(e) {
 		lastQueued = msg.queued ?? [];
 		renderQueued(lastQueued);
 		renderSubagents(msg.subagents ?? []);
+		renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? []);
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
 			pushAllowBox.checked = msg.on === true;
@@ -1647,6 +1660,9 @@ document.getElementById("logout").onclick = async () => {
 document.getElementById("stop").onclick = () => ws.send(JSON.stringify({ type: "abort" }));
 // Per-chat answer review: the checkbox turns it on, the dropdown picks the reviewer model ("" = the chat's model).
 const reviewBox = document.getElementById("review");
+// Composer quick chip (Phase 3): toggles the Chat options checkbox; aria-pressed is synced in showReview.
+const reviewChip = document.getElementById("chip-review");
+reviewChip.onclick = () => reviewBox.click();
 const reviewerSelect = document.getElementById("reviewer");
 // Models are grouped by provider (Anthropic / OpenAI / Meta Muse). Option values encode provider:modelId
 // because the same model id could exist under two providers.
@@ -1699,6 +1715,8 @@ reviewerSelect.onchange = () => {
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
 const keepBox = document.getElementById("keepgoing");
+const keepGoingChip = document.getElementById("chip-keepgoing");
+keepGoingChip.onclick = () => keepBox.click();
 const keepMax = document.getElementById("keepmax");
 keepBox.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", on: keepBox.checked }));
 keepMax.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", maxContinues: Number(keepMax.value) }));
@@ -1710,12 +1728,16 @@ function showBillionContext(on) {
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
 const delegatesBox = document.getElementById("delegates");
+const delegatesChip = document.getElementById("chip-delegates");
+delegatesChip.onclick = () => delegatesBox.click();
 delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
+	delegatesChip.setAttribute("aria-pressed", String(delegatesBox.checked));
 }
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
+	keepGoingChip.setAttribute("aria-pressed", String(keepBox.checked));
 	keepMax.value = String(k?.maxContinues ?? 1);
 }
 // Internet is folder-level only, set in the workspace dialog (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
@@ -1730,6 +1752,7 @@ function showThinking(th) {
 thinkingChat.onchange = () => ws.send(JSON.stringify({ type: "thinking", level: thinkingChat.value || null }));
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
+	reviewChip.setAttribute("aria-pressed", String(reviewBox.checked));
 	reviewerSelect.value = r?.reviewerModel ? `${r.reviewerProvider ?? "anthropic"}:${r.reviewerModel}` : "";
 }
 // Chat options popover: a <details> in the header. A click outside it, or Escape, closes it.
