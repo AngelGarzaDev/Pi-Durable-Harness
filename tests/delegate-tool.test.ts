@@ -14,7 +14,7 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
-import { DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
+import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
 import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, capDetailTask, createDelegateTool, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
@@ -191,7 +191,12 @@ test("delegate: answers over the cap are truncated with a pointer to the child c
 	await h.send("delegate please");
 	const t = await h.transcript("PARENT-AFTER-ERROR");
 	assert.ok(t.includes("PARENT-AFTER-ERROR"), "parent continued after the error result");
-	assert.ok(t.includes("Unknown delegate role"), "error names the valid roles");
+	// DG3: the agent enum makes the harness reject the call before execute() runs, and the
+	// validation error the model receives names the valid roles (verified against the installed
+	// pi-ai/pi-schema validator). The test expectation changed from the old execute-time
+	// "Unknown delegate role" text because that path is now unreachable for model calls.
+	assert.ok(t.includes("expected one of"), "validation error reaches the parent transcript");
+	for (const role of DELEGATE_ROLES) assert.ok(t.includes(role), `error names valid role ${role}`);
 });
 
 test("delegate: a child that never answers is aborted at the deadline", async () => {
@@ -227,6 +232,15 @@ test("delegate: tool description tells the model independent calls can run in pa
 	// DG2: the self-contained-task rule is last; the cost phrase sits in the middle, not at the end.
 	assert.ok(description.trimEnd().endsWith("what to report back."), "description ends with the self-contained-task rule");
 	assert.ok(description.indexOf("full extra model run") < description.indexOf("cannot see this conversation"), "cost phrase is not the last thing the model reads");
+});
+
+test("delegate: parameter schema lists the roles as an enum and describes both parameters (DG3)", () => {
+	const params = createDelegateTool().parameters as unknown as {
+		properties: Record<string, { enum?: string[]; description?: string }>;
+	};
+	assert.deepEqual(params.properties.agent?.enum, [...DELEGATE_ROLES], "agent is an enum of the four roles");
+	assert.ok(params.properties.agent?.description?.includes("role"), "agent parameter is described");
+	assert.ok(params.properties.task?.description?.includes("self-contained"), "task parameter is described");
 });
 
 test("delegate: two calls in one block run parallel children with distinct ids and answers", async () => {

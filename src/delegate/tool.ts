@@ -8,7 +8,7 @@
 // runner via the same RemoteExecutionEnv as the parent, so no new credentials.
 import { AgentDoc, configure, defineExtension, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
 import type { JsonValue } from "@earendil-works/chord/json";
-import { obj, str } from "@earendil-works/pi-schema";
+import { obj, oneOf, str } from "@earendil-works/pi-schema";
 import { DELEGATE_ROLE_SPECS, DELEGATE_ROLES, delegateRoleSpec } from "./roles.js";
 
 export const DELEGATE_TOOL_NAME = "delegate";
@@ -88,7 +88,19 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 			`This chat waits for the answer, up to ${Math.round(timeoutMs / 60000)} minutes. The answer comes back inline (capped at ${DELEGATE_MAX_ANSWER_CHARS.toLocaleString("en-US")} characters); the full transcript stays in the subagent's own chat. The subagent works in the same workspace folder and inherits this chat's tools and permissions exactly, except it cannot create subagents of its own.\n\n` +
 			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together. Each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.\n\n" +
 			"The subagent cannot see this conversation, so put everything it needs in task: the goal, the file paths, the constraints and what to report back.",
-		parameters: obj({ agent: str(), task: str({ minLength: 1 }) }),
+		// DG3: agent is an enum of the roles. Checked against the installed pi-ai validator:
+		// an out-of-enum value fails with `agent: expected one of [...]`, a clear error result
+		// naming every valid role — so the execute-time Unknown-role check below is only a
+		// fallback for callers that bypass schema validation.
+		parameters: obj({
+			agent: oneOf(DELEGATE_ROLES, {
+				description: "Which subagent role to use. See the role list in the tool description.",
+			}),
+			task: str({
+				minLength: 1,
+				description: "The self-contained brief: goal, file paths, constraints and what to return. The subagent sees nothing else.",
+			}),
+		}),
 		replay: "safe",
 		async execute(args, api, context) {
 			const spec = delegateRoleSpec(args.agent);
