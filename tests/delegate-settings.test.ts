@@ -1,0 +1,53 @@
+// Delegates on by default (owner 2026-12-11): a chat with no "delegates" entry is on,
+// mirroring BillionContextSettings; only an explicit { on: false } turns a chat off.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DelegateSettings } from "../src/delegate/settings.ts";
+
+test("delegates are on for every chat by default (no entry = on)", () => {
+	const d = new DelegateSettings(mkdtempSync(join(tmpdir(), "delegates-")));
+	assert.equal(d.isOn(1), true);
+	assert.equal(d.isOn(999), true);
+});
+
+test("a chat can turn delegates off and on again; other chats are unaffected", () => {
+	const dir = mkdtempSync(join(tmpdir(), "delegates-"));
+	const d = new DelegateSettings(dir);
+	assert.equal(d.update(7, false), false);
+	assert.equal(d.isOn(7), false);
+	assert.equal(d.isOn(8), true, "an unmentioned chat keeps the on-by-default");
+	d.update(7, true);
+	assert.equal(d.isOn(7), true);
+	// The explicit choice persists across a fresh read of settings.json.
+	assert.equal(new DelegateSettings(dir).isOn(7), true);
+});
+
+test("an explicit off saved before this change stays off after reload", () => {
+	const dir = mkdtempSync(join(tmpdir(), "delegates-"));
+	writeFileSync(join(dir, "settings.json"), JSON.stringify({ delegates: { "3": { on: false }, "4": { on: true } } }));
+	const d = new DelegateSettings(dir);
+	assert.equal(d.isOn(3), false);
+	assert.equal(d.isOn(4), true);
+	assert.equal(d.isOn(5), true, "no entry still defaults on");
+});
+
+test("the delegates switch keeps other settings.json keys", () => {
+	const dir = mkdtempSync(join(tmpdir(), "delegates-"));
+	writeFileSync(join(dir, "settings.json"), JSON.stringify({ keepGoing: { "3": { on: true } } }));
+	new DelegateSettings(dir).update(3, false);
+	const saved = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+	assert.deepEqual(saved.keepGoing, { "3": { on: true } });
+	assert.deepEqual(saved.delegates, { "3": { on: false } });
+});
+
+test("the Chat options Delegates checkbox starts checked and shows on unless explicitly false", () => {
+	const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+	assert.ok(html.includes('id="delegates" checked'), "the Delegates checkbox is checked by default in the page");
+	assert.ok(html.includes("On by default"), "the tooltip says delegates are on by default");
+	const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+	assert.ok(app.includes("delegatesBox.checked = on !== false"), "showDelegates treats only false as off");
+	assert.ok(!app.includes("delegatesBox.checked = on === true"), "showDelegates no longer defaults an absent value to off");
+});

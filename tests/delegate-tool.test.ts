@@ -14,7 +14,7 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
-import { DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
+import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
 import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, capDetailTask, createDelegateTool, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
@@ -191,7 +191,12 @@ test("delegate: answers over the cap are truncated with a pointer to the child c
 	await h.send("delegate please");
 	const t = await h.transcript("PARENT-AFTER-ERROR");
 	assert.ok(t.includes("PARENT-AFTER-ERROR"), "parent continued after the error result");
-	assert.ok(t.includes("Unknown delegate role"), "error names the valid roles");
+	// DG3: the agent enum makes the harness reject the call before execute() runs, and the
+	// validation error the model receives names the valid roles (verified against the installed
+	// pi-ai/pi-schema validator). The test expectation changed from the old execute-time
+	// "Unknown delegate role" text because that path is now unreachable for model calls.
+	assert.ok(t.includes("expected one of"), "validation error reaches the parent transcript");
+	for (const role of DELEGATE_ROLES) assert.ok(t.includes(role), `error names valid role ${role}`);
 });
 
 test("delegate: a child that never answers is aborted at the deadline", async () => {
@@ -220,6 +225,39 @@ test("delegate: tool description tells the model independent calls can run in pa
 	assert.match(description, /inherits this chat's tools and permissions exactly/);
 	assert.match(description, /cannot create subagents of its own/);
 	assert.equal(description.includes("read-only"), false, "description no longer calls subagents read-only");
+	// DG1: every role's one-line summary is in the description, built from DELEGATE_ROLE_SPECS.
+	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
+		assert.ok(description.includes(`${spec.role}: ${spec.summary}`), `${spec.role} summary appears in the description`);
+	}
+	// DG2: the self-contained-task rule is last; the cost phrase sits in the middle, not at the end.
+	assert.ok(description.trimEnd().endsWith("what to report back."), "description ends with the self-contained-task rule");
+	assert.ok(description.indexOf("full extra model run") < description.indexOf("cannot see this conversation"), "cost phrase is not the last thing the model reads");
+});
+
+test("delegate: parameter schema lists the roles as an enum and describes both parameters (DG3)", () => {
+	const params = createDelegateTool().parameters as unknown as {
+		properties: Record<string, { enum?: string[]; description?: string }>;
+	};
+	assert.deepEqual(params.properties.agent?.enum, [...DELEGATE_ROLES], "agent is an enum of the four roles");
+	assert.ok(params.properties.agent?.description?.includes("role"), "agent parameter is described");
+	assert.ok(params.properties.task?.description?.includes("self-contained"), "task parameter is described");
+});
+
+test("delegate: <delegation> section renders with the switch on, not off, and not for a child (DG4)", async () => {
+	const on = await setup();
+	on.faux.setResponses([on.delegate("reviewer", "review the thing", "t1"), on.say("CHILD-ANSWER"), on.say("PARENT-DONE")]);
+	await on.send("delegate please");
+	const t = await on.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok((on.seenCtx[0] ?? "").includes("<delegation>"), "parent system prompt carries the section when the switch is on");
+	assert.ok((on.seenCtx[0] ?? "").includes("Account for every delegate"), "guidance text is present");
+	assert.equal((on.seenCtx[1] ?? "").includes("<delegation>"), false, "child request has no delegation section (delegate stripped)");
+
+	const off = await setup();
+	await off.conv.configure({ extensions: { remove: [defineExtension({ name: "delegate", tools: [] })] } }, BACKGROUND_CONTEXT);
+	off.faux.setResponses([off.say("PLAIN-DONE")]);
+	await off.send("hello");
+	assert.equal((off.seenCtx[0] ?? "").includes("<delegation>"), false, "no section when the switch is off");
 });
 
 test("delegate: two calls in one block run parallel children with distinct ids and answers", async () => {
