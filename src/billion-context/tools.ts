@@ -4,14 +4,16 @@
 // restore the originals: Durable keeps one edit per target, the last one in the transcript wins, so earlier
 // folds are never rewritten. Everything runs inside one commit (tx), so refs and folds are read consistently.
 import { defineTool, type ContextEdit, type EntryDraft, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
-import { obj, str } from "@earendil-works/pi-schema";
+import { obj, opt, str } from "@earendil-works/pi-schema";
 import { assignEntryRefs, validRefRange } from "./refs.js";
-import { FOLD_KIND, planFold, type FoldData } from "./folds.js";
+import { FOLD_KIND, planFold, protectedRefTools, protectedRefs, type FoldData } from "./folds.js";
+import { MAX_RULES, RULE_KIND, RULE_REMOVE_KIND, formatRulesForPrompt, rulesState, validateRuleText } from "./rules.js";
 import { parseCompressArgs } from "./parse-compress-input.js";
 
 export const COMPRESS_TOOL_NAME = "compress";
 export const DECOMPRESS_TOOL_NAME = "decompress";
 export const ACP_STATUS_TOOL_NAME = "acp_status";
+export const ACP_RULE_TOOL_NAME = "acp_rule";
 export const UNFOLD_KIND = "bc.unfold";
 const SCAN_PAGE = 500;
 
@@ -48,6 +50,10 @@ export type StatusSummary = {
 	firstUnfoldedRef: string | undefined;
 	/** BC13: newest tool-result ref (a valid end for a fold range). */
 	newestToolResultRef: string | undefined;
+	/** Card 3: refs holding a compress/acp_rule exchange (never foldable). */
+	protectedCount: number;
+	/** Card 2: active acp_rule rules. */
+	ruleCount: number;
 };
 
 export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
@@ -65,6 +71,8 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 		foldedRefs: foldedRefs.size,
 		firstUnfoldedRef: firstUnfolded ? refs.refOf.get(firstUnfolded.id) : undefined,
 		newestToolResultRef: newestResult ? refs.refOf.get(newestResult.id) : undefined,
+		protectedCount: protectedRefs(entries).size,
+		ruleCount: rulesState(entries).rules.length,
 	};
 }
 
@@ -79,7 +87,7 @@ export const compressTool = defineTool({
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
 		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
 		"Call acp_status first if you need the valid ref range; an out-of-range call returns it. " +
-		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead.",
+		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. compress and acp_rule exchanges cannot be folded.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
 		const parsed = parseCompressArgs({ content: args.content });
@@ -100,8 +108,10 @@ export const compressTool = defineTool({
 			const batch = new Set<string>();
 			const drafts: EntryDraft[] = [];
 			const lines: string[] = [];
+			// Protection scan computed once per call, not once per range (planFold's optional arg).
+			const knownProtected = protectedRefTools(entries);
 			for (const range of parsed.ranges) {
-				const plan = planFold(entries, range.startRef, range.endRef, range.summary);
+				const plan = planFold(entries, range.startRef, range.endRef, range.summary, knownProtected);
 				if (!plan.ok) {
 					lines.push(`skipped ${range.startRef}–${range.endRef}: ${plan.error}`);
 					continue;
@@ -148,6 +158,42 @@ export const decompressTool = defineTool({
 	},
 });
 
+export const acpRuleTool = defineTool({
+	name: ACP_RULE_TOOL_NAME,
+	description:
+		"Manage persistent rules that are shown to you in every request. Pass text to add a rule, id to remove a rule, or neither to list the active rules. Rules have ids like rule1 and are never renumbered.",
+	parameters: obj({ text: opt(str()), id: opt(str()) }),
+	async execute(args, api, context) {
+		const conversationId = api.conversationId;
+		const result = await api.commit(async (tx) => {
+			const entries = await allEntries(tx, conversationId);
+			const state = rulesState(entries);
+			const hasText = args.text !== undefined;
+			const hasId = args.id !== undefined;
+			if (hasText && hasId) return { text: "pass either text or id, not both", isError: true };
+			if (!hasText && !hasId)
+				return { text: state.rules.length ? formatRulesForPrompt(state.rules) : "No rules.", isError: false };
+			if (hasId) {
+				const id = (args.id ?? "").trim();
+				if (!state.rules.some((r) => r.id === id)) return { text: `Unknown rule id: ${id}.`, isError: true };
+				await tx.appendEntry(conversationId, { kind: RULE_REMOVE_KIND, data: { id } as unknown as EntryDraft["data"] });
+				return { text: `Removed ${id}.`, isError: false };
+			}
+			const valid = validateRuleText(args.text ?? "");
+			if (!valid.ok) return { text: valid.error, isError: true };
+			// Dedupe before the limit: re-adding identical active text returns the existing id with no new entry.
+			const existing = state.rules.find((r) => r.text === valid.text);
+			if (existing) return { text: `Rule ${existing.id} already exists.`, isError: false };
+			if (state.rules.length >= MAX_RULES)
+				return { text: `Cannot add rule: already at the limit of ${MAX_RULES} active rules.`, isError: true };
+			const id = `rule${state.nextId}`;
+			await tx.appendEntry(conversationId, { kind: RULE_KIND, data: { id, text: valid.text } as unknown as EntryDraft["data"] });
+			return { text: `Added ${id}: ${valid.text}`, isError: false };
+		}, context);
+		return text(result.text, result.isError);
+	},
+});
+
 export const acpStatusTool = defineTool({
 	name: ACP_STATUS_TOOL_NAME,
 	description: "Show how many transcript entries have refs, how many folds are active, the newest ref, and the valid ref range.",
@@ -159,7 +205,8 @@ export const acpStatusTool = defineTool({
 		return text(
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
 				`First unfolded ref: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
-				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length.`,
+				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length. ` +
+				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.`,
 		);
 	},
 });
