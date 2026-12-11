@@ -441,6 +441,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <label class="ws-check"><input type="checkbox" id="wsorch"> <span>Orchestrator: chats in this folder may use the whole workspace (the parent folder and every other folder). Off (default): a chat sees only its own folder.</span></label>
       <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers. A chat inherits this switch and can override it with the globe button in its message box.</span></label>
       <label class="ws-check" title="Gives chats a real browser (Chromium in its own container, separate from the runner) for JavaScript-heavy pages. Works in confined chats too — the browser container has no access to the workspace. Only public websites can be opened. Takes effect on the next request."><input type="checkbox" id="wbrowser"> <span>Browser: chats may browse the web with a real browser. Off (default): no browser tool in this folder.</span></label>
+      <label class="ws-check" title="When on, git_push from every chat in this folder sends non-main branches without an approval card (main always asks; the fast-forward check still runs and each result shows in the transcript). Changing it needs the app token unlocked in Settings first: a locked save that changes it is refused."><input type="checkbox" id="wspushallow"> <span>Pushes without asking: every chat in this folder may push non-main branches without asking. Off (default): every push shows an approval card.</span></label>
     </section>
     <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
   </form>
@@ -514,7 +515,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
             <option value="1" selected>1 round</option><option value="3">3 rounds</option><option value="5">5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
           </select>
         </label>
-        <label class="opt" id="pushallowlabel" title="When on, this chat's pushes go out without an approval card. Each push still shows its result in the transcript. Turning it on or off needs the app token.">
+        <label class="opt" id="pushallowlabel" title="When on, pushes from all chats in this folder go out without an approval card (main always asks). Each push still shows its result in the transcript. This sets the folder setting, so it applies to the whole folder; turning it on or off needs the app token.">
           <span>Pushes without asking</span><input type="checkbox" id="pushallow">
         </label>
         <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">

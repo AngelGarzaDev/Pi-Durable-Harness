@@ -3,10 +3,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { loadAllowances } from "../src/push-allowlist.ts";
+import { loadWorkspaceConfigs } from "../src/workspace-config.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 const PORT = await freePort();
@@ -14,9 +16,15 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "p".repeat(40);
 let child: ChildProcess;
 let cookie = "";
+let dataDir = "";
 
 before(async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-push-allow-ws-"));
+	// A legacy per-chat allowance from before the folder level: startup must migrate it to the chat's folder
+	// (here a folderless chat's private folder) and clear the legacy file.
+	mkdirSync(join(dir, "data"), { recursive: true });
+	dataDir = join(dir, "data");
+	writeFileSync(join(dir, "data", "push-allow.json"), JSON.stringify({ "424242": true }));
 	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dir, "token"), TOKEN + "\n");
 	writeFileSync(join(dir, "runner_token"), "r".repeat(48) + "\n");
@@ -93,4 +101,9 @@ test("a change to a chat's Allow always reaches every open tab on that chat, and
 		a.ws.close();
 		b.ws.close();
 	}
+});
+
+test("startup migrated the legacy per-chat allowance into its folder setting and cleared the legacy file", () => {
+	assert.equal(loadWorkspaceConfigs(dataDir)["pdw-chat-424242"]?.pushWithoutAsking, true, "folderless chat migrated to its private folder");
+	assert.deepEqual(loadAllowances(dataDir), {}, "legacy file cleared after migration");
 });

@@ -8,10 +8,11 @@ export function pushDecisionMessage(push, approve, allowAlways = false) {
 	return { type: "push-decide", taskId: push.taskId, key: push.key, approve: ok, allowAlways: ok && allowAlways === true };
 }
 
-// The three choices on a push card. Allow always is listed last and says what it covers.
+// The three choices on a push card. Allow always is listed last and says what it covers: it turns on the
+// folder setting, so every chat in this folder inherits it.
 export const PUSH_CHOICES = [
 	["Approve push", true, false],
-	["Allow always for this chat", true, true],
+	["Allow always in this folder", true, true],
 	["Reject", false, false],
 ];
 
