@@ -28,8 +28,8 @@ deploy/production/deploy.sh
 Updating published images:
 
 ```sh
-PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_TAG=stable scripts/update.sh --dry-run
-PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_TAG=stable scripts/update.sh
+PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable scripts/update.sh --dry-run
+PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable scripts/update.sh
 ```
 
 Notes:
