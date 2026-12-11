@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queuedLabel, queuedPreview, queuedCards, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL } from "../public/steer-view.js";
+import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL } from "../public/steer-view.js";
 
 test("queuedLabel distinguishes steer from followUp and rejects unknown kinds", () => {
 	assert.equal(queuedLabel("steer"), QUEUED_STEER_LABEL);
@@ -51,6 +51,38 @@ test("queuedCards normalises server items and drops odd shapes, preserving order
 	);
 });
 
+test("queuedCards carries a valid submission id through and drops invalid ones", () => {
+	assert.deepEqual(
+		queuedCards([
+			{ kind: "steer", text: "with id", id: 13 },
+			{ kind: "followUp", text: "string id", id: "13" },
+			{ kind: "followUp", text: "zero id", id: 0 },
+			{ kind: "followUp", text: "negative id", id: -3 },
+			{ kind: "followUp", text: "fractional id", id: 1.5 },
+			{ kind: "followUp", text: "no id" },
+		]),
+		[
+			{ label: QUEUED_STEER_LABEL, text: "with id", kind: "steer", id: 13 },
+			{ label: QUEUED_FOLLOWUP_LABEL, text: "string id", kind: "followUp" },
+			{ label: QUEUED_FOLLOWUP_LABEL, text: "zero id", kind: "followUp" },
+			{ label: QUEUED_FOLLOWUP_LABEL, text: "negative id", kind: "followUp" },
+			{ label: QUEUED_FOLLOWUP_LABEL, text: "fractional id", kind: "followUp" },
+			{ label: QUEUED_FOLLOWUP_LABEL, text: "no id", kind: "followUp" },
+		],
+	);
+});
+
+test("queuedDeleteMessage builds the queued-delete WS message only for a valid submission id", () => {
+	assert.deepEqual(queuedDeleteMessage(13), { type: "queued-delete", id: 13 });
+	assert.equal(queuedDeleteMessage(undefined), null);
+	assert.equal(queuedDeleteMessage(null), null);
+	assert.equal(queuedDeleteMessage("13"), null);
+	assert.equal(queuedDeleteMessage(0), null);
+	assert.equal(queuedDeleteMessage(-1), null);
+	assert.equal(queuedDeleteMessage(1.5), null);
+	assert.equal(queuedDeleteMessage(Number.NaN), null);
+});
+
 test("the queued card is rendered from msg.queued, has a container + CSS, and is served (SQ3 statics)", () => {
 	const root = join(import.meta.dirname, "..");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
@@ -64,4 +96,13 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	assert.match(server, /queued: queuedMessages\(/, "the server sends server-derived queued items on view");
 	assert.match(server, /"steer-view\.js"/, "steer-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// Deleting a queued message: the card's Delete button sends queued-delete, and the server withdraws
+	// exactly that submission of the open chat (scoped, and only while it is still queued there).
+	assert.match(app, /queuedDeleteMessage\(card\.id\)/, "renderQueued builds the delete message from the card's submission id");
+	assert.match(app, /queued-delete/, "the Delete button uses the queued-delete class");
+	assert.match(app, /Delete this queued message/, "the Delete button is labelled for assistive tech");
+	assert.match(server, /type: "queued-delete"/, "the WS union carries queued-delete");
+	assert.match(server, /abortSubmission\(msg\.id as unknown as SubmissionId, context, active\.id\)/, "the server withdraws the submission scoped to the open chat");
+	assert.match(server, /q\.id === msg\.id/, "only a still-queued id of the open chat is deleted");
+	assert.match(html, /\.queued-delete/, "queued delete button CSS exists");
 });

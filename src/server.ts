@@ -28,7 +28,7 @@ import { RemoteExecutionEnv } from "./tools/remote-env.js";
 import { privateFolderFor, scopeFor } from "./confine.js";
 import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
-import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, TaskId } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, SubmissionId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
 import { AGENTS_FILE, AGENTS_HEADER, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
@@ -58,6 +58,8 @@ import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newS
 
 type ClientMessage =
 	| { type: "submit"; content: string; whenBusy?: "steer" | "followUp" }
+	// Delete one queued steer/follow-up (its pi.inbox submission id, as sent in the view's `queued` list).
+	| { type: "queued-delete"; id: number }
 	// Voice (audio.cpp). audio is base64 of the browser clip; text is the reply to read aloud.
 	| { type: "voice-status" }
 	| { type: "voice-stt"; audio: string; mime?: string }
@@ -947,6 +949,16 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					saveTitles(config.dataDir, titles);
 				}
 				send(await chatList());
+			} else if (msg.type === "queued-delete") {
+				// Withdraw one queued steer/follow-up so it never joins the run. Only an id still queued in the
+				// chat open on this socket can be deleted (the answer/push pattern), and the withdrawal is scoped
+				// to that chat, so a stale or foreign id can never withdraw another chat's message. An id that
+				// landed between the card rendering and the click is a quiet no-op: the next view shows the
+				// message in the transcript instead. Removal is server-side only; the watch view drops the card.
+				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be deleted." });
+				const open = queuedMessages(watch?.value.docs);
+				if (!open.some((q) => q.id === msg.id)) return;
+				await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
 			} else if (msg.type === "abort") {
 				await active.abort(context);
 			} else if (msg.type === "fork") {
