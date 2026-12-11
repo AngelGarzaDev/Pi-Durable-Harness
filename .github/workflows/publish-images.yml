@@ -1,4 +1,4 @@
-# AU2 (docs/AUTO-UPDATE.md, decision D1/D5): publish the four stack images to public GHCR.
+# AU2 (docs/AUTO-UPDATE.md, decision D1/D5): publish the stack images to public GHCR.
 # - Push to main        -> preview tags `main` and `sha-<short7>` on every image.
 # - Tag `vX.Y.Z` (e.g. a GitHub Release) -> `<X.Y.Z>`, `<X.Y>`, `stable` and `latest`; fails unless
 #   package.json version equals the tag (bump it first with scripts/bump-version.mjs).
@@ -43,14 +43,18 @@ jobs:
             context: .
             file: ./Dockerfile
             target: runner
+          - service: runner-android
+            context: .
+            file: ./Dockerfile
+            target: runner-android
           - service: browser
             context: .
             file: ./Dockerfile
             target: browser
-          - service: portal
-            context: ./deploy/portal
-            file: ./deploy/portal/Dockerfile
-            target: ""
+          - service: egress
+            context: .
+            file: ./Dockerfile
+            target: egress
 
     steps:
       - name: Check out
