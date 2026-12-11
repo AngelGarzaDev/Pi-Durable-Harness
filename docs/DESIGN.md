@@ -46,8 +46,10 @@ Each decision is stated with its reason.
 - **Production: Compose project `pi-durable-web` on port 8787** (per AGENTS.md: the user's live
   instance, owner deploys by hand; agents never touch it). Development and test stacks use other
   projects and ports.
-- **Pinned versions.** `@earendil-works/pi-durable` is pinned to `1.6.0` and not upgraded between releases. Pi
-  Durable is experimental, and its API changes between releases.
+- **Pinned versions.** The `@earendil-works/*` family (`pi-durable`, `pi-ai`, `chord`, `pi-mcp`, plus the
+  directly-imported `pi-schema`) moves in lockstep — the packages pin each other exactly, so partial bumps
+  conflict (1.6.0 → 1.9.0 in PR #149, 1.9.0 → 1.9.1 on `agent/a-pi-deps-extensions-audit`). Pi Durable is
+  experimental, and its API changes between releases, so bumps are deliberate, tested changes, never automatic.
 
 ## Architecture
 
