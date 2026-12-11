@@ -2,7 +2,7 @@
 // the inbox in the same step its transcript entry appears (one commit), so the browser card never duplicates.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry, Harness, type SubmissionId, type TaskId } from "@earendil-works/pi-durable";
@@ -11,7 +11,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/ask.ts";
-import { hasStrandedQueuedMessage, queuedMessages } from "../src/steer.ts";
+import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText, type QueuedMessage } from "../src/steer.ts";
 
 const docs = (inbox: unknown) => ({ "pi.inbox": inbox }) as Record<string, unknown>;
 
@@ -308,4 +308,152 @@ test("a user follow-up stranded by a failed run drains on a continue", async () 
 	} finally {
 		await harness.close(BACKGROUND_CONTEXT);
 	}
+});
+
+// Card 3C helper: queuedSteerNowText returns the FULL server-side text for a queued submission id —
+// the text the server resubmits as a steer. The browser card preview is truncated to 280 chars
+// (public/steer-view.js), so a lookup returning the preview would silently lose the tail.
+test("queuedSteerNowText returns the full >280-char text by id and null for unknown/delegate/garbage", () => {
+	const long = "ZZSTEERNOW steer now please " + "x".repeat(300) + " ZZSTEERNOWTAIL";
+	assert.ok(long.length > 280 && long.endsWith("ZZSTEERNOWTAIL"), "fixture is a >280-char text ending in the tail marker");
+	const queued: QueuedMessage[] = [
+		{ text: "short steer", kind: "steer", id: 51 },
+		{ text: long, kind: "followUp", id: 52 },
+		{ text: "[Background subagent researcher finished] Run run-t1.\n\nANSWER", kind: "followUp", delegateReport: true },
+	];
+	assert.equal(queuedSteerNowText(queued, 52), long, "the full text by id, tail marker intact");
+	assert.equal(queuedSteerNowText(queued, 51), "short steer");
+	assert.equal(queuedSteerNowText(queued, 999), null, "unknown id");
+	assert.equal(queuedSteerNowText(queued, 0), null);
+	// Delegate-report-shaped items carry no id, so no id lookup can ever reach them: the id the
+	// inbox item had internally is withheld by queuedMessages and does not resolve here.
+	const fromDocs = queuedMessages(docs({ items: [{ id: 61, mode: "followUp", content: "[Background subagent researcher finished] Run run-t1." }] }));
+	assert.equal(fromDocs[0].delegateReport, true);
+	assert.equal(fromDocs[0].id, undefined);
+	assert.equal(queuedSteerNowText(fromDocs, 61), null, "a delegate report is unreachable by id");
+	// Garbage in, null out — never throws.
+	const garbage = (v: unknown) => v as QueuedMessage[];
+	assert.equal(queuedSteerNowText(garbage(undefined), 52), null);
+	assert.equal(queuedSteerNowText(garbage(null), 52), null);
+	assert.equal(queuedSteerNowText(garbage("junk"), 52), null);
+	assert.equal(queuedSteerNowText(garbage(42), 52), null);
+	assert.equal(queuedSteerNowText(garbage({}), 52), null);
+	assert.equal(queuedSteerNowText(garbage([null, "x", 7, { text: "no id", kind: "steer" }]), 52), null);
+	assert.equal(queuedSteerNowText(garbage([null, { text: long, kind: "followUp", id: 52 }]), 52), long, "odd entries are skipped, a real match still resolves");
+	assert.equal(queuedSteerNowText(queued, "52" as unknown as number), null, "a string id never matches");
+	assert.equal(queuedSteerNowText(queued, Number.NaN), null);
+});
+
+// Card 3C faux integration, mirroring the server handler steps at harness level (queuedSteerNowText ->
+// harness.abortSubmission scoped to the open chat -> only on "aborted", root.submit the full text as a
+// steer): a >280-char follow-up promotes exactly once with its tail marker intact, the follow-up behind
+// it still lands after it, the original submission settles unanswered/aborted, and a second promote
+// attempt is a no-op (helper null, abort "settled") rather than a duplicate delivery.
+test("steer-now promotes a queued follow-up once with its full text; a second promote is a no-op", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-steer-now-"));
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(askExtension);
+	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	try {
+		const model = faux.getModel();
+		const root = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall(ASK_TOOL, { question: "Which colour?", options: ["Red", "Blue"] }, { id: "c1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Done, noted."),
+			fauxAssistantMessage("Stairs later."),
+		]);
+		const watch = await root.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		try {
+			await root.submit({ type: "input", content: "pick a colour", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const question = await waitFor(() => pendingQuestions(watch.value.docs)[0]);
+
+			const longA = "ZZSTEERNOW steer now please " + "y".repeat(300) + " ZZSTEERNOWTAIL";
+			assert.ok(longA.length > 280 && longA.endsWith("ZZSTEERNOWTAIL"), "fixture A is a >280-char text ending in the tail marker");
+			const textB = "ZZSTEERNOWB stairs followup";
+			await root.submit({ type: "input", content: longA, whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			await root.submit({ type: "input", content: textB, whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const queued = await waitFor(() => {
+				const q = queuedMessages(watch.value.docs);
+				return q.length === 2 ? q : undefined;
+			});
+			const [a, b] = queued;
+			assert.equal(a.kind, "followUp");
+			assert.equal(a.text, longA);
+			assert.equal(typeof a.id, "number", "follow-up A carries its submission id");
+			assert.equal(b.text, textB);
+			assert.equal(typeof b.id, "number", "follow-up B carries its submission id");
+
+			// Scoped to another conversation, the same id withdraws nothing and A stays queued.
+			const other = await harness.createConversation({ ownership: { kind: "ownerless" } }, BACKGROUND_CONTEXT);
+			assert.equal(await harness.abortSubmission(a.id as unknown as SubmissionId, BACKGROUND_CONTEXT, other.id), "not_found");
+			assert.ok(queuedMessages(watch.value.docs).some((q) => q.id === a.id), "A is still queued after the foreign-scope attempt");
+
+			// The promote itself, mirroring the server handler: full server-side text by id, withdraw
+			// scoped to this chat, and resubmit as a steer only on "aborted".
+			const text = queuedSteerNowText(queuedMessages(watch.value.docs), a.id as number);
+			assert.equal(text, longA, "the promote resubmits the full text, tail marker intact");
+			const result = await harness.abortSubmission(a.id as unknown as SubmissionId, BACKGROUND_CONTEXT, root.id);
+			assert.equal(result, "aborted");
+			await root.submit({ type: "input", content: text as string, whenBusy: "steer" }, BACKGROUND_CONTEXT);
+
+			// The original A submission is out of the inbox (the resubmitted steer is a new
+			// submission carrying the same full text); B is still queued behind it.
+			const afterPromote = await waitFor(() => {
+				const q = queuedMessages(watch.value.docs);
+				return !q.some((x) => x.id === a.id) && q.some((x) => x.text === textB) && q.filter((x) => x.text === longA).length === 1 ? q : undefined;
+			});
+			assert.equal(afterPromote.find((q) => q.text === textB)?.id, b.id, "B is still queued under its original id");
+
+			// A second promote of the original id is a no-op: the helper no longer resolves it and
+			// the withdrawal reports settled, so the handler would return without resubmitting.
+			assert.equal(queuedSteerNowText(queuedMessages(watch.value.docs), a.id as number), null, "second promote: the original id is no longer queued");
+			assert.equal(await harness.abortSubmission(a.id as unknown as SubmissionId, BACKGROUND_CONTEXT, root.id), "settled", "second promote: the original submission already settled");
+			const aStatus = await (await harness.submission(a.id as unknown as SubmissionId, BACKGROUND_CONTEXT))?.status(BACKGROUND_CONTEXT);
+			assert.equal(aStatus?.status, "unanswered");
+			assert.equal((aStatus as { reason?: unknown } | undefined)?.reason, "aborted");
+
+			const answer = await harness.signal(question.taskId as unknown as TaskId, AnswerSignal, question.key, { text: "Blue" }, BACKGROUND_CONTEXT);
+			assert.equal(answer, "delivered");
+
+			await waitFor(() => (JSON.stringify(watch.value.entries).includes("Stairs later.") ? true : undefined));
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 0 ? true : undefined));
+			const entries = JSON.stringify(watch.value.entries);
+			assert.equal(entries.split(longA).length - 1, 1, "A's full >280-char text is recorded exactly once");
+			assert.equal(entries.split("ZZSTEERNOWTAIL").length - 1, 1, "the tail marker landed exactly once (no truncated duplicate)");
+			assert.equal(entries.split(textB).length - 1, 1, "B is recorded exactly once");
+			assert.ok(entries.indexOf(longA) < entries.indexOf(textB), "B lands after the promoted A");
+
+			// After everything settles the second promote is still a no-op and nothing duplicates.
+			assert.equal(queuedSteerNowText(queuedMessages(watch.value.docs), a.id as number), null);
+			assert.equal(await harness.abortSubmission(a.id as unknown as SubmissionId, BACKGROUND_CONTEXT, root.id), "settled");
+			assert.equal(JSON.stringify(watch.value.entries).split(longA).length - 1, 1, "A's count stays 1 after settling");
+		} finally {
+			await watch.stop();
+		}
+	} finally {
+		await harness.close(BACKGROUND_CONTEXT);
+	}
+});
+
+// Card 3C source pin: the server handler resubmits the full server-side queued text as a steer.
+// The segment is the handler branch alone, so a truncated client preview can never sneak in there.
+test("server queued-steer-now handler resubmits the full server-side text as a steer, never the client preview", () => {
+	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
+	assert.match(server, /\| \{ type: "queued-steer-now"; id: number \}/, "the WS union carries queued-steer-now beside queued-delete");
+	const start = server.indexOf('msg.type === "queued-steer-now"');
+	assert.ok(start >= 0, "the handler branch exists");
+	const end = server.indexOf('msg.type === "abort"', start);
+	assert.ok(end > start, "the handler branch ends before the abort branch");
+	const segment = server.slice(start, end);
+	assert.match(segment, /queuedSteerNowText\(queuedMessages\(watch\?\.value\.docs\), msg\.id\)/, "the resubmitted text comes from the server-side queued list");
+	assert.match(segment, /abortSubmission\(msg\.id as unknown as SubmissionId, context, active\.id\)/, "the withdrawal is scoped to the open chat");
+	assert.match(segment, /result !== "aborted"/, "only an aborted withdrawal resubmits; settled/not_found is a no-op");
+	assert.match(segment, /whenBusy: "steer"/, "the resubmit is a steer");
+	assert.doesNotMatch(segment, /queuedPreview/, "the truncated client preview is never resubmitted");
 });
