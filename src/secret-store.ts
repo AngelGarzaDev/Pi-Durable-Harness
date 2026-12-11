@@ -68,7 +68,18 @@ export class SecretStore {
 	) {
 		const path = secretsFile(dataDir);
 		if (existsSync(path)) {
-			const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SecretFile>;
+			// A half-written/corrupt file (BUG-14) starts an empty store instead of crashing the app at
+			// startup; reads then simply find nothing. A well-formed file with an unknown version still
+			// throws: that is a format this build does not understand, and guessing could lose secrets.
+			let parsed: Partial<SecretFile>;
+			try {
+				parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SecretFile>;
+			} catch (error) {
+				if (!(error instanceof SyntaxError)) throw error;
+				console.error("secrets.json is corrupt; starting with an empty secret store:", error);
+				this.secrets = {};
+				return;
+			}
 			if (parsed.version !== 1 || typeof parsed.secrets !== "object" || parsed.secrets === null) throw new Error("secrets.json has an unknown format");
 			this.secrets = parsed.secrets;
 		}
