@@ -1,4 +1,6 @@
 # STATE
+## Summary (agent_a, 2026-12-10) — feat/agent-vcs fast-forwarded to agent_d push tip 6500d1c (== agent/d-avc-feat-push)
+Per owner m00832 (agent_d tools refuse feat base): pushed 6500d1c:feat/agent-vcs FF 3350b5e..6500d1c via one-off askpass; verified 0/0 with push branch. Prod :8790 still on AVC images from 5d08737; redeploy from 6500d1c on request.
 ## Summary (agent_a, 2026-12-10) — Local prod (:8790) updated from latest feat/agent-vcs: AVC images @5d08737 (feat+main 0c738ce incl PR #283), PR #285 merged (3350b5e), recording verified live (ws pdw-chat-6942)
 Per owner m00758: cloned feat/agent-vcs @3612a55, merged main 0c738ce (merge 5d08737, FF-pushed to agent/d-avc-feat-push, PR #285 merged into feat @3350b5e), tests clean (root 1025 pass/0 fail/1 skip; agent-vcs 176/1). Rebuilt AVC app image (GIT_SHA=5d08737), re-imported main baseline 0c738ce --force into existing store (snapshot 3, 368 files; store/recordings kept), recreated app+runner only via compose.avc.yaml. Health ok, app AVC_RECORDING=1, runner avc 0.1.0 + ws list shows active pdw-chat-6942. .deployed-commit still 4dfbce4 (override governs); TrueNAS untouched.
 ## Summary (agent_a, 2026-12-10) — Agent_d PR #282 MERGED: agent/d-avc-feat-push (185f3ad) -> feat/agent-vcs (merge 3612a55)
