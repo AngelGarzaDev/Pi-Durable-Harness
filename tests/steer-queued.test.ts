@@ -11,7 +11,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/ask.ts";
-import { hasStrandedDelegateReport, queuedMessages } from "../src/steer.ts";
+import { hasStrandedQueuedMessage, queuedMessages } from "../src/steer.ts";
 
 const docs = (inbox: unknown) => ({ "pi.inbox": inbox }) as Record<string, unknown>;
 
@@ -51,25 +51,32 @@ test("queuedMessages tags background-delegate reports and withholds their id", (
 	);
 });
 
-// A report strands when its parent run failed or was stopped while it sat in pi.inbox: no live
+// A queued input strands when its run failed (or turn-limited) while it sat in pi.inbox: no live
 // run means no boundary will ever place it. The server drains exactly that state with a continue.
-test("hasStrandedDelegateReport is true only for a queued report with no live run", () => {
+// This covers ordinary user steer/follow-ups, not only delegate reports: under pi-durable's
+// default afterFailedRun "keep" a failed run leaves user items queued the same way, and the
+// previous delegate-only predicate left them stranded forever (owner report 2026-12-11).
+test("hasStrandedQueuedMessage is true only for a queued input with no live run", () => {
 	const report = { id: 41, mode: "steer", content: "[Background subagent researcher finished] Run run-t1.\n\nANSWER" };
 	const reportFollowUp = { id: 42, mode: "followUp", content: "[Background subagent oracle timeout] Run run-t2. Timed out." };
 	const mine = { id: 43, mode: "followUp", content: "my own queued follow-up" };
+	const mineSteer = { id: 44, mode: "steer", content: "my own queued steer" };
 	const withLive = (live: unknown, items: unknown[]) => ({ "pi.live": live, "pi.inbox": { items } }) as Record<string, unknown>;
-	// No live run (run absent from pi.live) + a report waiting: stranded, steer or follow-up alike.
-	assert.equal(hasStrandedDelegateReport(withLive({}, [report])), true);
-	assert.equal(hasStrandedDelegateReport(withLive({}, [mine, reportFollowUp])), true);
+	// No live run (run absent from pi.live) + anything deliverable waiting: stranded — user or
+	// delegate item, steer or follow-up alike. (The mine-alone cases flip from the old
+	// delegate-only predicate's false; that pin is exactly the reported bug.)
+	assert.equal(hasStrandedQueuedMessage(withLive({}, [report])), true);
+	assert.equal(hasStrandedQueuedMessage(withLive({}, [mine])), true);
+	assert.equal(hasStrandedQueuedMessage(withLive({}, [mineSteer])), true);
+	assert.equal(hasStrandedQueuedMessage(withLive({}, [mine, reportFollowUp])), true);
 	// A live run (even one only in its after-run tasks) will place it at the next boundary.
-	assert.equal(hasStrandedDelegateReport(withLive({ run: {} }, [report])), false);
-	assert.equal(hasStrandedDelegateReport(withLive({ run: { afterRun: {} } }, [report])), false);
-	// No report queued, no live doc at all, and odd shapes: never stranded, never throws.
-	assert.equal(hasStrandedDelegateReport(withLive({}, [mine])), false);
-	assert.equal(hasStrandedDelegateReport(withLive({}, [])), false);
-	assert.equal(hasStrandedDelegateReport(docs({ items: [report] })), false);
-	assert.equal(hasStrandedDelegateReport(undefined), false);
-	assert.equal(hasStrandedDelegateReport(docs("junk")), false);
+	assert.equal(hasStrandedQueuedMessage(withLive({ run: {} }, [mine])), false);
+	assert.equal(hasStrandedQueuedMessage(withLive({ run: { afterRun: {} } }, [report])), false);
+	// Nothing queued, no live doc at all, and odd shapes: never stranded, never throws.
+	assert.equal(hasStrandedQueuedMessage(withLive({}, [])), false);
+	assert.equal(hasStrandedQueuedMessage(docs({ items: [report] })), false);
+	assert.equal(hasStrandedQueuedMessage(undefined), false);
+	assert.equal(hasStrandedQueuedMessage(docs("junk")), false);
 });
 
 test("queuedMessages skips write items, odd shapes, and empty text without throwing", () => {
@@ -236,6 +243,65 @@ test("a queued steer and follow-up are visible in pi.inbox while parked, then le
 			const entries = JSON.stringify(watch.value.entries);
 			assert.equal(entries.split("Also mention the weather").length - 1, 1, "the steer is recorded exactly once");
 			assert.equal(entries.split("And mention stairs").length - 1, 1, "the follow-up is recorded exactly once");
+		} finally {
+			await watch.stop();
+		}
+	} finally {
+		await harness.close(BACKGROUND_CONTEXT);
+	}
+});
+
+// The owner-visible bug: a user follow-up queued behind a run strands when that run fails.
+// Pi Durable's default afterFailedRun is "keep", so the failed run leaves the follow-up in
+// pi.inbox with no live run and no boundary coming; the server drain must see ordinary user
+// items, not only delegate reports. The drain itself is a continue, simulated here exactly as
+// the server submits it when the predicate fires.
+test("a user follow-up stranded by a failed run drains on a continue", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-steer-stranded-"));
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(askExtension);
+	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	try {
+		const model = faux.getModel();
+		const root = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall(ASK_TOOL, { question: "Which colour?", options: ["Red", "Blue"] }, { id: "c1" })], { stopReason: "toolUse" }),
+			// Non-retryable, non-overflow error text: the run fails at once instead of sleeping in retry.
+			fauxAssistantMessage("ZZ wobble", { stopReason: "error", errorMessage: "ZZ wobble" }),
+			fauxAssistantMessage("Stairs later."),
+		]);
+		const watch = await root.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		try {
+			await root.submit({ type: "input", content: "pick a colour", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const question = await waitFor(() => pendingQuestions(watch.value.docs)[0]);
+
+			await root.submit({ type: "input", content: "ZZSTRANDED stairs followup", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 1 ? true : undefined));
+
+			const result = await harness.signal(question.taskId as unknown as TaskId, AnswerSignal, question.key, { text: "Blue" }, BACKGROUND_CONTEXT);
+			assert.equal(result, "delivered");
+
+			// The next response errors: the run fails and (afterFailedRun "keep") leaves the
+			// follow-up in pi.inbox with no live run — stranded, exactly the reported state.
+			await waitFor(() => {
+				const live = watch.value.docs["pi.live"] as { run?: unknown } | undefined;
+				return live && live.run === undefined && queuedMessages(watch.value.docs).length === 1 ? true : undefined;
+			});
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs), true, "the server drain predicate sees the stranded user follow-up");
+			assert.deepEqual(queuedMessages(watch.value.docs).map((q) => q.text), ["ZZSTRANDED stairs followup"]);
+
+			// The server's drain submits a continue: queued items place first and the agent answers it.
+			await root.submit({ type: "continue" }, BACKGROUND_CONTEXT);
+			await waitFor(() => (JSON.stringify(watch.value.entries).includes("Stairs later.") ? true : undefined));
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 0 ? true : undefined));
+			const entries = JSON.stringify(watch.value.entries);
+			assert.equal(entries.split("ZZSTRANDED stairs followup").length - 1, 1, "the stranded follow-up is recorded exactly once");
 		} finally {
 			await watch.stop();
 		}
