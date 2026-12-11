@@ -143,7 +143,7 @@ fieldset:disabled button, fieldset:disabled input { cursor: not-allowed; }
   /* sections become one scrollable row of chips instead of a wrapped block */
   .settings-nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 .6rem; }
   .settings-nav button { flex: 0 0 auto; white-space: nowrap; }
-  .settings-nav-heading { flex-basis: 100%; }
+  .settings-nav-heading { display: none; }
   #logout { margin-left: auto; margin-top: 0; }
   .settings-panels { flex: 1 1 auto; min-height: 0; padding-right: 0; }
   /* label above its control on narrow panels */
@@ -244,6 +244,11 @@ body.focus-mode #main { --col: 64rem; }
 /* quiet header buttons: no border until hovered */
 #top .ghost { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .6rem; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-size: .85rem; cursor: pointer; user-select: none; }
 #top .ghost:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+/* Chats drawer toggle/close (Phase 7 Card 7B, D3): phone-only buttons, shown again only in the
+   760px block below. The last rule restates #chatsbtn at higher specificity because #top .ghost
+   (id+class) would otherwise beat a lone #id and leak the toggle onto desktop widths. */
+#chatsbtn, #chatsclose { display: none; }
+#top #chatsbtn { display: none; }
 #top svg { width: 1rem; height: 1rem; flex: none; }
 /* Header (Phase 4): folder crumb, model chip and context ring. app.js unhides the chip/ring, sets
    the ring fill's dasharray and adds lvl-attn/lvl-err as context fills (public/header-view.js). */
@@ -517,16 +522,51 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 #chatstats .ctxpct-emergency { color: var(--error-fg); font-weight: 600; }
 
 @media (max-width: 760px) {
-  body { flex-direction: column; height: auto; min-height: 100%; }
-  #chats { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; }
-  body.chats-rail #chats { width: 100% !important; }
+  /* Phone shell + chats drawer (Phase 7 Card 7B, D2/D3/D5/D6): #chats is a fixed left drawer
+     opened by body.chats-open instead of the old stacked full-width list; the dvh shell keeps
+     the desktop internal-scroll transcript + pinned composer. #chatsbtn/#chatsclose show only
+     here (inline-flex, the #top .ghost display; the last rule beats the base #top #chatsbtn). */
+  body { flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  #chats { display: none; }
+  body.chats-open #chats { display: flex; position: fixed; left: 0; top: 0; height: 100dvh; width: min(320px, 85vw) !important; z-index: 35; border-right: 1px solid var(--line); border-bottom: 0; box-shadow: 0 0 32px rgba(0, 0, 0, .45); padding-bottom: env(safe-area-inset-bottom); }
+  #chatsbtn { display: inline-flex; }
+  #chatsclose { display: inline-flex; }
+  #top #chatsbtn { display: inline-flex; }
+  #crumb { display: none; }
   body.chats-rail #railbtn { display: none; }
-  #main { height: auto; min-height: 60vh; }
-  #top { padding: 0 .5rem 0 .9rem; }
+  /* D5 rail completion: a persisted rail must not leave the phone drawer as a 56px rail, so
+     restore each element the desktop rail hides at its base (non-rail) display, and hide the
+     rail-only expand button. Base displays: #notifybar is flex (app.css), #newmsg is a block
+     div, inputs/selects/buttons are inline-block, spans are inline. */
+  body.chats-rail #chats #brandname { display: inline; }
+  body.chats-rail #chats #chatsearch { display: inline-block; }
+  body.chats-rail #chats #newfolder { display: inline-block; }
+  body.chats-rail #chats #new { display: inline-block; }
+  body.chats-rail #chats #newmsg { display: block; }
+  body.chats-rail #chats #notifybar { display: flex; }
+  body.chats-rail #chats #sideversion { display: inline; }
+  body.chats-rail #chats #sidefoot #globalbtn span { display: inline; }
+  body.chats-rail #chats #brandrow { justify-content: flex-start; }
+  body.chats-rail #chats #sidefoot { justify-content: space-between; }
+  body.chats-rail #railnew { display: none; }
+  #main { flex: 1 1 auto; height: auto; min-height: 0; }
+  #top { padding: env(safe-area-inset-top) .5rem 0 .9rem; }
   #top .ghost span { display: none; }
-  #transcript { min-height: 50vh; padding: 1rem .9rem; }
+  #transcript { min-height: 0; padding: 1rem .9rem; }
   #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   #actions .hint { display: none; }
   .keyrow input { width: 100%; }
+  /* Phone chrome (Phase 7 Card 7A, D7/D8/D9/D11): safe-area insets, 44px touch targets,
+     a touch-visible chat-delete, and no splitter strip. Desktop CSS outside this block
+     is unchanged; the recorded exceptions deliberately get no 44px sizing here. */
+  #actions { margin-bottom: calc(.7rem + env(safe-area-inset-bottom)); }
+  #top .ghost, #chatsbtn, #chatsclose, #chatsearch, #newfolder, #new, #notifybar button,
+  #chats button.chat, #chats button.folder, #chats button.chat-more,
+  #chats button.folder-pin, #chats button.folder-gear, #chats button.folder-plus:not(.folder-move),
+  #sidefoot #globalbtn, #f button, .chips .chip, #dock button, .settings-nav button:not(.linkish),
+  .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
+  .run-summary, details.tool > summary, details.event-pill > summary { min-height: 44px; }
+  #chats button.chat-del { opacity: 1; min-width: 44px; min-height: 44px; }
+  #chatsplit { display: none; }
 }

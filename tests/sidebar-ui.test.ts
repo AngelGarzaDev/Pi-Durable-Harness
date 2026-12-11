@@ -134,7 +134,11 @@ test("rail CSS collapses #chats to 56px, hides the wide-bar controls and splitte
 	assert.match(css, /\.rail-chat\.active \{[^}]*background: var\(--accent\);/, "the open chat's rail button is accented");
 	assert.match(css, /\.rail-chat \.chat-attention-dot, \.rail-chat \.chat-working-dot, \.rail-chat \.chat-unread-dot \{[^}]*position: absolute;/, "marker badges sit on the rail button corner");
 	const mobile = css.slice(css.indexOf("@media (max-width: 760px)"));
-	assert.ok(mobile.includes("body.chats-rail #chats { width: 100% !important; }"), "on mobile the rail is overridden full-width (beating the JS inline 56px)");
+	// Card 7B/D2: the mobile rail full-width override is superseded by the chats drawer rule
+	// (its !important width also beats the JS inline 56px width).
+	assert.ok(mobile.includes("#chats { display: none; }"), "on mobile the chats drawer is closed by default (no 40vh stack)");
+	assert.ok(mobile.includes("body.chats-open #chats { display: flex; position: fixed;"), "on mobile #chats is a fixed drawer when body.chats-open");
+	assert.ok(mobile.includes("width: min(320px, 85vw) !important;"), "the drawer width beats the JS inline width");
 	assert.ok(mobile.includes("body.chats-rail #railbtn { display: none; }"), "on mobile the rail toggle hides");
 });
 

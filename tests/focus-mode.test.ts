@@ -70,4 +70,5 @@ test("wiring: app.js toggles and restores focus mode, the exit dot follows the a
 	assert.match(html, /id="focusdot"/);
 	assert.match(css, /body\.focus-mode #chats, body\.focus-mode #chatsplit, body\.focus-mode #top \{ display: none; \}/);
 	assert.match(css, /body\.focus-mode #main \{ --col: 64rem; \}/, "the transcript column widens in focus mode");
+	assert.match(js, /if \(on\) \{ closeChatPanel\(false\); closeChatsDrawer\(false\); \}/, "entering focus mode also closes the phone chats drawer (Phase 7 Card 7B)");
 });

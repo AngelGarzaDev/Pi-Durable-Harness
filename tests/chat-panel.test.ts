@@ -170,3 +170,7 @@ test("the drawer and ring CSS live in the existing tokens, and focus mode hides 
 	assert.match(css, /\.ring-fill\.lvl-err \{ stroke: var\(--err\); \}/, "the err ring level has its colour");
 	assert.match(css, /body\.focus-mode #chatpanel \{ display: none !important; \}/, "focus mode hides the drawer");
 });
+
+test("opening the chat panel closes the phone chats drawer (Phase 7 Card 7B mutual exclusion)", () => {
+	assert.match(app, /function openChatPanel\(tab = "options"\) \{\s*closeChatsDrawer\(false\);/, "openChatPanel closes the chats drawer first so the two drawers never stack");
+});

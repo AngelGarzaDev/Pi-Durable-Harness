@@ -67,7 +67,9 @@ test("nav group headings are small faint eyebrows, Sign out pins to the nav bott
 	const mobileStart = css.indexOf("@media (max-width: 760px)");
 	assert.ok(mobileStart >= 0, "the 760px block exists");
 	const mobile = css.slice(mobileStart, css.indexOf(".settings-panels", mobileStart));
-	assert.match(mobile, /\.settings-nav-heading \{ flex-basis: 100%; \}/, "group headings span the row on narrow screens");
+	// Card 7A/D10: headings hide on narrow screens instead of flex-basis:100%,
+	// which could not wrap the nowrap nav row.
+	assert.match(mobile, /\.settings-nav-heading \{ display: none; \}/, "group headings hide on narrow screens (Card 7A/D10)");
 	assert.match(mobile, /#logout \{ margin-left: auto; margin-top: 0; \}/, "Sign out moves to the row end on narrow screens");
 });
 
