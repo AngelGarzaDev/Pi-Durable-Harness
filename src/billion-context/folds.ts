@@ -17,9 +17,84 @@ export type FoldData = {
 
 export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[] } | { ok: false; error: string };
 
+/** Tools whose exchanges can never be folded (Card 3: compress/acp_rule exchanges are always protected). */
+const PROTECTED_TOOLS = new Set(["compress", "acp_rule"]);
+
+/**
+ * Protected refs mapped to the tool that protects them, scanning ALL messages/blocks in transcript
+ * order (entries must be oldest-first, as every caller passes them). Each toolCall occurrence is
+ * paired with the nearest UNMATCHED preceding result for its id (a per-id queue), so a duplicated
+ * toolCallId — a provider quirk or a hand-made entry — cannot let a later successful compress
+ * exchange hide behind an earlier bash/failed exchange reusing its id. Protected iff the tool is
+ * compress or acp_rule, except a compress occurrence whose paired result isError===true (this
+ * port's compress returns isError iff zero ranges folded, so a failed compress folded nothing and
+ * stays foldable). acp_rule is protected even on error; an unpaired call is protected. A ref is
+ * protected when its entry holds a protected call block, or a result paired with a protected call
+ * (an orphan result falls back to its own toolName).
+ */
+export function protectedRefTools(entries: readonly EntryRecord[]): Map<string, string> {
+	const isProtected = (name: string, resultIsError: boolean | undefined): boolean =>
+		PROTECTED_TOOLS.has(name) && !(name === "compress" && resultIsError === true);
+	type CallOcc = { ref: string; name: string; resultIsError: boolean | undefined; paired: boolean };
+	type ResultOcc = { ref: string; call: CallOcc | undefined; toolName: string | undefined; isError: boolean | undefined };
+	const map = assignEntryRefs(entries);
+	const calls: CallOcc[] = [];
+	const results: ResultOcc[] = [];
+	const unmatched = new Map<string, CallOcc[]>();
+	for (const entry of map.ordered) {
+		const ref = map.refOf.get(entry.id)!;
+		for (const m of entry.model ?? []) {
+			if (m.role === "toolResult") {
+				const r = m as unknown as { toolCallId?: unknown; toolName?: unknown; isError?: unknown };
+				const callId = typeof r.toolCallId === "string" && r.toolCallId ? r.toolCallId : undefined;
+				const queue = callId ? unmatched.get(callId) : undefined;
+				const call = queue && queue.length > 0 ? queue.shift() : undefined;
+				const isError = typeof r.isError === "boolean" ? r.isError : undefined;
+				if (call) {
+					call.paired = true;
+					call.resultIsError = isError;
+				}
+				results.push({ ref, call, toolName: typeof r.toolName === "string" ? r.toolName : undefined, isError });
+				continue;
+			}
+			const content = (m as { content?: unknown }).content;
+			if (!Array.isArray(content)) continue;
+			for (const b of content as { type?: unknown; id?: unknown; name?: unknown }[]) {
+				if (b?.type === "toolCall" && typeof b.id === "string" && b.id && typeof b.name === "string") {
+					const occ: CallOcc = { ref, name: b.name, resultIsError: undefined, paired: false };
+					calls.push(occ);
+					const q = unmatched.get(b.id) ?? [];
+					q.push(occ);
+					unmatched.set(b.id, q);
+				}
+			}
+		}
+	}
+	const callProtected = (c: CallOcc): boolean => isProtected(c.name, c.paired ? c.resultIsError : undefined);
+	const out = new Map<string, string>();
+	for (const c of calls) if (callProtected(c) && !out.has(c.ref)) out.set(c.ref, c.name);
+	for (const r of results) {
+		if (out.has(r.ref)) continue;
+		if (r.call) {
+			if (callProtected(r.call)) out.set(r.ref, r.call.name);
+		} else if (r.toolName && isProtected(r.toolName, r.isError)) out.set(r.ref, r.toolName);
+	}
+	return out;
+}
+/** Refs that can never be folded because they hold a compress/acp_rule exchange (see protectedRefTools). */
+export function protectedRefs(entries: readonly EntryRecord[]): Set<string> {
+	return new Set(protectedRefTools(entries).keys());
+}
+
 /** Plans a fold of the entries from startRef to endRef (inclusive). The first covered entry is replaced by the
  *  summary; the rest are omitted. Refuses a range that would split a tool call from its result. */
-export function planFold(entries: readonly EntryRecord[], startRef: string, endRef: string, summary: string): FoldPlan {
+export function planFold(
+	entries: readonly EntryRecord[],
+	startRef: string,
+	endRef: string,
+	summary: string,
+	knownProtected?: Map<string, string>,
+): FoldPlan {
 	const a = refToIndex(startRef);
 	const b = refToIndex(endRef);
 	if (a === null) return { ok: false, error: `bad ref: ${startRef}` };
@@ -46,6 +121,18 @@ export function planFold(entries: readonly EntryRecord[], startRef: string, endR
 	if (after && after.model?.[0]?.role === "toolResult" && last.model?.at(-1)?.role === "assistant") {
 		const afterRef = map.refOf.get(after.id);
 		return { ok: false, error: `range ends at a tool call whose result follows (${endRef}); include the result${afterRef ? ` — end at ${afterRef} instead` : ""}` };
+	}
+	// Card 3: compress/acp_rule exchanges are always protected — refuse the whole range. This gates
+	// NEW folds only: a fold recorded before protection existed stays applied (decompress undoes it);
+	// rewriting history here would break the never-rewrite-transcript rule.
+	const protectedTools = knownProtected ?? protectedRefTools(entries);
+	for (const entry of covered) {
+		const ref = map.refOf.get(entry.id)!;
+		const tool = protectedTools.get(ref);
+		if (tool) {
+			const range = `${refs0(covered, map)}–${refs1(covered, map)}`;
+			return { ok: false, error: `range ${range} includes protected ${ref} (${tool} exchange); compress and acp_rule exchanges cannot be folded — choose a range that excludes it` };
+		}
 	}
 	// The model sees the range and how to restore it, so it can call decompress without being told the refs.
 	const shown = `${summary}\n\n[billion-context] Folded ${refs0(covered, map)}–${refs1(covered, map)} (${covered.length} entries). To see the exact original wording, call decompress(ref: "${refs0(covered, map)}") first; do not guess from the summary.`;
