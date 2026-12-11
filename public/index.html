@@ -601,6 +601,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
           <label><span class="flabel">Thinking</span><span class="fctrl"><select id="thinking"></select></span></label>
           <label><span class="flabel">Compact at</span><span class="fctrl"><input id="limit" type="number" step="1000"> <span class="muted">tokens</span></span></label>
           <label title="Tool rounds per round. With Keep going on in a chat, a round that reaches this limit is checked and may continue within that chat's keep-going limit."><span class="flabel">Max tool rounds</span><span class="fctrl"><input id="maxturns" type="number" min="1" step="1"></span></label>
+          <label title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes."><span class="flabel">Max subagents</span><span class="fctrl"><input id="maxsubagents" type="number" min="1" max="32" step="1"> <span class="muted" title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes.">running at once, all chats</span></span></label>
           <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
         </form>
       </section>

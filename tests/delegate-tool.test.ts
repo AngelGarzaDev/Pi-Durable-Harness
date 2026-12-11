@@ -15,7 +15,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, capDetailTask, createDelegateTool, runningSubagents } from "../src/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateLimiter, capDetailTask, createDelegateTool, delegateLimitText, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -33,14 +33,14 @@ const extraExtension = defineExtension({
 	],
 });
 
-async function setup(opts: { timeoutMs?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean } = {}) {
+async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-delegate-"));
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	registry.install(createCodingTools());
-	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, onChildCreated: opts.onChildCreated }));
+	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated }));
 	if (opts.extraTools) registry.install(extraExtension);
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
@@ -376,4 +376,48 @@ test("delegate visibility: spawn-details task text is capped at the bound", () =
 	assert.equal(capDetailTask(exact), exact, "a task at the bound stays whole");
 	const capped = capDetailTask("y".repeat(DELEGATE_DETAILS_TASK_MAX + 100));
 	assert.equal(capped, `${"y".repeat(DELEGATE_DETAILS_TASK_MAX)}…`, "an over-bound task is sliced and ellipsised for the stored details");
+});
+
+test("delegate limiter: slots are unique per key, freed on release, and the cap refuses new keys", () => {
+	const limiter = new DelegateLimiter(() => 2);
+	assert.equal(limiter.tryAcquire("a"), true);
+	assert.equal(limiter.tryAcquire("b"), true);
+	assert.equal(limiter.tryAcquire("a"), true, "re-acquiring a held key (replay rerun) reuses its slot");
+	assert.equal(limiter.tryAcquire("c"), false, "a third distinct run is over the cap");
+	assert.equal(limiter.size, 2);
+	limiter.release("a");
+	assert.equal(limiter.tryAcquire("c"), true, "a freed slot can be taken");
+	limiter.release("never-held");
+	assert.equal(limiter.size, 2, "releasing an unknown key is a no-op");
+	assert.match(delegateLimitText(2, 2), /Maximum subagents running \(2\) reached/);
+});
+
+test("delegate: a spawn over the global max subagents is refused and creates no child", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ maxSubagents: 1, onChildCreated: (childId) => childIds.push(childId) });
+	const slowChild = async (_ctx: unknown) => {
+		await new Promise((r) => setTimeout(r, 250));
+		return fauxAssistantMessage("FIRST-CHILD-ANSWER");
+	};
+	// Two foreground calls in one block with a cap of 1: the first takes the only slot, the
+	// second is refused with the limit error instead of spawning another child.
+	h.faux.setResponses([
+		h.record(
+			fauxAssistantMessage(
+				[
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "first task" }, { id: "t1" }),
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "second task" }, { id: "t2" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+		),
+		slowChild,
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate two things with a cap of one");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok(t.includes("FIRST-CHILD-ANSWER"), "the admitted child's answer reached the parent");
+	assert.ok(t.includes("Maximum subagents running (1) reached"), "the over-cap spawn is refused with the limit text");
+	assert.equal(childIds.length, 1, "only the admitted spawn created a child conversation");
 });

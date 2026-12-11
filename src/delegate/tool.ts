@@ -23,6 +23,46 @@ export interface DelegateToolOptions {
 	onChildCreated?: (childId: string, parentId: string) => void;
 	/** Hard deadline per delegate run. Default 10 minutes (owner decision). Tests inject small values. */
 	timeoutMs?: number;
+	/**
+	 * The global cap on simultaneously running subagents (Settings > General > "Max subagents").
+	 * A number, or a getter re-read at each spawn (the harness passes DelegateSettings.maxRunning so
+	 * saving the setting applies at once). Default: the settings default (4) via DEFAULT_MAX_SUBAGENTS.
+	 */
+	maxSubagents?: number | (() => number);
+}
+
+/**
+ * In-process count of subagents currently running (foreground parked calls and background runs),
+ * across all chats. A spawn whose key is already held (a replay-safe rerun) reuses its slot; a
+ * spawn at the cap is refused. The harness installs this extension once per process, so one
+ * limiter per install is the app-wide count. A restart starts at zero even if children from
+ * before it are still finishing — the cap is a spawn gate, not an after-restart invariant.
+ */
+export class DelegateLimiter {
+	private held = new Set<string>();
+	constructor(private readonly max: () => number) {}
+	/** Take a slot for `key`. False when the cap is already reached by other runs. */
+	tryAcquire(key: string): boolean {
+		if (this.held.has(key)) return true;
+		if (this.held.size >= normalizeMaxSubagents(this.max())) return false;
+				this.held.add(key);
+		return true;
+	}
+	release(key: string): void {
+		this.held.delete(key);
+	}
+	get size(): number {
+		return this.held.size;
+	}
+}
+
+function normalizeMaxSubagents(value: number | undefined): number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : 4;
+}
+
+/** The refusal a spawn over the cap gets: an error result the model can act on (wait, retry, or do it itself). */
+export function delegateLimitText(limit: number, running: number): string {
+	return `Maximum subagents running (${limit}) reached: ${running} subagent(s) are already running. Wait for one to finish (delegate_wait), or do this work yourself, then retry.`;
 }
 
 type ParkCheckpoint = { childId: number | string; deadline: number };
@@ -67,6 +107,8 @@ function textResult(text: string, isError: boolean, structuredOutput: { [key: st
 
 export function createDelegateTool(options: DelegateToolOptions = {}) {
 	const timeoutMs = options.timeoutMs ?? DELEGATE_DEFAULT_TIMEOUT_MS;
+	const limiter = new DelegateLimiter(() => (typeof options.maxSubagents === "function" ? options.maxSubagents() : options.maxSubagents ?? 4));
+	const maxNow = () => normalizeMaxSubagents(typeof options.maxSubagents === "function" ? options.maxSubagents() : options.maxSubagents ?? 4);
 
 	async function abortChild(api: { conversation: (id: never, ctx: never) => Promise<{ abort: (ctx: never) => Promise<unknown> } | undefined> }, childId: number | string, context: never) {
 		try {
@@ -103,6 +145,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 		}),
 		replay: "safe",
 		async execute(args, api, context) {
+			const fgKey = `fg:${api.taskId}`;
 			const spec = delegateRoleSpec(args.agent);
 			if (!spec)
 				return textResult(
@@ -117,6 +160,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 					const settled = done.value as { status: string; reason?: string };
 					const childId = parked.childId;
 					if (settled.status !== "done") {
+						limiter.release(fgKey);
 						return textResult(
 							`Delegate ${spec.role} did not answer (status ${settled.status}${settled.reason ? `: ${settled.reason}` : ""}). Its transcript is child chat ${childId}.`,
 							true,
@@ -136,6 +180,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 						answer.length > DELEGATE_MAX_ANSWER_CHARS
 							? `${answer.slice(0, DELEGATE_MAX_ANSWER_CHARS)}\n…[truncated ${answer.length - DELEGATE_MAX_ANSWER_CHARS} chars; full answer is in child chat ${childId}]`
 							: answer;
+					limiter.release(fgKey);
 					return textResult(capped || `(delegate ${spec.role} returned an empty answer)`, false, {
 						agent: spec.role,
 						status: "done",
@@ -147,6 +192,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 					// Fire-and-forget: aborting waits for the child run to settle, and a child stuck in a
 					// model request that ignores abort would otherwise block the timeout result forever.
 					void abortChild(api as never, parked.childId, context as never);
+					limiter.release(fgKey);
 					return textResult(
 						`Delegate ${spec.role} timed out after ${Math.round(timeoutMs / 1000)}s and was aborted. Its partial transcript is child chat ${parked.childId}.`,
 						true,
@@ -158,8 +204,13 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				return { kind: "sleep" as const, signals: [SubmissionSettled.key(SETTLED_KEY)], until: parked.deadline, checkpoint: parked };
 			}
 
+			if (!limiter.tryAcquire(fgKey)) {
+				return textResult(delegateLimitText(maxNow(), limiter.size), true, { agent: spec.role, status: "limit", limit: maxNow(), running: limiter.size });
+			}
 			const parentId = String(api.conversationId);
-			const childId = await api.commit(async (tx) => {
+			let childId: number | string;
+			try {
+			childId = await api.commit(async (tx) => {
 				const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
 				if (existing !== undefined) return existing.id;
 				const created = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
@@ -174,6 +225,10 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				});
 				return created.id;
 			}, context);
+			} catch (error) {
+				limiter.release(fgKey);
+				throw error;
+			}
 			options.onChildCreated?.(String(childId), parentId);
 			// UI visibility: the spawn-time details ride the live tool slot while the child runs (the server
 			// turns sleeping slots into the running-subagents strip) and become the result details when the
@@ -193,6 +248,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 		},
 		async cancel(_args, api, context) {
 			const parked = api.checkpoint as ParkCheckpoint | undefined;
+			limiter.release(`fg:${api.taskId}`);
 			if (parked) await abortChild(api as never, parked.childId, context as never);
 		},
 	});

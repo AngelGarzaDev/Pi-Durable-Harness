@@ -2,7 +2,7 @@
 // reversing the original off-by-default opt-in): a chat with no entry gets delegates, and only an
 // explicit { on: false } turns it off for that chat. Stored in settings.json under "delegates",
 // keyed by conversation id, clone of BillionContextSettings.
-import { readSettingsFile, writeSettingsFile } from "../settings.js";
+import { maxSubagentsOf, readSettingsFile, writeSettingsFile } from "../settings.js";
 
 type DelegatesFile = Record<string, { on?: boolean }>;
 
@@ -14,6 +14,13 @@ export class DelegateSettings {
 	}
 	isOn(conversationId: number): boolean {
 		return this.all()[String(conversationId)]?.on !== false;
+	}
+	/**
+	 * The global subagent cap (Settings > General > "Max subagents"), re-read per spawn so a change
+	 * applies at once without reinstalling anything. Absent/invalid saved values use the default.
+	 */
+	maxRunning(): number {
+		return maxSubagentsOf(readSettingsFile(this.dataDir) as { maxSubagents?: unknown });
 	}
 	update(conversationId: number, on: boolean): boolean {
 		const data = readSettingsFile(this.dataDir);
