@@ -106,7 +106,8 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   finishes; the answer does not stop. The button's tooltip says the same.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
 - **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
-  tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, and ctx %
+  tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last
+  completed response's tok/s when the provider reported its duration, and ctx %
   of the chat's context limit, with the limit itself right after it (e.g. `ctx 62.0% of 200k`).
   The percentage takes the billion-context nudge colours: amber once it reaches the gentle nudge
   level, red at the emergency level — the same thresholds that trigger the model's compress
