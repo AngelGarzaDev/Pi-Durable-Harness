@@ -1,14 +1,18 @@
-// Bash sandbox for confined chats. A command from a chat with the orchestrator switch OFF runs inside bubblewrap
-// (bwrap), where the only workspace path that exists is that chat's own folder, mounted at its virtual path
-// /workspace/<folder>: the same path the file tools and the model's location line use (one name everywhere).
-// Nothing is added to the container's volumes: the mounts exist only inside the command's private namespace.
+// Bash sandbox for every chat (simplification report Phase 2: one execution path). A command from a chat with the
+// orchestrator switch OFF runs inside bubblewrap (bwrap), where the only workspace path that exists is that chat's
+// own folder, mounted at its virtual path /workspace/<folder>: the same path the file tools and the model's location
+// line use (one name everywhere). An orchestrator runs in the same sandbox, but the whole workspace is bound at
+// /workspace instead of one folder. Nothing is added to the container's volumes: the mounts exist only inside the
+// command's private namespace.
 // Pure argv construction here; the process is started by runner/server.ts.
 //
-// Network (security audit D2): the sandbox always gets its own network namespace (--unshare-net), so it has no route
-// to the container networks (app, portal, runner). A chat whose folder has "internet" on gets a filtered egress path
-// instead: the runner's proxy (runner/egress.ts) listens on a unix socket, that socket directory is bound into the
-// sandbox, and a small bridge inside the sandbox turns 127.0.0.1:3128 into that socket. Unix sockets cross the
-// network namespace, so the bind is the only way in, and a chat with internet off never gets the bind.
+// Network (security audit D2; simplification report Phase 1): the sandbox always gets its own network namespace
+// (--unshare-net), so it has no route to the container networks (app, portal, runner). A chat whose folder has
+// "internet" on gets a filtered egress path instead: the runner relays a unix socket to the egress container
+// (runner/egress.ts startEgressRelay), that socket directory is bound into the sandbox, and a small bridge
+// inside the sandbox turns 127.0.0.1:3128 into that socket. Unix sockets cross the network namespace, so the
+// bind is the only way in, and a chat with internet off never gets the bind. The filtering itself happens in
+// the egress container, never in the runner.
 import type { Scope } from "./confine.js";
 import { validScope } from "./confine.js";
 import { dirname } from "node:path";
@@ -18,7 +22,7 @@ import { EGRESS_PORT } from "./egress.js";
 export const EGRESS_SANDBOX_DIR = "/run/pdw-egress";
 export const EGRESS_SOCKET_NAME = "proxy.sock";
 
-// Host-side egress setup for a sandboxed command with internet on: where the proxy socket is, and the node binary
+// Host-side egress setup for a sandboxed command with internet on: where the relay socket is, and the node binary
 // used for the in-sandbox bridge (its directory is bound read-only, since /usr/local is not in SYSTEM_RO).
 export type EgressSetup = { socketDir: string; node: string };
 
@@ -28,12 +32,15 @@ export type EgressSetup = { socketDir: string; node: string };
 // the container's /proc would list the runner's processes. bash and coreutils run without /proc.
 const SYSTEM_RO = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"];
 
-// The bwrap argv that runs `program args...` with the chat's folder as the only visible workspace.
-// `root` is the real host workspace directory. Returns undefined for an invalid scope or an orchestrator scope
-// (orchestrators are not sandboxed; they keep the workspace-wide behaviour).
+// The bwrap argv that runs `program args...` for a chat scope. Returns undefined only for an invalid scope.
+// Confined: the chat's folder is bound at `virtualRoot/<folder>`. Orchestrator: the whole workspace (`root`) is
+// bound at `virtualRoot` — same sandbox, wider bind (Phase 2). Internet, when on, goes through the egress relay
+// for both scopes; with internet off (or no egress setup) there is no network at all.
 export function sandboxArgv(root: string, scope: Scope, program: string, args: string[], bwrap = "bwrap", virtualRoot = "/workspace", egress?: EgressSetup): string[] | undefined {
-	if (!validScope(scope) || scope.orchestrator) return undefined;
-	return sandboxArgvForDir(`${root}/${scope.folder}`, program, args, bwrap, `${virtualRoot}/${scope.folder}`, scope.internet === true ? egress : undefined);
+	if (!validScope(scope)) return undefined;
+	const net = scope.internet === true ? egress : undefined;
+	if (scope.orchestrator) return sandboxArgvForDir(root, program, args, bwrap, virtualRoot, net);
+	return sandboxArgvForDir(`${root}/${scope.folder}`, program, args, bwrap, `${virtualRoot}/${scope.folder}`, net);
 }
 
 // The bwrap argv for any host directory bound at `mount` (default /workspace) and used as the working directory.
@@ -75,10 +82,11 @@ export function bridgeScript(node: string): string {
 // A hint for the agent when a confined command failed on a path it cannot see. The sandbox shows only the chat's
 // folder, so a sibling folder or a parent listing fails with ENOENT/EACCES, which looks like a missing file. The hint
 // says what is really going on, so the agent corrects its path instead of guessing. Returns undefined when nothing applies.
-export function sandboxHint(output: string, folder: string): string | undefined {
+// For an orchestrator (whole workspace bound) only the /proc hint applies: the sandbox mounts no fresh /proc.
+export function sandboxHint(output: string, folder: string, orchestrator = false): string | undefined {
 	const where = `/workspace/${folder}`;
 	const lines: string[] = [];
-	if (/No such file or directory|Permission denied|Operation not permitted/.test(output))
+	if (!orchestrator && /No such file or directory|Permission denied|Operation not permitted/.test(output))
 		lines.push(
 			`[sandbox] This chat can only see its own folder, ${where} (the folder "${folder}" on the host). ` +
 				`Other folders and the rest of the workspace are not visible from bash, so a path such as ../other or /workspace/other ` +

@@ -35,7 +35,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TSX="$ROOT/node_modules/.bin/tsx"
-SERVICES=(app runner browser portal)
+SERVICES=(app runner browser portal egress)
 
 PROJECT="${PDW_PROJECT:-pi-durable-web}"
 STATE_DIR="${PDW_UPDATE_STATE_DIR:-$ROOT/update-state}"

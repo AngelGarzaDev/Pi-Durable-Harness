@@ -16,6 +16,11 @@ try {
 	gitOk = false;
 }
 
+// Phase 2: makeBranchBundle runs git through a caller-supplied sandbox argv builder. A passthrough builder
+// runs git directly on the host, which is what these BUG-03 hardening checks are about (config overrides,
+// .git-dir refusal); sandbox confinement itself is covered by the sandbox tests.
+const passthroughSandbox = { argvFor: (program: string, args: string[]) => [program, ...args] };
+
 test("bundleGitArgv neutralises repo config that could run helpers during bundling", () => {
 	const argv = bundleGitArgv("/repo", "/tmp/x.bundle", "main");
 	const joined = argv.join(" ");
@@ -66,7 +71,7 @@ test("makeBranchBundle does not run a malicious core.fsmonitor from .git/config"
 	git("config", "core.hooksPath", base);
 	writeFileSync(join(base, "pre-commit"), `#!/bin/sh\ntouch ${marker}\n`);
 	execFileSync("chmod", ["+x", join(base, "pre-commit")]);
-	const r = await makeBranchBundle(repo, "main");
+	const r = await makeBranchBundle(repo, "main", passthroughSandbox, repo);
 	assert.equal(r.ok, true, r.ok ? "" : r.error);
 	assert.equal(existsSync(marker), false, "bundling must not execute repo-configured helpers/hooks");
 });
@@ -78,7 +83,7 @@ test("makeBranchBundle refuses a repo whose .git is a file", { skip: !gitOk && "
 	execFileSync("git", ["init", "-b", "main"], { cwd: repo, env: { ...process.env, HOME: base }, stdio: "ignore" });
 	execFileSync("rm", ["-rf", join(repo, ".git")]);
 	writeFileSync(join(repo, ".git"), "gitdir: /etc\n");
-	const r = await makeBranchBundle(repo, "main");
+	const r = await makeBranchBundle(repo, "main", passthroughSandbox, repo);
 	assert.equal(r.ok, false);
 	assert.equal(r.ok === false && r.status, 422);
 });

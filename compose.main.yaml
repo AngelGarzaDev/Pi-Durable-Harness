@@ -28,3 +28,6 @@ services:
   browser:
     image: ghcr.io/angelgarzadev/pi-durable-harness/browser:main
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+  egress:
+    image: ghcr.io/angelgarzadev/pi-durable-harness/egress:main
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"

@@ -1,7 +1,7 @@
 // Starts the real runner in a child process and checks the auth, path and size rules over HTTP.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,19 @@ import { freePort } from "./helpers/free-port.ts";
 const TOKEN = "t".repeat(48);
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
+// Git bundles now run inside bwrap (Phase 2, one execution path), so the bundle tests need a working
+// sandbox probe, not just the binary: some environments (this chat container, no /proc) cannot create
+// namespaces. Skip, don't fail, there — the htpc node:24 run exercises them for real.
+const BWRAP_OK = (() => {
+	if (spawnSync("bwrap", ["--version"]).status !== 0) return false;
+	try {
+		execFileSync("bwrap", ["--unshare-user-try", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		return true;
+	} catch {
+		return false;
+	}
+})();
+const SKIP_SANDBOX = !BWRAP_OK && "bwrap sandbox cannot run in this environment";
 let child: ChildProcess;
 let workspace = "";
 let outside = "";
@@ -63,6 +76,25 @@ test("paths outside the workspace are refused, including a symlink to outside", 
 	assert.doesNotMatch(text, /outside-secret/);
 	const link = await call({ method: "readTextFile", args: ["link.txt"] });
 	assert.doesNotMatch(await link.text(), /outside-secret/);
+});
+
+test("writeFile refuses a symlinked directory component and writes normal files (Phase 0, BUG-09)", async () => {
+	// Normal writes still work and create parent directories.
+	const okWrite = await (await call({ method: "writeFile", args: ["/workspace/writecheck/deep/file.txt", "hello"] })).json() as { ok: boolean };
+	assert.equal(okWrite.ok, true);
+	assert.equal(readFileSync(join(workspace, "writecheck", "deep", "file.txt"), "utf8"), "hello");
+	// A directory swapped for a symlink to outside: the write is refused and nothing lands outside.
+	symlinkSync(outside, join(workspace, "dirlink"));
+	const refused = await (await call({ method: "writeFile", args: ["/workspace/dirlink/evil.txt", "pwned"] })).json() as { ok: boolean };
+	assert.equal(refused.ok, false);
+	assert.equal(existsSync(join(outside, "evil.txt")), false, "nothing was written through the symlink");
+	// A symlink to a directory inside the workspace is refused too: writes never follow symlinked
+	// components (the same strictness uploads and staged commits have), so the check cannot be raced.
+	mkdirSync(join(workspace, "real"), { recursive: true });
+	symlinkSync(join(workspace, "real"), join(workspace, "alias"));
+	const aliasWrite = await (await call({ method: "writeFile", args: ["/workspace/alias/inside.txt", "x"] })).json() as { ok: boolean };
+	assert.equal(aliasWrite.ok, false);
+	assert.equal(existsSync(join(workspace, "real", "inside.txt")), false);
 });
 
 test("a non-string path is refused instead of crashing", async () => {
@@ -120,7 +152,7 @@ test("upload refuses paths outside the workspace and bad try counts", async () =
 	assert.equal((await up("/workspace/a.txt", 51, "x")).status, 400);
 });
 
-test("git bundle: main is bundled from the workspace; other branches, no repo and no token are refused", async () => {
+test("git bundle: main is bundled from the workspace; other branches, no repo and no token are refused", { skip: SKIP_SANDBOX }, async () => {
 	const auth = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
 	const ask = (body: unknown) => fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: auth, body: JSON.stringify(body) });
 	// Before a repo exists there is no main to bundle.
@@ -146,7 +178,7 @@ test("git bundle: main is bundled from the workspace; other branches, no repo an
 	assert.equal((await fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status, 401);
 });
 
-test("git bundle: an agent/<name>-<task> branch is bundled alone; other names are refused before git runs", async () => {
+test("git bundle: an agent/<name>-<task> branch is bundled alone; other names are refused before git runs", { skip: SKIP_SANDBOX }, async () => {
 	const auth = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
 	const ask = (body: unknown) => fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: auth, body: JSON.stringify(body) });
 	const { execFileSync } = await import("node:child_process");
@@ -168,7 +200,7 @@ test("git bundle: an agent/<name>-<task> branch is bundled alone; other names ar
 	for (const bad of ["agent/", "agent/a", "../x", "refs/heads/main"]) assert.equal((await ask({ branch: bad })).status, 400, bad);
 });
 
-test("git bundle: a chat folder's own repo is bundled; a folder without .git, a bad name and no-parent fallback are refused", async () => {
+test("git bundle: a chat folder's own repo is bundled; a folder without .git, a bad name and no-parent fallback are refused", { skip: SKIP_SANDBOX }, async () => {
 	const auth = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
 	const ask = (body: unknown) => fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: auth, body: JSON.stringify(body) });
 	const { execFileSync } = await import("node:child_process");

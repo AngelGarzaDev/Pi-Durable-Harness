@@ -17,7 +17,7 @@ function run(...args: string[]) {
 }
 
 function digests(ch = "b"): string[] {
-  return ["app", "runner", "browser", "portal"].flatMap((svc) => [
+  return ["app", "runner", "browser", "portal", "egress"].flatMap((svc) => [
     "--digest",
     `${svc}=${digest(ch)}`,
   ]);

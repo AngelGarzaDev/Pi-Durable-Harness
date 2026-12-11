@@ -8,6 +8,9 @@ import { mkdirSync, rmSync } from "node:fs";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { join } from "node:path";
+import { isPublicIp } from "./public-ip.js";
+
+export { isPublicIp };
 
 export const BROWSER_BIN = process.env.AGENT_BROWSER_BIN ?? "/opt/agent-browser/agent-browser";
 export const CHROME_BIN = process.env.CHROME_BIN ?? "/opt/chrome/chrome";
@@ -77,45 +80,6 @@ function positionalsFrom(args: string[], start: number): string[] {
 	return out;
 }
 
-// Expand an IPv6 address to its 8 groups, or undefined if it cannot be parsed.
-function expandIpv6(ip: string): number[] | undefined {
-	let text = ip.toLowerCase();
-	// Embedded IPv4 tail (e.g. ::ffff:192.0.2.1): fold it into two groups.
-	const v4 = text.match(/^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-	if (v4) {
-		const octets = v4[2]!.split(".").map(Number);
-		if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return undefined;
-		const hi = ((octets[0]! << 8) | octets[1]!).toString(16);
-		const lo = ((octets[2]! << 8) | octets[3]!).toString(16);
-		text = `${v4[1]}${hi}:${lo}`;
-	}
-	const halves = text.split("::");
-	if (halves.length > 2) return undefined;
-	const parseHalf = (h: string): number[] | undefined => {
-		if (h === "") return [];
-		const groups: number[] = [];
-		for (const part of h.split(":")) {
-			if (!/^[0-9a-f]{1,4}$/.test(part)) return undefined;
-			groups.push(parseInt(part, 16));
-		}
-		return groups;
-	};
-	let groups: number[];
-	if (halves.length === 2) {
-		const left = parseHalf(halves[0]!);
-		const right = parseHalf(halves[1]!);
-		if (!left || !right) return undefined;
-		const missing = 8 - left.length - right.length;
-		if (missing < 1) return undefined;
-		groups = [...left, ...new Array<number>(missing).fill(0), ...right];
-	} else {
-		const all = parseHalf(text);
-		if (!all || all.length !== 8) return undefined;
-		groups = all;
-	}
-	return groups.length === 8 ? groups : undefined;
-}
-
 // The agent-browser session for a chat: conversation ids are numeric, so "chat-<id>" is already safe. Anything else
 // is hashed, so a caller cannot smuggle path or flag characters into the session name.
 export function sessionForConversation(conversationId: string): string {
@@ -132,46 +96,6 @@ export function buildBrowserArgv(args: string[], session: string, bin: string = 
 export function capBrowserOutput(text: string): string {
 	if (text.length <= BROWSER_OUTPUT_MAX) return text;
 	return `${text.slice(0, BROWSER_OUTPUT_MAX)}\n[truncated at ${BROWSER_OUTPUT_MAX} characters]`;
-}
-
-// Is this IP address a public one (not loopback, private, link-local, CGNAT, reserved or multicast)?
-export function isPublicIp(ip: string): boolean {
-	if (!isIP(ip)) return false;
-	if (ip.includes(":")) {
-		// IPv6: only the global unicast range 2000::/3 is public here, minus the special registries inside it:
-		// documentation 2001:db8::/32, Teredo 2001::/32, benchmarking 2001:2::/48, ORCHID 2001:10::/28 and
-		// 2001:20::/28. 6to4 2002::/16 is public only when the IPv4 address embedded in groups 1-2 is public
-		// (2002:0a00:0001:: embeds 10.0.0.1, a private address).
-		const g = expandIpv6(ip);
-		if (!g) return false;
-		if ((g[0]! & 0xe000) !== 0x2000) return false;
-		if (g[0] === 0x2001 && g[1] === 0x0db8) return false;
-		if (g[0] === 0x2001 && g[1] === 0) return false;
-		if (g[0] === 0x2001 && g[1] === 0x0002) return false;
-		if (g[0] === 0x2001 && ((g[1]! >= 0x10 && g[1]! <= 0x1f) || (g[1]! >= 0x20 && g[1]! <= 0x2f))) return false;
-		if (g[0] === 0x2002) {
-			const embedded = `${(g[1]! >> 8) & 0xff}.${g[1]! & 0xff}.${(g[2]! >> 8) & 0xff}.${g[2]! & 0xff}`;
-			return isPublicIp(embedded);
-		}
-		return true;
-	}
-	const parts = ip.split(".").map((p) => Number(p));
-	if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-	const [a, b, c] = parts as [number, number, number, number];
-	if (a === 10 || a === 127 || a === 0) return false;
-	if (a === 172 && b >= 16 && b <= 31) return false;
-	if (a === 192 && b === 168) return false;
-	if (a === 169 && b === 254) return false; // link-local
-	if (a === 100 && b >= 64 && b <= 127) return false; // CGNAT
-	if (a === 192 && b === 0) return false; // IETF reserved
-	if (a === 198 && (b === 18 || b === 19)) return false; // benchmarking
-	if (a === 192 && b === 0 && c === 2) return false; // documentation TEST-NET-1
-	if (a === 198 && b === 51 && c === 100) return false; // documentation TEST-NET-2
-	if (a === 203 && b === 0 && c === 113) return false; // documentation TEST-NET-3
-	if (a === 192 && b === 88 && c === 99) return false; // 6to4 relay (deprecated, reserved)
-	if (a >= 224) return false; // multicast + reserved
-	if (a === 240) return false;
-	return true;
 }
 
 export type LookupFn = (hostname: string) => Promise<{ address: string }[]>;
@@ -237,8 +161,8 @@ export function checkBrowserArgs(args: unknown): string | undefined {
 // - `tab new|goto|open <url>` contributes the positional after the subcommand;
 // - `eval` contributes every URL literal, location assignment / window.open target and bare IP literal in
 //   its arguments, since eval'd script can navigate.
-// Residual (still accepted, see docs/BUGS-2026-12-11.md): redirects and links followed inside Chrome are
-// not re-checked; closing that needs a network-level guard in the browser container, not argv parsing.
+// Redirects and links followed inside Chrome are not re-checked here; with the browser service proxy
+// (Phase 1) they pass the egress filter instead, which is the network-level guard this residual needed.
 export function navigationUrls(args: string[]): string[] {
 	const out: string[] = [];
 	const add = (value: string | undefined) => {
@@ -284,9 +208,17 @@ export async function runBrowser(opts: {
 	lookup?: LookupFn;
 	bin?: string;
 	homeBase?: string;
+	// Service-set proxy for Chrome (Phase 1: the browser container sets EGRESS_PROXY_URL=http://egress:3128,
+	// and browser/server.ts passes it here). Passed to agent-browser as AGENT_BROWSER_PROXY in the child
+	// environment — never from the model's args, whose --proxy flag stays forbidden above.
+	proxyServer?: string;
 }): Promise<BrowserRunResult> {
 	const problem = checkBrowserArgs(opts.args);
 	if (problem) return { ok: false, output: problem };
+	// An explicitly empty proxy is a misconfigured service environment, not "no proxy": refuse rather
+	// than launch Chrome unproxied (its own re-resolution/redirects would bypass the egress filter).
+	// Omitting the option stays the unit-test seam; the browser service always passes one (browser/server.ts).
+	if (opts.proxyServer !== undefined && !opts.proxyServer.trim()) return { ok: false, output: "browser proxy is not configured (empty proxyServer); refusing to launch the browser without the egress proxy" };
 	for (const url of navigationUrls(opts.args)) {
 		const urlProblem = await checkNavigationUrl(url, opts.lookup);
 		if (urlProblem) return { ok: false, output: urlProblem };
@@ -310,6 +242,7 @@ export async function runBrowser(opts: {
 					AGENT_BROWSER_EXECUTABLE_PATH: CHROME_BIN,
 					AGENT_BROWSER_NO_VERSION_CHECK: "1",
 					HOME: home,
+					...(opts.proxyServer ? { AGENT_BROWSER_PROXY: opts.proxyServer, AGENT_BROWSER_PROXY_BYPASS: "" } : {}),
 				},
 			},
 			(error, stdout, stderr) => {

@@ -27,14 +27,15 @@ test("AU2 workflow triggers on main and vX.Y.Z tags, with GHCR + OIDC permission
 	assert.match(workflow, /id-token: write/, "keyless cosign signing via GitHub OIDC");
 });
 
-test("AU2 workflow builds all four images from the right contexts/targets", () => {
-	for (const service of ["app", "runner", "browser", "portal"]) {
+test("AU2 workflow builds all five images from the right contexts/targets", () => {
+	for (const service of ["app", "runner", "browser", "portal", "egress"]) {
 		assert.match(workflow, new RegExp(`service: ${service}\\b`), `matrix includes ${service}`);
 		assert.match(workflow, /ghcr\.io\/angelgarzadev\/pi-durable-harness/, "images publish under the public GHCR prefix (D1)");
 	}
 	assert.equal(count(workflow, "target: app"), 1, "app builds the app stage");
 	assert.equal(count(workflow, "target: runner"), 1, "runner builds the runner stage");
 	assert.equal(count(workflow, "target: browser"), 1, "browser builds the browser stage");
+	assert.equal(count(workflow, "target: egress"), 1, "egress builds the egress stage (Phase 1)");
 	assert.match(workflow, /context: \.\/deploy\/portal/, "portal builds from deploy/portal");
 	assert.match(workflow, /file: \.\/deploy\/portal\/Dockerfile/, "portal uses its own Dockerfile");
 });
@@ -58,30 +59,30 @@ test("AU2 workflow stamps AU1 identity, tags semver+preview, attests and signs b
 	assert.match(workflow, /registry: ghcr\.io/, "logs in to GHCR with the workflow token");
 });
 
-test("AU2 registry compose override swaps all four images and sets the host user, no socket", () => {
-	for (const service of ["app", "portal", "runner", "browser"]) {
+test("AU2 registry compose override swaps all five images and sets the host user, no socket", () => {
+	for (const service of ["app", "portal", "runner", "browser", "egress"]) {
 		assert.ok(
 			registryCompose.includes(`ghcr.io/angelgarzadev/pi-durable-harness/${service}:${"${PDW_VERSION:-latest}"}`),
 			`${service} runs the GHCR image tagged by the shared PDW_VERSION`,
 		);
 	}
-	assert.equal(count(registryCompose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 4, "every service runs as the host uid/gid (published images bake 1000)");
+	assert.equal(count(registryCompose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 5, "every service runs as the host uid/gid (published images bake 1000)");
 	assert.match(registryCompose, /--no-build/, "documented pull path never builds locally");
 	assert.match(registryCompose, /digest/, "AU3 updater pins the applied set by digest");
 	assert.doesNotMatch(registryCompose, /docker\.sock/, "no Docker socket in the stack (host-side updater only)");
 	assert.doesNotMatch(registryCompose, /build:/, "registry override carries no build sections of its own");
 });
 
-test("channel compose files pin literal main/stable tags for all four images, no env needed", () => {
+test("channel compose files pin literal main/stable tags for all five images, no env needed", () => {
 	for (const [file, tag] of [["compose.stable.yaml", "stable"], ["compose.main.yaml", "main"]] as const) {
 		const channelCompose = readFileSync(join(repoRoot, file), "utf8");
-		for (const service of ["app", "portal", "runner", "browser"]) {
+		for (const service of ["app", "portal", "runner", "browser", "egress"]) {
 			assert.ok(
 				channelCompose.includes(`ghcr.io/angelgarzadev/pi-durable-harness/${service}:${tag}`),
 				`${file}: ${service} runs the literal :${tag} image (choose the channel by filename, not .env)`,
 			);
 		}
-		assert.equal(count(channelCompose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 4, `${file}: every service runs as the host uid/gid defaults (no .env needed)`);
+		assert.equal(count(channelCompose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 5, `${file}: every service runs as the host uid/gid defaults (no .env needed)`);
 		assert.doesNotMatch(channelCompose, /\$\{PDW_VERSION/, `${file}: tag is literal, never interpolated from the environment`);
 		assert.match(channelCompose, /--no-build/, `${file}: documented pull path never builds locally`);
 		assert.doesNotMatch(channelCompose, /docker\.sock/, `${file}: no Docker socket in the stack`);

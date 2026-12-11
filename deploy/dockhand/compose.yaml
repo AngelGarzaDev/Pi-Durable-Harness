@@ -61,11 +61,33 @@ services:
       RUNNER_PORT: "7000"
       WORKSPACE_DIR: /workspace
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
+      EGRESS_HOST: egress
+      EGRESS_PORT: "3128"
     secrets: [runner_token]
     volumes: ["workspace:/workspace"]
-    networks: [tools, lan]   # lan: same accepted LAN risk as production (docs/PRODUCTION.md)
+    networks: [tools, private]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  egress:
+    build:
+      context: https://github.com/AngelGarzaDev/Pi-Durable-Harness.git#main:durable-web
+      target: egress
+      args: *build-args
+    image: pi-durable-dockhand-egress:local
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      EGRESS_ALLOW_CIDRS: "${EGRESS_ALLOW_CIDRS:-}"
+    networks: [private, edge]
+    healthcheck:
+      test: ["CMD", "node", "-e", "const n=require('net');const s=n.connect(3128,'127.0.0.1');s.on('connect',()=>process.exit(0));s.on('error',()=>process.exit(1));setTimeout(()=>process.exit(1),3000)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -73,7 +95,7 @@ services:
 networks:
   edge: {}
   tools: { internal: true }
-  lan: {}
+  private: { internal: true } # runner <-> egress only (no browser service in this stack yet; Phase 6 unifies)
 
 secrets:
   anthropic_api_key:

@@ -75,8 +75,8 @@ function stageBlock(name: string): string {
 	return stage;
 }
 
-test("AU1: app/runner/browser stages stamp PDW_VERSION/GIT_SHA args, OCI labels and ENV", () => {
-	for (const [stage, title] of [["app", "pi-durable-web-app"], ["runner", "pi-durable-web-runner"], ["browser", "pi-durable-web-browser"]] as const) {
+test("AU1: app/runner/browser/egress stages stamp PDW_VERSION/GIT_SHA args, OCI labels and ENV", () => {
+	for (const [stage, title] of [["app", "pi-durable-web-app"], ["runner", "pi-durable-web-runner"], ["browser", "pi-durable-web-browser"], ["egress", "pi-durable-web-egress"]] as const) {
 		const block = stageBlock(stage);
 		assert.match(block, /^ARG PDW_VERSION=dev$/m, `${stage}: PDW_VERSION arg defaults to dev`);
 		assert.match(block, /^ARG GIT_SHA=unknown$/m, `${stage}: GIT_SHA arg defaults to unknown`);
@@ -97,9 +97,9 @@ test("AU1: portal Dockerfile stamps the same identity", () => {
 });
 
 test("AU1: every compose build passes PDW_VERSION/GIT_SHA build args", () => {
-	// compose.yaml builds all four services; deploy/production/compose.yaml builds app/runner/browser.
-	assert.equal(count(compose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 4, "compose.yaml: all 4 services pass PDW_VERSION");
-	assert.equal(count(compose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 4, "compose.yaml: all 4 services pass GIT_SHA");
-	assert.equal(count(prodCompose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 3, "production compose: all 3 services pass PDW_VERSION");
-	assert.equal(count(prodCompose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 3, "production compose: all 3 services pass GIT_SHA");
+	// compose.yaml builds five services (app/portal/runner/browser/egress); production builds app/runner/browser/egress.
+	assert.equal(count(compose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 5, "compose.yaml: all 5 services pass PDW_VERSION");
+	assert.equal(count(compose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 5, "compose.yaml: all 5 services pass GIT_SHA");
+	assert.equal(count(prodCompose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 4, "production compose: all 4 services pass PDW_VERSION");
+	assert.equal(count(prodCompose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 4, "production compose: all 4 services pass GIT_SHA");
 });
