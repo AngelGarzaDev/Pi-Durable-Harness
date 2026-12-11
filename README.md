@@ -13,7 +13,8 @@ Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
 ## What it does
 
 - **One NVIDIA warp per frame.** Right before a frame is presented, it is warped from the camera it was drawn with to the camera the mouse points at by then. The HUD is left out of the warp, and so is everything nearer than a distance you set (the gun and hands).
-- **Draw ahead** (Cyberpunk 2077 only). The game draws each frame with the camera turned a little further, by the turn it made since the frame before, so the warp has less to make up and the edges smear less.
+- **Draw ahead** (Cyberpunk 2077 only, 0.5 by default). The game draws each frame with the camera turned a little further, by the turn it made since the frame before, so the warp has less to make up and the edges smear less.
+- **Input delay** (a slider, 0 by default). The warp aims where the mouse pointed a few milliseconds ago instead of where it points now. Turn it up if you would rather have fewer edge artifacts than the fastest turn.
 - **Extra frames** (off by default). The game's newest frame is warped again and again to the newest mouse position and shown between the game's own frames, on a window of the add-on's own over the game. A box at the top of the screen shows the game's own fps and the fps shown.
 - **Movement in the warp** (a checkbox, experimental). The warp also moves the picture as the camera walked.
 
@@ -27,6 +28,7 @@ There is no guard band: the game is drawn at exactly the screen's size and field
 | One warp per frame, just before the present, with the newest camera | The way THE FINALS uses it |
 | Working out the newest camera from the mouse | The add-on's (the game does not give its next camera in time) |
 | Draw ahead | The add-on's |
+| Input delay | The add-on's |
 | Extra frames between the game's, and their window | The add-on's (THE FINALS warps each frame once) |
 | Holding the game's frames back while extra frames are shown | The add-on's |
 
@@ -128,10 +130,23 @@ Settings are in ReShade's menu (Home), under Add-ons, Frame Warp:
 |---|---|
 | Frame Warp on (F10) | The whole thing on or off |
 | Movement in the warp | The warp also follows walking, not only turning |
-| Extra frames | Frames a second to show; 0 is off. See below |
-| Draw ahead | 0 is off; 1 draws each frame as far ahead as a frame takes to reach the screen. Page Up / Page Down change it by 0.1 in the game |
+| Input delay (ms) | 0 (the default) aims the warp where the mouse points now. Higher aims it where the mouse pointed that many milliseconds ago: smaller warps and fewer edge artifacts, a later turn. See below |
+| Extra frames | Frames a second to show; 0 (the default) is off. See below |
+| Draw ahead | 0 is off; 1 draws each frame as far ahead as a frame takes to reach the screen; 0.5 is the default. Page Up / Page Down change it by 0.1 in the game |
 
 The add-on writes what it is doing to `ReShade.log` in the game's folder, in lines that start with `[Frame Warp]`, every five seconds.
+
+## Fewer artifacts or a faster turn
+
+When you turn, the warp slides the picture sideways, and the strip it uncovers at the edge of the screen has nothing drawn in it. The runtime fills it with the pixels that were already there, which is the smear you see. The further a frame is warped, the wider that strip.
+
+Three things make the warps smaller:
+
+- **A higher base fps.** Each frame is younger when it is shown, so there is less turning to make up.
+- **Draw ahead.** The frame is already drawn part of the way there. 0.5 is the default; higher helps more while you turn steadily and overshoots more when you stop or reverse.
+- **Input delay.** At 0 the warp makes up all of the game's delay: at about 110 fps the camera turn on screen was 1 to 2 ms old, against 22 to 28 ms without the warp. Every millisecond you add is a millisecond of turning the warp no longer has to make up, so the strip gets narrower and the turn gets that much later. It never makes the turn later than the game's own picture: past the game's own delay, more changes nothing. Draw ahead shortens itself to match. How much smear a given setting removes has not been measured yet; set it by eye.
+
+The slider only works while the add-on reads the mouse itself, which it does in Cyberpunk 2077.
 
 ## Extra frames
 
@@ -147,7 +162,7 @@ What to expect, measured on an RTX 5090 at 2560x1440:
 
 Known problems:
 
-- **RivaTuner Statistics Server (MSI Afterburner's overlay) crashes the game** as soon as extra frames start. Close it first.
+- **Not with RivaTuner Statistics Server (MSI Afterburner's overlay).** It draws on the add-on's window too and the game crashes. While it is hooked into the game, extra frames stay off and the menu says so. Close it, then restart the game.
 - ReShade's menu and effects are drawn on the game's own frames, which are under the window. Extra frames pause while ReShade's menu is open.
 - Only 8-bit and 10-bit swap chain formats are handled; with any other, extra frames stay off.
 - Borderless or windowed only; exclusive fullscreen has not been tried.

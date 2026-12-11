@@ -18,15 +18,20 @@
 // menu, moves it as the camera walked. A pixel the warp cannot fill is
 // NVIDIA's to fill. There is no guard band.
 //
-// Three things here are the add-on's own and not NVIDIA's:
+// Four things here are the add-on's own and not NVIDIA's:
 //
 // Drawing ahead (the menu's slider, or Page Up / Page Down; kept in
 // framewarp-ahead.txt next to the add-on; only in a game whose hand-over of
 // the camera is known: Cyberpunk 2077): the one thing that is changed in the
 // game. The camera the game hands to its renderer is turned on by the turn it
 // made since the frame before, as far as it would go in the time the frame
-// takes to reach the screen. The game's own camera (where it aims and shoots)
-// is not touched. The warp then has only the rest to make up.
+// takes to reach the screen (half of that unless set). The game's own camera
+// (where it aims and shoots) is not touched. The warp then has only the rest
+// to make up.
+//
+// Input delay (the menu's slider; 0, off, unless set): the warp is aimed where
+// the mouse pointed so many milliseconds ago and not where it points now, for
+// a smaller warp and a later turn. See g_input_delay_ms.
 //
 // Extra frames (the menu's slider; 0, off, unless set): the game's newest
 // finished frame is warped again to where the mouse points by then and shown
@@ -258,9 +263,15 @@ struct Arrived
 	RAWMOUSE mouse;
 	// The counts of every report up to and including this one.
 	int64_t sum_x, sum_y;
+	// When it came.
+	uint64_t us;
 };
 static const uint64_t ARRIVED = 16384;
 static Arrived g_arrived[ARRIVED];
+// Input delay (the add-on's own, from the menu): the warp is aimed where the mouse pointed this many milliseconds
+// ago and not where it points now. A smaller warp for a later turn. 0: off.
+static std::atomic<int> g_input_delay_ms{0};
+static const int INPUT_DELAY_MOST = 50;
 // The newest report (they are numbered from 1), and the newest the game has read (or will never be given).
 static std::atomic<uint64_t> g_arrived_count{0}, g_game_took{0};
 // When the newest report came.
@@ -321,6 +332,7 @@ static LRESULT CALLBACK mouse_proc(HWND window, UINT message, WPARAM wparam, LPA
 			one.mouse = raw.mouse;
 			one.sum_x = sum_x;
 			one.sum_y = sum_y;
+			one.us = now_us();
 			g_arrived_count.store(report, std::memory_order_release);
 			if (passed)
 				g_last_report_us.store(now_us(), std::memory_order_relaxed);
@@ -974,7 +986,9 @@ static void *on_set_frame_camera(void *frame, void *camera)
 	if (share > 0 && level && last_level && told && g_on.load() && !g_gave_up.load() && now - g_able_us.load(std::memory_order_relaxed) < 250000 &&
 		dt >= 2000 && dt <= 100000 && delay >= 1000 && delay <= 100000)
 	{
-		const double far_ahead = share * delay / dt, most = 0.35;
+		// (With an input delay the warp aims that much earlier: so much less far ahead.)
+		const double reach = std::max(delay - 1000.0 * std::clamp(g_input_delay_ms.load(std::memory_order_relaxed), 0, INPUT_DELAY_MOST), 0.0);
+		const double far_ahead = share * reach / dt, most = 0.35;
 		lead[0] = std::clamp(wrapped(heading - last_heading) * far_ahead, -most, most);
 		lead[1] = std::clamp((pitch - last_pitch) * far_ahead, -most, most);
 		lead[1] = std::clamp(pitch + lead[1], -steepest, steepest) - pitch;
@@ -1012,6 +1026,15 @@ static void *on_set_frame_camera(void *frame, void *camera)
 
 // How far ahead, set from ReShade's menu or the keys: kept in the file, which is read again a few times a second.
 static const float AHEAD_MOST = 3.0f;
+// How far ahead without a file that says: half of the time to the screen.
+static const float AHEAD_DEFAULT = 0.5f;
+// RivaTuner Statistics Server (MSI Afterburner's overlay) draws on every swap chain of the program, the add-on's own
+// layer too, and the game then crashes (a breakpoint in dxgi.dll on the layer's thread). With it in the program there
+// are no extra frames.
+static bool rivatuner_here()
+{
+	return GetModuleHandleW(L"RTSSHooks64.dll") != nullptr;
+}
 static void set_ahead(float share)
 {
 	char text[16];
@@ -1607,6 +1630,8 @@ struct Own
 	float view_to_clip[16] = {};
 	double per_count[2] = {};
 	int64_t base[2] = {};
+	// The report the game drew the frame from.
+	uint64_t took = 0;
 	bool again = false, again_mouse = false, moving = false;
 	uint64_t handed_us = 0, aimed_us = 0;
 	// The turn as it was at the present, the camera's speed through the world and when its frame was simulated.
@@ -2011,7 +2036,20 @@ struct Final
 };
 static Final g_final;
 
-// The warp's cameras once more, with the mouse as it is now. (Under g_late_lock.)
+// The report the warp is aimed by: the newest, or with an input delay the newest that had come that long ago; never
+// one older than `floor`, the one the game drew the frame from (the frame is not turned back past its own camera).
+static uint64_t report_to_aim_by(uint64_t newest, uint64_t floor, uint64_t now)
+{
+	const uint64_t delay = static_cast<uint64_t>(std::clamp(g_input_delay_ms.load(std::memory_order_relaxed), 0, INPUT_DELAY_MOST)) * 1000;
+	if (delay == 0 || now < delay)
+		return newest;
+	uint64_t report = newest;
+	for (uint64_t steps = 0; report > floor && steps < ARRIVED - 2 && g_arrived[report % ARRIVED].us > now - delay; steps++)
+		report--;
+	return report;
+}
+
+// The warp's cameras once more, with the mouse as it is now (or as it was the input delay ago). (Under g_late_lock.)
 static bool aim_again(Own &own, uint64_t now)
 {
 	if (!own.again || own.map == nullptr)
@@ -2020,7 +2058,7 @@ static bool aim_again(Own &own, uint64_t now)
 	if (own.again_mouse)
 	{
 		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
-		const Arrived &latest = g_arrived[newest % ARRIVED];
+		const Arrived &latest = g_arrived[report_to_aim_by(newest, own.took, now) % ARRIVED];
 		const double counts[2] = {static_cast<double>(latest.sum_x - own.base[0]), static_cast<double>(latest.sum_y - own.base[1])};
 		const double steepest = 1.4, pitch = pitch_of(own.axes.fwd), game_pitch = pitch - own.lead[1];
 		turn[0] = own.per_count[0] * counts[0] - own.lead[0];
@@ -2238,6 +2276,7 @@ static void copy_aim(Own &to, const Own &from)
 	memcpy(to.view_to_clip, from.view_to_clip, sizeof(to.view_to_clip));
 	memcpy(to.per_count, from.per_count, sizeof(to.per_count));
 	memcpy(to.base, from.base, sizeof(to.base));
+	to.took = from.took;
 	memcpy(to.turn, from.turn, sizeof(to.turn));
 	memcpy(to.velocity, from.velocity, sizeof(to.velocity));
 	memcpy(to.lead, from.lead, sizeof(to.lead));
@@ -2755,7 +2794,12 @@ static DWORD WINAPI over_thread(void *)
 		MSG message;
 		while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
 			DispatchMessageW(&message);
-		const int fps = g_extra_fps.load();
+		const bool rivatuner = g_extra_fps.load() > 0 && rivatuner_here();
+		static bool said_rivatuner = false;
+		if (rivatuner && !said_rivatuner)
+			say("Frame Warp extra: RivaTuner is in the game (RTSSHooks64.dll): no extra frames, the game would crash");
+		said_rivatuner = rivatuner;
+		const int fps = rivatuner ? 0 : g_extra_fps.load();
 		const HWND game = g_game_window.load();
 		// Only over the game while it is played: not off, not behind another window, not with ReShade's menu open (that is drawn on the game's own frames).
 		if (fps <= 0 || done == nullptr || !g_on.load() || g_gave_up.load() || g_menu_open.load() || game == nullptr || GetForegroundWindow() != GetAncestor(game, GA_ROOT) ||
@@ -3048,8 +3092,9 @@ static void line(uint64_t presents)
 	LeaveCriticalSection(&g_late_lock);
 	if (final.count != 0 && g_set_frame_camera != nullptr)
 		say("Frame Warp strips: as the card ran them, %llu warps were by %.2f degrees on average (at most %.2f); had their frames not been drawn "
-			"ahead they would have been by %.2f degrees on average (at most %.2f)",
-			final.count, final.sum / final.count * deg, final.most * deg, final.bare_sum / final.count * deg, final.bare_most * deg);
+			"ahead they would have been by %.2f degrees on average (at most %.2f); input delay %d ms",
+			final.count, final.sum / final.count * deg, final.most * deg, final.bare_sum / final.count * deg, final.bare_most * deg,
+			g_input_delay_ms.load());
 	if (ahead.handed != 0 && (ahead.turned != 0 || g_ahead_share.load() > 0))
 		say("Frame Warp ahead: the game handed %llu cameras to its frames; %llu were turned ahead (by %.2f degrees on average, at most %.2f; "
 			"%.2f of the %.1f ms a frame takes to the screen); of the cameras the game then drew with, %llu were known as handed over and %llu "
@@ -3176,7 +3221,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
 		if (newest >= frame.game_took && newest - frame.game_took < ARRIVED - 2)
 		{
-			const Arrived &then = g_arrived[frame.game_took % ARRIVED], &latest = g_arrived[newest % ARRIVED];
+			const Arrived &then = g_arrived[frame.game_took % ARRIVED], &latest = g_arrived[report_to_aim_by(newest, frame.game_took, now) % ARRIVED];
 			counts[0] = static_cast<double>(latest.sum_x - then.sum_x);
 			counts[1] = static_cast<double>(latest.sum_y - then.sum_y);
 			base[0] = then.sum_x;
@@ -3333,6 +3378,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	own.per_count[1] = per_count[1];
 	own.base[0] = base[0];
 	own.base[1] = base[1];
+	own.took = frame.game_took;
 	own.again_mouse = have_base && !testing;
 	own.again = !testing && (have_base || walking);
 	own.moving = counts[0] != 0 || counts[1] != 0 || testing || walking || ahead;
@@ -3846,8 +3892,8 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 			metres = 0;
 		if (g_gun_metres.exchange(metres) != metres)
 			say("Frame Warp: what is nearer than %.3f metres is left out of the warp (framewarp-gun.txt; 0: nothing)", metres);
-		// How far ahead the game's frames are drawn: a share of the time a frame takes to the screen.
-		float share = 0;
+		// How far ahead the game's frames are drawn: a share of the time a frame takes to the screen (no file: the default; a file that says 0: not at all).
+		float share = AHEAD_DEFAULT;
 		if (FILE *file = _wfsopen(beside(L"framewarp-ahead.txt").c_str(), L"rb", _SH_DENYNO))
 		{
 			if (fscanf(file, "%f", &share) != 1)
@@ -3971,6 +4017,16 @@ static void draw_settings(reshade::api::effect_runtime *)
 		reshade::set_config_value(nullptr, "FrameWarp", "Movement", move);
 		say("Frame Warp: the camera's movement is %s the warp (menu)", move ? "in" : "left out of");
 	}
+	int delay = g_input_delay_ms.load();
+	if (ImGui::SliderInt("Input delay (ms)", &delay, 0, INPUT_DELAY_MOST))
+	{
+		delay = std::clamp(delay, 0, INPUT_DELAY_MOST);
+		g_input_delay_ms.store(delay);
+		reshade::set_config_value(nullptr, "FrameWarp", "InputDelay", delay);
+		say("Frame Warp: input delay %d ms (menu)", delay);
+	}
+	ImGui::TextUnformatted("0 = the warp aims where the mouse points now. Higher = where it pointed that long ago: smaller warps, a later turn.");
+	ImGui::TextUnformatted("Never later than the game's own picture: past the game's own delay, more changes nothing.");
 	int extra = g_extra_fps.load();
 	if (ImGui::SliderInt("Extra frames: frames a second to show", &extra, 0, 1000))
 	{
@@ -3980,7 +4036,10 @@ static void draw_settings(reshade::api::effect_runtime *)
 	}
 	ImGui::TextUnformatted("0 = off. The game's newest frame is shown again, aimed where the mouse points by then, on a layer of the add-on's own over the game.");
 	ImGui::TextUnformatted("Paused while this menu is open. While it is on, a box at the top of the screen shows the game's own fps (base) and the fps shown.");
-	ImGui::TextUnformatted("Close RivaTuner / MSI Afterburner's overlay before turning this up: with it the game crashes.");
+	if (rivatuner_here())
+		ImGui::TextUnformatted("EXTRA FRAMES ARE OFF: RivaTuner (MSI Afterburner's overlay) is running and would crash the game. Close it, then restart the game.");
+	else
+		ImGui::TextUnformatted("Not with RivaTuner / MSI Afterburner's overlay running: extra frames stay off while it is.");
 	if (g_set_frame_camera == nullptr)
 	{
 		ImGui::TextUnformatted("Draw ahead: not available in this game.");
@@ -4044,6 +4103,9 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	int extra = 0;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "ExtraFps", extra))
 		g_extra_fps.store(std::clamp(extra, 0, 1000));
+	int delay = 0;
+	if (reshade::get_config_value(nullptr, "FrameWarp", "InputDelay", delay))
+		g_input_delay_ms.store(std::clamp(delay, 0, INPUT_DELAY_MOST));
 	reshade::register_event<reshade::addon_event::reshade_open_overlay>(on_open_overlay);
 	static bool started = false;
 	if (!started)
