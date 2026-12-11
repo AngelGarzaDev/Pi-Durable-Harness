@@ -39,7 +39,7 @@ import { githubReadExtension } from "./github-read.js";
 import { githubOpenExtension } from "./github-write.js";
 import { githubMergeExtension } from "./github-merge.js";
 import { githubCloseExtension } from "./github-close.js";
-import { hasGrant, loadGrants } from "./secret-grants.js";
+import { hasGrantForFolder, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
 import { isAllowed, loadAllowances } from "./push-allowlist.js";
 
@@ -113,7 +113,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
 	});
-	const granted = (conversationId: string) => hasGrant(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
+	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
+	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).
+	const granted = (conversationId: string) => hasGrantForFolder(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
 	// Allow always: a chat the person has set to push without a card (src/push-allowlist.ts).
 	const allowed = (conversationId: string) => isAllowed(loadAllowances(config.dataDir), conversationId);
 	registry.install(gitPushExtension(gitPush, granted, folderOf, allowed));

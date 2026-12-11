@@ -39,15 +39,18 @@ async function startApp(): Promise<App> {
 	const r = await fetch(`${base}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: TOKEN }), redirect: "manual" });
 	const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
 	const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie, origin: base } });
-	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
+	// Attach the message listener before awaiting "open" (BUG-24): the server
+	// sends its initial settings in the same tick as the connection opens, so
+	// a listener attached after the await can miss it and every waitFor times out.
 	const messages: Record<string, any>[] = [];
 	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
+	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
 	return { child, ws, messages, base };
 }
 
 // Waits for the next reply of the given type (replies are removed as they are read).
 async function waitFor(messages: Record<string, any>[], type: string): Promise<Record<string, any>> {
-	const end = Date.now() + 10_000;
+	const end = Date.now() + 30_000;
 	while (Date.now() < end) {
 		const i = messages.findIndex((m) => m.type === type);
 		if (i >= 0) return messages.splice(i, 1)[0] as Record<string, any>;

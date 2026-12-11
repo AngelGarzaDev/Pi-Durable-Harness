@@ -103,16 +103,19 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   is waiting for you (its sidebar dot is hidden).
 - Each chat has its own model, context limit, thinking level, maximum tool rounds and review setting.
 - **Steer** adds your message to an answer that is still in progress. It joins after the current tool step
-  finishes; the answer does not stop. The button's tooltip says the same.
+  finishes; the answer does not stop. The button's tooltip says the same. A message sent while a run is busy
+  shows as a queued card above the composer until it joins; its **Delete** button withdraws it before it
+  does, so it is never sent.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
 - **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
   tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last
   completed response's tok/s when the provider reported its duration, and ctx %
   of the chat's context limit, with the limit itself right after it (e.g. `ctx 62.0% of 200k`).
-  The percentage takes the billion-context nudge colours: amber once it reaches the gentle nudge
-  level, red at the emergency level — the same thresholds that trigger the model's compress
-  nudges, so retuning those levels retunes the colours. Hover for exact numbers, including the
-  model window.
+  The percentage is anchored on the newest response's provider-reported usage (plus an estimate for
+  anything after it), and it takes the billion-context nudge colours: amber once it reaches the gentle nudge
+  level, red at the emergency level — the same thresholds, measured the same way, that trigger the model's
+  compress nudges, so a nudge fires at the percentage the footer shows and retuning those levels retunes
+  the colours. Hover for exact numbers, including the model window.
 - **Abort** stops the current run.
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
   The question card survives reloads and chat switches, and times out after 24 hours. In the
@@ -301,6 +304,7 @@ global browser setting.
 | `AUDIO_STT_MODEL` | `citrinet-asr` | Speech-to-text model name on the audio server. |
 | `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
+| `TRUST_PROXY` | off | Set to `1` only when a reverse proxy you control sets `X-Forwarded-For`: the login and app-token rate limits then key on the first forwarded address instead of the proxy's. Leave off when clients can reach the app directly, or anyone could spoof their address to dodge the limits. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time user/group IDs the containers run as. `scripts/setup-secrets.sh` writes your real IDs into `.env`. |
 | `PDW_VERSION` | `latest` (registry) / `dev` (local build) | Legacy for manual deploys: tag used by `compose.registry.yaml` (the host updater's digest-pin template). Manual deploys pick the channel by compose filename instead — `compose.stable.yaml` or `compose.main.yaml` — with no env setting. Also stamped into built images as the version shown in Settings → About (see [Updating](#published-images-optional)). |
 | `GIT_SHA` | `unknown` | Git commit stamped into built/published images alongside `PDW_VERSION`; the `main`-channel update check compares builds by it. |

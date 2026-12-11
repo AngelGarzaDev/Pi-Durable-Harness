@@ -2,7 +2,7 @@
 // discard is idempotent, and the sweep removes only old staging folders.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, utimesSync, writeFileSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commitStaged, discardStaged, sweepStaging } from "../runner/staging.ts";
@@ -63,6 +63,17 @@ test("commitStaged refuses a destination outside the workspace or inside staging
 	const inside = commitStaged(root, staged, join(root, "proj", ".staging", ID_B), "photos");
 	assert.equal(inside.ok, false);
 	assert.equal(existsSync(join(root, "elsewhere")), false);
+});
+
+test("commitStaged refuses a symlinked destination parent (BUG-09)", () => {
+	const root = workspace();
+	const staged = stage(root, "proj", ID_A, "photos", { "a.txt": "x" });
+	mkdirSync(join(root, "real"), { recursive: true });
+	symlinkSync(join(root, "real"), join(root, "proj", "link"));
+	const r = commitStaged(root, staged, join(root, "proj", "link"), "photos");
+	assert.equal(r.ok, false);
+	assert.equal(r.ok === false && r.status, 400);
+	assert.equal(existsSync(join(root, "real", "photos")), false, "nothing lands through the symlink");
 });
 
 test("commitStaged reports a missing staged folder as 404", () => {

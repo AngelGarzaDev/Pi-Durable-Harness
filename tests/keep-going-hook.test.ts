@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeepGoingSettings, keepGoingYield } from "../src/keep-going-hook.ts";
-import { KEEP_GOING_TEXT } from "../src/keep-going.ts";
+import { KeepGoingSettings, collectUserTextsNewestFirst, keepGoingYield } from "../src/keep-going-hook.ts";
+import { KEEP_GOING_TEXT, countContinues } from "../src/keep-going.ts";
 
 test("keep-going is on by default for 1 round and saved per chat under keepGoing", () => {
 	const dir = mkdtempSync(join(tmpdir(), "kg-"));
@@ -44,4 +44,45 @@ test("keepGoingYield counts continues from the transcript and stops at the cap",
 	const texts = [KEEP_GOING_TEXT, KEEP_GOING_TEXT, "do it"];
 	assert.deepEqual(keepGoingYield({ answer: "x", userTextsNewestFirst: texts, maxContinues: 2 }), { stop: "cap" });
 	assert.deepEqual(keepGoingYield({ answer: "x", userTextsNewestFirst: texts, maxContinues: 3 }), { continue: KEEP_GOING_TEXT });
+});
+
+// BUG-06: reading only the newest 50 entries missed the real request on a tool-heavy round, so the
+// newest-first list was all continuations and the loop never stopped. The collector must page back
+// until a non-continuation user text is in hand.
+const userEntry = (text: string) => ({ kind: "pi.user", model: [{ content: text }] }) as never;
+const otherEntry = { kind: "pi.assistant", model: [{ content: "noise" }] } as never;
+
+test("collectUserTextsNewestFirst pages past a full page of continuations to the real request", async () => {
+	const page1 = { items: [...Array.from({ length: 30 }, () => userEntry(KEEP_GOING_TEXT)), ...Array.from({ length: 20 }, () => otherEntry)], next: "c2" as never };
+	const page2 = { items: [userEntry("do the thing"), userEntry(KEEP_GOING_TEXT), userEntry(KEEP_GOING_TEXT)] };
+	const pages = [page1, page2];
+	let calls = 0;
+	const texts = await collectUserTextsNewestFirst(async () => pages[calls++] as never);
+	assert.equal(calls, 2);
+	assert.equal(texts.length, 33, "assistant entries are skipped, every user text is kept newest-first");
+	assert.equal(texts[30], "do the thing");
+	assert.equal(countContinues(texts), 30);
+});
+
+test("collectUserTextsNewestFirst stops at the first page when the real request is already there", async () => {
+	let calls = 0;
+	const fetchPage = async () => {
+		calls++;
+		return { items: [userEntry("real request"), userEntry(KEEP_GOING_TEXT)], next: "c2" as never } as never;
+	};
+	const texts = await collectUserTextsNewestFirst(fetchPage);
+	assert.equal(calls, 1);
+	assert.deepEqual(texts, ["real request", KEEP_GOING_TEXT]);
+});
+
+test("collectUserTextsNewestFirst returns everything when the history runs out", async () => {
+	const pages = [
+		{ items: Array.from({ length: 5 }, () => userEntry(KEEP_GOING_TEXT)), next: "c2" as never },
+		{ items: Array.from({ length: 3 }, () => userEntry(KEEP_GOING_TEXT)) },
+	];
+	let calls = 0;
+	const texts = await collectUserTextsNewestFirst(async () => pages[calls++] as never);
+	assert.equal(calls, 2);
+	assert.equal(texts.length, 8);
+	assert.equal(countContinues(texts), 8);
 });

@@ -2,15 +2,15 @@
 // last-response tok/s), read from Pi Durable's "pi.usage" ledger document. The ledger already rides along in every
 // conversation view the server sends to the browser; this module only reads it defensively (same pattern as
 // src/working.ts) and estimates the current context size from the view window's model messages.
-// The estimate anchors on the newest assistant usage (pi-ai's estimateContextTokens — the same estimator
-// compaction uses), so it reflects folding/compaction; right after a compaction with no new response yet
-// it can be briefly stale. The tok/s rate is that newest completed response's output tokens over pi-ai's
+// The estimate anchors on the newest assistant usage (estimateTokens from billion-context/nudge.ts, which wraps
+// pi-ai's estimateContextTokens — the same estimator compaction uses, and the same one the 80%/90% nudge trigger
+// uses, so the footer % and the nudge levels measure the same thing), so it reflects folding/compaction; right
+// after a compaction with no new response yet it can be briefly stale. The tok/s rate is that newest completed response's output tokens over pi-ai's
 // per-message `durationMs` (request start to response end, set by AssistantMessageEventStream on streamed
 // responses and persisted on the message; absent on legacy/deferred messages, where the rate is null and
 // the footer simply omits it). It is display-only: derived per view, never persisted, never model context.
-import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { Message } from "@earendil-works/pi-ai";
-import { EMERGENCY_AT, GENTLE_AT } from "./billion-context/nudge.js";
+import { EMERGENCY_AT, GENTLE_AT, estimateTokens } from "./billion-context/nudge.js";
 
 export type UsageTotals = { input: number; output: number; cacheRead: number; cacheWrite: number; costUsd: number };
 // nudgeGentle/nudgeEmergency are the billion-context nudge thresholds (fractions of contextLimit), sent so the
@@ -64,7 +64,7 @@ function flattenMessages(entries: readonly StatsEntry[] | undefined): Message[] 
 function estimateFromMessages(messages: readonly Message[]): number | null {
 	if (!messages.length) return null;
 	try {
-		return estimateContextTokens(messages).tokens;
+		return estimateTokens(messages);
 	} catch {
 		return null;
 	}

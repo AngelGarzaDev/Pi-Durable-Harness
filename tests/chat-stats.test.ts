@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { usageTotals, contextTokens, chatStats, lastOutputTps, type StatsEntry } from "../src/chat-stats.ts";
-import { EMERGENCY_AT, GENTLE_AT } from "../src/billion-context/nudge.ts";
+import { EMERGENCY_AT, GENTLE_AT, estimateTokens } from "../src/billion-context/nudge.ts";
 import { chatStatsText, formatTokens, formatTps, cacheHitRate, contextLevel } from "../public/chat-stats-view.js";
 
 const usage = (over: Record<string, number> = {}) => ({
@@ -126,6 +126,16 @@ test("chatStats combines totals, context estimate and limits", () => {
 	// so retuning GENTLE_AT/EMERGENCY_AT there retunes the colours (this fails if they are ever hardcoded).
 	assert.equal(s.nudgeGentle, GENTLE_AT);
 	assert.equal(s.nudgeEmergency, EMERGENCY_AT);
+});
+
+test("the footer % and the nudge trigger measure context with the same estimator", () => {
+	// chatStats' contextTokens is exactly estimateTokens (nudge.ts) over the same messages, so an 80%
+	// footer reading is the reading at which the gentle nudge fires — no second, divergent estimator.
+	const entries = [{ model: [assistant(50_000), user("x".repeat(350))] }] as unknown as StatsEntry[];
+	const s = chatStats(undefined, entries, 100_000, 1_000_000);
+	const flat = (entries as unknown as { model: unknown[] }[]).flatMap((e) => e.model);
+	assert.equal(s.contextTokens, estimateTokens(flat as never));
+	assert.equal(s.contextTokens, 50_100);
 });
 
 test("chatStats carries the last response rate behind the footer tok/s", () => {
@@ -269,7 +279,7 @@ test("wiring: span in the actions row, view handler, server payload and PUBLIC_F
 	// The thresholds are linked, not copied: chat-stats.ts imports the nudge constants and the browser
 	// view classifies against the payload values, with no threshold numbers hardcoded in the view.
 	const stats = readFileSync(join(process.cwd(), "src/chat-stats.ts"), "utf8");
-	assert.match(stats, /import \{ EMERGENCY_AT, GENTLE_AT \} from "\.\/billion-context\/nudge\.js"/);
+	assert.match(stats, /import \{ EMERGENCY_AT, GENTLE_AT, estimateTokens \} from "\.\/billion-context\/nudge\.js"/);
 	assert.match(stats, /nudgeGentle: GENTLE_AT/);
 	assert.match(stats, /nudgeEmergency: EMERGENCY_AT/);
 	const view = readFileSync(join(process.cwd(), "public/chat-stats-view.js"), "utf8");
