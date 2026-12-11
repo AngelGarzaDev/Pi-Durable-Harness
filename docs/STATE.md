@@ -842,3 +842,6 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   then says "done". Live run has not happened yet. PR #251
   untouched; prod 8787/8790 untouched by agents; no avc code on
   main.
+
+## Summary (agent_d, 2026-12-11) — origin/main merged into feat; live Meta Ember run still pending key placement
+Merged origin/main 817b45a (PRs #252-#256: PR #91 record, per-chat internet toggle PR #253, github_close PR #255) into feat/agent-vcs via agent/d-avc-merge-main-817b45a (merge 1e9f36e, feat merge 7524a7f) per WORKFLOW periodic-merge rule. Only conflicts were shared docs (NOTES/PLAN/STATE), resolved keeping both sides; src/harness.ts auto-merged keeping both the AVC recording install (AVC_RECORDING) and githubCloseExtension. Targeted tests tests/avc.test.ts + runner-avc + avc-harness + chat-internet + github-close: 50/50 pass. Meta key re-probed same day: /run/secrets/meta_api_key absent, no credentials file in workspace, portal secret meta_api_key still not set on htpc — the live muse-ember-1.1 run remains pending the user's GUI placement (chosen route) or a portal secret set. No avc code to main; production untouched.
