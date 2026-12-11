@@ -30,6 +30,27 @@ test("queuedMessages reads steer and followUp items in order, with numeric ids",
 	);
 });
 
+// A background delegate's reporter post (delegateReportText in src/delegate/tool.ts) is tagged
+// delegateReport and its submission id is withheld, so the browser card says "subagent response"
+// and offers no Delete — deleting would withdraw the answer before the parent agent receives it.
+// Ordinary user messages keep their id and no tag, even ones mentioning subagents mid-text.
+test("queuedMessages tags background-delegate reports and withholds their id", () => {
+	assert.deepEqual(
+		queuedMessages(docs({
+			items: [
+				{ id: 21, mode: "followUp", content: "[Background subagent researcher finished] Run run-t1, child chat 7.\n\nTHE ANSWER" },
+				{ id: 22, mode: "followUp", content: "[Background subagent oracle timeout] Run run-t2. Timed out." },
+				{ id: 23, mode: "followUp", content: "my own follow-up about a [Background subagent researcher finished] story" },
+			],
+		})),
+		[
+			{ text: "[Background subagent researcher finished] Run run-t1, child chat 7.\n\nTHE ANSWER", kind: "followUp", delegateReport: true },
+			{ text: "[Background subagent oracle timeout] Run run-t2. Timed out.", kind: "followUp", delegateReport: true },
+			{ text: "my own follow-up about a [Background subagent researcher finished] story", kind: "followUp", id: 23 },
+		],
+	);
+});
+
 test("queuedMessages skips write items, odd shapes, and empty text without throwing", () => {
 	assert.deepEqual(queuedMessages(undefined), []);
 	assert.deepEqual(queuedMessages({}), []);
