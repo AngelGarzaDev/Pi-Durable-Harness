@@ -166,4 +166,57 @@ describe("avc git-export (T3.6)", () => {
     expect(caught).toMatchObject({ code: "usage", exitCode: 1 });
     git(wt, "reset", "--hard", res.head);
   });
+
+  it("--push exports to a bare remote branch and stamps pushed_at", async () => {
+    root = mkdtempSync(join(tmpdir(), "avc-gitexport-push-"));
+    store = join(root, "store");
+    initStore(store);
+    wt = join(root, "wt");
+    mkdirSync(wt, { recursive: true });
+    git(wt, "init", "--initial-branch=main");
+    git(wt, "config", "user.email", "agent_d@avc.local");
+    git(wt, "config", "user.name", "agent_d");
+    write(join(wt, "a.txt"), A);
+    git(wt, "add", "-A");
+    git(wt, "commit", "-m", "initial");
+    const c0 = git(wt, "rev-parse", "HEAD");
+
+    const bare = join(root, "bare.git");
+    execFileSync("git", ["init", "--bare", bare], { encoding: "utf8" });
+    const gitBare = (...args: string[]): string =>
+      execFileSync("git", ["--git-dir", bare, ...args], { encoding: "utf8" }).trim();
+    git(wt, "remote", "add", "origin", bare);
+
+    const imported = importTree(store, wt, { gitSha: c0 });
+    expect(exportedRow(imported.snapshotId)?.commit_sha).toBe(c0);
+    expect(exportedRow(imported.snapshotId)?.pushed_at).toBeNull();
+
+    const wsOne = join(root, "one");
+    createWorkspace(store, { name: "one", actor: "agent_d", path: wsOne });
+    write(join(wsOne, "a.txt"), "line1\nONE\nline3\n");
+    await land(wsOne, "one");
+
+    const res = exportMain(store, wt, { actor: "agent_d", push: true, branch: "avc-trial" });
+    expect(res.exported).toHaveLength(1);
+    const e = res.exported[0]!;
+    expect(e.pushed).toBe(true);
+    expect(e.commitSha).toBe(res.head);
+    expect(exportedRow(e.snapshotId)?.pushed_at).toBeTypeOf("string");
+    // The import-root row is stamped too (it was exported but never pushed).
+    expect(exportedRow(imported.snapshotId)?.pushed_at).toBeTypeOf("string");
+
+    expect(gitBare("rev-parse", "avc-trial")).toBe(res.head);
+    expect(gitBare("log", "--format=%s", "avc-trial").split("\n")).toEqual([
+      "avc: land one (#1)",
+      "initial",
+    ]);
+    expect(gitBare("show", "avc-trial:a.txt")).toBe("line1\nONE\nline3");
+    expect(git(wt, "status", "--porcelain")).toBe("");
+
+    // Re-export with --push is a no-op and keeps the stamp.
+    const again = exportMain(store, wt, { actor: "agent_d", push: true, branch: "avc-trial" });
+    expect(again.exported).toEqual([]);
+    expect(again.head).toBe(res.head);
+    expect(exportedRow(e.snapshotId)?.pushed_at).toBeTypeOf("string");
+  });
 });
