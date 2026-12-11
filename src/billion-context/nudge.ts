@@ -14,13 +14,16 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
+import { formatRulesForPrompt, rulesState } from "./rules.js";
 
-/** Every committed entry of the conversation, read through the hook API (paged). */
+/** Every committed entry of the conversation, oldest first, read through the hook API (paged).
+ *  The hook API defaults to newest-first; ascending is required so ref assignment and rule
+ *  replay (adds before their removes) follow transcript order. */
 export async function allEntriesVia(api: HookApi, context: Context): Promise<EntryRecord[]> {
 	const out: EntryRecord[] = [];
 	let cursor: Cursor | undefined;
 	for (let i = 0; i < 10_000; i++) {
-		const page = await api.entries({}, 500, cursor, context);
+		const page = await api.entries({ order: "ascending" }, 500, cursor, context);
 		out.push(...page.items);
 		if (!page.next || page.items.length === 0) break;
 		cursor = page.next;
@@ -83,22 +86,32 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 		hook(GenerationTask, {
 			beforeRequest: async (request, api, context) => {
 				const parts: string[] = [];
-				const refs = assignEntryRefs(await allEntriesVia(api, context));
+				const entries = await allEntriesVia(api, context);
+				const refs = assignEntryRefs(entries);
 				const folds = activeFolds(request.messages);
+				// The ref-range note is gated on a fold reminder or a compress nudge only (see below);
+				// a rules-only note must never drag in ref bookkeeping.
+				let foldOrNudge = false;
 				if (folds.length) {
+					foldOrNudge = true;
 					const list = folds.map((f) => `${f.first}–${f.last}`).join(", ");
 					parts.push(
 						`Folded ranges in this context: ${list}. If the user asks for the exact earlier wording, or you need a folded detail, call decompress with ref set to the first ref of that range before answering.`,
 					);
 				}
+				const rules = rulesState(entries).rules;
+				if (rules.length) parts.push(formatRulesForPrompt(rules));
 				const limit = contextLimit(Number(api.conversationId));
 				if (limit !== undefined && limit > 0) {
 					const text = nudgeText(estimateTokens(request.messages), limit);
-					if (text !== undefined) parts.push(text);
+					if (text !== undefined) {
+						foldOrNudge = true;
+						parts.push(text);
+					}
 				}
 				if (parts.length === 0) return undefined;
 				// Only now (a fold reminder or a nudge is present) is the ref range relevant to this request.
-				if (refs.ordered.length > 0) parts.push(refNoteText(validRefRange(refs.ordered.length)));
+				if (foldOrNudge && refs.ordered.length > 0) parts.push(refNoteText(validRefRange(refs.ordered.length)));
 				const note: Message = { role: "user", content: [{ type: "text", text: `[billion-context] ${parts.join(" ")}` }], timestamp: Date.now() };
 				return { messages: [...request.messages, note] };
 			},
