@@ -1,5 +1,8 @@
 # STATE
 
+## Summary (agent_d, 2026-12-11) — feat merged origin/main 20c3265 (PR #262 docs only); live Meta run still pending key
+Merged origin/main through 20c3265 into feat/agent-vcs (a12d4cd; NOTES/STATE conflicts kept both sides). Nothing else changed: typecheck gate cleared on main (PR #260), htpc pinned typecheck clean at b2d275f, targeted htpc retest hung/killed inconclusive. Live `muse-ember-1.1` AVC-recording test still NOT run — Meta key still absent to agent-run processes; needs user placement (GUI store in a hand-deployed test stack, or `portal secret set meta_api_key`) then say done. origin/feat/agent-vcs fast-forward is still the user's command (tool pushes only `agent/*`). Production 8787/8790 untouched.
+
 ## Summary (agent_d, 2026-12-11) — htpc pinned typecheck clean at main b2d275f; targeted htpc retest hung (killed, inconclusive); live Meta run still pending key
 After PR #260 + PR #261, htpc `~/avc-checkout` reset to origin/main b2d275f: pinned `npm run typecheck` exit 0 (both tsconfigs) — the turn-limit gate stays cleared on current main. Targeted htpc rerun (`tsx --test tests/turn-limit.test.ts tests/turn-limit-loop.test.ts tests/chat-stats.test.ts`, background) reached 27 ok / 0 not-ok then hung with no TAP summary (child alive, log static); killed both PIDs — inconclusive on htpc, not chased (local targeted turn-limit tests pass at 2d7c908; full app suite on htpc was 951 pass / 0 fail / 1 skipped at 0e3de68). Meta key re-probed: still absent (`/run/secrets/meta_api_key` absent on htpc, portal secret not set) — live `muse-ember-1.1` AVC-recording test still needs the user to place the key (GUI store in a hand-deployed test stack, or `portal secret set meta_api_key`) and say done. Production 8787/8790 untouched.
 
