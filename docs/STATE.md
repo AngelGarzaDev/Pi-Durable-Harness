@@ -686,3 +686,38 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   provider chat; piagent LLM login; htpc GitHub push credential;
   optional ff of `origin/feat/agent-vcs`; T3.8 sign-off. PR #251
   untouched; prod 8787/8790 untouched; `origin/main` untouched.
+
+## agent_d — htpc host tests with passwordless sudo (2026-12-10)
+
+- `piagent` now has passwordless sudo on htpc (`sudo -n id` → root;
+  the documented `sudo -n zfs`/`zpool` wrapper path is unchanged).
+  Host test reruns at `ae2f90a` (`~/avc-checkout`): root app tests
+  `tests/avc.test.ts` + `tests/runner-avc.test.ts` +
+  `tests/avc-harness.test.ts` + `tests/runner-http.test.ts` exit 0;
+  `runner-http` alone reports 12 pass / 0 fail, confirming its
+  container failures are sandbox-only (runner cannot start in the
+  container), not regressions.
+- Real-ZFS integration: `AVC_ZFS_IT=1 AVC_ZFS_PARENT=faststore/avc
+  AVC_ZFS_BIN=~/bin/sudo-zfs vitest run test/zfs.test.ts` → 9/9 pass
+  including the clone-seeded scratch test; no `it-` datasets left
+  (only the pre-existing `faststore/avc/{main,store,test,ws/trial1-3}`
+  from the earlier trial setup remain).
+- Full agent-vcs vitest on htpc at `ae2f90a`, run as `piagent`:
+  23 files, 174 passed, 1 skipped (175) — same total as the earlier
+  host run (the pivot touched app/runner code, not agent-vcs).
+- API key for a real-model run: still needed, and sudo does not
+  replace it. `piagent`'s `~/.pi/agent/auth.json` is still 2 bytes
+  (`pi auth check --provider openai` → not_ready). The key must be
+  placed by the user in their own terminal, never in chat:
+  `ssh piagent@192.168.1.30`, then `pi auth login <provider>` and
+  paste at the prompt (stored in `auth.json`, mode 0600), verify
+  with `pi auth check --provider <p>`, then say "done". Alternative:
+  `portal secret set llm_api_key` in the user's own terminal and
+  the assistant injects it per-run, redacted. The Pi Durable GUI
+  secret store does not feed the htpc `pi` CLI.
+- Still gated: the real-model deployed test-stack run (needs the
+  login above plus a user hand-restart of a test stack with
+  `AVC_RECORDING=1`); htpc GitHub push credential for `avc-trial`
+  exports; optional ff of `origin/feat/agent-vcs`; T3.8 sign-off.
+  PR #251 untouched; prod 8787/8790 untouched; `origin/main`
+  untouched.
