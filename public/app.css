@@ -162,20 +162,19 @@ dialog h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 #wsfooter { position: sticky; bottom: -1rem; margin: 1rem -1rem -1rem; padding: .75rem 1rem; background: var(--surface); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 #wsfooter .muted { font-size: .85rem; }
 /* Folder (workspace) settings: grouped sections instead of one flat list. */
-#wsdlg { width: min(46rem, 94vw); text-align: left; overflow-y: auto; }
-#wsdlg .ws-head { margin-bottom: .75rem; }
-#wsdlg .ws-head h2 { margin-bottom: .3rem; }
-#wsdlg .ws-head .muted { margin: 0; }
+.ws-panel .ws-head { margin-bottom: .75rem; }
+.ws-panel .ws-head h2 { margin-bottom: .3rem; }
+.ws-panel .ws-head .muted { margin: 0; }
 .ws-section { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: .75rem .9rem; margin: 0 0 .75rem; }
 .ws-section > h3 { font-size: .95rem; margin: 0 0 .35rem; }
-.ws-section > .hint, #wsdlg .ws-section > .muted { font-size: .85rem; margin: 0 0 .6rem; }
+.ws-section > .hint, .ws-panel .ws-section > .muted { font-size: .85rem; margin: 0 0 .6rem; }
 .ws-section .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
 .ws-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .9rem; }
 .ws-grid label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .ws-section fieldset { margin: 0 0 .6rem; }
 .ws-section fieldset legend { font-weight: 600; padding: 0 .25rem; }
-.ws-check, #wsdlg .ws-section > label[title] { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--line); }
-.ws-check input, #wsdlg .ws-section > label[title] input { margin-top: .25rem; }
+.ws-check, .ws-panel .ws-section > label[title] { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--line); }
+.ws-check input, .ws-panel .ws-section > label[title] input { margin-top: .25rem; }
 .ws-check .muted { font-size: .85rem; }
 .wsmcp-row { display: flex; gap: .4rem; align-items: center; padding: .2rem 0; }
 @media (max-width: 40rem) { .ws-grid { grid-template-columns: 1fr; } }

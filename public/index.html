@@ -4,61 +4,6 @@
 <meta name="pdw-build" content="__BUILD__">
 <title>Pi Durable</title>
 <link rel="stylesheet" href="app.css">
-<dialog id="wsdlg" aria-labelledby="wstitle">
-  <div class="ws-head">
-    <h2 id="wstitle">Workspace</h2>
-    <p class="muted">Defaults for every chat in this folder. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
-  </div>
-  <form id="wscfgform">
-    <section class="ws-section" aria-labelledby="wsmodel-h">
-      <h3 id="wsmodel-h">Model and limits</h3>
-      <p class="muted hint">These override the global Settings for chats in this folder only.</p>
-      <div class="ws-grid">
-        <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
-        <label>Thinking <select id="wsthinking"></select></label>
-        <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="global"></label>
-        <label title="Tool rounds per round. With Keep going on, a round that reaches this limit is checked and may continue within the keep-going limit.">Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="global"></label>
-      </div>
-    </section>
-    <section class="ws-section" aria-labelledby="wsaccess-h">
-      <h3 id="wsaccess-h">Tools and access</h3>
-      <p class="muted hint">What chats in this folder may use. Changes apply from the next request.</p>
-      <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
-      <label class="ws-check"><input type="checkbox" id="wsvoice"> <span>Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</span></label>
-      <label class="ws-check"><span>Scope <select id="wsscope"><option value="folder">This folder only</option><option value="workspace">Whole workspace</option></select></span> <span>Chats in this folder stay in this folder only, or may use the whole workspace (the parent folder and every other folder).</span></label>
-      <label class="ws-check" title="When on, chats in this folder reach the internet through the filtered egress proxy. The browser tool follows this same switch. Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl) through the filtered egress proxy. Off (default): no network at all, not even other containers. The browser tool follows this same switch.</span></label>
-      <label class="ws-check" title="When on, git_push from every chat in this folder sends non-main branches without an approval card (main always asks; the fast-forward check still runs and each result shows in the transcript). Changing it needs the app token unlocked in Settings first: a locked save that changes it is refused."><input type="checkbox" id="wspushallow"> <span>Pushes without asking: every chat in this folder may push non-main branches without asking. Off (default): every push shows an approval card.</span></label>
-    </section>
-    <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
-  </form>
-  <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
-    <h3 id="wsrules-h">Rules — AGENTS.md in this folder</h3>
-    <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count below is only a guide.</p>
-    <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
-    <div class="row"><span id="wsagentscount" class="muted" aria-live="polite"></span></div>
-    <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg"></span></div>
-  </form>
-  <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
-    <h3 id="wsfiles-h">Files — upload to this workspace</h3>
-    <p class="muted">Files are saved in the workspace folder. If a name is taken, it is saved as name-2, name-3 and so on. No size limit per file. A folder keeps its structure inside the workspace folder; files that already exist get the -2 names.</p>
-    <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg"></span></div>
-    <div class="row"><label>Folder <input type="file" id="wsuploaddir" webkitdirectory multiple></label> <button type="button" class="uploadcancel" hidden>Cancel upload</button></div>
-  </form>
-  <section class="ws-section" aria-labelledby="wsrename-h">
-    <h3 id="wsrename-h">Rename this folder</h3>
-    <p class="muted" id="wsrenamehint">Renames /workspace/<folder>. Its files, chats and settings move with it, so everything keeps working under the new name. You can rename it back any time.</p>
-    <div class="row"><label>New name <input type="text" id="wsnewname" maxlength="64" autocomplete="off" data-form-type="other" data-lpignore="true"></label> <button type="button" id="wsrename">Rename folder</button> <span id="wsrenamemsg"></span></div>
-  </section>
-  <section class="ws-section" aria-labelledby="wsdelete-h">
-    <h3 id="wsdelete-h">Delete this folder</h3>
-    <p class="muted" id="wsdeletehint">Deletes /workspace/<folder> and everything in it. Chats in this folder are hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.</p>
-    <div class="row"><button type="button" id="wsdelete">Delete this folder…</button> <span id="wsdeletemsg"></span></div>
-  </section>
-  <div id="wsfooter">
-    <span class="muted">Save applies the settings and AGENTS.md above. Uploads start as soon as you choose a file.</span>
-    <span class="wsfoot-buttons"><button type="button" id="wssaveall">Save</button> <button type="button" id="wsclose">Close</button></span>
-  </div>
-</dialog>
 <aside id="chats">
   <div id="brandrow"><span id="branddot" data-state="off"></span><span id="brandname">Pi Durable</span><button type="button" id="railbtn" class="ghost" aria-pressed="false" title="Collapse chats bar to a rail">«</button></div>
   <input id="chatsearch" type="search" placeholder="Search chats" aria-label="Search chats">
@@ -113,6 +58,8 @@
       <button type="button" data-section="machines">Remote machines</button>
       <button type="button" data-section="mcp">MCP servers</button>
       <button type="button" data-section="secrets">Secrets</button>
+      <div class="settings-nav-heading">Folders</div>
+      <button type="button" data-section="folders">Folders</button>
       <div class="settings-nav-heading">App</div>
       <button type="button" data-section="about">About</button>
       <button type="button" id="logout" class="linkish">Sign out</button>
@@ -259,6 +206,65 @@
             <span id="secretsmsg" class="muted"></span>
           </form>
         </fieldset>
+      </section>
+      <section data-panel="folders" class="settings-panel ws-panel" hidden>
+        <label>Folder <select id="wsfolderselect"></select></label>
+        <p id="wsfolderempty" class="muted" hidden>No folder is selected — pick a folder above first. If none are listed, create a chat in a folder (or open one from the sidebar), then pick it here.</p>
+        <div id="wsfolderbody" hidden>
+          <div class="ws-head">
+            <h2 id="wstitle">Workspace</h2>
+            <p class="muted">Defaults for every chat in this folder. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
+          </div>
+          <form id="wscfgform">
+            <section class="ws-section" aria-labelledby="wsmodel-h">
+              <h3 id="wsmodel-h">Model and limits</h3>
+              <p class="muted hint">These override the global Settings for chats in this folder only.</p>
+              <div class="ws-grid">
+                <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
+                <label>Thinking <select id="wsthinking"></select></label>
+                <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="Use global"></label>
+                <label title="Tool rounds per round. With Keep going on, a round that reaches this limit is checked and may continue within the keep-going limit.">Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="Use global"></label>
+              </div>
+            </section>
+            <section class="ws-section" aria-labelledby="wsaccess-h">
+              <h3 id="wsaccess-h">Tools and access</h3>
+              <p class="muted hint">What chats in this folder may use. Changes apply from the next request.</p>
+              <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
+              <label class="ws-check"><input type="checkbox" id="wsvoice"> <span>Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</span></label>
+              <label class="ws-check"><span>Scope <select id="wsscope"><option value="folder">This folder only</option><option value="workspace">Whole workspace</option></select></span> <span>Chats in this folder stay in this folder only, or may use the whole workspace (the parent folder and every other folder).</span></label>
+              <label class="ws-check" title="When on, chats in this folder reach the internet through the filtered egress proxy. The browser tool follows this same switch. Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl) through the filtered egress proxy. Off (default): no network at all, not even other containers. The browser tool follows this same switch.</span></label>
+              <label class="ws-check" title="When on, git_push from every chat in this folder sends non-main branches without an approval card (main always asks; the fast-forward check still runs and each result shows in the transcript). Changing it needs the app token unlocked in Settings first: a locked save that changes it is refused."><input type="checkbox" id="wspushallow"> <span>Pushes without asking: every chat in this folder may push non-main branches without asking. Off (default): every push shows an approval card.</span></label>
+            </section>
+            <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
+          </form>
+          <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
+            <h3 id="wsrules-h">Rules — AGENTS.md in this folder</h3>
+            <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count below is only a guide.</p>
+            <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
+            <div class="row"><span id="wsagentscount" class="muted" aria-live="polite"></span></div>
+            <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg"></span></div>
+          </form>
+          <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
+            <h3 id="wsfiles-h">Files — upload to this workspace</h3>
+            <p class="muted">Files are saved in the workspace folder. If a name is taken, it is saved as name-2, name-3 and so on. No size limit per file. A folder keeps its structure inside the workspace folder; files that already exist get the -2 names.</p>
+            <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg"></span></div>
+            <div class="row"><label>Folder <input type="file" id="wsuploaddir" webkitdirectory multiple></label> <button type="button" class="uploadcancel" hidden>Cancel upload</button></div>
+          </form>
+          <section class="ws-section" aria-labelledby="wsrename-h">
+            <h3 id="wsrename-h">Rename this folder</h3>
+            <p class="muted" id="wsrenamehint">Renames /workspace/<folder>. Its files, chats and settings move with it, so everything keeps working under the new name. You can rename it back any time.</p>
+            <div class="row"><label>New name <input type="text" id="wsnewname" maxlength="64" autocomplete="off" data-form-type="other" data-lpignore="true"></label> <button type="button" id="wsrename">Rename folder</button> <span id="wsrenamemsg"></span></div>
+          </section>
+          <section class="ws-section" aria-labelledby="wsdelete-h">
+            <h3 id="wsdelete-h">Delete this folder</h3>
+            <p class="muted" id="wsdeletehint">Deletes /workspace/<folder> and everything in it. Chats in this folder are hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.</p>
+            <div class="row"><button type="button" id="wsdelete">Delete this folder…</button> <span id="wsdeletemsg"></span></div>
+          </section>
+          <div id="wsfooter">
+            <span class="muted">Save applies the settings and AGENTS.md above. Uploads start as soon as you choose a file.</span>
+            <span class="wsfoot-buttons"><button type="button" id="wssaveall">Save</button> <button type="button" id="wsclose">Close</button></span>
+          </div>
+        </div>
       </section>
       <section class="settings-panel" data-panel="about" id="aboutpanel" hidden>
         <h3>About Pi Durable</h3>
