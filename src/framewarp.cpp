@@ -1028,12 +1028,17 @@ static void *on_set_frame_camera(void *frame, void *camera)
 static const float AHEAD_MOST = 3.0f;
 // How far ahead without a file that says: half of the time to the screen.
 static const float AHEAD_DEFAULT = 0.5f;
-// RivaTuner Statistics Server (MSI Afterburner's overlay) draws on every swap chain of the program, the add-on's own
-// layer too, and the game then crashes (a breakpoint in dxgi.dll on the layer's thread). With it in the program there
-// are no extra frames.
-static bool rivatuner_here()
+// Programs that hook every swap chain of the game to draw on it or to record it take the add-on's own layer for one
+// of the game's: they make a D3D11-on-12 device for it (D3D11On12CreateDevice, on the layer's thread, in its present)
+// and the game then crashes with a breakpoint in dxgi.dll. Seen with RivaTuner Statistics Server (MSI Afterburner's
+// overlay) and with OBS's game capture. With one of them in the program there are no extra frames. (Its name, or null.)
+static const char *layer_breaker()
 {
-	return GetModuleHandleW(L"RTSSHooks64.dll") != nullptr;
+	if (GetModuleHandleW(L"RTSSHooks64.dll") != nullptr)
+		return "RivaTuner (MSI Afterburner's overlay)";
+	if (GetModuleHandleW(L"graphics-hook64.dll") != nullptr)
+		return "OBS's game capture";
+	return nullptr;
 }
 static void set_ahead(float share)
 {
@@ -2794,12 +2799,12 @@ static DWORD WINAPI over_thread(void *)
 		MSG message;
 		while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
 			DispatchMessageW(&message);
-		const bool rivatuner = g_extra_fps.load() > 0 && rivatuner_here();
-		static bool said_rivatuner = false;
-		if (rivatuner && !said_rivatuner)
-			say("Frame Warp extra: RivaTuner is in the game (RTSSHooks64.dll): no extra frames, the game would crash");
-		said_rivatuner = rivatuner;
-		const int fps = rivatuner ? 0 : g_extra_fps.load();
+		const char *const breaker = g_extra_fps.load() > 0 ? layer_breaker() : nullptr;
+		static const char *said_breaker = nullptr;
+		if (breaker != nullptr && breaker != said_breaker)
+			say("Frame Warp extra: %s is hooked into the game: no extra frames, the game would crash", breaker);
+		said_breaker = breaker;
+		const int fps = breaker != nullptr ? 0 : g_extra_fps.load();
 		const HWND game = g_game_window.load();
 		// Only over the game while it is played: not off, not behind another window, not with ReShade's menu open (that is drawn on the game's own frames).
 		if (fps <= 0 || done == nullptr || !g_on.load() || g_gave_up.load() || g_menu_open.load() || game == nullptr || GetForegroundWindow() != GetAncestor(game, GA_ROOT) ||
@@ -4036,10 +4041,10 @@ static void draw_settings(reshade::api::effect_runtime *)
 	}
 	ImGui::TextUnformatted("0 = off. The game's newest frame is shown again, aimed where the mouse points by then, on a layer of the add-on's own over the game.");
 	ImGui::TextUnformatted("Paused while this menu is open. While it is on, a box at the top of the screen shows the game's own fps (base) and the fps shown.");
-	if (rivatuner_here())
-		ImGui::TextUnformatted("EXTRA FRAMES ARE OFF: RivaTuner (MSI Afterburner's overlay) is running and would crash the game. Close it, then restart the game.");
+	if (const char *const breaker = layer_breaker())
+		ImGui::Text("EXTRA FRAMES ARE OFF: %s is hooked into the game and would crash it. Close it, then restart the game.", breaker);
 	else
-		ImGui::TextUnformatted("Not with RivaTuner / MSI Afterburner's overlay running: extra frames stay off while it is.");
+		ImGui::TextUnformatted("Not with RivaTuner / MSI Afterburner's overlay or OBS's game capture running: extra frames stay off while they are.");
 	if (g_set_frame_camera == nullptr)
 	{
 		ImGui::TextUnformatted("Draw ahead: not available in this game.");

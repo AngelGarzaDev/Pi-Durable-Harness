@@ -90,6 +90,10 @@ Get-FileHash nvngx_latewarp.dll
 
 The add-on was written against v310.7.0, SHA-256 `4CD075C1602458F731480DB39C8C84965FB15C36E77C5ECC3304A6C199A893D2` (THE FINALS, 10 December 2026). A newer game build may ship a newer runtime, which may or may not behave the same.
 
+## Or download it built
+
+The [releases page](https://github.com/chasmlol/reflex2-framewarp-reshade/releases) has `FrameWarp.addon64` already built. You still need `nvngx_latewarp.dll` from THE FINALS (step 1); skip step 2.
+
 ## 2. Build
 
 ```powershell
@@ -164,7 +168,7 @@ What to expect, measured on an RTX 5090 at 2560x1440:
 
 Known problems:
 
-- **Not with RivaTuner Statistics Server (MSI Afterburner's overlay).** It draws on the add-on's window too and the game crashes. While it is hooked into the game, extra frames stay off and the menu says so. Close it, then restart the game.
+- **Not with RivaTuner Statistics Server (MSI Afterburner's overlay) or OBS's game capture.** Both hook every swap chain in the game, the add-on's window included, and the game crashes ([issue 1](https://github.com/chasmlol/reflex2-framewarp-reshade/issues/1)). While either is hooked into the game, extra frames stay off and the menu says so. Close it, then restart the game. In OBS, Display Capture or Window Capture do not hook the game and can be used instead of Game Capture. Other overlays and recorders that hook the game the same way may crash it too; only these two have been seen. Steam's overlay and NVIDIA's were loaded during testing without a crash.
 - ReShade's menu and effects are drawn on the game's own frames, which are under the window. Extra frames pause while ReShade's menu is open.
 - Only 8-bit and 10-bit swap chain formats are handled; with any other, extra frames stay off.
 - Borderless or windowed only; exclusive fullscreen has not been tried.
