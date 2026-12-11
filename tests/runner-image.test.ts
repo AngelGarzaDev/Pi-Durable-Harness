@@ -7,6 +7,14 @@
 //   binary with effective caps ("Unexpected capabilities but not setuid"), compose's
 //   no-new-privileges would block the cap anyway, and exec of the file-cap binary fails with
 //   EPERM when SYS_ADMIN is not in the bounding set. Reverted.
+// - 2026-12-11 (TrueNAS prod broken after the Phase 5/6 merge): the shipped seccomp profile
+//   copied Docker's default verbatim, including its CAP_SYS_ADMIN-gated mount/clone/unshare entry
+//   and its conditional clone entries (clone allowed only without namespace flags). The runner is
+//   cap_drop ALL, so Docker never loaded the gated entry: bwrap failed namespace creation, the
+//   startup probe cached unavailable, and every bash/file op was refused. Pre-merge prod survived
+//   because it used seccomp=unconfined. Reproduced on htpc in a non-privileged cap_drop ALL
+//   container: shipped profile and Docker default both fail the probe argv; seccomp=unconfined
+//   passes; the fixed profile passes the probe plus node/git inside the sandbox.
 // - Docker's default AppArmor profile (docker-default, confirmed via docker inspect + aa-status)
 //   blocks namespace creation for container processes. A one-off container with a cap-free bwrap
 //   copy + apparmor=unconfined + seccomp=unconfined printed "sandbox-ok".
@@ -47,6 +55,26 @@ test("Phase 5: shipped seccomp profile is Docker's default plus the calls bubble
 	}
 });
 
+test("seccomp mount/clone/unshare entry is not caps-gated and clone has no namespace-flag condition (2026-12-11 prod regression)", () => {
+	// Docker only loads an entry whose includes.caps names a capability the container actually has.
+	// The runner is cap_drop ALL, so a CAP_SYS_ADMIN-gated mount/clone/unshare entry is dead letter:
+	// mount returns EPERM and bwrap cannot create namespaces (verified by strace on htpc).
+	const profile = JSON.parse(readFileSync(join(repoRoot, "deploy/seccomp-runner.json"), "utf8")) as {
+		syscalls?: { names?: string[]; action?: string; args?: unknown[]; includes?: { caps?: string[] }; excludes?: { caps?: string[] } }[];
+	};
+	const syscalls = profile.syscalls ?? [];
+	const mountEntry = syscalls.find((s) => (s.names ?? []).includes("mount") && (s.names ?? []).includes("unshare"));
+	assert.ok(mountEntry, "profile has a mount+unshare entry");
+	assert.doesNotMatch(JSON.stringify(mountEntry.includes?.caps ?? []), /CAP_SYS_ADMIN/, "mount/clone/unshare entry must not be gated on CAP_SYS_ADMIN (runner is cap_drop ALL)");
+	const conditionalClone = syscalls.filter((s) => {
+		const n = s.names ?? [];
+		return n.length === 1 && n[0] === "clone" && Array.isArray(s.args) && s.args.length > 0;
+	});
+	assert.equal(conditionalClone.length, 0, "no conditional clone entries (Docker's default allows clone only without namespace flags, which blocks bwrap's user namespace)");
+	// clone3 stays ERRNO for containers without CAP_SYS_ADMIN: glibc then falls back to clone(),
+	// which the ungated entry allows. Allowing clone3 broke fork in the verified container matrix.
+	assert.ok(syscalls.some((s) => s.action === "SCMP_ACT_ERRNO" && (s.names ?? []).includes("clone3")), "clone3 ERRNO fallback entry kept");
+});
 test("Dockerfile does not set a file capability on bwrap (bwrap refuses non-setuid caps)", () => {
 	// The word may appear in a comment explaining the reverted approach; what must not appear is an
 	// actual setcap invocation (a RUN or && line). Comment lines start with #.
