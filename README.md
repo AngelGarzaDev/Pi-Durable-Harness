@@ -24,7 +24,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 | 🤖 **Any provider, per chat** | Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat — plus context limit, **thinking level**, turn limit and optional **answer review** (a second model checks each reply, one retry). |
 | 🔌 **MCP everything** | Add your own MCP servers (stdio in the runner, HTTP in the app); built-in **web search/fetch**; per-host **SSH** servers for remote machines; opt-in **REA** static analysis for JavaScript/Electron apps; opt-in **Android** Gradle build/test (build-only, no device/emulator). |
 | 🔁 **Keeps going, folds context** | The **keep-going** loop continues a run until the model signals `DONE` (on by default, 1 extra round), and **fold context** lets the model compress older history into summaries instead of losing it. |
-| 🤝 **Subagents** | A chat can switch on **Delegates** (Chat options, off by default): the model hands a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child chat with the same tools and permissions — except creating subagents of its own. Running subagents show above the composer, and every delegate row in the transcript can open the subagent's chat. |
+| 🤝 **Subagents** | **Delegates** are on by default (Chat options, per chat): the model hands a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child chat with the same tools and permissions — except creating subagents of its own. A global **Max subagents** setting (Settings > General, default 4) caps how many run at once across all chats, and a delegate can run in the background with its answer posted back when it finishes. Running subagents show above the composer, and every delegate row in the transcript can open the subagent's chat. |
 | 🗣️ **Ask, schedule, notify** | The model can park on a question card and wait for your answer; prompt a chat **on a schedule**; **steer** a running answer; working chats spin in the sidebar, and a question or push awaiting you blinks there (even in the open chat, until you answer it) and can raise a browser notification. |
 | 🔐 **Secrets stay secrets** | Token sign-in with lockout. Browser-entered secrets are AES-256-GCM encrypted, write-only and audited; per-folder grants decide which folders may use them (e.g. the GitHub tools). Git pushes always show an approval card — `main` always asks. |
 | 🎙️ **Voice (optional)** | Speak your prompts and have replies read aloud, via an audio.cpp server you run yourself. Also speaks Home Assistant: an OpenAI-compatible endpoint with its own revocable API keys. |
@@ -198,13 +198,24 @@ Credit and licence: [billion-context](https://github.com/ranxianglei/billion-con
 
 ### Subagents (delegates)
 
-Off by default; tick **Delegates** in Chat options for a chat and the model gains a `delegate` tool.
+Off by default no longer applies — delegates are **on by default**; untick **Delegates** in Chat options for a chat to turn them off for that chat, and the model gains the `delegate` tool while they are on.
 It hands a self-contained task to a subagent — reviewer, researcher, planner or oracle — in a fresh
 child conversation with a clean context. The subagent inherits the parent chat's model, tools and
 permissions exactly, except it cannot create subagents of its own. Independent delegate calls in the
 same block run in parallel, and each answer comes back inline (capped, with a pointer to the full
-child transcript). Each delegate call costs a full extra model run, so leave it off for chats that
+child transcript). Each delegate call costs a full extra model run, so turn delegates off for chats that
 never need it.
+
+There is a global cap on how many subagents may run at once across all chats: **Settings > General >
+Max subagents** (default 4, from 1 to 32). A delegate call beyond the cap is refused with an error
+naming the cap and how many are running, and no child chat is created.
+
+A delegate can also run in the **background** (`delegate` with `background: true`): the call returns
+straight away with a run id, the subagent keeps running while the model works (it survives the parent
+chat's ordinary Stop), and its capped answer is posted back into the parent chat as a follow-up when
+it finishes. `delegate_wait` blocks for one run's answer by run id (or child chat id), and
+`delegate_cancel` stops a run, which then reports as cancelled. Waiting for a run and also letting the
+posted follow-up arrive delivers the same answer twice — the model is told to pick one.
 
 Subagents are visible while they work: a card above the composer names each running subagent's role
 and task, delegate calls and results in the transcript are labelled (`call delegate · researcher`,

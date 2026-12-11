@@ -46,6 +46,9 @@ test("delegate labels name the role and the outcome", () => {
 	assert.equal(delegateCallLabel({ agent: "researcher", task: "x" }), "call delegate · researcher");
 	assert.equal(delegateCallLabel({ task: "x" }), "call delegate");
 	assert.equal(delegateCallLabel(null), "call delegate");
+	assert.equal(delegateCallLabel({ agent: "researcher", task: "x", background: true }), "call delegate · researcher (background)");
+	assert.deepEqual(delegateCallInfo({ agent: "oracle", task: "x", background: true }), { agent: "oracle", task: "x", background: true });
+	assert.equal(delegateResultLabel({ agent: "researcher", status: "running", conversationId: null }), "result delegate · researcher … running");
 	assert.equal(delegateResultLabel({ agent: "researcher", status: "done", conversationId: 1 }), "result delegate · researcher ✓");
 	assert.equal(delegateResultLabel({ agent: "oracle", status: "timeout", conversationId: 1 }), "result delegate · oracle ✗ timeout");
 	assert.equal(delegateResultLabel({ agent: null, status: "error", conversationId: 1 }), "result delegate ✗");
