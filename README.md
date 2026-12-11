@@ -103,7 +103,9 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   is waiting for you (its sidebar dot is hidden).
 - Each chat has its own model, context limit, thinking level, maximum tool rounds and review setting.
 - **Steer** adds your message to an answer that is still in progress. It joins after the current tool step
-  finishes; the answer does not stop. The button's tooltip says the same.
+  finishes; the answer does not stop. The button's tooltip says the same. A message sent while a run is busy
+  shows as a queued card above the composer until it joins; its **Delete** button withdraws it before it
+  does, so it is never sent.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
 - **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
   tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last

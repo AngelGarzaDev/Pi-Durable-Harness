@@ -15,7 +15,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
-import { queuedCards } from "./steer-view.js";
+import { queuedCards, queuedDeleteMessage } from "./steer-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
@@ -279,6 +279,27 @@ function renderQueued(queued) {
 		body.className = "queued-text";
 		body.textContent = card.text;
 		box.append(head, body);
+		// Deleting withdraws this one queued message before it joins the run. The card stays (button disabled)
+		// until the server's next view drops it from `queued`; if it landed first, that view shows it in the
+		// transcript instead and the click simply has no effect.
+		const msg = queuedDeleteMessage(card.id);
+		if (msg) {
+			const row = document.createElement("div");
+			row.className = "queued-actions";
+			const del = document.createElement("button");
+			del.type = "button";
+			del.className = "queued-delete";
+			del.textContent = "Delete";
+			del.title = "Delete this queued message — it will not be sent";
+			del.setAttribute("aria-label", "Delete this queued message — it will not be sent");
+			del.onclick = () => {
+				del.disabled = true;
+				del.textContent = "Deleting…";
+				ws.send(JSON.stringify(msg));
+			};
+			row.appendChild(del);
+			box.appendChild(row);
+		}
 		queuedEl.appendChild(box);
 	}
 }
