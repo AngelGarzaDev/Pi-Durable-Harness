@@ -38,7 +38,7 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 // Runs one git_push call with the given decision and returns what happened. The helper does not decide whether a card
 // should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
 // allowedIds records every conversation id the allowed callback received.
-async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main") {
+async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }) {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -54,7 +54,13 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		git(work, ["bundle", "create", file, `refs/heads/${wanted}`]);
 		return new Response(readFileSync(file), { status: 200 });
 	}) as typeof fetch;
-	const service = new GitPushService({ dataDir: join(root, "data"), runnerUrl: "http://runner.test", runnerToken: "r".repeat(32), remoteUrl: origin, getToken: () => "test-token", fetchImpl });
+	// The remote-host bundle, when the test asks for one: a real bundle of the branch, as the portal would return.
+	const remoteBundle = async (_host: string, _path: string, wanted: string): Promise<Buffer> => {
+		const file = join(root, "remote.bundle");
+		git(work, ["bundle", "create", file, `refs/heads/${wanted}`]);
+		return readFileSync(file);
+	};
+	const service = new GitPushService({ dataDir: join(root, "data"), runnerUrl: "http://runner.test", runnerToken: "r".repeat(32), remoteUrl: origin, getToken: () => "test-token", fetchImpl, ...(remote ? { remoteBundle } : {}) });
 
 	const faux = fauxProvider();
 	const models = createModels();
@@ -72,7 +78,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		const model = faux.getModel();
 		const chat = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall(PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall(PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}), ...(remote ? { host: remote.host, ...(remote.path ? { remotePath: remote.path } : {}) } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		const watch = await chat.watch(BACKGROUND_CONTEXT);
@@ -187,4 +193,20 @@ test("the card helpers build the decision message and the summary line", () => {
 	assert.equal(pushDecisionMessage({ taskId: "x", key: "k" }, true), null);
 	assert.equal(pushSummaryLine(push), "Push main to origin: 2 commits, 301 files (first 300 shown).");
 	assert.equal(pushSummaryLine({ commitCount: 1, files: [{ status: "A", path: "a" }] }), "Push main to origin: 1 commit, 1 file.");
+	assert.equal(pushSummaryLine({ commitCount: 1, files: [{ status: "A", path: "a" }], source: "truenas:/srv/work" }), "Push main to origin from truenas:/srv/work: 1 commit, 1 file.");
+});
+
+test("remote source: the card shows the host:path source and Approve pushes the remote bundle", async () => {
+	const r = await run("approve", true, () => false, "main", { host: "truenas", path: "/srv/work" });
+	assert.ok(r.card, "approval card shown");
+	assert.equal(r.card.source, "truenas:/srv/work");
+	assert.equal(r.card.tip, r.tip);
+	assert.equal(git(r.origin, ["rev-parse", "main"]), r.tip, "pushed the proposed tip to origin main");
+});
+
+test("remote source: host without remotePath is refused before any card, and nothing is pushed", async () => {
+	const r = await run("approve", true, () => false, "main", { host: "truenas" });
+	assert.equal(r.card, undefined, "no card");
+	assert.match(r.entries, /pass host and remotePath together/);
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
 });
