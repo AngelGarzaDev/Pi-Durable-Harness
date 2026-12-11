@@ -687,6 +687,9 @@ function renderChats(chats, granted, pinned) {
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
+			const pinIndex = lastPinned.indexOf(group.folder);
+			const isPinned = pinIndex >= 0;
+			if (isPinned) row.classList.add("pinned");
 			const h = document.createElement("button");
 			h.type = "button";
 			h.className = "folder";
@@ -740,10 +743,50 @@ function renderChats(chats, granted, pinned) {
 			plus.title = "New chat in /workspace/" + group.folder;
 			plus.setAttribute("aria-label", "New chat in " + group.folder);
 			plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
-			row.append(h, gear, plus);
+			// Pin: same place and look as the other row buttons. Pinned rows also get up/down arrows to reorder the pins.
+			// (Restored 2026-12-11 at the user's request: the buttons were removed for drag-only reorder on
+			// 2026-12-05, but dragging is mouse-only and undiscoverable — the pin button and arrows work by
+			// touch and keyboard too. Drag stays, as a shortcut for the same pinned list.)
+			const pin = document.createElement("button");
+			pin.type = "button";
+			pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
+			// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
+			const svgNs = "http://www.w3.org/2000/svg";
+			const svg = document.createElementNS(svgNs, "svg");
+			svg.setAttribute("viewBox", "0 0 24 24");
+			svg.setAttribute("aria-hidden", "true");
+			svg.setAttribute("focusable", "false");
+			for (const d of ["M8 3h8l-1.5 6 2.5 3H7l2.5-3z", "M12 12v9"]) {
+				const path = document.createElementNS(svgNs, "path");
+				path.setAttribute("d", d);
+				svg.append(path);
+			}
+			pin.append(svg);
+			pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
+			pin.setAttribute("aria-label", pin.title);
+			pin.setAttribute("aria-pressed", String(isPinned));
+			pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
+			row.append(h, pin, gear, plus);
+			if (isPinned) {
+				const mk = (label, dir, disabled) => {
+					const b = document.createElement("button");
+					b.type = "button";
+					b.className = "folder-plus folder-move";
+					b.textContent = label;
+					b.disabled = disabled;
+					b.title = (dir < 0 ? "Move up" : "Move down") + " in the pinned list";
+					b.setAttribute("aria-label", b.title + " (" + group.folder + ")");
+					b.onclick = () => ws.send(JSON.stringify({ type: "folder-move", folder: group.folder, dir }));
+					return b;
+				};
+				const moves = document.createElement("span");
+				moves.className = "folder-moves";
+				moves.append(mk("\u25B2", -1, pinIndex === 0), mk("\u25BC", 1, pinIndex === lastPinned.length - 1));
+				row.append(moves);
+			}
 			// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 			row.draggable = true;
-			row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder";
+			row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
 			row.addEventListener("dragstart", (e) => {
 				e.dataTransfer.setData("text/plain", group.folder);
 				e.dataTransfer.effectAllowed = "move";
@@ -764,8 +807,13 @@ function renderChats(chats, granted, pinned) {
 				const dragged = e.dataTransfer.getData("text/plain");
 				row.classList.remove("drop-target");
 				if (!dragged || dragged === group.folder) return;
-				const order = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
-				order.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
+				const visible = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
+				visible.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
+				// Keep pin membership coherent with the pin button: a drop saves the pinned folders (plus the
+				// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
+				// silently pin all of them and wipe the curated subset. If every folder is already pinned
+				// (an older full drag order), this is still the whole visible order.
+				const order = visible.filter((f) => f === dragged || lastPinned.includes(f));
 				ws.send(JSON.stringify({ type: "folder-order", folders: order }));
 			});
 			chatList.appendChild(row);
