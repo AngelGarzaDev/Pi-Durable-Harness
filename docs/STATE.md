@@ -654,3 +654,35 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   htpc GitHub push credential for `avc-trial` exports; optional ff of
   `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched; prod
   8787/8790 untouched; `origin/main` untouched.
+
+## agent_d — AVC recording harness e2e + htpc runner HTTP smoke (2026-12-10)
+
+- Harness e2e test `tests/avc-harness.test.ts` (commit `bd0ea3d`,
+  merged into feat as `1a7c7a5`): a real `Harness` with a faux model
+  issuing dummy `write`+`bash` tool calls; the AVC extension posted
+  exactly 2 records + 1 snapshot to a capturing fake runner fetch,
+  with `conversationId` = root id, workspace `/workspace/avc-live`,
+  write path `notes/hello.txt`, bash pathless, bearer + `x-confine`
+  asserted, and the record `entryId` present in the committed
+  entries. Passes 1/1 in the container.
+- Htpc live runner smoke (piagent, `~/avc-checkout` at `1a7c7a5`):
+  real `runner/server.ts` on 127.0.0.1:17998 with `AVC_STORE` and
+  `AVC_BIN` at a wrapper to the built avc CLI. `init-store` (schema
+  2), `import` seed (main snapshot 1), `ws create avc-live`;
+  simulated write → POST record (absolute path) = op 1, edit → POST
+  record (relative path) = op 2, `out.txt` → POST bash pathless =
+  op 3 (scan found it), POST snapshot = snapshot 3. Negatives: no
+  auth → 401; workspace `/workspace/other` → 400 outside workspace.
+  Verified with the CLI: `avc log --session live-test-conv` shows
+  the 3 ops (actor `chat-live-test-conv`, entry/tool/call ids
+  `entry-live-1..3` / `call_live_1..3`, op 3 tool=bash),
+  `avc why notes/hello.txt:2` returns op 2 (edit), `avc status` is
+  clean. Test runner stopped and `~/avc-live-test` removed after.
+- Both halves are now live-tested short of a deployed test stack
+  with a real model: the app extension through a real Harness
+  (faux model), and real runner HTTP + avc CLI end to end. Still
+  gated: a deployed test stack (`AVC_RECORDING=1` + runner
+  `AVC_BIN`/`AVC_STORE`, restarted by hand by the user) with a real
+  provider chat; piagent LLM login; htpc GitHub push credential;
+  optional ff of `origin/feat/agent-vcs`; T3.8 sign-off. PR #251
+  untouched; prod 8787/8790 untouched; `origin/main` untouched.
