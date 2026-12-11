@@ -161,3 +161,28 @@ test("folderOptions lists Unfiled, unique real folders in order, then the new-fo
 	]);
 	assert.equal(s.folderOptions(groups).at(-1).value, s.NEW_FOLDER_OPTION);
 });
+
+test("settingsFolderOptions dedupes folders, keeping first-seen group order", () => {
+	const groups = [
+		{ folder: "work", chats: [root(1, "a")] },
+		{ folder: "play", chats: [root(2, "b")] },
+		{ folder: "work", chats: [root(3, "c")] },
+		{ folder: "home", chats: [root(4, "d")] },
+		{ folder: "play", chats: [root(5, "e")] },
+	];
+	assert.deepEqual(s.settingsFolderOptions(groups), ["work", "play", "home"]);
+});
+
+test("settingsFolderOptions excludes \"\" and chat-<digits> but keeps chat-abc", () => {
+	const groups = [
+		{ folder: "", chats: [root(1, "a")] },
+		{ folder: "chat-42", chats: [root(2, "b")] },
+		{ folder: "chat-abc", chats: [root(3, "c")] },
+		{ folder: "work", chats: [root(4, "d")] },
+	];
+	assert.deepEqual(s.settingsFolderOptions(groups), ["chat-abc", "work"]);
+});
+
+test("settingsFolderOptions empty input gives []", () => {
+	assert.deepEqual(s.settingsFolderOptions([]), []);
+});
