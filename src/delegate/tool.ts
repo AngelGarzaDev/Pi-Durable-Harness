@@ -516,8 +516,9 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 			const input = record.input as unknown as DelegateAnchorInput;
 			const result = anchorOutcome(record);
 			if (result) {
-				const childId = result.conversationId !== undefined ? { conversationId: result.conversationId } : {};
-				return textResult(delegateWaitText(result), result.status !== "done", { agent: result.agent, status: result.status, background: true, runId: result.runId, ...childId }, { agent: result.agent, status: result.status, background: true, runId: result.runId, ...childId });
+				const details: { [key: string]: JsonValue } = { agent: result.agent, status: result.status, background: true, runId: result.runId };
+				if (result.conversationId !== undefined) details.conversationId = result.conversationId;
+				return textResult(delegateWaitText(result), result.status !== "done", details, details);
 			}
 			const checkpoint = "checkpoint" in record.state ? (record.state.checkpoint as Partial<DelegateAnchorState>) : undefined;
 			const childId = checkpoint?.phase === "wait" ? checkpoint.childId : undefined;
