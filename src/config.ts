@@ -26,6 +26,9 @@ export interface Config {
 	model: string;
 	runnerUrl: string;
 	runnerTokenFile: string;
+	// Agent VCS recording (docs/AGENT-VCS.md amendment 9): when on, the app posts tool ids to the runner,
+	// which runs `avc record`/`avc snapshot` in the chat workspace. Off (default) installs no avc extension.
+	avcRecording: boolean;
 	tokenFile: string;
 	masterKeyFile: string;
 	// Repository the git_push tool pushes main to. Empty = pushing is off (the tool says so).
@@ -65,6 +68,7 @@ export function loadConfig(env = process.env): Config {
 		model: env.ANTHROPIC_MODEL ?? "claude-haiku-5-5",
 		runnerUrl: env.RUNNER_URL ?? "http://127.0.0.1:7000",
 		runnerTokenFile: env.RUNNER_TOKEN_FILE ?? "/run/secrets/runner_token",
+		avcRecording: env.AVC_RECORDING === "1",
 		tokenFile: env.APP_TOKEN_FILE ?? "/run/secrets/app_token",
 		masterKeyFile: env.MASTER_KEY_FILE ?? "/run/secrets/master_key",
 		gitRemoteUrl: env.GIT_REMOTE_URL ?? "",

@@ -24,6 +24,7 @@ import { BillionContextSettings } from "./billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "./billion-context/extension.js";
 import { askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "./browser.js";
+import { avcExtension } from "./avc.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
 import { McpManager } from "./mcp.js";
@@ -97,6 +98,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// browser: drives Chromium in the runner (see src/browser.ts). Installed for all chats but removed by
 	// applySettings unless the chat's folder has Browser and Orchestrator on; browserOf is the per-chat check too.
 	registry.install(browserExtension({ runnerUrl: config.runnerUrl, runnerToken, enabled: browserOf, scopeOf }));
+	// avc recording (docs/AGENT-VCS.md amendment 9): off unless AVC_RECORDING=1. The extension only posts
+	// conversation/entry/tool ids to the runner; the runner runs `avc` in the workspace. Failures never break chat.
+	if (config.avcRecording) registry.install(avcExtension({ runnerUrl: config.runnerUrl, runnerToken, scopeOf }));
 	// git_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
 	const gitPush = new GitPushService({
 		dataDir: config.dataDir,
