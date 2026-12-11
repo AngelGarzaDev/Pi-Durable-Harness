@@ -223,13 +223,15 @@ test("compose and Dockerfile define the egress service with no secrets and no ru
 	const df = readFileSync(join(root, "Dockerfile"), "utf8");
 	assert.match(df, /FROM deps AS egress/);
 	assert.match(df, /egress\/server\.ts/);
-	for (const file of ["compose.yaml", "deploy/production/compose.yaml"]) {
+	for (const file of ["compose.yaml"]) {
 		const c = readFileSync(join(root, file), "utf8");
 		assert.match(c, /target: egress/, file);
 		assert.match(c, /EGRESS_ALLOW_CIDRS/, file);
 		assert.match(c, / EGRESS_PROXY_URL: http:\/\/egress:3128/, file + ": browser Chrome goes through egress");
 		const runnerBlock = c.slice(c.indexOf("\n  runner:\n"), c.indexOf("\n  browser:\n"));
-		assert.match(runnerBlock, /networks: \[tools, private\]/, file + ": runner on internal networks only");
+		assert.match(runnerBlock, /<<: \*runner-common/, file + ": runner uses the shared runner anchor");
+		const runnerCommon = c.slice(c.indexOf("x-runner-common:"), c.indexOf("\nservices:"));
+		assert.match(runnerCommon, /networks: \[tools, private\]/, file + ": runner on internal networks only");
 		assert.doesNotMatch(runnerBlock, /\bengine\b|\blan\b|browser-net/, file);
 		const browserBlock = c.slice(c.indexOf("\n  browser:\n"), c.indexOf("\n  egress:\n"));
 		assert.match(browserBlock, /networks: \[private\]/, file + ": browser on the private network only");

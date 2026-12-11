@@ -8,41 +8,42 @@ const upgrading = read("docs/UPGRADING.md");
 const autoUpdate = read("docs/AUTO-UPDATE.md");
 const readme = read("README.md");
 
-test("AU6 UPGRADING runbook carries every manifest field with its operator action", () => {
-  assert.match(upgrading, /^## Auto-update releases: manifest fields, rollback drill, disk pruning$/m);
-  // "images" (not "digests"): the manifest field is images.{svc}.{repository,digest};
-  // the old pin encoded the wrong schema the live test found in UPGRADING.md.
-  for (const field of ["version", "channel", "images", "dataVersion", "minFromVersion", "manualActionRequired", "composeDiffNotes"]) {
-    assert.ok(upgrading.includes(`\`${field}\``), `UPGRADING must document manifest field ${field}`);
-  }
-  // The three fields a release author must set deliberately (PLAN AU6).
-  assert.match(upgrading, /manualActionRequired.*Never auto-applies/s);
-  assert.match(upgrading, /dataVersion.*restores the pre-update backup/s);
-  assert.match(upgrading, /minFromVersion.*planner refuses/s);
-  assert.match(upgrading, /PDW_REQUIRE_SIGNATURES=1/);
+test("Phase 6 UPGRADING runbook documents the short updater instead of manifest fields", () => {
+	assert.match(upgrading, /^## Updating with the short updater, rollback, disk pruning$/m);
+	assert.ok(upgrading.includes("`scripts/update.sh`"), "runbook names the short updater");
+	assert.match(upgrading, /backs up the `app-data` and `workspace` volumes/, "volumes are backed up before anything else");
+	assert.match(upgrading, /cosign signature by digest/, "every image is signature-verified by digest");
+	assert.match(upgrading, /PDW_REQUIRE_SIGNATURES=0.*waives this on throwaway slots only/s, "the signature waiver is scoped to throwaway slots");
+	assert.match(upgrading, /re-tag a\s+previous digest/, "rollback is by re-tagging the previous digest");
+	assert.match(upgrading, /prints the previous digests|s|printed by the updater/);
+	assert.doesNotMatch(upgrading, /manualActionRequired/, "the manifest fields are gone with the manifest");
+	assert.doesNotMatch(upgrading, /minFromVersion/, "no planner fields remain");
 });
 
-test("AU6 soak checklist: main channel on a dev slot before any production opt-in", () => {
-  assert.match(upgrading, /^### Soak the `main` channel on a dev slot before production opt-in$/m);
-  assert.match(upgrading, /PDW_UPDATE_CHANNEL=main/);
-  assert.match(upgrading, /PDW_UPDATE_CHANNEL=stable/);
-  assert.match(upgrading, /Production opt-in stays the owner's call/);
-  assert.match(upgrading, /never\s*\n?\s*production/i);
+test("soak checklist: main channel on a dev slot before any production opt-in", () => {
+	assert.match(upgrading, /^### Soak the `main` channel on a dev slot before production opt-in$/m);
+	assert.match(upgrading, /PDW_TAG=main/);
+	assert.match(upgrading, /PDW_TAG=stable/);
+	assert.match(upgrading, /Production opt-in stays the owner's call/);
+	assert.match(upgrading, /never production/i);
 });
 
-test("AU6 rollback drill and disk-prune notes are documented", () => {
-  assert.match(upgrading, /Rollback drill \(dev slot only, never production\)/);
-  assert.match(upgrading, /Drill A \(refusal before anything stops\)/);
-  assert.match(upgrading, /Drill B \(health-gate rollback\)/);
-  assert.match(upgrading, /tests\/update-sh\.test\.ts/);
-  assert.match(upgrading, /^### Disk pruning after updates$/m);
-  assert.match(upgrading, /docker image prune -a/);
-  assert.match(upgrading, /previous\.json/);
-  assert.match(upgrading, /PDW_KEEP_BACKUPS/);
+test("rollback drill and disk-prune notes are documented", () => {
+	assert.match(upgrading, /Rollback drill \(dev slot only, never production\)/);
+	assert.match(upgrading, /Drill A \(refusal before anything recreates\)/);
+	assert.match(upgrading, /Drill B \(digest rollback\)/);
+	assert.match(upgrading, /tests\/update-sh\.test\.ts/);
+	assert.match(upgrading, /^### Disk pruning after updates$/m);
+	assert.match(upgrading, /docker image prune -a/);
+	assert.match(upgrading, /previous digests/);
+	assert.match(upgrading, /\.\/backups\//);
 });
 
-test("AU6 AUTO-UPDATE status and README Updating point at the runbook", () => {
-  assert.doesNotMatch(autoUpdate, /AU6 not yet/);
-  assert.match(autoUpdate, /AU6 \(runbook in docs\/UPGRADING\.md/);
-  assert.match(readme, /rollback drill, disk\s*\n?pruning, and the `main`-channel soak checklist — is in \[docs\/UPGRADING\.md\]/);
+test("AUTO-UPDATE describes the short updater and the README points at the runbook", () => {
+	assert.doesNotMatch(autoUpdate, /AU6 not yet/);
+	assert.match(autoUpdate, /scripts\/update\.sh/, "AUTO-UPDATE documents the short updater");
+	assert.match(autoUpdate, /REMOVED 2026-12-10/, "AUTO-UPDATE records the AU5 timer removal");
+	assert.match(autoUpdate, /docs\/UPGRADING\.md/, "AUTO-UPDATE points at the runbook");
+	assert.match(readme, /soak checklist, rollback drill, disk pruning\) is in \[docs\/UPGRADING\.md\]/);
+	assert.doesNotMatch(readme, /release-manifest|compose\.stable\.yaml|compose\.main\.yaml|UPDATE_MODE/, "README no longer teaches the deleted manifest flow");
 });

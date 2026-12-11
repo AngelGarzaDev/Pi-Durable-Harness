@@ -53,8 +53,9 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 - For development without Docker: Node.js 22.19 or newer (the Docker images use Node 24).
 
 > **Warning:** The app serves plain HTTP. Use it only for yourself on a trusted network, and do not expose
-> it to the internet. Put HTTPS in front of it, and set `SECURE_COOKIES=1`, before using it beyond localhost.
-> See [SECURITY.md](SECURITY.md).
+> it to the internet. Put HTTPS in front of it — the compose file has an optional Caddy profile
+> (`--profile https`, with `PDW_DOMAIN`, `TRUST_PROXY=1` and `SECURE_COOKIES=1` set) — before using it
+> beyond localhost. See [SECURITY.md](SECURITY.md) and [docs/PRODUCTION.md](docs/PRODUCTION.md).
 
 ## Quick start
 
@@ -356,12 +357,9 @@ global browser setting.
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
 | `TRUST_PROXY` | off | Set to `1` only when a reverse proxy you control sets `X-Forwarded-For`: the login and app-token rate limits then key on the first forwarded address instead of the proxy's. Leave off when clients can reach the app directly, or anyone could spoof their address to dodge the limits. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time user/group IDs the containers run as. `scripts/setup-secrets.sh` writes your real IDs into `.env`. |
-| `PDW_VERSION` | `latest` (registry) / `dev` (local build) | Legacy for manual deploys: tag used by `compose.registry.yaml` (the host updater's digest-pin template). Manual deploys pick the channel by compose filename instead — `compose.stable.yaml` or `compose.main.yaml` — with no env setting. Also stamped into built images as the version shown in Settings → About (see [Updating](#published-images-optional)). |
-| `GIT_SHA` | `unknown` | Git commit stamped into built/published images alongside `PDW_VERSION`; the `main`-channel update check compares builds by it. |
-| `UPDATE_MODE` | `off` | App update-check mode: `off` never polls, `notify`/`auto` poll the release manifest and report in **Settings → About**. The app never applies an update itself — applying is the host updater's job (see [Updating](#published-images-optional)). |
-| `UPDATE_CHANNEL` | `stable` | Update channel, `stable` or `main`; selects the default manifest URL when `UPDATE_MANIFEST_URL` is empty. |
-| `UPDATE_MANIFEST_URL` | empty (= channel default) | Release manifest to poll. Defaults: the GitHub Release asset on `stable`, `update-manifest.json` on `main` — neither is published yet, so the defaults currently 404 (see [Updating](#published-images-optional)). |
-| `UPDATE_POLL_MS` | `86400000` | How often the app re-polls the manifest in `notify`/`auto` mode (24 h). |
+| `PDW_VERSION` / `GIT_SHA` | `dev` / `unknown` (local build) | Build identity stamped into images (also OCI labels) and shown in Settings → About. Published images carry the release version/SHA from CI. |
+| `PDW_TAG` | `local` | Image tag for every service in the one compose file: `stable`/`main`/`vX.Y.Z` pull published GHCR images, `local` builds from this checkout. The host updater (`scripts/update.sh`) pulls and signature-verifies this tag (see [Updating](#published-images-optional)). |
+| `PDW_IMAGE_PREFIX` | `pi-durable-web` | Image repository prefix. Set to `ghcr.io/angelgarzadev/pi-durable-harness` to run published images instead of building locally. |
 
 The default "Compact at" limit for new chats is the model's max context size — its window minus a
 4,096-token room kept free for the answer (the largest value the setting accepts). Settings saved
@@ -509,60 +507,35 @@ newer version may change the data format in a way an older version cannot read. 
 ### Published images (optional)
 
 CI is configured (`.github/workflows/publish-images.yml`) to publish signed `app`/`runner`/
-`browser`/`egress` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges
-to `main` (preview tags `main`, `sha-<short7>`) and on `vX.Y.Z` release tags (`X.Y.Z`, `X.Y` +
-`stable`, with `latest` kept as an alias; the tag must match `package.json`'s version). You
-choose the channel by **which compose file you name** — no `PDW_VERSION` or other `.env`
-setting is needed. These commands still run from your checkout — the overrides layer on
-`compose.yaml`, and your `secrets/` files and `.env` (`HOST_UID`/`HOST_GID`) stay in place.
-Take the volume backup above and run `scripts/preflight.sh` before you pull:
+`runner-android`/`browser`/`egress` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`)
+on merges to `main` (preview tags `main`, `sha-<short7>`) and on `vX.Y.Z` release tags (`X.Y.Z`, `X.Y` +
+`stable`, with `latest` kept as an alias; the tag must match the version in `package.json`). There is one
+compose file now: the channel is the `PDW_TAG` env var, not a filename. Take the volume backup above
+and run `scripts/preflight.sh` before you pull:
 
 ```sh
-docker compose -f compose.yaml -f compose.stable.yaml pull      # released builds (:stable)
-docker compose -f compose.yaml -f compose.stable.yaml up -d --no-build
-# or, for the newest preview builds from main (:main):
-docker compose -f compose.yaml -f compose.main.yaml pull
-docker compose -f compose.yaml -f compose.main.yaml up -d --no-build
+PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable docker compose pull
+PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable docker compose up -d --no-build
+# or, for the newest preview builds from main: PDW_TAG=main
 ```
 
-After either `up`, verify with `curl -s http://127.0.0.1:8787/healthz` (prints `ok`; use your
-specific `APP_BIND` address instead if you set one) — the same check as the local-build update
-above.
+After `up`, verify with `curl -s http://127.0.0.1:8787/healthz` (prints `ok`; use your specific
+`APP_BIND` address instead if you set one) — the same check as the local-build update above.
 
-Published `main`/`sha-<short7>` preview images have been live since the GHCR publish fix (live publish run 48482384598, 2026-12-10; anonymous pull verified by token issuance). The `stable` tag is published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above. To roll back a published-image deploy, check out
-the previous commit or tag and build locally as above — backup first either way, since a newer
-version may have changed the data format in a way an older version cannot read.
+Published preview images have been live since the GHCR publish fix (2026-12-10); the `stable` tag is
+published by the first `vX.Y.Z` release run. If a pull is denied, build locally as above. To roll back a
+published-image deploy, re-tag the previous digest (the updater prints the previous digests) or check
+out the previous commit and build locally — backup first either way, since a newer version may have
+changed the data format in a way an older version cannot read.
 
-**Host auto-update: implemented, not yet live.** The pieces that remain after pulling images
-exist, but no stack can auto-update end-to-end yet:
-
-- `scripts/release-manifest.mjs` builds the release manifest (the four image digests plus
-  version/channel/`dataVersion` fields) that both consumers below read.
-- `scripts/update.sh` is the host-side updater (it runs **on the Docker host, never inside
-  the containers**; the checkout needs `npm ci` done). It verifies the cosign signatures,
-  backs up `app-data` (not the workspace — back that up separately),
-  applies `-f compose.yaml -f compose.registry.yaml` with the exact digests, health-gates
-  all four services, and rolls back to the previous set on failure. `--dry-run` rehearses
-  without touching the stack; `--init-current` bootstraps a stack that predates the
-  updater. It covers the full four-service stack only.
-- In the app, `UPDATE_MODE=notify` (or `auto`) makes a read-only poll of the manifest and
-  **Settings → About** shows the running version and whether an update is available; the
-  app never applies anything itself. Applying is the host script's job, gated by its own
-  `PDW_UPDATE_MODE=auto`.
-- There is no automatic timer any more: updates are applied by hand on the host.
-  Either pull the published images (`docker compose -f compose.yaml -f
-  compose.stable.yaml pull`, then recreate — or `compose.main.yaml` for the
-  `main` channel) or run `scripts/update.sh` yourself: rehearse with
-  `--dry-run` on a dev slot first, with `PDW_UPDATE_MODE=notify`, then flip
-  to `auto` for the real apply.
-
-The missing link is publishing: the CI job that writes `update-manifest.json` is not on `main`
-yet, so the default manifest URLs (the stable GitHub Release asset and the `main` branch
-copy) currently return 404 and the notify check finds nothing. Until that job lands and the
-owner opts a stack in, keep updating manually as above. Design:
-[docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook — manifest fields
-(`manualActionRequired`, `dataVersion`, `minFromVersion`),
-rollback drill, disk pruning, and the `main`-channel soak checklist — is in [docs/UPGRADING.md](docs/UPGRADING.md).
+**Updating by hand with the short updater.** `scripts/update.sh` runs **on the Docker host, never inside
+the containers**: it backs up the `app-data` and `workspace` volumes, pulls
+`${PDW_IMAGE_PREFIX:-ghcr.io/angelgarzadev/pi-durable-harness}/<service>:${PDW_TAG:-stable}`, verifies
+each image's cosign signature by digest against this repo's publish workflow, recreates the stack
+waiting for health checks, and prints the previous digests for rollback. Rehearse with `--dry-run`
+first. There is no in-app update check, no release manifest and no automatic timer: updates are
+applied by hand on the host. Design: [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook
+(soak checklist, rollback drill, disk pruning) is in [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ## Running without Docker
 

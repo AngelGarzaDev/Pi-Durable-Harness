@@ -1,21 +1,12 @@
 import { readFileSync } from "node:fs";
-import { DEFAULT_UPDATE_POLL_MS, parseUpdateChannel, parseUpdateMode } from "./update-check.js";
-import type { UpdateChannel, UpdateMode } from "./update-plan.js";
 
 // All runtime settings come from env vars. The API key is read from a file (Docker secret), never from an env var.
 export interface Config {
 	// Build identity (AU1): stamped into the image at build time (PDW_VERSION/GIT_SHA build args,
 	// also OCI labels). "dev"/"unknown" for local source runs. Shown in the authenticated settings
-	// payload so the owner (and the future update check, AU4) can tell what is running.
+	// payload so the owner can tell what is running.
 	version: string;
 	gitSha: string;
-	// AU4 read-only update check (docs/AUTO-UPDATE.md): off (default) never fetches; notify shows
-	// current-vs-available in Settings; auto is the same app-side posture (the host updater applies,
-	// scheduled by AU5 — the app never applies anything itself). Manifest URL empty = channel default.
-	updateMode: UpdateMode;
-	updateChannel: UpdateChannel;
-	updateManifestUrl: string;
-	updatePollMs: number;
 	host: string;
 	port: number;
 	// TRUST_PROXY=1: behind a reverse proxy, use the first X-Forwarded-For entry as the client address for
@@ -49,10 +40,6 @@ export function loadConfig(env = process.env): Config {
 	return {
 		version: versionToken(env.PDW_VERSION, "dev"),
 		gitSha: versionToken(env.GIT_SHA, "unknown"),
-		updateMode: parseUpdateMode(env.UPDATE_MODE),
-		updateChannel: parseUpdateChannel(env.UPDATE_CHANNEL),
-		updateManifestUrl: versionToken(env.UPDATE_MANIFEST_URL, ""),
-		updatePollMs: Number(env.UPDATE_POLL_MS) > 0 ? Number(env.UPDATE_POLL_MS) : DEFAULT_UPDATE_POLL_MS,
 		host: env.HOST ?? "127.0.0.1",
 		port: Number(env.PORT ?? 8787),
 		trustProxy: env.TRUST_PROXY === "1",

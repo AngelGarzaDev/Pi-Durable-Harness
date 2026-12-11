@@ -21,8 +21,8 @@ test("Dockerfile has a browser stage with pinned Chrome and the runner stage has
 	assert.doesNotMatch(runnerStage, /agent-browser.*tgz/, "runner image must not contain agent-browser");
 });
 
-test("compose dev and prod both define a hardened browser service on the private network with browser_token (Phase 1)", () => {
-	for (const file of ["compose.yaml", "deploy/production/compose.yaml"]) {
+test("the one compose defines a hardened browser service (browser profile) on the private network with browser_token (Phase 1/6)", () => {
+	for (const file of ["compose.yaml"]) {
 		const c = read(file);
 		assert.match(c, /target: browser/, file);
 		assert.match(c, /networks: \[private\]/, file + ": browser has no bridge of its own");

@@ -1,27 +1,23 @@
 // Runner: executes the agent's file and shell operations. It holds NO credentials and only sees WORKSPACE.
 // Runs in its own container in production; the app reaches it over an internal network only.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createWriteStream, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { Transform } from "node:stream";
-import { basename, dirname, join, sep } from "node:path";
-import { pipeline } from "node:stream/promises";
-import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { bearerMatches, hasSymlinkComponent, insideRoot } from "./guard.js";
+import { bearerMatches, insideRoot } from "./guard.js";
 import { allowedUnderScope, scopeFromHeader, scopeRoot, type Scope } from "./confine.js";
 import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from "./sandbox.js";
 import { startEgressRelay } from "./egress.js";
 import { execFileSync } from "node:child_process";
-import { makeBranchBundle, repoGitDirOk, PUSH_BRANCH_OK } from "./git-bundle.js";
-import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
-import { deleteWorkspaceFolder } from "./folder-delete.js";
+import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
+import { STAGE_MAX_AGE_MS } from "./staging.js";
+import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "./file-worker-client.js";
 import { adoptPrivateFolder } from "./folder-adopt.js";
-import { renameWorkspaceFolder } from "./folder-rename.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { browserViaService } from "./browser-client.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
-import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
+import { ExecutionError, FileError } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { Context } from "@earendil-works/chord/context";
 
@@ -41,52 +37,47 @@ if (RUNNER_TOKEN.length < 32) throw new Error("runner token file is missing or t
 const BROWSER_URL = process.env.BROWSER_URL ?? "http://browser:7000";
 const BROWSER_TOKEN = (() => { try { return readFileSync(process.env.BROWSER_TOKEN_FILE ?? "/run/secrets/browser_token", "utf8").trim(); } catch { return process.env.BROWSER_TOKEN ?? ""; } })();
 
-// The write tool, with the BUG-09 symlink check the env's writeFile does not do (simplification report
-// Phase 0): the env version creates parent directories and then writes, following symlinks in the path,
-// so a directory swapped for a symlink between the path check in handleCall and the write could land the
-// file outside the chat's folder. Refuse any write whose path has a symlinked component under the scope
-// base (the same strictness uploads and staged commits already have), create the parents, then re-check
-// (symlink components and the real parent directory) immediately before writing.
-async function writeCheckedFile(hostPath: string, content: string | Uint8Array, ctx: Context): Promise<Result<void, unknown>> {
+// File operations (Phase 5): the runner forwards every chat file request to a small worker running inside
+// the chat's bubblewrap sandbox (runner/file-worker.ts via runner/file-worker-client.ts) and never opens a
+// workspace file itself. The bind a request uses follows its scope: a confined chat's folder at
+// /workspace/<folder>, the whole workspace at /workspace for an orchestrator or a scopeless request — the
+// same binds exec and MCP use. Inside the sandbox the virtual path and the real path coincide, so paths go
+// to the worker unchanged (in the app's /workspace/... spelling); results are mapped back to host paths
+// (hostify) so the app sees exactly what it saw when the runner did the work itself.
+const FILE_METHODS = new Set(["absolutePath", "joinPath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile", "flushDir"]);
+function wholeBind(): FileWorkerBind {
+	return { bindDir: ROOT, mount: VIRTUAL_ROOT };
+}
+function currentBind(): FileWorkerBind {
 	const scope = requestScope.getStore();
-	const base = scope ? scopeBase(scope) : ROOT;
-	const denied = (): Result<void, unknown> => ({ ok: false, error: new FileError("permission_denied", `refusing to write through a symlinked path: ${hostPath}`, hostPath) });
-	if (hasSymlinkComponent(base, hostPath)) return denied();
-	try {
-		mkdirSync(dirname(hostPath), { recursive: true });
-	} catch (error) {
-		return { ok: false, error: new FileError("unknown", String(error), hostPath, error instanceof Error ? error : undefined) };
+	if (scope && !scope.orchestrator) return { bindDir: scopeBase(scope), mount: `${VIRTUAL_ROOT}/${scope.folder}` };
+	return wholeBind();
+}
+function hostify(v: unknown): unknown {
+	if (typeof v === "string") {
+		if (v === VIRTUAL_ROOT) return ROOT;
+		if (v.startsWith(VIRTUAL_ROOT + "/")) return ROOT + v.slice(VIRTUAL_ROOT.length);
+		return v;
 	}
-	if (hasSymlinkComponent(base, hostPath)) return denied();
-	try {
-		const realDir = realpathSync(dirname(hostPath));
-		const realBase = realpathSync(base);
-		if (realDir !== realBase && !realDir.startsWith(realBase + sep)) return denied();
-	} catch {
-		return denied();
+	if (Array.isArray(v)) return v.map(hostify);
+	if (v && typeof v === "object") {
+		if ("$bytes" in (v as Record<string, unknown>)) return v;
+		const out: Record<string, unknown> = {};
+		for (const [k, val] of Object.entries(v as Record<string, unknown>)) out[k] = hostify(val);
+		return out;
 	}
-	if ((ctx as { abortSignal?: AbortSignal }).abortSignal?.aborted) {
-		return { ok: false, error: new FileError("aborted", `write aborted: ${hostPath}`, hostPath) };
-	}
+	return v;
+}
+async function workerCall(op: string, payload: Record<string, unknown> = {}, bind: FileWorkerBind = currentBind()): Promise<any> {
 	try {
-		writeFileSync(hostPath, content);
-		return { ok: true, value: undefined };
-	} catch (error) {
-		return { ok: false, error: error instanceof FileError ? error : new FileError("unknown", String(error), hostPath, error instanceof Error ? error : undefined) };
+		return await callFileWorker(bind, op, payload);
+	} catch (e: any) {
+		if (e?.code === "sandbox_unavailable") {
+			return { ok: false, error: { kind: "file", code: "unknown", message: "file operations unavailable: the sandbox (bwrap) is not available in the runner" } };
+		}
+		return { ok: false, error: { kind: "file", code: "unknown", message: String(e?.message ?? e) } };
 	}
 }
-
-// Methods the app may call on the environment. Anything else is refused.
-const CALLS: Record<string, (...args: any[]) => Promise<Result<unknown, unknown>>> = {
-	absolutePath: (p: string, ctx: Context) => env.absolutePath(p, ctx),
-	joinPath: (parts: string[], ctx: Context) => env.joinPath(parts, ctx),
-	canonicalPath: (p: string, ctx: Context) => env.canonicalPath(p, ctx),
-	exists: (p: string, ctx: Context) => env.exists(p, ctx),
-	fileInfo: (p: string, ctx: Context) => env.fileInfo(p, ctx),
-	readTextFile: (p: string, ctx: Context) => env.readTextFile(p, ctx),
-	writeFile: (p: string, content: string, ctx: Context) => writeCheckedFile(p, content, ctx),
-	flushDir: (p: string, ctx: Context) => env.flushDir(p, ctx),
-};
 
 // Defense in depth: file paths must resolve inside WORKSPACE (symlinks followed). The container mount is the real boundary.
 const ROOT = realpathSync(WORKSPACE);
@@ -112,6 +103,8 @@ function toHost(path: string): string {
 	if (path.startsWith(VIRTUAL_ROOT + "/")) return ROOT + path.slice(VIRTUAL_ROOT.length);
 	return path;
 }
+// Phase 5 file workers (runner/file-worker-client.ts): started lazily inside the sandbox on first use.
+configureFileWorkers({ bwrap: BWRAP_BIN, root: ROOT, available: BWRAP_AVAILABLE });
 // The chat's scope for the current request (from the x-confine header). Each request runs in its own async context,
 // so concurrent chats cannot see each other's scope.
 const requestScope = new AsyncLocalStorage<Scope | undefined>();
@@ -137,7 +130,8 @@ function refusedOutside(path: string) {
 }
 const PATH_METHODS = new Set(["absolutePath", "canonicalPath", "exists", "fileInfo", "readTextFile", "writeFile", "flushDir"]);
 
-type Handle = { reader: BinaryReader; timer: NodeJS.Timeout };
+// Reader handles live in the worker now (Phase 5); this map is routing only: which bind owns the handle.
+type Handle = { bind: FileWorkerBind; timer: NodeJS.Timeout };
 const handles = new Map<string, Handle>();
 
 function touch(id: string) {
@@ -152,7 +146,7 @@ async function closeHandle(id: string) {
 	if (!h) return;
 	clearTimeout(h.timer);
 	handles.delete(id);
-	await h.reader.close(BACKGROUND_CONTEXT);
+	await workerCall("readerOp", { handle: id, readerOp: "close", args: [] }, h.bind);
 }
 
 // Errors cross the wire as plain data; the app rebuilds FileError / ExecutionError from `code`.
@@ -160,13 +154,6 @@ function encodeError(e: unknown) {
 	if (e instanceof FileError) return { kind: "file", code: e.code, message: e.message, path: e.path };
 	if (e instanceof ExecutionError) return { kind: "exec", code: e.code, message: e.message, spillPath: e.spillPath };
 	return { kind: "file", code: "unknown", message: String(e) };
-}
-function encodeResult<T>(r: Result<T, unknown>) {
-	return r.ok ? { ok: true, value: encodeValue(r.value) } : { ok: false, error: encodeError(r.error) };
-}
-function encodeValue(v: unknown): unknown {
-	if (v instanceof Uint8Array) return { $bytes: Buffer.from(v).toString("base64") };
-	return v;
 }
 function decodeValue(v: unknown): unknown {
 	if (v && typeof v === "object" && "$bytes" in v) return new Uint8Array(Buffer.from((v as { $bytes: string }).$bytes, "base64"));
@@ -195,18 +182,10 @@ async function readRaw(req: IncomingMessage): Promise<Buffer> {
 	return Buffer.concat(chunks);
 }
 
-// Same naming as src/uploads.ts candidateName (the runner is a separate build, so the function is repeated here).
-function candidateName(name: string, n: number): string {
-	if (n === 1) return name;
-	const dot = name.lastIndexOf(".");
-	const stem = dot > 0 ? name.slice(0, dot) : name;
-	const ext = dot > 0 ? name.slice(dot) : "";
-	return `${stem}-${n}${ext}`;
-}
-
-// Streams one uploaded file to disk. x-upload-path is the wanted virtual path; x-upload-tries says how many names to try
-// (name, name-2, name-3, ...). The body is written to a hidden temp file first, then hard-linked to the first free name,
-// so an existing file is never overwritten and no part of a body is held in memory. No size limit is applied here.
+// Streams one uploaded file through the file worker (Phase 5): x-upload-path is the wanted virtual path;
+// x-upload-tries says how many names to try (name, name-2, name-3, ...). Chunks are forwarded as base64
+// NDJSON; the worker writes a hidden temp file first, then hard-links to the first free name, so an existing
+// file is never overwritten. The 1 GiB cap is counted here as the body arrives.
 async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 	const path = req.headers["x-upload-path"];
 	const tries = Number(req.headers["x-upload-tries"] ?? 1);
@@ -218,90 +197,82 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 		req.resume();
 		return send(res, 413, { ok: false, error: "file too large" });
 	}
-	const host = toHost(path);
-	// BUG-09: refuse a symlinked parent before creating anything through it.
-	if (hasSymlinkComponent(ROOT, host)) {
-		req.resume();
-		return send(res, 400, { ok: false, error: `path is outside the workspace: ${String(path)}` });
-	}
-	const dir = dirname(host);
-	const base = basename(host);
-	const prefix = path.slice(0, path.length - base.length);
-	mkdirSync(dir, { recursive: true });
-	{ // BUG-09: after creating parents, confirm the real directory is still inside this chat's scope base.
-		const scope = requestScope.getStore();
-		const baseHost = scope ? scopeBase(scope) : ROOT;
-		const realDir = realpathSync(dir);
-		const realBase = realpathSync(baseHost);
-		if (realDir !== realBase && !realDir.startsWith(realBase + "/")) {
-			req.resume();
-			return send(res, 400, { ok: false, error: `path is outside the workspace: ${String(path)}` });
-		}
-	}
-	const tmp = join(dir, `.upload-${randomBytes(8).toString("hex")}`);
-	// Clean up the temp file before replying, so a client that reads the reply can rely on nothing being left behind.
-	let reply: { status: number; body: object } = { status: 500, body: { ok: false, error: "upload failed" } };
+	const bind = currentBind();
+	let begin: any;
 	try {
-		// Counts the bytes as they arrive, so a body without a Content-Length is also capped at 1 GiB.
-		let size = 0;
-		const limit = new Transform({
-			transform(chunk: Buffer, _encoding, callback) {
-				size += chunk.length;
-				if (size > UPLOAD_MAX_BYTES) callback(new Error("upload too large"));
-				else callback(null, chunk);
-			},
-		});
-		try {
-			await pipeline(req, limit, createWriteStream(tmp, { flags: "wx" }));
-		} catch (error) {
-			if (size <= UPLOAD_MAX_BYTES) throw error;
-			// BUG-15: record the 413 instead of sending it here, so the finally cleanup runs before the reply.
-			reply = { status: 413, body: { ok: false, error: "file too large" } };
-		}
-		if (reply.status !== 413) {
-			reply = { status: 409, body: { ok: false, error: "exists" } };
-			for (let n = 1; n <= tries; n++) {
-				const candidate = candidateName(base, n);
-				try {
-					linkSync(tmp, join(dir, candidate));
-					reply = { status: 200, body: { ok: true, name: candidate, path: prefix + candidate } };
-					break;
-				} catch (error) {
-					if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-				}
+		begin = await callFileWorker(bind, "uploadBegin", { path, tries });
+	} catch {
+		req.resume();
+		return send(res, 503, { ok: false, error: "file operations unavailable: the sandbox (bwrap) is not available in the runner" });
+	}
+	if (begin.status !== 200) {
+		req.resume();
+		return send(res, typeof begin.status === "number" ? begin.status : 500, begin.body ?? { ok: false, error: "upload failed" });
+	}
+	const uploadId = begin.uploadId;
+	let size = 0;
+	let tooLarge = false;
+	try {
+		for await (const chunk of req) {
+			const buf = chunk as Buffer;
+			size += buf.length;
+			if (size > UPLOAD_MAX_BYTES) {
+				tooLarge = true;
+				continue;
+			}
+			if (!tooLarge) {
+				const r = await callFileWorker(bind, "uploadChunk", { uploadId, dataB64: buf.toString("base64") });
+				if (r?.tooLarge) tooLarge = true;
 			}
 		}
-	} finally {
-		rmSync(tmp, { force: true });
+	} catch {
+		tooLarge = size > UPLOAD_MAX_BYTES;
 	}
-	return send(res, reply.status, reply.body);
+	if (tooLarge) {
+		// Clean up the temp file in the worker before replying (the old finally-cleanup guarantee, BUG-15).
+		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
+		return send(res, 413, { ok: false, error: "file too large" });
+	}
+	let end: any;
+	try {
+		end = await callFileWorker(bind, "uploadEnd", { uploadId });
+	} catch {
+		return send(res, 500, { ok: false, error: "upload failed" });
+	}
+	return send(res, end.status, end.body);
 }
 
-// Staged folder uploads (see runner/staging.ts). Paths are virtual (/workspace/...) like the other routes.
-function stageReply(result: StageResult) {
-	return result.ok ? { ok: true, name: result.name, path: result.path.replace(ROOT, VIRTUAL_ROOT) } : { ok: false, status: result.status, error: result.error };
+// Staged folder uploads (see runner/staging.ts, executed by the file worker). Paths are virtual
+// (/workspace/...) like the other routes; inside the sandbox they are the same paths.
+function stageReply(result: any) {
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
+	return result.ok ? { ok: true, name: result.name, path: result.path.startsWith(VIRTUAL_ROOT) ? result.path : result.path.replace(ROOT, VIRTUAL_ROOT) } : { ok: false, status: result.status, error: result.error };
 }
-function handleStageCommit(body: { staging?: unknown; dir?: unknown; name?: unknown }): StageResult {
+async function handleStageCommit(body: { staging?: unknown; dir?: unknown; name?: unknown }) {
 	const staging = typeof body.staging === "string" ? body.staging : "";
 	const dir = typeof body.dir === "string" ? body.dir : "";
 	if (!staging.startsWith(VIRTUAL_ROOT + "/") || !insideWorkspace(staging) || !insideWorkspace(dir)) return { ok: false, status: 400, error: "path is outside the workspace" };
-	return commitStaged(ROOT, toHost(staging), toHost(dir), typeof body.name === "string" ? body.name : "");
+	return workerCall("stageCommit", { staging, dir, name: typeof body.name === "string" ? body.name : "" });
 }
-function handleStageDiscard(body: { path?: unknown }): StageResult {
+async function handleStageDiscard(body: { path?: unknown }) {
 	const path = typeof body.path === "string" ? body.path : "";
 	if (!path.startsWith(VIRTUAL_ROOT + "/") || !insideWorkspace(path)) return { ok: false, status: 400, error: "path is outside the workspace" };
-	return discardStaged(ROOT, toHost(path));
+	return workerCall("stageDiscard", { path });
 }
-// Deletes one workspace folder and everything in it (runner/folder-delete.ts). No confinement scope applies here:
-// the app only calls this after the person re-entered the app token, for a folder a chat uses.
-function handleFolderDelete(body: { folder?: unknown }) {
-	const result = deleteWorkspaceFolder(ROOT, body?.folder);
+// Deletes one workspace folder and everything in it (runner/folder-delete.ts, executed by the file worker on
+// the whole-workspace bind). No confinement scope applies here: the app only calls this after the person
+// re-entered the app token, for a folder a chat uses.
+async function handleFolderDelete(body: { folder?: unknown }) {
+	const result = await workerCall("folderDelete", { folder: body?.folder }, wholeBind());
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
-// Renames one workspace folder (runner/folder-rename.ts). Same scope note as delete: the app only calls this
-// for a folder a chat uses, with a new name no chat uses, and a rename is reversible.
-function handleFolderRename(body: { folder?: unknown; newFolder?: unknown }) {
-	const result = renameWorkspaceFolder(ROOT, body?.folder, body?.newFolder);
+// Renames one workspace folder (runner/folder-rename.ts, executed by the file worker). Same scope note as
+// delete: the app only calls this for a folder a chat uses, with a new name no chat uses, and a rename is
+// reversible.
+async function handleFolderRename(body: { folder?: unknown; newFolder?: unknown }) {
+	const result = await workerCall("folderRename", { folder: body?.folder, newFolder: body?.newFolder }, wholeBind());
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
 // Adopts a retired pdw-chat-<id> folder into chat-<id> at app start-up (runner/folder-adopt.ts). Same scope
@@ -328,59 +299,63 @@ async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res
 		return send(res, 400, { ok: false, error: "Folder must be a plain folder name under the workspace." });
 	}
 	const repo = join(ROOT, folder);
-	// Only a folder with its own .git directory is a repo; never fall back to a parent repository (BUG-03:
-	// a .git file/symlink pointing elsewhere is refused by repoGitDirOk).
-	if (!repoGitDirOk(repo)) {
-		return send(res, 422, { ok: false, error: `Could not make a bundle: the workspace has no repository or no ${branch} branch.` });
-	}
 	// Phase 2: the bundle runs inside the sandbox (one execution path) and the bytes come back on stdout,
 	// confined to the chat folder.
 	if (!BWRAP_AVAILABLE) {
 		return send(res, 503, { ok: false, error: "Could not make a bundle: the sandbox (bwrap) is not available in the runner." });
 	}
+	// Only a folder with its own .git directory is a repo; never fall back to a parent repository (BUG-03:
+	// a .git file/symlink pointing elsewhere is refused). Checked inside the sandbox by the file worker
+	// (Phase 5): the runner process does not open workspace files itself.
+	const repoOkR = await workerCall("repoOk", {}, { bindDir: repo, mount: `${VIRTUAL_ROOT}/${folder}` });
+	if (!repoOkR?.ok) {
+		return send(res, 422, { ok: false, error: `Could not make a bundle: the workspace has no repository or no ${branch} branch.` });
+	}
 	const scope: Scope = { folder, orchestrator: false };
 	const repoInside = `${VIRTUAL_ROOT}/${folder}`;
 	const made = await makeBranchBundle(repoInside, branch, {
 		argvFor: (program, args) => sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT)!,
-	}, repo);
+	});
 	if (!made.ok) return send(res, made.status, { ok: false, error: made.error });
 	res.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(made.bytes.length) }).end(made.bytes);
 }
 
 async function handleCall(body: { method: string; args: unknown[] }) {
-	if (typeof body.method !== "string" || !Object.hasOwn(CALLS, body.method)) {
+	if (typeof body.method !== "string" || !FILE_METHODS.has(body.method)) {
 		return { ok: false, error: { kind: "file", code: "not_supported", message: `unknown method ${String(body.method)}` } };
 	}
-	const fn = CALLS[body.method];
 	const args = (Array.isArray(body.args) ? body.args : []).map(decodeValue);
 	if (PATH_METHODS.has(body.method)) {
 		if (typeof args[0] !== "string") return { ok: false, error: { kind: "file", code: "invalid", message: "path must be a string" } };
 		if (!insideWorkspace(args[0])) return refusedOutside(args[0]);
-		args[0] = toHost(args[0]);
+		// The virtual path goes to the worker unchanged: inside the sandbox it is the same path.
 	}
-	return encodeResult(await fn(...args, BACKGROUND_CONTEXT));
+	const r = await workerCall("call", { method: body.method, args });
+	if (r?.ok) r.value = hostify(r.value);
+	return r;
 }
 
 async function handleOpenReader(body: { path: string; options?: { noFollow?: boolean } }) {
 	if (!insideWorkspace(body.path)) return refusedOutside(String(body.path));
-	const r = await env.openBinaryReader(toHost(body.path), body.options, BACKGROUND_CONTEXT);
-	if (!r.ok) return { ok: false, error: encodeError(r.error) };
-	const id = randomUUID();
-	handles.set(id, { reader: r.value, timer: setTimeout(() => void closeHandle(id), HANDLE_IDLE_MS) });
+	const bind = currentBind();
+	const r = await workerCall("readerOpen", { path: body.path, options: body.options }, bind);
+	if (!r.ok) return r;
+	const id = r.value.handle as string;
+	handles.set(id, { bind, timer: setTimeout(() => void closeHandle(id), HANDLE_IDLE_MS) });
 	return { ok: true, value: { handle: id } };
 }
 
 async function handleReaderOp(body: { handle: string; op: string; args: any[] }) {
 	const h = touch(body.handle);
 	if (!h) return { ok: false, error: { kind: "file", code: "invalid", message: "unknown or expired reader handle" } };
-	const args = body.args ?? [];
-	switch (body.op) {
-		case "info": return encodeResult(await h.reader.info(BACKGROUND_CONTEXT));
-		case "read": return encodeResult(await h.reader.read(args[0], args[1], BACKGROUND_CONTEXT));
-		case "scanLines": return encodeResult(await h.reader.scanLines(args[0], BACKGROUND_CONTEXT));
-		case "close": await closeHandle(body.handle); return { ok: true, value: null };
-		default: return { ok: false, error: { kind: "file", code: "not_supported", message: `unknown reader op ${body.op}` } };
+	const r = await workerCall("readerOp", { handle: body.handle, readerOp: body.op, args: body.args ?? [] }, h.bind);
+	if (body.op === "close") {
+		handles.delete(body.handle);
+		clearTimeout(h.timer);
+	} else if (r?.ok) {
+		r.value = hostify(r.value);
 	}
+	return r;
 }
 
 // Streams shell output as NDJSON lines: {t:"out",text,info} ..., then {t:"done",result}.
@@ -552,10 +527,10 @@ createServer(async (req, res) => {
 async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promise<void> {
 	{
 		if (url.pathname === "/v1/upload") return await handleUpload(req, res);
-		if (url.pathname === "/v1/stage/commit") return send(res, 200, stageReply(handleStageCommit(await readBody(req))));
-		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(handleStageDiscard(await readBody(req))));
-		if (url.pathname === "/v1/folder/delete") return send(res, 200, handleFolderDelete(await readBody(req)));
-		if (url.pathname === "/v1/folder/rename") return send(res, 200, handleFolderRename(await readBody(req)));
+		if (url.pathname === "/v1/stage/commit") return send(res, 200, stageReply(await handleStageCommit(await readBody(req))));
+		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(await handleStageDiscard(await readBody(req))));
+		if (url.pathname === "/v1/folder/delete") return send(res, 200, await handleFolderDelete(await readBody(req)));
+		if (url.pathname === "/v1/folder/rename") return send(res, 200, await handleFolderRename(await readBody(req)));
 		if (url.pathname === "/v1/folder/adopt-private") return send(res, 200, handleFolderAdopt(await readBody(req)));
 		if (url.pathname === "/v1/git/bundle") return await handleGitBundle(await readBody(req), res);
 		if (url.pathname === "/v1/call") return send(res, 200, await handleCall(await readBody(req)));
@@ -586,9 +561,13 @@ function handleError(error: unknown, req: IncomingMessage, res: ServerResponse) 
 	else res.end();
 }
 
-// Remove abandoned staging folders (a tab closed mid-upload) at start and then hourly.
-sweepStaging(ROOT);
-setInterval(() => sweepStaging(ROOT, Date.now(), STAGE_MAX_AGE_MS), 60 * 60 * 1000).unref();
+// Remove abandoned staging folders (a tab closed mid-upload) at start and then hourly, via the file
+// worker on the whole-workspace bind (Phase 5: the runner process does not touch workspace files itself).
+function sweepStagingViaWorker() {
+	void callFileWorker(wholeBind(), "sweep", { maxAgeMs: STAGE_MAX_AGE_MS }).catch(() => {});
+}
+sweepStagingViaWorker();
+setInterval(sweepStagingViaWorker, 60 * 60 * 1000).unref();
 
-// Stop MCP servers (child processes) when the runner is asked to stop.
-for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void stopAll().finally(() => process.exit(0)));
+// Stop MCP servers and file workers (child processes) when the runner is asked to stop.
+for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void Promise.all([stopAll(), stopAllFileWorkers()]).finally(() => process.exit(0)));
