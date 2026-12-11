@@ -56,6 +56,7 @@ test("wiring: app.js toggles and restores focus mode, the exit dot follows the a
 	const js = readFileSync(join(root, "public/app.js"), "utf8");
 	const server = readFileSync(join(root, "src/server.ts"), "utf8");
 	const html = readFileSync(join(root, "public/index.html"), "utf8");
+	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	assert.match(js, /from "\.\/focus-view\.js"/);
 	assert.match(js, /classList\.toggle\("focus-mode", on\)/);
 	assert.match(js, /localStorage\.setItem\(FOCUS_KEY, on \? "1" : "0"\)/, "the choice is saved in this browser only");
@@ -67,6 +68,6 @@ test("wiring: app.js toggles and restores focus mode, the exit dot follows the a
 	assert.match(html, /id="focusbtn"/);
 	assert.match(html, /id="focusexit"/);
 	assert.match(html, /id="focusdot"/);
-	assert.match(html, /body\.focus-mode #chats, body\.focus-mode #chatsplit, body\.focus-mode #top \{ display: none; \}/);
-	assert.match(html, /body\.focus-mode #main \{ --col: 64rem; \}/, "the transcript column widens in focus mode");
+	assert.match(css, /body\.focus-mode #chats, body\.focus-mode #chatsplit, body\.focus-mode #top \{ display: none; \}/);
+	assert.match(css, /body\.focus-mode #main \{ --col: 64rem; \}/, "the transcript column widens in focus mode");
 });
