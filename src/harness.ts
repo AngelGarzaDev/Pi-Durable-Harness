@@ -14,7 +14,7 @@ import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
 import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "./chat-folder.js";
-import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "./settings.js";
+import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, migrateLegacyDefaultContextLimit, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "./settings.js";
 import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from "./config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
 import { ThinkingSettings } from "./thinking.js";
@@ -156,7 +156,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	if (!startModel) throw new Error(`Model ${config.model} is not in the pi-ai catalog`);
 	let settings = defaultSettings(startModel, startModel.id);
 	const savedInfo = saved ? modelInfo(models, saved.modelId, savedProvider) : undefined;
-	if (saved && savedInfo && !checkSettings(saved, savedInfo)) settings = { ...saved, provider: providerOf(saved) };
+	// A saved limit of exactly the old 100,000 default migrates to the model's max (the new default);
+	// any other saved value is kept as the deliberate choice it is.
+	if (saved && savedInfo && !checkSettings(saved, savedInfo)) settings = migrateLegacyDefaultContextLimit({ ...saved, provider: providerOf(saved) }, savedInfo);
 	const root = await harness.root(context, {
 		agent: { model: { provider: providerOf(settings), modelId: settings.modelId } },
 	});

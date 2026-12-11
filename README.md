@@ -313,8 +313,10 @@ global browser setting.
 | `UPDATE_MANIFEST_URL` | empty (= channel default) | Release manifest to poll. Defaults: the GitHub Release asset on `stable`, `update-manifest.json` on `main` — neither is published yet, so the defaults currently 404 (see [Updating](#published-images-optional)). |
 | `UPDATE_POLL_MS` | `86400000` | How often the app re-polls the manifest in `notify`/`auto` mode (24 h). |
 
-The default context limit for new chats is 100,000 tokens, capped at the model's window minus a
-16,384-token reserve for smaller models.
+The default "Compact at" limit for new chats is the model's max context size — its window minus a
+4,096-token room kept free for the answer (the largest value the setting accepts). Settings saved
+under the former fixed 100,000-token default migrate to that max on startup; any other saved value
+is kept. You can still set "Compact at" lower per chat or per folder.
 
 ### Browser tool (per folder)
 
