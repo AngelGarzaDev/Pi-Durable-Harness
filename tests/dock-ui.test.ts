@@ -79,6 +79,7 @@ test("question options carry 1-3 key prefixes and a guarded digit handler answer
 	assert.ok(keys.includes("optionForKey(live.question, e.key)"), "the handler validates through optionForKey");
 	assert.ok(keys.includes("e.metaKey || e.ctrlKey || e.altKey || e.repeat"), "modifier and repeat keys never answer");
 	assert.ok(keys.includes('target.closest("input, textarea, select, [contenteditable]")'), "typing in any editable field never answers");
+	assert.ok(keys.includes('document.querySelector("dialog[open]")'), "an open dialog (Settings/folder) never answers a hidden question");
 	assert.ok(keys.includes("button.click()"), "a valid key clicks the matching option button");
 });
 

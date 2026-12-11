@@ -459,6 +459,7 @@ function renderQuestions(questions) {
 // answer a question; preventDefault only when a click actually happens.
 document.addEventListener("keydown", (e) => {
 	if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+	if (document.querySelector("dialog[open]")) return;
 	if (!["1", "2", "3"].includes(e.key)) return;
 	const target = e.target;
 	if (target instanceof Element && (target.closest("input, textarea, select, [contenteditable]") || target.isContentEditable)) return;

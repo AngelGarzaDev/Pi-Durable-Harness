@@ -442,7 +442,7 @@ form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 1
 body:not(.busy) #steer, body:not(.busy) #stop { display: none; }
 /* Phase 3: idle Send stays the round icon button; while busy it widens into a labelled Queue button (D4). */
 #sendlabel { display: none; }
-body.busy #send { width: auto; padding: 0 .8rem; }
+body.busy #send { width: auto; padding: 0 .8rem; gap: .3rem; }
 body.busy #sendlabel { display: inline; }
 .attachwrap { position: relative; display: inline-flex; }
 .attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
