@@ -124,6 +124,49 @@ test("delegate: child inherits the parent's extension tools, and ones the parent
 	assert.ok((h2.seenCtx[1] ?? "").includes('"write"'), "child still inherits the parent's other tools");
 });
 
+test("delegate: child copies the parent's resolved agent (model, thinking, cwd), minus delegate", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	// Give the parent a distinctive configuration to copy: a thinking level, a cwd, a turn budget.
+	await h.conv.configure({ thinkingLevel: "low", cwd: "/workspace/probe-folder", maxTurns: 50, instructions: "PARENT-INSTRUCTIONS" }, BACKGROUND_CONTEXT);
+	const parentAgent = (await h.conv.agent(BACKGROUND_CONTEXT)) as unknown as {
+		model: unknown;
+		thinkingLevel: unknown;
+		cwd: unknown;
+		extensions: { name: string }[];
+	};
+	h.faux.setResponses([
+		h.delegate("researcher", "investigate", "t1"),
+		h.say("CHILD-ANSWER-TEXT"),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate please");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.equal(childIds.length, 1, "one child conversation was created");
+	const child = await h.harness.conversation(childIds[0] as never, BACKGROUND_CONTEXT);
+	assert.ok(child, "child conversation resolves by the registered id");
+	const childAgent = (await child.agent(BACKGROUND_CONTEXT)) as unknown as {
+		model: unknown;
+		thinkingLevel: unknown;
+		cwd: unknown;
+		maxTurns: unknown;
+		instructions: string;
+		extensions: { name: string }[];
+	};
+	assert.deepEqual(childAgent.model, parentAgent.model, "child inherits the parent's model");
+	assert.equal(childAgent.thinkingLevel, parentAgent.thinkingLevel, "child inherits the parent's thinking level");
+	assert.equal(childAgent.cwd, parentAgent.cwd, "child inherits the parent's cwd (its folder)");
+	assert.deepEqual(
+		childAgent.extensions.map((e) => e.name),
+		parentAgent.extensions.map((e) => e.name).filter((name) => name !== "delegate"),
+		"child extension selection is the parent's minus delegate",
+	);
+	assert.equal(childAgent.maxTurns, 25, "child turn budget is the role cap, not the parent's");
+	assert.ok(childAgent.instructions.startsWith("You are a subagent"), "child instructions are the role prompt");
+	assert.equal(childAgent.instructions.includes("PARENT-INSTRUCTIONS"), false, "parent instructions are replaced, not carried over");
+});
+
 test("delegate: role prompts say permissions are inherited except subagent creation", () => {
 	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
 		assert.ok(spec.prompt.includes("same tools and permissions as the parent chat"), `${spec.role} prompt states inheritance`);
