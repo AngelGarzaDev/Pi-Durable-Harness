@@ -86,10 +86,12 @@ export class McpManager {
 	}
 
 	// Calls a tool on a ready http server from app code (not from the model). Returns the text of the reply.
-	async callTool(server: string, tool: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
+	// timeoutMs overrides the 60 s default for app-internal calls that legitimately run longer (e.g. bundling a
+	// branch on a remote host for git_push); the model's own tools keep their server timeouts.
+	async callTool(server: string, tool: string, args: Record<string, unknown>, timeoutMs = 60_000): Promise<{ isError: boolean; text: string }> {
 		const live = this.live.get(server);
 		if (!live || live.status.state !== "ready" || !live.client || live.status.kind !== "http") throw new Error(`${server} is not connected.`);
-		const result = await live.client.callTool(tool, args, { timeoutMs: 60_000 });
+		const result = await live.client.callTool(tool, args, { timeoutMs });
 		const text = ((result.content ?? []) as { type?: string; text?: string }[]).map((c) => (c.type === "text" ? c.text ?? "" : "")).join("\n").trim();
 		return { isError: result.isError === true, text };
 	}
