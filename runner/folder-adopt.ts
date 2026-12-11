@@ -97,3 +97,30 @@ export function adoptPrivateFolder(root: string, id: unknown): FolderAdoptResult
 	}
 	return { ok: true, moved: mergedAny };
 }
+
+// Batch form (post-merge review #10): adopt every pdw-chat-<digits> folder present at the
+// workspace root in one call, instead of one request per numeric chat id on every app start.
+// Non-folder entries (symlinks, files) are reported as refused, never followed.
+export function adoptAllPrivateFolders(root: string): { adopted: string[]; moved: string[]; refused: string[] } {
+	const adopted: string[] = [];
+	const moved: string[] = [];
+	const refused: string[] = [];
+	let names: string[];
+	try {
+		names = readdirSync(root);
+	} catch {
+		return { adopted, moved, refused };
+	}
+	for (const name of names.sort()) {
+		const match = /^pdw-chat-(\d+)$/.exec(name);
+		if (!match) continue;
+		const result = adoptPrivateFolder(root, match[1]);
+		if (result.ok) {
+			adopted.push(match[1]);
+			if (result.moved) moved.push(match[1]);
+		} else {
+			refused.push(match[1]);
+		}
+	}
+	return { adopted, moved, refused };
+}

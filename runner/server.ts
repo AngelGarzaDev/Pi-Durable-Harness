@@ -13,7 +13,6 @@ import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { STAGE_MAX_AGE_MS } from "./staging.js";
 import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "./file-worker-client.js";
-import { adoptPrivateFolder } from "./folder-adopt.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { browserViaService } from "./browser-client.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -290,11 +289,19 @@ async function handleFolderRename(body: { folder?: unknown; newFolder?: unknown 
 	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
-// Adopts a retired pdw-chat-<id> folder into chat-<id> at app start-up (runner/folder-adopt.ts). Same scope
-// note as delete/rename: the app only calls this for numeric ids the start-up migration assigned chat-<id>.
-function handleFolderAdopt(body: { id?: unknown }) {
-	const result = adoptPrivateFolder(ROOT, body?.id);
+// Adopts retired pdw-chat-<id> folders into chat-<id> at app start-up (runner/folder-adopt.ts),
+// executed by the file worker on the whole-workspace bind like delete/rename (post-merge review
+// #11: the runner process itself does not touch workspace files). The batch route adopts every
+// pdw-chat-<id> present in one call (#10); the single route stays for older app versions.
+async function handleFolderAdopt(body: { id?: unknown }) {
+	const result = await workerCall("folderAdopt", { id: body?.id }, wholeBind());
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true, moved: result.moved } : { ok: false, status: result.status, error: result.error };
+}
+async function handleFolderAdoptAll() {
+	const result = await workerCall("folderAdoptAll", {}, wholeBind());
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
+	return result.ok ? { ok: true, adopted: result.adopted, moved: result.moved, refused: result.refused } : { ok: false, status: result.status, error: result.error };
 }
 function send(res: ServerResponse, status: number, body: unknown) {
 	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -546,7 +553,8 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(await handleStageDiscard(await readBody(req))));
 		if (url.pathname === "/v1/folder/delete") return send(res, 200, await handleFolderDelete(await readBody(req)));
 		if (url.pathname === "/v1/folder/rename") return send(res, 200, await handleFolderRename(await readBody(req)));
-		if (url.pathname === "/v1/folder/adopt-private") return send(res, 200, handleFolderAdopt(await readBody(req)));
+		if (url.pathname === "/v1/folder/adopt-private") return send(res, 200, await handleFolderAdopt(await readBody(req)));
+		if (url.pathname === "/v1/folder/adopt-private-all") return send(res, 200, await handleFolderAdoptAll());
 		if (url.pathname === "/v1/git/bundle") return await handleGitBundle(await readBody(req), res);
 		if (url.pathname === "/v1/call") return send(res, 200, await handleCall(await readBody(req)));
 		if (url.pathname === "/v1/reader/open") return send(res, 200, await handleOpenReader(await readBody(req)));

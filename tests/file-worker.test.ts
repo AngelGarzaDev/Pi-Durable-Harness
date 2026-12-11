@@ -124,6 +124,17 @@ test("worker sweep removes stale .upload-* temps but keeps recent ones", { skip:
 	assert.equal(existsSync(fresh), true, "recent temp kept");
 });
 
+test("worker adopts pdw-chat folders (batch) inside the sandbox", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	mkdirSync(join(root, "pdw-chat-7"), { recursive: true });
+	writeFileSync(join(root, "pdw-chat-7", "hello.txt"), "hello");
+	const r = await callFileWorker(bind, "folderAdoptAll", {});
+	assert.equal(r.ok, true, JSON.stringify(r));
+	assert.deepEqual(r.moved, ["7"]);
+	assert.equal(readFileSync(join(root, "chat-7", "hello.txt"), "utf8"), "hello");
+	assert.equal(existsSync(join(root, "pdw-chat-7")), false);
+});
+
 test("worker deletes and the client refuses when bwrap is unavailable", { skip: SKIP_SANDBOX }, async (t) => {
 	const { root, bind } = setup(t);
 	mkdirSync(join(root, "gone"), { recursive: true });

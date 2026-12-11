@@ -7,7 +7,9 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { adoptPrivateFolder } from "../runner/folder-adopt.js";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { adoptAllPrivateFolders, adoptPrivateFolder } from "../runner/folder-adopt.js";
 
 function layout() {
 	const root = mkdtempSync(join(tmpdir(), "pdw-folder-adopt-"));
@@ -81,7 +83,9 @@ test("wiring: server startup posts adopt-private to the runner for each adoptId"
 	assert.match(server, /\/v1\/folder\/adopt-private/);
 	assert.match(server, /AbortSignal\.timeout\(3000\)/);
 	assert.match(runner, /\/v1\/folder\/adopt-private/);
-	assert.match(runner, /adoptPrivateFolder\(ROOT/);
+	// Post-merge review #11: adopt runs in the file worker now, not the runner process.
+	assert.match(runner, /workerCall\("folderAdopt"/);
+	assert.doesNotMatch(runner, /adoptPrivateFolder\(ROOT/);
 });
 
 test("adopt: non-numeric ids are refused", () => {
@@ -91,4 +95,35 @@ test("adopt: non-numeric ids are refused", () => {
 		assert.equal(result.ok, false, `id ${JSON.stringify(bad)} refused`);
 		if (!result.ok) assert.equal(result.status, 400);
 	}
+});
+
+test("adoptAll: adopts every pdw-chat-<id> present, refuses symlinks, ignores other names", () => {
+	const root = layout();
+	put(root, "pdw-chat-2/a.txt", "two\n");
+	put(root, "pdw-chat-10/b.txt", "ten\n");
+	put(root, "chat-10/b.txt", "existing\n");
+	mkdirSync(join(root, "elsewhere"));
+	symlinkSync(join(root, "elsewhere"), join(root, "pdw-chat-3"));
+	put(root, "pdw-chat-notanumber/c.txt", "no\n");
+	put(root, "ordinary/d.txt", "ordinary\n");
+	const result = adoptAllPrivateFolders(root);
+	assert.deepEqual(result.moved.sort(), ["10", "2"]);
+	assert.deepEqual(result.adopted.sort(), ["10", "2"]);
+	assert.deepEqual(result.refused, ["3"]);
+	assert.equal(readFileSync(join(root, "chat-2/a.txt"), "utf8"), "two\n");
+	assert.equal(readFileSync(join(root, "chat-10/b.txt.migrated-10"), "utf8"), "ten\n");
+	assert.equal(existsSync(join(root, "pdw-chat-notanumber/c.txt")), true, "non-numeric names untouched");
+	assert.equal(existsSync(join(root, "ordinary/d.txt")), true);
+	// Second run: nothing left to move, no refusals except the symlink.
+	assert.deepEqual(adoptAllPrivateFolders(root).moved, []);
+});
+
+test("adopt wiring: batch route exists, server calls it once, runner process does not adopt itself", () => {
+	const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+	const runner = readFileSync(join(repoRoot, "runner/server.ts"), "utf8");
+	const server = readFileSync(join(repoRoot, "src/server.ts"), "utf8");
+	assert.match(runner, /"folderAdoptAll"/, "runner forwards adopt-all to the file worker");
+	assert.match(runner, /\/v1\/folder\/adopt-private-all/, "batch route registered");
+	assert.doesNotMatch(runner, /adoptPrivateFolder\(ROOT/, "runner process no longer touches workspace files for adopt");
+	assert.match(server, /adopt-private-all/, "app start-up uses the batch route");
 });

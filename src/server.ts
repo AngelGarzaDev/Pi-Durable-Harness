@@ -147,26 +147,49 @@ const accessToken = readAccessToken(config.tokenFile);
 // root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
 const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir });
 // The app container has no workspace mount, so the migration's directory moves cannot land here in
-// deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
-// pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
+// deployment. Ask the runner (which owns the workspace) to adopt every pdw-chat-<id> folder into
+// its chat-<id> folder in one batch call below. Best-effort and idempotent: a missing source is a
 // no-op on the runner, failures are logged and retried next start, and startup never blocks beyond
 // a few short attempts.
 if (folderMigration.adoptIds.length > 0) {
 	const adoptToken = readRunnerToken(config.runnerTokenFile);
-	for (const id of folderMigration.adoptIds) {
-		for (let attempt = 1; attempt <= 2; attempt++) {
-			try {
-				const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private`, {
-					method: "POST",
-					headers: { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" },
-					body: JSON.stringify({ id }),
-					signal: AbortSignal.timeout(3000),
-				});
-				const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
-				if (r.ok && data.ok === true) break;
-				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner status ${r.status}); will retry next start`);
-			} catch {
-				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner unreachable); will retry next start`);
+	const adoptHeaders = { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" };
+	// One batch call first (post-merge review #10): the runner scans pdw-chat-<id> itself, so
+	// start-up no longer makes one adopt request per numeric chat on every start (adoptIds lists
+	// every chat-<id> folder, adopted or not). The per-chat route remains as a fallback for an
+	// older runner that answers 404 on the batch route (rolling update); an unreachable runner
+	// just retries next start, as before.
+	let saw404 = false;
+	for (let attempt = 1; attempt <= 2; attempt++) {
+		try {
+			const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private-all`, {
+				method: "POST", headers: adoptHeaders, body: "{}", signal: AbortSignal.timeout(3000),
+			});
+			const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean; moved?: string[]; refused?: string[] };
+			if (r.ok && data.ok === true) {
+				if (data.moved?.length) console.log(`folder-adopt: adopted private folder(s) for chat(s) ${data.moved.join(", ")}`);
+				if (data.refused?.length) console.log(`folder-adopt: refused non-folder pdw-chat entry for chat(s) ${data.refused.join(", ")}`);
+				break;
+			}
+			if (r.status === 404) { saw404 = true; break; }
+			if (attempt === 2) console.log(`folder-adopt: batch adopt not done (runner status ${r.status}); will retry next start`);
+		} catch {
+			if (attempt === 2) console.log("folder-adopt: batch adopt not done (runner unreachable); will retry next start");
+		}
+	}
+	if (saw404) {
+		for (const id of folderMigration.adoptIds) {
+			for (let attempt = 1; attempt <= 2; attempt++) {
+				try {
+					const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private`, {
+						method: "POST", headers: adoptHeaders, body: JSON.stringify({ id }), signal: AbortSignal.timeout(3000),
+					});
+					const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+					if (r.ok && data.ok === true) break;
+					if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner status ${r.status}); will retry next start`);
+				} catch {
+					if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner unreachable); will retry next start`);
+				}
 			}
 		}
 	}
