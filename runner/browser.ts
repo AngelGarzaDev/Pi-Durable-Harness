@@ -215,6 +215,10 @@ export async function runBrowser(opts: {
 }): Promise<BrowserRunResult> {
 	const problem = checkBrowserArgs(opts.args);
 	if (problem) return { ok: false, output: problem };
+	// An explicitly empty proxy is a misconfigured service environment, not "no proxy": refuse rather
+	// than launch Chrome unproxied (its own re-resolution/redirects would bypass the egress filter).
+	// Omitting the option stays the unit-test seam; the browser service always passes one (browser/server.ts).
+	if (opts.proxyServer !== undefined && !opts.proxyServer.trim()) return { ok: false, output: "browser proxy is not configured (empty proxyServer); refusing to launch the browser without the egress proxy" };
 	for (const url of navigationUrls(opts.args)) {
 		const urlProblem = await checkNavigationUrl(url, opts.lookup);
 		if (urlProblem) return { ok: false, output: urlProblem };

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL } from "../public/steer-view.js";
+import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL } from "../public/steer-view.js";
 
 test("queuedLabel distinguishes steer from followUp and rejects unknown kinds", () => {
 	assert.equal(queuedLabel("steer"), QUEUED_STEER_LABEL);
@@ -47,6 +47,25 @@ test("queuedCards normalises server items and drops odd shapes, preserving order
 		[
 			{ label: QUEUED_STEER_LABEL, text: "Also mention the weather", kind: "steer" },
 			{ label: QUEUED_FOLLOWUP_LABEL, text: "And mention stairs", kind: "followUp" },
+		],
+	);
+});
+
+// A background delegate's report: distinct label saying the agent receives it after the current
+// answer, and NO submission id even if the wire item carried one — renderQueued only shows the
+// Delete button for a card with an id, so a report cannot be withdrawn from its card.
+test("queuedCards labels a delegate report distinctly and never gives it a Delete id", () => {
+	assert.equal(QUEUED_DELEGATE_REPORT_LABEL, "Subagent response queued — the agent receives it after the current step");
+	assert.deepEqual(
+		queuedCards([
+			{ kind: "followUp", text: "[Background subagent researcher finished] Run run-t1.\n\nANSWER", id: 31, delegateReport: true },
+			{ kind: "followUp", text: "ordinary, id kept", id: 32, delegateReport: false },
+			{ kind: "steer", text: "truthy non-boolean tag ignored, id kept", id: 33, delegateReport: "yes" },
+		]),
+		[
+			{ label: QUEUED_DELEGATE_REPORT_LABEL, text: "[Background subagent researcher finished] Run run-t1.\n\nANSWER", kind: "followUp" },
+			{ label: QUEUED_FOLLOWUP_LABEL, text: "ordinary, id kept", kind: "followUp", id: 32 },
+			{ label: QUEUED_STEER_LABEL, text: "truthy non-boolean tag ignored, id kept", kind: "steer", id: 33 },
 		],
 	);
 });

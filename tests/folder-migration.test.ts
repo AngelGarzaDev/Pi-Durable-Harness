@@ -42,6 +42,7 @@ test("(a) a folderless chat's private folder moves to chat-<id>, map written, co
 
 	assert.deepEqual(result.assigned, ["7"]);
 	assert.deepEqual(result.moved, ["7"]);
+	assert.deepEqual(result.adoptIds, ["7"], "the runner-adopt list carries newly assigned numeric chats");
 	assert.equal(result.foldedOverrides, 0);
 	assert.equal(result.notice, true);
 	assert.deepEqual(readJson(join(dataDir, "chat-folders.json")), { "7": "chat-7" });
@@ -63,6 +64,7 @@ test("(b) a second run is idempotent: nothing assigned, moved or folded, files u
 	const second = migrateFolderlessChats({ workspaceRoot, dataDir });
 	assert.deepEqual(second.assigned, []);
 	assert.deepEqual(second.moved, []);
+	assert.deepEqual(second.adoptIds, ["8"], "pre-existing chat-<id> mappings stay on the adopt list so a failed adopt retries");
 	assert.equal(second.foldedOverrides, 0);
 	assert.equal(second.notice, false);
 	assert.equal(readFileSync(join(dataDir, "chat-folders.json"), "utf8"), foldersAfterFirst);

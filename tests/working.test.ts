@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isWorking, workingLabel, runningSubagents } from "../src/working.ts";
+import { isWorking, workingLabel } from "../src/working.ts";
 
 test("idle when there is no live run", () => {
 	assert.equal(isWorking(undefined), false);
@@ -43,55 +43,6 @@ test("a live compaction with no run is working", () => {
 	assert.equal(isWorking(docs), true);
 	assert.equal(workingLabel(docs), "Working… compacting");
 	assert.equal(isWorking({ "pi.live": { compactions: [] } }), false);
-});
-
-test("runningSubagents: a parked delegate slot carries role, task and child chat from its details", () => {
-	const docs = {
-		"pi.live": {
-			run: {},
-			tools: [
-				{ name: "delegate", status: "sleeping", details: { agent: "researcher", task: "investigate\nthe widgets", conversationId: 42 } },
-				{ name: "read", status: "running" },
-			],
-		},
-	};
-	assert.deepEqual(runningSubagents(docs), [{ role: "researcher", task: "investigate the widgets", childId: "42", status: "sleeping" }]);
-	// The working label names the subagent (and wins over the other running tool), not "waiting on delegate".
-	assert.equal(workingLabel(docs), "Working… subagent (researcher) running — investigate the widgets");
-});
-
-test("runningSubagents: several delegates are counted and named; detail-less slots stay generic", () => {
-	const docs = {
-		"pi.live": {
-			run: {},
-			tools: [
-				{ name: "delegate", status: "sleeping", details: { agent: "planner", task: "plan it", conversationId: "1" } },
-				{ name: "delegate", status: "running", details: { agent: "oracle", conversationId: 2 } },
-				{ name: "delegate", status: "pending" },
-			],
-		},
-	};
-	assert.equal(runningSubagents(docs).length, 3);
-	assert.equal(workingLabel(docs), "Working… 3 subagents running (subagent (planner), subagent (oracle), subagent)");
-	const bare = { "pi.live": { run: {}, tools: [{ name: "delegate", status: "sleeping" }] } };
-	assert.deepEqual(runningSubagents(bare), [{ role: null, task: null, childId: null, status: "sleeping" }]);
-	assert.equal(workingLabel(bare), "Working… subagent running");
-});
-
-test("runningSubagents: finished, other-tool and odd slots count nothing", () => {
-	assert.deepEqual(runningSubagents(undefined), []);
-	assert.deepEqual(runningSubagents({ "pi.live": { run: {}, tools: [{ name: "delegate", status: "done", details: { agent: "oracle" } }] } }), []);
-	assert.deepEqual(runningSubagents({ "pi.live": { run: {}, tools: [{ name: "ask_user", status: "waiting", details: { agent: "oracle" } }] } }), []);
-	assert.deepEqual(
-		runningSubagents({ "pi.live": { run: {}, tools: [{ name: "delegate", status: "sleeping", details: { agent: "worker", task: 42, conversationId: "nope" } }] } }),
-		[{ role: null, task: null, childId: null, status: "sleeping" }],
-		"unrecognised role/task/child values are dropped, not echoed",
-	);
-	// A finished delegate slot does not hijack the label of other work.
-	assert.equal(
-		workingLabel({ "pi.live": { run: {}, tools: [{ name: "delegate", status: "done" }, { name: "bash", status: "running" }] } }),
-		"Working… running bash",
-	);
 });
 
 test("odd shapes fall back safely instead of throwing", () => {

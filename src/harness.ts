@@ -29,6 +29,7 @@ import { browserExtension, browserStub } from "./browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
 import { McpManager } from "./mcp.js";
+import { fetchRemoteBundle, remoteBundleExec } from "./portal-bundle.js";
 import { PortalStore } from "./portal.js";
 import { webSearchServer } from "./web-search.js";
 import { reaServer, REA_SERVER, REA_INSTRUCTIONS } from "./rea.js";
@@ -115,6 +116,17 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		remoteUrl: config.gitRemoteUrl,
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore.read(GITHUB_TOKEN_SECRET),
+		// git_push from a remote SSH checkout (src/portal-bundle.ts): the app bundles the branch on that host
+		// itself over SSH (src/ssh-exec.ts via PortalStore — the key and pinned host keys never leave the app),
+		// allowing the full 64MB bundle cap, far above ssh-exec's 512KB chat cap. `portalStore` is created
+		// below; this closure runs only on a later push, when it exists. Unknown hosts are refused by PortalStore.
+		remoteBundle: async (host, path, branch) =>
+			fetchRemoteBundle(
+				remoteBundleExec((h, command, timeoutMs, maxOutputBytes) => portalStore.runExec(h, command, timeoutMs, { login: true, maxOutputBytes })),
+				host,
+				path,
+				branch,
+			),
 	});
 	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
 	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).
@@ -135,10 +147,10 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	const portalStore = new PortalStore(config.dataDir, secretStore);
 	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(), reaServer(), androidServer()], portalStore);
 	const mcpErrors = await mcp.start();
-	// billion-context delegates: installed for all chats, default OFF; a chat switches it on (settings.json "delegates").
+	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
 	const delegates = new DelegateSettings(config.dataDir);
-	registry.install(delegateExtension({ onChildCreated: registerChildFolder }));
+	registry.install(delegateExtension({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning() }));
 	const harness = await Harness.open(storage, {
 		models,
 		registry,
@@ -198,8 +210,8 @@ export async function applySettings(
 		...off.map((name) => mcpStub(name)),
 		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : []),
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
-		// Delegates are off unless the chat switched them on (settings.json "delegates", default off).
-		...(options.delegates === true ? [] : [delegateOffStub()]),
+		// Delegates are on by default; only an explicit per-chat off (options.delegates === false) removes the tool.
+		...(options.delegates === false ? [delegateOffStub()] : []),
 		// The browser tool only exists in chats whose folder switches it on (with Orchestrator); elsewhere it is removed.
 		...(options.browser === true ? [] : [browserStub()]),
 	];

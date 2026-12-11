@@ -15,6 +15,12 @@ let hostPublicLine: string;
 let hostFingerprint: string;
 let otherFingerprint: string;
 let clientPrivatePem: string;
+let lastCommand = "";
+
+// runSshExec wraps commands in a login shell by default; unwrap here the way a login shell would run it.
+function unwrapLoginShell(command: string): string {
+	return command.startsWith("bash -lc '") && command.endsWith("'") ? command.slice(10, -1).replace(/'\\''/g, "'") : command;
+}
 
 const hostCfg = (): SshHost => ({ host: "127.0.0.1", port, user: "tester", fingerprint: hostFingerprint });
 
@@ -39,19 +45,29 @@ before(async () => {
 				session.on("exec", (acceptExec, _rejectExec, info) => {
 					const stream = acceptExec();
 					stream.on("error", () => {});
-					if (info.command === "echo hi") {
+					lastCommand = info.command;
+					const command = unwrapLoginShell(info.command);
+					if (command === "echo hi") {
 						stream.write("hi\n");
 						stream.exit(0);
 						stream.end();
-					} else if (info.command === "echo pi-durable-web-ok") {
+					} else if (command === "echo pi-durable-web-ok") {
 						stream.write("pi-durable-web-ok\n");
 						stream.exit(0);
 						stream.end();
-					} else if (info.command === "fail") {
+					} else if (command === "echo 'hi there'") {
+						stream.write("hi there\n");
+						stream.exit(0);
+						stream.end();
+					} else if (command === "big") {
+						stream.write("x".repeat(700_000));
+						stream.exit(0);
+						stream.end();
+					} else if (command === "fail") {
 						stream.stderr.write("boom\n");
 						stream.exit(3);
 						stream.end();
-					} else if (info.command === "hang") {
+					} else if (command === "hang") {
 						// Never respond; the client must time out on its own.
 					} else {
 						stream.stderr.write(`unknown command: ${info.command}\n`);
@@ -115,4 +131,24 @@ test("runSshExec resolves timedOut quickly when the command hangs", async () => 
 	assert.equal(result.exitCode, null);
 	assert.equal(result.stdout, "");
 	assert.ok(Date.now() - started < 5000, "hang test returned quickly");
+});
+
+test("runSshExec wraps commands in a login shell by default and honours login:false", async () => {
+	const ok = await runSshExec(hostCfg(), clientPrivatePem, "echo hi");
+	assert.equal(ok.stdout, "hi\n");
+	assert.match(lastCommand, /^bash -lc '/);
+	const quoted = await runSshExec(hostCfg(), clientPrivatePem, "echo 'hi there'");
+	assert.equal(quoted.stdout, "hi there\n");
+	const raw = await runSshExec(hostCfg(), clientPrivatePem, "echo hi", undefined, { login: false });
+	assert.equal(raw.stdout, "hi\n");
+	assert.equal(lastCommand, "echo hi");
+});
+
+test("runSshExec caps output at 512KiB by default and honours a larger maxOutputBytes", async () => {
+	const capped = await runSshExec(hostCfg(), clientPrivatePem, "big");
+	assert.equal(capped.truncated, true);
+	assert.equal(capped.stdout.length, 512 * 1024);
+	const big = await runSshExec(hostCfg(), clientPrivatePem, "big", undefined, { maxOutputBytes: 2_000_000 });
+	assert.equal(big.truncated, false);
+	assert.equal(big.stdout.length, 700_000);
 });

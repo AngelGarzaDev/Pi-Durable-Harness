@@ -5,7 +5,7 @@ import { McpClient, StdioTransport, StreamableHttpTransport, toLlmContent, type 
 import { defineExtension, defineTool, type Registry } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
 import { readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
-import type { SshExecResult } from "./ssh-exec.js";
+import type { SshExecOptions, SshExecResult } from "./ssh-exec.js";
 
 export type ServerState = "connecting" | "ready" | "error" | "stopped";
 // Built-in servers are configured in code, not mcp.json. Their names are reserved.
@@ -23,7 +23,7 @@ export const PORTAL_SERVER = "portal";
 // it can be switched on or off. runExec runs one command on a named host over SSH.
 export interface PortalAccess {
 	listHostNames(): Promise<string[]>;
-	runExec(name: string, command: string, timeoutMs?: number): Promise<SshExecResult>;
+	runExec(name: string, command: string, timeoutMs?: number, options?: SshExecOptions): Promise<SshExecResult>;
 }
 export type PortalConfig = PortalAccess;
 export const SSH_PREFIX = "ssh-";
@@ -83,10 +83,12 @@ export class McpManager {
 	}
 
 	// Calls a tool on a ready http server from app code (not from the model). Returns the text of the reply.
-	async callTool(server: string, tool: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
+	// timeoutMs overrides the 60 s default for app-internal calls that legitimately run longer (e.g. bundling a
+	// branch on a remote host for git_push); the model's own tools keep their server timeouts.
+	async callTool(server: string, tool: string, args: Record<string, unknown>, timeoutMs = 60_000): Promise<{ isError: boolean; text: string }> {
 		const live = this.live.get(server);
 		if (!live || live.status.state !== "ready" || !live.client || live.status.kind !== "http") throw new Error(`${server} is not connected.`);
-		const result = await live.client.callTool(tool, args, { timeoutMs: 60_000 });
+		const result = await live.client.callTool(tool, args, { timeoutMs });
 		const text = ((result.content ?? []) as { type?: string; text?: string }[]).map((c) => (c.type === "text" ? c.text ?? "" : "")).join("\n").trim();
 		return { isError: result.isError === true, text };
 	}

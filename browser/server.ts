@@ -59,7 +59,7 @@ async function handleBrowser(body: any) {
     writeFileSync(dest, bytes);
   }
   const before = snapshot(work);
-  const r = await runBrowser({ args: args as string[], conversationId, cwd: work, proxyServer: process.env.EGRESS_PROXY_URL ?? "http://egress:3128" });
+  const r = await runBrowser({ args: args as string[], conversationId, cwd: work, proxyServer: process.env.EGRESS_PROXY_URL?.trim() || "http://egress:3128" });
   const after = snapshot(work);
   const artifacts: { path: string; data: string }[] = [];
   for (const [rel, hash] of after) {

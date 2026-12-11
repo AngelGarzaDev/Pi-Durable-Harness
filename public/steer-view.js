@@ -10,6 +10,12 @@
 
 export const QUEUED_STEER_LABEL = "Queued — will join after the current step";
 export const QUEUED_FOLLOWUP_LABEL = "Queued — will run after the current answer";
+// A background delegate's report (server-tagged delegateReport): not the user's message, and the
+// agent has not received it yet — it is delivered as a steer after the current step (or, if
+// the chat was idle when the subagent finished, it was placed at once and starts a new run, so no
+// card sat here). It carries no Delete button: withdrawing it would lose the subagent's answer,
+// which is also in the child chat.
+export const QUEUED_DELEGATE_REPORT_LABEL = "Subagent response queued — the agent receives it after the current step";
 export const QUEUED_PREVIEW_MAX = 280;
 
 export function queuedLabel(kind) {
@@ -33,11 +39,14 @@ export function queuedCards(list) {
 	const out = [];
 	for (const item of list) {
 		if (!item || typeof item !== "object") continue;
-		const label = queuedLabel(item.kind);
+		const label = item.delegateReport === true ? QUEUED_DELEGATE_REPORT_LABEL : queuedLabel(item.kind);
 		const text = queuedPreview(item.text);
 		if (label === null || text === null) continue;
 		const card = { label, text, kind: item.kind };
-		if (Number.isInteger(item.id) && item.id > 0) card.id = item.id;
+		// A delegate report never carries its submission id, so renderQueued shows it no Delete button
+		// (the server also withholds the id; belt and braces, since the card shape is the only defence
+		// if a stale server build tags a report without dropping the id).
+		if (item.delegateReport !== true && Number.isInteger(item.id) && item.id > 0) card.id = item.id;
 		out.push(card);
 	}
 	return out;

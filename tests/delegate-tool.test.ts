@@ -14,9 +14,8 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
-import { DELEGATE_ROLE_SPECS, delegateRoleFromInstructions } from "../src/delegate/roles.ts";
-import { runningSubagents } from "../src/working.ts";
-import { DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, createDelegateTool } from "../src/delegate/tool.ts";
+import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateLimiter, capDetailTask, createDelegateTool, delegateLimitText, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -34,14 +33,14 @@ const extraExtension = defineExtension({
 	],
 });
 
-async function setup(opts: { timeoutMs?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean } = {}) {
+async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-delegate-"));
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	registry.install(createCodingTools());
-	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, onChildCreated: opts.onChildCreated }));
+	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated }));
 	if (opts.extraTools) registry.install(extraExtension);
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
@@ -90,7 +89,6 @@ test("delegate: child answer returns to the parent; child inherits write/edit to
 	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
 	assert.ok(t.includes("CHILD-ANSWER-TEXT"), "child answer is the tool result");
 	assert.ok(t.includes('"conversationId"'), "structured output carries the child conversation id");
-	assert.match(t, /"details":\{[^}]*"agent":"researcher"[^}]*"status":"done"/, "the result message details (the UI channel) carry role and status for the subagent badge");
 	const childCtx = h.seenCtx[1] ?? "";
 	assert.ok(childCtx.includes('"read"'), "child request offers the read tool");
 	assert.ok(childCtx.includes('"write"'), "child inherits the parent's write tool");
@@ -126,6 +124,49 @@ test("delegate: child inherits the parent's extension tools, and ones the parent
 	assert.ok((h2.seenCtx[1] ?? "").includes('"write"'), "child still inherits the parent's other tools");
 });
 
+test("delegate: child copies the parent's resolved agent (model, thinking, cwd), minus delegate", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	// Give the parent a distinctive configuration to copy: a thinking level, a cwd, a turn budget.
+	await h.conv.configure({ thinkingLevel: "low", cwd: "/workspace/probe-folder", maxTurns: 50, instructions: "PARENT-INSTRUCTIONS" }, BACKGROUND_CONTEXT);
+	const parentAgent = (await h.conv.agent(BACKGROUND_CONTEXT)) as unknown as {
+		model: unknown;
+		thinkingLevel: unknown;
+		cwd: unknown;
+		extensions: { name: string }[];
+	};
+	h.faux.setResponses([
+		h.delegate("researcher", "investigate", "t1"),
+		h.say("CHILD-ANSWER-TEXT"),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate please");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.equal(childIds.length, 1, "one child conversation was created");
+	const child = await h.harness.conversation(childIds[0] as never, BACKGROUND_CONTEXT);
+	assert.ok(child, "child conversation resolves by the registered id");
+	const childAgent = (await child.agent(BACKGROUND_CONTEXT)) as unknown as {
+		model: unknown;
+		thinkingLevel: unknown;
+		cwd: unknown;
+		maxTurns: unknown;
+		instructions: string;
+		extensions: { name: string }[];
+	};
+	assert.deepEqual(childAgent.model, parentAgent.model, "child inherits the parent's model");
+	assert.equal(childAgent.thinkingLevel, parentAgent.thinkingLevel, "child inherits the parent's thinking level");
+	assert.equal(childAgent.cwd, parentAgent.cwd, "child inherits the parent's cwd (its folder)");
+	assert.deepEqual(
+		childAgent.extensions.map((e) => e.name),
+		parentAgent.extensions.map((e) => e.name).filter((name) => name !== "delegate"),
+		"child extension selection is the parent's minus delegate",
+	);
+	assert.equal(childAgent.maxTurns, 25, "child turn budget is the role cap, not the parent's");
+	assert.ok(childAgent.instructions.startsWith("You are a subagent"), "child instructions are the role prompt");
+	assert.equal(childAgent.instructions.includes("PARENT-INSTRUCTIONS"), false, "parent instructions are replaced, not carried over");
+});
+
 test("delegate: role prompts say permissions are inherited except subagent creation", () => {
 	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
 		assert.ok(spec.prompt.includes("same tools and permissions as the parent chat"), `${spec.role} prompt states inheritance`);
@@ -150,7 +191,12 @@ test("delegate: answers over the cap are truncated with a pointer to the child c
 	await h.send("delegate please");
 	const t = await h.transcript("PARENT-AFTER-ERROR");
 	assert.ok(t.includes("PARENT-AFTER-ERROR"), "parent continued after the error result");
-	assert.ok(t.includes("Unknown delegate role"), "error names the valid roles");
+	// DG3: the agent enum makes the harness reject the call before execute() runs, and the
+	// validation error the model receives names the valid roles (verified against the installed
+	// pi-ai/pi-schema validator). The test expectation changed from the old execute-time
+	// "Unknown delegate role" text because that path is now unreachable for model calls.
+	assert.ok(t.includes("expected one of"), "validation error reaches the parent transcript");
+	for (const role of DELEGATE_ROLES) assert.ok(t.includes(role), `error names valid role ${role}`);
 });
 
 test("delegate: a child that never answers is aborted at the deadline", async () => {
@@ -170,42 +216,6 @@ test("delegate: a child that never answers is aborted at the deadline", async ()
 	assert.ok(t.includes("timed out"), "timeout is reported to the parent");
 });
 
-test("delegate: delegateRoleFromInstructions names each role's child and nothing else", () => {
-	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
-		assert.equal(delegateRoleFromInstructions(spec.prompt), spec.role, `${spec.role} prompt resolves to itself`);
-		assert.equal(delegateRoleFromInstructions(`rules before\n${spec.prompt}\nrules after`), spec.role, `${spec.role} resolves with surrounding instructions`);
-	}
-	assert.equal(delegateRoleFromInstructions("an ordinary chat's instructions"), null);
-	assert.equal(delegateRoleFromInstructions(null), null);
-	assert.equal(delegateRoleFromInstructions(undefined), null);
-});
-
-test("delegate: while parked, the live slot details name role, task and child chat", async () => {
-	const h = await setup();
-	let release!: () => void;
-	const gate = new Promise<void>((r) => { release = r; });
-	const child = async () => { await gate; return fauxAssistantMessage("CHILD-ANSWER"); };
-	h.faux.setResponses([h.delegate("researcher", "investigate the gated thing", "t1"), child, h.say("PARENT-DONE")]);
-	const sending = h.send("delegate please");
-	// Poll the parent's live doc until the parked delegate slot shows up with its details.
-	let subs: ReturnType<typeof runningSubagents> = [];
-	for (let i = 0; i < 60 && subs.length === 0; i++) {
-		const watch = await h.conv.watch(BACKGROUND_CONTEXT);
-		watch.start(() => {});
-		await new Promise((r) => setTimeout(r, 60));
-		subs = runningSubagents(watch.value.docs as Record<string, unknown>);
-		watch.stop?.();
-	}
-	release();
-	await sending;
-	const t = await h.transcript("PARENT-DONE");
-	assert.ok(t.includes("PARENT-DONE"), "parent finished after the gated child answered");
-	assert.equal(subs.length, 1, "exactly one running subagent was visible while parked");
-	assert.equal(subs[0].role, "researcher");
-	assert.equal(subs[0].task, "investigate the gated thing");
-	assert.match(subs[0].childId ?? "", /^\d+$/, "the child chat id rides in the details");
-});
-
 test("delegate: tool description tells the model independent calls can run in parallel in one block", () => {
 	const description = String(createDelegateTool().description ?? "");
 	assert.match(description, /same block so they run in parallel/);
@@ -215,6 +225,39 @@ test("delegate: tool description tells the model independent calls can run in pa
 	assert.match(description, /inherits this chat's tools and permissions exactly/);
 	assert.match(description, /cannot create subagents of its own/);
 	assert.equal(description.includes("read-only"), false, "description no longer calls subagents read-only");
+	// DG1: every role's one-line summary is in the description, built from DELEGATE_ROLE_SPECS.
+	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
+		assert.ok(description.includes(`${spec.role}: ${spec.summary}`), `${spec.role} summary appears in the description`);
+	}
+	// DG2: the self-contained-task rule is last; the cost phrase sits in the middle, not at the end.
+	assert.ok(description.trimEnd().endsWith("what to report back."), "description ends with the self-contained-task rule");
+	assert.ok(description.indexOf("full extra model run") < description.indexOf("cannot see this conversation"), "cost phrase is not the last thing the model reads");
+});
+
+test("delegate: parameter schema lists the roles as an enum and describes both parameters (DG3)", () => {
+	const params = createDelegateTool().parameters as unknown as {
+		properties: Record<string, { enum?: string[]; description?: string }>;
+	};
+	assert.deepEqual(params.properties.agent?.enum, [...DELEGATE_ROLES], "agent is an enum of the four roles");
+	assert.ok(params.properties.agent?.description?.includes("role"), "agent parameter is described");
+	assert.ok(params.properties.task?.description?.includes("self-contained"), "task parameter is described");
+});
+
+test("delegate: <delegation> section renders with the switch on, not off, and not for a child (DG4)", async () => {
+	const on = await setup();
+	on.faux.setResponses([on.delegate("reviewer", "review the thing", "t1"), on.say("CHILD-ANSWER"), on.say("PARENT-DONE")]);
+	await on.send("delegate please");
+	const t = await on.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok((on.seenCtx[0] ?? "").includes("<delegation>"), "parent system prompt carries the section when the switch is on");
+	assert.ok((on.seenCtx[0] ?? "").includes("Account for every delegate"), "guidance text is present");
+	assert.equal((on.seenCtx[1] ?? "").includes("<delegation>"), false, "child request has no delegation section (delegate stripped)");
+
+	const off = await setup();
+	await off.conv.configure({ extensions: { remove: [defineExtension({ name: "delegate", tools: [] })] } }, BACKGROUND_CONTEXT);
+	off.faux.setResponses([off.say("PLAIN-DONE")]);
+	await off.send("hello");
+	assert.equal((off.seenCtx[0] ?? "").includes("<delegation>"), false, "no section when the switch is off");
 });
 
 test("delegate: two calls in one block run parallel children with distinct ids and answers", async () => {
@@ -259,4 +302,292 @@ test("delegate: two calls in one block run parallel children with distinct ids a
 	assert.equal(childIds.length, 2, "two child conversations were created");
 	assert.notEqual(childIds[0], childIds[1], "parallel calls do not share a child (dedupe keys are per tool-call task)");
 	assert.equal(maxActive, 2, "child runs overlapped instead of running one after another");
+});
+
+// The delegate tool-result message in a transcript JSON string, for details assertions.
+function delegateResultMessage(transcriptJson: string) {
+	const entries = JSON.parse(transcriptJson) as Array<{ model?: Array<Record<string, unknown>> }>;
+	for (const e of entries) {
+		for (const m of e.model ?? []) if (m.role === "toolResult" && m.toolName === DELEGATE_TOOL_NAME) return m;
+	}
+	return undefined;
+}
+
+test("delegate visibility: a finished result carries details {agent,status,conversationId} for the UI", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	h.faux.setResponses([
+		h.delegate("researcher", "investigate for visibility", "t1"),
+		h.say("CHILD-ANSWER-TEXT"),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate please");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.equal(childIds.length, 1, "one child conversation was created");
+	const msg = delegateResultMessage(t);
+	assert.ok(msg, "transcript carries the delegate tool-result message");
+	assert.deepEqual(msg.details, { agent: "researcher", status: "done", conversationId: Number(childIds[0]) }, "result details name the child chat for the Open-subagent button");
+});
+
+test("delegate visibility: a timed-out result carries timeout details naming the child chat", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ timeoutMs: 80, onChildCreated: (childId) => childIds.push(childId) });
+	const hang = async (_ctx: unknown) => {
+		await new Promise((r) => setTimeout(r, 400));
+		return fauxAssistantMessage("LATE-CHILD-ANSWER");
+	};
+	h.faux.setResponses([h.delegate("oracle", "hang", "t1"), hang, h.say("PARENT-AFTER-TIMEOUT")]);
+	await Promise.race([h.send("delegate please"), new Promise((r) => setTimeout(r, 3000))]);
+	const t = await h.transcript("PARENT-AFTER-TIMEOUT");
+	assert.ok(t.includes("PARENT-AFTER-TIMEOUT"), "parent continued after the timeout error result");
+	const msg = delegateResultMessage(t);
+	assert.ok(msg, "transcript carries the delegate tool-result message");
+	assert.deepEqual(msg.details, { agent: "oracle", status: "timeout", conversationId: Number(childIds[0]) }, "timeout details still name the partial child transcript");
+});
+
+test("delegate visibility: runningSubagents reads sleeping/running delegate slots and drops the rest", () => {
+	const docs = (tools: unknown) => ({ "pi.live": { tools } }) as Record<string, unknown>;
+	assert.deepEqual(runningSubagents(undefined), []);
+	assert.deepEqual(runningSubagents({}), []);
+	assert.deepEqual(runningSubagents(docs("nope")), []);
+	assert.deepEqual(
+		runningSubagents(docs([
+			{ name: "delegate", status: "sleeping", taskId: 7, details: { conversationId: 42, agent: "researcher", task: "investigate visibility" } },
+			{ name: "delegate", status: "running", taskId: 8, details: { conversationId: "43", agent: "oracle" } },
+			{ name: "delegate", status: "done", taskId: 9, details: { conversationId: 44, agent: "planner", task: "finished" } },
+			{ name: "ask_user", status: "sleeping", taskId: 10, details: { conversationId: 45, agent: "researcher" } },
+			{ name: "delegate", status: "sleeping", taskId: "11", details: { conversationId: 46, agent: "researcher" } },
+			{ name: "delegate", status: "sleeping", taskId: 12, details: { agent: "researcher" } },
+			{ name: "delegate", status: "sleeping", taskId: 13 },
+			null,
+		])),
+		[
+			{ taskId: 7, conversationId: 42, agent: "researcher", task: "investigate visibility" },
+			{ taskId: 8, conversationId: "43", agent: "oracle", task: "" },
+		],
+		"only live delegate slots with details survive; a missing task defaults to empty",
+	);
+});
+
+test("delegate visibility: spawn-details task text is capped at the bound", () => {
+	assert.equal(capDetailTask("short task"), "short task");
+	const exact = "y".repeat(DELEGATE_DETAILS_TASK_MAX);
+	assert.equal(capDetailTask(exact), exact, "a task at the bound stays whole");
+	const capped = capDetailTask("y".repeat(DELEGATE_DETAILS_TASK_MAX + 100));
+	assert.equal(capped, `${"y".repeat(DELEGATE_DETAILS_TASK_MAX)}…`, "an over-bound task is sliced and ellipsised for the stored details");
+});
+
+test("delegate limiter: slots are unique per key, freed on release, and the cap refuses new keys", () => {
+	const limiter = new DelegateLimiter(() => 2);
+	assert.equal(limiter.tryAcquire("a"), true);
+	assert.equal(limiter.tryAcquire("b"), true);
+	assert.equal(limiter.tryAcquire("a"), true, "re-acquiring a held key (replay rerun) reuses its slot");
+	assert.equal(limiter.tryAcquire("c"), false, "a third distinct run is over the cap");
+	assert.equal(limiter.size, 2);
+	limiter.release("a");
+	assert.equal(limiter.tryAcquire("c"), true, "a freed slot can be taken");
+	limiter.release("never-held");
+	assert.equal(limiter.size, 2, "releasing an unknown key is a no-op");
+	assert.match(delegateLimitText(2, 2), /Maximum subagents running \(2\) reached/);
+});
+
+test("delegate: a spawn over the global max subagents is refused and creates no child", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ maxSubagents: 1, onChildCreated: (childId) => childIds.push(childId) });
+	const slowChild = async (_ctx: unknown) => {
+		await new Promise((r) => setTimeout(r, 250));
+		return fauxAssistantMessage("FIRST-CHILD-ANSWER");
+	};
+	// Two foreground calls in one block with a cap of 1: the first takes the only slot, the
+	// second is refused with the limit error instead of spawning another child.
+	h.faux.setResponses([
+		h.record(
+			fauxAssistantMessage(
+				[
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "first task" }, { id: "t1" }),
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "second task" }, { id: "t2" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+		),
+		slowChild,
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate two things with a cap of one");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok(t.includes("FIRST-CHILD-ANSWER"), "the admitted child's answer reached the parent");
+	assert.ok(t.includes("Maximum subagents running (1) reached"), "the over-cap spawn is refused with the limit text");
+	assert.equal(childIds.length, 1, "only the admitted spawn created a child conversation");
+});
+
+test("delegate phase 2: the bundle registers delegate/delegate_wait/delegate_cancel and anchor+reporter tasks", async () => {
+	const { createDelegateTools } = await import("../src/delegate/tool.ts");
+	const bundle = createDelegateTools();
+	assert.deepEqual(bundle.tools.map((t) => t.name), ["delegate", "delegate_wait", "delegate_cancel"]);
+	assert.deepEqual(bundle.tasks.map((t) => (t as unknown as { definition: { name: string } }).definition.name), ["delegate-anchor", "delegate-reporter"]);
+	assert.equal(typeof bundle.delegateTool.execute, "function");
+	const { delegateReportText, delegateWaitText } = await import("../src/delegate/tool.ts");
+	assert.ok(delegateReportText({ runId: "run-x", agent: "oracle", status: "done", conversationId: 9, answer: "A" }).startsWith("[Background subagent oracle finished] Run run-x, child chat 9."));
+	assert.ok(delegateWaitText({ runId: "run-x", agent: "oracle", status: "cancelled", conversationId: 9 }).includes("ended with status cancelled"));
+});
+
+test("delegate phase 2: a background delegate returns at once and its reporter posts the answer back", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 300));
+			return fauxAssistantMessage("BG-CHILD-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage("PARENT-CONTINUED");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg investigate", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate in the background");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("PARENT-CONTINUED"), "parent finished its first turn without waiting for the child; tail: " + t.slice(-1500));
+	assert.ok(t.includes("Background delegate researcher started (run run-t1)"), "the spawn result names the run id");
+	assert.ok(t.includes("[Background subagent researcher finished]"), "the reporter follow-up landed in the parent chat");
+	assert.ok(t.includes("BG-CHILD-ANSWER"), "the child's answer was posted back");
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the parent answered the reporter follow-up");
+	assert.equal(childIds.length, 1, "exactly one child conversation was created");
+	const childCtx = h.seenCtx.find((c) => c.includes("You are a subagent")) ?? "";
+	assert.equal(childCtx.includes('"delegate"'), false, "the background child still cannot delegate");
+});
+
+test("delegate phase 2: a background report steers into a busy parent run instead of waiting for its answer", async () => {
+	// The parent is parked in a slow foreground delegate when the background child finishes.
+	// The reporter steers: the report places after that tool round, inside the same run, so the
+	// parent's next request already carries it. With the old follow-up admit the parent would
+	// answer first (PREMATURE-ANSWER) and the report would only start a second run afterwards.
+	const h = await setup();
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent") && s.includes("bg investigate")) {
+			await new Promise((r) => setTimeout(r, 300));
+			return fauxAssistantMessage("BG-CHILD-ANSWER");
+		}
+		if (s.includes("You are a subagent") && s.includes("fg investigate")) {
+			await new Promise((r) => setTimeout(r, 1000));
+			return fauxAssistantMessage("FG-CHILD-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("STEER-IN-SAME-RUN");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "fg investigate" }, { id: "t2" })], { stopReason: "toolUse" });
+		if (s.includes("FG-CHILD-ANSWER")) return fauxAssistantMessage("PREMATURE-ANSWER");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg investigate", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate both ways");
+	const t = await h.transcript("STEER-IN-SAME-RUN");
+	assert.ok(t.includes("STEER-IN-SAME-RUN"), "parent answered with the report in context; tail: " + t.slice(-1500));
+	assert.equal(t.includes("PREMATURE-ANSWER"), false, "the parent did not answer before receiving the report (follow-up behaviour)");
+	assert.ok(t.indexOf("[Background subagent researcher finished]") < t.indexOf("STEER-IN-SAME-RUN"), "the report entry precedes the same-run answer");
+	assert.ok(t.includes("Background delegate researcher started (run run-t1)"), "the background spawn named its run id");
+});
+
+test("delegate phase 2 (PR2): a background delegate's child is recorded under its parent (onChildCreated carries the parent id)", async () => {
+	// The server's registration (src/server.ts) maps onChildCreated(childId, parentId) to
+	// chatFolders[childId] = effectiveFolderOf(parentId), so the child lands in the parent's folder.
+	// Foreground spawns pinned this already; the background (anchor-task) spawn path must fire the
+	// same callback with the parent id, or the child would fall back to its own unfiled folder.
+	const pairs: [string, string][] = [];
+	const h = await setup({ onChildCreated: (childId, parentId) => pairs.push([childId, parentId]) });
+	const parentId = String((h.conv as unknown as { id: unknown }).id);
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) return fauxAssistantMessage("BG-CHILD-ANSWER");
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage("PARENT-CONTINUED");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg folder check", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate in the background");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the background run reported back; tail: " + t.slice(-1500));
+	assert.equal(pairs.length, 1, "exactly one child was created and recorded");
+	assert.equal(pairs[0]![1], parentId, "the recorded parent is the delegating chat, so the server files the child in the parent's folder");
+	assert.notEqual(pairs[0]![0], parentId, "the child is its own conversation");
+});
+
+test("delegate phase 2: delegate_wait blocks for a background run and returns its answer", async () => {
+	const h = await setup({});
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 250));
+			return fauxAssistantMessage("BG-WAIT-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall("delegate_wait", { runId: "run-t1" }, { id: "t2" })], { stopReason: "toolUse" });
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg work to wait on", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router, router, router]);
+	await h.send("delegate in background and wait for it");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("BG-WAIT-ANSWER"), "the wait result carries the child's answer; tail: " + t.slice(-1500));
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the reporter steered the same answer in right after the wait's tool round (duplicate delivery, as documented)");
+});
+
+test("delegate phase 2: delegate_cancel stops a background run and the wait reports cancelled", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 700));
+			return fauxAssistantMessage("BG-LATE-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-CANCEL-REPORT");
+		if (s.includes("Cancellation requested")) return fauxAssistantMessage([fauxToolCall("delegate_wait", { runId: "run-t1" }, { id: "t3" })], { stopReason: "toolUse" });
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall("delegate_cancel", { runId: "run-t1" }, { id: "t2" })], { stopReason: "toolUse" });
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg work to cancel", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router, router, router]);
+	await h.send("delegate in background then cancel it");
+	const t = await h.transcript("PARENT-GOT-CANCEL-REPORT");
+	assert.ok(t.includes("Cancellation requested for background delegate researcher (run run-t1)"), "cancel was accepted; tail: " + t.slice(-1500));
+	assert.ok(t.includes("ended with status cancelled"), "the wait reported the run cancelled");
+	assert.ok(t.includes("PARENT-GOT-CANCEL-REPORT"), "the cancelled report steered into the same run right after the wait returned");
+	assert.equal(t.includes("BG-LATE-ANSWER"), false, "the cancelled child's late answer never landed");
+	assert.equal(childIds.length, 1, "exactly one child conversation was created");
+});
+
+test("delegate phase 2: background spawns draw from the same global cap", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ maxSubagents: 1, onChildCreated: (childId) => childIds.push(childId) });
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 150));
+			return fauxAssistantMessage("BG-ONE-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Maximum subagents running (1) reached")) return fauxAssistantMessage("PARENT-DONE-AFTER-LIMIT");
+		return fauxAssistantMessage(
+			[
+				fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg one", background: true }, { id: "t1" }),
+				fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "bg two", background: true }, { id: "t2" }),
+			],
+			{ stopReason: "toolUse" },
+		);
+	};
+	h.faux.setResponses([router, router, router, router, router, router, router, router]);
+	await h.send("start two background delegates with a cap of one");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("Maximum subagents running (1) reached"), "the second background spawn was refused; tail: " + t.slice(-1500));
+	assert.ok(t.includes("BG-ONE-ANSWER"), "the admitted background child's answer was reported");
+	assert.equal(childIds.length, 1, "only the admitted background spawn created a child");
+});
+
+test("delegate phase 2: delegate_wait for an unknown run is an error result, not a crash", async () => {
+	const h = await setup({});
+	h.faux.setResponses([h.tool("delegate_wait", { runId: "run-nope" }, "t1"), h.say("PARENT-AFTER-UNKNOWN-WAIT")]);
+	await h.send("wait for a run that does not exist");
+	const t = await h.transcript("PARENT-AFTER-UNKNOWN-WAIT");
+	assert.ok(t.includes("PARENT-AFTER-UNKNOWN-WAIT"), "parent continued after the unknown-run error; tail: " + t.slice(-1500));
+	assert.ok(t.includes("No background delegate run"), "the error names the problem");
 });

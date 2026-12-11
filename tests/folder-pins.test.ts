@@ -69,3 +69,17 @@ test("sidebar: the no-folder group can never be pinned", () => {
 	const groups = groupByFolder([{ id: 1, title: "a", folder: "" }, { id: 2, title: "b", folder: "x" }]);
 	assert.deepEqual(orderFolderGroups(groups, ["", "x"]).map((g) => g.folder), ["x", ""]);
 });
+
+test("unfiled folders (chat-<id>) can be pinned: names survive storage and pin to the top", () => {
+	// Simplification Phase 3: a folderless chat's folder is chat-<id>, labelled "Unfiled".
+	// The pin list stores real names, so an unfiled group pins like any folder.
+	assert.deepEqual(cleanPins(["chat-12", "work"]), ["chat-12", "work"]);
+	assert.deepEqual(setPinned([], "chat-12", true), ["chat-12"]);
+	assert.deepEqual(movePinned(["chat-12", "work"], "chat-12", 1), ["work", "chat-12"]);
+	const groups = groupByFolder([
+		{ id: 1, title: "a", folder: "work" },
+		{ id: 12, title: "b", folder: "chat-12" },
+		{ id: 3, title: "c", folder: "notes" },
+	]);
+	assert.deepEqual(orderFolderGroups(groups, ["chat-12"]).map((g) => g.folder), ["chat-12", "notes", "work"], "pinned unfiled first; the rest keep newest-first order");
+});

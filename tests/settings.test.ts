@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSettings, compactionFor, defaultSettings, loadSettings, saveSettings, migrateLegacyDefaultContextLimit, maxContextLimit, ANSWER_ROOM, LEGACY_DEFAULT_CONTEXT_LIMIT, DEFAULT_MAX_TURNS } from "../src/settings.ts";
+import { checkSettings, compactionFor, defaultSettings, loadSettings, saveSettings, migrateLegacyDefaultContextLimit, maxContextLimit, maxSubagentsOf, ANSWER_ROOM, LEGACY_DEFAULT_CONTEXT_LIMIT, DEFAULT_MAX_TURNS, DEFAULT_MAX_SUBAGENTS, MAX_SUBAGENTS_CAP } from "../src/settings.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +38,28 @@ test("checkSettings accepts a usable limit and rejects bad values", () => {
 	assert.match(checkSettings({ ...ok, contextLimit: 1.5 }, haiku)!, /whole number/);
 	assert.match(checkSettings({ ...ok, maxTurns: 0 }, haiku)!, /from 1 to 500/);
 	assert.match(checkSettings({ ...ok, maxTurns: 501 }, haiku)!, /from 1 to 500/);
+	assert.match(checkSettings({ ...ok, maxSubagents: 0 }, haiku)!, /Max subagents.*from 1 to 32/);
+	assert.match(checkSettings({ ...ok, maxSubagents: MAX_SUBAGENTS_CAP + 1 }, haiku)!, /Max subagents/);
+	assert.match(checkSettings({ ...ok, maxSubagents: 1.5 }, haiku)!, /Max subagents/);
+	assert.equal(checkSettings({ ...ok, maxSubagents: 1 }, haiku), undefined);
+	assert.equal(checkSettings({ ...ok, maxSubagents: MAX_SUBAGENTS_CAP }, haiku), undefined);
+});
+
+test("maxSubagents: default is in defaultSettings; absent/invalid saved values fall back to the default", () => {
+	assert.equal(defaultSettings(haiku, haiku.id).maxSubagents, DEFAULT_MAX_SUBAGENTS);
+	assert.equal(maxSubagentsOf({}), DEFAULT_MAX_SUBAGENTS);
+	assert.equal(maxSubagentsOf({ maxSubagents: 0 }), DEFAULT_MAX_SUBAGENTS);
+	assert.equal(maxSubagentsOf({ maxSubagents: 99 }), DEFAULT_MAX_SUBAGENTS);
+	assert.equal(maxSubagentsOf({ maxSubagents: "3" }), DEFAULT_MAX_SUBAGENTS);
+	assert.equal(maxSubagentsOf({ maxSubagents: 7 }), 7);
+	const dir = mkdtempSync(join(tmpdir(), "pdw-settings-"));
+	// Saved without the field (pre-cap installs): loads without it (helper supplies the default).
+	saveSettings(dir, { modelId: haiku.id, contextLimit: 100000, maxTurns: 7 });
+	assert.equal(loadSettings(dir)?.maxSubagents, undefined);
+	assert.equal(maxSubagentsOf(loadSettings(dir) ?? {}), DEFAULT_MAX_SUBAGENTS);
+	// A saved valid value round-trips.
+	saveSettings(dir, { modelId: haiku.id, contextLimit: 100000, maxTurns: 7, maxSubagents: 9 });
+	assert.equal(loadSettings(dir)?.maxSubagents, 9);
 });
 
 test("compaction policy keeps the limit as the trigger and caps keepRecent at 20,000", () => {
