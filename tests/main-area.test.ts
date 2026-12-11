@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { toolSummary } from "../public/tool-view.js";
 
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
 const between = (open: string, close: string) => {
@@ -38,12 +39,12 @@ test("Sign out is a real button in the Settings dialog, not text inside the stat
 test("the status text is set through setStatus, which also sets the dot colour", () => {
 	assert.ok(app.includes("status.dataset.state = statusState(text)"), "setStatus sets data-state");
 	assert.equal([...app.matchAll(/status\.textContent\s*=/g)].length, 1, "only setStatus writes the status text");
-	assert.match(html, /#status\[data-state="ok"\]::before/);
+	assert.match(css, /#status\[data-state="ok"\]::before/);
 });
 
 test("Steer and Stop show only while a run is in progress", () => {
 	assert.ok(app.includes('document.body.classList.toggle("busy", !!text)'), "the working label drives body.busy");
-	assert.match(html, /body:not\(\.busy\) #steer, body:not\(\.busy\) #stop \{ display: none; \}/);
+	assert.match(css, /body:not\(\.busy\) #steer, body:not\(\.busy\) #stop \{ display: none; \}/);
 });
 
 test("notice, working line and questions sit between the transcript and the composer, in that order", () => {
@@ -55,7 +56,7 @@ test("notice, working line and questions sit between the transcript and the comp
 test("tool calls and results are one-line rows that open to the full text", () => {
 	assert.ok(app.includes("function renderToolRow("), "renderToolRow exists");
 	assert.ok(app.includes('row.className = `tool ${it.cls}`'), "rows keep the tool-call / tool-result / tool-error class");
-	assert.match(html, /details\.tool > summary \{/);
+	assert.match(css, /details\.tool > summary \{/);
 });
 
 test("toolSummary gives the first non-empty line, trimmed and cut to the limit", () => {
@@ -68,5 +69,5 @@ test("toolSummary gives the first non-empty line, trimmed and cut to the limit",
 
 test("messages have a hover action row for Branch from here", () => {
 	assert.ok(app.includes('actions.className = "entry-actions"'), "the branch button sits in an actions row");
-	assert.match(html, /\.entry:hover \.entry-actions, \.entry-actions:focus-within \{ opacity: 1; \}/);
+	assert.match(css, /\.entry:hover \.entry-actions, \.entry-actions:focus-within \{ opacity: 1; \}/);
 });

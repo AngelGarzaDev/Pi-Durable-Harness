@@ -95,9 +95,10 @@ test("the sidebar renders the working marker and handles chats-working flips (SW
 	assert.match(app, /msg\.type === "chats-working"/, "flip messages re-render the sidebar");
 	assert.match(app, /workingByIdFromChats\(msg\.chats\)/, "chats messages rebuild the working map");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
-	assert.match(html, /\.chat-working-dot/, "spinner dot CSS exists");
-	assert.match(html, /\.folder-working-spinner/, "folder spinner CSS exists");
-	assert.match(html, /\.folder-attention-dot/, "folder attention dot CSS exists");
+	const css = readFileSync(join(dir, "app.css"), "utf8");
+	assert.match(css, /\.chat-working-dot/, "spinner dot CSS exists");
+	assert.match(css, /\.folder-working-spinner/, "folder spinner CSS exists");
+	assert.match(css, /\.folder-attention-dot/, "folder attention dot CSS exists");
 });
 
 test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
@@ -106,11 +107,12 @@ test("the working dot is not clipped away by a long chat title (SWIF1)", () => {
 	assert.match(app, /className = "chat-title"/, "chat and folder labels render in a truncating span");
 	assert.ok(app.indexOf("b.append(name)") > -1 && app.indexOf("b.append(name)") < app.indexOf("b.append(dot)"), "dot is a flex sibling after the title span, not inline text after it");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
-	assert.match(html, /#chats button\.chat \{ display: flex/, "chat button is a flex row");
-	assert.match(html, /#chats \.chat-title \{[^}]*min-width: 0[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/, "title span truncates");
-	assert.match(html, /\.chat-working-dot \{[^}]*flex: 0 0 auto/, "dot never shrinks");
-	assert.match(html, /\.folder-working-spinner \{[^}]*flex: 0 0 auto/, "folder spinner never shrinks");
-	assert.match(html, /\.folder-attention-dot \{[^}]*flex: 0 0 auto/, "folder attention dot never shrinks");
+	const css = readFileSync(join(dir, "app.css"), "utf8");
+	assert.match(css, /#chats button\.chat \{ display: flex/, "chat button is a flex row");
+	assert.match(css, /#chats \.chat-title \{[^}]*min-width: 0[^}]*text-overflow: ellipsis[^}]*white-space: nowrap/, "title span truncates");
+	assert.match(css, /\.chat-working-dot \{[^}]*flex: 0 0 auto/, "dot never shrinks");
+	assert.match(css, /\.folder-working-spinner \{[^}]*flex: 0 0 auto/, "folder spinner never shrinks");
+	assert.match(css, /\.folder-attention-dot \{[^}]*flex: 0 0 auto/, "folder attention dot never shrinks");
 });
 
 test("folderActivityState aggregates one folder state: attention beats working, open chat included (FSPIN1)", () => {
@@ -154,19 +156,20 @@ test("the folder header shows ONE aggregated indicator right of the folder name 
 	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("lastGranted.includes"), "indicator renders right after the folder name, before the grant badge");
 	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate stays gone");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
-	assert.match(html, /@keyframes pdw-spin/, "spin keyframes exist");
-	assert.doesNotMatch(html, /button\.folder \.chat-title \{[^}]*flex: 1/, "the folder name never grows full-width (that pushed the dot to the right edge)");
-	assert.match(html, /#chats button\.folder \.chat-title \{[^}]*flex: 0 1 auto/, "the folder name keeps its natural width so the indicator sits next to it, still truncating when long");
-	assert.match(html, /#chats \.grant-badge \{[^}]*margin-left: auto/, "the GitHub badge is pushed to the right edge of the folder button");
-	assert.doesNotMatch(html, /#chats \.grant-badge \{[^}]*margin-left: \.3rem/, "the badge no longer sits right after the name/dot");
-	assert.match(html, /\.folder-working-spinner \{[^}]*margin-left: \.45rem/, "the activity spinner keeps its place right after the folder name");
-	assert.match(html, /\.folder-attention-dot \{[^}]*margin-left: \.45rem/, "the activity dot keeps its place right after the folder name");
-	assert.match(html, /@keyframes pdw-pulse/, "pulse keyframes exist");
-	assert.doesNotMatch(html, /\.folder-working-dot/, "old folder dot CSS removed");
-	assert.match(html, /\.folder-working-spinner \{[^}]*animation: pdw-spin/, "folder spinner spins");
-	assert.match(html, /\.folder-attention-dot \{[^}]*animation: pdw-pulse/, "folder attention dot blinks (pulse)");
-	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-spinner \{ animation: none; \}/, "reduced motion stops the spin");
-	assert.match(html, /\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the folder blink");
+	const css = readFileSync(join(dir, "app.css"), "utf8");
+	assert.match(css, /@keyframes pdw-spin/, "spin keyframes exist");
+	assert.doesNotMatch(css, /button\.folder \.chat-title \{[^}]*flex: 1/, "the folder name never grows full-width (that pushed the dot to the right edge)");
+	assert.match(css, /#chats button\.folder \.chat-title \{[^}]*flex: 0 1 auto/, "the folder name keeps its natural width so the indicator sits next to it, still truncating when long");
+	assert.match(css, /#chats \.grant-badge \{[^}]*margin-left: auto/, "the GitHub badge is pushed to the right edge of the folder button");
+	assert.doesNotMatch(css, /#chats \.grant-badge \{[^}]*margin-left: \.3rem/, "the badge no longer sits right after the name/dot");
+	assert.match(css, /\.folder-working-spinner \{[^}]*margin-left: \.45rem/, "the activity spinner keeps its place right after the folder name");
+	assert.match(css, /\.folder-attention-dot \{[^}]*margin-left: \.45rem/, "the activity dot keeps its place right after the folder name");
+	assert.match(css, /@keyframes pdw-pulse/, "pulse keyframes exist");
+	assert.doesNotMatch(css, /\.folder-working-dot/, "old folder dot CSS removed");
+	assert.match(css, /\.folder-working-spinner \{[^}]*animation: pdw-spin/, "folder spinner spins");
+	assert.match(css, /\.folder-attention-dot \{[^}]*animation: pdw-pulse/, "folder attention dot blinks (pulse)");
+	assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-spinner \{ animation: none; \}/, "reduced motion stops the spin");
+	assert.match(css, /\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the folder blink");
 });
 
 test("unreadIdsFromWorkingFlip flags chats that stopped working while not open (UNREAD1)", () => {
@@ -188,8 +191,9 @@ test("the sidebar renders a solid unread dot next to the chat name and clears it
 	assert.match(app, /delete unreadById\[String\(openId\)\]/, "opening a chat clears its unread dot");
 	assert.match(app, /pdw-unread-chats/, "unread state persists in localStorage");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
-	assert.match(html, /\.chat-unread-dot \{[^}]*flex: 0 0 auto[^}]*background: var\(--accent\)/, "unread dot is a solid filled flex item");
-	assert.doesNotMatch(html, /\.chat-unread-dot \{[^}]*animation:/, "unread dot is solid, not animated");
+	const css = readFileSync(join(dir, "app.css"), "utf8");
+	assert.match(css, /\.chat-unread-dot \{[^}]*flex: 0 0 auto[^}]*background: var\(--accent\)/, "unread dot is a solid filled flex item");
+	assert.doesNotMatch(css, /\.chat-unread-dot \{[^}]*animation:/, "unread dot is solid, not animated");
 });
 
 test("attentionLabelFor labels a pending question/push and ignores odd shapes (QN1)", () => {
@@ -219,9 +223,10 @@ test("the sidebar blinks the solid dot for a chat awaiting the user, even the op
 	assert.match(app, /maybeShowNotifyBar\(\)/, "a blocked background notification surfaces the permission bar (QN3)");
 	assert.match(app, /fireCurrentAttentionNotifications/, "granting from the bar alerts for the currently parked item (QN3)");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
-	assert.match(html, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
-	assert.match(html, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
-	assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
+	const css = readFileSync(join(dir, "app.css"), "utf8");
+	assert.match(css, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
+	assert.match(css, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
+	assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
 	assert.match(html, /id="notifybar"/, "sidebar carries the notification permission bar (QN3)");
 	assert.match(html, /id="notifyallow"/, "the bar has an Allow button that makes the browser request (QN3)");
 	assert.doesNotMatch(html, /id="notifytest"/, "there is no test-notification button (removed by user request, 2026-12-10)");

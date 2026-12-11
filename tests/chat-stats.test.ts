@@ -263,9 +263,10 @@ test("chatStatsText colours only the percentage segment, by the payload's nudge 
 
 test("wiring: span in the actions row, view handler, server payload and PUBLIC_FILES", () => {
 	const html = readFileSync(join(process.cwd(), "public/index.html"), "utf8");
+	const css = readFileSync(join(process.cwd(), "public/app.css"), "utf8");
 	assert.match(html, /id="chatstats"/);
-	assert.match(html, /#chatstats \.ctxpct-gentle \{ color: var\(--call-fg\)/);
-	assert.match(html, /#chatstats \.ctxpct-emergency \{ color: var\(--error-fg\)/);
+	assert.match(css, /#chatstats \.ctxpct-gentle \{ color: var\(--call-fg\)/);
+	assert.match(css, /#chatstats \.ctxpct-emergency \{ color: var\(--error-fg\)/);
 	const app = readFileSync(join(process.cwd(), "public/app.js"), "utf8");
 	assert.match(app, /chat-stats-view\.js/);
 	assert.match(app, /showChatStats\(msg\.stats\)/);

@@ -26,7 +26,7 @@ test("app.js renders a pin button per folder and arrows only for pinned folders"
 test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colour pin emoji", () => {
 	assert.doesNotMatch(js, /u\{1F4CC\}/);
 	assert.match(js, /pin\.append\(svg\)/);
-	const css = readFileSync(join(root, "public/index.html"), "utf8");
+	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	assert.match(css, /#chats button\.folder-pin svg \{[^}]*stroke: currentColor/);
 	assert.match(css, /#chats button\.folder-pin\.on \{/);
 	assert.match(css, /#chats button\.folder-move:disabled \{ opacity: \.25; \}/);
@@ -54,7 +54,7 @@ test("the server accepts folder-pin, folder-move and folder-order and sends the 
 });
 
 test("folder rows show a grab cursor and a drop target style alongside the pin CSS", () => {
-	const css = readFileSync(join(root, "public/index.html"), "utf8");
+	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	assert.match(css, /#chats \.folder-row \{ cursor: grab/);
 	assert.match(css, /\.folder-row\.drop-target/);
 });

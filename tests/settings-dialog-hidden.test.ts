@@ -6,9 +6,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const html = readFileSync(join(import.meta.dirname, "..", "public", "index.html"), "utf8");
+const css = readFileSync(join(import.meta.dirname, "..", "public", "app.css"), "utf8");
 
 test("the settings dialog sets no display outside [open]", () => {
-	const rules = [...html.matchAll(/#globaldlg(\[open\])?\s*\{([^}]*)\}/g)];
+	const rules = [...css.matchAll(/#globaldlg(\[open\])?\s*\{([^}]*)\}/g)];
 	const unscoped = rules.filter((r) => !r[1] && /\bdisplay\s*:/.test(r[2]));
 	assert.equal(unscoped.length, 0, "display on bare #globaldlg would show the closed dialog");
 	const open = rules.filter((r) => r[1] && /\bdisplay\s*:\s*flex/.test(r[2]));

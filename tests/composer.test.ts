@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
 const section = (open: string, close: string) => {
@@ -62,5 +63,5 @@ test("the Compact and New context buttons are gone, and the token metrics sit at
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 	assert.ok(!server.includes('type: "compact"') && !server.includes('type: "reset"'), "no server compact/reset messages remain");
 	assert.ok(actions.includes('id="chatstats"'), "token metrics are still in the actions row");
-	assert.match(html, /#actions #chatstats \{ margin-left: auto; \}/, "token metrics are pushed to the right");
+	assert.match(css, /#actions #chatstats \{ margin-left: auto; \}/, "token metrics are pushed to the right");
 });
