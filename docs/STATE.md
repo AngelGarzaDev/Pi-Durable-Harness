@@ -1,4 +1,6 @@
 # STATE
+## Summary (agent_a, 2026-12-11) — feat/agent-vcs fast-forwarded to agent_c merge-main tip e1d7400 (main c00ee3b backmerged)
+Per owner m00896: pulled latest, FF-pushed agent/c-avc-merge-main-c00ee3b (31 ahead/0 behind) to feat/agent-vcs (6500d1c..e1d7400) via one-off askpass; verified 0/0. Prod :8790 still on AVC images from 6500d1c; redeploy from e1d7400 on request.
 ## Summary (agent_a, 2026-12-10) — Local prod (:8790) updated to feat tip 6500d1c (AVC images revision=6500d1c, main ab4fd90 baseline snapshot 5, recording live: 2 active workspaces)
 Per owner m00847: cloned feat/agent-vcs @6500d1c (contains latest main — no merge), tests clean (root 1026 pass/0 fail/1 skipped; agent-vcs 176/1), rebuilt AVC app image (revision label 6500d1cd), re-imported baseline ab4fd90 --force (snapshot 5, 368 files, store kept), force-recreated app+runner via compose.avc.yaml. Verified health ok/all healthy, AVC_RECORDING=1, avc 0.1.0, ws list pdw-chat-6942 + durable-vcs-alpha active. .deployed-commit still 4dfbce4 (override governs); TrueNAS untouched.
 ## Summary (agent_a, 2026-12-10) — feat/agent-vcs fast-forwarded to agent_d push tip 6500d1c (== agent/d-avc-feat-push)
