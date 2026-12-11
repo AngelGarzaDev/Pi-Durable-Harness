@@ -91,3 +91,19 @@ typechecked) and no test covered egressSetup. Fix (branch agent/b-bwrap-tmpdir):
 a regression test in tests/runner-confine.test.ts (confined + internet:true). Still to confirm:
 typecheck + suite (needs Orchestrator on — this chat's bash still runs on the pre-fix runner, so it
 crashes), PR/merge, redeploy, confined bash check.
+
+## Addendum 4 (2026-12-11, agent_v_alpha): Phase 5 shipped seccomp profile broke prod again — caps-gated entry + conditional clone
+After the simplification merge (#307/#310/#313/#314) TrueNAS prod (8787) was up (healthz ok) but every chat failed with
+"Could not create that folder on the runner" / "bash is unavailable: the sandbox (bwrap) is not available in the runner."
+Root cause, reproduced on htpc with non-privileged `cap_drop ALL` one-off containers running the runner probe argv:
+the shipped `deploy/seccomp-runner.json` is Docker's default profile verbatim. Its mount/clone/unshare entry carries
+`"includes": {"caps": ["CAP_SYS_ADMIN"]}` — Docker only loads caps-gated entries when the container has the cap, and the
+runner has none, so `mount` returned EPERM (strace-verified) and namespace creation failed. Its two conditional `clone`
+entries (SCMP_CMP_MASKED_EQ on the namespace-flag mask, excluded for CAP_SYS_ADMIN) likewise allow clone only without
+namespace flags. Phase 5's earlier verification ran privileged test containers (seccomp bypassed), so this was missed;
+pre-merge prod survived on `seccomp=unconfined`. Matrix on htpc: shipped profile FAIL, Docker default FAIL,
+`seccomp=unconfined` PASS, fixed profile PASS (probe + node + child processes + git inside the sandbox).
+Fix (branch agent/v-seccomp-fix): ungate the mount entry (delete `includes.caps`), delete the two conditional clone
+entries, keep the clone3 ERRNO entry (allowing clone3 broke glibc fork in the matrix — it falls back to clone()).
+Pinned by tests/runner-image.test.ts. Immediate operator unblock on the broken merge: `PDW_SECCOMP=unconfined` in the
+prod env file + recreate only the runner (apparmor=unconfined stays), per docs/PRODUCTION.md.
