@@ -47,6 +47,10 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 ## Requirements
 
 - Docker with Docker Compose (`docker compose`).
+- A host whose kernel allows unprivileged user namespaces, which bubblewrap needs for the runner's
+  sandbox (every chat's bash and file tools). The shipped seccomp profile plus `apparmor=unconfined`
+  in `compose.yaml` is the default; hosts that still block namespace creation need the
+  `PDW_SECCOMP=unconfined` fallback described under [Updating](#updating).
 - **An Anthropic API key** to start with the Docker path below: the setup script asks for one
   (hidden input; it must start with `sk-ant-`) and stores it in `secrets/anthropic_api_key`.
   Optional OpenAI and Meta keys can be added later in **Settings → Provider keys**.
@@ -67,7 +71,7 @@ cd Pi-Durable-Harness
 
 ./scripts/setup-secrets.sh          # asks for your Anthropic key (input hidden) and creates the secrets
 scripts/preflight.sh                # read-only check: every FAIL line must be fixed first
-docker compose up -d --build        # builds the images and starts all four containers
+docker compose --profile browser up -d --build   # builds the images and starts app, runner, egress and browser
 curl -s http://127.0.0.1:8787/healthz   # prints: ok
 ```
 
@@ -501,8 +505,35 @@ curl -s http://127.0.0.1:8787/healthz   # prints: ok (if APP_BIND is one specifi
 
 Check the running commit with `git log --oneline -1`.
 
+**Verify more than health.** `healthz` only proves the app (and runner process) is up. After updating,
+open a folder chat and run a trivial bash command (for example `echo ok`) and create or read a file in
+that folder. If you instead get "Could not create that folder on the runner" or "bash is unavailable:
+the sandbox (bwrap) is not available in the runner", the runner's bubblewrap startup probe failed —
+see the seccomp note below.
+
 To roll back, check out the previous commit and run `docker compose up -d --build` again. Volumes are kept, but a
 newer version may change the data format in a way an older version cannot read. Always take the backup first.
+Rolling back also restores the rolled-back `deploy/seccomp-runner.json` (it is a checkout file, below),
+so rolling back to a pre-fix commit brings the broken seccomp profile back unless
+`PDW_SECCOMP=unconfined` is set.
+
+### If bash says the bubblewrap sandbox is unavailable
+
+Deployments from the simplification merge before the seccomp fix (main between PR #314 and PR #319)
+start every chat with that error while `healthz` still prints `ok`. The shipped seccomp profile in
+those builds is Docker's default copied verbatim: its mount/clone/unshare entry is gated on
+`CAP_SYS_ADMIN`, which the cap_drop-ALL runner does not have, so bubblewrap cannot create namespaces
+and the runner refuses all bash and file operations fail-closed. Immediate unblock on such a deploy:
+set `PDW_SECCOMP=unconfined` in the env file compose reads and recreate only the runner (keep
+`apparmor=unconfined`); chats then work as they did before the simplification merge. Permanent fix:
+update the checkout to a fixed main (PR #319 or later) and redeploy.
+
+Note the profile is a **host file**, not part of any image: `compose.yaml` passes
+`seccomp=${PDW_SECCOMP:-deploy/seccomp-runner.json}` from the checkout on the Docker host. Pulling new
+images alone (published images, a Dockhand image update) does **not** update it — the checkout's
+`compose.yaml` and `deploy/seccomp-runner.json` must be current too. The fixed profile needs no
+`CAP_SYS_ADMIN` (the runner stays non-root, cap_drop ALL, no-new-privileges). Full story:
+[docs/BUG-BASH-SANDBOX.md](docs/BUG-BASH-SANDBOX.md) Addendum 4.
 
 ### Published images (optional)
 
@@ -534,7 +565,9 @@ the containers**: it backs up the `app-data` and `workspace` volumes, pulls
 each image's cosign signature by digest against this repo's publish workflow, recreates the stack
 waiting for health checks, and prints the previous digests for rollback. Rehearse with `--dry-run`
 first. There is no in-app update check, no release manifest and no automatic timer: updates are
-applied by hand on the host. Design: [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook
+applied by hand on the host. Make sure the env file compose reads names the same `PDW_IMAGE_PREFIX` /
+`PDW_TAG` the updater verifies (its defaults are the GHCR `stable` channel); on a mismatch compose
+may pull or build a different image than the verified one. Design: [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the operator runbook
 (soak checklist, rollback drill, disk pruning) is in [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ## Running without Docker
@@ -590,8 +623,9 @@ see only their folder bound in, workspace-scope chats see the whole workspace �
 All four containers run as your user ID and group ID (from `.env`, default 1000 — run
 `setup-secrets.sh` as yourself so the mode-600 secret files stay readable). Compose runs them
 with a read-only root filesystem, no Linux capabilities and `no-new-privileges`, plus a writable
-tmpfs `/tmp` (the browser also gets `/dev/shm`). The one exception: the runner adds
-`seccomp=unconfined` and `apparmor=unconfined`, which bubblewrap needs to build its sandbox —
+tmpfs `/tmp` (the browser also gets `/dev/shm`). The one exception: the runner adds the shipped
+seccomp profile (`deploy/seccomp-runner.json`, corrected in PR #319 — `PDW_SECCOMP=unconfined` is
+only the documented fallback) and `apparmor=unconfined`, which bubblewrap needs to build its sandbox —
 see [SECURITY.md](SECURITY.md) for why that is safe here.
 
 ## Tests and checks
