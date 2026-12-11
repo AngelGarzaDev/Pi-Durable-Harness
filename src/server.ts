@@ -19,6 +19,7 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { loadConfig, readRunnerToken } from "./config.js";
+import { clientIp } from "./client-ip.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
@@ -524,6 +525,9 @@ const MAX_WS_MESSAGE = 16 * 1024 * 1024;
 
 // Sign-in guesses per client address: after 5 wrong tokens the address is refused for 15 minutes.
 const limiter = new LoginLimiter(5, 15 * 60_000);
+if (config.trustProxy && config.trustedProxyIps.length === 0) {
+	console.log("warning: TRUST_PROXY=1 but TRUSTED_PROXY_IPS is empty — X-Forwarded-For is ignored, so all clients share the proxy's rate-limit bucket");
+}
 // Set SECURE_COOKIES=1 when served over HTTPS (for example behind a TLS proxy).
 const SECURE = process.env.SECURE_COOKIES === "1" ? "; Secure" : "";
 const sessionCookie = (value: string, maxAge?: number) =>
@@ -531,13 +535,9 @@ const sessionCookie = (value: string, maxAge?: number) =>
 
 function clientKey(req: import("node:http").IncomingMessage): string {
 	// Behind a proxy every client shares the proxy's address, so the login/reauth limits would be one
-	// shared bucket (BUG-21). Only when TRUST_PROXY=1 was set at startup do we believe X-Forwarded-For.
-	if (config.trustProxy) {
-		const xff = req.headers["x-forwarded-for"];
-		const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
-		if (first && /^[0-9a-fA-F:.]+$/.test(first)) return first;
-	}
-	return req.socket.remoteAddress ?? "unknown";
+	// shared bucket (BUG-21). X-Forwarded-For is believed only for a trusted proxy peer (review #5):
+	// TRUST_PROXY=1 alone would let anyone reaching the app directly spoof a fresh bucket per attempt.
+	return clientIp(req.socket.remoteAddress, req.headers["x-forwarded-for"], config.trustProxy, config.trustedProxyIps);
 }
 
 // Browser-facing error: the full error goes to the log under a reference id; the client sees only the id.

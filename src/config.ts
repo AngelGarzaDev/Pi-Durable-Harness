@@ -9,9 +9,12 @@ export interface Config {
 	gitSha: string;
 	host: string;
 	port: number;
-	// TRUST_PROXY=1: behind a reverse proxy, use the first X-Forwarded-For entry as the client address for
-	// login/reauth rate limits. Off by default (the proxy would otherwise let clients spoof their address).
+	// TRUST_PROXY=1 + TRUSTED_PROXY_IPS: behind a reverse proxy, use the first X-Forwarded-For entry as
+	// the client address for login/reauth rate limits — but only when the socket peer is one of the
+	// trusted proxy addresses, so a client reaching the app directly cannot spoof its bucket (review #5).
+	// Off by default; an empty trusted list means X-Forwarded-For is never believed.
 	trustProxy: boolean;
+	trustedProxyIps: string[];
 	dataDir: string;
 	apiKeyFile: string;
 	// Optional Docker secrets for the other providers (files may be absent; browser-entered keys then apply).
@@ -43,6 +46,7 @@ export function loadConfig(env = process.env): Config {
 		host: env.HOST ?? "127.0.0.1",
 		port: Number(env.PORT ?? 8787),
 		trustProxy: env.TRUST_PROXY === "1",
+		trustedProxyIps: (env.TRUSTED_PROXY_IPS ?? "").split(",").map((v) => v.trim().replace(/^::ffff:/i, "")).filter((v) => /^[0-9a-fA-F:.]+$/.test(v)),
 		dataDir: env.DATA_DIR ?? "./data",
 		apiKeyFile: env.ANTHROPIC_API_KEY_FILE ?? "/run/secrets/anthropic_api_key",
 		openaiApiKeyFile: env.OPENAI_API_KEY_FILE ?? "/run/secrets/openai_api_key",
