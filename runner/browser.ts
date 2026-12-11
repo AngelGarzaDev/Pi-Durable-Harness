@@ -39,7 +39,82 @@ export const BROWSER_FORBIDDEN_FLAGS = [
 ] as const;
 
 // Commands whose first positional argument is a URL to navigate to (and so is checked against the address guard).
-const URL_COMMANDS = new Set(["open", "goto", "navigate", "read", "pushstate"]);
+const URL_COMMANDS = new Set(["open", "goto", "navigate", "read", "pushstate", "download"]);
+
+// Flags that take a separate value argument. The parser below skips a known value flag's value so it is not
+// mistaken for the URL, but any later positional that still looks like a URL is checked as well (BUG-02):
+// a value flag outside this list can no longer smuggle an unchecked private URL past the guard, because the
+// real URL (the first positional the binary opens) and every URL-looking positional are all collected.
+const KNOWN_VALUE_FLAGS = new Set([
+	"--session", "--profile", "--headers", "--proxy", "--state", "--args", "--executable-path", "--config",
+	"--timeout", "--wait-until", "--wait-for", "--viewport", "--device", "--user-agent", "--referer",
+	"--storage-state", "--cookies-file", "--color-scheme", "--ca-cert", "--init-script", "--extension",
+]);
+
+// Does this string look like a URL or a bare host/IP (i.e. something the browser might navigate to)?
+function looksLikeUrl(value: string): boolean {
+	if (/^https?:\/\//i.test(value)) return true;
+	if (/^localhost(?::\d+)?(?:[/?#]|$)/i.test(value)) return true;
+	return /^(\[[0-9a-fA-F:.]+\]|(?:\d{1,3}\.){3}\d{1,3}|[a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?:[/?#].*)?$/.test(value);
+}
+
+// Positional arguments from index `start`, skipping flags. A known value flag consumes the next argument;
+// a `--flag=value` consumes only itself; any other bare flag is treated as boolean.
+function positionalsFrom(args: string[], start: number): string[] {
+	const out: string[] = [];
+	let i = start;
+	while (i < args.length) {
+		const arg = args[i]!;
+		if (arg.startsWith("-") && arg !== "-") {
+			const flag = arg.split("=")[0]!;
+			if (!arg.includes("=") && KNOWN_VALUE_FLAGS.has(flag) && i + 1 < args.length) i += 2;
+			else i += 1;
+			continue;
+		}
+		out.push(arg);
+		i += 1;
+	}
+	return out;
+}
+
+// Expand an IPv6 address to its 8 groups, or undefined if it cannot be parsed.
+function expandIpv6(ip: string): number[] | undefined {
+	let text = ip.toLowerCase();
+	// Embedded IPv4 tail (e.g. ::ffff:192.0.2.1): fold it into two groups.
+	const v4 = text.match(/^(.*:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
+	if (v4) {
+		const octets = v4[2]!.split(".").map(Number);
+		if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return undefined;
+		const hi = ((octets[0]! << 8) | octets[1]!).toString(16);
+		const lo = ((octets[2]! << 8) | octets[3]!).toString(16);
+		text = `${v4[1]}${hi}:${lo}`;
+	}
+	const halves = text.split("::");
+	if (halves.length > 2) return undefined;
+	const parseHalf = (h: string): number[] | undefined => {
+		if (h === "") return [];
+		const groups: number[] = [];
+		for (const part of h.split(":")) {
+			if (!/^[0-9a-f]{1,4}$/.test(part)) return undefined;
+			groups.push(parseInt(part, 16));
+		}
+		return groups;
+	};
+	let groups: number[];
+	if (halves.length === 2) {
+		const left = parseHalf(halves[0]!);
+		const right = parseHalf(halves[1]!);
+		if (!left || !right) return undefined;
+		const missing = 8 - left.length - right.length;
+		if (missing < 1) return undefined;
+		groups = [...left, ...new Array<number>(missing).fill(0), ...right];
+	} else {
+		const all = parseHalf(text);
+		if (!all || all.length !== 8) return undefined;
+		groups = all;
+	}
+	return groups.length === 8 ? groups : undefined;
+}
 
 // The agent-browser session for a chat: conversation ids are numeric, so "chat-<id>" is already safe. Anything else
 // is hashed, so a caller cannot smuggle path or flag characters into the session name.
@@ -63,14 +138,26 @@ export function capBrowserOutput(text: string): string {
 export function isPublicIp(ip: string): boolean {
 	if (!isIP(ip)) return false;
 	if (ip.includes(":")) {
-		// IPv6: only the global unicast range 2000::/3 is public here.
-		const head = ip.toLowerCase().split(":")[0] ?? "";
-		const first = parseInt(head || "0", 16);
-		return (first & 0xe000) === 0x2000;
+		// IPv6: only the global unicast range 2000::/3 is public here, minus the special registries inside it:
+		// documentation 2001:db8::/32, Teredo 2001::/32, benchmarking 2001:2::/48, ORCHID 2001:10::/28 and
+		// 2001:20::/28. 6to4 2002::/16 is public only when the IPv4 address embedded in groups 1-2 is public
+		// (2002:0a00:0001:: embeds 10.0.0.1, a private address).
+		const g = expandIpv6(ip);
+		if (!g) return false;
+		if ((g[0]! & 0xe000) !== 0x2000) return false;
+		if (g[0] === 0x2001 && g[1] === 0x0db8) return false;
+		if (g[0] === 0x2001 && g[1] === 0) return false;
+		if (g[0] === 0x2001 && g[1] === 0x0002) return false;
+		if (g[0] === 0x2001 && ((g[1]! >= 0x10 && g[1]! <= 0x1f) || (g[1]! >= 0x20 && g[1]! <= 0x2f))) return false;
+		if (g[0] === 0x2002) {
+			const embedded = `${(g[1]! >> 8) & 0xff}.${g[1]! & 0xff}.${(g[2]! >> 8) & 0xff}.${g[2]! & 0xff}`;
+			return isPublicIp(embedded);
+		}
+		return true;
 	}
 	const parts = ip.split(".").map((p) => Number(p));
 	if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-	const [a, b] = parts as [number, number, number, number];
+	const [a, b, c] = parts as [number, number, number, number];
 	if (a === 10 || a === 127 || a === 0) return false;
 	if (a === 172 && b >= 16 && b <= 31) return false;
 	if (a === 192 && b === 168) return false;
@@ -78,6 +165,10 @@ export function isPublicIp(ip: string): boolean {
 	if (a === 100 && b >= 64 && b <= 127) return false; // CGNAT
 	if (a === 192 && b === 0) return false; // IETF reserved
 	if (a === 198 && (b === 18 || b === 19)) return false; // benchmarking
+	if (a === 192 && b === 0 && c === 2) return false; // documentation TEST-NET-1
+	if (a === 198 && b === 51 && c === 100) return false; // documentation TEST-NET-2
+	if (a === 203 && b === 0 && c === 113) return false; // documentation TEST-NET-3
+	if (a === 192 && b === 88 && c === 99) return false; // 6to4 relay (deprecated, reserved)
 	if (a >= 224) return false; // multicast + reserved
 	if (a === 240) return false;
 	return true;
@@ -140,14 +231,46 @@ export function checkBrowserArgs(args: unknown): string | undefined {
 	return undefined;
 }
 
-// The URL a navigation command would open, if there is one (its first positional argument).
-function navigationUrl(args: string[]): string | undefined {
-	if (!URL_COMMANDS.has(args[0]!)) return undefined;
-	for (const arg of args.slice(1)) {
-		if (!arg.startsWith("-")) return arg;
-		if (!arg.includes("=")) continue; // a flag with a separate value: its value is not the URL
+// Every URL a command might navigate to, so runBrowser can check each one (BUG-02). The old parser returned
+// only the first positional after skipping bare flags, which mistook a flag's value for the URL. Now:
+// - a URL command's first positional is a candidate, as is every later positional that looks like a URL;
+// - `tab new|goto|open <url>` contributes the positional after the subcommand;
+// - `eval` contributes every URL literal, location assignment / window.open target and bare IP literal in
+//   its arguments, since eval'd script can navigate.
+// Residual (still accepted, see docs/BUGS-2026-12-11.md): redirects and links followed inside Chrome are
+// not re-checked; closing that needs a network-level guard in the browser container, not argv parsing.
+export function navigationUrls(args: string[]): string[] {
+	const out: string[] = [];
+	const add = (value: string | undefined) => {
+		const v = value?.trim();
+		if (v && !out.includes(v)) out.push(v);
+	};
+	const command = args[0] ?? "";
+	if (URL_COMMANDS.has(command)) {
+		const pos = positionalsFrom(args, 1);
+		add(pos[0]);
+		for (const p of pos.slice(1)) if (looksLikeUrl(p)) add(p);
 	}
-	return undefined;
+	if (command === "tab") {
+		const sub = args[1] ?? "";
+		const pos = positionalsFrom(args, 2);
+		if (sub === "new" || sub === "goto" || sub === "open") add(pos[0]);
+		for (const p of pos) if (looksLikeUrl(p)) add(p);
+	}
+	if (command === "eval") {
+		for (const arg of args.slice(1)) {
+			for (const m of arg.matchAll(/https?:\/\/[^\s"'`<>\\)]+/gi)) add(m[0].replace(/[.,;]+$/, ""));
+			for (const m of arg.matchAll(/(?:location(?:\.href)?|window\.location(?:\.href)?)\s*=\s*["'`]([^"'`]+)["'`]/gi)) add(m[1]);
+			for (const m of arg.matchAll(/(?:window\.open|location\.assign|location\.replace)\s*\(\s*["'`]([^"'`]+)["'`]/gi)) add(m[1]);
+			for (const m of arg.matchAll(/\b(?:location(?:\.href)?|window\.location)\s*=\s*(?!\s*["'`])([^\s;"'`]+)/gi)) add(m[1]);
+			for (const m of arg.matchAll(/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:[/?#][^\s"'`<>\\)]*)?/g)) {
+				const at = m.index ?? 0;
+				if (at >= 2 && arg.slice(at - 2, at) === "//") continue; // already collected as part of a scheme URL above
+				add(m[0]);
+			}
+		}
+	}
+	return out;
 }
 
 export type BrowserRunResult = { ok: boolean; output: string; exitCode?: number };
@@ -164,8 +287,7 @@ export async function runBrowser(opts: {
 }): Promise<BrowserRunResult> {
 	const problem = checkBrowserArgs(opts.args);
 	if (problem) return { ok: false, output: problem };
-	const url = navigationUrl(opts.args);
-	if (url !== undefined) {
+	for (const url of navigationUrls(opts.args)) {
 		const urlProblem = await checkNavigationUrl(url, opts.lookup);
 		if (urlProblem) return { ok: false, output: urlProblem };
 	}

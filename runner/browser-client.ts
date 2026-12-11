@@ -8,7 +8,7 @@
 // Confined chats are allowed: scopeBase is the chat folder, every read/write is checked against it (the caller
 // supplies isAllowedHostPath, which re-checks the virtual path with the runner's scope guard), and the browser
 // container itself never sees the workspace or any confinement information.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { checkBrowserArgs } from "./browser.js";
 
@@ -45,6 +45,7 @@ export function planBrowserArgs(
 	readHostFile: (hostPath: string) => Buffer,
 	baseHost: string,
 	isAllowedHostPath?: (hostPath: string) => boolean,
+	virtualBase: string = VIRTUAL_ROOT,
 ): { args: string[]; files: FileEntry[] } | { error: string } {
 	const command = args[0]!;
 	if (!BROWSER_FILE_COMMANDS.has(command)) return { args, files: [] };
@@ -55,7 +56,13 @@ export function planBrowserArgs(
 		const prefix = eq >= 0 ? arg.slice(0, eq + 1) : "";
 		const value = eq >= 0 ? arg.slice(eq + 1) : arg;
 		if (value === VIRTUAL_ROOT || value.startsWith(VIRTUAL_ROOT + "/")) {
-			const rel = safeRelativePath(value.slice(VIRTUAL_ROOT.length + 1));
+			// BUG-04: for a confined chat the virtual base is /workspace/<folder>, so /workspace/<folder>/shot.png
+			// maps onto <folder>/shot.png. A path under bare /workspace but outside the chat folder is refused
+			// instead of being joined onto the folder a second time (<folder>/<folder>/shot.png).
+			if (virtualBase !== VIRTUAL_ROOT && !(value === virtualBase || value.startsWith(virtualBase + "/"))) {
+				return { error: `browser file path is outside this chat's folder: ${value}` };
+			}
+			const rel = safeRelativePath(value.slice(virtualBase.length + 1));
 			if (rel === undefined) return { error: `browser file path must name a file under /workspace: ${value}` };
 			if (command === "upload") {
 				const hostPath = join(baseHost, rel);
@@ -87,6 +94,7 @@ export async function browserViaService(opts: {
 	browserUrl: string;
 	browserToken: string;
 	isAllowedHostPath?: (hostPath: string) => boolean;
+	virtualBase?: string;
 	fetchImpl?: typeof fetch;
 	readHostFile?: (hostPath: string) => Buffer;
 	writeHostFile?: (hostPath: string, bytes: Buffer) => void;
@@ -97,7 +105,7 @@ export async function browserViaService(opts: {
 		return { ok: false, output: "the browser is not configured in the runner (browser_token secret missing). Create it with scripts/setup-secrets.sh, then recreate the runner (see docs/UPGRADING.md)." };
 	}
 	const args = opts.args as string[];
-	const planned = planBrowserArgs(args, opts.readHostFile ?? ((p) => readFileSync(p)), opts.baseHost, opts.isAllowedHostPath);
+	const planned = planBrowserArgs(args, opts.readHostFile ?? ((p) => readFileSync(p)), opts.baseHost, opts.isAllowedHostPath, opts.virtualBase ?? VIRTUAL_ROOT);
 	if ("error" in planned) return { ok: false, output: planned.error };
 	let res: Response;
 	try {
@@ -117,7 +125,15 @@ export async function browserViaService(opts: {
 		return { ok: false, output: `browser failed: the browser container returned HTTP ${res.status} with no JSON answer` };
 	}
 	// Write artifact bytes into the chat's scope (traversal-safe; anything escaping the scope is skipped).
-	const write = opts.writeHostFile ?? ((p: string, bytes: Buffer) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, bytes); });
+	const write = opts.writeHostFile ?? ((p: string, bytes: Buffer) => {
+		mkdirSync(dirname(p), { recursive: true });
+		// BUG-09: re-check after creating parents that the real directory is still inside the base (a symlinked
+		// parent planted by the chat must not redirect the artifact write outside the chat folder).
+		const realDir = realpathSync(dirname(p));
+		const realBase = realpathSync(opts.baseHost);
+		if (realDir !== realBase && !realDir.startsWith(realBase + sep)) throw new Error("artifact path escapes the chat folder");
+		writeFileSync(p, bytes);
+	});
 	if (Array.isArray(body.artifacts)) {
 		for (const artifact of body.artifacts) {
 			if (!artifact || typeof artifact !== "object") continue;

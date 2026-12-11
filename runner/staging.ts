@@ -2,7 +2,7 @@
 // has arrived (commitStaged). Pure filesystem checks, kept free of server code so they can be unit tested.
 import { mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { insideRoot } from "./guard.js";
+import { insideRoot, hasSymlinkComponent } from "./guard.js";
 
 export const STAGING_DIR = ".staging";
 export const STAGE_ID_RE = /^[a-f0-9]{32}$/;
@@ -31,12 +31,18 @@ export function commitStaged(root: string, stagedHost: string, dirHost: string, 
 	if (!insideRoot(root, dirHost) || !insideRoot(root, stagedHost) || dirHost.split(sep).includes(STAGING_DIR)) {
 		return { ok: false, status: 400, error: "Destination is outside the workspace." };
 	}
+	// BUG-09: a symlinked component in the destination (planted by the chat's shell) must not redirect the commit.
+	if (hasSymlinkComponent(root, dirHost) || hasSymlinkComponent(root, stagedHost)) {
+		return { ok: false, status: 400, error: "Destination is outside the workspace." };
+	}
 	try {
 		if (!statSync(stagedHost).isDirectory()) return { ok: false, status: 400, error: "Not a staged folder." };
 	} catch {
 		return { ok: false, status: 404, error: "The staged folder is missing." };
 	}
 	mkdirSync(dirHost, { recursive: true });
+	// Re-check right before moving files: mkdir above must not have followed a symlink out of the workspace.
+	if (!insideRoot(root, dirHost)) return { ok: false, status: 400, error: "Destination is outside the workspace." };
 	for (let n = 1; n <= STAGE_TRIES; n++) {
 		const finalName = n === 1 ? name : `${name}-${n}`;
 		const target = join(dirHost, finalName);

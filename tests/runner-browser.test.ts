@@ -13,6 +13,7 @@ import {
 	checkBrowserArgs,
 	checkNavigationUrl,
 	isPublicIp,
+	navigationUrls,
 	runBrowser,
 	sessionForConversation,
 	type LookupFn,
@@ -62,6 +63,44 @@ test("isPublicIp: private, loopback, link-local, CGNAT and reserved ranges are n
 	for (const ip of ["93.184.216.34", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"]) assert.equal(isPublicIp(ip), true, ip);
 	for (const ip of ["127.0.0.1", "10.0.0.5", "172.16.0.1", "172.31.255.255", "192.168.1.10", "169.254.1.1", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "::1", "fe80::1", "fd00::1", "not-an-ip"]) assert.equal(isPublicIp(ip), false, ip);
 	assert.equal(isPublicIp("172.32.0.1"), true, "172.32 is public");
+	// BUG-02: 6to4 embeds an IPv4 address; documentation/Teredo/ORCHID/benchmarking ranges are not public.
+	assert.equal(isPublicIp("2002:0a00:0001::1"), false, "6to4 embedding 10.0.0.1");
+	assert.equal(isPublicIp("2002:0808:0808::"), true, "6to4 embedding 8.8.8.8");
+	assert.equal(isPublicIp("2001:db8::1"), false, "documentation");
+	assert.equal(isPublicIp("2001::1"), false, "Teredo");
+	assert.equal(isPublicIp("2001:2::1"), false, "benchmarking");
+	assert.equal(isPublicIp("2001:20::1"), false, "ORCHIDv2");
+	assert.equal(isPublicIp("198.51.100.7"), false, "TEST-NET-2");
+	assert.equal(isPublicIp("203.0.113.7"), false, "TEST-NET-3");
+	assert.equal(isPublicIp("192.88.99.7"), false, "6to4 relay");
+});
+
+test("navigationUrls (BUG-02): flag values, tab and eval cannot smuggle an unchecked URL", () => {
+	// A known value flag's value is skipped, but the real URL is still found.
+	assert.deepEqual(navigationUrls(["open", "--viewport", "1280x720", "https://example.com"]), ["https://example.com"]);
+	// A known value flag's value is skipped, but the real URL after it is still found and checked.
+	assert.deepEqual(navigationUrls(["open", "--device", "https://example.com", "http://192.168.1.1/"]), ["http://192.168.1.1/"]);
+	// An unknown value flag cannot hide the opened URL either: every URL-looking positional is collected.
+	assert.deepEqual(navigationUrls(["open", "--bogusflag", "https://example.com", "http://192.168.1.1/"]), ["https://example.com", "http://192.168.1.1/"]);
+	assert.deepEqual(navigationUrls(["open", "--timeout=5000", "https://example.com"]), ["https://example.com"]);
+	assert.deepEqual(navigationUrls(["tab", "new", "http://10.0.0.1/x"]), ["http://10.0.0.1/x"]);
+	assert.deepEqual(navigationUrls(["tab", "new", "192.168.1.1"]), ["192.168.1.1"]);
+	assert.deepEqual(navigationUrls(["tab", "list"]), []);
+	assert.deepEqual(navigationUrls(["eval", "location.href = 'http://192.168.1.1/admin'"]), ["http://192.168.1.1/admin"]);
+	assert.deepEqual(navigationUrls(["eval", "window.open('https://10.0.0.5/x')"]), ["https://10.0.0.5/x"]);
+	assert.deepEqual(navigationUrls(["eval", "fetch('http://172.16.0.9/api')"]), ["http://172.16.0.9/api"]);
+	assert.deepEqual(navigationUrls(["eval", "document.title = 'hi' identifier_192_168" ]), []);
+	assert.deepEqual(navigationUrls(["download", "http://192.168.1.1/f.zip", "/workspace/f.zip"]), ["http://192.168.1.1/f.zip"]);
+	assert.deepEqual(navigationUrls(["snapshot", "-i"]), []);
+});
+
+test("runBrowser (BUG-02): a private URL hidden behind a flag value or in tab/eval never reaches the binary", async (t) => {
+	const dir = makeExecDir(t);
+	const bin = fakeBin(dir, `console.log("RAN");`);
+	assert.match((await runBrowser({ args: ["open", "--device", "https://example.com", "http://192.168.1.1/"], conversationId: "1", cwd: dir, bin, lookup: publicLookup })).output, /non-public/);
+	assert.match((await runBrowser({ args: ["tab", "new", "http://10.0.0.1/"], conversationId: "1", cwd: dir, bin, lookup: publicLookup })).output, /non-public/);
+	assert.match((await runBrowser({ args: ["eval", "location.href='http://192.168.1.1/x'"], conversationId: "1", cwd: dir, bin, lookup: publicLookup })).output, /non-public/);
+	assert.equal((await runBrowser({ args: ["open", "--viewport", "1280x720", "https://example.com"], conversationId: "1", cwd: dir, bin, lookup: publicLookup })).ok, true, "a public URL behind a known value flag still runs");
 });
 
 test("checkNavigationUrl: public sites pass, everything local or intranet is refused", async () => {
@@ -170,6 +209,30 @@ test("browserViaService: screenshot path is rewritten and artifact bytes land in
 	assert.equal(r.ok, true);
 	assert.deepEqual(seenBody.args, ["screenshot", "shot.png"]);
 	assert.equal(readFileSync(join(base, "shot.png"), "utf8"), "PNGDATA");
+	rmSync(dir, { recursive: true, force: true });
+});
+
+test("browserViaService (BUG-04): a confined chat's /workspace/<folder>/shot.png lands in the folder, not folder/folder", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-browser-confined-"));
+	const base = join(dir, "F"); // baseHost is the chat folder itself, as runner/server passes it
+	mkdirSync(base, { recursive: true });
+	let seenBody: any;
+	const fetchImpl = (async (_u: string, i: RequestInit) => { seenBody = JSON.parse(String(i.body)); return new Response(JSON.stringify({ ok: true, output: "saved", artifacts: [{ path: "shot.png", data: Buffer.from("PNGDATA").toString("base64") }] }), { headers: { "content-type": "application/json" } }); }) as typeof fetch;
+	const r = await browserViaService({
+		args: ["screenshot", "/workspace/F/shot.png"], conversationId: "5", baseHost: base, virtualBase: "/workspace/F",
+		browserUrl: "http://browser:7000", browserToken: "tok", isAllowedHostPath: () => true, fetchImpl,
+	});
+	assert.equal(r.ok, true);
+	assert.deepEqual(seenBody.args, ["screenshot", "shot.png"]);
+	assert.equal(readFileSync(join(base, "shot.png"), "utf8"), "PNGDATA", "artifact is in the chat folder");
+	assert.equal(existsSync(join(base, "F")), false, "no doubled folder");
+	// A path under bare /workspace but outside the confined folder is refused, not joined onto the folder.
+	const outside = await browserViaService({
+		args: ["screenshot", "/workspace/shot.png"], conversationId: "5", baseHost: base, virtualBase: "/workspace/F",
+		browserUrl: "http://browser:7000", browserToken: "tok", isAllowedHostPath: () => true, fetchImpl,
+	});
+	assert.equal(outside.ok, false);
+	assert.match(outside.output, /outside this chat's folder/);
 	rmSync(dir, { recursive: true, force: true });
 });
 
