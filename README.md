@@ -107,10 +107,12 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   finishes; the answer does not stop. The button's tooltip says the same. A message sent while a run is busy
   shows as a queued card above the composer until it joins; its **Delete** button withdraws it before it
   does, so it is never sent. A background subagent's response is posted back the same way — as a
-  follow-up after the current answer (at once, as a new run, if the chat is idle) — and while it waits
-  its card says so ("Subagent response queued — the agent receives it after the current answer") and
+  steer after the current step (at once, as a new run, if the chat is idle) — and while it waits
+  its card says so ("Subagent response queued — the agent receives it after the current step") and
   has no Delete button, so the answer cannot be withdrawn before the agent receives it; the full
-  answer also stays in the subagent's child chat.
+  answer also stays in the subagent's child chat. A queued response even survives the chat's Stop,
+  and one left behind by a failed run is delivered automatically (a continue) when the chat is
+  next seen idle.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
 - **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
   tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last
@@ -222,10 +224,10 @@ naming the cap and how many are running, and no child chat is created.
 
 A delegate can also run in the **background** (`delegate` with `background: true`): the call returns
 straight away with a run id, the subagent keeps running while the model works (it survives the parent
-chat's ordinary Stop), and its capped answer is posted back into the parent chat as a follow-up when
-it finishes. `delegate_wait` blocks for one run's answer by run id (or child chat id), and
+chat's ordinary Stop), and its capped answer is posted back into the parent chat when it finishes
+(it joins after the parent's current step if busy, or starts a new run if idle). `delegate_wait` blocks for one run's answer by run id (or child chat id), and
 `delegate_cancel` stops a run, which then reports as cancelled. Waiting for a run and also letting the
-posted follow-up arrive delivers the same answer twice — the model is told to pick one.
+posted report arrive delivers the same answer twice — the model is told to pick one.
 
 Subagents are visible while they work: an indented line above the composer (a `»` icon, unlike the
 `↳` on forked chats in the sidebar) names each running subagent's role

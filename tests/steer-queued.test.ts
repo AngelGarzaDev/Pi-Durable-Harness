@@ -11,7 +11,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/ask.ts";
-import { queuedMessages } from "../src/steer.ts";
+import { hasStrandedDelegateReport, queuedMessages } from "../src/steer.ts";
 
 const docs = (inbox: unknown) => ({ "pi.inbox": inbox }) as Record<string, unknown>;
 
@@ -49,6 +49,27 @@ test("queuedMessages tags background-delegate reports and withholds their id", (
 			{ text: "my own follow-up about a [Background subagent researcher finished] story", kind: "followUp", id: 23 },
 		],
 	);
+});
+
+// A report strands when its parent run failed or was stopped while it sat in pi.inbox: no live
+// run means no boundary will ever place it. The server drains exactly that state with a continue.
+test("hasStrandedDelegateReport is true only for a queued report with no live run", () => {
+	const report = { id: 41, mode: "steer", content: "[Background subagent researcher finished] Run run-t1.\n\nANSWER" };
+	const reportFollowUp = { id: 42, mode: "followUp", content: "[Background subagent oracle timeout] Run run-t2. Timed out." };
+	const mine = { id: 43, mode: "followUp", content: "my own queued follow-up" };
+	const withLive = (live: unknown, items: unknown[]) => ({ "pi.live": live, "pi.inbox": { items } }) as Record<string, unknown>;
+	// No live run (run absent from pi.live) + a report waiting: stranded, steer or follow-up alike.
+	assert.equal(hasStrandedDelegateReport(withLive({}, [report])), true);
+	assert.equal(hasStrandedDelegateReport(withLive({}, [mine, reportFollowUp])), true);
+	// A live run (even one only in its after-run tasks) will place it at the next boundary.
+	assert.equal(hasStrandedDelegateReport(withLive({ run: {} }, [report])), false);
+	assert.equal(hasStrandedDelegateReport(withLive({ run: { afterRun: {} } }, [report])), false);
+	// No report queued, no live doc at all, and odd shapes: never stranded, never throws.
+	assert.equal(hasStrandedDelegateReport(withLive({}, [mine])), false);
+	assert.equal(hasStrandedDelegateReport(withLive({}, [])), false);
+	assert.equal(hasStrandedDelegateReport(docs({ items: [report] })), false);
+	assert.equal(hasStrandedDelegateReport(undefined), false);
+	assert.equal(hasStrandedDelegateReport(docs("junk")), false);
 });
 
 test("queuedMessages skips write items, odd shapes, and empty text without throwing", () => {
