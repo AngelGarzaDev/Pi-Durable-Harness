@@ -6,10 +6,13 @@
 // bookkeeping itself ("Noted — only m00001–…, and I'm not using compress/decompress") on each turn. The valid
 // range is otherwise discoverable on demand via the acp_status tool and in compress/decompress results/errors.
 // PORT: the kernel's nudge-text.ts has gentle and emergency voices with richer prompts; this is a short version.
+// The size estimate is pi-ai's estimateContextTokens (see estimateTokens below) — the same estimator the chat-stats
+// footer percentage uses — so the 80%/90% nudge levels fire at the percentage the user actually sees.
 import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
 import type { Cursor, EntryRecord, HookApi } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
+import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
 
 /** Every committed entry of the conversation, read through the hook API (paged). */
@@ -33,9 +36,23 @@ export function refNoteText(validRange: string): string {
 export const GENTLE_AT = 0.8;
 export const EMERGENCY_AT = 0.9;
 
-/** Rough token count: characters of the serialised messages / 4 (no tokenizer is available offline). */
+/**
+ * Token count of a request's messages, measured the same way the chat-stats footer percentage is:
+ * anchored on the newest assistant message's provider-reported usage (input + cache + output, which
+ * includes the system prompt and tool definitions), with pi-ai's content estimate (chars/3.5 per block)
+ * for the messages after that anchor. Measured on live chats 2026-12-11 this matched the provider's
+ * actual input tokens (1.00x in 11 of 12 sampled first-compress requests); the previous JSON-length/4
+ * estimate ranged 0.69x-1.57x of actual, so nudges appeared to fire "early" against the footer %. The
+ * JSON/4 count remains only as a fallback if the estimator itself throws — bookkeeping must never break
+ * a request. With no usable usage anchor yet (e.g. the first request of a chat) pi-ai falls back to
+ * summing the message contents, which omits the system prompt/tool definitions until the first response.
+ */
 export function estimateTokens(messages: readonly Message[]): number {
-	return Math.ceil(JSON.stringify(messages).length / 4);
+	try {
+		return estimateContextTokens(messages).tokens;
+	} catch {
+		return Math.ceil(JSON.stringify(messages).length / 4);
+	}
 }
 
 export function nudgeText(estimate: number, limit: number): string | undefined {
