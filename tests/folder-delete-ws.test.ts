@@ -3,7 +3,7 @@
 // folder's chats (history kept), drops its saved state, and a runner failure changes nothing.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,20 @@ let ws: WebSocket;
 let dataDir = "";
 let workspace = "";
 const messages: Record<string, any>[] = [];
+
+// Phase 2: every exec runs inside bwrap, including the app's folder mkdir and AGENTS.md probe during chat
+// creation, so the tests that create a chat in a folder need a sandbox that can actually run here.
+// Skip, don't fail (same probe as tests/runner-mcp.test.ts). The plan/runner unit tests below still run.
+const BWRAP_OK = (() => {
+	if (spawnSync("bwrap", ["--version"]).status !== 0) return false;
+	try {
+		execFileSync("bwrap", ["--unshare-user-try", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		return true;
+	} catch {
+		return false;
+	}
+})();
+const SKIP_SANDBOX = !BWRAP_OK && "bwrap sandbox cannot run in this environment";
 
 async function waitUp(url: string, child: ChildProcess, out: { text: string }): Promise<void> {
 	for (let i = 0; i < 100; i++) {
@@ -96,14 +110,14 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 	throw new Error("no " + type);
 }
 
-test("setup: a chat can be created in a new folder and the folder exists on the runner", async () => {
+test("setup: a chat can be created in a new folder and the folder exists on the runner", { skip: SKIP_SANDBOX }, async () => {
 	const list = await ask({ type: "new", folder: "notes" }, "chats");
 	const chats = list.chats as { id: number; folder: string }[];
 	assert.ok(chats.some((c) => c.folder === "notes"), "a chat in notes");
 	assert.equal(existsSync(join(workspace, "notes")), true);
 });
 
-test("delete without re-auth is refused and nothing is deleted", async () => {
+test("delete without re-auth is refused and nothing is deleted", { skip: SKIP_SANDBOX }, async () => {
 	const reply = await ask({ type: "folder-delete", folder: "notes" }, "error");
 	assert.match(reply.message, /Enter the app token again/);
 	assert.equal(existsSync(join(workspace, "notes")), true);
@@ -116,7 +130,7 @@ test("bad and unknown folders are refused", async () => {
 	assert.equal(unknown.message, "No chat uses that folder.");
 });
 
-test("delete with re-auth deletes files, hides chats and drops saved state", async () => {
+test("delete with re-auth deletes files, hides chats and drops saved state", { skip: SKIP_SANDBOX }, async () => {
 	const unlocked = await ask({ type: "secrets-reauth", token: TOKEN }, "secrets");
 	assert.equal(unlocked.reauthed, true);
 	const reply = await ask({ type: "folder-delete", folder: "notes" }, "folder-deleted");

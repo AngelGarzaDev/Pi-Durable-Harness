@@ -3,7 +3,7 @@
 // moves the files on the runner, repoints the chats and their saved state, and a runner refusal changes nothing.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,20 @@ let ws: WebSocket;
 let dataDir = "";
 let workspace = "";
 const messages: Record<string, any>[] = [];
+
+// Phase 2: every exec runs inside bwrap, including the app's folder mkdir and AGENTS.md probe during chat
+// creation, so the tests that create chats in folders need a sandbox that can actually run here.
+// Skip, don't fail (same probe as tests/runner-mcp.test.ts). The plan/runner unit tests below still run.
+const BWRAP_OK = (() => {
+	if (spawnSync("bwrap", ["--version"]).status !== 0) return false;
+	try {
+		execFileSync("bwrap", ["--unshare-user-try", "--ro-bind", "/", "/", "--", "true"], { stdio: "ignore", timeout: 5000 });
+		return true;
+	} catch {
+		return false;
+	}
+})();
+const SKIP_SANDBOX = !BWRAP_OK && "bwrap sandbox cannot run in this environment";
 
 async function waitUp(url: string, child: ChildProcess, out: { text: string }): Promise<void> {
 	for (let i = 0; i < 100; i++) {
@@ -94,14 +108,14 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 	throw new Error("no " + type);
 }
 
-test("setup: chats exist in two folders and notes holds a file", async () => {
+test("setup: chats exist in two folders and notes holds a file", { skip: SKIP_SANDBOX }, async () => {
 	await ask({ type: "new", folder: "notes" }, "chats");
 	await ask({ type: "new", folder: "other" }, "chats");
 	assert.equal(existsSync(join(workspace, "notes")), true);
 	writeFileSync(join(workspace, "notes", "a.txt"), "hello");
 });
 
-test("bad, same, in-use, reserved and unknown renames are refused and change nothing", async () => {
+test("bad, same, in-use, reserved and unknown renames are refused and change nothing", { skip: SKIP_SANDBOX }, async () => {
 	const bad = await ask({ type: "folder-rename", folder: "notes", newFolder: "a/b" }, "error");
 	assert.match(bad.message, /Folder must be/);
 	const same = await ask({ type: "folder-rename", folder: "notes", newFolder: "notes" }, "error");
@@ -116,7 +130,7 @@ test("bad, same, in-use, reserved and unknown renames are refused and change not
 	assert.equal(readFileSync(join(workspace, "notes", "a.txt"), "utf8"), "hello");
 });
 
-test("a name taken on the runner (but by no chat) is refused and saved state is unchanged", async () => {
+test("a name taken on the runner (but by no chat) is refused and saved state is unchanged", { skip: SKIP_SANDBOX }, async () => {
 	mkdirSync(join(workspace, "stray"));
 	const reply = await ask({ type: "folder-rename", folder: "notes", newFolder: "stray" }, "error");
 	assert.match(reply.message, /Could not rename/);
@@ -126,7 +140,7 @@ test("a name taken on the runner (but by no chat) is refused and saved state is 
 	assert.doesNotMatch(saved, /stray/);
 });
 
-test("rename without re-auth moves the files, repoints the chats and follows through", async () => {
+test("rename without re-auth moves the files, repoints the chats and follows through", { skip: SKIP_SANDBOX }, async () => {
 	const reply = await ask({ type: "folder-rename", folder: "notes", newFolder: "journal" }, "folder-renamed");
 	assert.equal(reply.folder, "notes");
 	assert.equal(reply.newFolder, "journal");

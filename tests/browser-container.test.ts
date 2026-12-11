@@ -21,17 +21,21 @@ test("Dockerfile has a browser stage with pinned Chrome and the runner stage has
 	assert.doesNotMatch(runnerStage, /agent-browser.*tgz/, "runner image must not contain agent-browser");
 });
 
-test("compose dev and prod both define a hardened browser service on browser-net with browser_token", () => {
+test("compose dev and prod both define a hardened browser service on the private network with browser_token (Phase 1)", () => {
 	for (const file of ["compose.yaml", "deploy/production/compose.yaml"]) {
 		const c = read(file);
 		assert.match(c, /target: browser/, file);
-		assert.match(c, /browser-net/, file);
+		assert.match(c, /networks: \[private\]/, file + ": browser has no bridge of its own");
+		assert.match(c, /EGRESS_PROXY_URL: http:\/\/egress:3128/, file + ": Chrome is launched through the egress service");
+		assert.doesNotMatch(c, /browser-net/, file + ": browser-net was replaced by private + egress");
 		assert.match(c, /browser_token/, file);
 		assert.match(c, /read_only: true/, file);
 		assert.match(c, /cap_drop: \[ALL\]/, file);
 		assert.match(c, /BROWSER_URL: http:\/\/browser:7000/, file);
 		// browser service must not mount the workspace volume or publish ports
-		const browserBlock = c.slice(c.indexOf("  browser:"), c.indexOf("networks:"));
+		const svc = c.indexOf("\n  browser:\n");
+		assert.ok(svc > 0, file + ": browser service block found");
+		const browserBlock = c.slice(svc, c.indexOf("\n  egress:\n", svc));
 		assert.doesNotMatch(browserBlock, /workspace/, file + ": browser has no workspace volume");
 		assert.doesNotMatch(browserBlock, /ports:/, file + ": browser publishes no ports");
 	}

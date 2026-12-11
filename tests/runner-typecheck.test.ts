@@ -17,12 +17,12 @@ test("npm run typecheck runs both the app and runner configs", () => {
 	assert.match(pkg.scripts.typecheck ?? "", /tsconfig\.runner\.json/, "typecheck covers runner/");
 });
 
-test("tsconfig.runner.json includes runner/ and browser/ and stays strict", () => {
+test("tsconfig.runner.json includes runner/, browser/ and egress/ and stays strict", () => {
 	const cfg = JSON.parse(readFileSync(join(repoRoot, "tsconfig.runner.json"), "utf8")) as {
 		include?: string[];
 		compilerOptions?: Record<string, unknown>;
 	};
-	assert.deepEqual(cfg.include, ["runner", "browser"]);
+	assert.deepEqual(cfg.include, ["runner", "browser", "egress"]);
 	assert.equal(cfg.compilerOptions?.strict, true);
 	assert.equal(cfg.compilerOptions?.noEmit, true);
 });

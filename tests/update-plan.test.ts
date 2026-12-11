@@ -26,6 +26,7 @@ function imageSet(ch: string): UpdateManifest["images"] {
     runner: { repository: `${REPO}/runner`, digest: digest(ch) },
     browser: { repository: `${REPO}/browser`, digest: digest(ch) },
     portal: { repository: `${REPO}/portal`, digest: digest(ch) },
+    egress: { repository: `${REPO}/egress`, digest: digest(ch) },
   };
 }
 

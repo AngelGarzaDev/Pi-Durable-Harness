@@ -29,6 +29,7 @@ function imageSet(ch: string) {
     runner: { repository: `${REPO}/runner`, digest: digest(ch) },
     browser: { repository: `${REPO}/browser`, digest: digest(ch) },
     portal: { repository: `${REPO}/portal`, digest: digest(ch) },
+    egress: { repository: `${REPO}/egress`, digest: digest(ch) },
   };
 }
 
@@ -166,7 +167,7 @@ function bootstrap(fx: Fixture): void {
 }
 
 describe("AU3 pin-images helper", () => {
-  it("rewrites all four image lines to digest refs", () => {
+  it("rewrites all five image lines to digest refs", () => {
     const fx = fixture();
     const candPath = fx.writeManifest("cand.json", manifest("1.1.0", "b"));
     const res = spawnSync(
@@ -179,7 +180,7 @@ describe("AU3 pin-images helper", () => {
       { encoding: "utf8" },
     );
     assert.equal(res.status, 0, res.stderr);
-    for (const svc of ["app", "runner", "browser", "portal"]) {
+    for (const svc of ["app", "runner", "browser", "portal", "egress"]) {
       assert.ok(
         res.stdout.includes(`${REPO}/${svc}@${digest("b")}`),
         `missing pinned ${svc} line`,
