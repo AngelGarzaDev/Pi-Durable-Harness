@@ -3,7 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { scopeFor, privateFolderFor, isPrivateFolderName } from "../src/confine.js";
+import { scopeFor } from "../src/confine.js";
 import { RemoteExecutionEnv } from "../src/tools/remote-env.js";
 import type { Context } from "@earendil-works/chord/context";
 
@@ -23,39 +23,37 @@ after(() => server.close());
 
 const ctx = {} as Context;
 
-test("scopeFor: a folder is confined by default; the workspace root has no scope", () => {
+test("scopeFor: a folder is confined by default; a workspace-scope folder is the orchestrator", () => {
 	assert.deepEqual(scopeFor("alpha", undefined), { folder: "alpha", orchestrator: false });
 	assert.deepEqual(scopeFor("alpha", false), { folder: "alpha", orchestrator: false });
 	// Internet is passed to the runner only when the folder turns it on.
 	assert.deepEqual(scopeFor("alpha", false, true), { folder: "alpha", orchestrator: false, internet: true });
 	assert.deepEqual(scopeFor("alpha", false, false), { folder: "alpha", orchestrator: false });
 	assert.deepEqual(scopeFor("alpha", true), { folder: "alpha", orchestrator: true });
-	// "" itself still has no scope; the server never passes it for a real chat (see privateFolderFor below).
+	assert.deepEqual(scopeFor("alpha", true, true), { folder: "alpha", orchestrator: true, internet: true });
+	// "" (and anything that is not a plain folder name) has no scope; every chat has an effective
+	// folder now (its chosen folder, or chat-<id>), so the server never passes "" for a real chat.
 	assert.equal(scopeFor("", true), undefined);
+	assert.equal(scopeFor("", undefined), undefined);
+	assert.equal(scopeFor("../etc", false), undefined);
+	assert.equal(scopeFor("a/b", false), undefined);
+	assert.equal(scopeFor(undefined as unknown as string, false), undefined);
 });
 
-test("privateFolderFor: a folderless chat gets its own confined folder pdw-chat-<id>", () => {
-	assert.equal(privateFolderFor(7), "pdw-chat-7");
-	assert.equal(privateFolderFor("7"), "pdw-chat-7");
-	assert.equal(privateFolderFor(""), "");
-	assert.equal(privateFolderFor("abc"), "");
-	assert.equal(privateFolderFor(undefined), "");
-	assert.equal(privateFolderFor("1.5"), "");
-	assert.deepEqual(scopeFor(privateFolderFor(7), undefined), { folder: "pdw-chat-7", orchestrator: false });
-	assert.ok(isPrivateFolderName("pdw-chat-7"));
-	assert.ok(!isPrivateFolderName("pdw-chat"));
-	assert.ok(!isPrivateFolderName("pdw-chats-7"));
-	assert.ok(!isPrivateFolderName("notes"));
-	assert.ok(!isPrivateFolderName(7));
+test("scopeFor: a folderless chat's deterministic chat-<id> folder is confined like any folder", () => {
+	assert.deepEqual(scopeFor("chat-7", undefined), { folder: "chat-7", orchestrator: false });
+	assert.deepEqual(scopeFor("chat-7", false), { folder: "chat-7", orchestrator: false });
+	assert.deepEqual(scopeFor("chat-7", false, true), { folder: "chat-7", orchestrator: false, internet: true });
 });
 
-test("wiring: server confines by the effective folder, creates/deletes private folders, main chat de-emphasised", async () => {
+test("wiring: server confines by the effective folder, creates its folder on apply, main chat de-emphasised", async () => {
 	const { readFile } = await import("node:fs/promises");
 	const server = await readFile(new URL("../src/server.ts", import.meta.url), "utf8");
 	assert.match(server, /scopeFor\(effectiveFolderOf\(id\)/, "scope closure uses the effective folder");
-	assert.match(server, /makeFolder\(effFolder\)/, "applyChat ensures the private folder exists");
-	assert.match(server, /deleteFolderOnRunner\(privateFolder\)/, "deleting a folderless chat deletes its private folder");
-	assert.match(server, /cwd: effFolder \? folderPath\(effFolder\)/, "folderless chats run in their private folder");
+	assert.match(server, /makeFolder\(folder\)/, "applyChat ensures a chat's effective folder exists");
+	assert.match(server, /chatFolders\[String\(id\)\] === undefined/, "applyChat records the deterministic folder for a chat with no map entry");
+	assert.match(server, /delete chatFolders\[id\]/, "deleting a chat drops only its folder-map entry");
+	assert.match(server, /cwd: folderPath\(folder\)/, "chats run in their effective folder");
 	const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 	assert.match(app, /groupByFolder\(lastChats, mainChatId\)/, "sidebar ordering knows the main chat");
 	assert.match(app, /" chat-main"/, "main chat row gets the muted class");

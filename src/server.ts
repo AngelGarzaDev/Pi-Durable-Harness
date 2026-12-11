@@ -4,7 +4,6 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { clampMaxContinues } from "./keep-going.js";
-import { ChatInternetSettings } from "./chat-internet.js";
 import { createTurnLimitWatcher, latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
@@ -19,13 +18,13 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { loadConfig } from "./config.js";
+import { loadConfig, readRunnerToken } from "./config.js";
 import { UpdateChecker } from "./update-check.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
-import { isPrivateFolderName, privateFolderFor, scopeFor } from "./confine.js";
+import { scopeFor } from "./confine.js";
 import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, SubmissionId, TaskId } from "@earendil-works/pi-durable";
@@ -38,7 +37,8 @@ import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { effectivePushAllowed, foldersToMigrate, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
-import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
+import { FOLDER_RE, WORKSPACE_ROOT, checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
+import { migrateFolderlessChats } from "./folder-migration.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
 import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
@@ -102,7 +102,6 @@ type ClientMessage =
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
 	| { type: "delegates"; on?: boolean }
-	| { type: "internet"; on?: boolean }
 	// Per-chat thinking override: a level, or null/""/absent to inherit the default (workspace, then global).
 	| { type: "thinking"; level?: string | null }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
@@ -151,17 +150,47 @@ updateChecker.start();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
 // Chat folders and workspace configs are loaded here, before openHarness (BUG-19): the harness closures
-// passed in below (folder/scope/browser/delegate) read them, and openHarness may resume chats — which can
+// passed in below (folder/scope/internet/delegate) read them, and openHarness may resume chats — which can
 // run tools — before it returns, so they must not be in the temporal dead zone at that point.
+// Phase 3 start-up migration, before the folder load below (BUG-19): every chat gets a real folder
+// (folderless chats become chat-<id>), per-chat internet overrides fold into folder settings, and legacy
+// root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
+const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir });
+// The app container has no workspace mount, so the migration's directory moves cannot land here in
+// deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
+// pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
+// no-op on the runner, failures are logged and retried next start, and startup never blocks beyond
+// a few short attempts.
+if (folderMigration.adoptIds.length > 0) {
+	const adoptToken = readRunnerToken(config.runnerTokenFile);
+	for (const id of folderMigration.adoptIds) {
+		for (let attempt = 1; attempt <= 2; attempt++) {
+			try {
+				const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private`, {
+					method: "POST",
+					headers: { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" },
+					body: JSON.stringify({ id }),
+					signal: AbortSignal.timeout(3000),
+				});
+				const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+				if (r.ok && data.ok === true) break;
+				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner status ${r.status}); will retry next start`);
+			} catch {
+				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner unreachable); will retry next start`);
+			}
+		}
+	}
+}
+let pendingFolderNotice: string | undefined = folderMigration.notice
+	? "Folder settings changed: chats without a folder now have their own chat-<id> folder, and a chat's internet access now follows its folder's Internet setting."
+	: undefined;
 const chatFolders: ChatFolders = loadChatFolders(config.dataDir);
 const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
-// Per-chat internet overrides (settings.json "chatInternet"): no entry = inherit the folder switch. Created
-// here, before openHarness, because the scope closure below reads it on every runner call.
-const chatInternet = new ChatInternetSettings(config.dataDir);
+// Per-chat internet overrides were removed by the Phase 3 migration above (folded into folder settings).
 // "Allow always" moved from per-chat to the folder level: migrate each legacy per-chat allowance
 // (push-allow.json) into its chat's effective folder setting (WorkspaceConfig.pushWithoutAsking), then clear
 // the legacy file. Runs here, before openHarness, with the folders already loaded above (effectiveFolderOf is a
-// hoisted function declaration; folderless chats migrate to their private folder). One-time: new grants write
+// hoisted function declaration; chats the migration assigned keep their new folder). One-time: new grants write
 // the folder setting only, and the harness still ORs any legacy entry that somehow remains (push-allowlist.ts).
 {
 	const legacy = loadAllowances(config.dataDir);
@@ -173,11 +202,10 @@ const chatInternet = new ChatInternetSettings(config.dataDir);
 		console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
 	}
 }
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, internetFor(id)), (id) => browserOn(effectiveFolderOf(id)), (childId, parentId) => {
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
-		// effective folder, never "" (BUG-01): "" would confine it to its own empty private folder while its
-		// cwd is the parent's folder, so every tool was refused. A folderless parent's private folder is
-		// shared with the child, which is exactly where the parent's files are.
+		// effective folder is the parent's real folder (shared with the child, which is exactly where the
+		// parent's files are), so the child works where the parent works.
 		const eff = effectiveFolderOf(parentId);
 		if (eff) {
 			chatFolders[childId] = eff;
@@ -241,38 +269,38 @@ const folderRules = new FolderRules(
 // What the model gets for a chat: its folder's rules (AGENTS.md), then the chat's own text.
 function effectiveInstructions(id: unknown): string {
 	const key = String(id);
-	const folder = chatFolders[key];
+	const folder = folderOf(id);
 	return combineInstructions(folder ? folderRules.get(folder) : undefined, chatInstructions[key]);
 }
-// The workspace location for a chat (always sent, so editing AGENTS.md cannot remove it). A folderless chat
-// works in its private folder, so the location names that folder.
+// The workspace location for a chat (always sent, so editing AGENTS.md cannot remove it). Every chat has a
+// real folder, so the location names that folder.
 function locationFor(id: unknown): string {
 	const eff = effectiveFolderOf(id);
 	return workspaceLocationText(eff || undefined);
 }
-// Settings a chat really runs with: the global ones, overridden by its folder's workspace config (if any).
+// The folder a chat lives in: its chosen folder, or — for a chat with no entry in the map (not enumerated
+// by the start-up migration, or created outside the new-chat handler) — its deterministic chat-<id> folder.
 function folderOf(id: unknown): string {
-	return chatFolders[String(id)] ?? "";
+	return chatFolders[String(id)] ?? defaultFolderFor(id);
 }
-// The folder a chat's tools really run in: its own folder, or — for a chat with no folder — its private
-// folder (pdw-chat-<id>), so every chat is confined to exactly one folder. The stored folder stays "" for a
-// folderless chat, so it keeps showing as folderless in the sidebar and folder lists.
+// The folder a chat's tools really run in. Every chat has one (see folderOf), so this is the same name;
+// callers that mean "effective" keep using it.
 function effectiveFolderOf(id: unknown): string {
-	return folderOf(id) || privateFolderFor(id);
+	return folderOf(id);
 }
+// Settings a chat really runs with: the global ones, overridden by its folder's workspace config (if any).
 function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings & { warning?: string } {
 	const folder = folderOf(id);
 	return resolveSettings(global, folder ? workspaceConfigs[folder] : undefined, (m, p) => modelInfo(models, m, p));
 }
-// A chat's effective internet state: its own composer toggle when set, else its (effective) folder's switch,
-// else off. `inherited` tells the browser the folder switch still decides, so its tooltip can say so.
+// A chat's effective internet state: its folder's Internet switch, else off. There is no per-chat override
+// any more (the start-up migration folded those into the folder switch); `inherited` stays true so the
+// existing reply shape tells the browser the folder switch still decides.
 function internetState(id: unknown): { on: boolean; inherited: boolean } {
-	const override = chatInternet.get(Number(id));
-	const folderOn = workspaceConfigs[effectiveFolderOf(id)]?.internet === true;
-	return { on: override ?? folderOn, inherited: override === null };
+	return { on: internetFor(id), inherited: true };
 }
 function internetFor(id: unknown): boolean {
-	return internetState(id).on;
+	return workspaceConfigs[folderOf(id)]?.internet === true;
 }
 // A chat's effective "Allow always" state: its effective folder's pushWithoutAsking (every chat in the folder
 // inherits it), or a legacy per-chat entry not yet migrated. This is what the Chat options checkbox shows.
@@ -295,24 +323,34 @@ function broadcastPushAllow(folder: string, on: boolean): void {
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
 async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
 	const folder = folderOf(id);
-	const effFolder = effectiveFolderOf(id);
-	// A folderless chat works in its private folder; make sure it exists on the runner (created lazily here,
-	// so pre-existing folderless chats — the main chat included — get theirs on first apply). Best effort:
-	// a failure leaves the folder missing and the runner refuses file access until a later apply succeeds.
-	if (!folder && effFolder && !(await makeFolder(effFolder))) console.error(`runner: could not create private folder ${effFolder} for chat ${String(id)}`);
+	// A chat with no entry in the folder map (not enumerated by the start-up migration) gets its
+	// deterministic chat-<id> folder recorded here and created on the runner (mkdir -p), so chats
+	// created outside the new-chat handler — the main chat included — get theirs on first apply.
+	// Best effort: a failure leaves the folder missing and the runner refuses file access until a
+	// later apply succeeds. Unfiled (chat-<id>) folders retry the mkdir on every apply, as
+	// folderless chats did before; the entry stays recorded either way, as the migration left it.
+	if (folder && (chatFolders[String(id)] === undefined || isUnfiledFolderName(folder))) {
+		if (chatFolders[String(id)] === undefined) {
+			chatFolders[String(id)] = folder;
+			saveChatFolders(config.dataDir, chatFolders);
+		}
+		if (!(await makeFolder(folder))) console.error(`runner: could not create folder ${folder} for chat ${String(id)}`);
+	}
 	const voiceNoTools = isVoiceChat(id) && !voiceToolsOn(folder);
-	// REA is opt-in per folder via enabledMcp (like the browser): a legacy folder with only disabledMcp
+	// REA is opt-in per folder via enabledMcp (like the browser tool): a legacy folder with only disabledMcp
 	// does not get it by default, so its tools are added to the disabled list unless explicitly enabled.
 	const reaOn = reaEnabledFor(folder) && !voiceNoTools;
 	const androidOn = androidEnabledFor(folder) && !voiceNoTools;
-	const disabled = voiceNoTools ? mcp.list().map((s) => s.name) : folder ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined;
+	// A folder with no config at all (the usual chat-<id> case) keeps disabled undefined, as a chat with
+	// no folder did before; a configured folder computes its list from that config.
+	const disabled = voiceNoTools ? mcp.list().map((s) => s.name) : workspaceConfigs[folder] ? mcpDisabledFor(workspaceConfigs[folder], mcp.list().map((s) => s.name)) : undefined;
 	// REA/Android are opt-in via enabledMcp: a legacy folder with only disabledMcp does not get them by default,
 	// so force-disable each one unless explicitly enabled (mcpDisabledFor already excludes them when enabledMcp is set).
 	const disabledMcp = disabled === undefined ? undefined : [...disabled, ...(!reaOn && !disabled.includes(REA_SERVER) && mcp.list().some((s) => s.name === REA_SERVER) ? [REA_SERVER] : []), ...(!androidOn && !disabled.includes(ANDROID_SERVER) && mcp.list().some((s) => s.name === ANDROID_SERVER) ? [ANDROID_SERVER] : [])];
 	await applySettings(conv, models, settingsFor(id, global), {
 		instructions: effectiveInstructions(id),
 		location: locationFor(id),
-		cwd: effFolder ? folderPath(effFolder) : undefined,
+		cwd: folderPath(folder),
 		// Voice chats run with no tools and no MCP servers, whatever the folder allows in the browser.
 		disabledMcp,
 		noTools: voiceNoTools,
@@ -321,8 +359,8 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		delegates: delegates.isOn(Number(id)),
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
-		// The browser needs Browser on for the folder (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.
-		browser: browserOn(folder) && !voiceNoTools,
+		// The browser tool needs the folder's Internet switch on (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.
+		browser: internetOn(folder) && !voiceNoTools,
 		rea: reaOn,
 		android: androidOn,
 	});
@@ -361,25 +399,24 @@ function saveVoiceChats() {
 function voiceToolsOn(folder: string): boolean {
 	return workspaceConfigs[folder]?.voiceTools === true;
 }
-// The browser tool needs Browser on for the folder. It used to also need Orchestrator (decision (b), Goal 13)
-// because Chrome ran unsandboxed in the runner next to the workspace; it now runs in its own container with no
-// workspace volume (browser/server.ts), so confined chats are safe and the Orchestrator requirement is dropped.
-function browserOn(folder: string): boolean {
-	const cfg = workspaceConfigs[folder];
-	return cfg?.browser === true;
+// The browser tool and sandboxed internet both follow the folder's Internet switch (the legacy Browser
+// switch folds into it in workspace-config.ts); confined chats are safe because the browser runs in its
+// own container with no workspace volume (browser/server.ts).
+function internetOn(folder: string): boolean {
+	return workspaceConfigs[folder]?.internet === true;
 }
 function isVoiceChat(id: unknown): boolean {
 	return Object.values(voiceChats).includes(String(id));
 }
 function knownFolders(): string[] {
-	// Only real, user-chosen folders (BUG-01): "" (folderless) and private pdw-chat-<id> names (including
-	// delegate children recorded in a folderless parent's private folder) are not workspaces to list.
-	return [...new Set(Object.values(chatFolders))].filter((f) => f !== "" && !isPrivateFolderName(f));
+	// Only real, user-chosen folders (BUG-01): folderless chats live in chat-<id> folders, which are
+	// excluded as unfiled, as are reserved names; neither is a workspace to list.
+	return [...new Set(Object.values(chatFolders))].filter((f) => FOLDER_RE.test(f) && !isUnfiledFolderName(f) && !isReservedFolderName(f));
 }
 // True when a real folder is used by at least one chat (the workspace-config/agents dialogs act on those).
-// Private folders and "" are never valid dialog targets (BUG-01).
+// Unfiled/reserved folders and "" are never valid dialog targets (BUG-01).
 function chatUsesFolder(folder: string): boolean {
-	return !isPrivateFolderName(folder) && Object.values(chatFolders).includes(folder);
+	return knownFolders().includes(folder);
 }
 async function voiceChatFor(folder: string): Promise<Conversation> {
 	const existing = voiceChats[folder];
@@ -627,7 +664,7 @@ async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: 
 		id: r.id,
 		title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
 		parentId: r.parent?.conversationId,
-		folder: chatFolders[String(r.id)] ?? "",
+		folder: folderOf(r.id),
 		working: workingTracker.label(r.id),
 	}));
 	const grants = loadGrants(config.dataDir);
@@ -667,8 +704,8 @@ async function writeAgents(name: string, text: string): Promise<boolean> {
 	}
 }
 
-// Where an upload goes: ?folder=<name> (a workspace that a chat uses) or ?chat=<id> (that chat's folder; a
-// folderless chat's uploads go to its private folder). Returns the directory (virtual path) or an error.
+// Where an upload goes: ?folder=<name> (a workspace that a chat uses) or ?chat=<id> (that chat's folder;
+// every chat has one, its own chat-<id> folder when it has no chosen folder). Returns the directory or an error.
 function uploadDir(url: URL): { dir: string } | { status: number; error: string } {
 	const folder = url.searchParams.get("folder");
 	const chat = url.searchParams.get("chat");
@@ -678,8 +715,7 @@ function uploadDir(url: URL): { dir: string } | { status: number; error: string 
 	}
 	if (chat !== null) {
 		if (!/^\d+$/.test(chat)) return { status: 400, error: "Unknown chat." };
-		const f = effectiveFolderOf(chat);
-		return { dir: f ? folderPath(f) : `${WORKSPACE_ROOT}/uploads` };
+		return { dir: folderPath(folderOf(chat)) };
 	}
 	return { status: 400, error: "Say which workspace or chat the file is for." };
 }
@@ -829,22 +865,6 @@ async function deleteFolderOnRunner(name: string): Promise<boolean> {
 	}
 }
 
-// Copies /workspace/<name> to /workspace/<newName> on the runner (fork of a folderless chat, BUG-20).
-// False when the runner refused or cannot be reached; the caller proceeds with an empty folder.
-async function copyFolderOnRunner(name: string, newName: string): Promise<boolean> {
-	try {
-		const r = await fetch(`${runnerUrl}/v1/folder/copy`, {
-			method: "POST",
-			headers: { authorization: `Bearer ${runnerToken}`, "content-type": "application/json" },
-			body: JSON.stringify({ folder: name, newFolder: newName }),
-		});
-		const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
-		return r.ok && data.ok === true;
-	} catch {
-		return false;
-	}
-}
-
 // Renames /workspace/<name> to /workspace/<newName> on the runner. False when the runner refused or cannot be reached.
 async function renameFolderOnRunner(name: string, newName: string): Promise<boolean> {
 	try {
@@ -874,6 +894,8 @@ async function workspaceReply(folder: string) {
 		effective: { provider: providerOf(effective), modelId: effective.modelId, contextLimit: effective.contextLimit, maxTurns: effective.maxTurns },
 		warning: effective.warning ?? null,
 		voiceTools: cfg.voiceTools === true,
+		scope: cfg.scope ?? "folder",
+		internet: cfg.internet === true,
 		// The portal's own entry only holds the connection; switches are on its ssh-<host> entries.
 		mcp: mcp.list().filter((s) => s.name !== PORTAL_SERVER).map((s) => ({ name: s.name, kind: s.kind, state: s.state, disabled: mcpDisabledFor(cfg, mcp.list().map((x) => x.name)).includes(s.name) })),
 	};
@@ -1007,7 +1029,9 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), stats: statsFor(watch.value) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
-		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: pushAllowState(conv.id) });
+		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id) });
+		// The start-up folder-migration notice goes out once, with the first open reply.
+		pendingFolderNotice = undefined;
 	};
 	try {
 		await openChat(root);
@@ -1022,10 +1046,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	let reauthAt: number | undefined;
 	// Refusal for a change that needs the app token again. reauth:true tells the browser to show the unlock prompt.
 	const reauthRefusal = (what: string) => ({ type: "error", reauth: true, message: `Enter the app token again to ${what}.` });
-	// folders: the workspace root ("") plus every chat folder, and any folder that still holds a grant, so it can be revoked.
+	// folders: every known chat folder, and any folder that still holds a grant, so it can be revoked.
 	const secretsReply = () => {
 		const grants = loadGrants(config.dataDir);
-		const folders = [...new Set(["", ...knownFolders(), ...Object.keys(grants)])];
+		const folders = [...new Set([...knownFolders(), ...Object.keys(grants).filter((k) => k !== "")])];
 		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)) ?? [], reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
 	};
 
@@ -1075,17 +1099,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					chatInstructions[String(fork.id)] = chatInstructions[String(active.id)];
 					saveChatInstructions(config.dataDir, chatInstructions);
 				}
-				if (chatFolders[String(active.id)] !== undefined) {
-					chatFolders[String(fork.id)] = chatFolders[String(active.id)];
-					saveChatFolders(config.dataDir, chatFolders);
-				}
-				// A fork of a folderless chat starts from a copy of the parent's private folder, so its files come
-				// along (BUG-20). Best effort: on failure the fork gets the usual empty private folder.
-				if (!folderOf(active.id)) {
-					const from = privateFolderFor(active.id);
-					const to = privateFolderFor(fork.id);
-					if (from && to && !(await copyFolderOnRunner(from, to))) console.error(`runner: could not copy private folder ${from} to ${to} for fork ${String(fork.id)}`);
-				}
+				// The fork shares its parent chat's folder (a folderless parent's deterministic chat-<id>
+				// folder included): no folder copy, the same files are already there.
+				chatFolders[String(fork.id)] = folderOf(active.id);
+				saveChatFolders(config.dataDir, chatFolders);
 				await applyChat(fork, fork.id);
 				await openChat(fork);
 				send(await chatList());
@@ -1116,6 +1133,14 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (folder) {
 					chatFolders[String(conv.id)] = folder;
 					saveChatFolders(config.dataDir, chatFolders);
+				} else {
+					// Blank folder: the chat gets its own deterministic chat-<id> folder (no workspace
+					// config entry for it). Creation is best effort, as it was for folderless chats before: log and continue.
+					const f = defaultFolderFor(conv.id);
+					chatFolders[String(conv.id)] = f;
+					saveChatFolders(config.dataDir, chatFolders);
+					if (!(await makeFolder(f))) console.error(`runner: could not create folder ${f} for chat ${String(conv.id)}`);
+					if (!(await ensureAgentsFile(f))) console.error(`runner: could not create AGENTS.md in folder ${f} for chat ${String(conv.id)}`);
 				}
 				await applyChat(conv, conv.id);
 				await openChat(conv);
@@ -1131,23 +1156,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const id = String(msg.conversationId);
 				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
 				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
-				// A folderless chat's private folder dies with the chat (its history stays in storage, as for any
-				// deleted chat). Captured now, while the chat still has no stored folder; deleted best-effort below.
-				const privateFolder = folderOf(id) ? "" : privateFolderFor(id);
 				hiddenChats.add(id);
 				saveHiddenChats(config.dataDir, hiddenChats);
-				// Delegate children recorded in this chat's private folder (BUG-01) lose their folder link with
-				// it: they become folderless chats (their own private folder is created on the next apply).
-				if (privateFolder) {
-					let changed = false;
-					for (const [childId, f] of Object.entries(chatFolders)) {
-						if (f === privateFolder && childId !== id) {
-							delete chatFolders[childId];
-							changed = true;
-						}
-					}
-					if (changed) saveChatFolders(config.dataDir, chatFolders);
-				}
+				// Only the deleted chat's own folder entry goes; delegate children keep the shared real
+				// folder (it still exists and holds their files too).
+				delete chatFolders[id];
+				saveChatFolders(config.dataDir, chatFolders);
 				// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.
 				removeSchedulesFor(new Set([id]));
 				if (String(active.id) === id) {
@@ -1162,12 +1176,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 						await applyChat(conv, conv.id);
 						await openChat(conv);
 					}
-				}
-				if (privateFolder && !(await deleteFolderOnRunner(privateFolder))) console.error(`runner: could not delete private folder ${privateFolder} of deleted chat ${id}`);
-				// The deleted folderless chat's private-folder config (its migrated/own "Allow always") dies with it.
-				if (privateFolder && workspaceConfigs[privateFolder] !== undefined) {
-					delete workspaceConfigs[privateFolder];
-					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				}
 				send(await chatList());
 			} else if (msg.type === "list") {
@@ -1276,15 +1284,20 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				send(await workspaceReply(folder));
 			} else if (msg.type === "folder-order") {
-				// Drag reorder: save the whole visible folder order (only folders a chat actually uses, no-folder excluded).
-				const used = new Set(Object.values(chatFolders).filter((f) => chatUsesFolder(f)));
+				// Drag reorder: save the whole visible folder order (only folders a chat actually uses,
+				// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
+				// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
+				const used = new Set((await chatList()).chats.map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
 				folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
 				saveFolderPins(config.dataDir, folderPins);
 				send(await chatList());
 			} else if (msg.type === "folder-pin" || msg.type === "folder-move") {
-				// Sidebar pins. The folder must be one a chat uses (or the no-folder group, which cannot be pinned).
+				// Sidebar pins. The folder must be one a chat uses; that includes Unfiled chat-<id>
+				// folders (pinned by their real name, labelled "Unfiled" in the sidebar), which
+				// chatUsesFolder/knownFolders deliberately excludes as workspace-dialog targets.
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!folder || !chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
+				const used = new Set((await chatList()).chats.map((c) => c.folder));
+				if (!folder || !used.has(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				if (msg.type === "folder-pin") folderPins = pinnedSet(folderPins, folder, msg.pinned === true);
 				else if (folderPins.includes(folder)) folderPins = pinnedMove(folderPins, folder, msg.dir === -1 ? -1 : 1);
 				saveFolderPins(config.dataDir, folderPins);
@@ -1406,12 +1419,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const on = delegates.update(active.id, msg.on);
 				await applyChat(active, active.id);
 				send({ type: "delegates", conversationId: active.id, on });
-			} else if (msg.type === "internet") {
-				// Per chat, overriding the folder switch. No applyChat needed: the scope is read on every runner
-				// call, so this takes effect at the next command (a command already running keeps its setting).
-				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Internet switch needs on: true or false." });
-				chatInternet.update(active.id, msg.on);
-				send({ type: "internet", conversationId: active.id, ...internetState(active.id) });
 			} else if (msg.type === "thinking") {
 				// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
 				const raw = msg.level;

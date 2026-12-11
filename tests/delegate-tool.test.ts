@@ -459,6 +459,30 @@ test("delegate phase 2: a background delegate returns at once and its reporter p
 	assert.equal(childCtx.includes('"delegate"'), false, "the background child still cannot delegate");
 });
 
+test("delegate phase 2 (PR2): a background delegate's child is recorded under its parent (onChildCreated carries the parent id)", async () => {
+	// The server's registration (src/server.ts) maps onChildCreated(childId, parentId) to
+	// chatFolders[childId] = effectiveFolderOf(parentId), so the child lands in the parent's folder.
+	// Foreground spawns pinned this already; the background (anchor-task) spawn path must fire the
+	// same callback with the parent id, or the child would fall back to its own unfiled folder.
+	const pairs: [string, string][] = [];
+	const h = await setup({ onChildCreated: (childId, parentId) => pairs.push([childId, parentId]) });
+	const parentId = String((h.conv as unknown as { id: unknown }).id);
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) return fauxAssistantMessage("BG-CHILD-ANSWER");
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage("PARENT-CONTINUED");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg folder check", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate in the background");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the background run reported back; tail: " + t.slice(-1500));
+	assert.equal(pairs.length, 1, "exactly one child was created and recorded");
+	assert.equal(pairs[0]![1], parentId, "the recorded parent is the delegating chat, so the server files the child in the parent's folder");
+	assert.notEqual(pairs[0]![0], parentId, "the child is its own conversation");
+});
+
 test("delegate phase 2: delegate_wait blocks for a background run and returns its answer", async () => {
 	const h = await setup({});
 	const router = async (ctx: unknown) => {

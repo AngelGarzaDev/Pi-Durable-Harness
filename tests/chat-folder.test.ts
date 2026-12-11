@@ -8,16 +8,21 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { checkFolderName, folderPath, loadChatFolders, saveChatFolders } from "../src/chat-folder.js";
+import { checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders } from "../src/chat-folder.js";
 import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 test("folder names: plain single names only", () => {
 	for (const ok of ["notes", "my-project", "a.b_c", "2026", "A1", "pdw-chat", "pdw-chats-7"]) assert.equal(checkFolderName(ok), undefined, ok);
 	for (const bad of ["", ".", "..", "a/b", "../x", "x..y", "-start", ".hidden", "sp ace", "a".repeat(65), 5]) assert.ok(checkFolderName(bad), String(bad));
-	// Private folder names (pdw-chat-<id>) are reserved for folderless chats and refused as user folders.
+	// Private folder names (pdw-chat-<id>) are reserved and refused as user folders.
 	assert.ok(checkFolderName("pdw-chat-7"));
 	assert.ok(checkFolderName("pdw-chat-123"));
+	assert.match(checkFolderName("pdw-chat-7")!, /reserved|private/);
+	// Unfiled folder names (chat-<digits>) are reserved too: the deterministic folder of a folderless chat.
+	assert.ok(checkFolderName("chat-7"));
+	assert.ok(checkFolderName("chat-123"));
+	assert.match(checkFolderName("chat-7")!, /reserved|private/);
 	assert.equal(folderPath("notes"), "/workspace/notes");
 });
 
@@ -28,6 +33,34 @@ test("folder map: save and load round-trip; bad entries dropped", () => {
 	assert.deepEqual(loadChatFolders(dir), { "3": "notes" });
 	writeFileSync(join(dir, "chat-folders.json"), JSON.stringify({ "3": "notes", "4": "../etc", "5": 7 }));
 	assert.deepEqual(loadChatFolders(dir), { "3": "notes" });
+});
+
+test("defaultFolderFor / isUnfiledFolderName / isReservedFolderName", () => {
+	assert.equal(defaultFolderFor(7), "chat-7");
+	assert.equal(defaultFolderFor("7"), "chat-7");
+	assert.equal(defaultFolderFor("abc"), "abc");
+	assert.equal(isUnfiledFolderName("chat-7"), true);
+	assert.equal(isUnfiledFolderName("chat-123"), true);
+	assert.equal(isUnfiledFolderName("pdw-chat-7"), false);
+	assert.equal(isUnfiledFolderName("notes"), false);
+	assert.equal(isUnfiledFolderName("chat-"), false);
+	assert.equal(isReservedFolderName("chat-7"), true);
+	assert.equal(isReservedFolderName("pdw-chat-7"), true);
+	assert.equal(isReservedFolderName("notes"), false);
+	assert.equal(isReservedFolderName(""), false);
+});
+
+test("folder map: \"\" keys/values and pdw-chat-<id> values are dropped on load; chat-<id> values kept", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-folder-"));
+	writeFileSync(join(dir, "chat-folders.json"), JSON.stringify({ "3": "notes", "4": "pdw-chat-4", "5": "", "": "notes", "6": "chat-6" }));
+	assert.deepEqual(loadChatFolders(dir), { "3": "notes", "6": "chat-6" });
+});
+
+test("folder map: save strips \"\" and pdw-chat-<id> entries before writing", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-folder-"));
+	saveChatFolders(dir, { "1": "", "2": "pdw-chat-2", "3": "notes", "4": "chat-4" });
+	assert.deepEqual(JSON.parse(readFileSync(join(dir, "chat-folders.json"), "utf8")), { "3": "notes", "4": "chat-4" });
+	assert.deepEqual(loadChatFolders(dir), { "3": "notes", "4": "chat-4" });
 });
 
 const PORT = await freePort();
@@ -130,7 +163,8 @@ test("a new chat with a folder creates it on the runner and opens in it", async 
 	const opened = await ask({ type: "new", folder: "notes" }, "open");
 	assert.equal(opened.folder, "notes");
 	assert.deepEqual(runnerCalls[0], { command: ["mkdir", "-p", "--", "notes"], cwd: "/workspace" }); // then the AGENTS.md probe, which is not a change
-	assert.deepEqual(loadChatFolders(join(dataDir, "data")), { [String(opened.conversationId)]: "notes" });
+	// The pre-existing folderless main chat (id 1) is assigned its deterministic chat-1 folder.
+	assert.deepEqual(loadChatFolders(join(dataDir, "data")), { "1": "chat-1", [String(opened.conversationId)]: "notes" });
 });
 
 test("a bad folder name is refused and nothing is created", async () => {
@@ -152,9 +186,9 @@ test("a runner failure leaves no chat behind", async () => {
 	assert.equal(runnerCalls.length, 1);
 });
 
-test("a chat without a folder opens with none", async () => {
+test("a chat without a folder opens in its deterministic chat-<id> folder", async () => {
 	const opened = await ask({ type: "new" }, "open");
-	assert.equal(opened.folder, "");
+	assert.equal(opened.folder, `chat-${opened.conversationId}`);
 });
 
 test("the folder map on disk is what the app loaded", () => {
@@ -229,7 +263,7 @@ test("a folder that already has AGENTS.md keeps its file (no write)", async () =
 	}
 });
 
-test("a chat with no folder gets its private folder as its location", async () => {
+test("a chat with no folder gets its chat-<id> folder as its location", async () => {
 	const opened = await ask({ type: "new" }, "open");
-	assert.match(opened.modelInstructions, new RegExp(`Your workspace for this chat is /workspace/pdw-chat-${opened.conversationId}\\.`));
+	assert.match(opened.modelInstructions, new RegExp(`Your workspace for this chat is /workspace/chat-${opened.conversationId}\\.`));
 });

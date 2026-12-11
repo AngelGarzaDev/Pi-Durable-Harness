@@ -671,6 +671,8 @@ function noteAttentionMap(next) {
 	}
 	if (!suppressedSig) dedupeNotifyStatusSig = "";
 }
+// Chats without a real folder sit in server folders named chat-<digits>; label those groups "Unfiled" in the sidebar (display only).
+const folderLabel = (name) => /^chat-\d+$/.test(name) ? "Unfiled" : name;
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
@@ -701,7 +703,7 @@ function renderChats(chats, granted, pinned) {
 			h.setAttribute("aria-expanded", String(!isCollapsed));
 			const fname = document.createElement("span");
 			fname.className = "chat-title";
-			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
+			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + folderLabel(group.folder);
 			h.append(fname);
 			if (isCollapsed && activityState === "attention") {
 				const dot = document.createElement("span");
@@ -911,7 +913,6 @@ function handleMessage(e) {
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
 		showDelegates(msg.delegates);
-		showInternet(msg.internet);
 		showThinking(msg.thinking);
 		showChatStats(msg.stats);
 		maybeReadAloud(msg.view.entries);
@@ -948,9 +949,6 @@ function handleMessage(e) {
 	} else if (msg.type === "billioncontext") {
 		showBillionContext(msg.on);
 		settingsMsg.textContent = msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).";
-	} else if (msg.type === "internet") {
-		showInternet(msg);
-		settingsMsg.textContent = msg.on ? "Internet is on for this chat." : "Internet is off for this chat.";
 	} else if (msg.type === "thinking") {
 		showThinking(msg);
 		settingsMsg.textContent = msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`;
@@ -1567,21 +1565,7 @@ function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
 	keepMax.value = String(k?.maxContinues ?? 1);
 }
-// Internet: per chat, inheriting the folder switch until toggled here (server sends internet with each view).
-// The globe sits with attach/mic in the composer; on = accent tint + aria-pressed. The click sends the
-// opposite of the effective state, which the server stores as this chat's own override.
-const internetBtn = document.getElementById("internet");
-let internetOn = false;
-function showInternet(state) {
-	internetOn = state?.on === true;
-	const inherited = state?.inherited === true;
-	internetBtn.classList.toggle("on", internetOn);
-	internetBtn.setAttribute("aria-pressed", String(internetOn));
-	const label = `Internet access ${internetOn ? "on" : "off"}${inherited ? " (from this chat's folder)" : " for this chat"}`;
-	internetBtn.setAttribute("aria-label", label);
-	internetBtn.title = `${label}. Click to turn ${internetOn ? "off" : "on"} for this chat. Applies to sandboxed bash commands (Orchestrator off) from their next run, through the filtered proxy on ports 80/443 only.`;
-}
-internetBtn.onclick = () => ws.send(JSON.stringify({ type: "internet", on: !internetOn }));
+// Internet is folder-level only, set in the workspace dialog (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
 const thinkingChat = document.getElementById("thinkingchat");
 function showThinking(th) {
@@ -1719,9 +1703,8 @@ const wsMaxTurns = document.getElementById("wsmaxturns");
 const wsMcp = document.getElementById("wsmcp");
 const wsCfgMsg = document.getElementById("wscfgmsg");
 const wsVoice = document.getElementById("wsvoice");
-const wsOrch = document.getElementById("wsorch");
+const wsScope = document.getElementById("wsscope");
 const wsInternet = document.getElementById("wsinternet");
-const wsBrowser = document.getElementById("wbrowser");
 const wsPushAllow = document.getElementById("wspushallow");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
@@ -1768,9 +1751,8 @@ function showWorkspace(msg) {
 	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
 	wsMaxTurns.placeholder = current ? "global " + current.settings.maxTurns : "global";
 	wsVoice.checked = cfg.voiceTools === true;
-	wsOrch.checked = cfg.orchestrator === true;
-	wsInternet.checked = cfg.internet === true;
-	wsBrowser.checked = cfg.browser === true;
+	wsScope.value = msg.scope ?? cfg.scope ?? "folder";
+	wsInternet.checked = (msg.internet ?? cfg.internet) === true;
 	wsPushAllow.checked = cfg.pushWithoutAsking === true;
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
@@ -1833,9 +1815,8 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		enabledMcp,
 		disabledMcp: null,
 		voiceTools: wsVoice.checked,
-		orchestrator: wsOrch.checked,
+		scope: wsScope.value,
 		internet: wsInternet.checked,
-		browser: wsBrowser.checked,
 		pushWithoutAsking: wsPushAllow.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";

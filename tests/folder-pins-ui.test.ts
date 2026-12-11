@@ -58,3 +58,11 @@ test("folder rows show a grab cursor and a drop target style alongside the pin C
 	assert.match(css, /#chats \.folder-row \{ cursor: grab/);
 	assert.match(css, /\.folder-row\.drop-target/);
 });
+
+test("the server pin/order handlers accept folders chats actually use, including Unfiled chat-<id>", () => {
+	// knownFolders()/chatUsesFolder deliberately excludes unfiled folders as workspace-dialog
+	// targets, so pinning must not gate on it — the handlers derive the used set from chatList.
+	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"\) \{[\s\S]{0,600}chatList\(\)/);
+	assert.match(server, /const used = new Set\(\(await chatList\(\)\)\.chats\.map\(\(c\) => c\.folder\)\)/);
+	assert.match(server, /msg\.type === "folder-order"\) \{[\s\S]{0,600}chatList\(\)/);
+});

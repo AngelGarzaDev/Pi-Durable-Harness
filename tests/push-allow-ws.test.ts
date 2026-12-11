@@ -21,7 +21,7 @@ let dataDir = "";
 before(async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-push-allow-ws-"));
 	// A legacy per-chat allowance from before the folder level: startup must migrate it to the chat's folder
-	// (here a folderless chat's private folder) and clear the legacy file.
+	// (here a folderless chat's deterministic chat-<id> folder) and clear the legacy file.
 	mkdirSync(join(dir, "data"), { recursive: true });
 	dataDir = join(dir, "data");
 	writeFileSync(join(dir, "data", "push-allow.json"), JSON.stringify({ "424242": true }));
@@ -104,6 +104,6 @@ test("a change to a chat's Allow always reaches every open tab on that chat, and
 });
 
 test("startup migrated the legacy per-chat allowance into its folder setting and cleared the legacy file", () => {
-	assert.equal(loadWorkspaceConfigs(dataDir)["pdw-chat-424242"]?.pushWithoutAsking, true, "folderless chat migrated to its private folder");
+	assert.equal(loadWorkspaceConfigs(dataDir)["chat-424242"]?.pushWithoutAsking, true, "folderless chat migrated to its chat-<id> folder");
 	assert.deepEqual(loadAllowances(dataDir), {}, "legacy file cleared after migration");
 });
