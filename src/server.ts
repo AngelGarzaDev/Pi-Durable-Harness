@@ -78,7 +78,7 @@ type ClientMessage =
 	| { type: "schedule-run"; id: string }
 	| { type: "open"; conversationId: number }
 	| { type: "build"; id: string }
-	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number }
+	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number }
 	| { type: "chat-instructions"; text: string }
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
 	| { type: "api-keys-get" }
@@ -1214,7 +1214,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const info = modelInfo(models, String(msg.modelId), provider);
 				if (!info) return send({ type: "error", message: "Unknown model." });
 				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
-				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns };
+				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : settings.maxSubagents !== undefined ? { maxSubagents: settings.maxSubagents } : {}) };
 				const problem = checkSettings(next, info);
 				if (problem) return send({ type: "error", message: problem });
 				await applyToAll(next);
