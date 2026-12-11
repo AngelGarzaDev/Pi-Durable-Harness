@@ -8,6 +8,7 @@ import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
@@ -111,11 +112,23 @@ function items(entry) {
 			result.push({ cls: "user", label: "you", text: blockText(msg.content) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
-			result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text: blockText(msg.content), key: `${entry.id}:${result.length}` });
+			const text = blockText(msg.content);
+			// Subagent visibility: a delegate result is labelled with its role and outcome, and carries
+			// its child chat id (msg.details, with the older "child chat N" text as fallback) so the row
+			// can offer Open subagent. Details-less results (e.g. unknown role) keep the generic row.
+			const dinfo = msg.toolName === "delegate" ? delegateResultInfo(msg.details, msg.isError, text) : null;
+			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, key: `${entry.id}:${result.length}`, delegate: dinfo });
+			else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}` });
 		} else {
 			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
 				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
-				else if (b.type === "toolCall") result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}` });
+				else if (b.type === "toolCall") {
+					// Subagent visibility: a delegate call is labelled with its role and summarised by its
+					// task text, not the JSON arguments blob. The full arguments stay as the row body.
+					const cinfo = b.name === "delegate" ? delegateCallInfo(b.arguments) : null;
+					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}` });
+					else result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}` });
+				}
 			}
 		}
 	}
@@ -171,6 +184,9 @@ const questionsEl = document.getElementById("questions");
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
 let lastQueued = [];
 const queuedEl = document.getElementById("queued");
+// Running-subagent cards above the composer: one per parked delegate call in the open chat (server
+// `subagents` on every view). Empty (hidden) whenever no subagent is running.
+const subagentsEl = document.getElementById("subagents");
 // Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
 let lastPushes = [];
@@ -266,6 +282,35 @@ function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 		focused: document.hasFocus(),
 		chatTitle: titleEl.textContent,
 	}), openId);
+}
+// One card per running subagent (role + task, from delegate-view.js) with an Open button to its
+// child chat. Rebuilt from every view, like the queued cards; hidden when none are running.
+function renderSubagents(list) {
+	subagentsEl.textContent = "";
+	const rows = (Array.isArray(list) ? list : []).filter((s) => s && typeof s === "object");
+	subagentsEl.hidden = rows.length === 0;
+	for (const s of rows) {
+		const card = document.createElement("div");
+		card.className = "question subagent-card";
+		const head = document.createElement("div");
+		head.className = "question-hint";
+		head.textContent = runningSubagentText(s);
+		card.appendChild(head);
+		const msg = openSubagentMessage(s.conversationId);
+		if (msg) {
+			const row = document.createElement("div");
+			row.className = "queued-actions";
+			const open = document.createElement("button");
+			open.type = "button";
+			open.className = "subagent-open";
+			open.textContent = "Open subagent";
+			open.title = `Open the subagent's chat (chat ${s.conversationId}). Reopen this chat from the sidebar.`;
+			open.onclick = () => ws.send(JSON.stringify(msg));
+			row.appendChild(open);
+			card.appendChild(row);
+		}
+		subagentsEl.appendChild(card);
+	}
 }
 function renderQueued(queued) {
 	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
@@ -376,15 +421,33 @@ function renderToolRow(it) {
 	kind.textContent = it.label;
 	const sum = document.createElement("span");
 	sum.className = "tool-sum";
-	sum.textContent = toolSummary(it.text);
+	sum.textContent = toolSummary(it.sum ?? it.text);
+	const headParts = [kind, sum];
 	const evidenceId = extractEvidenceId(it.text);
 	if (evidenceId) {
 		const badge = document.createElement("span");
 		badge.className = "tool-evidence";
 		badge.textContent = `evidence ${evidenceId}`;
 		badge.title = "REA Evidence id — cite it and page with inspect_analysis_view (parent_evidence_id)";
-		head.append(kind, sum, badge);
-	} else head.append(kind, sum);
+		headParts.push(badge);
+	}
+	// Subagent visibility: a finished delegate result names its child chat — open it by id (the
+	// sidebar still hides subagents, D7). Clicking must not toggle the row open/closed.
+	const openMsg = it.delegate ? openSubagentMessage(it.delegate.conversationId) : null;
+	if (openMsg) {
+		const openBtn = document.createElement("button");
+		openBtn.type = "button";
+		openBtn.className = "tool-open-sub";
+		openBtn.textContent = "Open subagent";
+		openBtn.title = `Open the subagent's chat (chat ${it.delegate.conversationId}). Reopen this chat from the sidebar.`;
+		openBtn.onclick = (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			ws.send(JSON.stringify(openMsg));
+		};
+		headParts.push(openBtn);
+	}
+	head.append(...headParts);
 	const body = document.createElement("pre");
 	body.className = "tool-pre";
 	row.append(head, body);
@@ -806,6 +869,7 @@ function handleMessage(e) {
 		renderPushes(lastPushes);
 		lastQueued = msg.queued ?? [];
 		renderQueued(lastQueued);
+		renderSubagents(msg.subagents ?? []);
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
 			pushAllowBox.checked = msg.on === true;
