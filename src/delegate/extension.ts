@@ -1,6 +1,6 @@
 // Pi Durable extension "delegate" (billion-context delegates port, D5): the `delegate` tool.
 // Installed for all chats in the harness; a chat only gets it when its per-chat switch is on
-// (settings.json "delegates", default off — see settings.ts and applySettings in harness.ts).
+// (settings.json "delegates", on by default — see settings.ts and applySettings in harness.ts).
 import { defineExtension } from "@earendil-works/pi-durable";
 import { DELEGATION_GUIDANCE } from "./prompt.js";
 import { DELEGATE_EXTENSION, createDelegateTool, type DelegateToolOptions } from "./tool.js";
