@@ -13,6 +13,7 @@ import { createBlockCache, blockSignature } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
+import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, NEW_FOLDER_OPTION } from "./sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
@@ -65,10 +66,13 @@ const out = document.getElementById("transcript");
 // Drag-selecting inside a code/tool box stays inside that box (public/code-selection.js).
 attachCodeSelection(out);
 const status = document.getElementById("status");
+const brandDot = document.getElementById("branddot");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
 function setStatus(text) {
 	status.textContent = text;
 	status.dataset.state = statusState(text);
+	brandDot.dataset.state = status.dataset.state;
+	brandDot.title = text;
 }
 const titleEl = document.getElementById("title");
 // Chat panel drawer (Phase 4): a body-level aside after #main, outside #top, so focus mode (which
@@ -122,6 +126,8 @@ panelCloseBtn.onclick = () => closeChatPanel(true);
 for (const b of tabButtons) b.onclick = () => setChatTab(b.dataset.chattab);
 openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
 const chatList = document.getElementById("chatlist");
+const chatSearch = document.getElementById("chatsearch");
+const sideVersion = document.getElementById("sideversion");
 let openId = null;
 let mainChatId = null;
 // Footer Delete (Phase 4): hidden for the main chat (the server refuses it too) and before any chat
@@ -1031,229 +1037,279 @@ function renderChats(chats, granted, pinned) {
 	if (pinned) lastPinned = pinned;
 	chatList.textContent = "";
 	const groups = orderFolderGroups(groupByFolder(lastChats, mainChatId), lastPinned);
-	for (const group of groups) {
-		const hasFolder = group.folder !== "";
-		const isCollapsed = hasFolder && collapsed.has(group.folder);
-		// Which rows this group will actually render.
-		const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, expanded.has(group.folder));
-		// Folder header gets ONE aggregated indicator next to the folder name (FSPIN1), but only
-		// when the folder is collapsed: a spinning ring while any chat in the folder is working,
-		// a blinking dot when any chat waits for the user's input (attention wins, open chat
-		// included) — expanded folders already show each chat's own row marker.
-		const workingChats = folderWorkingChats(group.chats, workingById);
-		const waitingChats = folderAttentionChats(group.chats, attentionById);
-		const activityState = folderActivityState(group.chats, workingById, attentionById);
-		if (hasFolder) {
-			const row = document.createElement("div");
-			row.className = "folder-row";
-			const pinIndex = lastPinned.indexOf(group.folder);
-			const isPinned = pinIndex >= 0;
-			if (isPinned) row.classList.add("pinned");
-			const h = document.createElement("button");
-			h.type = "button";
-			h.className = "folder";
-			h.setAttribute("aria-expanded", String(!isCollapsed));
-			const fname = document.createElement("span");
-			fname.className = "chat-title";
-			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + folderLabel(group.folder);
-			h.append(fname);
-			if (isCollapsed && activityState === "attention") {
-				const dot = document.createElement("span");
-				dot.className = "folder-attention-dot";
-				const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(attentionById, c.id)).join("; ");
-				dot.title = label;
-				dot.setAttribute("role", "status");
-				dot.setAttribute("aria-label", label);
-				h.append(dot);
-			} else if (isCollapsed && activityState === "working") {
-				const dot = document.createElement("span");
-				dot.className = "folder-working-spinner";
-				const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id)).join("; ");
-				dot.title = label;
-				dot.setAttribute("role", "status");
-				dot.setAttribute("aria-label", label);
-				h.append(dot);
-			}
-			if (lastGranted.includes(group.folder)) {
-				const badge = document.createElement("span");
-				badge.className = "grant-badge";
-				badge.textContent = " GitHub";
-				badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
-				h.append(badge);
-			}
-			h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
-			h.onclick = () => {
-				if (collapsed.has(group.folder)) collapsed.delete(group.folder);
-				else collapsed.add(group.folder);
-				localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
-				renderChats();
-			};
-			const plus = document.createElement("button");
-			plus.type = "button";
-			plus.className = "folder-plus";
-			const gear = document.createElement("button");
-			gear.type = "button";
-			gear.className = "folder-plus folder-gear";
-			gear.textContent = "\u2699";
-			gear.title = "Settings for /workspace/" + group.folder;
-			gear.setAttribute("aria-label", "Settings for " + group.folder);
-			gear.onclick = () => openWorkspace(group.folder);
-			plus.textContent = "+";
-			plus.title = "New chat in /workspace/" + group.folder;
-			plus.setAttribute("aria-label", "New chat in " + group.folder);
-			plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
-			// Pin: same place and look as the other row buttons. Pinned rows also get up/down arrows to reorder the pins.
-			// (Restored 2026-12-11 at the user's request: the buttons were removed for drag-only reorder on
-			// 2026-12-05, but dragging is mouse-only and undiscoverable — the pin button and arrows work by
-			// touch and keyboard too. Drag stays, as a shortcut for the same pinned list.)
-			const pin = document.createElement("button");
-			pin.type = "button";
-			pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
-			// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
-			const svgNs = "http://www.w3.org/2000/svg";
-			const svg = document.createElementNS(svgNs, "svg");
-			svg.setAttribute("viewBox", "0 0 24 24");
-			svg.setAttribute("aria-hidden", "true");
-			svg.setAttribute("focusable", "false");
-			for (const d of ["M8 3h8l-1.5 6 2.5 3H7l2.5-3z", "M12 12v9"]) {
-				const path = document.createElementNS(svgNs, "path");
-				path.setAttribute("d", d);
-				svg.append(path);
-			}
-			pin.append(svg);
-			pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
-			pin.setAttribute("aria-label", pin.title);
-			pin.setAttribute("aria-pressed", String(isPinned));
-			pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
-			row.append(h, pin, gear, plus);
-			if (isPinned) {
-				const mk = (label, dir, disabled) => {
-					const b = document.createElement("button");
-					b.type = "button";
-					b.className = "folder-plus folder-move";
-					b.textContent = label;
-					b.disabled = disabled;
-					b.title = (dir < 0 ? "Move up" : "Move down") + " in the pinned list";
-					b.setAttribute("aria-label", b.title + " (" + group.folder + ")");
-					b.onclick = () => ws.send(JSON.stringify({ type: "folder-move", folder: group.folder, dir }));
-					return b;
+	// Rebuild the folder picker from the folders on show (Unfiled plus real folders plus the
+	// new-folder sentinel), preserving the selection when it is still among the options.
+	const pickerOptions = folderOptions(groups);
+	const selectedFolder = newFolder.value;
+	newFolder.textContent = "";
+	for (const pickerOption of pickerOptions) {
+		const el = document.createElement("option");
+		el.value = pickerOption.value;
+		el.textContent = pickerOption.label;
+		newFolder.appendChild(el);
+	}
+	newFolder.value = pickerOptions.some((o) => o.value === selectedFolder) ? selectedFolder : "";
+	const query = chatSearch.value.trim();
+	const searching = query !== "";
+	const displayGroups = searching ? filterSidebarGroups(groups, query) : groups;
+	const sections = sidebarSections(displayGroups, lastPinned);
+	if (searching && sections.length === 0) {
+		const none = document.createElement("div");
+		none.className = "muted";
+		none.textContent = "No chats match";
+		chatList.appendChild(none);
+	}
+	for (const section of sections) {
+		const sectionHead = document.createElement("div");
+		sectionHead.className = "section-head";
+		sectionHead.textContent = `${section.label} · ${section.count}`;
+		chatList.appendChild(sectionHead);
+		for (const group of section.groups) {
+			const hasFolder = group.folder !== "";
+			const isCollapsed = hasFolder && !searching && collapsed.has(group.folder);
+			// Which rows this group will actually render.
+			const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, searching || expanded.has(group.folder));
+			// Folder header gets ONE aggregated indicator next to the folder name (FSPIN1), but only
+			// when the folder is collapsed: a spinning ring while any chat in the folder is working,
+			// a blinking dot when any chat waits for the user's input (attention wins, open chat
+			// included) — expanded folders already show each chat's own row marker.
+			const workingChats = folderWorkingChats(group.chats, workingById);
+			const waitingChats = folderAttentionChats(group.chats, attentionById);
+			const activityState = folderActivityState(group.chats, workingById, attentionById);
+			if (hasFolder) {
+				const row = document.createElement("div");
+				row.className = "folder-row";
+				const pinIndex = lastPinned.indexOf(group.folder);
+				const isPinned = pinIndex >= 0;
+				if (isPinned) row.classList.add("pinned");
+				const h = document.createElement("button");
+				h.type = "button";
+				h.className = "folder";
+				h.setAttribute("aria-expanded", String(!isCollapsed));
+				const fname = document.createElement("span");
+				fname.className = "chat-title";
+				fname.textContent = (isCollapsed ? "▸ " : "▾ ") + folderLabel(group.folder);
+				h.append(fname);
+				if (isCollapsed && activityState === "attention") {
+					const dot = document.createElement("span");
+					dot.className = "folder-attention-dot";
+					const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(attentionById, c.id)).join("; ");
+					dot.title = label;
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", label);
+					h.append(dot);
+				} else if (isCollapsed && activityState === "working") {
+					const dot = document.createElement("span");
+					dot.className = "folder-working-spinner";
+					const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id)).join("; ");
+					dot.title = label;
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", label);
+					h.append(dot);
+				}
+				if (lastGranted.includes(group.folder)) {
+					const badge = document.createElement("span");
+					badge.className = "grant-badge";
+					badge.textContent = " GitHub";
+					badge.title = "This folder can use the GitHub token (git push, GitHub read). Change it under Secrets.";
+					h.append(badge);
+				}
+				h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
+				h.onclick = () => {
+					if (collapsed.has(group.folder)) collapsed.delete(group.folder);
+					else collapsed.add(group.folder);
+					localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
+					renderChats();
 				};
-				const moves = document.createElement("span");
-				moves.className = "folder-moves";
-				moves.append(mk("\u25B2", -1, pinIndex === 0), mk("\u25BC", 1, pinIndex === lastPinned.length - 1));
-				row.append(moves);
+				const plus = document.createElement("button");
+				plus.type = "button";
+				plus.className = "folder-plus";
+				const gear = document.createElement("button");
+				gear.type = "button";
+				gear.className = "folder-plus folder-gear";
+				gear.textContent = "\u2699";
+				gear.title = "Settings for /workspace/" + group.folder;
+				gear.setAttribute("aria-label", "Settings for " + group.folder);
+				gear.onclick = () => openWorkspace(group.folder);
+				plus.textContent = "+";
+				plus.title = "New chat in /workspace/" + group.folder;
+				plus.setAttribute("aria-label", "New chat in " + group.folder);
+				plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
+				// Pin: same place and look as the other row buttons. Pinned rows also get up/down arrows to reorder the pins.
+				// (Restored 2026-12-11 at the user's request: the buttons were removed for drag-only reorder on
+				// 2026-12-05, but dragging is mouse-only and undiscoverable — the pin button and arrows work by
+				// touch and keyboard too. Drag stays, as a shortcut for the same pinned list.)
+				const pin = document.createElement("button");
+				pin.type = "button";
+				pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
+				// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
+				const svgNs = "http://www.w3.org/2000/svg";
+				const svg = document.createElementNS(svgNs, "svg");
+				svg.setAttribute("viewBox", "0 0 24 24");
+				svg.setAttribute("aria-hidden", "true");
+				svg.setAttribute("focusable", "false");
+				for (const d of ["M8 3h8l-1.5 6 2.5 3H7l2.5-3z", "M12 12v9"]) {
+					const path = document.createElementNS(svgNs, "path");
+					path.setAttribute("d", d);
+					svg.append(path);
+				}
+				pin.append(svg);
+				pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
+				pin.setAttribute("aria-label", pin.title);
+				pin.setAttribute("aria-pressed", String(isPinned));
+				pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
+				row.append(h, pin, gear, plus);
+				if (isPinned) {
+					const mk = (label, dir, disabled) => {
+						const b = document.createElement("button");
+						b.type = "button";
+						b.className = "folder-plus folder-move";
+						b.textContent = label;
+						b.disabled = disabled;
+						b.title = (dir < 0 ? "Move up" : "Move down") + " in the pinned list";
+						b.setAttribute("aria-label", b.title + " (" + group.folder + ")");
+						b.onclick = () => ws.send(JSON.stringify({ type: "folder-move", folder: group.folder, dir }));
+						return b;
+					};
+					const moves = document.createElement("span");
+					moves.className = "folder-moves";
+					moves.append(mk("\u25B2", -1, pinIndex === 0), mk("\u25BC", 1, pinIndex === lastPinned.length - 1));
+					row.append(moves);
+				}
+				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
+				row.draggable = true;
+				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
+				row.addEventListener("dragstart", (e) => {
+					e.dataTransfer.setData("text/plain", group.folder);
+					e.dataTransfer.effectAllowed = "move";
+					row.classList.add("dragging");
+				});
+				row.addEventListener("dragend", () => {
+					row.classList.remove("dragging");
+					document.querySelectorAll(".folder-row.drop-target").forEach((r) => r.classList.remove("drop-target"));
+				});
+				row.addEventListener("dragover", (e) => {
+					e.preventDefault();
+					e.dataTransfer.dropEffect = "move";
+					row.classList.add("drop-target");
+				});
+				row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
+				row.addEventListener("drop", (e) => {
+					e.preventDefault();
+					const dragged = e.dataTransfer.getData("text/plain");
+					row.classList.remove("drop-target");
+					if (!dragged || dragged === group.folder) return;
+					const visible = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
+					visible.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
+					// Keep pin membership coherent with the pin button: a drop saves the pinned folders (plus the
+					// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
+					// silently pin all of them and wipe the curated subset. If every folder is already pinned
+					// (an older full drag order), this is still the whole visible order.
+					const order = visible.filter((f) => f === dragged || lastPinned.includes(f));
+					ws.send(JSON.stringify({ type: "folder-order", folders: order }));
+				});
+				chatList.appendChild(row);
 			}
-			// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
-			row.draggable = true;
-			row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
-			row.addEventListener("dragstart", (e) => {
-				e.dataTransfer.setData("text/plain", group.folder);
-				e.dataTransfer.effectAllowed = "move";
-				row.classList.add("dragging");
-			});
-			row.addEventListener("dragend", () => {
-				row.classList.remove("dragging");
-				document.querySelectorAll(".folder-row.drop-target").forEach((r) => r.classList.remove("drop-target"));
-			});
-			row.addEventListener("dragover", (e) => {
-				e.preventDefault();
-				e.dataTransfer.dropEffect = "move";
-				row.classList.add("drop-target");
-			});
-			row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
-			row.addEventListener("drop", (e) => {
-				e.preventDefault();
-				const dragged = e.dataTransfer.getData("text/plain");
-				row.classList.remove("drop-target");
-				if (!dragged || dragged === group.folder) return;
-				const visible = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
-				visible.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
-				// Keep pin membership coherent with the pin button: a drop saves the pinned folders (plus the
-				// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
-				// silently pin all of them and wipe the curated subset. If every folder is already pinned
-				// (an older full drag order), this is still the whole visible order.
-				const order = visible.filter((f) => f === dragged || lastPinned.includes(f));
-				ws.send(JSON.stringify({ type: "folder-order", folders: order }));
-			});
-			chatList.appendChild(row);
-		}
-		if (isCollapsed) continue;
-		const { pairs: visible, hidden } = groupVisible;
-		for (const [c, child] of visible) {
-			const row = document.createElement("div");
-			row.className = "chat-row";
-			const b = document.createElement("button");
-			b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === mainChatId ? " chat-main" : "");
-			const name = document.createElement("span");
-			name.className = "chat-title";
-			name.textContent = (child ? "↳ " : "") + c.title;
-			b.append(name);
-			const att = attentionLabelFor(attentionById, c.id);
-			if (att) {
-				// A waiting chat blinks even when it is the open (focused) one: attention takes
-				// precedence over the working spinner below it (user request 2026-12-10).
-				const dot = document.createElement("span");
-				dot.className = "chat-attention-dot";
-				dot.title = att;
-				dot.setAttribute("role", "status");
-				dot.setAttribute("aria-label", att);
-				b.append(dot);
-			} else if (workingLabelFor(workingById, c.id)) {
-				const wl = workingLabelFor(workingById, c.id);
-				const dot = document.createElement("span");
-				dot.className = "chat-working-dot";
-				dot.title = wl;
-				dot.setAttribute("role", "status");
-				dot.setAttribute("aria-label", wl);
-				b.append(dot);
-			} else if (unreadById[String(c.id)] && c.id !== openId) {
-				const dot = document.createElement("span");
-				dot.className = "chat-unread-dot";
-				dot.title = "Unread";
-				dot.setAttribute("role", "status");
-				dot.setAttribute("aria-label", "Unread");
-				b.append(dot);
+			if (isCollapsed) continue;
+			const { pairs: visible, hidden } = groupVisible;
+			for (const [c, child] of visible) {
+				const row = document.createElement("div");
+				row.className = "chat-row";
+				const b = document.createElement("button");
+				b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === mainChatId ? " chat-main" : "");
+				const name = document.createElement("span");
+				name.className = "chat-title";
+				name.textContent = (child ? "↳ " : "") + c.title;
+				b.append(name);
+				const att = attentionLabelFor(attentionById, c.id);
+				if (att) {
+					// A waiting chat blinks even when it is the open (focused) one: attention takes
+					// precedence over the working spinner below it (user request 2026-12-10).
+					const dot = document.createElement("span");
+					dot.className = "chat-attention-dot";
+					dot.title = att;
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", att);
+					b.append(dot);
+				} else if (workingLabelFor(workingById, c.id)) {
+					const wl = workingLabelFor(workingById, c.id);
+					const dot = document.createElement("span");
+					dot.className = "chat-working-dot";
+					dot.title = wl;
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", wl);
+					b.append(dot);
+				} else if (unreadById[String(c.id)] && c.id !== openId) {
+					const dot = document.createElement("span");
+					dot.className = "chat-unread-dot";
+					dot.title = "Unread";
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", "Unread");
+					b.append(dot);
+				}
+				b.title = c.title;
+				b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));
+				row.appendChild(b);
+				// The main chat has no delete button (the server refuses it too).
+				if (c.id !== mainChatId) {
+					const del = document.createElement("button");
+					del.type = "button";
+					del.className = "chat-del";
+					del.textContent = "\u00d7";
+					del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
+					del.setAttribute("aria-label", "Delete chat " + c.title);
+					del.onclick = (e) => {
+						e.stopPropagation();
+						if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
+						ws.send(JSON.stringify({ type: "delete", conversationId: c.id }));
+					};
+					row.appendChild(del);
+				}
+				chatList.appendChild(row);
 			}
-			b.title = c.title;
-			b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));
-			row.appendChild(b);
-			// The main chat has no delete button (the server refuses it too).
-			if (c.id !== mainChatId) {
-				const del = document.createElement("button");
-				del.type = "button";
-				del.className = "chat-del";
-				del.textContent = "\u00d7";
-				del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
-				del.setAttribute("aria-label", "Delete chat " + c.title);
-				del.onclick = (e) => {
-					e.stopPropagation();
-					if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
-					ws.send(JSON.stringify({ type: "delete", conversationId: c.id }));
+			// Long lists hide their excess behind a show-more / show-fewer button.
+			const isExpanded = expanded.has(group.folder);
+			if (!searching && (hidden > 0 || (isExpanded && group.chats.length > CHAT_PREVIEW_COUNT))) {
+				const more = document.createElement("button");
+				more.type = "button";
+				more.className = "chat-more";
+				more.textContent = hidden > 0 ? `Show ${hidden} more` : "Show fewer";
+				more.setAttribute("aria-expanded", String(isExpanded));
+				more.onclick = () => {
+					if (expanded.has(group.folder)) expanded.delete(group.folder);
+					else expanded.add(group.folder);
+					localStorage.setItem(expandedKey, JSON.stringify([...expanded]));
+					renderChats();
 				};
-				row.appendChild(del);
+				chatList.appendChild(more);
 			}
-			chatList.appendChild(row);
-		}
-		// Long lists hide their excess behind a show-more / show-fewer button.
-		const isExpanded = expanded.has(group.folder);
-		if (hidden > 0 || (isExpanded && group.chats.length > CHAT_PREVIEW_COUNT)) {
-			const more = document.createElement("button");
-			more.type = "button";
-			more.className = "chat-more";
-			more.textContent = hidden > 0 ? `Show ${hidden} more` : "Show fewer";
-			more.setAttribute("aria-expanded", String(isExpanded));
-			more.onclick = () => {
-				if (expanded.has(group.folder)) expanded.delete(group.folder);
-				else expanded.add(group.folder);
-				localStorage.setItem(expandedKey, JSON.stringify([...expanded]));
-				renderChats();
-			};
-			chatList.appendChild(more);
 		}
 	}
 	// Focus mode hides this sidebar, so its waiting count rides on the exit-focus button instead.
 	updateFocusDot();
 }
+
+// Sidebar search (Phase 5): typing filters the list; Escape clears an active query (a second
+// Escape, on the empty box, falls through to the global keydown handler) and Enter opens the
+// first match exactly as a row click does, without clearing the search box.
+chatSearch.addEventListener("input", () => renderChats());
+chatSearch.addEventListener("keydown", (e) => {
+	if (e.key === "Escape" && chatSearch.value !== "") {
+		chatSearch.value = "";
+		renderChats();
+		e.preventDefault();
+		e.stopPropagation();
+		return;
+	}
+	if (e.key === "Enter") {
+		const currentGroups = orderFolderGroups(groupByFolder(lastChats, mainChatId), lastPinned);
+		const id = firstMatchId(filterSidebarGroups(currentGroups, chatSearch.value.trim()));
+		if (id !== null) {
+			e.preventDefault();
+			ws.send(JSON.stringify({ type: "open", conversationId: id }));
+		}
+	}
+});
 
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
@@ -1528,6 +1584,14 @@ document.addEventListener("keydown", (e) => {
 			e.preventDefault();
 			if (!panelEl.hidden) closeChatPanel(true);
 			else applyFocusMode(!focusMode);
+		}
+		return;
+	}
+	if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "k") {
+		if (!dialogOpen && !focusMode) {
+			e.preventDefault();
+			chatSearch.focus();
+			chatSearch.select();
 		}
 		return;
 	}
@@ -1885,7 +1949,12 @@ document.getElementById("wsuploaddir").onchange = async (e) => {
 const newFolder = document.getElementById("newfolder");
 const newMsg = document.getElementById("newmsg");
 document.getElementById("new").onclick = () => {
-	const folder = newFolder.value.trim();
+	let folder = newFolder.value;
+	if (folder === NEW_FOLDER_OPTION) {
+		const name = prompt("Folder name for the new chat");
+		if (name === null || !name.trim()) { newFolder.value = ""; return; }
+		folder = name.trim();
+	}
 	newMsg.textContent = folder ? "Creating folder…" : "";
 	ws.send(JSON.stringify({ type: "new", folder }));
 };
@@ -2246,7 +2315,9 @@ function showSettings(msg) {
 	const verEl = document.getElementById("appversion");
 	if (verEl) {
 		const sha = msg.gitSha && msg.gitSha !== "unknown" ? ` (${String(msg.gitSha).slice(0, 7)})` : "";
-		verEl.textContent = msg.version ? `Version ${msg.version}${sha}` : "";
+		const verText = msg.version ? `Version ${msg.version}${sha}` : "";
+		verEl.textContent = verText;
+		sideVersion.textContent = verText;
 	}
 	if (msg.gitRemoteUrl !== undefined && document.activeElement !== gitRemoteInput) {
 		gitRemoteInput.value = msg.gitRemoteUrl;

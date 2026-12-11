@@ -1,13 +1,14 @@
-// Sidebar markup + CSS (GUI Phase 5 Card 5B part 1): brand row, chat search, folder
+// Sidebar markup + CSS + wiring (GUI Phase 5 Card 5B): brand row, chat search, folder
 // picker as a select, Settings in the sidebar footer, 272px default width and amber
-// waiting dots. Static checks on public/index.html + public/app.css only; the app.js
-// wiring (picker options, search, brand-dot mirroring) lands in part 2.
+// waiting dots. Part 1 pins public/index.html + public/app.css; the last test pins the
+// part 2 app.js wiring (picker options, sections, search, Ctrl+K, brand-dot mirror).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+const appJs = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
 const segment = (open: string, close: string, from = 0) => {
 	const start = html.indexOf(open, from);
@@ -88,4 +89,20 @@ test("waiting dots are amber, not accent blue, and still pulse", () => {
 	assert.match(css, /\.focus-dot \{[^}]*background: var\(--attn\)/, "focus-mode dot is amber");
 	assert.doesNotMatch(css, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "chat attention dot is no longer accent blue");
 	assert.doesNotMatch(css, /\.folder-attention-dot \{[^}]*background: var\(--accent\)/, "folder attention dot is no longer accent blue");
+});
+
+test("app.js wires the sidebar: picker options, sections, search, Ctrl+K, brand dot and footer version (part 2)", () => {
+	assert.match(appJs, /from "\.\/sidebar-view\.js"/, "app.js imports the sidebar-view helpers");
+	for (const name of ["sidebarSections", "filterSidebarGroups", "folderOptions", "firstMatchId", "NEW_FOLDER_OPTION"]) assert.ok(appJs.includes(name), `app.js uses ${name}`);
+	assert.ok(appJs.includes('sectionHead.className = "section-head"'), "renderChats emits section heads");
+	assert.ok(appJs.includes('"No chats match"'), "renderChats shows the no-match line while searching");
+	assert.ok(appJs.includes("pickerOptions.some"), "picker rebuild preserves a still-valid selection");
+	assert.ok(appJs.includes("brandDot.dataset.state"), "setStatus mirrors the dot state onto the brand dot");
+	assert.ok(appJs.includes("brandDot.title = text"), "setStatus mirrors the status text onto the brand dot title");
+	assert.ok(appJs.includes("sideVersion.textContent = verText"), "showSettings fills the sidebar footer version with the About string");
+	assert.ok(appJs.includes('chatSearch.addEventListener("input"'), "typing in the search box re-renders the list");
+	assert.ok(appJs.includes("firstMatchId(filterSidebarGroups"), "Enter in the search box opens the first match");
+	assert.match(appJs, /e\.key\.toLowerCase\(\) === "k"/, "Ctrl+K focuses the search box");
+	assert.ok(appJs.includes("chatSearch.focus()") && appJs.includes("chatSearch.select()"), "Ctrl+K focuses and selects the search box");
+	assert.ok(appJs.includes('prompt("Folder name for the new chat")'), "the + New folder… sentinel prompts for a name");
 });
