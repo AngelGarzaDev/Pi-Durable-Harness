@@ -37,11 +37,12 @@ export type ModelInfo = { id: string; name: string; contextWindow: number; provi
 export const MIN_CONTEXT_LIMIT = 20000;
 // Room kept free for the answer: the limit can never reach the model's full window.
 export const ANSWER_ROOM = 4096;
-export const DEFAULT_RESERVE = 16384;
 export const KEEP_RECENT_MAX = 20000;
 export const DEFAULT_MAX_TURNS = 50;
-// Default "Compact at" limit for a fresh install (the user chose 100,000 tokens with Haiku 5.5).
-export const DEFAULT_CONTEXT_LIMIT = 100000;
+// The former fixed default "Compact at" limit for a fresh install. Kept only so a saved
+// settings.json limit of exactly this value can be recognised as the old default (not a
+// deliberate choice) and migrated to the model's max — see migrateLegacyDefaultContextLimit.
+export const LEGACY_DEFAULT_CONTEXT_LIMIT = 100000;
 export const MAX_TURNS_CAP = 500;
 
 export function maxContextLimit(info: ModelInfo): number {
@@ -49,7 +50,22 @@ export function maxContextLimit(info: ModelInfo): number {
 }
 
 export function defaultSettings(info: ModelInfo, modelId: string): ChatSettings {
-	return { provider: info.provider ?? "anthropic", modelId, thinkingLevel: DEFAULT_THINKING, contextLimit: Math.min(DEFAULT_CONTEXT_LIMIT, info.contextWindow - DEFAULT_RESERVE), maxTurns: DEFAULT_MAX_TURNS };
+	// "Compact at" defaults to the model's max context size (window minus ANSWER_ROOM, the largest
+	// value checkSettings accepts) — user decision 2026-12-11, replacing the fixed 100,000 default.
+	return { provider: info.provider ?? "anthropic", modelId, thinkingLevel: DEFAULT_THINKING, contextLimit: maxContextLimit(info), maxTurns: DEFAULT_MAX_TURNS };
+}
+
+/**
+ * One-time migration for installs saved under the old fixed default: a saved limit of exactly
+ * LEGACY_DEFAULT_CONTEXT_LIMIT becomes the saved model's max. Any other saved value is a
+ * deliberate choice and is returned unchanged. A model whose max is below MIN_CONTEXT_LIMIT
+ * keeps its saved value (the migrated value would be rejected by checkSettings).
+ */
+export function migrateLegacyDefaultContextLimit(s: ChatSettings, info: ModelInfo): ChatSettings {
+	if (s.contextLimit !== LEGACY_DEFAULT_CONTEXT_LIMIT) return s;
+	const max = maxContextLimit(info);
+	if (max < MIN_CONTEXT_LIMIT) return s;
+	return { ...s, contextLimit: max };
 }
 
 // Returns an error message, or undefined when the settings are usable with this model.

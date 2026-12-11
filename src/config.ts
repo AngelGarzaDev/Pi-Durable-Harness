@@ -18,6 +18,9 @@ export interface Config {
 	updatePollMs: number;
 	host: string;
 	port: number;
+	// TRUST_PROXY=1: behind a reverse proxy, use the first X-Forwarded-For entry as the client address for
+	// login/reauth rate limits. Off by default (the proxy would otherwise let clients spoof their address).
+	trustProxy: boolean;
 	dataDir: string;
 	apiKeyFile: string;
 	// Optional Docker secrets for the other providers (files may be absent; browser-entered keys then apply).
@@ -26,6 +29,9 @@ export interface Config {
 	model: string;
 	runnerUrl: string;
 	runnerTokenFile: string;
+	// Agent VCS recording (docs/AGENT-VCS.md amendment 9): when on, the app posts tool ids to the runner,
+	// which runs `avc record`/`avc snapshot` in the chat workspace. Off (default) installs no avc extension.
+	avcRecording: boolean;
 	tokenFile: string;
 	masterKeyFile: string;
 	// Repository the git_push tool pushes main to. Empty = pushing is off (the tool says so).
@@ -58,6 +64,7 @@ export function loadConfig(env = process.env): Config {
 		updatePollMs: Number(env.UPDATE_POLL_MS) > 0 ? Number(env.UPDATE_POLL_MS) : DEFAULT_UPDATE_POLL_MS,
 		host: env.HOST ?? "127.0.0.1",
 		port: Number(env.PORT ?? 8787),
+		trustProxy: env.TRUST_PROXY === "1",
 		dataDir: env.DATA_DIR ?? "./data",
 		apiKeyFile: env.ANTHROPIC_API_KEY_FILE ?? "/run/secrets/anthropic_api_key",
 		openaiApiKeyFile: env.OPENAI_API_KEY_FILE ?? "/run/secrets/openai_api_key",
@@ -65,6 +72,7 @@ export function loadConfig(env = process.env): Config {
 		model: env.ANTHROPIC_MODEL ?? "claude-haiku-5-5",
 		runnerUrl: env.RUNNER_URL ?? "http://127.0.0.1:7000",
 		runnerTokenFile: env.RUNNER_TOKEN_FILE ?? "/run/secrets/runner_token",
+		avcRecording: env.AVC_RECORDING === "1",
 		tokenFile: env.APP_TOKEN_FILE ?? "/run/secrets/app_token",
 		masterKeyFile: env.MASTER_KEY_FILE ?? "/run/secrets/master_key",
 		gitRemoteUrl: env.GIT_REMOTE_URL ?? "",

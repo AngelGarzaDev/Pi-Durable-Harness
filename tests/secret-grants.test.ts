@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasGrant, loadGrants, noGrantMessage, saveGrants, withGrant, grantsFile } from "../src/secret-grants.ts";
+import { hasGrant, hasGrantForFolder, loadGrants, noGrantMessage, saveGrants, withGrant, grantsFile } from "../src/secret-grants.ts";
 
 test("a folder starts with no grants", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-grants-"));
@@ -49,4 +49,24 @@ test("a corrupt or wrong-shaped file gives no grants", () => {
 
 test("the no-grant message names the secret and no value", () => {
 	assert.equal(noGrantMessage("github_repo_token"), "This folder has no access to github_repo_token. Ask the user to grant it under Secrets.");
+});
+
+// BUG-05: a folderless chat's effective folder is its private pdw-chat-<id> folder, which the settings
+// UI can never grant (private names are refused there), so the "workspace root" grant ("") is what
+// folderless chats match — and only folderless chats; a real folder never falls back to root.
+test("hasGrantForFolder lets a private folder use the workspace-root grant", () => {
+	const rootOnly = withGrant({}, "", "github_repo_token", true);
+	assert.equal(hasGrantForFolder(rootOnly, "pdw-chat-7", "github_repo_token"), true);
+	assert.equal(hasGrantForFolder(rootOnly, "", "github_repo_token"), true);
+	const otherPrivate = withGrant({}, "pdw-chat-8", "github_repo_token", true);
+	assert.equal(hasGrantForFolder(otherPrivate, "pdw-chat-7", "github_repo_token"), false, "another chat's private grant does not transfer");
+	assert.equal(hasGrantForFolder({}, "pdw-chat-7", "github_repo_token"), false);
+});
+
+test("hasGrantForFolder does not let a real folder use the workspace-root grant", () => {
+	const rootOnly = withGrant({}, "", "github_repo_token", true);
+	assert.equal(hasGrantForFolder(rootOnly, "proj", "github_repo_token"), false);
+	const own = withGrant(rootOnly, "proj", "github_repo_token", true);
+	assert.equal(hasGrantForFolder(own, "proj", "github_repo_token"), true);
+	assert.equal(hasGrantForFolder(own, "pdw-chat-7", "github_repo_token"), true, "private folder still matches root");
 });

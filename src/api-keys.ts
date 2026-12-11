@@ -15,8 +15,19 @@ export function apiKeysFile(dataDir: string): string {
 export function loadApiKeys(dataDir: string): ApiKeys {
 	const path = apiKeysFile(dataDir);
 	if (!existsSync(path)) return [];
-	const parsed = JSON.parse(readFileSync(path, "utf8"));
-	if (!Array.isArray(parsed)) throw new Error("api-keys.json must hold a list");
+	// A corrupt file must not crash every request that reads keys (BUG-14): treat it as empty (fail closed
+	// for authentication — no key matches) and say so in the log. The next save overwrites it.
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(readFileSync(path, "utf8"));
+	} catch (error) {
+		console.error("api-keys.json is corrupt; treating it as empty:", error);
+		return [];
+	}
+	if (!Array.isArray(parsed)) {
+		console.error("api-keys.json must hold a list; treating it as empty");
+		return [];
+	}
 	return parsed as ApiKeys;
 }
 

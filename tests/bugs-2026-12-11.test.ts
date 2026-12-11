@@ -1,0 +1,99 @@
+// Batch B static pins + corrupt-file fallbacks for docs/BUGS-2026-12-11.md (agent_c).
+// The server wiring (delegate folders, schedule cleanup on delete, WS serialisation, upload piping,
+// TDZ ordering, fork folder copy) lives in src/server.ts closures that have no unit seam, so these
+// pin the source shapes; the neighbouring behavioural tests cover the pure pieces.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { apiKeysFile, loadApiKeys } from "../src/api-keys.ts";
+import { SecretStore, secretsFile } from "../src/secret-store.ts";
+
+const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+const server = read("../src/server.ts");
+const harness = read("../src/harness.ts");
+const config = read("../src/config.ts");
+const runnerServer = read("../runner/server.ts");
+
+test("BUG-01: a delegate child is stored under the parent's effective folder, never the empty string", () => {
+	assert.match(server, /const eff = effectiveFolderOf\(parentId\)/);
+	assert.match(server, /chatFolders\[childId\] = eff/);
+	assert.doesNotMatch(server, /chatFolders\[childId\] = folderOf\(parentId\)/);
+	assert.match(server, /function knownFolders[\s\S]{0,400}isPrivateFolderName/);
+	assert.ok([...server.matchAll(/!chatUsesFolder\(folder\)/g)].length >= 6, "every folder-use guard goes through chatUsesFolder");
+});
+
+test("BUG-05: the harness grant check resolves private folders to the workspace-root grant", () => {
+	assert.match(harness, /hasGrantForFolder\(/);
+});
+
+test("BUG-07: deleting a chat or a folder removes its schedules", () => {
+	assert.ok([...server.matchAll(/removeSchedulesFor\(/g)].length >= 3, "definition + chat delete + folder delete");
+	assert.match(server, /removeSchedulesFor\(new Set\(\[id\]\)\)/);
+	assert.match(server, /removeSchedulesFor\(new Set\(plan\.chatIds\)\)/);
+});
+
+test("BUG-08: upload pipes the request into the size limiter (no stream/pipeline misuse)", () => {
+	assert.match(server, /req\.pipe\(limit\.stream\)/);
+	assert.doesNotMatch(server, /pipeline\(req, limit\.stream/);
+	assert.doesNotMatch(server, /node:stream\/promises/);
+});
+
+test("BUG-10: one socket's messages are handled serially and stale watch callbacks are dropped", () => {
+	assert.match(server, /messageQueue = messageQueue\.then\(\(\) => handleMessage\(raw\)\)/);
+	assert.match(server, /String\(active\.id\) !== String\(conv\.id\)/);
+});
+
+test("BUG-13: a missing provider stays undefined so callers can fall back", () => {
+	assert.match(server, /function providerOfMsg\(v: unknown\): string \| undefined/);
+	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(settings\)/);
+	assert.equal([...server.matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
+});
+
+test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {
+	assert.match(server, /function loadVoiceChats\(file: string\)/);
+	assert.match(server, /= loadVoiceChats\(voiceFile\)/);
+});
+
+test("BUG-19: chatFolders and workspaceConfigs are loaded before openHarness runs", () => {
+	const openAt = server.indexOf("await openHarness(");
+	assert.ok(openAt > 0);
+	for (const decl of ["const chatFolders", "const workspaceConfigs"]) {
+		const at = server.indexOf(decl);
+		assert.ok(at > 0 && at < openAt, `${decl} must be declared before openHarness closures can run`);
+	}
+});
+
+test("BUG-20: forking a folderless chat copies the private folder via the runner endpoint", () => {
+	assert.match(server, /copyFolderOnRunner\(from, to\)/);
+	assert.match(runnerServer, /\/v1\/folder\/copy/);
+});
+
+test("BUG-21: TRUST_PROXY=1 makes the rate limiter key on X-Forwarded-For", () => {
+	assert.match(config, /env\.TRUST_PROXY === "1"/);
+	assert.match(server, /config\.trustProxy/);
+	assert.match(server, /x-forwarded-for/);
+});
+
+test("BUG-14: a corrupt api-keys file loads as no keys instead of throwing per request", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-apikeys-"));
+	writeFileSync(apiKeysFile(dir), "{not json");
+	assert.deepEqual(loadApiKeys(dir), []);
+	writeFileSync(apiKeysFile(dir), JSON.stringify({ a: 1 }));
+	assert.deepEqual(loadApiKeys(dir), []);
+	assert.deepEqual(loadApiKeys(mkdtempSync(join(tmpdir(), "pdw-apikeys-"))), []);
+});
+
+test("BUG-14: a corrupt secrets file starts an empty store; an unknown version still fails closed", () => {
+	const key = randomBytes(32);
+	const dir = mkdtempSync(join(tmpdir(), "pdw-secrets-corrupt-"));
+	writeFileSync(secretsFile(dir), "{half written");
+	const store = new SecretStore(dir, key);
+	assert.deepEqual(store.list(), []);
+	assert.equal(store.has("github_repo_token"), false);
+	writeFileSync(secretsFile(dir), JSON.stringify({ version: 2, secrets: {} }));
+	assert.throws(() => new SecretStore(dir, key), /unknown format/);
+});

@@ -14,7 +14,7 @@ import type { Config } from "./config.js";
 import { composeInstructions } from "./chat-instructions.js";
 import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "./chat-folder.js";
-import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "./settings.js";
+import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, migrateLegacyDefaultContextLimit, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "./settings.js";
 import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from "./config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
 import { ThinkingSettings } from "./thinking.js";
@@ -22,8 +22,11 @@ import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "./billion-context/extension.js";
+import { DelegateSettings } from "./delegate/settings.js";
+import { delegateExtension, delegateOffStub } from "./delegate/extension.js";
 import { askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "./browser.js";
+import { avcExtension } from "./avc.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
 import { McpManager } from "./mcp.js";
@@ -35,7 +38,8 @@ import { GitPushService, GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { githubReadExtension } from "./github-read.js";
 import { githubOpenExtension } from "./github-write.js";
 import { githubMergeExtension } from "./github-merge.js";
-import { hasGrant, loadGrants } from "./secret-grants.js";
+import { githubCloseExtension } from "./github-close.js";
+import { hasGrantForFolder, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
 import { isAllowed, loadAllowances } from "./push-allowlist.js";
 
@@ -52,7 +56,7 @@ export const PROVIDERS = [
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
-export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false) {
+export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false, registerChildFolder?: (childId: string, parentId: string) => void) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// A key entered in the browser (stored in the data dir) wins over the Docker secret, so the secret is optional
@@ -97,6 +101,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// browser: drives Chromium in the runner (see src/browser.ts). Installed for all chats but removed by
 	// applySettings unless the chat's folder has Browser and Orchestrator on; browserOf is the per-chat check too.
 	registry.install(browserExtension({ runnerUrl: config.runnerUrl, runnerToken, enabled: browserOf, scopeOf }));
+	// avc recording (docs/AGENT-VCS.md amendment 9): off unless AVC_RECORDING=1. The extension only posts
+	// conversation/entry/tool ids to the runner; the runner runs `avc` in the workspace. Failures never break chat.
+	if (config.avcRecording) registry.install(avcExtension({ runnerUrl: config.runnerUrl, runnerToken, scopeOf }));
 	// git_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
 	const gitPush = new GitPushService({
 		dataDir: config.dataDir,
@@ -106,13 +113,16 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
 	});
-	const granted = (conversationId: string) => hasGrant(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
+	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
+	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).
+	const granted = (conversationId: string) => hasGrantForFolder(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
 	// Allow always: a chat the person has set to push without a card (src/push-allowlist.ts).
 	const allowed = (conversationId: string) => isAllowed(loadAllowances(config.dataDir), conversationId);
 	registry.install(gitPushExtension(gitPush, granted, folderOf, allowed));
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubMergeExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubCloseExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
 	// Each portal host becomes its own ssh-<host> server. The host list comes from the portal's admin API; an error keeps the current servers.
 	const portalAdmin = new PortalStore(config.portalAdminUrl, config.portalAdminTokenFile);
@@ -129,6 +139,10 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		: undefined;
 	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(config.dataDir), reaServer(), androidServer()], portal);
 	const mcpErrors = await mcp.start();
+	// billion-context delegates: installed for all chats, default OFF; a chat switches it on (settings.json "delegates").
+	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
+	const delegates = new DelegateSettings(config.dataDir);
+	registry.install(delegateExtension({ onChildCreated: registerChildFolder }));
 	const harness = await Harness.open(storage, {
 		models,
 		registry,
@@ -142,13 +156,15 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	if (!startModel) throw new Error(`Model ${config.model} is not in the pi-ai catalog`);
 	let settings = defaultSettings(startModel, startModel.id);
 	const savedInfo = saved ? modelInfo(models, saved.modelId, savedProvider) : undefined;
-	if (saved && savedInfo && !checkSettings(saved, savedInfo)) settings = { ...saved, provider: providerOf(saved) };
+	// A saved limit of exactly the old 100,000 default migrates to the model's max (the new default);
+	// any other saved value is kept as the deliberate choice it is.
+	if (saved && savedInfo && !checkSettings(saved, savedInfo)) settings = migrateLegacyDefaultContextLimit({ ...saved, provider: providerOf(saved) }, savedInfo);
 	const root = await harness.root(context, {
 		agent: { model: { provider: providerOf(settings), modelId: settings.modelId } },
 	});
 	await applySettings(root, models, settings);
 	harness.resume(); // continue any run the last process left unfinished
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;
@@ -172,7 +188,7 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean } = {},
 ) {
 	const provider = providerOf(s);
 	const info = modelInfo(models, s.modelId, provider);
@@ -184,6 +200,8 @@ export async function applySettings(
 		...off.map((name) => mcpStub(name)),
 		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : []),
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
+		// Delegates are off unless the chat switched them on (settings.json "delegates", default off).
+		...(options.delegates === true ? [] : [delegateOffStub()]),
 		// The browser tool only exists in chats whose folder switches it on (with Orchestrator); elsewhere it is removed.
 		...(options.browser === true ? [] : [browserStub()]),
 	];

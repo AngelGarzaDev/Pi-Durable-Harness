@@ -3,9 +3,9 @@
 // in keep-going.ts; this file stores the per-chat switch, reads the transcript, and records why a run stopped.
 import { readSettingsFile, writeSettingsFile } from "./settings.js";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { defineExtension, defineTask, GenerationTask, hook, hookTask, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
+import { defineExtension, defineTask, GenerationTask, hook, hookTask, type Cursor, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
 import { answerText, textOf } from "./review.js";
-import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, KEEP_GOING_STOP_KIND, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
+import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, isContinuationText, KEEP_GOING_STOP_KIND, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
 
 export { KEEP_GOING_STOP_KIND };
 
@@ -50,6 +50,25 @@ export function keepGoingYield(input: { answer: string; userTextsNewestFirst: st
 	});
 }
 
+// Collects user texts newest-first, paging backwards through the transcript until the newest real
+// (non-continuation) request is in hand (BUG-06) or the history runs out. Reading only the newest 50
+// entries missed the real request on tool-heavy rounds, so countContinues saw only continuations and
+// the loop never stopped. Pages are capped so a chat with no real request on record still terminates.
+export async function collectUserTextsNewestFirst(
+	fetchPage: (cursor: Cursor | undefined) => Promise<{ readonly items: readonly EntryRecord[]; readonly next?: Cursor }>,
+): Promise<string[]> {
+	const texts: string[] = [];
+	let cursor: Cursor | undefined;
+	for (let pageNo = 0; pageNo < 200; pageNo++) {
+		const page = await fetchPage(cursor);
+		for (const entry of page.items) if (entry.kind === "pi.user") texts.push(textOf(entry.model?.[0]));
+		if (texts.some((t) => !isContinuationText(t))) break;
+		cursor = page.next;
+		if (cursor === undefined) break;
+	}
+	return texts;
+}
+
 type StopInput = { reason: "done" | "cap" | "empty" };
 type StopState = { phase: "note" };
 
@@ -83,8 +102,7 @@ export function keepGoingExtension(settings: KeepGoingSettings) {
 			hook(GenerationTask, {
 				onYield: async (answer: AssistantMessage, api, context) => {
 					if (!settings.isOn(api.conversationId)) return undefined;
-					const page = await api.entries({ order: "descending" }, 50, undefined, context);
-					const texts = page.items.filter((e: EntryRecord) => e.kind === "pi.user").map((e: EntryRecord) => textOf(e.model?.[0]));
+					const texts = await collectUserTextsNewestFirst((cursor) => api.entries({ order: "descending" }, 50, cursor, context));
 					const decision = keepGoingYield({
 						answer: answerText(answer),
 						userTextsNewestFirst: texts,

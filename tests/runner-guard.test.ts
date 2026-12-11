@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bearerMatches, insideRoot } from "../runner/guard.ts";
+import { bearerMatches, hasSymlinkComponent, insideRoot } from "../runner/guard.ts";
 
 function fixture() {
 	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdw-runner-")));
@@ -45,6 +45,15 @@ test("insideRoot refuses a dangling symlink whose target is outside", () => {
 	const { root, outside } = fixture();
 	symlinkSync(join(outside, "not-yet.txt"), join(root, "dangling.txt"));
 	assert.equal(insideRoot(root, "dangling.txt"), false);
+});
+
+test("hasSymlinkComponent flags symlinked parents but not plain or missing paths (BUG-09)", () => {
+	const { root } = fixture();
+	assert.equal(hasSymlinkComponent(root, join(root, "sub", "a.txt")), false);
+	assert.equal(hasSymlinkComponent(root, join(root, "sub", "new", "deep.txt")), false, "missing tail under a real parent");
+	symlinkSync(join(root, "sub"), join(root, "alias"));
+	assert.equal(hasSymlinkComponent(root, join(root, "alias", "a.txt")), true);
+	assert.equal(hasSymlinkComponent(root, join(root, "alias", "new.txt")), true);
 });
 
 test("bearerMatches needs the exact token in a Bearer header", () => {

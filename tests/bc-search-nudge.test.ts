@@ -66,6 +66,18 @@ test("estimateTokens grows with the size of the messages", () => {
 	assert.ok(big > small * 10);
 });
 
+test("estimateTokens anchors on the newest assistant usage (the footer estimator's accuracy), plus trailing content", () => {
+	// Provider-reported usage (input+cache+output = 1100) is real context size incl. system/tools; a trailing
+	// user message of 350 chars adds pi-ai's estimate of 350/3.5 = 100. The old JSON/4 count of the same
+	// messages would be far off (it counts serialised metadata/escapes and misses system/tools).
+	const usage = { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0, totalTokens: 1100, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+	const assistant = { role: "assistant", content: [{ type: "text", text: "ok" }], api: "anthropic-messages", provider: "anthropic", model: "test", usage, stopReason: "stop", timestamp: 1000 };
+	const trailing = { role: "user", content: [{ type: "text", text: "x".repeat(350) }], timestamp: 2000 };
+	assert.equal(estimateTokens([assistant, trailing] as never), 1200);
+	// Without any usage anchor, pi-ai sums message contents: 3500 chars / 3.5 = 1000, whatever the JSON overhead is.
+	assert.equal(estimateTokens([{ role: "user", content: [{ type: "text", text: "x".repeat(3500) }], timestamp: 0 }] as never), 1000);
+});
+
 test("with a small context limit the model's next request carries the nudge; the transcript does not", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-nudge-"));
 	const faux = fauxProvider();

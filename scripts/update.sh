@@ -114,7 +114,11 @@ run_planner() {
 
 wait_healthy() {
   # $1 = override compose file (paired with the base via compose_cmd).
-  # Returns 0 when all four services report healthy/running.
+  # Returns 0 when all four services report healthy. Fail-closed (BUG-22):
+  # a service without a healthcheck has no .State.Health, so its status
+  # falls back to .State.Status (running/created/...) and never counts as
+  # healthy; the update rolls back instead of trusting a bare "running".
+  # (All four canonical services define healthchecks in compose.yaml.)
   local compose="$1" deadline ok svc cid status
   deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
   while :; do
@@ -123,7 +127,7 @@ wait_healthy() {
       cid="$(compose_cmd "$compose" ps -q "$svc" 2>/dev/null || true)"
       status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
       case "$status" in
-        healthy|running) ;;
+        healthy) ;;
         *) ok=0 ;;
       esac
     done
@@ -270,7 +274,7 @@ command -v docker >/dev/null 2>&1 || die "docker CLI not found on this host"
 # --- Pin digests and pull (old stack still running if this fails) -------------
 PINNED_FILE="$STATE_DIR/compose.pinned.yaml"
 PINNED_TMP="${PINNED_FILE}.tmp.$$"
-node "$ROOT/scripts/pin-images.mjs" "$MANIFEST_FILE" "$COMPOSE_FILE" > "$PINNED_TMP" \
+node "$ROOT/scripts/pin-images.mjs" "$NORMALIZED_FILE" "$COMPOSE_FILE" > "$PINNED_TMP" \
   || { rm -f "$PINNED_TMP"; die "failed to pin images from $COMPOSE_FILE + manifest"; }
 mv "$PINNED_TMP" "$PINNED_FILE"
 
