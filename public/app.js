@@ -201,7 +201,7 @@ function renderPushes(pushes) {
 			const b = document.createElement("button");
 			b.type = "button";
 			b.textContent = label;
-			if (allowAlways) b.title = "Later pushes from this chat to branches other than main are sent without a card. Main always asks. Revoke under Secrets, Push permissions.";
+			if (allowAlways) b.title = "Later pushes from chats in this folder to branches other than main are sent without a card. Main always asks. Change it in Chat options (Pushes without asking) or the folder's workspace settings.";
 			b.onclick = () => {
 				const msg = pushDecisionMessage(p, approve, allowAlways);
 				if (!msg) return;
@@ -1604,6 +1604,7 @@ const wsVoice = document.getElementById("wsvoice");
 const wsOrch = document.getElementById("wsorch");
 const wsInternet = document.getElementById("wsinternet");
 const wsBrowser = document.getElementById("wbrowser");
+const wsPushAllow = document.getElementById("wspushallow");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
 const wsAgentsCount = document.getElementById("wsagentscount");
@@ -1652,6 +1653,7 @@ function showWorkspace(msg) {
 	wsOrch.checked = cfg.orchestrator === true;
 	wsInternet.checked = cfg.internet === true;
 	wsBrowser.checked = cfg.browser === true;
+	wsPushAllow.checked = cfg.pushWithoutAsking === true;
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
@@ -1716,6 +1718,7 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		orchestrator: wsOrch.checked,
 		internet: wsInternet.checked,
 		browser: wsBrowser.checked,
+		pushWithoutAsking: wsPushAllow.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";
 	ws.send(JSON.stringify({ type: "workspace-config", folder: wsFolder, config }));

@@ -58,6 +58,13 @@ test("voice tools: a boolean, off unless the folder turns it on", () => {
 	assert.match((checkWorkspaceConfig({ orchestrator: "yes" }, global, lookup) as { error: string }).error, /Orchestrator must be on or off/);
 });
 
+test("pushes without asking: a boolean folder switch, off unless the folder turns it on", () => {
+	assert.deepEqual(checkWorkspaceConfig({ pushWithoutAsking: true }, global, lookup), { config: { pushWithoutAsking: true } });
+	assert.deepEqual(checkWorkspaceConfig({ pushWithoutAsking: false }, global, lookup), { config: { pushWithoutAsking: false } });
+	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "no field means pushes ask");
+	assert.match((checkWorkspaceConfig({ pushWithoutAsking: "yes" }, global, lookup) as { error: string }).error, /Pushes without asking must be on or off/);
+});
+
 test("store: save and load round-trip; bad entries dropped", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-wcfg-"));
 	assert.deepEqual(loadWorkspaceConfigs(dir), {});
@@ -76,6 +83,7 @@ let child: ChildProcess;
 let runner: Server;
 let ws: WebSocket;
 let dataDir = "";
+let cookie = "";
 const messages: Record<string, any>[] = [];
 const calls: { method: string; args: unknown[] }[] = [];
 
@@ -122,7 +130,7 @@ before(async () => {
 		child.on("exit", () => reject(new Error("server exited: " + out)));
 	});
 	const r = await fetch(`${BASE}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: TOKEN }), redirect: "manual" });
-	const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+	cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
 	ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, origin: BASE } });
 	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
 	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
@@ -189,4 +197,64 @@ test("AGENTS.md save: refused for a folder no chat uses, written to the folder w
 	assert.ok(write, "runner received writeFile");
 	assert.equal(write!.args[0], "/workspace/agentsws/AGENTS.md");
 	assert.equal(write!.args[1], "Use tabs.\n");
+});
+
+test("pushes without asking: changing the folder switch needs reauth, then every chat in the folder inherits it", async () => {
+	// Two chats in one folder, on two sockets: the first socket drives, the second watches for the inheritance.
+	await ask({ type: "new", folder: "pushws" }, "open");
+	const firstChat = messages.find((m) => m.type === "open")?.conversationId;
+	const ws2 = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, origin: BASE } });
+	const seen2: Record<string, any>[] = [];
+	ws2.on("message", (d) => seen2.push(JSON.parse(String(d))));
+	await new Promise<void>((resolve, reject) => { ws2.on("open", () => resolve()); ws2.on("error", reject); });
+	const wait2 = async (type: string) => {
+		for (let end = Date.now() + 15_000; Date.now() < end; ) {
+			const found = seen2.find((m) => m.type === type);
+			if (found) return found;
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		throw new Error("no " + type + " on second socket");
+	};
+	try {
+		await wait2("open"); // second socket's default (main) chat; switch it into the folder below
+		seen2.length = 0;
+		ws2.send(JSON.stringify({ type: "new", folder: "pushws" }));
+		const open2 = await wait2("open");
+		const secondChat = open2.conversationId;
+		assert.notEqual(secondChat, firstChat, "two distinct chats in the folder");
+		assert.equal(open2.pushAllow, false, "folder default is off");
+
+		// Locked: turning the folder switch on is refused whole, with a reauth error, and nothing is saved.
+		const refused = await ask({ type: "workspace-config", folder: "pushws", config: { pushWithoutAsking: true, enabledMcp: [] } }, "error");
+		assert.deepEqual(refused, { type: "error", reauth: true, message: "Enter the app token again to change folder push permissions." });
+		assert.notEqual(loadWorkspaceConfigs(join(dataDir, "data")).pushws?.pushWithoutAsking, true, "refused save saved nothing");
+
+		// Unlocked: the save lands, and BOTH chats in the folder are told the inherited state.
+		ws.send(JSON.stringify({ type: "secrets-reauth", token: TOKEN }));
+		for (let end = Date.now() + 15_000; Date.now() < end && !messages.some((m) => m.type === "secrets" && m.reauthed === true); ) await new Promise((r) => setTimeout(r, 20));
+		assert.ok(messages.some((m) => m.type === "secrets" && m.reauthed === true), "reauthenticated");
+		seen2.length = 0;
+		messages.length = 0;
+		const got = await ask({ type: "workspace-config", folder: "pushws", config: { pushWithoutAsking: true, enabledMcp: [] } }, "workspace");
+		assert.equal(got.config.pushWithoutAsking, true);
+		assert.equal(loadWorkspaceConfigs(join(dataDir, "data")).pushws?.pushWithoutAsking, true);
+		const inherited2 = await wait2("push-allow");
+		assert.deepEqual(inherited2, { type: "push-allow", conversationId: String(secondChat), on: true }, "the other chat in the folder inherits on");
+		const inherited1 = messages.find((m) => m.type === "push-allow");
+		assert.deepEqual(inherited1, { type: "push-allow", conversationId: String(firstChat), on: true });
+
+		// A freshly opened chat in the folder reports the inherited state with its open frame.
+		seen2.length = 0;
+		ws2.send(JSON.stringify({ type: "open", conversationId: secondChat }));
+		const reopened = await wait2("open");
+		assert.equal(reopened.pushAllow, true, "open frame carries the folder setting");
+
+		// Turning it back off (still unlocked) reaches the folder the same way.
+		seen2.length = 0;
+		const off = await ask({ type: "workspace-config", folder: "pushws", config: { pushWithoutAsking: false, enabledMcp: [] } }, "workspace");
+		assert.equal(off.config.pushWithoutAsking, false);
+		assert.deepEqual(await wait2("push-allow"), { type: "push-allow", conversationId: String(secondChat), on: false });
+	} finally {
+		ws2.close();
+	}
 });

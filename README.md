@@ -235,8 +235,10 @@ transcript as a turn-limit check line. With keep going off, the maximum is a har
 - **REA (optional, per folder)** — static JavaScript/Electron analysis via a pinned
   `rea-agents` MCP server in the runner (14-tool allowlist). Switch it on in the folder's MCP list.
 - **Git and GitHub** — `git_push` never pushes silently: it parks on an approval card listing
-  the commits and files, for `main` always; a chat may be allowed to auto-approve non-`main`
-  agent branches ("Allow always for this chat", behind the app-token re-auth). The GitHub
+  the commits and files, for `main` always; a folder may be allowed to auto-approve non-`main`
+  agent branches (“Pushes without asking” in the folder's workspace settings — every chat in
+  the folder inherits it — or “Allow always in this folder” on a push card; both behind the
+  app-token re-auth). The GitHub
   read/open/merge/close tools are **grant-gated**: they work only in folders you have granted the
   stored GitHub token to, and secrets never reach bash or the model. Close can shut a stale
   issue or pull request with an optional explanatory comment (it never merges, and never

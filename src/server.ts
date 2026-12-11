@@ -34,7 +34,7 @@ import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageI
 import { createHash, randomBytes } from "node:crypto";
 import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
-import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
+import { effectivePushAllowed, foldersToMigrate, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
 import { WORKSPACE_ROOT, checkFolderName, folderPath, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
@@ -157,6 +157,21 @@ const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 // Per-chat internet overrides (settings.json "chatInternet"): no entry = inherit the folder switch. Created
 // here, before openHarness, because the scope closure below reads it on every runner call.
 const chatInternet = new ChatInternetSettings(config.dataDir);
+// "Allow always" moved from per-chat to the folder level: migrate each legacy per-chat allowance
+// (push-allow.json) into its chat's effective folder setting (WorkspaceConfig.pushWithoutAsking), then clear
+// the legacy file. Runs here, before openHarness, with the folders already loaded above (effectiveFolderOf is a
+// hoisted function declaration; folderless chats migrate to their private folder). One-time: new grants write
+// the folder setting only, and the harness still ORs any legacy entry that somehow remains (push-allowlist.ts).
+{
+	const legacy = loadAllowances(config.dataDir);
+	const folders = foldersToMigrate(legacy, (id) => effectiveFolderOf(id));
+	if (folders.length > 0) {
+		for (const folder of folders) workspaceConfigs[folder] = { ...workspaceConfigs[folder], pushWithoutAsking: true };
+		saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+		saveAllowances(config.dataDir, {});
+		console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
+	}
+}
 const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, internetFor(id)), (id) => browserOn(effectiveFolderOf(id)), (childId, parentId) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder, never "" (BUG-01): "" would confine it to its own empty private folder while its
@@ -257,6 +272,24 @@ function internetState(id: unknown): { on: boolean; inherited: boolean } {
 }
 function internetFor(id: unknown): boolean {
 	return internetState(id).on;
+}
+// A chat's effective "Allow always" state: its effective folder's pushWithoutAsking (every chat in the folder
+// inherits it), or a legacy per-chat entry not yet migrated. This is what the Chat options checkbox shows.
+function pushAllowState(id: unknown): boolean {
+	const folderOn = workspaceConfigs[effectiveFolderOf(id)]?.pushWithoutAsking === true;
+	return effectivePushAllowed(folderOn, loadAllowances(config.dataDir), String(id));
+}
+// Sets the folder-level "Allow always" for one effective folder and persists it (in-memory copy + file, so the
+// harness's per-push disk read and this server agree).
+function setFolderPushAllow(folder: string, on: boolean): void {
+	workspaceConfigs[folder] = { ...workspaceConfigs[folder], pushWithoutAsking: on };
+	saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+}
+// Tells every open socket showing a chat in this folder the new state (each socket applies it only to its open chat).
+function broadcastPushAllow(folder: string, on: boolean): void {
+	for (const conversationId of chatSockets.keys()) {
+		if (effectiveFolderOf(conversationId) === folder) broadcastToChat(conversationId, { type: "push-allow", conversationId, on });
+	}
 }
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
 async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
@@ -973,7 +1006,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
-		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
+		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: pushAllowState(conv.id) });
 	};
 	try {
 		await openChat(root);
@@ -1130,6 +1163,11 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					}
 				}
 				if (privateFolder && !(await deleteFolderOnRunner(privateFolder))) console.error(`runner: could not delete private folder ${privateFolder} of deleted chat ${id}`);
+				// The deleted folderless chat's private-folder config (its migrated/own "Allow always") dies with it.
+				if (privateFolder && workspaceConfigs[privateFolder] !== undefined) {
+					delete workspaceConfigs[privateFolder];
+					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+				}
 				send(await chatList());
 			} else if (msg.type === "list") {
 				send(await chatList());
@@ -1255,9 +1293,23 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				const checked = checkWorkspaceConfig(msg.config, settings, (m, prov) => modelInfo(models, m, prov));
 				if ("error" in checked) return send({ type: "error", message: checked.error });
+				// Changing "Pushes without asking" needs the app token window, like the per-chat toggle: a locked save
+				// that changes it is refused whole (nothing saved) and the dialog is resent so the box reverts. An
+				// absent field (older clients, partial saves) reads as off and is not gated: turning off is safe.
+				const pushNow = checked.config.pushWithoutAsking === true;
+				const pushChanged = "pushWithoutAsking" in checked.config && pushNow !== (workspaceConfigs[folder]?.pushWithoutAsking === true);
+				if (pushChanged && !isReauthed(reauthAt, Date.now())) {
+					auditSecret(config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
+					send(await workspaceReply(folder));
+					return send(reauthRefusal("change folder push permissions"));
+				}
 				if (Object.keys(checked.config).length > 0) workspaceConfigs[folder] = checked.config;
 				else delete workspaceConfigs[folder];
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+				if (pushChanged) {
+					auditSecret(config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${pushNow ? "on" : "off"} for folder ${folder} (folder settings)` });
+					broadcastPushAllow(folder, pushNow);
+				}
 				await applyFolder(folder);
 				send(await workspaceReply(folder));
 			} else if (msg.type === "folder-delete") {
@@ -1389,7 +1441,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const open = pendingPushes(watch?.value.docs);
 				const push = open.find((p) => p.taskId === msg.taskId && p.key === msg.key);
 				if (!push) return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That push is no longer waiting for approval." });
-				// Allow always turns on this chat's setting. It is saved only with an approval, needs the app token window,
+				// Allow always turns on this folder's setting (every chat in the folder inherits it). It is saved only with an approval, needs the app token window,
 				// and is audited. A rejection never turns it on.
 				// Allow always never covers main: pushes to main always get a card.
 				const approve = msg.approve === true;
@@ -1403,23 +1455,29 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// The grant is saved only after the decision is delivered, so a stale card cannot turn it on.
 				const allowAlways = grantAfterDecision(push, approve, requested, result === "delivered");
 				if (allowAlways) {
-					saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), true));
-					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for chat ${active.id}, branch ${push.branch}` });
+					const folder = effectiveFolderOf(active.id);
+					setFolderPushAllow(folder, true);
+					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for folder ${folder} (chat ${active.id}), branch ${push.branch}` });
+					broadcastPushAllow(folder, true);
 				}
 				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve, allowAlways });
 				else send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
 			} else if (msg.type === "push-allow-set") {
-				// The chat's Allow always setting, changed from the chat. Needs the app token window, like secret changes.
+				// The folder's Allow always setting for the open chat's folder (every chat in the folder inherits it),
+				// changed from the chat. Needs the app token window, like secret changes.
 				const on = msg.on === true;
+				const folder = effectiveFolderOf(active.id);
 				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
 					// Resend the real state so the checkbox goes back to what is saved.
-					broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on: isAllowed(loadAllowances(config.dataDir), String(active.id)) });
+					broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on: pushAllowState(active.id) });
 					return send(reauthRefusal("change push permissions"));
 				}
-				saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), on));
-				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for chat ${active.id}` });
-				broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on });
+				setFolderPushAllow(folder, on);
+				// A legacy per-chat entry for this chat (not yet migrated) would keep it on; drop it so off really is off.
+				if (!on && isAllowed(loadAllowances(config.dataDir), String(active.id))) saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), false));
+				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for folder ${folder} (chat ${active.id})` });
+				broadcastPushAllow(folder, on);
 			} else if (msg.type === "build-status") {
 				send({ type: "build", id: BUILD_ID });
 			} else if (msg.type === "auth-status") {
