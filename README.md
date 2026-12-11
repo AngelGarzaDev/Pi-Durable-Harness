@@ -139,7 +139,10 @@ through a filtered proxy). Two per-folder switches change this:
 
 - **Orchestrator** — the folder sees the whole `/workspace` and all subfolders (the old,
   everything-visible mode), with the runner's full network.
-- **Internet** — sandboxed chats may reach the public web on ports 80/443.
+- **Internet** — sandboxed chats may reach the public web on ports 80/443. Each chat inherits
+  its folder's switch; the globe button in the chat box (next to attach and the mic) toggles an
+  explicit per-chat override that wins over the folder until toggled again. Orchestrator chats are
+  unsandboxed either way.
 
 A chat with no folder is confined to a private folder, `pdw-chat-<id>`, created for it and
 deleted when the chat is deleted (the sidebar's main chat included). Folders can be renamed from
@@ -335,7 +338,8 @@ Docker Compose creates four networks. Only the app port is published on the host
 
 **Who gets internet?** It depends on the chat. An orchestrator (unconfined) chat's bash runs
 with the runner's full egress. A confined chat's sandboxed bash has **no network at all** unless
-the folder's Internet switch is on, and then only to public addresses on ports 80/443 through the
+internet is on for that chat — by its folder's Internet switch, or by the per-chat globe toggle in
+the chat box overriding it — and then only to public addresses on ports 80/443 through the
 runner's filtered proxy. The runner holds no credentials either way, but the model can fetch URLs
 and install packages on the paths that have egress. To cut the runner off entirely, remove
 `egress` from the runner's `networks:` list in `compose.yaml`, then run `docker compose up -d
