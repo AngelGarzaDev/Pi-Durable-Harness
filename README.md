@@ -109,10 +109,11 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last
   completed response's tok/s when the provider reported its duration, and ctx %
   of the chat's context limit, with the limit itself right after it (e.g. `ctx 62.0% of 200k`).
-  The percentage takes the billion-context nudge colours: amber once it reaches the gentle nudge
-  level, red at the emergency level — the same thresholds that trigger the model's compress
-  nudges, so retuning those levels retunes the colours. Hover for exact numbers, including the
-  model window.
+  The percentage is anchored on the newest response's provider-reported usage (plus an estimate for
+  anything after it), and it takes the billion-context nudge colours: amber once it reaches the gentle nudge
+  level, red at the emergency level — the same thresholds, measured the same way, that trigger the model's
+  compress nudges, so a nudge fires at the percentage the footer shows and retuning those levels retunes
+  the colours. Hover for exact numbers, including the model window.
 - **Abort** stops the current run.
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
   The question card survives reloads and chat switches, and times out after 24 hours. In the
