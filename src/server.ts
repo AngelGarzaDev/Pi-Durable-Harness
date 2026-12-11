@@ -1400,7 +1400,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				await applyChat(active, active.id);
 				send({ type: "billioncontext", conversationId: active.id, on });
 			} else if (msg.type === "delegates") {
-				// Per chat, default off: a delegate call costs a full child run on top of the parent's (applyChat applies it).
+				// Per chat, on by default: a delegate call costs a full child run on top of the parent's (applyChat applies it).
 				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Delegates switch needs on: true or false." });
 				const on = delegates.update(active.id, msg.on);
 				await applyChat(active, active.id);

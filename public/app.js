@@ -1440,11 +1440,11 @@ bcBox.onchange = () => ws.send(JSON.stringify({ type: "billioncontext", on: bcBo
 function showBillionContext(on) {
 	bcBox.checked = on !== false;
 }
-// Delegates: per chat, off by default (server sends delegates with each view).
+// Delegates: per chat, on by default (server sends delegates with each view).
 const delegatesBox = document.getElementById("delegates");
 delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));
 function showDelegates(on) {
-	delegatesBox.checked = on === true;
+	delegatesBox.checked = on !== false;
 }
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
