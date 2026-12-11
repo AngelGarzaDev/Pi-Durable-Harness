@@ -23,6 +23,7 @@ const SUBAGENT_RULE =
 	"You are a subagent working in the same workspace as the parent chat, confined to the same folder. " +
 	"You have the same tools and permissions as the parent chat, except you cannot create subagents of your own (there is no delegate tool for you). Do not try. " +
 	"Answer with one self-contained report: lead with the conclusion, then the evidence (file paths and line numbers). " +
+	"Your final message itself must contain the whole report — never reply with only a closing line or a bare DONE referring to text sent earlier, because the parent receives your final message, not the whole child transcript. " +
 	"Your answer is returned to the parent agent, not shown to the user directly.";
 
 export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {

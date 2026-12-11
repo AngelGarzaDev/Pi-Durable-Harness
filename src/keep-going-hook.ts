@@ -5,7 +5,7 @@ import { readSettingsFile, writeSettingsFile } from "./settings.js";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { defineExtension, defineTask, GenerationTask, hook, hookTask, type Cursor, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
 import { answerText, textOf } from "./review.js";
-import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, isContinuationText, KEEP_GOING_STOP_KIND, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
+import { countContinues, decideKeepGoing, DEFAULT_MAX_CONTINUES, isContinuationText, KEEP_GOING_EXTENSION, KEEP_GOING_STOP_KIND, KEEP_GOING_TEXT, stopLabel, type KeepGoingDecision } from "./keep-going.js";
 
 export { KEEP_GOING_STOP_KIND };
 
@@ -96,7 +96,7 @@ export const KeepGoingStopTask = defineTask<StopInput, StopState, YieldDecision,
 
 export function keepGoingExtension(settings: KeepGoingSettings) {
 	return defineExtension({
-		name: "keep-going",
+		name: KEEP_GOING_EXTENSION,
 		tasks: [KeepGoingStopTask],
 		hooks: [
 			hook(GenerationTask, {

@@ -14,8 +14,9 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
+import { KeepGoingSettings, keepGoingExtension } from "../src/keep-going-hook.ts";
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateLimiter, capDetailTask, createDelegateTool, delegateLimitText, runningSubagents } from "../src/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, delegateLimitText, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -33,7 +34,7 @@ const extraExtension = defineExtension({
 	],
 });
 
-async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean } = {}) {
+async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean; keepGoing?: boolean } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-delegate-"));
 	const faux = fauxProvider();
 	const models = createModels();
@@ -41,6 +42,9 @@ async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildC
 	const registry = createRegistry();
 	registry.install(createCodingTools());
 	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated }));
+	// The real app installs keep-going for every conversation (src/harness.ts); opt in here to
+	// reproduce the bare-DONE child loss that the plain setup cannot see.
+	if (opts.keepGoing) registry.install(keepGoingExtension(new KeepGoingSettings(dir)));
 	if (opts.extraTools) registry.install(extraExtension);
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
@@ -96,6 +100,27 @@ test("delegate: child answer returns to the parent; child inherits write/edit to
 	assert.equal(childCtx.includes('"delegate"'), false, "child request does not offer delegate (no subagent inception)");
 });
 
+test("delegate: with keep-going installed (as in the app), the child report reaches the parent instead of a bare DONE", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ keepGoing: true, onChildCreated: (childId) => childIds.push(childId) });
+	const parentAgent = (await h.conv.agent(BACKGROUND_CONTEXT)) as unknown as { extensions: { name: string }[] };
+	assert.ok(parentAgent.extensions.map((e) => e.name).includes("keep-going"), "setup sanity: the parent really has keep-going installed");
+	h.faux.setResponses([
+		h.delegate("researcher", "investigate", "t1"),
+		h.say("FINDINGS-IN-CHILD-REPORT"),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate please");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok(t.includes("FINDINGS-IN-CHILD-REPORT"), "the child's report itself is the delegate tool result, not a closing-only/bare-DONE follow-up");
+	const child = await h.harness.conversation(childIds[0] as never, BACKGROUND_CONTEXT);
+	const childAgent = (await child!.agent(BACKGROUND_CONTEXT)) as unknown as { extensions: { name: string }[] };
+	const childNames = childAgent.extensions.map((e) => e.name);
+	assert.equal(childNames.includes("delegate"), false, "child cannot create subagents");
+	assert.equal(childNames.includes("keep-going"), false, "child is not keep-going continued after its report (its id has no settings entry, so the default-on hook would otherwise fire)");
+});
+
 test("delegate: child inherits the parent's extension tools, and ones the parent removed stay removed", async () => {
 	const h = await setup({ extraTools: true });
 	h.faux.setResponses([
@@ -124,7 +149,7 @@ test("delegate: child inherits the parent's extension tools, and ones the parent
 	assert.ok((h2.seenCtx[1] ?? "").includes('"write"'), "child still inherits the parent's other tools");
 });
 
-test("delegate: child copies the parent's resolved agent (model, thinking, cwd), minus delegate", async () => {
+test("delegate: child copies the parent's resolved agent (model, thinking, cwd), minus delegate and keep-going", async () => {
 	const childIds: string[] = [];
 	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
 	// Give the parent a distinctive configuration to copy: a thinking level, a cwd, a turn budget.
@@ -159,8 +184,8 @@ test("delegate: child copies the parent's resolved agent (model, thinking, cwd),
 	assert.equal(childAgent.cwd, parentAgent.cwd, "child inherits the parent's cwd (its folder)");
 	assert.deepEqual(
 		childAgent.extensions.map((e) => e.name),
-		parentAgent.extensions.map((e) => e.name).filter((name) => name !== "delegate"),
-		"child extension selection is the parent's minus delegate",
+		parentAgent.extensions.map((e) => e.name).filter((name) => name !== "delegate" && name !== "keep-going"),
+		"child extension selection is the parent's minus delegate and keep-going",
 	);
 	assert.equal(childAgent.maxTurns, 25, "child turn budget is the role cap, not the parent's");
 	assert.ok(childAgent.instructions.startsWith("You are a subagent"), "child instructions are the role prompt");
@@ -344,6 +369,24 @@ test("delegate visibility: a timed-out result carries timeout details naming the
 	const msg = delegateResultMessage(t);
 	assert.ok(msg, "transcript carries the delegate tool-result message");
 	assert.deepEqual(msg.details, { agent: "oracle", status: "timeout", conversationId: Number(childIds[0]) }, "timeout details still name the partial child transcript");
+});
+
+test("delegate: childAnswerText falls back past a bare-DONE newest message to the earlier report", () => {
+	const entry = (text: string, toolCall = false) => ({
+		model: [{ role: "assistant", content: [...(text ? [{ type: "text", text }] : []), ...(toolCall ? [{ type: "toolCall", name: "read" }] : [])] }],
+	});
+	// Entries arrive newest-first (scanEntries descending), as both call sites pass them.
+	assert.equal(childAnswerText([entry("findings\nDONE")]), "findings\nDONE", "a substantive newest answer is returned unchanged, DONE line included");
+	assert.equal(childAnswerText([entry("DONE"), entry("the actual report")]), "the actual report", "a bare DONE carries no report: use the earlier one");
+	assert.equal(childAnswerText([entry("**DONE**"), entry("report\nDONE")]), "report\nDONE", "a dressed-up DONE line is still only a marker");
+	assert.equal(
+		childAnswerText([entry("DONE"), entry("checking the file", true), entry("the actual report")]),
+		"the actual report",
+		"prefer the earlier report over mid-work narration that accompanied a tool call",
+	);
+	assert.equal(childAnswerText([entry("DONE"), entry("DONE")]), "", "no substantive text anywhere: empty, so callers show the empty-answer text");
+	assert.equal(childAnswerText([]), "", "no entries at all: empty");
+	assert.equal(childAnswerText([{ model: [{ role: "user", content: [{ type: "text", text: "hi" }] }] }]), "", "non-assistant entries are ignored");
 });
 
 test("delegate visibility: runningSubagents reads sleeping/running delegate slots and drops the rest", () => {
