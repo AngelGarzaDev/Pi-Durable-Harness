@@ -14,6 +14,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "c".repeat(40);
 let child: ChildProcess;
 let html = "";
+let css = "";
 
 before(async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bar-"));
@@ -38,6 +39,7 @@ before(async () => {
 	const r = await fetch(`${BASE}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: TOKEN }), redirect: "manual" });
 	const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
 	html = await (await fetch(`${BASE}/`, { headers: { cookie } })).text();
+	css = await (await fetch(`${BASE}/app.css`, { headers: { cookie } })).text();
 });
 
 after(() => child?.kill());
@@ -50,6 +52,6 @@ test("the update bar starts hidden and has no inline display that would override
 });
 
 test("CSS makes the hidden attribute win over the bar's display rule", () => {
-	assert.match(html, /\[hidden\]\s*\{\s*display:\s*none\s*!important\s*;?\s*\}/);
-	assert.match(html, /#updatebar\s*\{[^}]*display:\s*flex/);
+	assert.match(css, /\[hidden\]\s*\{\s*display:\s*none\s*!important\s*;?\s*\}/);
+	assert.match(css, /#updatebar\s*\{[^}]*display:\s*flex/);
 });

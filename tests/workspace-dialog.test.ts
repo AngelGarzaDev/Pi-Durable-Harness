@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
 const html = readFileSync(join(root, "public/index.html"), "utf8");
+const css = readFileSync(join(root, "public/app.css"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
 
 const dlg = html.slice(html.indexOf('<dialog id="wsdlg"'), html.indexOf("</dialog>", html.indexOf('<dialog id="wsdlg"')));
@@ -21,9 +22,9 @@ test("the folder dialog is grouped into the six labeled sections in order", () =
 		"Delete this folder",
 	]);
 	assert.match(dlg, /class="ws-section"/);
-	assert.match(html, /\.ws-section \{/);
-	assert.match(html, /\.ws-grid \{/);
-	assert.match(html, /\.ws-check, #wsdlg \.ws-section > label\[title\] \{/);
+	assert.match(css, /\.ws-section \{/);
+	assert.match(css, /\.ws-grid \{/);
+	assert.match(css, /\.ws-check, #wsdlg \.ws-section > label\[title\] \{/);
 });
 
 test("every control app.js uses for the folder dialog exists exactly once", () => {
