@@ -2,7 +2,7 @@
 // BC5: compress, decompress, acp_status tools. BC7: search_context and a per-request nudge (nudge.ts).
 // Folds reach the model through Durable's context edits (BC4).
 import { defineExtension } from "@earendil-works/pi-durable";
-import { acpStatusTool, compressTool, decompressTool } from "./tools.js";
+import { acpRuleTool, acpStatusTool, compressTool, decompressTool } from "./tools.js";
 import { searchTool } from "./search.js";
 import { billionContextHooks } from "./nudge.js";
 
@@ -16,7 +16,7 @@ export interface BillionContextOptions {
 export function billionContextExtension(options: BillionContextOptions = {}) {
 	return defineExtension({
 		name: BILLION_CONTEXT_EXTENSION,
-		tools: [compressTool, decompressTool, acpStatusTool, searchTool],
+		tools: [compressTool, decompressTool, acpStatusTool, acpRuleTool, searchTool],
 		hooks: billionContextHooks(options.contextLimit ?? (() => undefined)),
 	});
 }

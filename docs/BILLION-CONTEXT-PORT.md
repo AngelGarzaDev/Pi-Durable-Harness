@@ -1,6 +1,6 @@
 # Porting billion-context to Pi Durable: design (step 1)
 
-Status: research and proposal (2026-12-05). Phases 1-2 are built on branch agent/a-billion-context-port: BC1-BC9 (see docs/PLAN.md, docs/NOTES.md). Deferred: rules (acp_rule), protected ranges, kernel nudge prompts, block operations (absorb, acp_retire/restore/rewrite), cache report.
+Status: research and proposal (2026-12-05). Phases 1-2 are built on branch agent/a-billion-context-port: BC1-BC9 (see docs/PLAN.md, docs/NOTES.md). Rules (`acp_rule`, entry-replayed `bc.rule`/`bc.rule.remove`, injected by the nudge hook) and always-protected `compress`/`acp_rule` exchanges landed 2026-12-11 on agent/a-pi-deps-extensions-audit (upstream semantics verified against ranxianglei/billion-context `kernel/src/rules.ts` + `protected.ts`; upstream `acp_rule` is text reminders, not range protection). Still deferred: kernel nudge prompts, block operations (absorb, acp_retire/restore/rewrite), cache report, automatic folding, configurable protected-tool patterns / protected-latest (no config surface exists for them here).
 Sources: Pi Durable 1.6.0 README and `dist/**/*.d.ts` in `node_modules/@earendil-works/pi-durable`;
 billion-context 0.1.218 (MIT, github.com/ranxianglei/billion-context), cloned read-only to /tmp/bc.
 

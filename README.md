@@ -12,7 +12,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A522.19%20(dev)-green)](package.json)
-[![Pi Durable](https://img.shields.io/badge/Pi_Durable-1.9.0-orange)](https://www.npmjs.com/package/@earendil-works/pi-durable)
+[![Pi Durable](https://img.shields.io/badge/Pi_Durable-1.9.1-orange)](https://www.npmjs.com/package/@earendil-works/pi-durable)
 
 **Docker · four containers · multi-provider models · MCP tools · folder confinement · no keys in the runner**
 
@@ -228,7 +228,7 @@ message. The maximum tool rounds limit applies to each round: when a round stops
 
 Billion-context folding is on by default for each chat; the "Fold context" switch turns it off for that chat (then
 compaction runs as before). The model can call `compress` to replace a range of older entries with a summary, `decompress`
-to restore one, `search_context` to find entries by keyword, and `acp_status` to see the ranges. Each entry is labelled
+to restore one, `search_context` to find entries by keyword, `acp_status` to see the ranges, and `acp_rule` to record short persistent rules (up to 50, shown in every request until removed by id). `compress` and `acp_rule` exchanges themselves can never be folded, so a rule and the folds it guided stay visible. Each entry is labelled
 `m00001`, `m00002`, ... in transcript order. The transcript keeps the original messages; only the requests change. When a
 chat gets near its context limit, a short note is added to that request (never stored) asking the model to compress.
 Credit and licence: [billion-context](https://github.com/ranxianglei/billion-context) (MIT, see `THIRD_PARTY/billion-context-LICENSE`).
