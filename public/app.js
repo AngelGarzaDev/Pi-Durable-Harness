@@ -13,7 +13,7 @@ import { createBlockCache, blockSignature } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
-import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, NEW_FOLDER_OPTION } from "./sidebar-view.js";
+import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
@@ -128,6 +128,8 @@ openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
 const chatList = document.getElementById("chatlist");
 const chatSearch = document.getElementById("chatsearch");
 const sideVersion = document.getElementById("sideversion");
+const railBtn = document.getElementById("railbtn");
+const railNew = document.getElementById("railnew");
 let openId = null;
 let mainChatId = null;
 // Footer Delete (Phase 4): hidden for the main chat (the server refuses it too) and before any chat
@@ -895,7 +897,32 @@ function setChatWidth(px, save) {
 	return w;
 }
 setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
+// Chats rail (Phase 5): collapse the chats bar to a 56px initials rail. The 56px width bypasses
+// clampChatWidth (setChatWidth) and is written only as the inline style + splitter aria value, so the
+// saved expanded width in localStorage (CHAT_WIDTH_KEY, "chatsWidth") is never overwritten by railing;
+// expanding restores it with save=false. The rail choice itself persists under RAIL_KEY in this browser.
+let railOn = false;
+function applyRail(on, save) {
+	railOn = on;
+	document.body.classList.toggle("chats-rail", on);
+	railBtn.setAttribute("aria-pressed", String(on));
+	railBtn.textContent = on ? "»" : "«";
+	railBtn.title = on ? "Expand chats bar" : "Collapse chats bar to a rail";
+	if (on) {
+		chatsEl.style.width = RAIL_WIDTH + "px";
+		splitEl.setAttribute("aria-valuenow", String(RAIL_WIDTH));
+	} else {
+		setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
+	}
+	if (save !== false) {
+		try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch { /* storage may be blocked; the rail still applies this session */ }
+	}
+	renderChats();
+}
+railBtn.onclick = () => applyRail(!railOn);
+railNew.onclick = () => applyRail(false);
 splitEl.addEventListener("pointerdown", (e) => {
+	if (railOn) return;
 	if (e.button !== 0) return;
 	e.preventDefault();
 	const startX = e.clientX;
@@ -915,6 +942,7 @@ splitEl.addEventListener("pointerdown", (e) => {
 	splitEl.addEventListener("pointercancel", up);
 });
 splitEl.addEventListener("keydown", (e) => {
+	if (railOn) return;
 	if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
 	e.preventDefault();
 	const dir = e.key === "ArrowLeft" ? -1 : 1;
@@ -1049,6 +1077,49 @@ function renderChats(chats, granted, pinned) {
 		newFolder.appendChild(el);
 	}
 	newFolder.value = pickerOptions.some((o) => o.value === selectedFolder) ? selectedFolder : "";
+	if (railOn) {
+		// Rail (Phase 5): a flat list of initials buttons in group order — collapse, preview and any
+		// search query are ignored here (the query stays in the hidden search box and applies again on expand).
+		for (const group of groups) {
+			for (const pair of group.chats) {
+				const btn = document.createElement("button");
+				btn.type = "button";
+				btn.className = "rail-chat" + (pair[0].id === openId ? " active" : "");
+				btn.textContent = chatInitials(pair[0].title);
+				btn.title = pair[0].title;
+				btn.setAttribute("aria-label", pair[0].title);
+				btn.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: pair[0].id }));
+				// Same marker precedence as a normal row: attention, then working, then unread.
+				const att = attentionLabelFor(attentionById, pair[0].id);
+				if (att) {
+					const dot = document.createElement("span");
+					dot.className = "chat-attention-dot";
+					dot.title = att;
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", att);
+					btn.appendChild(dot);
+				} else if (workingLabelFor(workingById, pair[0].id)) {
+					const wl = workingLabelFor(workingById, pair[0].id);
+					const dot = document.createElement("span");
+					dot.className = "chat-working-dot";
+					dot.title = wl;
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", wl);
+					btn.appendChild(dot);
+				} else if (unreadById[String(pair[0].id)] && pair[0].id !== openId) {
+					const dot = document.createElement("span");
+					dot.className = "chat-unread-dot";
+					dot.title = "Unread";
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", "Unread");
+					btn.appendChild(dot);
+				}
+				chatList.appendChild(btn);
+			}
+		}
+		updateFocusDot();
+		return;
+	}
 	const query = chatSearch.value.trim();
 	const searching = query !== "";
 	const displayGroups = searching ? filterSidebarGroups(groups, query) : groups;
@@ -1590,6 +1661,7 @@ document.addEventListener("keydown", (e) => {
 	if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "k") {
 		if (!dialogOpen && !focusMode) {
 			e.preventDefault();
+			if (railOn) applyRail(false);
 			chatSearch.focus();
 			chatSearch.select();
 		}
@@ -1948,6 +2020,13 @@ document.getElementById("wsuploaddir").onchange = async (e) => {
 };
 const newFolder = document.getElementById("newfolder");
 const newMsg = document.getElementById("newmsg");
+// Restore the rail preference on load (default expanded). This runs here rather than right after the
+// initial setChatWidth call above because applyRail re-renders via renderChats, which reads newFolder
+// (declared just above) and the focus-mode elements — all still in their temporal dead zone at the
+// width code. lastChats is still empty here, so this first rail render is an empty list.
+let savedRail = false;
+try { savedRail = parseRail(localStorage.getItem(RAIL_KEY)); } catch { savedRail = false; }
+applyRail(savedRail, false);
 document.getElementById("new").onclick = () => {
 	let folder = newFolder.value;
 	if (folder === NEW_FOLDER_OPTION) {

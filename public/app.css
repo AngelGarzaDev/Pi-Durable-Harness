@@ -53,6 +53,23 @@ button.linkish:hover { color: var(--text); background: none; }
 #sidefoot #globalbtn { display: inline-flex; align-items: center; gap: .4rem; }
 #sidefoot svg { width: 1rem; height: 1rem; flex: none; }
 #sideversion { color: var(--faint); font-size: .72rem; }
+/* Chats rail (Phase 5, Card 5C): body.chats-rail collapses #chats to a 56px initials rail (app.js also
+   sets the inline width; this is the fallback). The splitter hides, the wide-bar controls hide, and
+   #railnew (expand-only) plus the .rail-chat buttons carry the rail. Colours/animations of the marker
+   dots are unchanged — only their size/position inside a rail button is overridden below. */
+#railbtn { flex: none; margin-left: auto; padding: .2rem .45rem; }
+#railnew { display: none; }
+body.chats-rail #railnew { display: flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; margin: 0 auto .35rem; }
+body.chats-rail #chats { width: 56px; }
+body.chats-rail #chatsplit { display: none; }
+body.chats-rail #brandname, body.chats-rail #chatsearch, body.chats-rail #newfolder, body.chats-rail #new, body.chats-rail #newmsg, body.chats-rail #notifybar, body.chats-rail #sideversion { display: none; }
+body.chats-rail #brandrow { justify-content: center; }
+body.chats-rail #railbtn { margin-left: 0; }
+body.chats-rail #sidefoot { justify-content: center; }
+body.chats-rail #sidefoot #globalbtn span { display: none; }
+.rail-chat { position: relative; display: flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; margin: 0 auto .35rem; border-radius: 50%; background: var(--surface-2); color: var(--text-dim); font-weight: 600; }
+.rail-chat.active { background: var(--accent); color: var(--accent-ink); }
+.rail-chat .chat-attention-dot, .rail-chat .chat-working-dot, .rail-chat .chat-unread-dot { position: absolute; top: .05rem; right: .05rem; width: .5rem; height: .5rem; }
 #chats button.chat { display: flex; align-items: center; gap: .35rem; width: 100%; text-align: left; padding: .45rem .6rem; border: 1px solid transparent; background: none; color: var(--text-dim); overflow: hidden; }
 #chats .chat-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chats button.chat:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
@@ -499,6 +516,8 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 @media (max-width: 760px) {
   body { flex-direction: column; height: auto; min-height: 100%; }
   #chats { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; }
+  body.chats-rail #chats { width: 100% !important; }
+  body.chats-rail #railbtn { display: none; }
   #main { height: auto; min-height: 60vh; }
   #top { padding: 0 .5rem 0 .9rem; }
   #top .ghost span { display: none; }

@@ -106,3 +106,66 @@ test("app.js wires the sidebar: picker options, sections, search, Ctrl+K, brand 
 	assert.ok(appJs.includes("chatSearch.focus()") && appJs.includes("chatSearch.select()"), "Ctrl+K focuses and selects the search box");
 	assert.ok(appJs.includes('prompt("Folder name for the new chat")'), "the + New folder… sentinel prompts for a name");
 });
+
+// Card 5C: the 56px collapsible rail — #railbtn in the brand row, #railnew (expand-only) before the
+// list, body.chats-rail CSS, and the applyRail wiring in app.js (persistence without overwriting the
+// saved expanded chatsWidth, flat initials buttons, splitter guards, Ctrl+K expands first).
+test("the rail toggle sits in the brand row and #railnew stands before the chat list, exactly once each", () => {
+	const brandrow = segment('<div id="brandrow">', "</div>");
+	assert.match(brandrow, /id="railbtn"[^>]*aria-pressed="false"/, "#railbtn is in the brand row, starting unpressed");
+	assert.ok(brandrow.indexOf('id="railbtn"') > brandrow.indexOf('id="brandname"'), "#railbtn follows #brandname in the brand row");
+	assert.equal([...html.matchAll(/id="railbtn"/g)].length, 1, "id=railbtn occurs exactly once in the page");
+	assert.equal([...html.matchAll(/id="railnew"/g)].length, 1, "id=railnew occurs exactly once in the page");
+	assert.match(chatsAside, /<button[^>]*\bid="railnew"[^>]*title="Expand the chats bar"/, "#railnew is an expand-only button");
+	const railnewAt = chatsAside.indexOf('id="railnew"');
+	assert.ok(railnewAt > 0 && railnewAt < chatsAside.indexOf('id="chatlist"'), "#railnew sits immediately before #chatlist in the chats column");
+});
+
+test("rail CSS collapses #chats to 56px, hides the wide-bar controls and splitter, and styles the rail chats", () => {
+	assert.match(css, /body\.chats-rail #chats \{[^}]*width: 56px;/, "body.chats-rail #chats is 56px wide");
+	assert.match(css, /body\.chats-rail #chatsplit \{ display: none; \}/, "the splitter is hidden in rail");
+	for (const sel of ["#brandname", "#chatsearch", "#newfolder", "#new", "#newmsg", "#notifybar", "#sideversion"]) assert.ok(css.includes(`body.chats-rail ${sel}`), `${sel} is hidden in rail`);
+	assert.match(css, /body\.chats-rail #brandrow \{[^}]*justify-content: center;/, "the brand row centres in rail");
+	assert.match(css, /body\.chats-rail #sidefoot \{[^}]*justify-content: center;/, "the sidebar footer centres in rail");
+	assert.match(css, /body\.chats-rail #sidefoot #globalbtn span \{ display: none; \}/, "Settings is icon-only in rail (its label span hides, the svg stays)");
+	assert.match(css, /#railnew \{ display: none; \}/, "#railnew is hidden outside rail");
+	assert.match(css, /body\.chats-rail #railnew \{[^}]*display: flex;/, "#railnew shows in rail");
+	assert.match(css, /\.rail-chat \{[^}]*border-radius: 50%;[^}]*background: var\(--surface-2\);/, "rail chats are round initials buttons");
+	assert.match(css, /\.rail-chat\.active \{[^}]*background: var\(--accent\);/, "the open chat's rail button is accented");
+	assert.match(css, /\.rail-chat \.chat-attention-dot, \.rail-chat \.chat-working-dot, \.rail-chat \.chat-unread-dot \{[^}]*position: absolute;/, "marker badges sit on the rail button corner");
+	const mobile = css.slice(css.indexOf("@media (max-width: 760px)"));
+	assert.ok(mobile.includes("body.chats-rail #chats { width: 100% !important; }"), "on mobile the rail is overridden full-width (beating the JS inline 56px)");
+	assert.ok(mobile.includes("body.chats-rail #railbtn { display: none; }"), "on mobile the rail toggle hides");
+});
+
+test("app.js wires the rail: applyRail persistence, initials buttons, splitter guards and Ctrl+K expansion", () => {
+	const importLine = appJs.split("\n").find((l) => l.includes('from "./sidebar-view.js"')) ?? "";
+	for (const name of ["parseRail", "chatInitials", "RAIL_KEY", "RAIL_WIDTH"]) assert.ok(importLine.includes(name), `app.js imports ${name} from sidebar-view`);
+	assert.ok(appJs.includes("const railBtn = document.getElementById(\"railbtn\")"), "app.js grabs #railbtn");
+	assert.ok(appJs.includes("const railNew = document.getElementById(\"railnew\")"), "app.js grabs #railnew");
+	assert.ok(appJs.includes("function applyRail(on, save)"), "applyRail exists");
+	assert.ok(appJs.includes('document.body.classList.toggle("chats-rail", on)'), "applyRail toggles body.chats-rail");
+	assert.ok(appJs.includes('railBtn.setAttribute("aria-pressed", String(on))'), "applyRail mirrors aria-pressed");
+	assert.ok(appJs.includes('railBtn.textContent = on ? "»" : "«"'), "applyRail swaps the toggle glyph");
+	assert.ok(appJs.includes('railBtn.title = on ? "Expand chats bar" : "Collapse chats bar to a rail"'), "applyRail swaps the toggle title");
+	assert.ok(appJs.includes('splitEl.setAttribute("aria-valuenow", String(RAIL_WIDTH))'), "railing sets the splitter aria value to the rail width");
+	assert.ok(appJs.includes('localStorage.setItem(RAIL_KEY, on ? "1" : "0")'), "the rail choice persists under RAIL_KEY");
+	assert.ok(appJs.includes("chatsEl.style.width = RAIL_WIDTH + \"px\""), "railing sets the inline width to RAIL_WIDTH, bypassing the clamp");
+	assert.ok(appJs.includes("railBtn.onclick = () => applyRail(!railOn);"), "#railbtn toggles the rail");
+	assert.ok(appJs.includes("railNew.onclick = () => applyRail(false);"), "#railnew only expands");
+	assert.ok(appJs.includes("parseRail(localStorage.getItem(RAIL_KEY))"), "the saved rail preference is parsed on load");
+	assert.ok(appJs.includes("applyRail(savedRail, false)"), "the load-time rail restore does not rewrite the preference");
+	assert.ok(appJs.includes("chatInitials("), "rail buttons are labelled with chatInitials");
+	assert.ok(appJs.includes('"rail-chat"'), "rail buttons carry the rail-chat class");
+	assert.ok((appJs.match(/if \(railOn\) return;/g) ?? []).length >= 2, "both splitter handlers early-return in rail");
+	const applyStart = appJs.indexOf("function applyRail(on, save)");
+	assert.ok(applyStart >= 0, "applyRail is defined");
+	const applyBody = appJs.slice(applyStart, appJs.indexOf("\n}\n", applyStart));
+	assert.ok(applyBody.includes("setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false)"), "expanding restores the saved expanded width");
+	assert.doesNotMatch(applyBody, /localStorage\.setItem\(CHAT_WIDTH_KEY/, "applyRail never writes the saved chatsWidth (it survives a rail round-trip)");
+	const kAt = appJs.indexOf('e.key.toLowerCase() === "k"');
+	assert.ok(kAt >= 0, "the Ctrl+K branch exists");
+	const expandAt = appJs.indexOf("applyRail(false)", kAt);
+	const focusAt = appJs.indexOf("chatSearch.focus()", kAt);
+	assert.ok(expandAt > kAt && focusAt > expandAt, "Ctrl+K expands the rail (applyRail(false)) before focusing the search box");
+});
