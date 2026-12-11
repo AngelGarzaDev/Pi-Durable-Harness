@@ -43,6 +43,18 @@ test("the delegates switch keeps other settings.json keys", () => {
 	assert.deepEqual(saved.delegates, { "3": { on: false } });
 });
 
+test("maxRunning reads the global Max subagents setting, defaulting when absent or invalid", () => {
+	const dir = mkdtempSync(join(tmpdir(), "delegates-"));
+	const d = new DelegateSettings(dir);
+	assert.equal(d.maxRunning(), 4, "absent = the default cap");
+	writeFileSync(join(dir, "settings.json"), JSON.stringify({ maxSubagents: 2 }));
+	assert.equal(d.maxRunning(), 2, "the saved General setting is the cap");
+	writeFileSync(join(dir, "settings.json"), JSON.stringify({ maxSubagents: 0 }));
+	assert.equal(d.maxRunning(), 4, "an invalid saved value falls back to the default");
+	writeFileSync(join(dir, "settings.json"), JSON.stringify({ maxSubagents: 33 }));
+	assert.equal(d.maxRunning(), 4, "an over-cap saved value falls back to the default");
+});
+
 test("the Chat options Delegates checkbox starts checked and shows on unless explicitly false", () => {
 	const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 	assert.ok(html.includes('id="delegates" checked'), "the Delegates checkbox is checked by default in the page");
