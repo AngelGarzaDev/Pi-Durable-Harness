@@ -5,9 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { usageTotals, contextTokens, chatStats, type StatsEntry } from "../src/chat-stats.ts";
+import { usageTotals, contextTokens, chatStats, lastOutputTps, type StatsEntry } from "../src/chat-stats.ts";
 import { EMERGENCY_AT, GENTLE_AT } from "../src/billion-context/nudge.ts";
-import { chatStatsText, formatTokens, cacheHitRate, contextLevel } from "../public/chat-stats-view.js";
+import { chatStatsText, formatTokens, formatTps, cacheHitRate, contextLevel } from "../public/chat-stats-view.js";
 
 const usage = (over: Record<string, number> = {}) => ({
 	input: 1000, output: 200, cacheRead: 800, cacheWrite: 100, totalTokens: 2100,
@@ -44,6 +44,11 @@ const assistant = (totalTokens: number) => ({
 	api: "anthropic-messages", provider: "anthropic", model: "claude-x", timestamp: 2, stopReason: "stop",
 	usage: { ...usage(), totalTokens },
 });
+const timedAssistant = (output: number, durationMs?: number) => ({
+	...assistant(1000),
+	usage: { ...usage(), output },
+	...(durationMs === undefined ? {} : { durationMs }),
+});
 
 test("contextTokens anchors on the newest assistant usage", () => {
 	const entries = [
@@ -71,18 +76,65 @@ test("contextTokens is null with no messages", () => {
 	assert.equal(contextTokens([{ model: [] }]), null);
 });
 
+test("lastOutputTps uses the newest completed response with a usable duration", () => {
+	const entries = [
+		{ model: [timedAssistant(100, 1000)] },
+		{ model: [timedAssistant(400, 2000)] },
+	] as unknown as StatsEntry[];
+	assert.deepEqual(lastOutputTps(entries), { outputTps: 200, outputTokens: 400, durationMs: 2000 });
+});
+
+test("lastOutputTps skips pending, zero-output and undated newer messages", () => {
+	const entries = [
+		{ model: [timedAssistant(212, 5000)] },
+		{ model: [user("follow-up")] },
+		{ model: [timedAssistant(999)] },
+		{ model: [timedAssistant(0, 1000)] },
+	] as unknown as StatsEntry[];
+	const rate = lastOutputTps(entries);
+	assert.ok(rate);
+	assert.ok(Math.abs(rate.outputTps - 42.4) < 1e-9, `rate ${rate.outputTps}`);
+	assert.equal(rate.outputTokens, 212);
+	assert.equal(rate.durationMs, 5000);
+});
+
+test("lastOutputTps is null when no completed response qualifies", () => {
+	assert.equal(lastOutputTps(undefined), null);
+	assert.equal(lastOutputTps([]), null);
+	assert.equal(lastOutputTps([{ model: [user("hi")] }] as unknown as StatsEntry[]), null);
+	assert.equal(lastOutputTps([{ model: [assistant(1000)] }] as unknown as StatsEntry[]), null);
+	for (const durationMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+		assert.equal(lastOutputTps([{ model: [timedAssistant(100, durationMs)] }] as unknown as StatsEntry[]), null, `durationMs ${durationMs}`);
+	}
+	const malformed = timedAssistant(100, 1000) as unknown as Record<string, unknown>;
+	malformed.usage = { ...(malformed.usage as Record<string, unknown>), output: "100" };
+	assert.equal(lastOutputTps([{ model: [malformed] }] as unknown as StatsEntry[]), null);
+});
+
 test("chatStats combines totals, context estimate and limits", () => {
 	const docs = { "pi.usage": { models: { "anthropic/claude-x": usage() } } };
 	const entries = [{ model: [assistant(50_000)] }] as unknown as StatsEntry[];
 	const s = chatStats(docs, entries, 100_000, 1_000_000);
 	assert.equal(s.input, 1000);
 	assert.equal(s.contextTokens, 50_000);
+	assert.equal(s.outputTps, null);
+	assert.equal(s.lastOutputTokens, 0);
+	assert.equal(s.lastDurationMs, 0);
 	assert.equal(s.contextLimit, 100_000);
 	assert.equal(s.contextWindow, 1_000_000);
 	// The footer colours follow the nudge levels: the payload carries the nudge.ts constants themselves,
 	// so retuning GENTLE_AT/EMERGENCY_AT there retunes the colours (this fails if they are ever hardcoded).
 	assert.equal(s.nudgeGentle, GENTLE_AT);
 	assert.equal(s.nudgeEmergency, EMERGENCY_AT);
+});
+
+test("chatStats carries the last response rate behind the footer tok/s", () => {
+	const docs = { "pi.usage": { models: { "anthropic/claude-x": usage() } } };
+	const entries = [{ model: [timedAssistant(212, 5000)] }] as unknown as StatsEntry[];
+	const s = chatStats(docs, entries, 100_000, 1_000_000);
+	assert.ok(s.outputTps !== null && Math.abs(s.outputTps - 42.4) < 1e-9, `outputTps ${s.outputTps}`);
+	assert.equal(s.lastOutputTokens, 212);
+	assert.equal(s.lastDurationMs, 5000);
 });
 
 test("formatTokens follows Pi's k/M formatting", () => {
@@ -92,6 +144,17 @@ test("formatTokens follows Pi's k/M formatting", () => {
 	assert.equal(formatTokens(12345), "12k");
 	assert.equal(formatTokens(1234567), "1.2M");
 	assert.equal(formatTokens(12345678), "12M");
+});
+
+test("formatTps uses one decimal under 10 tok/s and whole tok/s above it", () => {
+	assert.equal(formatTps(0.94), "0.9");
+	assert.equal(formatTps(9.94), "9.9");
+	assert.equal(formatTps(10.4), "10");
+	assert.equal(formatTps(59.6), "60");
+	assert.equal(formatTps("12"), "12");
+	for (const bad of [null, undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, "fast"]) {
+		assert.equal(formatTps(bad), null, `tps ${String(bad)}`);
+	}
 });
 
 test("cacheHitRate is cacheRead over billed prompt tokens, null at zero", () => {
@@ -121,6 +184,29 @@ test("chatStatsText renders the Pi-style parts and omits zero ones", () => {
 	assert.match(shown.title, /Context ~12k of 200k limit \(model window 1\.0M\)/);
 	assert.match(shown.title, /Input 1,234/);
 	assert.match(shown.title, /Cost \$0\.420/);
+	assert.doesNotMatch(shown.text, /tok\/s/, "no rate segment without a completed-response rate");
+	assert.doesNotMatch(shown.title, /Last response/);
+});
+
+test("chatStatsText appends tok/s after cost and explains it in the tooltip", () => {
+	const shown = chatStatsText({
+		input: 1000, output: 212, cacheRead: 0, cacheWrite: 0, costUsd: 0.01,
+		contextTokens: 50_000, contextLimit: 100_000, contextWindow: 1_000_000,
+		outputTps: 42.4, lastOutputTokens: 212, lastDurationMs: 5000,
+	});
+	assert.ok(shown);
+	assert.match(shown.text, /\$0\.010 42 tok\/s ctx 50\.0% of 100k/);
+	assert.match(shown.title, /Last response 212 tok in 5\.0s · 42 tok\/s/);
+});
+
+test("chatStatsText keeps a bare tok/s tooltip when the detail fields are absent", () => {
+	const shown = chatStatsText({
+		input: 1000, output: 100, cacheRead: 0, cacheWrite: 0, costUsd: 0,
+		contextTokens: null, contextLimit: 100_000, contextWindow: 0, outputTps: 12.2,
+	});
+	assert.ok(shown);
+	assert.match(shown.text, /12 tok\/s$/);
+	assert.match(shown.title, /Last response 12 tok\/s$/);
 });
 
 test("chatStatsText shows nothing until there is usage or context", () => {
