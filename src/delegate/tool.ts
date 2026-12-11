@@ -6,13 +6,24 @@
 // everything the parent removed stays removed. The one removal is this `delegate` extension
 // itself: subagents cannot create subagents (no inception). Its file/shell tools run in the
 // runner via the same RemoteExecutionEnv as the parent, so no new credentials.
-import { AgentDoc, configure, defineExtension, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
+import { AgentDoc, configure, defineExtension, defineSignal, defineTask, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
+import type { ConversationId, TaskRecord, TaskRuntime, Tx } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
-import { obj, oneOf, str } from "@earendil-works/pi-schema";
+import { bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { DELEGATE_ROLE_SPECS, DELEGATE_ROLES, delegateRoleSpec } from "./roles.js";
 
 export const DELEGATE_TOOL_NAME = "delegate";
+export const DELEGATE_WAIT_TOOL_NAME = "delegate_wait";
+export const DELEGATE_CANCEL_TOOL_NAME = "delegate_cancel";
 export const DELEGATE_EXTENSION = "delegate";
+/** Anchor/reporter task kinds for background runs (Phase 2). The anchor tasks are the run registry. */
+export const DELEGATE_ANCHOR_TASK = "delegate-anchor";
+export const DELEGATE_REPORTER_TASK = "delegate-reporter";
+/** How often delegate_wait re-checks its anchor while parked. The reporter still delivers promptly. */
+export const DELEGATE_WAIT_POLL_MS = 1000;
+/** `delegate_cancel` delivers this to the run's anchor task (early signals are kept until it sleeps). */
+export const DelegateCancelledSignal = defineSignal({ name: "delegate.cancelled", version: 1, schema: obj({ runId: str({ minLength: 1 }) }) });
 /** Inline answer cap (owner decision m00159): head plus a pointer to the full child transcript. */
 export const DELEGATE_MAX_ANSWER_CHARS = 12000;
 export const DELEGATE_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
@@ -23,6 +34,46 @@ export interface DelegateToolOptions {
 	onChildCreated?: (childId: string, parentId: string) => void;
 	/** Hard deadline per delegate run. Default 10 minutes (owner decision). Tests inject small values. */
 	timeoutMs?: number;
+	/**
+	 * The global cap on simultaneously running subagents (Settings > General > "Max subagents").
+	 * A number, or a getter re-read at each spawn (the harness passes DelegateSettings.maxRunning so
+	 * saving the setting applies at once). Default: the settings default (4) via DEFAULT_MAX_SUBAGENTS.
+	 */
+	maxSubagents?: number | (() => number);
+}
+
+/**
+ * In-process count of subagents currently running (foreground parked calls and background runs),
+ * across all chats. A spawn whose key is already held (a replay-safe rerun) reuses its slot; a
+ * spawn at the cap is refused. The harness installs this extension once per process, so one
+ * limiter per install is the app-wide count. A restart starts at zero even if children from
+ * before it are still finishing — the cap is a spawn gate, not an after-restart invariant.
+ */
+export class DelegateLimiter {
+	private held = new Set<string>();
+	constructor(private readonly max: () => number) {}
+	/** Take a slot for `key`. False when the cap is already reached by other runs. */
+	tryAcquire(key: string): boolean {
+		if (this.held.has(key)) return true;
+		if (this.held.size >= normalizeMaxSubagents(this.max())) return false;
+				this.held.add(key);
+		return true;
+	}
+	release(key: string): void {
+		this.held.delete(key);
+	}
+	get size(): number {
+		return this.held.size;
+	}
+}
+
+function normalizeMaxSubagents(value: number | undefined): number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : 4;
+}
+
+/** The refusal a spawn over the cap gets: an error result the model can act on (wait, retry, or do it itself). */
+export function delegateLimitText(limit: number, running: number): string {
+	return `Maximum subagents running (${limit}) reached: ${running} subagent(s) are already running. Wait for one to finish (delegate_wait), or do this work yourself, then retry.`;
 }
 
 type ParkCheckpoint = { childId: number | string; deadline: number };
@@ -65,8 +116,79 @@ function textResult(text: string, isError: boolean, structuredOutput: { [key: st
 	return { output: [{ type: "text" as const, text }], isError, structuredOutput, ...(details ? { details } : {}) };
 }
 
-export function createDelegateTool(options: DelegateToolOptions = {}) {
+/** Cap an answer for inline return, naming the child chat that holds the full text. */
+function capAnswer(answer: string, childId: number | string): string {
+	return answer.length > DELEGATE_MAX_ANSWER_CHARS
+		? `${answer.slice(0, DELEGATE_MAX_ANSWER_CHARS)}\n…[truncated ${answer.length - DELEGATE_MAX_ANSWER_CHARS} chars; full answer is in child chat ${childId}]`
+		: answer;
+}
+
+/** One background run, as stored in its anchor task's input and terminal outcome. */
+export interface DelegateRunResult {
+	runId: string;
+	agent: string;
+	/** done | timeout | cancelled | the child's settled status (aborted, ...). */
+	status: string;
+	conversationId?: number | string;
+	answer?: string;
+	reason?: string;
+}
+
+type DelegateAnchorInput = { runId: string; agent: string; task: string; deadline: number };
+type DelegateAnchorState = { phase: "start" } | { phase: "wait"; childId: number | string; cancelled: boolean };
+type DelegateReporterInput = DelegateRunResult;
+
+/** The follow-up text a reporter posts into the parent chat when a background run ends. */
+export function delegateReportText(result: DelegateRunResult): string {
+	const child = result.conversationId !== undefined ? `, child chat ${result.conversationId}` : "";
+	if (result.status === "done") return `[Background subagent ${result.agent} finished] Run ${result.runId}${child}.\n\n${result.answer ?? "(it returned an empty answer)"}`;
+	return `[Background subagent ${result.agent} ${result.status}] Run ${result.runId}${child}.${result.reason ? ` ${result.reason}` : ""}`;
+}
+
+/** The text delegate_wait returns for a finished run. */
+export function delegateWaitText(result: DelegateRunResult): string {
+	if (result.status === "done") return result.answer && result.answer.length > 0 ? result.answer : `(delegate ${result.agent} returned an empty answer)`;
+	const child = result.conversationId !== undefined ? ` Its transcript is child chat ${result.conversationId}.` : "";
+	return `Background delegate ${result.agent} (run ${result.runId}) ended with status ${result.status}${result.reason ? `: ${result.reason}` : ""}.${child}`;
+}
+
+type DelegateApiLike = {
+	conversationId: ConversationId;
+	commit<T>(change: (tx: Tx) => T | Promise<T>, context: Context): Promise<T>;
+};
+
+/** A run's finished result from its anchor record, once the anchor is terminal or completing. */
+function anchorOutcome(record: TaskRecord<JsonValue, JsonValue, JsonValue>): DelegateRunResult | undefined {
+	const state = record.state;
+	if (state.status !== "terminal" && state.status !== "completing") return undefined;
+	const input = record.input as unknown as DelegateAnchorInput;
+	if (state.outcome.status === "completed") return state.outcome.result as unknown as DelegateRunResult;
+	return { runId: input.runId, agent: input.agent, status: state.outcome.status };
+}
+
+/** Find a background run's anchor task in this conversation by runId or child conversation id. */
+async function findAnchor(api: DelegateApiLike, context: Context, runId: string | undefined, childRef: string | undefined): Promise<TaskRecord<JsonValue, JsonValue, JsonValue> | undefined> {
+	const records = await api.commit(async (tx) => (await tx.scanTasks({ kind: DELEGATE_ANCHOR_TASK, conversationId: api.conversationId, order: "descending" }, 100)).items, context);
+	return records.find((record) => {
+		const input = record.input as unknown as DelegateAnchorInput;
+		if (runId !== undefined && input.runId === runId) return true;
+		if (childRef === undefined) return false;
+		const outcome = anchorOutcome(record);
+		if (outcome?.conversationId !== undefined && String(outcome.conversationId) === childRef) return true;
+		const checkpoint = "checkpoint" in record.state ? (record.state.checkpoint as Partial<DelegateAnchorState>) : undefined;
+		return checkpoint?.phase === "wait" && String(checkpoint.childId) === childRef;
+	});
+}
+
+/**
+ * The Phase 2 bundle: the foreground/background `delegate` tool, `delegate_wait`, `delegate_cancel`,
+ * and the anchor+reporter tasks behind background runs — all sharing one limiter and the child-folder
+ * callback, so every spawn path (foreground park, background anchor) draws from the same global cap.
+ */
+export function createDelegateTools(options: DelegateToolOptions = {}) {
 	const timeoutMs = options.timeoutMs ?? DELEGATE_DEFAULT_TIMEOUT_MS;
+	const limiter = new DelegateLimiter(() => (typeof options.maxSubagents === "function" ? options.maxSubagents() : options.maxSubagents ?? 4));
+	const maxNow = () => normalizeMaxSubagents(typeof options.maxSubagents === "function" ? options.maxSubagents() : options.maxSubagents ?? 4);
 
 	async function abortChild(api: { conversation: (id: never, ctx: never) => Promise<{ abort: (ctx: never) => Promise<unknown> } | undefined> }, childId: number | string, context: never) {
 		try {
@@ -77,7 +199,144 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 		}
 	}
 
-	return defineTool({
+	const bgKey = (parentId: number | string, runId: string) => `bg:${parentId}:${runId}`;
+
+	async function abortChildConversation(runtime: TaskRuntime<DelegateAnchorInput, DelegateAnchorState, DelegateRunResult, object>, childId: number | string, context: Context) {
+		try {
+			const child = await runtime.conversation(childId as never, context);
+			await child?.abort(context);
+		} catch {
+			// Best effort, as in the foreground timeout: a stuck child must not block the anchor.
+		}
+	}
+
+	// The reporter: posts a finished background run's capped answer back into the parent chat as a
+	// follow-up input, in the same commit that ends it (requestId-deduped, so a restart cannot send twice).
+	const reporterTask = defineTask<DelegateReporterInput, { phase: "report" }, { reported: boolean }, object>({
+		name: DELEGATE_REPORTER_TASK,
+		version: 1,
+		initial: () => ({ phase: "report" }),
+		phases: {
+			report: async (task, runtime, context) => {
+				const handle = (await runtime.conversation(runtime.conversationId, context))!;
+				await runtime.commit(async (tx) => {
+					await handle.admit(tx, { type: "input", content: delegateReportText(task.input), whenBusy: "followUp", requestId: `delegate-report:${task.input.runId}` });
+					return { status: "terminal" as const, outcome: { status: "completed" as const, result: { reported: true } } };
+				}, context);
+			},
+		},
+		abort: async (_task, runtime, context) => {
+			await runtime.commit(() => ({ status: "terminal" as const, outcome: { status: "aborted" as const, reason: "delegate reporter aborted" } }), context).catch(() => {});
+		},
+	});
+
+	/** End an anchor run: free its limiter slot, hand the result to a reporter, and go terminal with it. */
+	async function finishAnchor(runtime: TaskRuntime<DelegateAnchorInput, DelegateAnchorState, DelegateRunResult, object>, context: Context, result: DelegateRunResult) {
+		limiter.release(bgKey(runtime.conversationId, result.runId));
+		await runtime.commit(async (tx) => {
+			await tx.createTask(reporterTask, { ...result }, { ownership: { kind: "conversation" }, conversationId: runtime.conversationId, background: true });
+			return { status: "terminal" as const, outcome: { status: "completed" as const, result } };
+		}, context);
+	}
+
+	// The anchor: a conversation-owned background task in the parent chat that owns the child
+	// conversation, so the child survives the parent's ordinary Stop and idle waits (example-22
+	// pattern). It sleeps on the child's settlement, a cancel signal, or the deadline, then reports.
+	const anchorTask = defineTask<DelegateAnchorInput, DelegateAnchorState, DelegateRunResult, object>({
+		name: DELEGATE_ANCHOR_TASK,
+		version: 1,
+		initial: () => ({ phase: "start" }),
+		phases: {
+			start: async (task, runtime, context) => {
+				const input = task.input;
+				// A cancel that arrived before this phase ran (early signal) ends the run with no child.
+				const cancelledEarly = await runtime.readSignal(DelegateCancelledSignal, input.runId, context);
+				if (cancelledEarly?.kind === "value") {
+					await finishAnchor(runtime, context, { runId: input.runId, agent: input.agent, status: "cancelled", reason: "Cancelled before the subagent started." });
+					return;
+				}
+				if (runtime.now() >= input.deadline) {
+					await finishAnchor(runtime, context, { runId: input.runId, agent: input.agent, status: "timeout", reason: "Timed out before the subagent started." });
+					return;
+				}
+				const spec = delegateRoleSpec(input.agent);
+				if (!spec) {
+					await finishAnchor(runtime, context, { runId: input.runId, agent: input.agent, status: "invalid", reason: `Unknown delegate role "${input.agent}".` });
+					return;
+				}
+				// runtime.commit's callback returns the NEXT TASK STATE (or undefined to leave it unchanged) —
+				// capture read results outside instead of returning them, or the stored state loses its status.
+				let childId!: number | string;
+				await runtime.commit(async (tx) => {
+					const existing = (await tx.scanConversations({ ownerTaskId: runtime.taskId }, 1)).items[0];
+					if (existing !== undefined) { childId = existing.id as number | string; return undefined; }
+					const created = await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } });
+					const copied = (await tx.doc(AgentDoc, created.id)).extensions;
+					await configure(tx, created.id, { extensions: selectionWithoutDelegate(copied), instructions: spec.prompt, maxTurns: spec.maxTurns });
+					childId = created.id as number | string;
+					return undefined;
+				}, context);
+				options.onChildCreated?.(String(childId), String(runtime.conversationId));
+				const request = { type: "input", content: input.task, requestId: `delegate-bg:${input.runId}`, notify: { taskId: runtime.taskId, key: SETTLED_KEY } } as const;
+				await (await runtime.conversation(childId as never, context))!.submit(request, context);
+				await runtime.commit(() => ({ status: "sleeping" as const, signals: [SubmissionSettled.key(SETTLED_KEY), DelegateCancelledSignal.key(input.runId)], until: input.deadline, checkpoint: { phase: "wait" as const, childId, cancelled: false } }), context);
+			},
+			wait: async (task, runtime, context) => {
+				const input = task.input;
+				const childId = task.state.checkpoint.childId;
+				const settled = await runtime.readSignal(SubmissionSettled, SETTLED_KEY, context);
+				const cancelledNow = task.state.checkpoint.cancelled ? undefined : await runtime.readSignal(DelegateCancelledSignal, input.runId, context);
+				const cancelled = task.state.checkpoint.cancelled || cancelledNow?.kind === "value";
+				if (settled?.kind !== "value") {
+					if (cancelled && !task.state.checkpoint.cancelled) {
+						// Cancel woke us: abort the child (fire-and-forget, as the foreground timeout does)
+						// and sleep again on the settlement, flagged cancelled, until the deadline.
+						void abortChildConversation(runtime, childId, context);
+						await runtime.commit(() => ({ status: "sleeping" as const, signals: [SubmissionSettled.key(SETTLED_KEY)], until: input.deadline, checkpoint: { phase: "wait" as const, childId, cancelled: true } }), context);
+						return;
+					}
+					// Deadline expiry (or a cancel whose child never settled by the deadline).
+					void abortChildConversation(runtime, childId, context);
+					await finishAnchor(runtime, context, cancelled
+						? { runId: input.runId, agent: input.agent, status: "cancelled", conversationId: childId, reason: "Cancelled; the subagent did not settle before the deadline." }
+						: { runId: input.runId, agent: input.agent, status: "timeout", conversationId: childId, reason: `Timed out after ${Math.round(timeoutMs / 1000)}s and was aborted.` });
+					return;
+				}
+				const settledRecord = settled.value as { status: string; reason?: string };
+				if (cancelled) {
+					await finishAnchor(runtime, context, { runId: input.runId, agent: input.agent, status: "cancelled", conversationId: childId, reason: settledRecord.reason ? `Cancelled (${settledRecord.reason}).` : "Cancelled." });
+					return;
+				}
+				if (settledRecord.status !== "done") {
+					await finishAnchor(runtime, context, { runId: input.runId, agent: input.agent, status: settledRecord.status, conversationId: childId, reason: settledRecord.reason });
+					return;
+				}
+				let answer = "";
+				await runtime.commit(async (tx) => {
+					const page = await tx.scanEntries({ conversationId: childId as never, order: "descending" }, 40);
+					for (const e of page.items) {
+						const m = (e as { model?: unknown }).model;
+						if (Array.isArray(m) && (m[0] as { role?: string })?.role === "assistant") { answer = assistantText(m); break; }
+					}
+					return undefined;
+				}, context);
+				await finishAnchor(runtime, context, { runId: input.runId, agent: input.agent, status: "done", conversationId: childId, answer: capAnswer(answer, childId) });
+			},
+		},
+		abort: async (task, runtime, context) => {
+			const input = task.input;
+			const childId = task.state.checkpoint.phase === "wait" ? task.state.checkpoint.childId : undefined;
+			const result: DelegateRunResult = { runId: input.runId, agent: input.agent, status: "cancelled", ...(childId !== undefined ? { conversationId: childId } : {}), reason: "Background delegate anchor aborted." };
+			try {
+				await finishAnchor(runtime, context, result);
+			} catch {
+				limiter.release(bgKey(runtime.conversationId, input.runId));
+				await runtime.commit(() => ({ status: "terminal" as const, outcome: { status: "completed" as const, result } }), context).catch(() => {});
+			}
+		},
+	});
+
+	const delegateTool = defineTool({
 		name: DELEGATE_TOOL_NAME,
 		// Order matters (DG2): benefit first, roles, behaviour, the parallel rule (with its cost
 		// phrase) in the middle, and the self-contained-task rule last — the cost warning must not
@@ -87,6 +346,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 			`Roles (agent):\n${DELEGATE_ROLES.map((role) => `- ${role}: ${DELEGATE_ROLE_SPECS[role].summary}`).join("\n")}\n\n` +
 			`This chat waits for the answer, up to ${Math.round(timeoutMs / 60000)} minutes. The answer comes back inline (capped at ${DELEGATE_MAX_ANSWER_CHARS.toLocaleString("en-US")} characters); the full transcript stays in the subagent's own chat. The subagent works in the same workspace folder and inherits this chat's tools and permissions exactly, except it cannot create subagents of its own.\n\n` +
 			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together. Each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.\n\n" +
+			"Background option: pass background:true to start the subagent without waiting. The call returns straight away with a run id, the subagent keeps running while you work, and its answer is posted back into this chat as a follow-up when it finishes. Use delegate_wait(runId) to block for one run's answer, and delegate_cancel(runId) to stop one. If you wait for a run, the posted follow-up repeats the same answer — account for it once.\n\n" +
 			"The subagent cannot see this conversation, so put everything it needs in task: the goal, the file paths, the constraints and what to report back.",
 		// DG3: agent is an enum of the roles. Checked against the installed pi-ai validator:
 		// an out-of-enum value fails with `agent: expected one of [...]`, a clear error result
@@ -100,9 +360,13 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				minLength: 1,
 				description: "The self-contained brief: goal, file paths, constraints and what to return. The subagent sees nothing else.",
 			}),
+			background: opt(bool({
+				description: "Start in the background and return immediately with a run id; the answer is posted back into this chat when the subagent finishes (or use delegate_wait). Omit for the usual foreground call that waits for the answer.",
+			})),
 		}),
 		replay: "safe",
 		async execute(args, api, context) {
+			const fgKey = `fg:${api.taskId}`;
 			const spec = delegateRoleSpec(args.agent);
 			if (!spec)
 				return textResult(
@@ -117,6 +381,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 					const settled = done.value as { status: string; reason?: string };
 					const childId = parked.childId;
 					if (settled.status !== "done") {
+						limiter.release(fgKey);
 						return textResult(
 							`Delegate ${spec.role} did not answer (status ${settled.status}${settled.reason ? `: ${settled.reason}` : ""}). Its transcript is child chat ${childId}.`,
 							true,
@@ -132,10 +397,8 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 						}
 						return "";
 					}, context);
-					const capped =
-						answer.length > DELEGATE_MAX_ANSWER_CHARS
-							? `${answer.slice(0, DELEGATE_MAX_ANSWER_CHARS)}\n…[truncated ${answer.length - DELEGATE_MAX_ANSWER_CHARS} chars; full answer is in child chat ${childId}]`
-							: answer;
+					const capped = capAnswer(answer, childId);
+					limiter.release(fgKey);
 					return textResult(capped || `(delegate ${spec.role} returned an empty answer)`, false, {
 						agent: spec.role,
 						status: "done",
@@ -147,6 +410,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 					// Fire-and-forget: aborting waits for the child run to settle, and a child stuck in a
 					// model request that ignores abort would otherwise block the timeout result forever.
 					void abortChild(api as never, parked.childId, context as never);
+					limiter.release(fgKey);
 					return textResult(
 						`Delegate ${spec.role} timed out after ${Math.round(timeoutMs / 1000)}s and was aborted. Its partial transcript is child chat ${parked.childId}.`,
 						true,
@@ -158,8 +422,34 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				return { kind: "sleep" as const, signals: [SubmissionSettled.key(SETTLED_KEY)], until: parked.deadline, checkpoint: parked };
 			}
 
+			if (args.background) {
+				const runId = `run-${api.callId}`;
+				const key = bgKey(api.conversationId, runId);
+				if (!limiter.tryAcquire(key)) {
+					return textResult(delegateLimitText(maxNow(), limiter.size), true, { agent: spec.role, status: "limit", limit: maxNow(), running: limiter.size, background: true, runId });
+				}
+				try {
+					const anchorId = await api.createTask(anchorTask, { runId, agent: spec.role, task: args.task, deadline: api.now() + timeoutMs }, { ownership: { kind: "conversation" }, background: true, key: "anchor" }, context);
+					const details = { agent: spec.role, status: "running", background: true, runId, anchorTaskId: Number(anchorId), task: capDetailTask(args.task) };
+					await api.details(details, context);
+					return textResult(
+						`Background delegate ${spec.role} started (run ${runId}). It keeps running while you work; its answer will be posted back into this chat as a follow-up when it finishes. Use delegate_wait with runId "${runId}" to block for the answer instead, or delegate_cancel with that runId to stop it.`,
+						false,
+						{ agent: spec.role, status: "running", background: true, runId, anchorTaskId: Number(anchorId) },
+						details,
+					);
+				} catch (error) {
+					limiter.release(key);
+					throw error;
+				}
+			}
+			if (!limiter.tryAcquire(fgKey)) {
+				return textResult(delegateLimitText(maxNow(), limiter.size), true, { agent: spec.role, status: "limit", limit: maxNow(), running: limiter.size });
+			}
 			const parentId = String(api.conversationId);
-			const childId = await api.commit(async (tx) => {
+			let childId: number | string;
+			try {
+			childId = await api.commit(async (tx) => {
 				const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
 				if (existing !== undefined) return existing.id;
 				const created = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
@@ -174,6 +464,10 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				});
 				return created.id;
 			}, context);
+			} catch (error) {
+				limiter.release(fgKey);
+				throw error;
+			}
 			options.onChildCreated?.(String(childId), parentId);
 			// UI visibility: the spawn-time details ride the live tool slot while the child runs (the server
 			// turns sleeping slots into the running-subagents strip) and become the result details when the
@@ -193,9 +487,76 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 		},
 		async cancel(_args, api, context) {
 			const parked = api.checkpoint as ParkCheckpoint | undefined;
+			limiter.release(`fg:${api.taskId}`);
 			if (parked) await abortChild(api as never, parked.childId, context as never);
 		},
 	});
+
+	const runParams = {
+		runId: opt(str({ minLength: 1, description: "The background run id from the delegate call's result (e.g. run-<call id>)." })),
+		conversationId: opt(str({ minLength: 1, description: "The background subagent's child chat id, instead of the run id." })),
+	};
+
+	function runRef(args: { runId?: string; conversationId?: string }): { runId?: string; conversationId?: string } {
+		return { runId: args.runId, conversationId: args.conversationId };
+	}
+
+	const waitTool = defineTool({
+		name: DELEGATE_WAIT_TOOL_NAME,
+		description: "Block until a background delegate run finishes and return its answer (the same capped answer the reporter posts back into this chat). Pass the runId from the background delegate call's result, or the child conversationId. Parks until the run ends or its deadline passes.",
+		parameters: obj(runParams),
+		replay: "safe",
+		async execute(args, api, context) {
+			const { runId, conversationId } = runRef(args);
+			if (runId === undefined && conversationId === undefined)
+				return textResult("delegate_wait needs runId (from the background delegate result) or conversationId (the child chat id).", true, { status: "invalid" });
+			const record = await findAnchor(api, context, runId, conversationId);
+			if (!record)
+				return textResult(`No background delegate run ${runId !== undefined ? `"${runId}" ` : ""}in this chat. Background runs are started with delegate background:true; the run id is in that call's result.`, true, { status: "not_found", ...(runId !== undefined ? { runId } : {}) });
+			const input = record.input as unknown as DelegateAnchorInput;
+			const result = anchorOutcome(record);
+			if (result) {
+				const details: { [key: string]: JsonValue } = { agent: result.agent, status: result.status, background: true, runId: result.runId };
+				if (result.conversationId !== undefined) details.conversationId = result.conversationId;
+				return textResult(delegateWaitText(result), result.status !== "done", details, details);
+			}
+			const checkpoint = "checkpoint" in record.state ? (record.state.checkpoint as Partial<DelegateAnchorState>) : undefined;
+			const childId = checkpoint?.phase === "wait" ? checkpoint.childId : undefined;
+			if (api.now() >= input.deadline)
+				return textResult(`Background delegate ${input.agent} (run ${input.runId}) has not finished by its deadline and is being aborted.${childId !== undefined ? ` Its partial transcript is child chat ${childId}.` : ""}`, true, { agent: input.agent, status: "timeout", background: true, runId: input.runId, ...(childId !== undefined ? { conversationId: childId } : {}) });
+			return { kind: "sleep" as const, until: Math.min(api.now() + DELEGATE_WAIT_POLL_MS, input.deadline), checkpoint: { runId: input.runId } };
+		},
+	});
+
+	const cancelTool = defineTool({
+		name: DELEGATE_CANCEL_TOOL_NAME,
+		description: "Stop a background delegate run: signals its anchor, which aborts the subagent; the run then reports as cancelled (delegate_wait returns once it has ended). Pass the runId from the background delegate call's result, or the child conversationId.",
+		parameters: obj(runParams),
+		replay: "safe",
+		async execute(args, api, context) {
+			const { runId, conversationId } = runRef(args);
+			if (runId === undefined && conversationId === undefined)
+				return textResult("delegate_cancel needs runId (from the background delegate result) or conversationId (the child chat id).", true, { status: "invalid" });
+			const record = await findAnchor(api, context, runId, conversationId);
+			if (!record)
+				return textResult(`No background delegate run ${runId !== undefined ? `"${runId}" ` : ""}in this chat. Nothing was cancelled.`, true, { status: "not_found", ...(runId !== undefined ? { runId } : {}) });
+			const input = record.input as unknown as DelegateAnchorInput;
+			const result = anchorOutcome(record);
+			if (result)
+				return textResult(`Background delegate ${result.agent} (run ${result.runId}) already finished with status ${result.status}; nothing to cancel.`, result.status !== "done", { agent: result.agent, status: result.status, background: true, runId: result.runId });
+			await api.commit(async (tx) => {
+				await tx.signal(record.id, DelegateCancelledSignal, input.runId, { runId: input.runId });
+			}, context);
+			return textResult(`Cancellation requested for background delegate ${input.agent} (run ${input.runId}). Its anchor will abort the subagent and report it as cancelled; delegate_wait with runId "${input.runId}" returns once that has happened.`, false, { agent: input.agent, status: "cancelling", background: true, runId: input.runId });
+		},
+	});
+
+	return { tools: [delegateTool, waitTool, cancelTool], tasks: [anchorTask, reporterTask], delegateTool, waitTool, cancelTool };
+}
+
+/** The foreground/background `delegate` tool on its own (the bundle's tasks/tools are in createDelegateTools). */
+export function createDelegateTool(options: DelegateToolOptions = {}) {
+	return createDelegateTools(options).delegateTool;
 }
 
 /** Removing this stub from a conversation switches delegates off there (same pattern as mcpStub). */

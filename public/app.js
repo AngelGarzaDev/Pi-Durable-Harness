@@ -1604,6 +1604,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatSett
 const modelSelect = document.getElementById("model");
 const limitInput = document.getElementById("limit");
 const maxTurnsInput = document.getElementById("maxturns");
+const maxSubagentsInput = document.getElementById("maxsubagents");
 const settingsMsg = document.getElementById("settings-msg");
 
 // Global settings dialog.
@@ -1901,6 +1902,7 @@ function showSettings(msg) {
 	thinkingSelect.value = msg.settings.thinkingLevel ?? "off";
 	limitInput.value = msg.settings.contextLimit;
 	maxTurnsInput.value = msg.settings.maxTurns;
+	maxSubagentsInput.value = msg.settings.maxSubagents ?? 4;
 	settingsMsg.textContent = "Saved.";
 }
 const thinkingSelect = document.getElementById("thinking");
@@ -1916,6 +1918,7 @@ modelSelect.onchange = () => {
 };
 limitInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
 maxTurnsInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
+maxSubagentsInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
 const instrText = document.getElementById("instrtext");
 const instrMsg = document.getElementById("instrmsg");
 document.getElementById("instrform").onsubmit = (e) => {
@@ -2024,7 +2027,7 @@ document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	settingsMsg.textContent = "Applying…";
 	const parsed = parseModelValue(modelSelect.value);
-	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value) }));
+	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }));
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
