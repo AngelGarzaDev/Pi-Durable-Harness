@@ -26,11 +26,15 @@ export type WorkspaceConfig = {
 	// "Browser": chats in this folder get the browser tool (agent-browser in the runner). Off by default. It also
 	// needs "Orchestrator" on: confined chats never get a browser (Goal 13 decision (b)).
 	browser?: boolean;
+	// "Pushes without asking" ("Allow always"): chats in this folder push non-main branches without an approval
+	// card (main always asks). Off by default. Every chat in the folder inherits it; the app-token reauth
+	// window is needed to change it. Migrated at startup from the legacy per-chat push-allow.json (server.ts).
+	pushWithoutAsking?: boolean;
 };
 
 export type WorkspaceConfigs = Record<string, WorkspaceConfig>;
 
-const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet", "browser"] as const;
+const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet", "browser", "pushWithoutAsking"] as const;
 
 // The names of MCP servers that are switched off for a chat in a folder with this config (`names` = every server name).
 // enabledMcp, when present, wins: every server not in it is off. Otherwise the legacy disabledMcp list applies.
@@ -57,6 +61,7 @@ function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	if (typeof r.orchestrator === "boolean") out.orchestrator = r.orchestrator;
 	if (typeof r.internet === "boolean") out.internet = r.internet;
 	if (typeof r.browser === "boolean") out.browser = r.browser;
+	if (typeof r.pushWithoutAsking === "boolean") out.pushWithoutAsking = r.pushWithoutAsking;
 	if (Array.isArray(r.enabledMcp)) out.enabledMcp = uniqueNames(r.enabledMcp);
 	if (Array.isArray(r.disabledMcp)) {
 		const names = uniqueNames(r.disabledMcp);
@@ -110,6 +115,7 @@ export function checkWorkspaceConfig(
 	if (out.orchestrator !== undefined && typeof out.orchestrator !== "boolean") return { error: "Orchestrator must be on or off." };
 	if (out.internet !== undefined && typeof out.internet !== "boolean") return { error: "Internet access must be on or off." };
 	if (out.browser !== undefined && typeof out.browser !== "boolean") return { error: "Browser must be on or off." };
+	if (out.pushWithoutAsking !== undefined && typeof out.pushWithoutAsking !== "boolean") return { error: "Pushes without asking must be on or off." };
 	if (out.disabledMcp !== undefined && (!Array.isArray(out.disabledMcp) || out.disabledMcp.some((n) => typeof n !== "string"))) {
 		return { error: "Disabled MCP servers must be a list of names." };
 	}
