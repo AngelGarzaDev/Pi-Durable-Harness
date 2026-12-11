@@ -15,10 +15,12 @@
 // the game's next camera (the game is in first person and the mouse turns it).
 //
 // The warp turns the picture and, with "Movement in the warp" ticked in the
-// menu, moves it as the camera walked. A pixel the warp cannot fill is
-// NVIDIA's to fill. There is no guard band.
+// menu, moves it to where the newest camera the game has made stands (the
+// way NVIDIA's plugin does it: the game's next camera, nothing guessed ahead;
+// only in a game whose hand-over of the camera is known). A pixel the warp
+// cannot fill is NVIDIA's to fill. There is no guard band.
 //
-// Four things here are the add-on's own and not NVIDIA's:
+// Five things here are the add-on's own and not NVIDIA's:
 //
 // Drawing ahead (the menu's slider, or Page Up / Page Down; kept in
 // framewarp-ahead.txt next to the add-on; only in a game whose hand-over of
@@ -41,6 +43,14 @@
 //
 // Holding the game's frames back while those extra frames are shown: see
 // g_layer_test.
+//
+// Frame generation under the warp (the menu's box; off unless ticked): the
+// game's DLSS Frame Generation is let run, and every picture it shows is
+// warped, the ones it made too. NVIDIA says Frame Warp is not compatible with
+// Frame Generation; this is an experiment. Generating the frames is NVIDIA's
+// (the game's own nvngx_dlssg.dll); which camera a made picture is warped
+// from, how its aim is spaced, and its picture without the HUD are the
+// add-on's. No extra frames while it runs. See g_fg_test.
 //
 // F10 switches the warp on and off (a high beep: on, a low one: off).
 
@@ -469,6 +479,26 @@ struct Axes
 	Vec3 right, up, fwd;
 };
 
+// `part` of the way from camera `a` to camera `b`, which are not far apart.
+static Axes partway(const Axes &a, const Axes &b, double part)
+{
+	const double rest = 1.0 - part;
+	const auto unit = [](const Vec3 &v) {
+		const double length = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+		return Vec3{v.x / length, v.y / length, v.z / length};
+	};
+	const auto less = [](const Vec3 &v, const Vec3 &along) {
+		const double by = v.x * along.x + v.y * along.y + v.z * along.z;
+		return Vec3{v.x - along.x * by, v.y - along.y * by, v.z - along.z * by};
+	};
+	Axes mid;
+	const auto mix = [&](const Vec3 &u, const Vec3 &v) { return Vec3{u.x * rest + v.x * part, u.y * rest + v.y * part, u.z * rest + v.z * part}; };
+	mid.fwd = unit(mix(a.fwd, b.fwd));
+	mid.right = unit(less(mix(a.right, b.right), mid.fwd));
+	mid.up = unit(less(less(mix(a.up, b.up), mid.fwd), mid.right));
+	return mid;
+}
+
 // The camera turned by `heading` about the world's up and then by `pitch`
 // about its own right (radians; the heading is atan2(fwd.y, fwd.x), the
 // pitch asin(fwd.z)).
@@ -526,12 +556,15 @@ static void world_to_view_at(const Axes &a, const double at[3], float out[16])
 	out[14] = static_cast<float>(-(at[0] * a.fwd.x + at[1] * a.fwd.y + at[2] * a.fwd.z));
 }
 
-// How far a camera has gone since its frame was simulated, at the speed it had then (for a tenth of a second at most).
-static void displaced(const double velocity[3], uint64_t simulated_us, uint64_t now, double out[3])
+// From one place to another, if that is a step: not nothing (a tenth of a millimetre) and not a jump (a metre).
+static bool stepped(const double from[3], const double to[3], double out[3])
 {
-	const double dt = now > simulated_us ? std::min(static_cast<double>(now - simulated_us), 100000.0) : 0.0;
+	const double step[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+	const double far_off = std::sqrt(step[0] * step[0] + step[1] * step[1] + step[2] * step[2]);
+	const bool is = far_off > 1e-4 && far_off < 1.0;
 	for (int i = 0; i < 3; i++)
-		out[i] = velocity[i] * dt;
+		out[i] = is ? step[i] : 0.0;
+	return is;
 }
 
 // A check of the camera's place and of the matrices built from it: the game
@@ -573,6 +606,9 @@ struct Frame
 	// How far ahead of the game's own camera the frame was drawn (heading and pitch, radians; see "Drawing ahead").
 	double lead[2] = {};
 	bool has_lead = false;
+	// Which of the cameras handed over it was drawn with (counted from 1; 0: not known), and where that one stands.
+	uint64_t handed = 0;
+	double handed_pos[3] = {};
 };
 
 // Everything below is under this lock: the game's threads write, the thread
@@ -820,8 +856,19 @@ struct Layer
 	// Not copied yet: the game's own texture, and the state it is in.
 	ID3D12Resource *held = nullptr;
 	uint32_t held_state = 0;
+	// How many times it was tagged and copied.
+	uint64_t tagged = 0;
 };
 static Layer g_hudless, g_ui;
+// The picture without the HUD of each of the game's last frames, by the frame's number: as it stood when the game
+// said it was about to present that frame. (Under frame generation the pictures of a frame are presented by
+// NVIDIA's thread, while the game may have tagged the next frame's already.) (Under the lock.)
+struct Scene
+{
+	uint32_t index = 0xFFFFFFFFu;
+	ComPtr<ID3D12Resource> picture;
+};
+static Scene g_scenes[4];
 static std::atomic<uint64_t> g_layer_copies{0};
 
 // A format a copy can be made in and NVIDIA's runtime can read.
@@ -925,9 +972,29 @@ struct Handed
 {
 	Axes drawn = {};
 	double lead[2] = {};
+	// Where it stands in the game's world.
+	double pos[3] = {};
 };
 static Handed g_handed[16];
 static uint64_t g_handed_count = 0;
+// Movement in the warp. NVIDIA's plugin's way: a frame is warped to the camera the game has made for its next frame,
+// as it is, with nothing guessed ahead. So here: the camera is put where the newest camera the game has handed over
+// stands (a frame or two on from the frame's own). The newest one, which it is (counted from 1), when it came and
+// when a camera last stood somewhere else than the one before it. (A lock of its own, taken last.)
+struct Next
+{
+	uint64_t serial = 0, us = 0, stepped_us = 0;
+	double pos[3] = {};
+};
+static Next g_next;
+static std::mutex g_next_lock;
+// How well the cameras handed over agree with the place Streamline is told for the same frames. (Under g_lock.)
+struct Stood
+{
+	uint64_t found = 0, lost = 0;
+	double sum = 0, most = 0;
+};
+static Stood g_stood;
 struct Ahead
 {
 	uint64_t handed = 0, turned = 0, found = 0, lost = 0;
@@ -999,6 +1066,20 @@ static void *on_set_frame_camera(void *frame, void *camera)
 	handed.drawn = own;
 	handed.lead[0] = lead[0];
 	handed.lead[1] = lead[1];
+	// Where the camera stands: before its turn, three whole numbers of 1/131072 of a metre.
+	int32_t whole[3];
+	memcpy(whole, static_cast<uint8_t *>(frame) + 0x330, sizeof(whole));
+	for (int i = 0; i < 3; i++)
+		handed.pos[i] = whole[i] / 131072.0;
+	{
+		std::lock_guard<std::mutex> hold(g_next_lock);
+		double step[3];
+		if (g_next.serial != 0 && stepped(g_next.pos, handed.pos, step))
+			g_next.stepped_us = now;
+		g_next.serial = g_handed_count;
+		g_next.us = now;
+		memcpy(g_next.pos, handed.pos, sizeof(g_next.pos));
+	}
 	g_ahead.handed++;
 	if (lead[0] != 0 || lead[1] != 0)
 	{
@@ -1218,17 +1299,44 @@ static uint32_t on_set_constants(const sl::Constants &c, const sl::FrameToken &t
 	// Which hand-over this camera is: how far ahead of the game's own it was drawn.
 	frame.has_lead = false;
 	frame.lead[0] = frame.lead[1] = 0;
+	frame.handed = 0;
+	// (Of the cameras that point the same way, the one that stands nearest to where Streamline is told this frame's
+	// stands, if that is within 2 millimetres: Streamline's numbers are less fine than the game's own.)
+	double nearest = 2e-3;
 	for (uint64_t n = 0; sound && n < 16 && n < g_handed_count; n++)
 	{
 		const Handed &handed = g_handed[(g_handed_count - 1 - n) % 16];
 		const auto apart = [](const Vec3 &a, const Vec3 &b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); };
 		if (apart(handed.drawn.fwd, axes.fwd) < 5e-5 && apart(handed.drawn.right, axes.right) < 5e-5)
 		{
-			frame.has_lead = true;
-			frame.lead[0] = handed.lead[0];
-			frame.lead[1] = handed.lead[1];
-			break;
+			if (!frame.has_lead)
+			{
+				frame.has_lead = true;
+				frame.lead[0] = handed.lead[0];
+				frame.lead[1] = handed.lead[1];
+			}
+			if (!frame.has_pos)
+				break;
+			const double off = std::sqrt((handed.pos[0] - frame.pos[0]) * (handed.pos[0] - frame.pos[0]) + (handed.pos[1] - frame.pos[1]) * (handed.pos[1] - frame.pos[1]) +
+				(handed.pos[2] - frame.pos[2]) * (handed.pos[2] - frame.pos[2]));
+			if (off < nearest)
+			{
+				nearest = off;
+				frame.handed = g_handed_count - n;
+				memcpy(frame.handed_pos, handed.pos, sizeof(frame.handed_pos));
+			}
 		}
+	}
+	if (sound && frame.has_lead && frame.has_pos)
+	{
+		if (frame.handed != 0)
+		{
+			g_stood.found++;
+			g_stood.sum += nearest;
+			g_stood.most = std::max(g_stood.most, nearest);
+		}
+		else
+			g_stood.lost++;
 	}
 	if (sound && g_handed_count != 0)
 		(frame.has_lead ? g_ahead.found : g_ahead.lost)++;
@@ -1286,7 +1394,11 @@ static uint32_t on_set_tag(const sl::ViewportHandle &viewport, const sl::Resourc
 			layer.held = nullptr;
 			// (Kept by the game until the present: copied then, when it surely holds the frame. Otherwise now.)
 			if (native != nullptr && one.lifecycle != sl::VALID_UNTIL_PRESENT && list != nullptr)
+			{
 				layer.fresh = layer.copied = copy_layer(layer, native, one.resource->state, static_cast<ID3D12GraphicsCommandList *>(list));
+				if (layer.copied)
+					layer.tagged++;
+			}
 			else if (native != nullptr && one.lifecycle == sl::VALID_UNTIL_PRESENT)
 			{
 				layer.fresh = true;
@@ -1346,6 +1458,13 @@ static void marked(uint32_t marker, const sl::FrameToken &token)
 	else if (marker == sl::MARKER_PRESENT_START)
 	{
 		g_presenting.store(index, std::memory_order_relaxed);
+		static uint64_t counted = 0;
+		EnterCriticalSection(&g_lock);
+		Scene &scene = g_scenes[index & 3];
+		scene.index = index;
+		scene.picture = g_hudless.tagged != counted ? g_hudless.copy : nullptr;
+		counted = g_hudless.tagged;
+		LeaveCriticalSection(&g_lock);
 	}
 }
 
@@ -1368,6 +1487,61 @@ static uint32_t on_pcl_set_marker(uint32_t marker, const sl::FrameToken &token)
 using DlssgSetOptions = uint32_t(const sl::ViewportHandle &, const sl::BaseStructure &);
 static DlssgSetOptions *g_dlssg_set_options = nullptr;
 static std::atomic<uint32_t> g_dlssg_asked{0};
+// Frame generation under the warp (the menu's box): NVIDIA's frame generation left to run. 0: not (as above). 3: it
+// runs and every picture it shows is warped, the ones it made too. (1 and 2 are tests, set in ReShade.ini only: 1
+// warps nothing and counts what reaches the screen, 2 gives every picture of a frame the same aim.) The pictures it
+// made of a frame are shown first and the game's own last; a made picture is taken as drawn that share of the way
+// from the camera of the frame before to this frame's. It has the HUD in it and no depth of its own: it is turned
+// and not moved, and its picture without the HUD is worked out (see APART_SOURCE).
+static std::atomic<int> g_fg_test{0};
+struct Generated
+{
+	std::atomic<uint64_t> first{0}, again{0}, gap_sum_us{0}, gap_most_us{0}, warped{0}, warped_real{0}, unhud{0};
+	std::atomic<uint32_t> first_thread{0}, again_thread{0};
+};
+static Generated g_fg;
+// This present: the same frame of the game's as the present before (under frame generation: the game's own picture,
+// after the one made for it). And whether the frame before this one was shown twice (frame generation is at work).
+static bool g_present_again = false;
+// How many pictures the frame before this one was shown as (1: no frame generation at work), and which of this
+// frame's pictures this present is (0 the first). The pictures frame generation made come first, the game's own last.
+static uint32_t g_fg_size = 1, g_fg_place = 0;
+// The time from one of the game's frames to the next, as they are presented (microseconds, smoothed). The pictures
+// of a frame are presented within a millisecond of each other and the card shows them evenly apart: in experiment 3
+// each picture frame generation made is aimed where the mouse pointed as long ago as it is shown before the game's
+// own, so that the aims are as far apart as the pictures.
+static uint64_t g_fg_frame_us = 0;
+static std::atomic<uint32_t> g_fg_sizes[8];
+// How many pictures to a frame are asked of frame generation in the experiment (2 to 6; 0: what the game asks), and
+// the most frames it says it can make between two of the game's (0: not said yet).
+static const int FG_MULT_MOST = 6;
+static std::atomic<int> g_fg_mult{0};
+static std::atomic<uint32_t> g_fg_most{0};
+
+// How much earlier than now the mouse is read for this present's picture (experiment 3).
+static uint64_t fg_earlier_us()
+{
+	if (g_fg_test.load(std::memory_order_relaxed) != 3 || g_fg_size < 2 || g_fg_place + 1 >= g_fg_size)
+		return 0;
+	return g_fg_frame_us * (g_fg_size - 1 - g_fg_place) / g_fg_size;
+}
+
+// What frame generation says of itself, as the game asks it (sl::DLSSGState: from version 2 on, the most frames it
+// can make between two of the game's is its fourth 32-bit number after the 64-bit one).
+using DlssgGetState = uint32_t(const sl::ViewportHandle &, sl::BaseStructure &, const sl::BaseStructure *);
+static DlssgGetState *g_dlssg_get_state = nullptr;
+
+static uint32_t on_dlssg_get_state(const sl::ViewportHandle &viewport, sl::BaseStructure &state, const sl::BaseStructure *options)
+{
+	const uint32_t result = g_dlssg_get_state(viewport, state, options);
+	if (result == 0 && state.version >= 2)
+	{
+		const uint32_t most = *reinterpret_cast<const uint32_t *>(reinterpret_cast<const char *>(&state) + sizeof(sl::BaseStructure) + 20);
+		if (most < 16 && g_fg_most.exchange(most) != most)
+			say("Frame Warp: frame generation says it can make at most %u frames between two of the game's (%ux)", most, most + 1);
+	}
+	return result;
+}
 
 static uint32_t on_dlssg_set_options(const sl::ViewportHandle &viewport, const sl::BaseStructure &options)
 {
@@ -1375,6 +1549,42 @@ static uint32_t on_dlssg_set_options(const sl::ViewportHandle &viewport, const s
 	uint32_t *const mode = reinterpret_cast<uint32_t *>(const_cast<char *>(reinterpret_cast<const char *>(&options)) + sizeof(sl::BaseStructure));
 	const uint32_t asked = *mode;
 	const bool news = g_dlssg_asked.exchange(asked) != asked;
+	static std::atomic<int> passed{-1};
+	const int test = g_fg_test.load(std::memory_order_relaxed);
+	if (test != 0 && asked != 0)
+	{
+		// (Its count of frames to make between two of the game's comes after the mode.)
+		uint32_t *const count = mode + 1;
+		const uint32_t own = *count, most = g_fg_most.load();
+		const int mult = g_fg_mult.load(std::memory_order_relaxed);
+		uint32_t want = mult >= 2 ? static_cast<uint32_t>(mult - 1) : own;
+		if (most != 0 && want > most)
+			want = most;
+		MEMORY_BASIC_INFORMATION where = {};
+		if (want != own && (VirtualQuery(count, &where, sizeof(where)) == 0 || (where.Protect & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE)) == 0))
+			want = own;
+		static std::atomic<uint32_t> refused{0};
+		if (want == refused.load())
+			want = own;
+		const int what = test * 100 + static_cast<int>(want);
+		if (passed.exchange(what) != what || news)
+			say("Frame Warp: experiment %d: the game's DLSS frame generation (mode %u, %u frames between two of its own) is passed on to Streamline "
+				"asking for %u (%ux): frames are generated", test, asked, own, want, want + 1);
+		if (want == own)
+			return g_dlssg_set_options(viewport, options);
+		*count = want;
+		uint32_t result = g_dlssg_set_options(viewport, options);
+		*count = own;
+		if (result != 0)
+		{
+			say("Frame Warp: Streamline refused %u frames between two of the game's (result %u); the game's own %u is asked for instead", want, result, own);
+			refused.store(want);
+			result = g_dlssg_set_options(viewport, options);
+		}
+		return result;
+	}
+	if (passed.exchange(0) > 0)
+		say("Frame Warp: the experiment with frame generation is over: passed on to Streamline as off again");
 	if (asked == 0)
 	{
 		if (news)
@@ -1461,6 +1671,13 @@ static uint32_t on_get_feature_function(uint32_t feature, const char *name, void
 	}
 	if (result != 0 || name == nullptr || function == nullptr)
 		return result;
+	if (feature == sl::FEATURE_DLSS_G && strcmp(name, "slDLSSGGetState") == 0)
+	{
+		if (function != reinterpret_cast<void *>(&on_dlssg_get_state))
+			g_dlssg_get_state = reinterpret_cast<DlssgGetState *>(function);
+		function = reinterpret_cast<void *>(&on_dlssg_get_state);
+		return result;
+	}
 	if (feature == sl::FEATURE_DLSS_G && strcmp(name, "slDLSSGSetOptions") == 0)
 	{
 		if (function != reinterpret_cast<void *>(&on_dlssg_set_options))
@@ -1635,13 +1852,21 @@ struct Own
 	float view_to_clip[16] = {};
 	double per_count[2] = {};
 	int64_t base[2] = {};
+	// The camera the picture was drawn with, if that is not `axes` (a picture frame generation made: see g_fg_test),
+	// and how much earlier than now the mouse is read for it.
+	Axes rendered = {};
+	uint64_t earlier_us = 0, floor_us = 0;
 	// The report the game drew the frame from.
 	uint64_t took = 0;
 	bool again = false, again_mouse = false, moving = false;
 	uint64_t handed_us = 0, aimed_us = 0;
-	// The turn as it was at the present, the camera's speed through the world and when its frame was simulated.
-	double turn[2] = {}, velocity[3] = {};
+	// The turn as it was at the present, and when its frame was simulated.
+	double turn[2] = {};
 	uint64_t simulated_us = 0;
+	// Movement in the warp: which camera handed over the frame was drawn with, and where that one stands.
+	bool place = false;
+	uint64_t handed = 0;
+	double pos[3] = {};
 	// How far ahead of the game's own camera the frame was drawn.
 	double lead[2] = {};
 	// One of the add-on's own frames between the game's (not counted with the warps of the game's frames).
@@ -1746,8 +1971,37 @@ static const char MASK_SOURCE[] =
 	"	bool held = inverted > 0.5 ? d > nearest : d < nearest;\n"
 	"	mask[id.xy] = held ? 1.0 : 0.0;\n"
 	"}\n";
-static ComPtr<ID3D12RootSignature> g_cover_signature, g_mask_signature;
-static ComPtr<ID3D12PipelineState> g_cover_pipeline, g_mask_pipeline;
+// The HUD on a picture frame generation made. (These two steps are the add-on's, not NVIDIA's.) Such a picture has
+// the HUD in it and the game hands over none without. What the HUD added to the game's last frame (that frame with
+// the HUD less that frame without it) is kept, and taken off the made picture: that is its picture without the HUD,
+// as near as it can be had. NVIDIA's runtime is then given the same three pictures as for a frame of the game's.
+static const char APART_SOURCE[] =
+	"Texture2D<float4> shown : register(t0);\n"
+	"Texture2D<float4> scene : register(t1);\n"
+	"RWTexture2D<float4> apart : register(u0);\n"
+	"[numthreads(8, 8, 1)]\n"
+	"void main(uint3 id : SV_DispatchThreadID)\n"
+	"{\n"
+	"	float3 d = shown[id.xy].rgb - scene[id.xy].rgb;\n"
+	"	float gap = max(abs(d.r), max(abs(d.g), abs(d.b)));\n"
+	"	apart[id.xy] = float4(d * smoothstep(1.5 / 255.0, 4.0 / 255.0, gap), 1.0);\n"
+	"}\n";
+static const char UNHUD_SOURCE[] =
+	"Texture2D<float4> made : register(t0);\n"
+	"Texture2D<float4> apart : register(t1);\n"
+	"RWTexture2D<float4> scene : register(u0);\n"
+	"[numthreads(8, 8, 1)]\n"
+	"void main(uint3 id : SV_DispatchThreadID)\n"
+	"{\n"
+	"	scene[id.xy] = float4(max(made[id.xy].rgb - apart[id.xy].rgb, 0.0), 1.0);\n"
+	"}\n";
+static ComPtr<ID3D12RootSignature> g_cover_signature, g_mask_signature, g_apart_signature, g_unhud_signature;
+static ComPtr<ID3D12PipelineState> g_cover_pipeline, g_mask_pipeline, g_apart_pipeline, g_unhud_pipeline;
+// What the HUD added to the game's last frame that was warped, and its cover; the frame's number; and the picture
+// without the HUD of the picture being warped now.
+static ComPtr<ID3D12Resource> g_fg_apart, g_fg_cover, g_fg_scene;
+static uint64_t g_fg_like[3] = {};
+static uint32_t g_fg_apart_of = 0xFFFFFFFFu;
 static ComPtr<ID3D12Resource> g_cover, g_mask;
 // (The two before each, and before the frame's own picture: see turn_pictures.)
 static ComPtr<ID3D12Resource> g_colour_before[2], g_cover_before[2], g_mask_before[2];
@@ -1798,14 +2052,16 @@ static bool pass_objects()
 		return g_passes;
 	g_passes_tried = true;
 	if (!one_pass(COVER_SOURCE, sizeof(COVER_SOURCE) - 1, "cover", 2, false, g_cover_signature, g_cover_pipeline) ||
-		!one_pass(MASK_SOURCE, sizeof(MASK_SOURCE) - 1, "mask", 1, true, g_mask_signature, g_mask_pipeline))
+		!one_pass(MASK_SOURCE, sizeof(MASK_SOURCE) - 1, "mask", 1, true, g_mask_signature, g_mask_pipeline) ||
+		!one_pass(APART_SOURCE, sizeof(APART_SOURCE) - 1, "apart", 2, false, g_apart_signature, g_apart_pipeline) ||
+		!one_pass(UNHUD_SOURCE, sizeof(UNHUD_SOURCE) - 1, "unhud", 2, false, g_unhud_signature, g_unhud_pipeline))
 		return false;
 	for (Own &own : g_own)
 	{
-		// (Three for the cover's pass, two for the mask's.)
+		// (Three for the cover's pass, two for the mask's, and three each for the three passes of frame generation's HUD.)
 		D3D12_DESCRIPTOR_HEAP_DESC heap = {};
 		heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-		heap.NumDescriptors = 5;
+		heap.NumDescriptors = 14;
 		heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 		if (FAILED(g_list_device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&own.views))))
 			return false;
@@ -1845,6 +2101,55 @@ static void work_out_cover(ID3D12GraphicsCommandList *list, Own &own, ID3D12Reso
 	list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
 	barrier = transition(g_cover.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, REST);
 	list->ResourceBarrier(1, &barrier);
+}
+
+// On `list`: a pass that reads two pictures and writes a third, its views at `slot` of the heap.
+static void two_into_one(ID3D12GraphicsCommandList *list, Own &own, uint32_t slot, ID3D12RootSignature *signature, ID3D12PipelineState *pipeline,
+	ID3D12Resource *first, ID3D12Resource *second, ID3D12Resource *into, uint32_t width, uint32_t height)
+{
+	ID3D12Device *device = g_list_device.Get();
+	const uint32_t step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	D3D12_CPU_DESCRIPTOR_HANDLE at = own.views->GetCPUDescriptorHandleForHeapStart();
+	at.ptr += static_cast<uint64_t>(slot) * step;
+	device->CreateShaderResourceView(first, nullptr, at);
+	at.ptr += step;
+	device->CreateShaderResourceView(second, nullptr, at);
+	at.ptr += step;
+	device->CreateUnorderedAccessView(into, nullptr, nullptr, at);
+	D3D12_GPU_DESCRIPTOR_HANDLE table = own.views->GetGPUDescriptorHandleForHeapStart();
+	table.ptr += static_cast<uint64_t>(slot) * step;
+	ID3D12DescriptorHeap *heaps[] = {own.views.Get()};
+	list->SetDescriptorHeaps(1, heaps);
+	list->SetComputeRootSignature(signature);
+	list->SetPipelineState(pipeline);
+	list->SetComputeRootDescriptorTable(0, table);
+	D3D12_RESOURCE_BARRIER barrier = transition(into, REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	list->ResourceBarrier(1, &barrier);
+	list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
+	barrier = transition(into, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, REST);
+	list->ResourceBarrier(1, &barrier);
+}
+
+// The textures for the HUD of the pictures frame generation makes (the picture's size and format).
+static bool fg_hud_objects(DXGI_FORMAT format, uint64_t width, uint32_t height)
+{
+	if (!pass_objects())
+		return false;
+	const uint64_t like[3] = {width, height, static_cast<uint64_t>(format)};
+	if (memcmp(like, g_fg_like, sizeof(like)) != 0)
+	{
+		EnterCriticalSection(&g_lock);
+		for (ComPtr<ID3D12Resource> *old : {std::addressof(g_fg_apart), std::addressof(g_fg_cover), std::addressof(g_fg_scene)})
+			if (*old != nullptr)
+				g_retired.emplace_back(g_presents.load() + 600, std::move(*old));
+		LeaveCriticalSection(&g_lock);
+		g_fg_apart_of = 0xFFFFFFFFu;
+		g_fg_apart = texture(DXGI_FORMAT_R16G16B16A16_FLOAT, width, height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		g_fg_cover = texture(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		g_fg_scene = texture(format, width, height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		memcpy(g_fg_like, like, sizeof(like));
+	}
+	return g_fg_apart != nullptr && g_fg_cover != nullptr && g_fg_scene != nullptr;
 }
 
 // On `list`: the mask from the frame's depth (a texture the depth's size).
@@ -2043,13 +2348,17 @@ static Final g_final;
 
 // The report the warp is aimed by: the newest, or with an input delay the newest that had come that long ago; never
 // one older than `floor`, the one the game drew the frame from (the frame is not turned back past its own camera).
-static uint64_t report_to_aim_by(uint64_t newest, uint64_t floor, uint64_t now)
+// A picture frame generation made has a camera of its own, between two of the game's: for it `floor` is the report
+// the game drew the frame before from, and the mouse is not looked up earlier than `floor_us`, the time its camera
+// is of.
+static uint64_t report_to_aim_by(uint64_t newest, uint64_t floor, uint64_t now, uint64_t further_us = 0, uint64_t floor_us = 0)
 {
-	const uint64_t delay = static_cast<uint64_t>(std::clamp(g_input_delay_ms.load(std::memory_order_relaxed), 0, INPUT_DELAY_MOST)) * 1000;
+	const uint64_t delay = static_cast<uint64_t>(std::clamp(g_input_delay_ms.load(std::memory_order_relaxed), 0, INPUT_DELAY_MOST)) * 1000 + further_us;
 	if (delay == 0 || now < delay)
 		return newest;
+	const uint64_t aim_us = std::max(now - delay, floor_us);
 	uint64_t report = newest;
-	for (uint64_t steps = 0; report > floor && steps < ARRIVED - 2 && g_arrived[report % ARRIVED].us > now - delay; steps++)
+	for (uint64_t steps = 0; report > floor && steps < ARRIVED - 2 && g_arrived[report % ARRIVED].us > aim_us; steps++)
 		report--;
 	return report;
 }
@@ -2063,7 +2372,7 @@ static bool aim_again(Own &own, uint64_t now)
 	if (own.again_mouse)
 	{
 		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
-		const Arrived &latest = g_arrived[report_to_aim_by(newest, own.took, now) % ARRIVED];
+		const Arrived &latest = g_arrived[report_to_aim_by(newest, own.took, now, own.earlier_us, own.floor_us) % ARRIVED];
 		const double counts[2] = {static_cast<double>(latest.sum_x - own.base[0]), static_cast<double>(latest.sum_y - own.base[1])};
 		const double steepest = 1.4, pitch = pitch_of(own.axes.fwd), game_pitch = pitch - own.lead[1];
 		turn[0] = own.per_count[0] * counts[0] - own.lead[0];
@@ -2075,9 +2384,19 @@ static bool aim_again(Own &own, uint64_t now)
 	if (!(between(own.axes.fwd, target.fwd) < 0.6))
 		return false;
 	float rendered[16], aimed[16], both[32];
-	double moved[3];
-	displaced(own.velocity, own.simulated_us, now, moved);
-	world_to_view(own.axes, rendered);
+	// To where the newest camera the game has handed over stands by now.
+	double moved[3] = {};
+	if (own.place)
+	{
+		Next next;
+		{
+			std::lock_guard<std::mutex> hold(g_next_lock);
+			next = g_next;
+		}
+		if (next.serial > own.handed)
+			stepped(own.pos, next.pos, moved);
+	}
+	world_to_view(own.rendered, rendered);
 	world_to_view_at(target, moved, aimed);
 	Latewarp::buildMatrixBuffer(both, aimed, own.view_to_clip, rendered, own.view_to_clip);
 	memcpy(own.map, both, sizeof(both));
@@ -2224,6 +2543,8 @@ static void wait_for(uint64_t value)
 // seen is then the add-on's: the game's frames that are not warped are shown
 // there as the game made them.
 static std::atomic<int> g_extra_fps{0};
+// (The most that can be asked for by number. One more than it: no limit, each is sent as soon as the card has the one before done.)
+static const int EXTRA_MOST = 1000;
 static std::atomic<bool> g_menu_open{false}, g_over_showing{false};
 // A test, from a file framewarp-layer-test.txt beside the add-on (looked up a few times a second), of what it is about
 // these frames that makes the game's own frames older: 1: the frames between the game's are warped on the card but not
@@ -2281,9 +2602,14 @@ static void copy_aim(Own &to, const Own &from)
 	memcpy(to.view_to_clip, from.view_to_clip, sizeof(to.view_to_clip));
 	memcpy(to.per_count, from.per_count, sizeof(to.per_count));
 	memcpy(to.base, from.base, sizeof(to.base));
+	to.rendered = from.rendered;
+	to.earlier_us = from.earlier_us;
+	to.floor_us = from.floor_us;
 	to.took = from.took;
 	memcpy(to.turn, from.turn, sizeof(to.turn));
-	memcpy(to.velocity, from.velocity, sizeof(to.velocity));
+	to.place = from.place;
+	to.handed = from.handed;
+	memcpy(to.pos, from.pos, sizeof(to.pos));
 	memcpy(to.lead, from.lead, sizeof(to.lead));
 	to.again = from.again;
 	to.again_mouse = from.again_mouse;
@@ -2804,7 +3130,7 @@ static DWORD WINAPI over_thread(void *)
 		if (breaker != nullptr && breaker != said_breaker)
 			say("Frame Warp extra: %s is hooked into the game: no extra frames, the game would crash", breaker);
 		said_breaker = breaker;
-		const int fps = breaker != nullptr ? 0 : g_extra_fps.load();
+		const int fps = breaker != nullptr || g_fg_test.load(std::memory_order_relaxed) != 0 ? 0 : g_extra_fps.load();
 		const HWND game = g_game_window.load();
 		// Only over the game while it is played: not off, not behind another window, not with ReShade's menu open (that is drawn on the game's own frames).
 		if (fps <= 0 || done == nullptr || !g_on.load() || g_gave_up.load() || g_menu_open.load() || game == nullptr || GetForegroundWindow() != GetAncestor(game, GA_ROOT) ||
@@ -2908,11 +3234,14 @@ static DWORD WINAPI over_thread(void *)
 		if (next < now)
 			next = now;
 		uint64_t sent_us = 0;
+		const bool no_limit = fps > EXTRA_MOST;
+		const uint64_t period = no_limit ? 0 : 1000000ull / static_cast<uint64_t>(fps);
+		bool drew = false;
 		if ((fresh || test != 3) && over_draw(screen, taken, fresh, now, last, sent_us, test))
 		{
+			drew = true;
 			fresh = false;
 			sent = g_over_sent.load();
-			const uint64_t period = 1000000ull / static_cast<uint64_t>(fps);
 			ResetEvent(done);
 			// (Seen only once its first picture is there.)
 			const DWORD patience = !screen.visible ? 100 : static_cast<DWORD>(std::max<uint64_t>(period / 1000, 1));
@@ -2937,7 +3266,15 @@ static DWORD WINAPI over_thread(void *)
 			// (The game's own window is seen in these two tests: its frames are warped as without the layer.)
 			g_over_showing.store(test != 5 && test != 6);
 		}
-		next += 1000000ull / static_cast<uint64_t>(fps);
+		if (no_limit)
+		{
+			// (No wait between them: the wait above, for the card to have the one before done, is the only one.)
+			next = 0;
+			if (!drew)
+				sleep_until(timer, now_us() + 500);
+			continue;
+		}
+		next += period;
 		sleep_until(timer, next);
 	}
 }
@@ -2964,6 +3301,11 @@ static void forget_picture()
 	g_colour.Reset();
 	g_output.Reset();
 	g_cover.Reset();
+	g_fg_apart.Reset();
+	g_fg_cover.Reset();
+	g_fg_scene.Reset();
+	g_fg_like[0] = g_fg_like[1] = g_fg_like[2] = 0;
+	g_fg_apart_of = 0xFFFFFFFFu;
 	for (int i = 0; i < 2; i++)
 	{
 		g_colour_before[i].Reset();
@@ -3056,6 +3398,8 @@ static void line(uint64_t presents)
 	g_placed = Placed{};
 	const Ahead ahead = g_ahead;
 	g_ahead = Ahead{};
+	const Stood stood = g_stood;
+	g_stood = Stood{};
 	LeaveCriticalSection(&g_lock);
 	const double deg = 57.29577951308232;
 	const Stats s = g_stats;
@@ -3091,6 +3435,27 @@ static void line(uint64_t presents)
 			s.walked, s.walked != 0 ? s.walk_sum / s.walked * 100 : 0.0, s.walk_most * 100, s.masked, placed.count,
 			placed.count != 0 ? placed.off_sum / placed.count : 0.0, placed.off_most, placed.count != 0 ? placed.without_sum / placed.count : 0.0,
 			placed.count != 0 ? placed.step_sum / placed.count * 100 : 0.0, g_place_score.load(), PLACE_MOST, PLACE_ON);
+	if (g_fg_test.load() != 0)
+	{
+		const uint64_t first = g_fg.first.exchange(0), again = g_fg.again.exchange(0);
+		const double gap_sum = static_cast<double>(g_fg.gap_sum_us.exchange(0)), gap_most = static_cast<double>(g_fg.gap_most_us.exchange(0));
+		uint32_t sizes[8];
+		for (int i = 0; i < 8; i++)
+			sizes[i] = g_fg_sizes[i].exchange(0);
+		say("Frame Warp frame generation: of the game's frames, %u were shown as 1 picture, %u as 2, %u as 3, %u as 4, %u as 5, %u as 6 and %u as more; "
+			"asked for: %d pictures to a frame (0: what the game asks), at most %u; the HUD was left where it is on %llu pictures frame generation made",
+			sizes[1], sizes[2], sizes[3], sizes[4], sizes[5], sizes[6], sizes[7], g_fg_mult.load(), g_fg_most.load() + 1, g_fg.unhud.exchange(0));
+		say("Frame Warp frame generation: experiment %d, a frame %.2f ms (the game asks for mode %u); %llu presents were the first of one of the game's frames "
+			"(thread %u) and %llu were the same frame again (thread %u), %.2f ms after the first on average (at most %.2f); warped: %llu "
+			"pictures that frame generation made and %llu of the game's own",
+			g_fg_test.load(), g_fg_frame_us / 1000.0, g_dlssg_asked.load(), first, g_fg.first_thread.load(), again, g_fg.again_thread.load(),
+			again != 0 ? gap_sum / again / 1000.0 : 0.0, gap_most / 1000.0, g_fg.warped.exchange(0), g_fg.warped_real.exchange(0));
+	}
+	if (stood.found + stood.lost != 0)
+		say("Frame Warp place: of the cameras the game drew with, %llu were found among those handed over by where they stand (%.2f mm from "
+			"where Streamline is told on average, at most %.2f) and %llu were not; movement is %s the warp",
+			stood.found, stood.found != 0 ? stood.sum / stood.found * 1000 : 0.0, stood.most * 1000, stood.lost,
+			g_move.load() ? "in" : "left out of");
 	EnterCriticalSection(&g_late_lock);
 	const Final final = g_final;
 	g_final = Final{};
@@ -3188,6 +3553,10 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		g_stats.off++;
 		return;
 	}
+	// (The experiment with frame generation: 1, nothing is warped.)
+	const int fg = g_dlssg_asked.load() != 0 ? g_fg_test.load(std::memory_order_relaxed) : 0;
+	if (fg == 1)
+		return;
 	reshade::api::device *device = swapchain->get_device();
 	if (device->get_api() != reshade::api::device_api::d3d12 || queue == nullptr)
 		return;
@@ -3216,6 +3585,21 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		return;
 	}
 	g_osd_trusted.store(per_count[0] != 0 || per_count[1] != 0, std::memory_order_relaxed);
+	const bool testing = g_selftest > 0 && depth != nullptr;
+	if (testing)
+		g_selftest--;
+	// (The experiment with frame generation: 2 and 3, this is a picture it made, on the way from the frame before to this one.)
+	const bool generated = fg >= 2 && !testing && g_fg_size > 1 && g_fg_place + 1 < g_fg_size && before.index == index - 1 && before.has_camera;
+	const uint64_t earlier_us = generated ? fg_earlier_us() : 0;
+	const Axes drawn = generated ? partway(before.axes, frame.axes, static_cast<double>(g_fg_place + 1) / g_fg_size) : frame.axes;
+	// (How far back the mouse is looked up at most: see report_to_aim_by.)
+	uint64_t floor = frame.game_took, floor_us = 0;
+	if (generated && before.has_mouse && before.taken && before.game_took <= frame.game_took && before.simulated_us != 0 &&
+		frame.simulated_us >= before.simulated_us)
+	{
+		floor = before.game_took;
+		floor_us = before.simulated_us + (frame.simulated_us - before.simulated_us) * (g_fg_place + 1) / g_fg_size;
+	}
 	// The mouse since the frame was simulated: as the game has read it, or,
 	// from the reader, as it has arrived.
 	double counts[2] = {static_cast<double>(mouse[0] - frame.mouse[0]), static_cast<double>(mouse[1] - frame.mouse[1])};
@@ -3224,9 +3608,9 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	if (frame.taken && g_taken.load(std::memory_order_relaxed))
 	{
 		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
-		if (newest >= frame.game_took && newest - frame.game_took < ARRIVED - 2)
+		if (newest >= frame.game_took && newest - floor < ARRIVED - 2)
 		{
-			const Arrived &then = g_arrived[frame.game_took % ARRIVED], &latest = g_arrived[report_to_aim_by(newest, frame.game_took, now) % ARRIVED];
+			const Arrived &then = g_arrived[frame.game_took % ARRIVED], &latest = g_arrived[report_to_aim_by(newest, floor, now, earlier_us, floor_us) % ARRIVED];
 			counts[0] = static_cast<double>(latest.sum_x - then.sum_x);
 			counts[1] = static_cast<double>(latest.sum_y - then.sum_y);
 			base[0] = then.sum_x;
@@ -3236,27 +3620,22 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 			g_stats.fresh_reports += newest - frame.game_took;
 		}
 	}
-	const bool testing = g_selftest > 0 && depth != nullptr;
-	if (testing)
-		g_selftest--;
-	// How fast the camera goes through the world (metres a microsecond), from this frame and the one before: the
-	// warp puts the camera where it is by now at that speed. (NVIDIA's own guess of a camera, slReflexGetPredictedCameraData,
-	// is the same: the speed it had.)
-	double velocity[3] = {};
+	// Movement in the warp: the camera is put where the newest camera the game has handed over stands (see g_next).
+	// A frame is warped for it while the camera is on its way (a camera stood somewhere else than the one before it in
+	// the last 150 ms): the next camera may yet come before the card runs the warp.
+	double moved[3] = {};
 	bool walking = false;
-	if (!testing && g_move.load(std::memory_order_relaxed) && frame.has_pos && before.index == index - 1 && before.has_pos && before.has_mouse &&
-		frame.simulated_us > before.simulated_us)
+	if (!testing && !generated && g_move.load(std::memory_order_relaxed) && g_set_frame_camera != nullptr && frame.handed != 0 &&
+		g_place_score.load(std::memory_order_relaxed) >= PLACE_ON)
 	{
-		const double dt = static_cast<double>(frame.simulated_us - before.simulated_us);
-		const double step[3] = {frame.pos[0] - before.pos[0], frame.pos[1] - before.pos[1], frame.pos[2] - before.pos[2]};
-		const double far_off = std::sqrt(step[0] * step[0] + step[1] * step[1] + step[2] * step[2]);
-		// (Not a jump to another place, and not standing: 5 centimetres a second or more.)
-		if (dt >= 2000 && dt <= 100000 && far_off < 3.0 && far_off / dt > 5e-8 && g_place_score.load(std::memory_order_relaxed) >= PLACE_ON)
+		Next next;
 		{
-			for (int i = 0; i < 3; i++)
-				velocity[i] = step[i] / dt;
-			walking = true;
+			std::lock_guard<std::mutex> hold(g_next_lock);
+			next = g_next;
 		}
+		if (next.serial > frame.handed)
+			stepped(frame.handed_pos, next.pos, moved);
+		walking = next.stepped_us != 0 && now - next.stepped_us < 150000;
 	}
 	// The mouse may yet move before the card runs the warp: a frame is warped
 	// while the mouse is in motion, whether or not it has moved since the frame.
@@ -3286,7 +3665,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		turn[1] = 0;
 	}
 	const Axes target = turned(frame.axes, turn[0], turn[1]);
-	const double angle = between(frame.axes.fwd, target.fwd);
+	const double angle = between(drawn.fwd, target.fwd);
 	if (!(angle < 0.6))
 	{
 		g_stats.cut++;
@@ -3355,9 +3734,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	ID3D12GraphicsCommandList *list = g_list.Get();
 
 	float rendered[16], aimed[16];
-	double moved[3];
-	displaced(velocity, frame.simulated_us, now, moved);
-	world_to_view(frame.axes, rendered);
+	world_to_view(drawn, rendered);
 	world_to_view_at(target, moved, aimed);
 	WarpInputs in;
 	in.colour = g_colour.Get();
@@ -3378,12 +3755,17 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	EnterCriticalSection(&g_late_lock);
 	memcpy(own.map, both, sizeof(both));
 	own.axes = frame.axes;
+	own.rendered = drawn;
+	own.earlier_us = earlier_us;
+	if (fg >= 2)
+		(generated ? g_fg.warped : g_fg.warped_real)++;
 	memcpy(own.view_to_clip, frame.view_to_clip, sizeof(own.view_to_clip));
 	own.per_count[0] = per_count[0];
 	own.per_count[1] = per_count[1];
 	own.base[0] = base[0];
 	own.base[1] = base[1];
-	own.took = frame.game_took;
+	own.took = floor;
+	own.floor_us = floor_us;
 	own.again_mouse = have_base && !testing;
 	own.again = !testing && (have_base || walking);
 	own.moving = counts[0] != 0 || counts[1] != 0 || testing || walking || ahead;
@@ -3391,7 +3773,9 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	own.lead[1] = lead[1];
 	own.turn[0] = turn[0];
 	own.turn[1] = turn[1];
-	memcpy(own.velocity, velocity, sizeof(own.velocity));
+	own.place = walking;
+	own.handed = frame.handed;
+	memcpy(own.pos, frame.handed_pos, sizeof(own.pos));
 	own.simulated_us = frame.simulated_us;
 	own.handed_us = own.aimed_us = now;
 	LeaveCriticalSection(&g_late_lock);
@@ -3400,16 +3784,27 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	// The frame without its HUD, if the game handed it over for this frame and it is the picture's size: NVIDIA's
 	// runtime then warps what is under the HUD and leaves the HUD. The HUD's own layer too, from a game that hands
 	// that over; from one that does not, its cover is worked out here.
-	bool have[2] = {g_present_hudless != nullptr, g_present_ui != nullptr};
+	// (Under frame generation: the game's own picture of a frame has that frame's picture without the HUD, by the
+	// frame's number. A picture frame generation made has none: see APART_SOURCE. Nor has one more than a frame's
+	// pictures were counted to be, which may be either.)
+	ComPtr<ID3D12Resource> scene = g_present_hudless;
+	const bool beyond = fg >= 2 && g_fg_size > 1 && g_fg_place >= g_fg_size;
+	if (fg >= 2)
+	{
+		EnterCriticalSection(&g_lock);
+		scene = g_scenes[index & 3].index == index ? g_scenes[index & 3].picture : nullptr;
+		LeaveCriticalSection(&g_lock);
+	}
+	bool have[2] = {scene != nullptr && !generated && !beyond, g_present_ui != nullptr && fg < 2};
 	for (int i = 0; i < 2; i++)
 	{
 		if (!have[i])
 			continue;
 		Layer &layer = i == 0 ? g_hudless : g_ui;
-		ID3D12Resource *const copy = (i == 0 ? g_present_hudless : g_present_ui).Get();
+		ID3D12Resource *const copy = i == 0 ? scene.Get() : g_present_ui.Get();
 		const D3D12_RESOURCE_DESC ours = copy->GetDesc();
 		have[i] = ours.Width == desc.Width && ours.Height == desc.Height;
-		if (have[i] && g_present_held[i] != nullptr)
+		if (have[i] && g_present_held[i] != nullptr && fg < 2)
 		{
 			// (Not copied when it was tagged: the game keeps it until the present, in the state it said.)
 			const D3D12_RESOURCE_DESC theirs = g_present_held[i]->GetDesc();
@@ -3431,13 +3826,16 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	const bool worked_out = hud && !have[1];
 	if (worked_out && !cover_objects(desc.Width, desc.Height))
 		hud = false;
-	if (hud && !g_said_hud)
+	// (A picture frame generation made: the HUD of the game's frame before it, or of one not long before, is taken off it.)
+	const bool unhud = !hud && (generated || beyond) && fg_hud_objects(written, desc.Width, desc.Height) && index - g_fg_apart_of - 1 < 4;
+	const bool left = hud || unhud;
+	if (left && !g_said_hud)
 		say("Frame Warp: the game hands over the frame without its HUD: the HUD is left out of the warp (its cover %s)",
 			worked_out ? "worked out from the frame with it and the frame without" : "as the game gives it");
-	if (!hud && g_said_hud && !g_said_no_hud)
+	if (!left && g_said_hud && !g_said_no_hud)
 		say("Frame Warp: the game no longer hands over the frame without its HUD: the HUD is warped with the picture");
-	g_said_no_hud = !hud && g_said_hud;
-	g_said_hud = hud || (g_said_hud && !g_said_no_hud);
+	g_said_no_hud = !left && g_said_hud;
+	g_said_hud = left || (g_said_hud && !g_said_no_hud);
 
 	// The buffer's picture into ours, warped, and back into the buffer.
 	D3D12_RESOURCE_BARRIER barriers[2] = {transition(back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
@@ -3460,11 +3858,27 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	if (hud)
 	{
 		if (worked_out)
-			work_out_cover(list, own, g_colour.Get(), g_present_hudless.Get(), in.width, in.height);
+			work_out_cover(list, own, g_colour.Get(), scene.Get(), in.width, in.height);
 		in.backbuffer = g_colour.Get();
-		in.colour = g_present_hudless.Get();
+		in.colour = scene.Get();
 		in.uiColorAlpha = worked_out ? g_cover.Get() : g_present_ui.Get();
 		g_stats.hud++;
+		// (Under frame generation: what the HUD added to this frame and its cover, for the pictures made of the next.)
+		if (fg >= 2 && worked_out && fg_hud_objects(written, desc.Width, desc.Height))
+		{
+			two_into_one(list, own, 5, g_apart_signature.Get(), g_apart_pipeline.Get(), g_colour.Get(), scene.Get(), g_fg_apart.Get(), in.width, in.height);
+			two_into_one(list, own, 8, g_cover_signature.Get(), g_cover_pipeline.Get(), g_colour.Get(), scene.Get(), g_fg_cover.Get(), in.width, in.height);
+			g_fg_apart_of = index;
+		}
+	}
+	else if (unhud)
+	{
+		two_into_one(list, own, 11, g_unhud_signature.Get(), g_unhud_pipeline.Get(), g_colour.Get(), g_fg_apart.Get(), g_fg_scene.Get(), in.width, in.height);
+		in.backbuffer = g_colour.Get();
+		in.colour = g_fg_scene.Get();
+		in.uiColorAlpha = g_fg_cover.Get();
+		g_stats.hud++;
+		g_fg.unhud++;
 	}
 	// (While the add-on's own layer covers the game's window, the game's own frame is not warped here: it is not seen,
 	// and its pictures are warped on the layer.)
@@ -3549,8 +3963,8 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		LeaveCriticalSection(&g_late_lock);
 		taken.colour = g_colour;
 		taken.depth = depth;
-		taken.hudless = hud ? g_present_hudless : nullptr;
-		taken.ui = hud ? (worked_out ? g_cover : g_present_ui) : nullptr;
+		taken.hudless = hud ? scene : unhud ? g_fg_scene : nullptr;
+		taken.ui = hud ? (worked_out ? g_cover : g_present_ui) : unhud ? g_fg_cover : nullptr;
 		taken.mask = in.noWarpMask != nullptr ? g_mask : nullptr;
 		taken.width = in.width;
 		taken.height = in.height;
@@ -3839,6 +4253,32 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 	const uint32_t index = g_presenting.load(std::memory_order_relaxed);
 	g_signalled = false;
 	g_present_simulated_us = 0;
+	{
+		static uint64_t first_us = 0;
+		const uint64_t at = now_us();
+		g_present_again = index == last;
+		if (!g_present_again)
+		{
+			g_fg_size = first_us != 0 ? g_fg_place + 1 : 1;
+			g_fg_sizes[std::min<uint32_t>(g_fg_size, 7)]++;
+			g_fg_place = 0;
+			if (first_us != 0 && at - first_us > 2000 && at - first_us < 100000)
+				g_fg_frame_us = g_fg_frame_us == 0 ? at - first_us : (g_fg_frame_us * 7 + (at - first_us)) / 8;
+			first_us = at;
+			g_fg.first++;
+			g_fg.first_thread = GetCurrentThreadId();
+		}
+		else
+		{
+			g_fg_place++;
+			g_fg.again++;
+			g_fg.again_thread = GetCurrentThreadId();
+			const uint64_t gap = at - first_us;
+			g_fg.gap_sum_us += gap;
+			if (gap > g_fg.gap_most_us.load())
+				g_fg.gap_most_us = gap;
+		}
+	}
 	if (index != last)
 	{
 		EnterCriticalSection(&g_lock);
@@ -4009,19 +4449,62 @@ static void draw_counter(reshade::api::effect_runtime *)
 // The add-on's own settings, in ReShade's menu (Add-ons, under Frame Warp).
 static void draw_settings(reshade::api::effect_runtime *)
 {
+	// (What a setting does, when the mouse is on it.)
+	const auto tip = [](const char *text) {
+		if (ImGui::IsItemHovered(0))
+			ImGui::SetTooltip("%s", text);
+	};
 	bool on = g_on.load();
-	if (ImGui::Checkbox("Frame Warp on (F10)", &on))
+	if (ImGui::Checkbox("Frame Warp (F10)", &on))
 	{
 		g_on.store(on);
 		say("Frame Warp switched %s (menu)", on ? "on" : "off");
 	}
-	bool move = g_move.load();
-	if (ImGui::Checkbox("Movement in the warp (walking, WASD)", &move))
+	if (g_set_frame_camera != nullptr)
 	{
-		g_move.store(move);
-		reshade::set_config_value(nullptr, "FrameWarp", "Movement", move);
-		say("Frame Warp: the camera's movement is %s the warp (menu)", move ? "in" : "left out of");
+		bool move = g_move.load();
+		if (ImGui::Checkbox("Movement", &move))
+		{
+			g_move.store(move);
+			reshade::set_config_value(nullptr, "FrameWarp", "Movement", move);
+			say("Frame Warp: the camera's movement is %s the warp (menu)", move ? "in" : "left out of");
+		}
+		tip("Walking is in the warp too: the picture is moved to the game's newest camera position.");
 	}
+	bool generate = g_fg_test.load() != 0;
+	if (ImGui::Checkbox("Frame generation", &generate))
+	{
+		const int fg = generate ? 3 : 0;
+		g_fg_test.store(fg);
+		reshade::set_config_value(nullptr, "FrameWarp", "FrameGen", fg);
+		say("Frame Warp: the experiment with frame generation is set to %d (menu)", fg);
+	}
+	tip("DLSS Frame Generation, with every picture it shows warped. Extra frames are off while it is on.");
+	if (generate)
+	{
+		const int most = g_fg_most.load() != 0 ? std::clamp(static_cast<int>(g_fg_most.load()) + 1, 2, FG_MULT_MOST) : FG_MULT_MOST;
+		int mult = std::clamp(g_fg_mult.load(), 2, most);
+		if (ImGui::SliderInt("Multiplier", &mult, 2, most, "%dx"))
+		{
+			mult = std::clamp(mult, 2, most);
+			g_fg_mult.store(mult);
+			reshade::set_config_value(nullptr, "FrameWarp", "FrameGenMult", mult);
+			say("Frame Warp: frame generation is asked for %d pictures to a frame (menu; 0: what the game asks)", mult);
+		}
+		tip("How many pictures are shown for each frame the game draws.");
+	}
+	int extra = g_extra_fps.load();
+	// (The same slider under either name: what comes after ## is not shown.)
+	if (ImGui::SliderInt(generate ? "Extra frames (off with frame generation)##extra" : "Extra frames (fps)##extra", &extra, 0, EXTRA_MOST + 1,
+			extra > EXTRA_MOST ? "no limit" : "%d"))
+	{
+		extra = std::clamp(extra, 0, EXTRA_MOST + 1);
+		g_extra_fps.store(extra);
+		reshade::set_config_value(nullptr, "FrameWarp", "ExtraFps", extra);
+	}
+	tip("The game's newest frame shown again, aimed at the mouse. 0 = off, far right = no limit. Paused while this menu is open.");
+	if (const char *const breaker = !generate ? layer_breaker() : nullptr)
+		ImGui::Text("Extra frames are off: close %s and restart the game.", breaker);
 	int delay = g_input_delay_ms.load();
 	if (ImGui::SliderInt("Input delay (ms)", &delay, 0, INPUT_DELAY_MOST))
 	{
@@ -4030,31 +4513,13 @@ static void draw_settings(reshade::api::effect_runtime *)
 		reshade::set_config_value(nullptr, "FrameWarp", "InputDelay", delay);
 		say("Frame Warp: input delay %d ms (menu)", delay);
 	}
-	ImGui::TextUnformatted("0 = the warp aims where the mouse points now. Higher = where it pointed that long ago: smaller warps, a later turn.");
-	ImGui::TextUnformatted("Never later than the game's own picture: past the game's own delay, more changes nothing.");
-	int extra = g_extra_fps.load();
-	if (ImGui::SliderInt("Extra frames: frames a second to show", &extra, 0, 1000))
-	{
-		extra = std::clamp(extra, 0, 1000);
-		g_extra_fps.store(extra);
-		reshade::set_config_value(nullptr, "FrameWarp", "ExtraFps", extra);
-	}
-	ImGui::TextUnformatted("0 = off. The game's newest frame is shown again, aimed where the mouse points by then, on a layer of the add-on's own over the game.");
-	ImGui::TextUnformatted("Paused while this menu is open. While it is on, a box at the top of the screen shows the game's own fps (base) and the fps shown.");
-	if (const char *const breaker = layer_breaker())
-		ImGui::Text("EXTRA FRAMES ARE OFF: %s is hooked into the game and would crash it. Close it, then restart the game.", breaker);
-	else
-		ImGui::TextUnformatted("Not with RivaTuner / MSI Afterburner's overlay or OBS's game capture running: extra frames stay off while they are.");
+	tip("Aims where the mouse pointed this long ago: smaller warps, a later turn.");
 	if (g_set_frame_camera == nullptr)
-	{
-		ImGui::TextUnformatted("Draw ahead: not available in this game.");
 		return;
-	}
 	float share = g_ahead_share.load();
 	if (ImGui::SliderFloat("Draw ahead", &share, 0.0f, 2.0f, "%.2f"))
 		set_ahead(share);
-	ImGui::TextUnformatted("0 = off. 1 = the game draws each frame as far ahead as a frame takes to reach the screen.");
-	ImGui::TextUnformatted("Page Up / Page Down change it by 0.1 in the game. Ctrl+click the slider to type a value (up to 3).");
+	tip("How far ahead the game draws each frame, as a share of a frame's time to the screen. 0 = off. Page Up / Page Down in the game.");
 }
 
 static void on_init_swapchain(reshade::api::swapchain *swapchain, bool resize)
@@ -4087,8 +4552,7 @@ static void on_destroy_swapchain(reshade::api::swapchain *swapchain, bool)
 
 extern "C" __declspec(dllexport) const char *NAME = "Frame Warp";
 extern "C" __declspec(dllexport) const char *DESCRIPTION =
-	"Warps each frame to where the mouse points when it is presented, with NVIDIA's Reflex 2 Frame Warp runtime. For games that use NVIDIA "
-	"Streamline (DLSS on, frame generation off). F10 switches it on and off.";
+	"NVIDIA Reflex 2 Frame Warp for games that use Streamline. F10 switches it on and off.";
 
 // ReShade calls these each time it loads and unloads its add-ons; the
 // module itself stays (the game holds functions of ours).
@@ -4107,10 +4571,16 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 		g_move.store(move);
 	int extra = 0;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "ExtraFps", extra))
-		g_extra_fps.store(std::clamp(extra, 0, 1000));
+		g_extra_fps.store(std::clamp(extra, 0, EXTRA_MOST + 1));
 	int delay = 0;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "InputDelay", delay))
 		g_input_delay_ms.store(std::clamp(delay, 0, INPUT_DELAY_MOST));
+	int fg = 0;
+	if (reshade::get_config_value(nullptr, "FrameWarp", "FrameGen", fg))
+		g_fg_test.store(std::clamp(fg, 0, 3));
+	int mult = 0;
+	if (reshade::get_config_value(nullptr, "FrameWarp", "FrameGenMult", mult))
+		g_fg_mult.store(mult >= 2 && mult <= FG_MULT_MOST ? mult : 0);
 	reshade::register_event<reshade::addon_event::reshade_open_overlay>(on_open_overlay);
 	static bool started = false;
 	if (!started)

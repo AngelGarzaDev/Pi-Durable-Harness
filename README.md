@@ -18,7 +18,8 @@ Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
 - **Draw ahead** (Cyberpunk 2077 only, 0.5 by default). The game draws each frame with the camera turned a little further, by the turn it made since the frame before, so the warp has less to make up and the edges smear less.
 - **Input delay** (a slider, 0 by default). The warp aims where the mouse pointed a few milliseconds ago instead of where it points now. Turn it up if you would rather have fewer edge artifacts than the fastest turn.
 - **Extra frames** (off by default). The game's newest frame is warped again and again to the newest mouse position and shown between the game's own frames, on a window of the add-on's own over the game. A box at the top of the screen shows the game's own fps and the fps shown.
-- **Movement in the warp** (a checkbox, experimental). The warp also moves the picture as the camera walked.
+- **Frame generation** (a checkbox, off by default, experimental). DLSS Frame Generation runs for real, up to 6x, and every picture it shows is warped to the mouse, the generated ones too. See [Frame generation](#frame-generation).
+- **Movement** (a checkbox, Cyberpunk 2077 only). The warp also moves the picture to where the game's newest camera stands. Nothing is guessed ahead, so it is a small gain.
 
 There is no guard band: the game is drawn at exactly the screen's size and field of view, and what you see at the edges when you turn fast is the runtime's own behaviour.
 
@@ -33,6 +34,8 @@ There is no guard band: the game is drawn at exactly the screen's size and field
 | Input delay | The add-on's |
 | Extra frames between the game's, and their window | The add-on's (THE FINALS warps each frame once) |
 | Holding the game's frames back while extra frames are shown | The add-on's |
+| Generating frames (DLSS Frame Generation, the game's own `nvngx_dlssg.dll`) | NVIDIA's |
+| Warping the generated frames: which camera each is warped from, how their aims are spaced, keeping their HUD still | The add-on's (NVIDIA says Frame Warp is not compatible with Frame Generation) |
 
 How the runtime itself works, and the wrapper used here to call it (`src/latewarp.h`), come from [reflex2-warp-lab](https://github.com/chasmlol/reflex2-warp-lab).
 
@@ -124,7 +127,7 @@ To remove the add-on, delete those files.
 In Cyberpunk's graphics settings:
 
 - **DLSS on** (any mode, DLAA included). The add-on takes the frame's depth when the game runs DLSS.
-- **DLSS Frame Generation on.** The game only hands over the picture without its HUD while this is on. The add-on passes the setting on to Streamline as "off", so no frames are generated; the switch just has to be on in the game's menu.
+- **DLSS Frame Generation on.** The game only hands over the picture without its HUD while this is on. Unless you tick Frame generation in the add-on's menu, the add-on passes the setting on to Streamline as "off" and no frames are generated; the switch just has to be on in the game's menu.
 
 Then play. **F10** switches the warp on and off (a high beep: on, a low one: off). A small counter drawn by ReShade shows the mouse delay with and without the warp, and the fps.
 
@@ -134,11 +137,15 @@ Settings are in ReShade's menu (Home), under Add-ons, Frame Warp:
 
 | Setting | What it does |
 |---|---|
-| Frame Warp on (F10) | The whole thing on or off |
-| Movement in the warp | The warp also follows walking, not only turning |
+| Frame Warp (F10) | The whole thing on or off |
+| Movement | The warp also follows walking, not only turning |
+| Frame generation | DLSS Frame Generation runs, with every picture warped. Off by default. See below |
+| Multiplier | Shown while Frame generation is on: 2x up to what your card and the game's files allow |
+| Extra frames (fps) | Frames a second to show; 0 (the default) is off, all the way right is no limit. Off while Frame generation is on. See below |
 | Input delay (ms) | 0 (the default) aims the warp where the mouse points now. Higher aims it where the mouse pointed that many milliseconds ago: smaller warps and fewer edge artifacts, a later turn. See below |
-| Extra frames | Frames a second to show; 0 (the default) is off. See below |
 | Draw ahead | 0 is off; 1 draws each frame as far ahead as a frame takes to reach the screen; 0.5 is the default. Page Up / Page Down change it by 0.1 in the game |
+
+Hold the mouse over a setting for a line about what it does.
 
 The add-on writes what it is doing to `ReShade.log` in the game's folder, in lines that start with `[Frame Warp]`, every five seconds.
 
@@ -160,7 +167,8 @@ With the slider above 0, the add-on opens a borderless, click-through window of 
 
 What to expect, measured on an RTX 5090 at 2560x1440:
 
-- Each extra frame is one more warp and costs the card about 1 to 2 ms, so the ceiling is roughly 400 a second while turning. Typical play showed 180 to 250.
+- Each extra frame is one more warp and costs the card about 1 to 2 ms, so the ceiling is roughly 400 a second while turning. Typical play showed 180 to 250. With lighter graphics settings (a base of 120 to 150 fps) 360 to 480 a second were shown, averaged over five seconds.
+- With the slider all the way right there is no limit: each extra frame is sent as soon as the card has finished the one before. They run ahead of the game's own work on the card, so expect the game's own fps to drop. This setting has not been measured yet.
 - A frame is only shown when the mouse has moved since the last one. The "Shown fps" number counts a moment where nothing moved as a frame too, as any fps counter does.
 - The game's own fps stayed the same in one test (56 to 58 with about 270 shown) and dipped a little in another (about 96 to 90).
 - Edge smear is largest on the extra frames shown late in a game frame's life, because the frame is oldest then. A higher base fps and more draw ahead both shrink it.
@@ -172,6 +180,33 @@ Known problems:
 - ReShade's menu and effects are drawn on the game's own frames, which are under the window. Extra frames pause while ReShade's menu is open.
 - Only 8-bit and 10-bit swap chain formats are handled; with any other, extra frames stay off.
 - Borderless or windowed only; exclusive fullscreen has not been tried.
+
+## Frame generation
+
+NVIDIA says Frame Warp is not compatible with Frame Generation, and THE FINALS does not offer the two together. This is an experiment that runs them together anyway: with the box ticked, the add-on passes the game's DLSS Frame Generation setting on to Streamline as it is, and warps every picture that reaches the screen.
+
+How it works:
+
+- For each frame the game draws, frame generation shows its generated pictures first and the game's own picture last. All of them reach the add-on within about half a millisecond of each other, and the card then shows them evenly spaced.
+- A generated picture is warped from the camera it stands for: that share of the way from the camera of the frame before to this frame's camera.
+- The aims are spaced as the pictures are. The game's own picture is aimed where the mouse points now, and each generated picture where it pointed as long ago as it is shown before the game's own. Without that, every picture of a frame gets the same aim and turning steps at the base fps.
+- The HUD is left where it is. The game's own picture has the frame without its HUD, as always. A generated picture has the HUD in it and nothing without, so what the HUD added to the game's last frame is taken off it first.
+- The multiplier asks frame generation for more pictures per frame than the game's own menu setting does, up to the most it reports for your card (6x on an RTX 5090 with the game's files of December 2026).
+
+What to expect, measured on an RTX 5090 at 2560x1440:
+
+- At 2x the fps shown went from 62 to 66 (frame generation off) to 107 to 127, with the game's own fps at 53 to 63. At 6x, 420 to 475 a second were shown.
+- The turn is later than with extra frames. Reasoned, not measured: by the time from the first picture of a frame to its last, which is half a base frame at 2x and five sixths of one at 6x. Extra frames aim each picture about 1 ms before it is shown.
+- Clicks and movement get frame generation's usual delay of about a frame. The warp only makes up for turning.
+- What it gains over extra frames: the world itself (people, cars, your own walking) looks smoother, not only the turn.
+
+Known problems:
+
+- No extra frames while it is on.
+- Movement is not in the warp of generated pictures.
+- Parts of the HUD that change every frame, the minimap while turning for one, may leave a faint ghost on generated pictures.
+- At 6x about 3 in 100 of the game's frames were counted as five pictures and the next as seven, so now and then one picture is warped from the wrong point between two cameras.
+- Input delay works with it, but that has not been checked in the game since it was last changed.
 
 ## Other games
 
