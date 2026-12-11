@@ -616,3 +616,41 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `origin/feat/agent-vcs`; T3.8 sign-off. PR #251
   untouched; prod 8787/8790 untouched; `origin/main`
   untouched.
+
+## agent_d — Pi Durable Web AVC recording integration (2026-12-10)
+
+- Pivot implemented at the user's direction (test agents only): the
+  recording extension now lives in the Pi Durable app topology instead of
+  only the standalone Pi CLI (amendment 8 unchanged for host testing).
+  App side `src/avc.ts`: `hook(GenerationTask, { afterTools, afterRun })`
+  pairs assistant `toolCall` blocks with `toolResult` messages by
+  `toolCallId`, takes write/edit paths from call arguments, and POSTs
+  `{conversationId, workspace, entryId, toolCallId, toolName, path?}` to
+  the runner; `afterRun` POSTs a snapshot. Failures are logged and
+  swallowed. Installed only with `AVC_RECORDING=1` (`src/config.ts`,
+  wired in `src/harness.ts` after the browser extension). Runner side
+  `runner/avc.ts` (`/v1/avc/record|snapshot` in `runner/server.ts`):
+  501 without `AVC_STORE`, confinement + `.avc/workspace` marker checks,
+  workspace-relative path conversion, then `execFile avc` (no shell,
+  `AVC_STORE`/`AVC_WORKSPACE`/`AVC_ACTOR`, 30s timeout) with
+  `--session <conversationId> --entry <assistant EntryId> --call
+  <toolCallId>` threaded through. Full text: docs/AGENT-VCS.md
+  amendment 9.
+- Branch `agent/d-avc-pidurable-integration` commit `ebe6acf` merged
+  `--no-ff` into feat/agent-vcs (`e2eeff3`); mirror
+  `agent/d-avc-feat-push` updated and pushed including this entry.
+  No avc code on main.
+- Tests: `tests/avc.test.ts` + `tests/runner-avc.test.ts` 26/26 pass;
+  runner tsconfig clean; app tsconfig shows only the pre-existing
+  `src/turn-limit.ts(263)` error. Related suite (config/browser/
+  keep-going/runner-*) 32/44: the 12 runner-http failures are
+  pre-existing container env failures (runner dies in
+  `runner/mcp.ts` `realpathSync` ENOENT before routing; verified by
+  manual spawn) — not regressions from this change.
+- Still gated: a live Pi Durable chat test needs a test-agent stack
+  with `AVC_RECORDING=1`, `AVC_STORE` + the `avc` binary on the runner,
+  and an imported workspace, then `avc log --session
+  <conversationId>` verification. Also unchanged: piagent LLM login;
+  htpc GitHub push credential for `avc-trial` exports; optional ff of
+  `origin/feat/agent-vcs`; T3.8 sign-off. PR #251 untouched; prod
+  8787/8790 untouched; `origin/main` untouched.
