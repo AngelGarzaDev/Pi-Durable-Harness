@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_TASK_PREVIEW_MAX } from "../public/delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_TASK_PREVIEW_MAX, SUBAGENT_ICON } from "../public/delegate-view.js";
 
 test("delegateCallInfo reads object and JSON-string arguments, rejects anything else", () => {
 	assert.deepEqual(delegateCallInfo({ agent: "researcher", task: "find the bug" }), { agent: "researcher", task: "find the bug" });
@@ -56,15 +56,22 @@ test("delegate labels name the role and the outcome", () => {
 });
 
 test("runningSubagentText shows role and capped one-line task, tolerating odd shapes", () => {
-	assert.equal(runningSubagentText({ agent: "researcher", task: "investigate X" }), "Subagent · researcher running — investigate X");
-	assert.equal(runningSubagentText({ agent: "oracle", task: "first line\nsecond line" }), "Subagent · oracle running — first line");
-	assert.equal(runningSubagentText({ agent: "planner", task: "" }), "Subagent · planner running");
-	assert.equal(runningSubagentText({}), "Subagent · subagent running");
-	assert.equal(runningSubagentText(null), "Subagent · subagent running");
+	assert.equal(runningSubagentText({ agent: "researcher", task: "investigate X" }), "researcher · running — investigate X");
+	assert.equal(runningSubagentText({ agent: "oracle", task: "first line\nsecond line" }), "oracle · running — first line");
+	assert.equal(runningSubagentText({ agent: "planner", task: "" }), "planner · running");
+	assert.equal(runningSubagentText({}), "subagent · running");
+	assert.equal(runningSubagentText(null), "subagent · running");
 	const long = "x".repeat(SUBAGENT_TASK_PREVIEW_MAX + 50);
 	const text = runningSubagentText({ agent: "researcher", task: long });
-	assert.ok(text.length <= `Subagent · researcher running — `.length + SUBAGENT_TASK_PREVIEW_MAX, "task preview is capped");
+	assert.ok(text.length <= `researcher · running — `.length + SUBAGENT_TASK_PREVIEW_MAX, "task preview is capped");
 	assert.ok(text.endsWith("…"));
+});
+
+// The subagent indent icon must differ from the sidebar fork/branch prefix (↳ in app.js
+// renderChats): a double chevron, not the bent branch arrow (owner request 2026-12-11).
+test("SUBAGENT_ICON is a double chevron, distinct from the fork ↳ prefix", () => {
+	assert.equal(SUBAGENT_ICON, "»");
+	assert.notEqual(SUBAGENT_ICON, "↳");
 });
 
 test("openSubagentMessage builds the WS open only for a real conversation id", () => {
@@ -85,13 +92,19 @@ test("subagent visibility is wired end to end (statics)", () => {
 	assert.match(app, /delegate-view\.js/, "app.js imports the helper module");
 	assert.match(app, /delegateCallInfo\(b\.arguments\)/, "delegate call rows read their arguments via the helper");
 	assert.match(app, /delegateResultInfo\(msg\.details, msg\.isError, text\)/, "delegate result rows read msg.details via the helper");
-	assert.match(app, /Open subagent/, "rows and cards offer Open subagent");
+	assert.match(app, /Open subagent/, "rows and lines offer Open subagent");
 	assert.match(app, /openSubagentMessage\(it\.delegate\.conversationId\)/, "the transcript row builds its open message from the result details");
 	assert.match(app, /renderSubagents\(msg\.subagents/, "the view handler feeds msg.subagents into the strip");
-	assert.match(app, /runningSubagentText\(s\)/, "strip cards are rendered by the pure helper");
+	assert.match(app, /runningSubagentText\(s\)/, "strip lines are rendered by the pure helper");
+	assert.match(app, /line\.className = "subagent-line"/, "a running subagent renders as an indented line, not a card");
+	assert.match(app, /icon\.textContent = SUBAGENT_ICON/, "the line carries the SUBAGENT_ICON indent icon");
+	assert.match(app, /icon\.setAttribute\("aria-hidden", "true"\)/, "the indent icon span is aria-hidden");
+	assert.doesNotMatch(app, /subagent-card/, "no boxed subagent card remains in app.js");
 	const html = readFileSync(join(root, "public", "index.html"), "utf8");
 	assert.match(html, /id="subagents"/, "the running-subagents container exists above the composer");
-	assert.match(html, /\.subagent-card/, "subagent card CSS exists");
+	assert.match(html, /\.subagent-line \{[^}]*padding-left: 1\.5rem/, "subagent lines are indented like sidebar fork rows (.chat.child)");
+	assert.match(html, /\.subagent-icon \{ flex: 0 0 auto; \}/, "subagent icon CSS exists");
+	assert.doesNotMatch(html, /\.subagent-card/, "the old boxed-card CSS is gone");
 	assert.match(html, /\.tool-open-sub/, "transcript Open-button CSS exists");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	assert.match(server, /subagents: runningSubagents\(/, "the server sends running subagents on every view");

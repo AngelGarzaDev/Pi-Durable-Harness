@@ -8,7 +8,7 @@ import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage } from "./delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
@@ -184,8 +184,10 @@ const questionsEl = document.getElementById("questions");
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
 let lastQueued = [];
 const queuedEl = document.getElementById("queued");
-// Running-subagent cards above the composer: one per parked delegate call in the open chat (server
-// `subagents` on every view). Empty (hidden) whenever no subagent is running.
+// Running-subagent lines above the composer: one indented line per parked delegate call in the open
+// chat (server `subagents` on every view), like a forked chat indented under its parent in the
+// sidebar but with the subagent indent icon (SUBAGENT_ICON, not the fork ↳). Empty (hidden)
+// whenever no subagent is running.
 const subagentsEl = document.getElementById("subagents");
 // Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
@@ -283,33 +285,36 @@ function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 		chatTitle: titleEl.textContent,
 	}), openId);
 }
-// One card per running subagent (role + task, from delegate-view.js) with an Open button to its
-// child chat. Rebuilt from every view, like the queued cards; hidden when none are running.
+// One indented line per running subagent (indent icon + role/task text, from delegate-view.js)
+// with an Open button inline on the same line. Rebuilt from every view, like the queued cards;
+// hidden when none are running.
 function renderSubagents(list) {
 	subagentsEl.textContent = "";
 	const rows = (Array.isArray(list) ? list : []).filter((s) => s && typeof s === "object");
 	subagentsEl.hidden = rows.length === 0;
 	for (const s of rows) {
-		const card = document.createElement("div");
-		card.className = "question subagent-card";
-		const head = document.createElement("div");
-		head.className = "question-hint";
+		const line = document.createElement("div");
+		line.className = "subagent-line";
+		const icon = document.createElement("span");
+		icon.className = "subagent-icon";
+		icon.textContent = SUBAGENT_ICON;
+		icon.setAttribute("aria-hidden", "true");
+		line.appendChild(icon);
+		const head = document.createElement("span");
+		head.className = "subagent-text";
 		head.textContent = runningSubagentText(s);
-		card.appendChild(head);
+		line.appendChild(head);
 		const msg = openSubagentMessage(s.conversationId);
 		if (msg) {
-			const row = document.createElement("div");
-			row.className = "queued-actions";
 			const open = document.createElement("button");
 			open.type = "button";
 			open.className = "subagent-open";
 			open.textContent = "Open subagent";
 			open.title = `Open the subagent's chat (chat ${s.conversationId}). Reopen this chat from the sidebar.`;
 			open.onclick = () => ws.send(JSON.stringify(msg));
-			row.appendChild(open);
-			card.appendChild(row);
+			line.appendChild(open);
 		}
-		subagentsEl.appendChild(card);
+		subagentsEl.appendChild(line);
 	}
 }
 function renderQueued(queued) {

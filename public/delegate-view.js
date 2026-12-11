@@ -57,16 +57,22 @@ export function delegateResultLabel(info) {
 	return `result delegate${info.agent ? ` · ${info.agent}` : ""} ${mark}`;
 }
 
-// One line for a running-subagent card: role plus the task's first line, capped.
+// Indentation icon for a running-subagent line above the composer: a double chevron, deliberately
+// different from the sidebar's fork prefix (↳ in app.js renderChats) so a subagent line never reads
+// as a branched/forked chat. Rendered aria-hidden; the line's text carries the meaning.
+export const SUBAGENT_ICON = "»";
+
+// One indented line for a running subagent: role plus the task's first line, capped. The icon
+// (SUBAGENT_ICON) marks it as a subagent, so no "Subagent ·" word prefix is repeated in the text.
 export function runningSubagentText(item) {
 	const agent = typeof item?.agent === "string" && item.agent ? item.agent : "subagent";
 	const line = typeof item?.task === "string" ? item.task.split("\n").map((l) => l.trim()).find((l) => l) ?? "" : "";
 	const task = line.length > SUBAGENT_TASK_PREVIEW_MAX ? line.slice(0, SUBAGENT_TASK_PREVIEW_MAX - 1) + "…" : line;
-	return `Subagent · ${agent} running${task ? ` — ${task}` : ""}`;
+	return `${agent} · running${task ? ` — ${task}` : ""}`;
 }
 
 // The WS message that opens a subagent's child chat by id, or null when the id cannot name a chat
-// (the card/row then shows no Open button at all). Ids are the numeric conversation ids the sidebar
+// (the line/row then shows no Open button at all). Ids are the numeric conversation ids the sidebar
 // already sends; a digit string is normalised to the number.
 export function openSubagentMessage(conversationId) {
 	if (typeof conversationId === "number" && Number.isInteger(conversationId) && conversationId > 0) return { type: "open", conversationId };

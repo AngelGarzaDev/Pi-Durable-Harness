@@ -217,10 +217,11 @@ it finishes. `delegate_wait` blocks for one run's answer by run id (or child cha
 `delegate_cancel` stops a run, which then reports as cancelled. Waiting for a run and also letting the
 posted follow-up arrive delivers the same answer twice — the model is told to pick one.
 
-Subagents are visible while they work: a card above the composer names each running subagent's role
+Subagents are visible while they work: an indented line above the composer (a `»` icon, unlike the
+`↳` on forked chats in the sidebar) names each running subagent's role
 and task, delegate calls and results in the transcript are labelled (`call delegate · researcher`,
 `result delegate · researcher ✓`), and an **Open subagent** button on the result (or the running
-card) opens the subagent's own chat, where you can watch it work live. Subagent chats stay out of
+line) opens the subagent's own chat, where you can watch it work live. Subagent chats stay out of
 the sidebar, as before; reopen the parent chat from the sidebar to return.
 
 ### Answer review
@@ -269,7 +270,10 @@ transcript as a turn-limit check line. With keep going off, the maximum is a har
   the commits and files, for `main` always; a folder may be allowed to auto-approve non-`main`
   agent branches (“Pushes without asking” in the folder's workspace settings — every chat in
   the folder inherits it — or “Allow always in this folder” on a push card; both behind the
-  app-token re-auth). The GitHub
+  app-token re-auth). When the commits were made and tested in a checkout on a remote host
+  over SSH, pass `host` + `remotePath` to `git_push`: the app bundles the branch there (via the
+  portal) and the same approval card applies — the token never leaves the app and the remote
+  host needs no GitHub credential; the card names the `host:path` source. The GitHub
   read/open/merge/close tools are **grant-gated**: they work only in folders you have granted the
   stored GitHub token to, and secrets never reach bash or the model. Close can shut a stale
   issue or pull request with an optional explanatory comment (it never merges, and never
