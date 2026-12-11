@@ -11,6 +11,11 @@ export const TURN_LIMIT_MARK = "[Turn limit]";
 // Transcript entry kind for the stop note (written by the keep-going stop task, and by the review task when
 // review and keep-going are both on and the review passes; see review.ts).
 export const KEEP_GOING_STOP_KIND = "keep-going-stop";
+// The extension name (src/keep-going-hook.ts). Delegate children have it removed from their
+// copied selection (src/delegate/tool.ts): the DONE loop is a top-level chat's final-answer
+// protocol, and a child id has no settings entry, so the default-on hook would continue the
+// child after its report and replace the report with a closing-only/bare-DONE final message.
+export const KEEP_GOING_EXTENSION = "keep-going";
 export const DONE_MARKER = "DONE";
 export const DEFAULT_MAX_CONTINUES = 1;
 export const HARD_MAX_CONTINUES = 20;
