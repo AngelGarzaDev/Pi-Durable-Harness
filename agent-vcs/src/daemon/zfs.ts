@@ -109,12 +109,21 @@ export function parseZfsDiff(output: string, mountpoint: string): ZfsDiffEntry[]
 export class Zfs {
   readonly parent: string;
   private readonly exec: ZfsExec;
+  private readonly mountExec: ZfsExec;
   private readonly bin: string;
 
-  constructor(parent: string, opts: { bin?: string; exec?: ZfsExec } = {}) {
+  constructor(
+    parent: string,
+    opts: { bin?: string; mountBin?: string | null; exec?: ZfsExec } = {},
+  ) {
     this.parent = parent.replace(/\/+$/, "");
     this.bin = opts.bin ?? "zfs";
     this.exec = opts.exec ?? defaultZfsExec(this.bin);
+    // Mount/unmount may route through a narrow helper (AVC_ZFS_MOUNT_BIN)
+    // when avcd is unprivileged: Linux does not delegate mounting into
+    // the host namespace, but every other operation is delegated ioctl.
+    const mountBin = opts.mountBin ? opts.mountBin : null;
+    this.mountExec = opts.exec ?? defaultZfsExec(mountBin ?? this.bin);
   }
 
   /** Refuse any dataset/snapshot name outside the parent (pre-exec). */
@@ -130,6 +139,16 @@ export class Zfs {
   private async run(args: string[]): Promise<{ stdout: string; stderr: string }> {
     try {
       return await this.exec(args);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw internalError(`zfs ${args.join(" ")} failed: ${message}`);
+    }
+  }
+
+  /** Like run(), but through the mount helper binary (mount/unmount only). */
+  private async runMount(args: string[]): Promise<{ stdout: string; stderr: string }> {
+    try {
+      return await this.mountExec(args);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw internalError(`zfs ${args.join(" ")} failed: ${message}`);
@@ -208,13 +227,26 @@ export class Zfs {
    * `zfs mount <name>` — idempotent: an already-mounted dataset is a
    * no-op. Real `zfs clone -o mountpoint=…` mounts the clone, so the
    * explicit mount after clone in ops must not fail with
-   * "filesystem already mounted" (found by the htpc host smoke).
+   * "filesystem already mounted" (found by the htpc host smoke). The
+   * mount itself routes through mountBin when configured
+   * (AVC_ZFS_MOUNT_BIN); the `mounted` probe stays on the plain bin.
    */
   async mount(name: string): Promise<void> {
     this.assertWithinParent(name);
     const { stdout } = await this.run(["get", "-H", "-o", "value", "mounted", name]);
     if (stdout.trim() === "yes") return;
-    await this.run(["mount", name]);
+    await this.runMount(["mount", name]);
+  }
+
+  /**
+   * `zfs unmount <name>` — idempotent mirror of mount(). Ops call it
+   * before destroy so a delegated destroy never unmounts itself.
+   */
+  async unmount(name: string): Promise<void> {
+    this.assertWithinParent(name);
+    const { stdout } = await this.run(["get", "-H", "-o", "value", "mounted", name]);
+    if (stdout.trim() !== "yes") return;
+    await this.runMount(["unmount", name]);
   }
 
   /**

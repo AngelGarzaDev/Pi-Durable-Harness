@@ -24,6 +24,7 @@ describe("readConfig", () => {
     expect(cfg.avcdSocket).toBeNull();
     expect(cfg.zfsParent).toBeNull();
     expect(cfg.zfsBin).toBe(DEFAULT_ZFS_BIN);
+    expect(cfg.zfsMountBin).toBeNull();
   });
 
   it("reads the documented variables", () => {
@@ -37,6 +38,7 @@ describe("readConfig", () => {
       AVCD_TOKEN: "secret",
       AVC_ZFS_PARENT: "faststore/avc",
       AVC_ZFS_BIN: "/usr/local/bin/zfs-sudo",
+      AVC_ZFS_MOUNT_BIN: "/usr/local/libexec/avc-zfs-mount",
       AVC_WS_MOUNT_ROOT: "/mnt/faststore/avc/ws",
       AVC_TEST_CMD: "npm test",
       AVC_TEST_TIMEOUT_SEC: "60",
@@ -51,6 +53,7 @@ describe("readConfig", () => {
     expect(cfg.avcdToken).toBe("secret");
     expect(cfg.zfsParent).toBe("faststore/avc");
     expect(cfg.zfsBin).toBe("/usr/local/bin/zfs-sudo");
+    expect(cfg.zfsMountBin).toBe("/usr/local/libexec/avc-zfs-mount");
     expect(cfg.wsMountRoot).toBe("/mnt/faststore/avc/ws");
     expect(cfg.testCmd).toBe("npm test");
     expect(cfg.testTimeoutSec).toBe(60);

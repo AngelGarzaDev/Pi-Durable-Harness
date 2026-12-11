@@ -99,6 +99,32 @@ describe("Zfs wrapper (T2.1)", () => {
     ]);
   });
 
+  it("mount()/unmount() route through mountBin, probes stay on bin", async () => {
+    const mountBin = join(dir, "zfs-mount-helper");
+    writeFileSync(
+      mountBin,
+      `#!/usr/bin/env node
+const fs = require("fs");
+fs.appendFileSync(process.env.FAKE_ZFS_LOG, JSON.stringify(["@mountbin", ...process.argv.slice(2)]) + "\\n");
+`,
+    );
+    chmodSync(mountBin, 0o755);
+    const z = new Zfs(PARENT, { bin: fakeBin, mountBin });
+    await z.mount(`${PARENT}/ws/one`);
+    process.env.FAKE_ZFS_MOUNTED = "yes";
+    try {
+      await z.unmount(`${PARENT}/ws/one`);
+    } finally {
+      delete process.env.FAKE_ZFS_MOUNTED;
+    }
+    expect(loggedArgv()).toEqual([
+      ["get", "-H", "-o", "value", "mounted", `${PARENT}/ws/one`],
+      ["@mountbin", "mount", `${PARENT}/ws/one`],
+      ["get", "-H", "-o", "value", "mounted", `${PARENT}/ws/one`],
+      ["@mountbin", "unmount", `${PARENT}/ws/one`],
+    ]);
+  });
+
   it("exists() reflects the fake list result", async () => {
     const z = zfs();
     await expect(z.exists(`${PARENT}/main`)).resolves.toBe(true);
