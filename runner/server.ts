@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { makeBranchBundle, repoGitDirOk, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { commitStaged, discardStaged, STAGE_MAX_AGE_MS, sweepStaging, type StageResult } from "./staging.js";
 import { deleteWorkspaceFolder } from "./folder-delete.js";
+import { copyWorkspaceFolder } from "./folder-copy.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { browserViaService } from "./browser-client.js";
@@ -268,6 +269,12 @@ function handleFolderRename(body: { folder?: unknown; newFolder?: unknown }) {
 	const result = renameWorkspaceFolder(ROOT, body?.folder, body?.newFolder);
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
+// Copies one workspace folder to another (runner/folder-copy.ts). Same scope note as delete/rename: the app
+// only calls this for a fork of a folderless chat, copying its private folder to the fork's private folder.
+function handleFolderCopy(body: { folder?: unknown; newFolder?: unknown }) {
+	const result = copyWorkspaceFolder(ROOT, body?.folder, body?.newFolder);
+	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
+}
 
 function send(res: ServerResponse, status: number, body: unknown) {
 	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -484,6 +491,7 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(handleStageDiscard(await readBody(req))));
 		if (url.pathname === "/v1/folder/delete") return send(res, 200, handleFolderDelete(await readBody(req)));
 		if (url.pathname === "/v1/folder/rename") return send(res, 200, handleFolderRename(await readBody(req)));
+		if (url.pathname === "/v1/folder/copy") return send(res, 200, handleFolderCopy(await readBody(req)));
 		if (url.pathname === "/v1/git/bundle") return await handleGitBundle(await readBody(req), res);
 		if (url.pathname === "/v1/call") return send(res, 200, await handleCall(await readBody(req)));
 		if (url.pathname === "/v1/reader/open") return send(res, 200, await handleOpenReader(await readBody(req)));
