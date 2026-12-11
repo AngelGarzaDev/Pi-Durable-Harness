@@ -49,12 +49,26 @@ test(".muted is actually muted, once, app-wide", () => {
 	assert.equal([...css.matchAll(/^\.muted \{ color: var\(--muted\); \}/gm)].length, 1);
 });
 
-test("the Settings dialog sizes to its panel and scrolls the panel area, with no fixed-height dead space", () => {
-	assert.match(css, /#globaldlg \{[^}]*max-height: calc\(100dvh - 2rem\);/);
+test("the Settings dialog is full-viewport and scrolls the panel area inside it", () => {
+	// Card 6B (PLAN D1): full-viewport replaces the size-to-panel capped dialog, so the old
+	// calc(100dvh - 2rem) cap and the no-fixed-height pin flip to the exact full-viewport values.
+	assert.match(css, /#globaldlg \{ width: 100vw; height: 100dvh; max-width: none; max-height: 100dvh; margin: 0; border-radius: 0;/);
+	assert.doesNotMatch(css, /58rem/, "the old capped-width sizing is gone");
+	assert.doesNotMatch(css, /#globaldlg \{[^}]*max-height: calc\(100dvh/, "no viewport-minus-margin cap remains");
 	assert.match(css, /\.settings-body \{ display: flex; gap: 1\.35rem; flex: 1 1 auto; min-height: 0; \}/);
 	assert.match(css, /\.settings-panels \{ flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto;/);
 	assert.doesNotMatch(css, /max-height: 62vh/, "the old fixed 62vh panel cap is gone");
-	assert.doesNotMatch(css, /#globaldlg \{ height:/, "no fixed dialog height");
+});
+
+test("nav group headings are small faint eyebrows, Sign out pins to the nav bottom, and the unlock bar honours hidden", () => {
+	assert.match(css, /\.unlockbar\[hidden\] \{ display: none; \}/);
+	assert.match(css, /\.settings-nav-heading \{ color: var\(--faint\); font-size: \.72rem;/);
+	assert.match(css, /#logout \{ margin-top: auto; \}/);
+	const mobileStart = css.indexOf("@media (max-width: 760px)");
+	assert.ok(mobileStart >= 0, "the 760px block exists");
+	const mobile = css.slice(mobileStart, css.indexOf(".settings-panels", mobileStart));
+	assert.match(mobile, /\.settings-nav-heading \{ flex-basis: 100%; \}/, "group headings span the row on narrow screens");
+	assert.match(mobile, /#logout \{ margin-left: auto; margin-top: 0; \}/, "Sign out moves to the row end on narrow screens");
 });
 
 test("the General form is a plain settings form, not the old boxed inline bar", () => {
@@ -71,10 +85,17 @@ test("the Settings header is a slim bar with a hairline, like the main header", 
 	assert.match(css, /dialog \{[^}]*border-radius: 12px;/);
 });
 
-test("Settings markup is unchanged: every panel, nav button and form id is still there", () => {
+test("Settings markup keeps every panel, nav button and form id, with Sign out at the nav bottom", () => {
+	// Card 6B moves #logout from the dialog head to the bottom of the nav (PLAN D7); all ids stay.
 	for (const section of ["general", "voice", "ai", "git", "machines", "mcp", "secrets", "about"]) {
 		assert.ok(html.includes(`data-section="${section}"`), `nav: ${section}`);
 		assert.ok(html.includes(`data-panel="${section}"`), `panel: ${section}`);
 	}
 	for (const id of ["globaldlg", "globalbtn", "globalclose", "logout", "settings", "audioform", "keyform", "gitremote", "mcpform", "secretsform", "unlockbar", "unlocktoken"]) assert.ok(html.includes(`id="${id}"`), `#${id}`);
+	const navStart = html.indexOf('<nav class="settings-nav"');
+	const nav = html.slice(navStart, html.indexOf("</nav>", navStart));
+	assert.ok(nav.includes('id="logout"'), "Sign out sits at the bottom of the settings nav");
+	assert.ok(nav.indexOf('id="logout"') > nav.indexOf('data-section="about"'), "Sign out follows the last section button");
+	const head = html.slice(html.indexOf('<div class="settings-head">'), html.indexOf('<p class="muted settings-intro">'));
+	assert.doesNotMatch(head, /id="logout"/, "Sign out left the Settings header");
 });

@@ -104,3 +104,18 @@ export function folderOptions(groups) {
 	options.push({ value: NEW_FOLDER_OPTION, label: "+ New folder…" });
 	return options;
 }
+
+// Real folder names for the Settings folder picker: each real folder in first-appearance order
+// (excluding "" and chat-<digits> folders), deduped. Unlike folderOptions there is no Unfiled
+// entry or new-folder sentinel — Settings lists folders only.
+export function settingsFolderOptions(groups) {
+	const seen = new Set();
+	const options = [];
+	for (const group of groups ?? []) {
+		const folder = group.folder;
+		if (!folder || /^chat-\d+$/.test(folder) || seen.has(folder)) continue;
+		seen.add(folder);
+		options.push(folder);
+	}
+	return options;
+}

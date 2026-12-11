@@ -13,7 +13,7 @@ import { createBlockCache, blockSignature } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
-import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./sidebar-view.js";
+import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
@@ -130,6 +130,47 @@ const chatSearch = document.getElementById("chatsearch");
 const sideVersion = document.getElementById("sideversion");
 const railBtn = document.getElementById("railbtn");
 const railNew = document.getElementById("railnew");
+// Settings Folders picker (Phase 6, Card 6C): these MUST be initialized here, above renderChats'
+// first synchronous call (the init-time applyRail -> renderChats further down runs before the
+// other ws consts), because renderChats rebuilds this picker via syncFolderSelect() on every
+// render, including that first one. syncFolderSelect therefore touches only these declarations
+// (plus lastGroups, set by renderChats next to lastChats) and no later ws const.
+let wsFolder = null;
+const wsFolderSelect = document.getElementById("wsfolderselect");
+const wsFolderBody = document.getElementById("wsfolderbody");
+const wsFolderEmpty = document.getElementById("wsfolderempty");
+let lastGroups = [];
+function syncFolderSelect() {
+	const folders = settingsFolderOptions(lastGroups);
+	wsFolderSelect.textContent = "";
+	for (const folder of folders) {
+		const option = document.createElement("option");
+		option.value = folder;
+		option.textContent = folder;
+		wsFolderSelect.appendChild(option);
+	}
+	if (wsFolder && folders.includes(wsFolder)) {
+		wsFolderSelect.value = wsFolder;
+		wsFolderBody.hidden = false;
+		wsFolderEmpty.hidden = true;
+	} else if (!wsFolder || folders.length === 0) {
+		if (folders.length === 0) wsFolder = null;
+		wsFolderSelect.value = "";
+		wsFolderBody.hidden = true;
+		wsFolderEmpty.hidden = false;
+	} else if (wsFolder) {
+		// wsFolder is set but not yet among the rebuilt options (a rename whose new name has
+		// not arrived in a chats update yet): show it as a temporary selected option until the
+		// next renderChats rebuilds the options with the new name.
+		const option = document.createElement("option");
+		option.value = wsFolder;
+		option.textContent = wsFolder;
+		wsFolderSelect.appendChild(option);
+		wsFolderSelect.value = wsFolder;
+		wsFolderBody.hidden = false;
+		wsFolderEmpty.hidden = true;
+	}
+}
 let openId = null;
 let mainChatId = null;
 // Footer Delete (Phase 4): hidden for the main chat (the server refuses it too) and before any chat
@@ -1065,6 +1106,7 @@ function renderChats(chats, granted, pinned) {
 	if (pinned) lastPinned = pinned;
 	chatList.textContent = "";
 	const groups = orderFolderGroups(groupByFolder(lastChats, mainChatId), lastPinned);
+	lastGroups = groups;
 	// Rebuild the folder picker from the folders on show (Unfiled plus real folders plus the
 	// new-folder sentinel), preserving the selection when it is still among the options.
 	const pickerOptions = folderOptions(groups);
@@ -1077,6 +1119,9 @@ function renderChats(chats, granted, pinned) {
 		newFolder.appendChild(el);
 	}
 	newFolder.value = pickerOptions.some((o) => o.value === selectedFolder) ? selectedFolder : "";
+	// Rebuild the Settings Folders picker from the same groups (its declarations are hoisted
+	// above this function's first synchronous call, so this is safe on the init-time render).
+	syncFolderSelect();
 	if (railOn) {
 		// Rail (Phase 5): a flat list of initials buttons in group order — collapse, preview and any
 		// search query are ignored here (the query stays in the hidden search box and applies again on expand).
@@ -1524,6 +1569,7 @@ function handleMessage(e) {
 		if (unlockProblem) {
 			unlockMsg.textContent = msg.message;
 			if (msg.reauth) {
+				unlockBar.hidden = false;
 				// The window closed (or was never open): show the lock, and say so where the user is looking.
 				setUnlockLeft(0);
 				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.");
@@ -1537,7 +1583,7 @@ function handleMessage(e) {
 			secretsMsg.textContent = msg.message;
 		}
 		if (!unlockProblem) instrMsg.textContent = msg.message;
-		if (wsdlg.open) {
+		if (globalDlg.open && wsFolder) {
 			wsCfgMsg.textContent = msg.message;
 			wsAgentsMsg.textContent = msg.message;
 			if (wsDeleteMsg) wsDeleteMsg.textContent = msg.message;
@@ -1549,11 +1595,11 @@ function handleMessage(e) {
 	} else if (msg.type === "schedules") {
 		showSchedules(msg.schedules);
 	} else if (msg.type === "folder-deleted") {
-		if (msg.folder === wsFolder) wsdlg.close();
+		if (msg.folder === wsFolder) { wsFolder = null; syncFolderSelect(); }
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
 		setStatus("connected");
 	} else if (msg.type === "folder-renamed") {
-		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; wsdlg.close(); }
+		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderSelect(); loadWorkspace(msg.newFolder); }
 		if (msg.folder === openFolder) { openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(openFolder) ?? ""; crumbEl.title = openFolder ? `/workspace/${openFolder}` : ""; folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
 		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
@@ -2124,7 +2170,7 @@ function showKeepGoing(k) {
 	keepGoingChip.setAttribute("aria-pressed", String(keepBox.checked));
 	keepMax.value = String(k?.maxContinues ?? 1);
 }
-// Internet is folder-level only, set in the workspace dialog (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
+// Internet is folder-level only, set in Settings, in the Folders section (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
 const thinkingChat = document.getElementById("thinkingchat");
 function showThinking(th) {
@@ -2153,10 +2199,13 @@ const settingsMsg = document.getElementById("settings-msg");
 
 // Global settings dialog.
 const globalDlg = document.getElementById("globaldlg");
-document.getElementById("globalbtn").onclick = () => {
-	globalDlg.showModal();
-	ws.send(JSON.stringify({ type: "api-keys-get" }));
-};
+function openSettings() {
+	if (!globalDlg.open) {
+		globalDlg.showModal();
+		ws.send(JSON.stringify({ type: "api-keys-get" }));
+	}
+}
+document.getElementById("globalbtn").onclick = () => openSettings();
 
 // Unlock: one app-token check opens every gated area (<fieldset data-gated>) for 5 minutes. The server keeps its own
 // window per connection and sends the time left (reauthLeftMs) with each secrets reply; the page only mirrors it.
@@ -2203,10 +2252,13 @@ unlockForm.onsubmit = (e) => {
 };
 
 // Settings sections: one panel shown at a time, chosen from the left column.
-const settingsNav = document.querySelectorAll(".settings-nav button");
+// Scoped to buttons with a data-section: #logout also sits in the nav, and its own handler must not be overwritten here.
+const settingsNav = document.querySelectorAll(".settings-nav button[data-section]");
+const gatedSettingsSections = new Set(["voice", "ai", "git", "machines", "mcp", "secrets", "folders"]);
 function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
 	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
+	unlockBar.hidden = !gatedSettingsSections.has(name);
 }
 for (const b of settingsNav) b.onclick = () => showSettingsSection(b.dataset.section);
 
@@ -2252,8 +2304,8 @@ document.getElementById("voicehide").onclick = () => {
 };
 document.getElementById("globalclose").onclick = () => globalDlg.close();
 
-// Workspace settings dialog: one per /workspace/<folder>, opened from the folder's gear button.
-const wsdlg = document.getElementById("wsdlg");
+// Folder (workspace) settings: the Folders panel inside Settings, one /workspace/<folder> at a
+// time via #wsfolderselect (its picker state is declared near the top of this file; see there).
 const wsTitle = document.getElementById("wstitle");
 const wsModel = document.getElementById("wsmodel");
 const wsThinking = document.getElementById("wsthinking");
@@ -2278,9 +2330,8 @@ const wsDeleteHint = document.getElementById("wsdeletehint");
 const wsRenameMsg = document.getElementById("wsrenamemsg");
 const wsRenameHint = document.getElementById("wsrenamehint");
 const wsNewName = document.getElementById("wsnewname");
-let wsFolder = "";
 let wsMcpNames = [];
-function openWorkspace(folder) {
+function loadWorkspace(folder) {
 	wsFolder = folder;
 	wsTitle.textContent = "Workspace /workspace/" + folder;
 	wsAgents.value = "";
@@ -2291,12 +2342,38 @@ function openWorkspace(folder) {
 	if (wsNewName) wsNewName.value = "";
 	wsMcp.textContent = "Loading…";
 	fillWsModels();
-	wsdlg.showModal();
+	wsFolderBody.hidden = false;
+	wsFolderEmpty.hidden = true;
 	ws.send(JSON.stringify({ type: "workspace-get", folder }));
 	ws.send(JSON.stringify({ type: "workspace-agents-get", folder }));
 }
+function openWorkspace(folder) {
+	openSettings();
+	showSettingsSection("folders");
+	syncFolderSelect();
+	if (settingsFolderOptions(lastGroups).includes(folder)) {
+		wsFolder = folder;
+		wsFolderSelect.value = folder;
+		loadWorkspace(folder);
+	} else {
+		wsFolder = null;
+		wsFolderSelect.value = "";
+		wsFolderBody.hidden = true;
+		wsFolderEmpty.hidden = false;
+	}
+	document.querySelector(".settings-panels").scrollTop = 0;
+	wsFolderSelect.focus();
+}
+wsFolderSelect.onchange = () => {
+	wsFolder = wsFolderSelect.value || null;
+	if (wsFolder) loadWorkspace(wsFolder);
+	else {
+		wsFolderBody.hidden = true;
+		wsFolderEmpty.hidden = false;
+	}
+};
 function fillWsModels() {
-	fillModelSelect(wsModel, current?.models ?? [], "Global default");
+	fillModelSelect(wsModel, current?.models ?? [], "Use global");
 }
 function showWorkspace(msg) {
 	if (msg.folder !== wsFolder) return;
@@ -2304,12 +2381,12 @@ function showWorkspace(msg) {
 	fillWsModels();
 	wsModel.value = cfg.modelId ? `${cfg.provider ?? current?.settings?.provider ?? "anthropic"}:${cfg.modelId}` : "";
 	updateProviderCaption(wsModel, "wsmodelprovider");
-	fillThinkingSelect(wsThinking, undefined, "Global default");
+	fillThinkingSelect(wsThinking, undefined, "Use global");
 	wsThinking.value = cfg.thinkingLevel ?? "";
 	wsLimit.value = cfg.contextLimit ?? "";
 	wsMaxTurns.value = cfg.maxTurns ?? "";
-	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
-	wsMaxTurns.placeholder = current ? "global " + current.settings.maxTurns : "global";
+	wsLimit.placeholder = current ? `Use global (${current.settings.contextLimit})` : "Use global";
+	wsMaxTurns.placeholder = current ? `Use global (${current.settings.maxTurns})` : "Use global";
 	wsVoice.checked = cfg.voiceTools === true;
 	wsScope.value = msg.scope ?? cfg.scope ?? "folder";
 	wsInternet.checked = (msg.internet ?? cfg.internet) === true;
@@ -2356,7 +2433,7 @@ function showWorkspaceAgents(msg) {
 	updateAgentsCount();
 	wsAgentsMsg.textContent = msg.found ? "" : "No AGENTS.md in this folder yet.";
 }
-document.getElementById("wsclose").onclick = () => wsdlg.close();
+document.getElementById("wsclose").onclick = () => globalDlg.close();
 document.getElementById("wssaveall").onclick = () => {
 	document.getElementById("wscfgform").requestSubmit();
 	document.getElementById("wsagentsform").requestSubmit();

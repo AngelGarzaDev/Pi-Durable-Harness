@@ -1,4 +1,4 @@
-// Folder (workspace) settings dialog: grouped sections, every control still present once, save behaviour unchanged.
+// Folder (workspace) settings in the Settings Folders panel (Phase 6 Card 6C; was the #wsdlg dialog): grouped sections, every control still present once, save behaviour unchanged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,10 +9,12 @@ const html = readFileSync(join(root, "public/index.html"), "utf8");
 const css = readFileSync(join(root, "public/app.css"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
 
-const dlg = html.slice(html.indexOf('<dialog id="wsdlg"'), html.indexOf("</dialog>", html.indexOf('<dialog id="wsdlg"')));
+// The Folders panel segment (Card 6C replaced the standalone #wsdlg dialog): from the folders
+// panel section to the about panel that follows it.
+const panel = html.slice(html.indexOf('<section data-panel="folders"'), html.indexOf('<section class="settings-panel" data-panel="about"'));
 
-test("the folder dialog is grouped into the six labeled sections in order", () => {
-	const headings = [...dlg.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
+test("the folder settings are grouped into the six labeled sections in order", () => {
+	const headings = [...panel.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
 	assert.deepEqual(headings, [
 		"Model and limits",
 		"Tools and access",
@@ -21,15 +23,15 @@ test("the folder dialog is grouped into the six labeled sections in order", () =
 		"Rename this folder",
 		"Delete this folder",
 	]);
-	assert.match(dlg, /class="ws-section"/);
+	assert.match(panel, /class="ws-section"/);
 	assert.match(css, /\.ws-section \{/);
 	assert.match(css, /\.ws-grid \{/);
-	assert.match(css, /\.ws-check, #wsdlg \.ws-section > label\[title\] \{/);
+	assert.match(css, /\.ws-check, \.ws-panel \.ws-section > label\[title\] \{/);
 });
 
-test("every control app.js uses for the folder dialog exists exactly once", () => {
+test("every control app.js uses for the Folders panel exists exactly once", () => {
 	const ids = [
-		"wsdlg", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking",
+		"wsfolderselect", "wsfolderbody", "wsfolderempty", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking",
 		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsscope", "wsinternet", "wspushallow",
 		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsuploadform", "wsupload",
 		"wsuploadmsg", "wsuploaddir", "wsrename", "wsrenamemsg", "wsrenamehint", "wsnewname", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
@@ -41,7 +43,7 @@ test("every control app.js uses for the folder dialog exists exactly once", () =
 });
 
 test("each control sits in its own section", () => {
-	const slice = (from: string, to: string) => dlg.slice(dlg.indexOf(from), dlg.indexOf(to));
+	const slice = (from: string, to: string) => panel.slice(panel.indexOf(from), panel.indexOf(to));
 	const model = slice("Model and limits", "Tools and access");
 	for (const id of ["wsmodel", "wsthinking", "wslimit", "wsmaxturns"]) assert.match(model, new RegExp(`id="${id}"`), `#${id} in Model and limits`);
 	const access = slice("Tools and access", "Rules — AGENTS.md");
@@ -50,7 +52,7 @@ test("each control sits in its own section", () => {
 	assert.match(rules, /id="wsagents"/);
 	assert.match(rules, /id="wsagentscount"/, "the character/word count sits at the bottom of the Rules box");
 	assert.doesNotMatch(rules, /maxlength/, "the AGENTS.md textarea has no maxlength (limit removed)");
-	const files = dlg.slice(dlg.indexOf("Files — upload"));
+	const files = panel.slice(panel.indexOf("Files — upload"));
 	for (const id of ["wsupload", "wsuploaddir"]) assert.match(files, new RegExp(`id="${id}"`), `#${id} in Files`);
 });
 
@@ -58,7 +60,7 @@ test("pushes without asking: the checkbox loads from and saves to the folder con
 	assert.match(js, /wsPushAllow\s*=\s*document\.getElementById\("wspushallow"\)/);
 	assert.match(js, /wsPushAllow\.checked = cfg\.pushWithoutAsking === true/);
 	assert.match(js, /pushWithoutAsking: wsPushAllow\.checked/);
-	assert.match(dlg, /Pushes without asking: every chat in this folder may push non-main branches without asking/);
+	assert.match(panel, /Pushes without asking: every chat in this folder may push non-main branches without asking/);
 });
 
 test("the count updates live as the user types and when the file loads", () => {
@@ -70,12 +72,12 @@ test("the count updates live as the user types and when the file loads", () => {
 test("Save still submits both forms, and the footer says uploads are not saved by Save", () => {
 	assert.match(js, /getElementById\("wscfgform"\)\.requestSubmit\(\)/);
 	assert.match(js, /getElementById\("wsagentsform"\)\.requestSubmit\(\)/);
-	assert.match(dlg, /Save applies the settings and AGENTS\.md above\. Uploads start as soon as you choose a file\./);
+	assert.match(panel, /Save applies the settings and AGENTS\.md above\. Uploads start as soon as you choose a file\./);
 });
 
 test("the section headings are labelled by their sections for screen readers", () => {
 	for (const h of ["wsmodel-h", "wsaccess-h", "wsrules-h", "wsfiles-h", "wsrename-h", "wsdelete-h"]) {
-		assert.match(dlg, new RegExp(`aria-labelledby="${h}"`), `section labelled by ${h}`);
-		assert.match(dlg, new RegExp(`id="${h}"`), `#${h} exists`);
+		assert.match(panel, new RegExp(`aria-labelledby="${h}"`), `section labelled by ${h}`);
+		assert.match(panel, new RegExp(`id="${h}"`), `#${h} exists`);
 	}
 });

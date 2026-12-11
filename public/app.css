@@ -81,15 +81,15 @@ body.chats-rail #sidefoot #globalbtn span { display: none; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
 dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 12px; width: min(48rem, 92vw); max-height: 88vh; }
-/* Settings dialog: unlock bar on top, sections in a left column. Gated areas are disabled while locked.
-   The dialog sizes to its panel (capped by the viewport) and the panel area scrolls, so short panels
-   like General do not sit in a tall mostly-empty box. */
-#globaldlg { width: min(58rem, 94vw); text-align: left; padding: 1.1rem 1.25rem; box-shadow: 0 24px 64px rgba(0, 0, 0, .55); }
+/* Settings dialog: full-viewport, unlock bar on top, sections in a left column. Gated areas are
+   disabled while locked; the panel area scrolls inside the full-height dialog. */
+#globaldlg { width: 100vw; height: 100dvh; max-width: none; max-height: 100dvh; margin: 0; border-radius: 0; text-align: left; padding: 1.1rem 1.25rem; }
 #globaldlg::backdrop { background: rgba(3, 5, 9, .62); backdrop-filter: blur(3px); }
 .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
 .settings-head h2 { margin: 0; font-size: 1.12rem; }
 .settings-intro { margin: .45rem 0 .8rem; font-size: .88rem; }
 .unlockbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .55rem .8rem; margin-bottom: .9rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; flex: 0 0 auto; font-size: .88rem; }
+.unlockbar[hidden] { display: none; }
 .unlockbar.open { border-color: var(--ok-border); background: var(--ok-bg); }
 .unlock-text { flex: 1 1 16rem; display: flex; flex-direction: column; gap: .1rem; }
 .unlockbar .keyrow { margin: 0; }
@@ -99,6 +99,8 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 .settings-nav button:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
 /* the current section reads like the active chat in the sidebar: accent tint, not just hover */
 .settings-nav button.active { background: rgba(122, 162, 247, .14); border-color: transparent; color: var(--text); font-weight: 600; }
+.settings-nav-heading { color: var(--faint); font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: .55rem .7rem .15rem; }
+#logout { margin-top: auto; }
 .settings-panels { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding-right: .4rem; }
 .settings-panel { max-width: 35rem; padding-bottom: .25rem; }
 .settings-panel h3 { font-size: 1rem; font-weight: 600; color: var(--text); margin: .1rem 0 .35rem; }
@@ -141,37 +143,38 @@ fieldset:disabled button, fieldset:disabled input { cursor: not-allowed; }
   /* sections become one scrollable row of chips instead of a wrapped block */
   .settings-nav { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 .6rem; }
   .settings-nav button { flex: 0 0 auto; white-space: nowrap; }
+  .settings-nav-heading { flex-basis: 100%; }
+  #logout { margin-left: auto; margin-top: 0; }
   .settings-panels { flex: 1 1 auto; min-height: 0; padding-right: 0; }
   /* label above its control on narrow panels */
   .settings-form label { grid-template-columns: 1fr; row-gap: .3rem; }
 }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
-/* Global settings: height fits the open panel up to the viewport cap; the header, intro and
-   unlock bar stay put and the panel area scrolls (short panels no longer leave dead space). */
-#globaldlg { max-height: calc(100dvh - 2rem); box-sizing: border-box; }
+/* Global settings: full-viewport (see the #globaldlg rule above); the header, intro and
+   unlock bar stay put and the panel area scrolls. */
+#globaldlg { box-sizing: border-box; }
 /* flex only while open: a plain display rule here would override the browser's hidden state for closed dialogs */
 #globaldlg[open] { display: flex; flex-direction: column; }
 #globaldlg > .settings-head, #globaldlg > .settings-intro { flex: 0 0 auto; }
-@media (max-width: 40rem) { #globaldlg { width: 96vw; padding: .85rem .9rem; max-height: calc(100dvh - 1rem); } }
+@media (max-width: 40rem) { #globaldlg { padding: .85rem .9rem; } }
 dialog h2 { font-size: 1.05rem; margin: 0 0 .75rem; }
 #wsdelete { color: var(--err); border-color: #58461c; }
 #wsfooter { position: sticky; bottom: -1rem; margin: 1rem -1rem -1rem; padding: .75rem 1rem; background: var(--surface); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 #wsfooter .muted { font-size: .85rem; }
 /* Folder (workspace) settings: grouped sections instead of one flat list. */
-#wsdlg { width: min(46rem, 94vw); text-align: left; overflow-y: auto; }
-#wsdlg .ws-head { margin-bottom: .75rem; }
-#wsdlg .ws-head h2 { margin-bottom: .3rem; }
-#wsdlg .ws-head .muted { margin: 0; }
+.ws-panel .ws-head { margin-bottom: .75rem; }
+.ws-panel .ws-head h2 { margin-bottom: .3rem; }
+.ws-panel .ws-head .muted { margin: 0; }
 .ws-section { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: .75rem .9rem; margin: 0 0 .75rem; }
 .ws-section > h3 { font-size: .95rem; margin: 0 0 .35rem; }
-.ws-section > .hint, #wsdlg .ws-section > .muted { font-size: .85rem; margin: 0 0 .6rem; }
+.ws-section > .hint, .ws-panel .ws-section > .muted { font-size: .85rem; margin: 0 0 .6rem; }
 .ws-section .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
 .ws-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .9rem; }
 .ws-grid label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .ws-section fieldset { margin: 0 0 .6rem; }
 .ws-section fieldset legend { font-weight: 600; padding: 0 .25rem; }
-.ws-check, #wsdlg .ws-section > label[title] { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--line); }
-.ws-check input, #wsdlg .ws-section > label[title] input { margin-top: .25rem; }
+.ws-check, .ws-panel .ws-section > label[title] { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--line); }
+.ws-check input, .ws-panel .ws-section > label[title] input { margin-top: .25rem; }
 .ws-check .muted { font-size: .85rem; }
 .wsmcp-row { display: flex; gap: .4rem; align-items: center; padding: .2rem 0; }
 @media (max-width: 40rem) { .ws-grid { grid-template-columns: 1fr; } }
