@@ -9,7 +9,7 @@
 import { AgentDoc, configure, defineExtension, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { obj, str } from "@earendil-works/pi-schema";
-import { DELEGATE_ROLES, delegateRoleSpec } from "./roles.js";
+import { DELEGATE_ROLE_SPECS, DELEGATE_ROLES, delegateRoleSpec } from "./roles.js";
 
 export const DELEGATE_TOOL_NAME = "delegate";
 export const DELEGATE_EXTENSION = "delegate";
@@ -81,7 +81,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 		name: DELEGATE_TOOL_NAME,
 		description:
 			"Delegate a self-contained task to a subagent (a fresh child conversation with its own clean context) and get its answer back. " +
-			`agent is one of: ${DELEGATE_ROLES.join(", ")}. The subagent inherits this chat's tools and permissions exactly, except it cannot create subagents of its own (there is no delegate tool for it). ` +
+			`agent is one of the following roles:\n${DELEGATE_ROLES.map((role) => `- ${role}: ${DELEGATE_ROLE_SPECS[role].summary}`).join("\n")}. The subagent inherits this chat's tools and permissions exactly, except it cannot create subagents of its own (there is no delegate tool for it). ` +
 			"The subagent works in the same workspace folder as this chat. Its answer is returned inline (capped); the full transcript stays in its own chat. " +
 			"Use it for independent research, review, or planning whose intermediate steps would clutter this conversation. The subagent cannot see this conversation — put everything it needs in task. " +
 			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together; each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.",

@@ -220,6 +220,10 @@ test("delegate: tool description tells the model independent calls can run in pa
 	assert.match(description, /inherits this chat's tools and permissions exactly/);
 	assert.match(description, /cannot create subagents of its own/);
 	assert.equal(description.includes("read-only"), false, "description no longer calls subagents read-only");
+	// DG1: every role's one-line summary is in the description, built from DELEGATE_ROLE_SPECS.
+	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
+		assert.ok(description.includes(`${spec.role}: ${spec.summary}`), `${spec.role} summary appears in the description`);
+	}
 });
 
 test("delegate: two calls in one block run parallel children with distinct ids and answers", async () => {
