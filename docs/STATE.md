@@ -1,4 +1,6 @@
 # STATE
+## Summary (agent_a, 2026-12-11) — Local prod (:8790) updated to latest feat/agent-vcs e1d7400 (AVC revision label e1d7400, main c00ee3b baseline snapshot 23, recording live)
+Per owner m00907: cloned feat @e1d7400 (contains latest main), tests clean (root 1046 pass/0 fail/1 skipped; agent-vcs 176/1), rebuilt AVC app image, re-imported baseline c00ee3b --force (snapshot 23, 372 files, store kept), recreated app+runner via compose.avc.yaml. Verified health ok/all healthy, AVC_RECORDING=1, avc 0.1.0, both workspaces active. .deployed-commit still 4dfbce4 (override governs); TrueNAS untouched.
 ## Summary (agent_a, 2026-12-11) — feat/agent-vcs fast-forwarded to agent_c merge-main tip e1d7400 (main c00ee3b backmerged)
 Per owner m00896: pulled latest, FF-pushed agent/c-avc-merge-main-c00ee3b (31 ahead/0 behind) to feat/agent-vcs (6500d1c..e1d7400) via one-off askpass; verified 0/0. Prod :8790 still on AVC images from 6500d1c; redeploy from e1d7400 on request.
 ## Summary (agent_a, 2026-12-10) — Local prod (:8790) updated to feat tip 6500d1c (AVC images revision=6500d1c, main ab4fd90 baseline snapshot 5, recording live: 2 active workspaces)
