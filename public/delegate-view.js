@@ -24,6 +24,7 @@ export function delegateCallInfo(args) {
 	const info = {};
 	if (typeof obj.agent === "string" && obj.agent) info.agent = obj.agent;
 	if (typeof obj.task === "string" && obj.task) info.task = obj.task;
+	if (obj.background === true) info.background = true;
 	return info.agent || info.task ? info : null;
 }
 
@@ -47,12 +48,12 @@ export function delegateResultInfo(details, isError, text) {
 }
 
 export function delegateCallLabel(info) {
-	return info?.agent ? `call delegate · ${info.agent}` : "call delegate";
+	return info?.agent ? `call delegate · ${info.agent}${info.background ? " (background)" : ""}` : "call delegate";
 }
 
 export function delegateResultLabel(info) {
 	if (!info) return "result delegate";
-	const mark = info.status === "done" ? "✓" : info.status === "error" ? "✗" : `✗ ${info.status}`;
+	const mark = info.status === "done" ? "✓" : info.status === "running" ? "… running" : info.status === "error" ? "✗" : `✗ ${info.status}`;
 	return `result delegate${info.agent ? ` · ${info.agent}` : ""} ${mark}`;
 }
 

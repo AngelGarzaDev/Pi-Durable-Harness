@@ -15,7 +15,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, capDetailTask, createDelegateTool, runningSubagents } from "../src/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateLimiter, capDetailTask, createDelegateTool, delegateLimitText, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -33,14 +33,14 @@ const extraExtension = defineExtension({
 	],
 });
 
-async function setup(opts: { timeoutMs?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean } = {}) {
+async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-delegate-"));
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	registry.install(createCodingTools());
-	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, onChildCreated: opts.onChildCreated }));
+	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated }));
 	if (opts.extraTools) registry.install(extraExtension);
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
@@ -376,4 +376,167 @@ test("delegate visibility: spawn-details task text is capped at the bound", () =
 	assert.equal(capDetailTask(exact), exact, "a task at the bound stays whole");
 	const capped = capDetailTask("y".repeat(DELEGATE_DETAILS_TASK_MAX + 100));
 	assert.equal(capped, `${"y".repeat(DELEGATE_DETAILS_TASK_MAX)}…`, "an over-bound task is sliced and ellipsised for the stored details");
+});
+
+test("delegate limiter: slots are unique per key, freed on release, and the cap refuses new keys", () => {
+	const limiter = new DelegateLimiter(() => 2);
+	assert.equal(limiter.tryAcquire("a"), true);
+	assert.equal(limiter.tryAcquire("b"), true);
+	assert.equal(limiter.tryAcquire("a"), true, "re-acquiring a held key (replay rerun) reuses its slot");
+	assert.equal(limiter.tryAcquire("c"), false, "a third distinct run is over the cap");
+	assert.equal(limiter.size, 2);
+	limiter.release("a");
+	assert.equal(limiter.tryAcquire("c"), true, "a freed slot can be taken");
+	limiter.release("never-held");
+	assert.equal(limiter.size, 2, "releasing an unknown key is a no-op");
+	assert.match(delegateLimitText(2, 2), /Maximum subagents running \(2\) reached/);
+});
+
+test("delegate: a spawn over the global max subagents is refused and creates no child", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ maxSubagents: 1, onChildCreated: (childId) => childIds.push(childId) });
+	const slowChild = async (_ctx: unknown) => {
+		await new Promise((r) => setTimeout(r, 250));
+		return fauxAssistantMessage("FIRST-CHILD-ANSWER");
+	};
+	// Two foreground calls in one block with a cap of 1: the first takes the only slot, the
+	// second is refused with the limit error instead of spawning another child.
+	h.faux.setResponses([
+		h.record(
+			fauxAssistantMessage(
+				[
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "first task" }, { id: "t1" }),
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "second task" }, { id: "t2" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+		),
+		slowChild,
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate two things with a cap of one");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok(t.includes("FIRST-CHILD-ANSWER"), "the admitted child's answer reached the parent");
+	assert.ok(t.includes("Maximum subagents running (1) reached"), "the over-cap spawn is refused with the limit text");
+	assert.equal(childIds.length, 1, "only the admitted spawn created a child conversation");
+});
+
+test("delegate phase 2: the bundle registers delegate/delegate_wait/delegate_cancel and anchor+reporter tasks", async () => {
+	const { createDelegateTools } = await import("../src/delegate/tool.ts");
+	const bundle = createDelegateTools();
+	assert.deepEqual(bundle.tools.map((t) => t.name), ["delegate", "delegate_wait", "delegate_cancel"]);
+	assert.deepEqual(bundle.tasks.map((t) => (t as unknown as { definition: { name: string } }).definition.name), ["delegate-anchor", "delegate-reporter"]);
+	assert.equal(typeof bundle.delegateTool.execute, "function");
+	const { delegateReportText, delegateWaitText } = await import("../src/delegate/tool.ts");
+	assert.ok(delegateReportText({ runId: "run-x", agent: "oracle", status: "done", conversationId: 9, answer: "A" }).startsWith("[Background subagent oracle finished] Run run-x, child chat 9."));
+	assert.ok(delegateWaitText({ runId: "run-x", agent: "oracle", status: "cancelled", conversationId: 9 }).includes("ended with status cancelled"));
+});
+
+test("delegate phase 2: a background delegate returns at once and its reporter posts the answer back", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 300));
+			return fauxAssistantMessage("BG-CHILD-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage("PARENT-CONTINUED");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg investigate", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate in the background");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("PARENT-CONTINUED"), "parent finished its first turn without waiting for the child; tail: " + t.slice(-1500));
+	assert.ok(t.includes("Background delegate researcher started (run run-t1)"), "the spawn result names the run id");
+	assert.ok(t.includes("[Background subagent researcher finished]"), "the reporter follow-up landed in the parent chat");
+	assert.ok(t.includes("BG-CHILD-ANSWER"), "the child's answer was posted back");
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the parent answered the reporter follow-up");
+	assert.equal(childIds.length, 1, "exactly one child conversation was created");
+	const childCtx = h.seenCtx.find((c) => c.includes("You are a subagent")) ?? "";
+	assert.equal(childCtx.includes('"delegate"'), false, "the background child still cannot delegate");
+});
+
+test("delegate phase 2: delegate_wait blocks for a background run and returns its answer", async () => {
+	const h = await setup({});
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 250));
+			return fauxAssistantMessage("BG-WAIT-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("BG-WAIT-ANSWER")) return fauxAssistantMessage("PARENT-AFTER-WAIT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall("delegate_wait", { runId: "run-t1" }, { id: "t2" })], { stopReason: "toolUse" });
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg work to wait on", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router, router, router]);
+	await h.send("delegate in background and wait for it");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("BG-WAIT-ANSWER"), "the wait result carries the child's answer; tail: " + t.slice(-1500));
+	assert.ok(t.includes("PARENT-AFTER-WAIT"), "the parent continued after the wait returned");
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the reporter follow-up still arrived afterwards");
+});
+
+test("delegate phase 2: delegate_cancel stops a background run and the wait reports cancelled", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 700));
+			return fauxAssistantMessage("BG-LATE-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-CANCEL-REPORT");
+		if (s.includes("ended with status cancelled")) return fauxAssistantMessage("PARENT-CANCELLED-DONE");
+		if (s.includes("Cancellation requested")) return fauxAssistantMessage([fauxToolCall("delegate_wait", { runId: "run-t1" }, { id: "t3" })], { stopReason: "toolUse" });
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall("delegate_cancel", { runId: "run-t1" }, { id: "t2" })], { stopReason: "toolUse" });
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg work to cancel", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router, router, router]);
+	await h.send("delegate in background then cancel it");
+	const t = await h.transcript("PARENT-GOT-CANCEL-REPORT");
+	assert.ok(t.includes("Cancellation requested for background delegate researcher (run run-t1)"), "cancel was accepted; tail: " + t.slice(-1500));
+	assert.ok(t.includes("ended with status cancelled"), "the wait reported the run cancelled");
+	assert.ok(t.includes("PARENT-CANCELLED-DONE"), "the parent continued after the cancelled wait");
+	assert.equal(t.includes("BG-LATE-ANSWER"), false, "the cancelled child's late answer never landed");
+	assert.equal(childIds.length, 1, "exactly one child conversation was created");
+});
+
+test("delegate phase 2: background spawns draw from the same global cap", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ maxSubagents: 1, onChildCreated: (childId) => childIds.push(childId) });
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 150));
+			return fauxAssistantMessage("BG-ONE-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Maximum subagents running (1) reached")) return fauxAssistantMessage("PARENT-DONE-AFTER-LIMIT");
+		return fauxAssistantMessage(
+			[
+				fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg one", background: true }, { id: "t1" }),
+				fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "bg two", background: true }, { id: "t2" }),
+			],
+			{ stopReason: "toolUse" },
+		);
+	};
+	h.faux.setResponses([router, router, router, router, router, router, router, router]);
+	await h.send("start two background delegates with a cap of one");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("Maximum subagents running (1) reached"), "the second background spawn was refused; tail: " + t.slice(-1500));
+	assert.ok(t.includes("BG-ONE-ANSWER"), "the admitted background child's answer was reported");
+	assert.equal(childIds.length, 1, "only the admitted background spawn created a child");
+});
+
+test("delegate phase 2: delegate_wait for an unknown run is an error result, not a crash", async () => {
+	const h = await setup({});
+	h.faux.setResponses([h.tool("delegate_wait", { runId: "run-nope" }, "t1"), h.say("PARENT-AFTER-UNKNOWN-WAIT")]);
+	await h.send("wait for a run that does not exist");
+	const t = await h.transcript("PARENT-AFTER-UNKNOWN-WAIT");
+	assert.ok(t.includes("PARENT-AFTER-UNKNOWN-WAIT"), "parent continued after the unknown-run error; tail: " + t.slice(-1500));
+	assert.ok(t.includes("No background delegate run"), "the error names the problem");
 });
