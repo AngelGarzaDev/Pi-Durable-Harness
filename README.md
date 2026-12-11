@@ -190,7 +190,7 @@ A chat created without a folder is filed under **Unfiled**: it gets a real folde
 `chat-<id>`, which stays in place when the chat is deleted. A folder can be pinned to the
 top of the sidebar with the pin button on its folder row; pinned folders keep their chosen
 order (up/down arrows, or dragging the row), and pins are saved on the server so every browser
-shows the same top of the sidebar. Folders can be renamed from
+shows the same top of the sidebar. The sidebar groups chats into Pinned and Folders sections, with a search box (Ctrl+K) and a folder picker for new chats. Folders can be renamed from
 the workspace dialog; chats, grants and pins follow the new name. A folder's rules are its
 `AGENTS.md` file — edited in the workspace dialog, re-read on every request, with the chat's own
 notes layered after them.

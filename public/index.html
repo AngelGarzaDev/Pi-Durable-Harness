@@ -60,14 +60,20 @@
   </div>
 </dialog>
 <aside id="chats">
-  <h2>Chats</h2>
-  <input id="newfolder" type="text" maxlength="64" placeholder="Folder (optional)" title="Folder under /workspace for this chat. You can rename the folder later in its workspace settings.">
+  <div id="brandrow"><span id="branddot" data-state="off"></span><span id="brandname">Pi Durable</span><button type="button" id="railbtn" class="ghost" aria-pressed="false" title="Collapse chats bar to a rail">«</button></div>
+  <input id="chatsearch" type="search" placeholder="Search chats" aria-label="Search chats">
+  <select id="newfolder" aria-label="Folder for new chat"></select>
   <button type="button" id="new">+ New chat</button>
   <div id="newmsg" class="muted"></div>
   <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow notifications</button><button type="button" id="notifynotnow">Not now</button></div>
+  <button type="button" id="railnew" class="ghost" title="Expand the chats bar" aria-label="Expand the chats bar">+</button>
   <div id="chatlist"></div>
+  <div id="sidefoot">
+    <button type="button" id="globalbtn" class="ghost" title="Settings for every chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
+    <span id="sideversion"></span>
+  </div>
 </aside>
-<div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="256" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
+<div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="272" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
 <div id="main">
   <div id="updatebar" hidden>A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
   <div id="top">
@@ -78,7 +84,6 @@
     <button type="button" id="ctxring" class="ghost ringbtn" hidden aria-label="Context usage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="9"></circle><circle id="ringfill" class="ring-fill" cx="12" cy="12" r="9"></circle></svg><span id="ctxpcttext"></span></button>
     <button type="button" id="chatpanelbtn" class="ghost" aria-expanded="false" aria-controls="chatpanel">Chat panel</button>
     <button type="button" id="focusbtn" class="ghost" aria-pressed="false" title="Focus mode: hide the chats bar and this header, leaving just the open chat (Ctrl+. toggles it)">Focus</button>
-    <button type="button" id="globalbtn" class="ghost" title="Settings for every chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
   </div>
   <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
   <div class="settings-head">

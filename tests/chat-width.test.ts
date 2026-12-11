@@ -19,15 +19,15 @@ test("clamp falls back to the default for non-numbers", () => {
 });
 
 test("parse: missing or blank saved value gives the default", () => {
-	assert.equal(w.parseChatWidth(null), 256);
-	assert.equal(w.parseChatWidth(undefined), 256);
-	assert.equal(w.parseChatWidth(""), 256);
-	assert.equal(w.parseChatWidth("   "), 256);
+	assert.equal(w.parseChatWidth(null), 272);
+	assert.equal(w.parseChatWidth(undefined), 272);
+	assert.equal(w.parseChatWidth(""), 272);
+	assert.equal(w.parseChatWidth("   "), 272);
 });
 
 test("parse: a saved value is read and clamped", () => {
 	assert.equal(w.parseChatWidth("320"), 320);
 	assert.equal(w.parseChatWidth("10"), 192);
 	assert.equal(w.parseChatWidth("5000"), 512);
-	assert.equal(w.parseChatWidth("junk"), 256);
+	assert.equal(w.parseChatWidth("junk"), 272);
 });

@@ -13,7 +13,7 @@ const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 
 test("the chats column keeps every control app.js uses", () => {
 	const chats = html.slice(html.indexOf('<aside id="chats">'), html.indexOf("</aside>"));
-	for (const id of ["newfolder", "new", "newmsg", "chatlist"]) assert.ok(chats.includes(`id="${id}"`), `#${id} is in the chats column`);
+	for (const id of ["newfolder", "new", "newmsg", "chatlist", "chatsearch", "branddot", "brandname", "sidefoot", "sideversion"]) assert.ok(chats.includes(`id="${id}"`), `#${id} is in the chats column`);
 });
 
 test("chat rows are ghost buttons; the active chat is an accent tint, not a bordered box", () => {

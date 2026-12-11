@@ -2,7 +2,7 @@
 // The sidebar can be dragged between MIN and MAX; anything saved outside that range is clamped.
 
 export const CHAT_WIDTH_KEY = "chatsWidth";
-export const CHAT_WIDTH_DEFAULT = 256; // 16rem at the default 16px root size
+export const CHAT_WIDTH_DEFAULT = 272; // 17rem at the default 16px root size
 export const CHAT_WIDTH_MIN = 192; // 12rem
 export const CHAT_WIDTH_MAX = 512; // 32rem
 export const CHAT_WIDTH_STEP = 16; // one arrow-key press, 1rem
