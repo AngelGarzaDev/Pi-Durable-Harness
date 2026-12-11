@@ -773,6 +773,7 @@ function handleMessage(e) {
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
+		showInternet(msg.internet);
 		showThinking(msg.thinking);
 		showChatStats(msg.stats);
 		maybeReadAloud(msg.view.entries);
@@ -808,6 +809,9 @@ function handleMessage(e) {
 	} else if (msg.type === "billioncontext") {
 		showBillionContext(msg.on);
 		settingsMsg.textContent = msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).";
+	} else if (msg.type === "internet") {
+		showInternet(msg);
+		settingsMsg.textContent = msg.on ? "Internet is on for this chat." : "Internet is off for this chat.";
 	} else if (msg.type === "thinking") {
 		showThinking(msg);
 		settingsMsg.textContent = msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`;
@@ -1418,6 +1422,21 @@ function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
 	keepMax.value = String(k?.maxContinues ?? 1);
 }
+// Internet: per chat, inheriting the folder switch until toggled here (server sends internet with each view).
+// The globe sits with attach/mic in the composer; on = accent tint + aria-pressed. The click sends the
+// opposite of the effective state, which the server stores as this chat's own override.
+const internetBtn = document.getElementById("internet");
+let internetOn = false;
+function showInternet(state) {
+	internetOn = state?.on === true;
+	const inherited = state?.inherited === true;
+	internetBtn.classList.toggle("on", internetOn);
+	internetBtn.setAttribute("aria-pressed", String(internetOn));
+	const label = `Internet access ${internetOn ? "on" : "off"}${inherited ? " (from this chat's folder)" : " for this chat"}`;
+	internetBtn.setAttribute("aria-label", label);
+	internetBtn.title = `${label}. Click to turn ${internetOn ? "off" : "on"} for this chat. Applies to sandboxed bash commands (Orchestrator off) from their next run, through the filtered proxy on ports 80/443 only.`;
+}
+internetBtn.onclick = () => ws.send(JSON.stringify({ type: "internet", on: !internetOn }));
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
 const thinkingChat = document.getElementById("thinkingchat");
 function showThinking(th) {
