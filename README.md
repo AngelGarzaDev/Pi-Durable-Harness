@@ -14,7 +14,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 [![Node](https://img.shields.io/badge/Node-%E2%89%A522.19%20(dev)-green)](package.json)
 [![Pi Durable](https://img.shields.io/badge/Pi_Durable-1.9.0-orange)](https://www.npmjs.com/package/@earendil-works/pi-durable)
 
-**Docker · five containers · multi-provider models · MCP tools · folder confinement · no keys in the runner**
+**Docker · four containers · multi-provider models · MCP tools · folder confinement · no keys in the runner**
 
 ## Features
 
@@ -65,7 +65,7 @@ cd Pi-Durable-Harness
 
 ./scripts/setup-secrets.sh          # asks for your Anthropic key (input hidden) and creates the secrets
 scripts/preflight.sh                # read-only check: every FAIL line must be fixed first
-docker compose up -d --build        # builds the images and starts all five containers
+docker compose up -d --build        # builds the images and starts all four containers
 curl -s http://127.0.0.1:8787/healthz   # prints: ok
 ```
 
@@ -87,8 +87,9 @@ before the first `docker compose up`; the health check and browser address above
 afterwards if you set it there.)
 
 To stop the stack, run `docker compose down`. That keeps your data: chats and settings are in the
-`app-data` volume, workspace files in `workspace`, and the portal's SSH key and host list in
-`portal-state`. `docker compose down -v` deletes all of those volumes.
+`app-data` volume (the app's SSH key, in its encrypted secret store, and its host pins in
+`ssh/hosts.json` are kept there too), and workspace files are in `workspace`.
+`docker compose down -v` deletes all of those volumes.
 
 ## Using the app
 
@@ -236,7 +237,7 @@ transcript as a turn-limit check line. With keep going off, the maximum is a har
   (same folder confinement as bash; a per-server Internet switch gives them the filtered
   80/443 proxy), HTTP servers are reached from the app. Each folder chooses which servers its
   chats may use; a new folder starts with none on. Servers are named `mcp__<server>__<tool>`.
-- **Remote machines (portal)** — the `portal` container holds an SSH key and pinned hosts,
+- **Remote machines (SSH)** — the app holds an SSH key (in its encrypted secret store) and pinned hosts (`DATA_DIR/ssh/hosts.json`),
   generated and managed in Settings (never shown to the model). Each host becomes its own MCP
   server, `ssh-<host>`, whose single `remote_exec` tool runs commands on that host only — the
   model cannot pick a different host.
@@ -303,10 +304,6 @@ global browser setting.
 | `RUNNER_HOST` | `0.0.0.0` | Runner listen address. |
 | `RUNNER_PORT` | `7000` | Runner listen port. |
 | `WORKSPACE_DIR` | `/workspace` | Directory the runner's tools may use. |
-| `PORTAL_URL` | empty | Portal MCP endpoint. Compose sets `http://portal:8000/mcp`; empty turns the portal tools off. |
-| `PORTAL_TOKEN_FILE` | `/run/secrets/portal_token` | Token the app uses to reach the portal MCP endpoint. |
-| `PORTAL_ADMIN_URL` | empty | Portal admin API (SSH key, host list). Compose sets `http://portal:8001`. |
-| `PORTAL_ADMIN_TOKEN_FILE` | `/run/secrets/portal_admin_token` | Token for the portal admin API. The portal container refuses to start without this secret. |
 | `BROWSER_URL` | `http://browser:7000` | Browser container URL, as seen by the runner. Outside Docker this name does not resolve, so browser calls report "not configured". |
 | `BROWSER_TOKEN_FILE` | `/run/secrets/browser_token` | Token shared by the runner and the browser container. |
 | `GIT_REMOTE_URL` | empty | Repository the `git_push` tool pushes to. Empty means pushing is off and the tool says so. |
@@ -349,12 +346,12 @@ browser is not configured.
 ## Networking
 
 Docker Compose creates three networks. Only the app port is published on the host; the runner
-(7000), browser (7000) and portal (8000/8001) ports stay inside the Compose networks.
+(7000) and browser (7000) ports stay inside the Compose networks.
 
 | Network | Purpose |
 |---|---|
 | `edge` | Normal bridge. The app reaches the model APIs (and the web-search/MCP HTTP servers) through it. |
-| `tools` | Internal (no route outside). App ↔ runner, and app ↔ portal. |
+| `tools` | Internal (no route outside). App ↔ runner only. |
 | `private` | Internal (no route outside). Runner ↔ browser ↔ egress container only — the browser has no route to the app, and sandboxed commands reach the internet only through the egress container's filtered proxy (ports 80/443, public addresses; `EGRESS_ALLOW_CIDRS` may permit additional ranges). |
 
 **Who gets internet?** It depends on the chat. Every chat's bash runs inside bubblewrap with its
@@ -371,7 +368,7 @@ only path out for sandboxed commands and the browser, and it refuses non-public 
 
 ## Secrets
 
-`./scripts/setup-secrets.sh` creates these seven files in `secrets/`:
+`./scripts/setup-secrets.sh` creates these five files in `secrets/`:
 
 | File | Contents |
 |---|---|
@@ -379,8 +376,6 @@ only path out for sandboxed commands and the browser, and it refuses non-public 
 | `app_token` | The sign-in token, 64 hex characters. |
 | `runner_token` | The token shared by the app and the runner. You never type it. |
 | `master_key` | The master key for the encrypted secret store, 64 hex characters. |
-| `portal_token` | The token the app uses to reach the portal's MCP endpoint. |
-| `portal_admin_token` | The token the app uses for the portal admin API (hosts, SSH keys). Required; the portal does not start without it. |
 | `browser_token` | The token shared by the runner and the browser container. Without it the browser tool reports "not configured". |
 
 The script also writes `.env` with your user ID and group ID (it rewrites `.env` every run — if
@@ -398,8 +393,6 @@ read -rsp "Anthropic API key: " key; echo && printf '%s\n' "$key" > secrets/anth
 openssl rand -hex 32 > secrets/app_token
 openssl rand -hex 32 > secrets/runner_token
 openssl rand -hex 32 > secrets/master_key
-openssl rand -hex 32 > secrets/portal_token
-openssl rand -hex 32 > secrets/portal_admin_token
 openssl rand -hex 32 > secrets/browser_token
 chmod 600 secrets/*
 printf 'HOST_UID=%s\nHOST_GID=%s\n' "$(id -u)" "$(id -g)" > .env
@@ -409,8 +402,11 @@ On systems with SELinux in enforcing mode (Fedora, Bazzite, RHEL), also run `chc
 Check with `getenforce`; skip the `chcon` step if it reports `Disabled` or `Permissive`. Other systems do not need it.
 
 After you add a secret to a running stack, recreate the container that reads it. A restart does not re-read secrets:
-`docker compose up -d --force-recreate portal`. `scripts/preflight.sh` checks the secret files before you start
+`docker compose up -d --force-recreate app`. `scripts/preflight.sh` checks the secret files before you start
 (it derives the list from `compose.yaml`, so it will flag a missing `browser_token` even if you forget it above).
+
+Upgrading from a stack with the portal service: for one startup after updating, mount the old portal-state volume read-only at /portal-state and the old portal-ssh volume at /portal-legacy on the app service.
+The app imports the SSH key and host pins once (marker file ssh/imported.json in the data dir), then remove both mounts. Old volumes are never deleted by the import.
 
 ### Encrypted secret store
 
@@ -427,7 +423,7 @@ store is off and keys are kept as before.
 
 To change a secret, open the Secrets panel in the global settings and enter the app token.
 Changes are allowed for 5 minutes after you enter it. The same re-auth window gates the other
-sensitive settings (provider keys, API keys, MCP servers, portal hosts, voice server, per-folder
+sensitive settings (provider keys, API keys, MCP servers, SSH hosts, voice server, per-folder
 grants). Grants are per folder: a folder without a grant for a secret simply cannot use the
 app-side tools that need it.
 
@@ -436,19 +432,19 @@ decrypted. Anyone who has both the master key and a copy of `app-data` can read 
 
 ## Updating
 
-Your chats, folders, settings and keys are kept in the `app-data` volume. Workspace files are kept in the
-`workspace` volume. The portal's SSH key and host list are kept in the `portal-state` volume (older
-installs may also have a legacy `portal-ssh` volume, imported once into `portal-state`). Updating rebuilds the
-containers and keeps these volumes. Secret files are not changed.
+Your chats, folders, settings and keys are kept in the `app-data` volume, including the app's SSH
+key (in its encrypted secret store) and its host pins (`ssh/hosts.json`). Workspace files are kept in
+the `workspace` volume. Updating rebuilds the containers and keeps these volumes. Secret files are
+not changed.
 
 Before you update, read [docs/UPGRADING.md](docs/UPGRADING.md) for any steps the new version needs (new secrets,
 SSH keys to authorise, changed defaults).
 
-Back up all three volumes before you update:
+Back up both volumes before you update:
 
 ```sh
 mkdir -p backups
-for v in app-data workspace portal-state; do
+for v in app-data workspace; do
   docker run --rm -v pi-durable-web_${v}:/data:ro alpine tar czf - -C /data . > backups/${v}-$(date +%F).tgz
 done
 ```
@@ -470,7 +466,7 @@ newer version may change the data format in a way an older version cannot read. 
 ### Published images (optional)
 
 CI is configured (`.github/workflows/publish-images.yml`) to publish signed `app`/`runner`/
-`browser`/`portal` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges
+`browser`/`egress` images to GHCR (`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges
 to `main` (preview tags `main`, `sha-<short7>`) and on `vX.Y.Z` release tags (`X.Y.Z`, `X.Y` +
 `stable`, with `latest` kept as an alias; the tag must match `package.json`'s version). You
 choose the channel by **which compose file you name** — no `PDW_VERSION` or other `.env`
@@ -501,7 +497,7 @@ exist, but no stack can auto-update end-to-end yet:
   version/channel/`dataVersion` fields) that both consumers below read.
 - `scripts/update.sh` is the host-side updater (it runs **on the Docker host, never inside
   the containers**; the checkout needs `npm ci` done). It verifies the cosign signatures,
-  backs up `app-data` and `portal-state` (not the workspace — back that up separately),
+  backs up `app-data` (not the workspace — back that up separately),
   applies `-f compose.yaml -f compose.registry.yaml` with the exact digests, health-gates
   all four services, and rolls back to the previous set on failure. `--dry-run` rehearses
   without touching the stack; `--init-current` bootstraps a stack that predates the
@@ -531,8 +527,8 @@ Use this only for development. Without Docker, the runner runs on your machine w
 Docker stack first (`docker compose down`), so the app port (8787) is free.
 
 Only four secret files are needed in this mode — `anthropic_api_key`, `app_token`, `runner_token`
-and `master_key` (see [Secrets](#secrets)). The portal and browser containers do not run this
-way: the portal tools stay off, and browser calls report "not configured". `MASTER_KEY_FILE`
+and `master_key` (see [Secrets](#secrets)). The browser container does not run this way, so browser calls report "not configured"; the SSH
+tools run in the app itself. `MASTER_KEY_FILE`
 enables the encrypted secret store; without it the app still runs, but browser-entered keys fall
 back to the plaintext store described above.
 
@@ -559,15 +555,14 @@ browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶
                         │                     │   ▲
                         │                     │   └─ private net ──▶ egress (filtered proxy, ports 80/443) ──▶ web
                         │                     └─ private net ──▶ browser (Chromium, proxy via egress ──▶ web)
-                        └─ tools net ──▶ portal (SSH key + host pins) ── edge/SSH ──▶ your remote hosts
+                        └─ SSH in app ──▶ your remote hosts
 ```
 
 | Service | Location | Holds |
 |---|---|---|
-| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage (`node:sqlite`), the Home Assistant API, web MCP server definitions. Holds the Anthropic key, app token, runner/master/portal tokens. |
+| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage (`node:sqlite`), the Home Assistant API, web MCP server definitions. Holds the Anthropic key, app token, runner/master tokens, the SSH key (encrypted secret store) and host pins (`ssh/hosts.json`). |
 | `runner` | `runner/` | Shell and file tools inside `/workspace`, REA, sandboxing, stdio MCP servers (including built-in web search/fetch). Holds the runner and browser tokens only — no API keys. |
 | `egress` | `egress/` | The filtered egress proxy: only public addresses on ports 80/443 (plus `EGRESS_ALLOW_CIDRS` ranges) for sandboxed bash and the browser. Holds no credentials and no workspace volume. |
-| `portal` | `deploy/portal/` | Remote-machine (SSH) tools: per-host `remote_exec`. Holds the SSH key and host pins, and the portal tokens. No model credentials. |
 | `browser` | `browser/`, `runner/browser.ts` | Chromium driven by agent-browser, one session per chat. Holds the browser token only; no workspace volume. |
 
 The app calls the runner over HTTP with a bearer token. The runner refuses any path that resolves outside
@@ -576,7 +571,7 @@ Every chat's bash (and stdio MCP servers) additionally get a bubblewrap sandbox:
 see only their folder bound in, workspace-scope chats see the whole workspace — always at
 `/workspace` or `/workspace/<folder>`, with read-only system paths.
 
-All five containers run as your user ID and group ID (from `.env`, default 1000 — run
+All four containers run as your user ID and group ID (from `.env`, default 1000 — run
 `setup-secrets.sh` as yourself so the mode-600 secret files stay readable). Compose runs them
 with a read-only root filesystem, no Linux capabilities and `no-new-privileges`, plus a writable
 tmpfs `/tmp` (the browser also gets `/dev/shm`). The one exception: the runner adds

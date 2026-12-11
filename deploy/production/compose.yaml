@@ -23,6 +23,7 @@ services:
       ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
       APP_TOKEN_FILE: /run/secrets/app_token
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
+      MASTER_KEY_FILE: /run/secrets/master_key
       ANTHROPIC_MODEL: claude-haiku-5-5
       # AU4 read-only update check (docs/AUTO-UPDATE.md): forwarded so UPDATE_* in the
       # production .env reaches the app; defaults keep checks off until the owner opts in.
@@ -30,7 +31,7 @@ services:
       UPDATE_CHANNEL: ${UPDATE_CHANNEL:-stable}
       UPDATE_MANIFEST_URL: ${UPDATE_MANIFEST_URL:-}
       UPDATE_POLL_MS: ${UPDATE_POLL_MS:-}
-    secrets: [anthropic_api_key, app_token, runner_token]
+    secrets: [anthropic_api_key, app_token, runner_token, master_key]
     volumes: ["app-data:/data"]
     # Published address and port come from deploy/production/.env (PROD_BIND, PROD_PORT). Default: all interfaces (LAN). Set PROD_BIND=127.0.0.1 to keep it local.
     ports: ["${PROD_BIND:-0.0.0.0}:${PROD_PORT:-8790}:8787"]
@@ -147,6 +148,8 @@ secrets:
     file: ./secrets/app_token
   runner_token:
     file: ./secrets/runner_token
+  master_key:
+    file: ./secrets/master_key
   browser_token:
     file: ./secrets/browser_token
 

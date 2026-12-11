@@ -23,7 +23,7 @@ function start(): Promise<ChildProcess> {
 		cwd: join(import.meta.dirname, ".."),
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(PORT), DATA_DIR: dataDir,
-			ANTHROPIC_API_KEY_FILE: join(root, "key"), APP_TOKEN_FILE: join(root, "token"), RUNNER_TOKEN_FILE: join(root, "runner_token"), RUNNER_URL: "http://127.0.0.1:9",
+			ANTHROPIC_API_KEY_FILE: join(root, "key"), APP_TOKEN_FILE: join(root, "token"), RUNNER_TOKEN_FILE: join(root, "runner_token"), MASTER_KEY_FILE: join(root, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -50,6 +50,7 @@ before(async () => {
 	writeFileSync(join(root, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(root, "token"), TOKEN + "\n");
 	writeFileSync(join(root, "runner_token"), "r".repeat(48) + "\n");
+	writeFileSync(join(root, "master_key"), "ab".repeat(32) + "\n");
 	child = await start();
 	await connect();
 });

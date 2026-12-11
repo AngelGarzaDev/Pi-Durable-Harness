@@ -15,7 +15,7 @@ export const ANDROID_HOME = "/usr/lib/android-sdk";
 export const ANDROID_TIMEOUT_MS = 600_000;
 
 /**
- * Gradle build/test tools only (allowlist, like PORTAL_ALLOWED_TOOLS in src/mcp.ts and REA_ALLOWED_TOOLS).
+ * Gradle build/test tools only (allowlist, like the ssh host tools in src/mcp.ts and REA_ALLOWED_TOOLS).
  * adb-mcp v0.25.0 advertises 81 tools (verified by a tools/list spike, 2026-12-09); device/emulator/ADB tools are
  * excluded on purpose: v1 is build-only, so no device or emulator is available. Every allowed name fits the
  * 64-char model tool name limit (mcp__android__<tool>, max 39 with the prefix).

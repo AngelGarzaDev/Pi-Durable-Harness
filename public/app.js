@@ -2035,7 +2035,7 @@ keyClear.onclick = () => {
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
 const secretsList = document.getElementById("secretslist");
 const secretsForm = document.getElementById("secretsform");
-// ── Remote machines (portal) ─────────────────────────────────────────
+// ── Remote machines (SSH in the app) ─────────────────────────────────────────
 const portalMsg = document.getElementById("portalmsg");
 const portalStatusLine = document.getElementById("portalstatus");
 const portalHosts = document.getElementById("portalhosts");
@@ -2045,7 +2045,7 @@ let portalScan = null;
 function portalSend(payload) { ws.send(JSON.stringify(payload)); }
 document.getElementById("portalkeygen").onclick = () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
-	if (replacing && !confirm("Replace the key? Every host that trusts the old key stops accepting the portal until its authorized_keys is updated.")) return;
+	if (replacing && !confirm("Replace the key? Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.")) return;
 	portalMsg.textContent = "Creating key…";
 	portalSend({ type: "portal-keygen", replace: replacing });
 };
@@ -2079,7 +2079,7 @@ function showPortal(info) {
 	document.getElementById("portalreplace").hidden = !hasKey;
 	document.getElementById("portalreplace").disabled = !info.reauthed;
 	const parts = [];
-	parts.push(info.configured ? (info.connected ? "portal connected" : "portal not connected") : "portal not configured on this host (PORTAL_URL unset)");
+	parts.push(info.configured ? (info.connected ? "SSH connected" : "SSH not connected") : "SSH not configured");
 	if (info.error) parts.push(info.error);
 	portalStatusLine.textContent = parts.join(" · ");
 	portalHosts.replaceChildren();
@@ -2230,7 +2230,7 @@ function showMcp(info) {
 		state.className = "state-" + s.state;
 		state.textContent = s.state + (s.error ? `: ${s.error}` : "");
 		if (mcpConfigs[s.name]?.internet === true) text.textContent += "internet on · ";
-		// ssh-<host> entries follow the portal's host list, and the portal entry is built in: neither can be edited or removed here.
+		// ssh-<host> entries follow the app's SSH host list, and built-in entries are managed here: neither can be edited or removed here.
 		const managed = s.kind === "ssh" || s.name === "portal";
 		const edit = document.createElement("button");
 		edit.type = "button";

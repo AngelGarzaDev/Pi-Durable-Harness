@@ -12,7 +12,7 @@ Staying Docker-first means updates are **published OCI images pulled by
 Compose**, not source builds on the host and not code downloaded into a running
 container:
 
-- CI builds and publishes the four images (`app`, `runner`, `browser`, `portal`)
+- CI builds and publishes the four images (`app`, `runner`, `browser`, `egress`)
   to a registry (proposed: GHCR, see D1), tagged by release. The host never
   needs a build step or git to update. (Live-test correction: v1's updater
   DOES need the checkout's `node_modules` — `scripts/update-plan.ts` runs via
@@ -20,7 +20,7 @@ container:
 - A release is one immutable **set**: four image digests plus the `compose.yaml`
   that goes with them and a small manifest (below). The stack always moves as
   a set — never the app alone — because the services talk token-authenticated
-  protocols to each other (runner, browser, portal) and version skew between
+  protocols to each other (runner, browser, egress) and version skew between
   them is a bug class we do not need.
 - Containers stay exactly as unprivileged as today: read-only rootfs,
   `cap_drop: [ALL]`, no Docker socket in any service (DESIGN.md trust
@@ -61,7 +61,7 @@ Data discipline is the hard constraint, already noted in README "Updating":
 a newer version may write data an older one cannot read. So: every release
 declares a data-format version, migrations follow expand–contract (new code
 reads old+new formats; removal only in a later release), downgrades are
-refused by the updater, and a pre-update backup of `app-data` + `portal-state`
+refused by the updater, and a pre-update backup of `app-data`
 is mandatory (workspace files are user files; excluded by default, as in the
 current README backup recipe).
 
@@ -72,7 +72,7 @@ current README backup recipe).
 | Watchtower (containrrr) | **Rejected.** Archived/unmaintained Dec 2025. Also: socket in a container, per-container updates (no atomic 4-image set), no backup/migration gating. |
 | What's Up Docker (WUD) | Possible later for notify/auto-update; actively maintained and its docker-compose trigger has healthcheck rollback. But it still puts a Docker-socket container next to the stack, knows nothing about our backups, data versions, or manual-action releases, and compose rollback has had bugs (getwud/wud#1368). Revisit in AU5 spike only if the host script proves insufficient. |
 | Dockhand auto-update | Viable **only if** the production host is Dockhand-managed (a draft Dockhand stack exists in `deploy/dockhand/`, never deployed). Dockhand auto-update is per-container on a schedule — no stack-atomic set, backup, or health-gated rollback today. The host script below works with or without Dockhand. |
-| In-app self-update (docker.sock sidecar called by the app) | **Deferred past v1.** Cleanest UX ("Update now" button) but the socket is host-root; even a scoped updater service widens the app's blast radius (the app already holds the provider keys and portal admin token). If ever built: separate token, allowlisted operations only (pull these digests, recreate this project, report health), never exposed as a model tool, re-auth gated like secrets. See D4. |
+| In-app self-update (docker.sock sidecar called by the app) | **Deferred past v1.** Cleanest UX ("Update now" button) but the socket is host-root; even a scoped updater service widens the app's blast radius (the app already holds the provider keys and the SSH private key). If ever built: separate token, allowlisted operations only (pull these digests, recreate this project, report health), never exposed as a model tool, re-auth gated like secrets. See D4. |
 | **Host-side updater script, run by hand (recommended)** | `scripts/update.sh` (AU3) run by hand on the Docker host (no timer ships any more), or simply pull the published `:stable`/`:main` images and recreate. No new container, no socket inside the stack, full control of backup/health/rollback, works on any Compose host. Downside: lives on the host, so a GUI-only host (Dockhand without SSH) cannot use it — that is D2. |
 
 ## Failure behaviour (fail-closed)

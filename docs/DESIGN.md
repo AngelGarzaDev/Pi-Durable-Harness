@@ -129,51 +129,47 @@ Two layers, both in the runner:
 1. **Path check (file tools, staging, MCP cwd, exec cwd).** Every resolved path must sit under the scope root; symlinks are followed (`runner/confine.ts`). Workspace scopes check against the whole-workspace root instead.
 2. **bubblewrap sandbox (bash and stdio MCP servers, for every chat).** `runner/sandbox.ts` builds a bwrap argv where the only workspace path that exists inside the namespace is the chat's own folder bound at `/workspace/<folder>` (folder scope) or the whole workspace bound at `/workspace` (workspace scope) — the same names the file tools and the model's location line use. System dirs are read-only, `/tmp` is a private tmpfs, pid/ipc/uts/net namespaces are unshared, and there is no `/proc`. If bwrap is missing or its startup probe fails, bash and stdio MCP servers for any chat are **refused** (fail closed), never run unsandboxed. Stdio MCP servers always run in the sandbox (security audit D1).
 
-**Network in the sandbox (security audit D2).** The sandbox always gets its own network namespace (`--unshare-net`), so it has no route to the container networks (app, portal, runner). A folder with `internet` on gets a filtered egress path instead: the egress container's proxy (`egress/`) is reached through a unix socket relayed by the runner, that socket directory is bound into the sandbox, and a small bridge inside the sandbox turns `127.0.0.1:3128` into that socket. A chat with internet off never gets the bind and has no network at all from bash.
+**Network in the sandbox (security audit D2).** The sandbox always gets its own network namespace (`--unshare-net`), so it has no route to the container networks (app, runner). A folder with `internet` on gets a filtered egress path instead: the egress container's proxy (`egress/`) is reached through a unix socket relayed by the runner, that socket directory is bound into the sandbox, and a small bridge inside the sandbox turns `127.0.0.1:3128` into that socket. A chat with internet off never gets the bind and has no network at all from bash.
 
 Limits: a workspace-scope chat's sandbox binds the whole workspace, so its bash can read anywhere in the workspace volume (but still nothing outside the bind, and no network unless internet is on). Inside a sandbox, commands can still do anything the bound folder and the read-only system dirs allow — the sandbox is a folder boundary, not a per-command policy. The sandbox hint (`sandboxHint` in `runner/sandbox.ts`) tells the model when a path failed because it is outside its folder, instead of looking like a missing file.
 
-## Remote machines (portal)
+## Remote machines (SSH in the app)
 
-Trust boundary added with the `portal` container (see NOTES P0-P5). The model can run commands on any SSH host the user
-configures, because each portal host is exposed to chats as its own MCP server `ssh-<host>` with the tool `mcp__ssh-<host>__remote_exec`. This is a much larger reach than the
+Trust boundary: SSH runs locally in the app (Phase 4 removed the separate portal service; see NOTES
+P0–P5 for the earlier design). The model can run commands on any SSH host the user configures,
+because each host is exposed to chats as its own MCP server `ssh-<host>` with the tool `mcp__ssh-<host>__remote_exec`. This is a much larger reach than the
 runner, which only sees `/workspace`.
 
-- `portal` container (A2, 2026-12-05): two processes. (1) the pinned `portal-mcp-server` on :8000 (streamable HTTP, bearer
-  token from `secrets/portal_token`), which the chats call; (2) `deploy/portal/admin.py`, the admin API on :8001 (bearer
-  token from `secrets/portal_admin_token`), which only the app calls. The portal owns the SSH key, `known_hosts` and
-  `hosts.yaml` in the `portal-state` volume (`/state/ssh`). Nothing outside the portal holds the private key.
-  It is on `tools` (to be called by `app`) and `edge` (to reach SSH hosts; interim until the portal moves into the app in Phase 4). Read-only root, `cap_drop: [ALL]`.
-  SSH is done by asyncssh in the portal, not OpenSSH, so the app image no longer needs `openssh-client`.
-  The app retries the portal connection every 10 s while it is down (it can start after the app).
-- `app` container: no SSH and no key. The Portal panel sends requests to the admin API (`PORTAL_ADMIN_URL`) with the
-  admin token. The browser never receives the private key or either portal token. The reply carries only the public
-  key and fingerprints.
-- Legacy: the pre-A2 `portal-ssh` volume (written by the app) was imported once on the first start of the new portal
-  (same key, so existing `authorized_keys` stay valid). The volume is kept until the user approves deleting it.
+- `app` container: SSH runs in this process (no separate SSH service and no SSH tokens). The SSH private
+  key lives in the app's encrypted secret store as single-line base64 under `ssh_private_key`; host
+  pins and strict-host-key-checking flags live in `DATA_DIR/ssh/hosts.json`. Commands run locally via
+  `src/ssh-exec.ts` with strict fingerprint pinning: the presented host key must match the pin. The
+  browser and the model never receive the private key; the panel reply carries only the public key
+  and fingerprints.
+- Legacy import: on startup the app imports the old portal volumes once, from mounts `/portal-state`
+  (`hosts.json`) and `/portal-legacy` (`hosts.yaml`, `known_hosts`, `id_ed25519`), writing the marker
+  `DATA_DIR/ssh/imported.json` so later startups are a no-op (same key, so existing `authorized_keys`
+  stay valid). The old volumes are never deleted by the import.
 - Host keys are pinned. A host is added only after its scanned fingerprint is typed back by the user, and the
-  server compares it with the scan (single use, 10-minute expiry). `known_hosts` holds only pinned keys.
+  server compares it with the scan (single use, 10-minute expiry). `hosts.json` holds only pinned keys.
 - Key creation, host add/remove need a fresh app token (same 5-minute window as Secrets). Replacing the key breaks
   every host that trusts the old one, so it asks for confirmation.
 - Audit: `DATA_DIR/portal-audit.log` records host add, host remove and keygen (no key material).
-- The model can call only `remote_exec` from the portal. `PORTAL_ALLOWED_TOOLS` in `src/mcp.ts` is an allowlist
-  (A1, PR #17); tests/portal-mcp.test.ts checks it. `local_exec` and `hosts` are not exposed.
-- Per host (2026-12-05): the portal's host list (admin API `GET /status`) becomes one MCP server per host, `ssh-<host>`.
+- The model can call only `remote_exec` on each `ssh-<host>` server; tests/portal-mcp.test.ts checks
+  that the host is fixed in the server and no other tool is exposed.
+- Per host: the app's host list (`DATA_DIR/ssh/hosts.json`, also shown by the panel) becomes one MCP server per host, `ssh-<host>`.
   The host is fixed in the server (the model's schema has no `host` argument). Each server toggles per folder like the
   other MCP servers (`enabledMcp` allowlist in `workspace-config.json`; a new folder starts with `[]`). The host list is
-  re-read when the Portal panel adds or removes a host. Tests: tests/ssh-hosts.test.ts.
-- The portal's MCP endpoint accepts Host `portal:*`, `127.0.0.1:*`, `localhost:*` only (`deploy/portal/serve.py`).
-  The app calls `http://portal:8000/mcp`; the library default would refuse it.
+  refreshed when the panel adds or removes a host. Tests: tests/ssh-hosts.test.ts.
 - Current setting (user decision): full access, no command policy. Restricting commands is a later step.
 
 Known limits:
 
 - Anything the model runs on a configured host runs as the SSH user of that host. Use a non-root login and limit it on
   the host itself.
-- `hosts.yaml` is read by the portal at startup. Live add/remove goes through the portal's `hosts` tool, so a
-  restart of `portal` that loses a host means it was refused by the portal (the app warns, and saves the host anyway).
-- The portal has egress to the internet, so the model could reach other hosts from it. The egress network is not
-  restricted yet.
+- `hosts.json` in the data dir is the host list. Live add/remove in the panel updates the `ssh-<host>`
+  servers in the app without a container restart.
+- SSH connections are made by the app container, so a configured host must be reachable from it.
 
 ## Feature status
 

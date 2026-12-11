@@ -666,7 +666,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       </section>
       <section class="settings-panel" data-panel="machines" hidden>
         <h3>Remote machines</h3>
-        <p class="muted hint">SSH hosts the model can reach through the portal. <span id="portalnote">Create a key, then add each host. Add a host only after you have compared its fingerprint with the server's own host key. The private key never leaves the portal container.</span></p>
+        <p class="muted hint">SSH hosts the model can reach from the app. <span id="portalnote">Create a key, then add each host. Add a host only after you have compared its fingerprint with the server's own host key. The private key stays in the app's encrypted secret store and is never shown.</span></p>
         <p id="portalstatus" class="muted"></p>
         <fieldset data-gated disabled class="gated-box">
           <div id="portalkeybox">

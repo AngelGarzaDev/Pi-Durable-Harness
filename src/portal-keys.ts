@@ -1,11 +1,11 @@
-// Key, host and known_hosts helpers for the portal-mcp-server container (plan P1).
-// Pure functions plus small file writers. The app writes these files into the shared
-// `portal-ssh` volume; the portal container reads them. Nothing here talks to the network.
+// Key, host and known_hosts helpers for SSH hosts managed by the app (plan P1, Phase 4).
+// Pure functions plus small file writers. The app uses them for its local SSH host list and
+// the one-time legacy import. Nothing here talks to the network.
 import { generateKeyPairSync, createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 
-/** Paths as seen inside the portal container (the volume is mounted at /ssh there). */
+/** Paths in the app's local SSH directory. */
 export const PORTAL_SSH_DIR_IN_CONTAINER = "/ssh";
 export const PORTAL_PRIVATE_KEY_NAME = "id_ed25519";
 export const PORTAL_PUBLIC_KEY_NAME = "id_ed25519.pub";

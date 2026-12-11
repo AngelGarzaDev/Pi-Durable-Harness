@@ -16,7 +16,7 @@ export const REA_SCRIPT = "/usr/local/lib/node_modules/rea-agents/scripts/rea.mj
 export const REA_TIMEOUT_MS = 600_000;
 
 /**
- * Static JavaScript/Electron tools only (allowlist, like PORTAL_ALLOWED_TOOLS). REA advertises 274 MCP tools
+ * Static JavaScript/Electron tools only (allowlist, like the ssh host tools in src/mcp.ts). REA advertises 274 MCP tools
  * (verified by a tools/list spike, 2026-12-08); exposing all of them would flood the model's tool schema.
  * Excluded on purpose: capture, observe and runtime tools (they execute or attach to a live app), native
  * tools (need Hopper/Ghidra/IDA — out of scope for the JS-only slice), and analyze_web_bundle (needs a

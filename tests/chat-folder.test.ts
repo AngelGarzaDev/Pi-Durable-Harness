@@ -118,11 +118,12 @@ before(async () => {
 	writeFileSync(join(dataDir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dataDir, "token"), TOKEN + "\n");
 	writeFileSync(join(dataDir, "runner_token"), "r".repeat(48) + "\n");
+	writeFileSync(join(dataDir, "master_key"), "ab".repeat(32) + "\n");
 	child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
 		cwd: join(import.meta.dirname, ".."),
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(PORT), DATA_DIR: join(dataDir, "data"),
-			ANTHROPIC_API_KEY_FILE: join(dataDir, "key"), APP_TOKEN_FILE: join(dataDir, "token"), RUNNER_TOKEN_FILE: join(dataDir, "runner_token"),
+			ANTHROPIC_API_KEY_FILE: join(dataDir, "key"), APP_TOKEN_FILE: join(dataDir, "token"), RUNNER_TOKEN_FILE: join(dataDir, "runner_token"), MASTER_KEY_FILE: join(dataDir, "master_key"),
 			RUNNER_URL: `http://127.0.0.1:${runnerPort}`,
 		},
 		stdio: ["ignore", "pipe", "pipe"],

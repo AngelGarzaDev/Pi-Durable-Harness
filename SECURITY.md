@@ -22,6 +22,9 @@ localhost. It uses a shared sign-in token. It is not hardened for multiple users
 - Containers run as your non-root user ID, with read-only root filesystems, `cap_drop: ALL` and
   `no-new-privileges`.
 - Values in the encrypted secret store are encrypted with AES-256-GCM and are never shown again after saving.
+- The SSH private key for remote machines is stored in the app's encrypted secret store as single-line
+  base64 under `ssh_private_key`; host pins live in `DATA_DIR/ssh/hosts.json`. SSH host keys are
+  strictly verified against the pinned fingerprint, and a host presenting a different key is refused.
 
 ## Accepted risks
 
@@ -36,7 +39,7 @@ These are known and not fixed.
   into the same sandbox, and its network is the same: none unless Internet is on, then only the filtered proxy.
 - **MCP stdio servers run in the same sandbox as bash.** Each one has no network unless its `internet` flag is on in
   Settings > MCP (then the same filtered proxy as above). They see only the workspace and the system read-only paths.
-  If bwrap is unavailable the runner refuses to start them. Built-in servers (portal, ssh) still run in
+  If bwrap is unavailable the runner refuses to start them. The built-in ssh servers still run in
   the app container and are not covered by this; the built-in web search server runs in the runner sandbox
   like other stdio servers.
 - **Plain HTTP by default.** Put HTTPS in front of the app and set `SECURE_COOKIES=1` before you expose it beyond
@@ -55,7 +58,7 @@ A review of the security hardening is in [docs/REVIEW-2026-11-22.md](docs/REVIEW
 
 ## Container user
 
-All five containers run as the user ID and group ID of the account that ran `scripts/setup-secrets.sh` (recorded in
+All four containers run as the user ID and group ID of the account that ran `scripts/setup-secrets.sh` (recorded in
 `.env`), not a fixed ID. This keeps the secret files mode 600 and owned by you. The runner therefore shares your
 user ID, so a compromised runner has the same file access as you inside the workspace volume and the container.
 Its isolation comes from the container boundary (read-only root, no capabilities, no credentials, internal
