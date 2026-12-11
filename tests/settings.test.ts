@@ -1,16 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSettings, compactionFor, defaultSettings, loadSettings, saveSettings, DEFAULT_MAX_TURNS } from "../src/settings.ts";
+import { checkSettings, compactionFor, defaultSettings, loadSettings, saveSettings, migrateLegacyDefaultContextLimit, maxContextLimit, ANSWER_ROOM, LEGACY_DEFAULT_CONTEXT_LIMIT, DEFAULT_MAX_TURNS } from "../src/settings.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const haiku = { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", contextWindow: 1_000_000 };
 
-test("default settings use Haiku 5.5 with a 100,000-token limit", () => {
+test("default \"Compact at\" is the model's max context size (window minus ANSWER_ROOM)", () => {
 	const s = defaultSettings(haiku, haiku.id);
-	assert.equal(s.contextLimit, 100000);
+	assert.equal(s.contextLimit, maxContextLimit(haiku));
+	assert.equal(s.contextLimit, haiku.contextWindow - ANSWER_ROOM);
 	assert.equal(s.maxTurns, DEFAULT_MAX_TURNS);
+	// The default must be a value checkSettings accepts (the largest such value).
+	assert.equal(checkSettings(s, haiku), undefined);
+	const small = { id: "small", name: "Small", contextWindow: 128000 };
+	assert.equal(defaultSettings(small, small.id).contextLimit, 128000 - ANSWER_ROOM);
+});
+
+test("migration: a saved old-default limit becomes the max; other saved values are untouched", () => {
+	const legacy = { modelId: haiku.id, contextLimit: LEGACY_DEFAULT_CONTEXT_LIMIT, maxTurns: 7 };
+	const migrated = migrateLegacyDefaultContextLimit(legacy, haiku);
+	assert.equal(migrated.contextLimit, maxContextLimit(haiku));
+	assert.equal(migrated.maxTurns, 7); // other fields preserved
+	assert.equal(legacy.contextLimit, LEGACY_DEFAULT_CONTEXT_LIMIT); // input not mutated
+	for (const v of [50000, 200000, maxContextLimit(haiku)]) assert.equal(migrateLegacyDefaultContextLimit({ ...legacy, contextLimit: v }, haiku).contextLimit, v);
+	// A model whose max is below the minimum limit keeps its saved value.
+	const tiny = { id: "tiny", name: "Tiny", contextWindow: 21000 };
+	assert.equal(migrateLegacyDefaultContextLimit(legacy, tiny).contextLimit, LEGACY_DEFAULT_CONTEXT_LIMIT);
 });
 
 test("checkSettings accepts a usable limit and rejects bad values", () => {
