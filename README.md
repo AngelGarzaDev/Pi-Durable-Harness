@@ -15,11 +15,12 @@ Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
 ## What it does
 
 - **One NVIDIA warp per frame.** Right before a frame is presented, it is warped from the camera it was drawn with to the camera the mouse points at by then. The HUD is left out of the warp, and so is everything nearer than a distance you set (the gun and hands).
-- **Draw ahead** (Cyberpunk 2077 only, 0.5 by default). The game draws each frame with the camera turned a little further, by the turn it made since the frame before, so the warp has less to make up and the edges smear less.
+- **Draw ahead** (Cyberpunk 2077 only, 1 by default). The game draws each frame with the camera already turned to where the mouse is expected to point when the frame is shown, so the warp has less to make up and the edges smear less. The guess comes from the mouse itself: see [Draw ahead](#draw-ahead).
 - **Input delay** (a slider, 0 by default). The warp aims where the mouse pointed a few milliseconds ago instead of where it points now. Turn it up if you would rather have fewer edge artifacts than the fastest turn.
 - **Extra frames** (off by default). The game's newest frame is warped again and again to the newest mouse position and shown between the game's own frames, on a window of the add-on's own over the game. A box at the top of the screen shows the game's own fps and the fps shown.
 - **Frame generation** (a checkbox, off by default, experimental). DLSS Frame Generation runs for real, up to 6x, and every picture it shows is warped to the mouse, the generated ones too. See [Frame generation](#frame-generation).
 - **Movement** (a checkbox, Cyberpunk 2077 only). The warp also moves the picture to where the game's newest camera stands. Nothing is guessed ahead, so it is a small gain.
+- **A look at the warp itself** (the menu's Advanced part). Freeze one frame and look around in it, zoom out to see its edges, and draw black wherever the warp had nothing to show. See [Looking at the warp itself](#looking-at-the-warp-itself).
 
 There is no guard band: the game is drawn at exactly the screen's size and field of view, and what you see at the edges when you turn fast is the runtime's own behaviour.
 
@@ -30,7 +31,8 @@ There is no guard band: the game is drawn at exactly the screen's size and field
 | The warp itself: every warped picture is made by `nvngx_latewarp.dll` | NVIDIA's |
 | One warp per frame, just before the present, with the newest camera | The way THE FINALS uses it |
 | Working out the newest camera from the mouse | The add-on's (the game does not give its next camera in time) |
-| Draw ahead | The add-on's |
+| Draw ahead, and its guess of where the mouse will point | The add-on's |
+| Freezing a frame, the wider camera and the black view (Advanced) | The add-on's, done the way [reflex2-warp-lab](https://github.com/chasmlol/reflex2-warp-lab) does them |
 | Input delay | The add-on's |
 | Extra frames between the game's, and their window | The add-on's (THE FINALS warps each frame once) |
 | Holding the game's frames back while extra frames are shown | The add-on's |
@@ -143,7 +145,8 @@ Settings are in ReShade's menu (Home), under Add-ons, Frame Warp:
 | Multiplier | Shown while Frame generation is on: 2x up to what your card and the game's files allow |
 | Extra frames (fps) | Frames a second to show; 0 (the default) is off, all the way right is no limit. Off while Frame generation is on. See below |
 | Input delay (ms) | 0 (the default) aims the warp where the mouse points now. Higher aims it where the mouse pointed that many milliseconds ago: smaller warps and fewer edge artifacts, a later turn. See below |
-| Draw ahead | 0 is off; 1 draws each frame as far ahead as a frame takes to reach the screen; 0.5 is the default. Page Up / Page Down change it by 0.1 in the game |
+| Draw ahead | 0 is off; 1 (the default) draws each frame the whole way ahead to when it is shown. Page Up / Page Down change it by 0.1 in the game |
+| Advanced | Folded shut. For seeing what the warp does, not for play. See [Looking at the warp itself](#looking-at-the-warp-itself) |
 
 Hold the mouse over a setting for a line about what it does.
 
@@ -156,10 +159,32 @@ When you turn, the warp slides the picture sideways, and the strip it uncovers a
 Three things make the warps smaller:
 
 - **A higher base fps.** Each frame is younger when it is shown, so there is less turning to make up.
-- **Draw ahead.** The frame is already drawn part of the way there. 0.5 is the default; higher helps more while you turn steadily and overshoots more when you stop or reverse.
+- **Draw ahead.** The frame is already drawn most of the way there. 1 is the default; lower leaves more to the warp, higher overshoots more when you stop or reverse. See [Draw ahead](#draw-ahead).
 - **Input delay.** At 0 the warp makes up all of the game's delay: at about 110 fps the camera turn on screen was 1 to 2 ms old, against 22 to 28 ms without the warp. Every millisecond you add is a millisecond of turning the warp no longer has to make up, so the strip gets narrower and the turn gets that much later. It never makes the turn later than the game's own picture: past the game's own delay, more changes nothing. Draw ahead shortens itself to match. How much smear a given setting removes has not been measured yet; set it by eye.
 
 The slider only works while the add-on reads the mouse itself, which it does in Cyberpunk 2077.
+
+## Draw ahead
+
+When the game sets a frame's camera, the add-on turns that camera to where the mouse is expected to point when the card runs the warp of that frame. Only the camera the frame is drawn with changes; the game's own aim does not. The guess has two parts:
+
+- **The mouse reports that have already come** but that the game had not read when it set the camera. These are known, not guessed. In the recording below they were about 30% of the turn the warp had to make.
+- **The mouse's speed over the last 5 ms**, carried forward for the time from the camera being set to the warp. The add-on measures that time itself (17.6 ms at the median, at about 93 fps, in the recording).
+
+The window and the amount were chosen by replaying a 3-minute recording of play (about 13,400 frames, a 1000 Hz mouse, an RTX 5090) against different ways of guessing, and measuring how much turn each left for the warp to make:
+
+| Way of guessing | Turn left to the warp |
+|---|---|
+| No draw ahead | 100% (3.2 degrees a frame on average) |
+| The camera's own turn over the frame before, stretched forward, at 0.5 (how it worked up to v0.2.0) | 62% |
+| The same at its best setting | 47% |
+| From the mouse, as above, at 1 | 33% |
+
+Both halves of the recording gave the same best settings. The speed is taken between the mouse's own reports, so a mouse that reports less often gets a steady guess too: with the recording thinned to a report every 8 ms (a 125 Hz mouse), 37% was left. These are figures from replaying one recording of one player; what is left in the game itself has not been measured yet. Guessing from whether the mouse is speeding up or slowing down was tried too and gained about 1%, so it is not in.
+
+A frame is not drawn ahead while the camera looks steeply up or down or leans, or while the add-on does not trust its measure of the mouse: about a fifth of the frames in the recording.
+
+You can make such a recording yourself: Advanced, **Record mouse and frames**. For up to three minutes it writes `framewarp-record.csv` next to the game: the time and running count of every mouse report, every camera the game hands over and every warp. Nothing is changed by it.
 
 ## Extra frames
 
@@ -207,6 +232,22 @@ Known problems:
 - Parts of the HUD that change every frame, the minimap while turning for one, may leave a faint ghost on generated pictures.
 - At 6x about 3 in 100 of the game's frames were counted as five pictures and the next as seven, so now and then one picture is warped from the wrong point between two cameras.
 - Input delay works with it, but that has not been checked in the game since it was last changed.
+
+## Looking at the warp itself
+
+The Advanced part of the menu is for seeing what the warp does, not for play. It is new and little tested. None of it is kept after a restart, and there are no extra frames while any of the first three is on.
+
+| Setting | What it does |
+|---|---|
+| Freeze the frame | No new frames are shown. One frame is kept and warped at every present to wherever you look, and to where you walk if Movement is offered. The HUD and the gun freeze with it. Close the menu to look around |
+| Zoom out | 0 to 70 degrees. Only the warp's aimed camera sees wider, so the frame sits inside the screen and its edges show |
+| Black where nothing is warped | NVIDIA's runtime leaves the old pixel where it has nothing to warp, which cannot be told from picture. This draws those pixels black. It comes on with the two above, and can be ticked alone while you play |
+| Draw ahead on | Draw ahead off, and back on at the value it had |
+| Record mouse and frames (3 min) | See [Draw ahead](#draw-ahead) |
+
+Turning alone only uncovers the edges of the screen. Holes inside the picture come from the camera moving, when near things shift further than what is behind them, and from what is left out of the warp: the gun and the HUD stay put while the world behind them moves.
+
+The warp in all of this is still NVIDIA's. The freeze, the wider camera and the black are the add-on's. To find the pixels nothing was warped to, a picture whose colours give each pixel's own place is warped in place of the frame. Each pixel that comes out then names the pixel it was taken from; that one is put through the same cameras with its depth, and if it does not land there, nothing was warped there and the pixel is drawn black.
 
 ## Other games
 
