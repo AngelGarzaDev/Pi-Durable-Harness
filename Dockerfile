@@ -41,6 +41,40 @@ LABEL org.opencontainers.image.title="pi-durable-web-runner" \
       org.opencontainers.image.version="${PDW_VERSION}" \
       org.opencontainers.image.revision="${GIT_SHA}"
 ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
+ARG ANDROID_PLATFORM=android-35
+COPY tsconfig.json ./
+COPY runner ./runner
+ENV NODE_ENV=production
+# git lets the model clone and commit inside /workspace. Installed as root, before switching to the app user.
+# bubblewrap sandboxes bash for confined chats (runner/sandbox.ts) via a user namespace
+# (--unshare-user-try). That needs the shipped seccomp profile (deploy/seccomp-runner.json) AND apparmor=unconfined in compose.yaml:
+# Docker's default AppArmor profile (docker-default) blocks namespace creation for container
+# processes, which is why confined bash was refused on TrueNAS. Verified 2026-12-06 with a
+# one-off container: cap-free bwrap + apparmor=unconfined + seccomp=unconfined printed sandbox-ok.
+# A file capability on bwrap (setcap cap_sys_admin+ep) does NOT work and was reverted: bwrap refuses
+# a non-setuid binary with effective caps ("Unexpected capabilities but not setuid"), compose's
+# no-new-privileges would block the cap anyway, and exec fails with EPERM when SYS_ADMIN is not
+# in the bounding set. See docs/BUG-BASH-SANDBOX.md.
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap curl \
+	&& rm -rf /var/lib/apt/lists/*
+# The browser (Chrome + agent-browser) moved to the browser stage below: the runner image no longer contains Chrome.
+
+RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
+USER ${APP_UID}:${APP_GID}
+EXPOSE 7000
+CMD ["node", "--import", "tsx", "runner/server.ts"]
+
+# Android/REA variant of the runner (Phase 5): JDK + Android SDK + REA + adb-mcp, behind the compose
+# `android` profile. The default runner image above stays small (git, bubblewrap, curl, Node).
+FROM runner AS runner-android
+ARG APP_UID=1000
+ARG APP_GID=1000
+ARG PDW_VERSION=dev
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="pi-durable-web-runner-android" \
+      org.opencontainers.image.version="${PDW_VERSION}" \
+      org.opencontainers.image.revision="${GIT_SHA}"
+ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 # REA (rea-agents) pinned, runner only (see src/rea.ts). Installed globally into /usr/local (NODE_RO in sandbox).
 ARG REA_VERSION=7.0.0
 # Android (iksnerd/adb-mcp) pinned, runner only (see src/android.ts). Binary + Android SDK under /usr (SYSTEM_RO in the
@@ -51,23 +85,9 @@ ARG ADB_MCP_SHA256_ARM64=22d9e061f558bec9940bfb6a7953c7dff430b2a4db899404da2deed
 ARG ANDROID_CMDLINE_TOOLS_VERSION=11076708
 ARG ANDROID_CMDLINE_TOOLS_SHA256=2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258
 ARG ANDROID_BUILD_TOOLS=35.0.0
-ARG ANDROID_PLATFORM=android-35
-COPY tsconfig.json ./
-COPY runner ./runner
-ENV NODE_ENV=production
-# git lets the model clone and commit inside /workspace. Installed as root, before switching to the app user.
-# bubblewrap sandboxes bash for confined chats (runner/sandbox.ts) via a user namespace
-# (--unshare-user-try). That needs seccomp=unconfined AND apparmor=unconfined in compose.yaml:
-# Docker's default AppArmor profile (docker-default) blocks namespace creation for container
-# processes, which is why confined bash was refused on TrueNAS. Verified 2026-12-06 with a
-# one-off container: cap-free bwrap + apparmor=unconfined + seccomp=unconfined printed sandbox-ok.
-# A file capability on bwrap (setcap cap_sys_admin+ep) does NOT work and was reverted: bwrap refuses
-# a non-setuid binary with effective caps ("Unexpected capabilities but not setuid"), compose's
-# no-new-privileges would block the cap anyway, and exec fails with EPERM when SYS_ADMIN is not
-# in the bounding set. See docs/BUG-BASH-SANDBOX.md.
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates bubblewrap curl unzip openjdk-17-jdk-headless \
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends unzip openjdk-17-jdk-headless \
 	&& rm -rf /var/lib/apt/lists/*
-# The browser (Chrome + agent-browser) moved to the browser stage below: the runner image no longer contains Chrome.
 # REA: global install (229 MB, --ignore-scripts: no native steps needed for the JS MCP server). As root, before USER.
 RUN npm install -g --ignore-scripts "rea-agents@${REA_VERSION}" && npm cache clean --force && test -f /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs && node /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs --version || true
 # Android: adb-mcp binary (pinned + checksum-verified) and the Android SDK (cmdline-tools, platform-tools,
@@ -90,10 +110,9 @@ RUN set -eu; \
 	ln -sf /usr/lib/android-sdk/platform-tools/adb /usr/bin/adb; \
 	/usr/lib/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/lib/android-sdk --list_installed; \
 	java -version; /usr/bin/adb version
-RUN mkdir -p /workspace && chown ${APP_UID}:${APP_GID} /workspace
 USER ${APP_UID}:${APP_GID}
-EXPOSE 7000
 CMD ["node", "--import", "tsx", "runner/server.ts"]
+
 
 # The browser: Chrome + agent-browser, nothing else. No workspace volume, no credentials except browser_token.
 # The runner forwards one command per call here (browser/server.ts reuses runner/browser.ts guards + runBrowser).

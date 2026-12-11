@@ -7,77 +7,60 @@ an operator must do before `docker compose up`. Run `scripts/preflight.sh` after
 Volumes (`app-data`, `workspace`) are never removed by these steps. Back up `app-data` first
 (see README, "Updating").
 
-## Auto-update releases: manifest fields, rollback drill, disk pruning
+## Updating with the short updater, rollback, disk pruning
 
-Stacks opted into host updates (design in docs/AUTO-UPDATE.md) apply a
-published release manifest by hand via `scripts/update.sh` — there is no
-systemd timer any more; the operator runs it (or simply pulls the published
-`:stable`/`:main` images and recreates, see README "Updating"). The planner is fail-closed; these fields decide what
-happens, and every version section below only exists for releases whose
-manifest carries them:
-
-| Field | Meaning | Operator action |
-|---|---|---|
-| `version` | Release version (`X.Y.Z` stable; `main-<shortsha>` preview). | None; shown in Settings → About. |
-| `channel` | `stable` or `main`; must match `PDW_UPDATE_CHANNEL`. | A mismatch is refused. Fix the env file, never the manifest. |
-| `images` | `{app, runner, browser, egress}` entries `{repository, digest}` (sha256), all four required. Built by `scripts/release-manifest.mjs`. Until the CI manifest-publishing job lands on `main`, no `update-manifest.json` is published at the default URLs (they 404) — see README "Host auto-update". | A missing/malformed digest is refused. |
-| `dataVersion` | Data-format version inside the volumes. | If higher than installed, the update migrates data; a health-gate rollback then restores the pre-update backup (data written since the backup is lost — that restore is deliberate: new-format data the old build cannot read is worse). |
-| `minFromVersion` | Oldest installed version allowed to apply this release. | Below it the planner refuses: upgrade stepwise by hand through intermediate releases first. |
-| `manualActionRequired` | True when the release needs human steps (new secret, compose change, migration). | **Never auto-applies.** Read `composeDiffNotes` and this version's section below, do the manual steps, then re-run `scripts/update.sh` by hand. |
-| `composeDiffNotes` | Plain-text summary of compose/config changes in the release. | Review whenever `manualActionRequired` is true; skim it for every release. |
-
-Also enforced by the planner: no downgrade, no major-version jump without
-`--allow-major`, cosign signatures on every digest
-(`PDW_REQUIRE_SIGNATURES=1`; `0` is a throwaway-slot testing waiver only),
-and a free-disk check before anything stops.
+Stacks update by hand via `scripts/update.sh` on the Docker host (design in
+docs/AUTO-UPDATE.md) — there is no timer any more; the operator runs it (or simply pulls
+the published images for a `PDW_TAG` channel and recreates, see README "Updating").
+The updater is fail-closed: it backs up the `app-data` and `workspace` volumes first
+(tarball in `./backups/` by default), pulls `${PDW_IMAGE_PREFIX:-ghcr.io/angelgarzadev/pi-durable-harness}/<service>:${PDW_TAG:-stable}`
+for app/runner/browser/egress (plus runner-android with `PDW_WITH_ANDROID=1`), verifies each
+image's cosign signature by digest against this repo's publish-images workflow
+(`PDW_REQUIRE_SIGNATURES=0` waives this on throwaway slots only), recreates the stack with
+`docker compose up -d --wait`, and prints the previous digests. To roll back: re-tag a
+previous digest (`docker tag <repo>@<digest> <repo>:previous`) and run
+`PDW_TAG=previous docker compose up -d` (after restoring the pre-update backup if the bad
+release changed the data format — data written since the backup is lost by that restore,
+deliberately: new-format data the old build cannot read is worse). Read each version's
+section below before updating; there is no manifest or manual-action signal any more,
+so check the release notes yourself.
 
 ### Soak the `main` channel on a dev slot before production opt-in
 
-1. On a throwaway dev/agent-slot stack (its own Compose project — never
-   production), export `PDW_PROJECT=<slot project>`,
-   `PDW_UPDATE_CHANNEL=main`, `PDW_UPDATE_MODE=auto` in your shell (or an
-   env file you source by hand before running update.sh).
-2. Bootstrap once: `scripts/update.sh --init-current <installed-release.json>`
-   (or let the first successful update write `update-state/current.json`).
-3. Run at least three updates by hand over at least a week
-   (`scripts/update.sh --manifest <url-or-path>`), including the rollback
-   drill below. Check the command output and the slot's `/healthz` after each.
-4. Only then consider the production stack: set
-   `PDW_UPDATE_CHANNEL=stable`, rehearse by hand first
-   (`--dry-run`, then one manual apply), and keep the manual UPDATE steps
-   in README as the fallback. Production opt-in stays the owner's call.
+1. On a throwaway dev/agent-slot stack (its own Compose project — never production), run
+   the updater with `PDW_PROJECT=<slot project> PDW_TAG=main` (rehearse with `--dry-run`
+   first). Check the command output and the slot's `/healthz` after each update.
+2. Run at least three updates by hand over at least a week, including the rollback drill
+   below.
+3. Only then consider production: update by hand with `PDW_TAG=stable`, rehearsing with
+   `--dry-run` first, and keep the manual UPDATE steps in README as the fallback.
+   Production opt-in stays the owner's call.
 
 Rollback drill (dev slot only, never production):
 
-- Drill A (refusal before anything stops): run update.sh with a candidate
-  manifest whose `app` digest is bogus and `PDW_REQUIRE_SIGNATURES=0`
-  (throwaway slot only). Expect exit 1 at pull/verify time with the old
-  stack untouched.
-- Drill B (health-gate rollback): if a known-bad published build is
-  available, apply it on the throwaway slot with signatures waived and
-  expect exit 4, rollback to the digests in `update-state/previous.json`,
-  healthy `/healthz`, and — when the candidate raised `dataVersion` — the
-  pre-update backup restored. If no known-bad build exists, drill B is
-  covered by the stubbed-Docker drill in `tests/update-sh.test.ts`; record
-  that limitation in NOTES and sign it off before production opt-in.
+- Drill A (refusal before anything recreates): run `scripts/update.sh` with cosign made to
+  fail (throwaway slot only, e.g. a PATH stub that exits 1). Expect a non-zero exit at
+  verification with the old stack untouched and no `up -d` attempted. The stubbed-Docker
+  tests in `tests/update-sh.test.ts` cover this shape; record any live drill in NOTES.
+- Drill B (digest rollback): note the printed previous digests, re-tag one service's
+  previous digest as `:previous`, `PDW_TAG=previous docker compose up -d` for that stack,
+  and check `/healthz`. Restore the pre-update backup tarball only if the bad release
+  changed the data format.
 
 ### Disk pruning after updates
 
-- `update.sh` keeps the last-good digest set (in `update-state/previous.json`)
-  until the *next* successful update, and keeps the newest
-  `PDW_KEEP_BACKUPS` (default 2) backups. Do not prune aggressively in
-  between: `docker image prune -a` / `docker system prune -a` right after an
-  update can delete the rollback images (they remain re-pullable by digest
-  from GHCR, but a network-less rollback then fails).
-- Safe routine cleanup: `docker image prune -f` (dangling images only),
-  old `update-state/backups/` beyond the retention count. Check
-  `df -h` on the host; the planner's free-space check refuses updates when
-  disk is tight instead of failing mid-flight.
+- The previous digests printed by the updater stay re-pullable from GHCR by digest, but a
+  network-less rollback needs the old images present locally. Do not prune aggressively
+  right after an update: `docker image prune -a` / `docker system prune -a` can delete the
+  rollback images.
+- Safe routine cleanup: `docker image prune -f` (dangling images only) and old backup
+  tarballs in `./backups/` beyond the ones you want to keep. Check `df -h` on the host
+  before updating when disk is tight.
 
 ## Unreleased: browser in its own container (new secret `browser_token`)
 
 The browser (Chrome + agent-browser) moved from the runner image into a dedicated `browser` compose service
-(dev `compose.yaml` and prod `deploy/production/compose.yaml`). The runner now forwards browser commands to
+(the one `compose.yaml`; production adds `deploy/production.env`). The runner now forwards browser commands to
 it, and the folder Browser switch no longer needs Orchestrator. Before `docker compose up`:
 
 1. Create the secret (dev: `./scripts/setup-secrets.sh` does this; prod operators create it manually):
@@ -86,7 +69,7 @@ it, and the folder Browser switch no longer needs Orchestrator. Before `docker c
 umask 077
 openssl rand -hex 32 > secrets/browser_token   # 64 hex characters, one line
 chmod 600 secrets/browser_token
-# Prod stack instead: deploy/production/secrets/browser_token (same steps, owner = HOST_UID in deploy/production/.env)
+# Prod stack instead: deploy/production/secrets/browser_token (same steps, owner = HOST_UID from the repo `.env`)
 ```
 
 Without it, the runner starts but every browser call reports the browser is not configured, and the browser

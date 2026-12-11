@@ -1,18 +1,19 @@
-// AU2 distribution (docs/AUTO-UPDATE.md, D1 public GHCR + D5 cosign): CI publishes the four
-// stack images signed/by digest, and compose.registry.yaml can run them without any local
-// build. These are static pins — the workflow itself only runs on GitHub (push to main /
-// vX.Y.Z tag), and pull/sign verification on a dev slot is the AU2 live check after publish.
+// AU2 distribution (docs/AUTO-UPDATE.md, D1 public GHCR + D5 cosign): CI publishes the stack
+// images signed/by digest, and the one compose.yaml runs them via PDW_IMAGE_PREFIX/PDW_TAG
+// (Phase 6: the registry/main/stable override files are gone; channels are env vars). These are
+// static pins — the workflow itself only runs on GitHub (push to main / vX.Y.Z tag), and
+// pull/sign verification on a dev slot is the AU2 live check after publish.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const workflow = readFileSync(join(repoRoot, ".github/workflows/publish-images.yml"), "utf8");
-const registryCompose = readFileSync(join(repoRoot, "compose.registry.yaml"), "utf8");
+const compose = readFileSync(join(repoRoot, "compose.yaml"), "utf8");
 const bumpScript = join(repoRoot, "scripts/bump-version.mjs");
 
 function count(haystack: string, needle: string): number {
@@ -27,13 +28,14 @@ test("AU2 workflow triggers on main and vX.Y.Z tags, with GHCR + OIDC permission
 	assert.match(workflow, /id-token: write/, "keyless cosign signing via GitHub OIDC");
 });
 
-test("AU2 workflow builds all four images from the right contexts/targets", () => {
-	for (const service of ["app", "runner", "browser", "egress"]) {
+test("AU2 workflow builds all five images from the right contexts/targets", () => {
+	for (const service of ["app", "runner", "runner-android", "browser", "egress"]) {
 		assert.match(workflow, new RegExp(`service: ${service}\\b`), `matrix includes ${service}`);
 		assert.match(workflow, /ghcr\.io\/angelgarzadev\/pi-durable-harness/, "images publish under the public GHCR prefix (D1)");
 	}
 	assert.equal(count(workflow, "target: app"), 1, "app builds the app stage");
-	assert.equal(count(workflow, "target: runner"), 1, "runner builds the runner stage");
+	assert.equal(count(workflow, "target: runner\n"), 1, "runner builds the runner stage");
+	assert.equal(count(workflow, "target: runner-android"), 1, "runner-android builds the Phase 5 android variant stage");
 	assert.equal(count(workflow, "target: browser"), 1, "browser builds the browser stage");
 	assert.equal(count(workflow, "target: egress"), 1, "egress builds the egress stage (Phase 1)");
 	assert.doesNotMatch(workflow, /portal/, "no portal image in the publish matrix");
@@ -44,7 +46,7 @@ test("AU2 workflow stamps AU1 identity, tags semver+preview, attests and signs b
 	assert.match(workflow, /GIT_SHA=\$\{\{ github\.sha \}\}/, "built images carry the git SHA (AU1)");
 	assert.match(workflow, /type=semver,pattern=\{\{version\}\}/, "release tags carry X.Y.Z");
 	assert.match(workflow, /type=semver,pattern=\{\{major\}\}\.\{\{minor\}\}/, "release tags carry X.Y");
-	assert.match(workflow, /type=raw,value=stable/, "stable channel tag on release tags (compose.stable.yaml pulls it)");
+	assert.match(workflow, /type=raw,value=stable/, "stable channel tag on release tags (PDW_TAG=stable pulls it)");
 	assert.match(workflow, /type=raw,value=latest/, "stable channel latest moves only on release tags");
 	assert.match(workflow, /type=raw,value=main/, "preview channel main on merges");
 	assert.doesNotMatch(workflow, /type=branch,/, "metadata-action has no branch tag type (run 48478260900 died on it)");
@@ -58,35 +60,29 @@ test("AU2 workflow stamps AU1 identity, tags semver+preview, attests and signs b
 	assert.match(workflow, /registry: ghcr\.io/, "logs in to GHCR with the workflow token");
 });
 
-test("AU2 registry compose override swaps all four images and sets the host user, no socket", () => {
-	for (const service of ["app", "runner", "browser", "egress"]) {
+test("Phase 6 one compose: every service image is PDW_IMAGE_PREFIX/<svc>:PDW_TAG and runs as the host uid/gid, no socket", () => {
+	for (const service of ["app", "runner", "runner-android", "browser", "egress"]) {
 		assert.ok(
-			registryCompose.includes(`ghcr.io/angelgarzadev/pi-durable-harness/${service}:${"${PDW_VERSION:-latest}"}`),
-			`${service} runs the GHCR image tagged by the shared PDW_VERSION`,
+			compose.includes(`image: ${"${PDW_IMAGE_PREFIX:-pi-durable-web}"}/${service}:${"${PDW_TAG:-local}"}`),
+			`${service} image comes from PDW_IMAGE_PREFIX/PDW_TAG (published or local by env)`,
 		);
 	}
-	assert.equal(count(registryCompose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 4, "every service runs as the host uid/gid (published images bake 1000)");
-	assert.match(registryCompose, /--no-build/, "documented pull path never builds locally");
-	assert.match(registryCompose, /digest/, "AU3 updater pins the applied set by digest");
-	assert.doesNotMatch(registryCompose, /docker\.sock/, "no Docker socket in the stack (host-side updater only)");
-	assert.doesNotMatch(registryCompose, /build:/, "registry override carries no build sections of its own");
+	assert.equal(count(compose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 5, "every service runs as the host uid/gid (published images bake 1000)");
+	assert.doesNotMatch(compose, /docker\.sock/, "no Docker socket in the stack (host-side updater only)");
+	assert.match(compose, /profiles: \[browser\]/, "browser is behind the browser profile");
+	assert.match(compose, /profiles: \[android\]/, "runner-android is behind the android profile");
 });
 
-test("channel compose files pin literal main/stable tags for all four images, no env needed", () => {
-	for (const [file, tag] of [["compose.stable.yaml", "stable"], ["compose.main.yaml", "main"]] as const) {
-		const channelCompose = readFileSync(join(repoRoot, file), "utf8");
-		for (const service of ["app", "runner", "browser", "egress"]) {
-			assert.ok(
-				channelCompose.includes(`ghcr.io/angelgarzadev/pi-durable-harness/${service}:${tag}`),
-				`${file}: ${service} runs the literal :${tag} image (choose the channel by filename, not .env)`,
-			);
-		}
-		assert.equal(count(channelCompose, 'user: "${HOST_UID:-1000}:${HOST_GID:-1000}"'), 4, `${file}: every service runs as the host uid/gid defaults (no .env needed)`);
-		assert.doesNotMatch(channelCompose, /\$\{PDW_VERSION/, `${file}: tag is literal, never interpolated from the environment`);
-		assert.match(channelCompose, /--no-build/, `${file}: documented pull path never builds locally`);
-		assert.doesNotMatch(channelCompose, /docker\.sock/, `${file}: no Docker socket in the stack`);
-		assert.doesNotMatch(channelCompose, /^\s+build:/m, `${file}: channel override carries no build sections of its own`);
+test("Phase 6: channel override compose files are gone; env examples carry the channel/project", () => {
+	for (const gone of ["compose.registry.yaml", "compose.main.yaml", "compose.stable.yaml", "deploy/production/compose.yaml", "deploy/dockhand/compose.yaml"]) {
+		assert.equal(existsSync(join(repoRoot, gone)), false, `${gone} merged into compose.yaml`);
 	}
+	const prodEnv = readFileSync(join(repoRoot, "deploy/production.env"), "utf8");
+	assert.match(prodEnv, /^PDW_PROJECT=pi-durable-prod$/m, "production env names the pi-durable-prod project");
+	assert.match(prodEnv, /^APP_PORT=8790$/m, "production env keeps the 8790 host port");
+	const dockEnv = readFileSync(join(repoRoot, "deploy/dockhand.env"), "utf8");
+	assert.match(dockEnv, /^PDW_IMAGE_PREFIX=ghcr\.io\/angelgarzadev\/pi-durable-harness$/m, "Dockhand pulls published images (no build context)");
+	assert.match(dockEnv, /^PDW_TAG=stable$/m, "Dockhand defaults to the stable channel");
 });
 
 function runBump(cwd: string, ...args: string[]) {

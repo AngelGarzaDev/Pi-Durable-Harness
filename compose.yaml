@@ -1,7 +1,12 @@
-# Default: agent traffic (sandboxed commands and the browser) reaches the internet only through the egress
-# container's filter; the runner and browser have no bridge of their own. The runner holds no credentials and
-# cannot reach the app's secrets. See docs/DESIGN.md and SECURITY.md.
-name: pi-durable-web
+# The one compose file (simplification report Phase 6): development, production and Dockhand all run
+# this, differing only by env vars (see deploy/production.env and deploy/dockhand.env) and project name.
+# Images come from ${PDW_IMAGE_PREFIX}/${PDW_TAG} (local builds by default; published GHCR images when
+# PDW_IMAGE_PREFIX/PDW_TAG point there); build sections stay for local builds. Profiles: `browser`
+# (Chrome service) and `android` (runner-android variant with JDK/Android SDK/REA). Production:
+#   docker compose -p pi-durable-prod --env-file deploy/production.env up -d
+# Agent traffic reaches the internet only through the egress container's filter; the runner and browser
+# have no bridge of their own. The runner holds no credentials and cannot reach the app's secrets.
+name: ${PDW_PROJECT:-pi-durable-web}
 
 services:
   app:
@@ -9,7 +14,8 @@ services:
       context: .
       target: app
       args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
-    image: pi-durable-web-app:local
+    image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/app:${PDW_TAG:-local}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -19,23 +25,17 @@ services:
       HOST: 0.0.0.0
       PORT: "8787"
       DATA_DIR: /data
-      RUNNER_URL: http://runner:7000
+      RUNNER_URL: ${RUNNER_URL:-http://runner:7000}
       ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
       GIT_REMOTE_URL: ${GIT_REMOTE_URL:-}
       APP_TOKEN_FILE: /run/secrets/app_token
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
       MASTER_KEY_FILE: /run/secrets/master_key
       AUDIO_URL: ${AUDIO_URL:-}
-      # AU4 read-only update check (docs/AUTO-UPDATE.md): forwarded so UPDATE_* in .env
-      # actually reaches the app (config.ts reads them; off/stable defaults keep today's behaviour).
-      UPDATE_MODE: ${UPDATE_MODE:-off}
-      UPDATE_CHANNEL: ${UPDATE_CHANNEL:-stable}
-      UPDATE_MANIFEST_URL: ${UPDATE_MANIFEST_URL:-}
-      UPDATE_POLL_MS: ${UPDATE_POLL_MS:-}
     secrets: [anthropic_api_key, app_token, runner_token, master_key]
     volumes: ["app-data:/data"]
-    # Published on all interfaces by default (LAN access). Set APP_BIND=127.0.0.1 in .env to keep it on this machine only.
-    ports: ["${APP_BIND:-0.0.0.0}:8787:8787"]
+    # Published on all interfaces by default (LAN access). Set APP_BIND=127.0.0.1 in the env file to keep it on this machine only.
+    ports: ["${APP_BIND:-0.0.0.0}:${APP_PORT:-8787}:8787"]
     networks: [edge, tools]
     depends_on:
       runner: { condition: service_healthy }
@@ -50,20 +50,17 @@ services:
       context: .
       target: runner
       args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
-    image: pi-durable-web-runner:local
+    image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/runner:${PDW_TAG:-local}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
-    # Sandbox for confined chats' bash: bubblewrap creates a user namespace (--unshare-user-try in
-    # runner/sandbox.ts). That needs seccomp=unconfined AND apparmor=unconfined: Docker's default
-    # AppArmor profile (docker-default) blocks namespace creation for container processes, which is
-    # why confined bash was refused on TrueNAS (verified 2026-12-06: one-off container with a
-    # cap-free bwrap + apparmor=unconfined printed sandbox-ok). No SYS_ADMIN cap is given: as a
-    # non-root user it never becomes effective (exec clears it), and a file cap on bwrap is refused
-    # by bwrap itself ("Unexpected capabilities but not setuid"); no-new-privileges would block it
-    # anyway. All other caps stay dropped. The runner holds no credentials, rootfs is read-only, so
-    # the AppArmor exposure is narrow. See docs/BUG-BASH-SANDBOX.md.
-    security_opt: ["no-new-privileges:true", "seccomp=unconfined", "apparmor=unconfined"]
+    # Sandbox for chained bash commands: bubblewrap creates a user namespace (--unshare-user-try in
+    # runner/sandbox.ts). That needs the shipped seccomp profile (deploy/seccomp-runner.json: Docker's
+    # default plus what bwrap needs) AND apparmor=unconfined in compose. Set PDW_SECCOMP=unconfined as the
+    # documented fallback for kernels where the shipped profile fails. No SYS_ADMIN cap is given: as a
+    # non-root user it never becomes effective. See docs/BUG-BASH-SANDBOX.md.
+    security_opt: ["no-new-privileges:true", "seccomp=${PDW_SECCOMP:-deploy/seccomp-runner.json}", "apparmor=unconfined"]
     restart: unless-stopped
     environment:
       RUNNER_HOST: 0.0.0.0
@@ -78,7 +75,44 @@ services:
     volumes: ["workspace:/workspace"]
     networks: [tools, private]
     depends_on:
-      browser: { condition: service_healthy }
+      browser: { condition: service_healthy, required: false }
+      egress: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Android/REA variant of the runner (Phase 5): adds JDK, the Android SDK, REA and adb-mcp.
+  # Off by default; enable with --profile android (or COMPOSE_PROFILES=android,browser in the env file)
+  # and point the app at it with RUNNER_URL=http://runner-android:7000.
+  runner-android:
+    profiles: [android]
+    build:
+      context: .
+      target: runner-android
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
+    image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/runner-android:${PDW_TAG:-local}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true", "seccomp=${PDW_SECCOMP:-deploy/seccomp-runner.json}", "apparmor=unconfined"]
+    restart: unless-stopped
+    environment:
+      RUNNER_HOST: 0.0.0.0
+      RUNNER_PORT: "7000"
+      WORKSPACE_DIR: /workspace
+      RUNNER_TOKEN_FILE: /run/secrets/runner_token
+      BROWSER_URL: http://browser:7000
+      BROWSER_TOKEN_FILE: /run/secrets/browser_token
+      EGRESS_HOST: egress
+      EGRESS_PORT: "3128"
+    secrets: [runner_token, browser_token]
+    volumes: ["workspace:/workspace"]
+    networks: [tools, private]
+    depends_on:
+      browser: { condition: service_healthy, required: false }
       egress: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:7000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
@@ -87,11 +121,13 @@ services:
       retries: 3
 
   browser:
+    profiles: [browser]
     build:
       context: .
       target: browser
       args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
-    image: pi-durable-web-browser:local
+    image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/browser:${PDW_TAG:-local}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     read_only: true
     tmpfs: [/tmp, /dev/shm]
     shm_size: 256m
@@ -120,7 +156,8 @@ services:
       context: .
       target: egress
       args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
-    image: pi-durable-web-egress:local
+    image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/egress:${PDW_TAG:-local}
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -142,15 +179,15 @@ networks:
 
 secrets:
   anthropic_api_key:
-    file: ./secrets/anthropic_api_key
+    file: ${PDW_SECRETS_DIR:-./secrets}/anthropic_api_key
   app_token:
-    file: ./secrets/app_token
+    file: ${PDW_SECRETS_DIR:-./secrets}/app_token
   runner_token:
-    file: ./secrets/runner_token
+    file: ${PDW_SECRETS_DIR:-./secrets}/runner_token
   master_key:
-    file: ./secrets/master_key
+    file: ${PDW_SECRETS_DIR:-./secrets}/master_key
   browser_token:
-    file: ./secrets/browser_token
+    file: ${PDW_SECRETS_DIR:-./secrets}/browser_token
 
 volumes:
   app-data: {}

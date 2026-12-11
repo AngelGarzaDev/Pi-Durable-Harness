@@ -41,14 +41,11 @@ test("Updating health checks say when to use the APP_BIND address", () => {
 		"local-build update health check covers a specific-LAN bind",
 	);
 	assert.doesNotMatch(readme, /use your APP_BIND address if it is not loopback/, "stale health-check parenthetical is gone");
-	assert.ok(readme.includes("After either `up`, verify with `curl -s http://127.0.0.1:8787/healthz`"), "published-image update ends with a health check");
+	assert.ok(readme.includes("After `up`, verify with `curl -s http://127.0.0.1:8787/healthz`"), "published-image update ends with a health check");
 });
 
 test("Published images still need the checkout, backup, preflight, and a rollback path", () => {
-	assert.ok(readme.includes("These commands still run from your checkout"), "overrides layer on compose.yaml in the checkout");
-	assert.ok(readme.includes("Take the volume backup above and run `scripts/preflight.sh` before you pull"), "backup + preflight before a channel switch");
-	assert.ok(
-		readme.includes("To roll back a published-image deploy, check out the previous commit or tag and build locally as above"),
-		"published deploys have a documented rollback",
-	);
+	assert.match(readme, /channel is the `PDW_TAG` env var, not a filename/, "one compose file: the channel is an env var, not a filename");
+	assert.match(readme, /Take the volume backup above\s+and run `scripts\/preflight\.sh` before you pull/, "backup + preflight before a channel switch");
+	assert.match(readme, /To roll back a\s+published-image deploy, re-tag the previous digest/, "published deploys have a documented rollback");
 });

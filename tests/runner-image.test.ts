@@ -21,19 +21,27 @@ import { fileURLToPath } from "node:url";
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dockerfile = readFileSync(join(repoRoot, "Dockerfile"), "utf8");
 const compose = readFileSync(join(repoRoot, "compose.yaml"), "utf8");
-const prodCompose = readFileSync(join(repoRoot, "deploy/production/compose.yaml"), "utf8");
 
 function runnerBlock(yaml: string): string {
 	return yaml.slice(yaml.indexOf("\n  runner:"));
 }
 
-test("compose runs the runner with apparmor=unconfined (docker-default blocks bwrap namespaces)", () => {
-	for (const [name, yaml] of [["compose.yaml", compose], ["deploy/production/compose.yaml", prodCompose]] as const) {
-		const block = runnerBlock(yaml);
-		assert.match(block, /"apparmor=unconfined"/, `${name}: runner has apparmor=unconfined`);
-		assert.match(block, /"seccomp=unconfined"/, `${name}: runner keeps seccomp=unconfined`);
-		assert.match(block, /"no-new-privileges:true"/, `${name}: runner keeps no-new-privileges`);
-		assert.doesNotMatch(block, /cap_add:/, `${name}: runner has no cap_add (SYS_ADMIN never becomes effective for non-root bwrap)`);
+test("compose runs the runner with apparmor=unconfined and the shipped seccomp profile (Phase 5)", () => {
+	const block = runnerBlock(compose);
+	assert.match(block, /"apparmor=unconfined"/, "runner has apparmor=unconfined (docker-default blocks bwrap namespaces)");
+	assert.match(block, /"seccomp=\$\{PDW_SECCOMP:-deploy\/seccomp-runner\.json\}"/, "runner uses the shipped seccomp profile by default");
+	assert.doesNotMatch(block, /"seccomp=unconfined"/, "seccomp=unconfined is only the PDW_SECCOMP fallback, not the default");
+	assert.match(block, /"no-new-privileges:true"/, "runner keeps no-new-privileges");
+	assert.doesNotMatch(block, /cap_add:/, "runner has no cap_add (SYS_ADMIN never becomes effective for non-root bwrap)");
+});
+
+test("Phase 5: shipped seccomp profile is Docker's default plus the calls bubblewrap needs", () => {
+	const profile = JSON.parse(readFileSync(join(repoRoot, "deploy/seccomp-runner.json"), "utf8")) as { defaultAction?: string; syscalls?: { names?: string[]; action?: string }[] };
+	assert.equal(profile.defaultAction, "SCMP_ACT_ERRNO", "profile default-denies");
+	const allowed = new Set<string>();
+	for (const s of profile.syscalls ?? []) if (s.action === "SCMP_ACT_ALLOW") for (const n of s.names ?? []) allowed.add(n);
+	for (const needed of ["unshare", "mount", "umount2", "pivot_root", "setns", "clone", "execve"]) {
+		assert.ok(allowed.has(needed), `seccomp profile allows ${needed}`);
 	}
 });
 
@@ -45,8 +53,8 @@ test("Dockerfile does not set a file capability on bwrap (bwrap refuses non-setu
 	assert.match(dockerfile, /bubblewrap/, "bubblewrap is installed for the sandbox");
 });
 
-test("Dockerfile runner stage pins adb-mcp + Android SDK build-only (A1)", () => {
-	// Pinned versions + checksums (see src/android.ts); a silent upgrade would change the tool surface.
+test("Dockerfile runner-android stage pins adb-mcp + Android SDK build-only (A1)", () => {
+	// The pins live in the runner-android variant (Phase 5); the default runner stage stays lean.
 	assert.match(dockerfile, /ARG ADB_MCP_VERSION=0\.25\.0/, "adb-mcp version pinned");
 	assert.match(dockerfile, /ARG ADB_MCP_SHA256_AMD64=3103faa0fc5841d726d5590a4c006a38c29767aa83346e27b7160048cb5b2e34/, "adb-mcp amd64 sha pinned");
 	assert.match(dockerfile, /ARG ADB_MCP_SHA256_ARM64=22d9e061f558bec9940bfb6a7953c7dff430b2a4db899404da2deedc05d17ef7/, "adb-mcp arm64 sha pinned");
@@ -74,8 +82,8 @@ function stageBlock(name: string): string {
 	return stage;
 }
 
-test("AU1: app/runner/browser/egress stages stamp PDW_VERSION/GIT_SHA args, OCI labels and ENV", () => {
-	for (const [stage, title] of [["app", "pi-durable-web-app"], ["runner", "pi-durable-web-runner"], ["browser", "pi-durable-web-browser"], ["egress", "pi-durable-web-egress"]] as const) {
+test("AU1: app/runner/runner-android/browser/egress stages stamp PDW_VERSION/GIT_SHA args, OCI labels and ENV", () => {
+	for (const [stage, title] of [["app", "pi-durable-web-app"], ["runner", "pi-durable-web-runner"], ["runner-android", "pi-durable-web-runner-android"], ["browser", "pi-durable-web-browser"], ["egress", "pi-durable-web-egress"]] as const) {
 		const block = stageBlock(stage);
 		assert.match(block, /^ARG PDW_VERSION=dev$/m, `${stage}: PDW_VERSION arg defaults to dev`);
 		assert.match(block, /^ARG GIT_SHA=unknown$/m, `${stage}: GIT_SHA arg defaults to unknown`);
@@ -87,9 +95,17 @@ test("AU1: app/runner/browser/egress stages stamp PDW_VERSION/GIT_SHA args, OCI 
 });
 
 test("AU1: every compose build passes PDW_VERSION/GIT_SHA build args", () => {
-	// compose.yaml builds four services (app/runner/browser/egress); production builds the same four.
-	assert.equal(count(compose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 4, "compose.yaml: all 4 services pass PDW_VERSION");
-	assert.equal(count(compose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 4, "compose.yaml: all 4 services pass GIT_SHA");
-	assert.equal(count(prodCompose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 4, "production compose: all 4 services pass PDW_VERSION");
-	assert.equal(count(prodCompose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 4, "production compose: all 4 services pass GIT_SHA");
+	// compose.yaml builds five services (app/runner/runner-android/browser/egress) in the one file (Phase 6).
+	assert.equal(count(compose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 5, "compose.yaml: all 5 services pass PDW_VERSION");
+	assert.equal(count(compose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 5, "compose.yaml: all 5 services pass GIT_SHA");
+});
+
+test("Phase 5: default runner stage has no JDK/Android/REA installs; the android stage has them", () => {
+	const base = stageBlock("runner");
+	assert.doesNotMatch(base, /^\s*(?:RUN|&&).*\b(openjdk|adb-mcp|rea-agents)\b/m, "default runner stage installs no JDK, Android SDK, REA or adb-mcp");
+	assert.match(base, /^\s*(?:RUN|&&).*bubblewrap/m, "default runner stage installs bubblewrap");
+	const android = stageBlock("runner-android");
+	assert.match(android, /openjdk-17-jdk-headless/, "runner-android adds JDK 17");
+	assert.match(android, /rea-agents@/, "runner-android adds REA");
+	assert.match(android, /adb-mcp/, "runner-android adds adb-mcp");
 });

@@ -21,10 +21,11 @@ test("deploy/systemd units are gone", () => {
 	assert.ok(!read("docs/UPGRADING.md").includes("journalctl"), "UPGRADING must not send operators to journalctl");
 });
 
-test("manual update paths are documented instead", () => {
-	assert.ok(read("README.md").includes("compose.stable.yaml pull"), "README documents pulling :stable images");
-	assert.ok(read("README.md").includes("compose.main.yaml"), "README documents pulling :main images");
-	assert.ok(read("docs/UPGRADING.md").includes("scripts/update.sh --manifest"), "UPGRADING documents hand-running the updater");
+test("manual update paths are documented instead (Phase 6 one compose + short updater)", () => {
+	assert.ok(read("README.md").includes("scripts/update.sh"), "README documents the hand-run updater");
+	assert.ok(read("README.md").includes("PDW_TAG=stable"), "README documents pulling published images by tag");
+	assert.ok(read("docs/UPGRADING.md").includes("scripts/update.sh"), "UPGRADING documents hand-running the updater");
 	assert.ok(read("docs/AUTO-UPDATE.md").includes("REMOVED 2026-12-10"), "AUTO-UPDATE records AU5 removal");
-	assert.ok(read("scripts/update.sh").includes("--manifest"), "update.sh itself stays as the manual updater");
+	assert.ok(read("scripts/update.sh").includes("cosign verify"), "update.sh verifies signatures by digest");
+	assert.ok(!read("scripts/update.sh").includes("--manifest"), "update.sh no longer takes a manifest (Phase 6)");
 });

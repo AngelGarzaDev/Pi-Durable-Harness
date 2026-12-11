@@ -19,7 +19,6 @@ import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { loadConfig } from "./config.js";
-import { UpdateChecker } from "./update-check.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
@@ -139,18 +138,6 @@ const config = loadConfig();
 // else starts (and long before listening). A missing, unreadable, empty or non-64-hex master key throws
 // here and the process exits non-zero; openHarness opens the store again on its startup path.
 openSecretStore(config.dataDir, config.masterKeyFile);
-// AU4 read-only update check: polls the release manifest and caches the last good result in
-// DATA_DIR so Settings can show current-vs-available. Never applies anything (host updater, AU3/AU5).
-const updateChecker = new UpdateChecker({
-	mode: config.updateMode,
-	channel: config.updateChannel,
-	currentVersion: config.version,
-	currentGitSha: config.gitSha,
-	manifestUrl: config.updateManifestUrl,
-	cachePath: join(config.dataDir, "update-check.json"),
-	pollMs: config.updatePollMs,
-});
-updateChecker.start();
 const accessToken = readAccessToken(config.tokenFile);
 // Chat folders and workspace configs are loaded here, before openHarness (BUG-19): the harness closures
 // passed in below (folder/scope/internet/delegate) read them, and openHarness may resume chats — which can
@@ -614,7 +601,7 @@ const server = createServer(async (req, res) => {
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload() {
 	const info = modelInfo(models, settings.modelId, providerOf(settings));
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow(), version: config.version, gitSha: config.gitSha, update: updateChecker.getStatus() };
+	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow(), version: config.version, gitSha: config.gitSha };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).

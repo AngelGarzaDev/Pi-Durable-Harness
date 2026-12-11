@@ -220,7 +220,7 @@ test("compose and Dockerfile define the egress service with no secrets and no ru
 	const df = readFileSync(join(root, "Dockerfile"), "utf8");
 	assert.match(df, /FROM deps AS egress/);
 	assert.match(df, /egress\/server\.ts/);
-	for (const file of ["compose.yaml", "deploy/production/compose.yaml"]) {
+	for (const file of ["compose.yaml"]) {
 		const c = readFileSync(join(root, file), "utf8");
 		assert.match(c, /target: egress/, file);
 		assert.match(c, /EGRESS_ALLOW_CIDRS/, file);
