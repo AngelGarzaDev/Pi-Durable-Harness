@@ -22,9 +22,20 @@ export function auditFile(dataDir: string): string {
 	return join(dataDir, "secrets-audit.log");
 }
 
-// The master key is 64 hex characters (openssl rand -hex 32), on one line.
+// The master key is 64 hex characters (openssl rand -hex 32), on one line. Mandatory (fail closed): a missing,
+// unreadable, empty or malformed file throws naming the path (never the value), so startup exits fast.
 export function readMasterKey(path: string): Buffer {
-	const text = readFileSync(path, "utf8").trim();
+	let text: string;
+	try {
+		text = readFileSync(path, "utf8").trim();
+	} catch (error) {
+		const missing = (error as { code?: unknown }).code === "ENOENT";
+		throw new Error(
+			missing
+				? `Master key file is missing at ${path}. Place a 64-hex-character master key there (openssl rand -hex 32).`
+				: `Master key file is unreadable at ${path}. Place a readable 64-hex-character master key there (openssl rand -hex 32).`,
+		);
+	}
 	if (!/^[0-9a-fA-F]{64}$/.test(text)) throw new Error(`Master key at ${path} must be 64 hex characters`);
 	return Buffer.from(text, "hex");
 }
@@ -141,7 +152,8 @@ export const META_SECRET_NAME = "meta_api_key";
 // Every provider-key name the generic secrets panel must not show or change (src/credentials.ts).
 export const PROVIDER_SECRET_NAMES = [ANTHROPIC_SECRET_NAME, OPENAI_SECRET_NAME, META_SECRET_NAME] as const;
 
-// The store, or undefined when the master key file is missing (the feature is then off and nothing changes).
-export function openSecretStore(dataDir: string, masterKeyFile: string): SecretStore | undefined {
-	return existsSync(masterKeyFile) ? new SecretStore(dataDir, readMasterKey(masterKeyFile)) : undefined;
+// The encrypted secret store. Mandatory: throws (via readMasterKey) when the master key file is missing,
+// unreadable, empty or not 64 hex characters, so a misconfigured host fails closed at startup.
+export function openSecretStore(dataDir: string, masterKeyFile: string): SecretStore {
+	return new SecretStore(dataDir, readMasterKey(masterKeyFile));
 }

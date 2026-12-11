@@ -1,14 +1,18 @@
 // Bundling a branch from a checkout on a remote SSH host, for git_push (src/git-push.ts).
 //
-// Tests often run on remote hosts over SSH (the portal's remote_exec), so the commits to push may exist only in a
-// checkout there. This module asks the portal to run the same neutralised `git bundle create` the runner runs
-// (runner/git-bundle.ts), and returns the bundle bytes base64-decoded from the command's stdout. The portal's
-// one-shot remote_exec returns the full stdout (only its persistent-shell tool caps output), and a full-history
-// bundle of this repo measured ~4MB, so base64 over that channel is fine; a hard cap keeps a pathological repo
-// from turning into a giant text result. Nothing secret travels this way: the bundle is made on the host, comes
-// back to the app, and the app still pushes with its own token after approval — the remote host needs no credential.
+// Tests often run on remote hosts over SSH, so the commits to push may exist only in a checkout there. This
+// module asks the in-app SSH exec (src/ssh-exec.ts, via PortalStore) to run the same neutralised
+// `git bundle create` the runner runs (runner/git-bundle.ts) in a login shell, and returns the bundle bytes
+// base64-decoded from the command's stdout. That exec path allows the full 64MB cap here (far above
+// ssh-exec's 512KB chat cap): a full-history bundle of this repo measured ~4MB, so base64 over that channel
+// is fine; a hard cap keeps a pathological repo from turning into a giant text result. Nothing secret
+// travels this way: the bundle is made on the host, comes back to the app, and the app still pushes with its
+// own token after approval — the remote host needs no credential.
 
 export const MAX_REMOTE_BUNDLE_BYTES = 64 * 1024 * 1024;
+// The most stdout bytes a bundle fetch may collect: base64 of the 64MB cap plus GNU base64's 76-column line
+// breaks (and slack). 96MiB covers 67,108,864 bytes -> ~90.7MB on the wire with margin.
+export const MAX_REMOTE_BUNDLE_OUTPUT_BYTES = 96 * 1024 * 1024;
 // The portal host names admin.py accepts (NAME_RE there, and src/portal-keys.ts).
 export const SSH_HOST_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 // How long the remote bundle command may run, seconds. The app-side MCP call waits a little longer (see harness.ts).
@@ -57,15 +61,15 @@ export function bundleCommandFor(path: string, branch: string): string {
 	return `tmp=$(mktemp) && test -d ${gitDir} && test ! -L ${gitDir} && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C ${dir} ${neutralised} bundle create "$tmp" ${shellQuote(`refs/heads/${branch}`)} && base64 "$tmp"; rc=$?; rm -f "$tmp"; exit $rc`;
 }
 
-// The portal's remote_exec answers (for one host, one command) with a dict as JSON text:
-// {host, command, stdout, stderr, exit_code, elapsed_s}. An older or plainer portal may answer with the raw
-// stdout instead; accept both. Anything that is not clean base64 of a bundle is refused here, and the caller
+// The in-app SSH exec answers (for one host, one command) with stdout/stderr/exit code like the old portal
+// dict; remoteBundleExec below renders that shape as JSON text so parseBundleResult handles both that and a
+// raw stdout reply. Anything that is not clean base64 of a bundle is refused here, and the caller
 // (git-push.ts) still runs git bundle list-heads/verify over the bytes before anything is proposed.
 export function parseBundleResult(text: string, isError: boolean, maxBytes: number = MAX_REMOTE_BUNDLE_BYTES): Buffer {
 	const fail = (why: string): never => {
 		throw new Error(why);
 	};
-	if (isError) fail(`The portal could not run the bundle command on the remote host: ${(text || "unknown error").trim().slice(0, 300)}`);
+	if (isError) fail(`SSH exec could not run the bundle command on the remote host: ${(text || "unknown error").trim().slice(0, 300)}`);
 	let payload = text;
 	try {
 		const parsed = JSON.parse(text.trim()) as { stdout?: unknown; stderr?: unknown; exit_code?: unknown } | null;
@@ -77,7 +81,7 @@ export function parseBundleResult(text: string, isError: boolean, maxBytes: numb
 			payload = typeof parsed.stdout === "string" ? parsed.stdout : "";
 		}
 	} catch (error) {
-		if (error instanceof Error && /^(Bundling|The portal)/.test(error.message)) throw error;
+		if (error instanceof Error && /^(Bundling|SSH exec)/.test(error.message)) throw error;
 		// Not JSON: fall through with the raw text as the payload.
 	}
 	const compact = payload.replace(/\s+/g, "");
@@ -88,7 +92,33 @@ export function parseBundleResult(text: string, isError: boolean, maxBytes: numb
 	return bytes;
 }
 
-// Bundles `branch` in the checkout at `path` on the portal host `host`, via the given remote_exec call.
+// One in-app SSH exec result (src/ssh-exec.ts SshExecResult shape), and the call that runs a command with an
+// explicit per-stream output cap (ssh-exec's 512KB chat cap is far too small for a bundle).
+export interface BundleExecResult {
+	stdout: string;
+	stderr: string;
+	exitCode: number | null;
+	timedOut: boolean;
+	truncated: boolean;
+}
+export type BundleExec = (host: string, command: string, timeoutMs: number, maxOutputBytes: number) => Promise<BundleExecResult>;
+
+// Adapts an in-app SSH exec to fetchRemoteBundle's RemoteExecCall: the exec runs with the bundle output cap,
+// and timeout/truncation become a non-zero exit in the JSON reply parseBundleResult already refuses.
+export function remoteBundleExec(exec: BundleExec): RemoteExecCall {
+	return async (_host, command, timeoutS) => {
+		const r = await exec(_host, command, timeoutS * 1000, MAX_REMOTE_BUNDLE_OUTPUT_BYTES);
+		if (r.timedOut) {
+			return { isError: false, text: JSON.stringify({ stdout: "", stderr: `SSH exec timed out after ${timeoutS}s while bundling.`, exit_code: 124 }) };
+		}
+		if (r.truncated) {
+			return { isError: false, text: JSON.stringify({ stdout: "", stderr: `SSH output exceeded the ${MAX_REMOTE_BUNDLE_OUTPUT_BYTES}-byte cap for bundle fetch.`, exit_code: 1 }) };
+		}
+		return { isError: false, text: JSON.stringify({ stdout: r.stdout, stderr: r.stderr, exit_code: r.exitCode ?? 1 }) };
+	};
+}
+
+// Bundles `branch` in the checkout at `path` on the SSH host `host`, via the given exec call.
 export async function fetchRemoteBundle(call: RemoteExecCall, host: string, path: string, branch: string): Promise<Buffer> {
 	let reply: { isError: boolean; text: string };
 	try {

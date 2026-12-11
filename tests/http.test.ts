@@ -20,11 +20,12 @@ before(async () => {
 	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dir, "token"), TOKEN + "\n");
 	writeFileSync(join(dir, "runner_token"), "r".repeat(48) + "\n");
+	writeFileSync(join(dir, "master_key"), "ab".repeat(32) + "\n");
 	child = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
 		cwd: join(import.meta.dirname, ".."),
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(PORT), DATA_DIR: join(dir, "data"),
-			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"), RUNNER_URL: "http://127.0.0.1:9",
+			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"), MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -138,7 +139,7 @@ test("WebSocket: an answer to a question that is not open is refused, not delive
 	ws.close();
 });
 
-test("WebSocket: auth-set is refused without the master key (D4: browser keys are encrypted only); auth-status still shows the Docker secret", async () => {
+test("WebSocket: the Docker secret file is imported into the store at startup, and auth-set stores the browser key encrypted", async () => {
 	const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, origin: `http://127.0.0.1:${PORT}` } });
 	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
 	const messages: Record<string, unknown>[] = [];
@@ -167,19 +168,31 @@ test("WebSocket: auth-set is refused without the master key (D4: browser keys ar
 
 	ws.send(JSON.stringify({ type: "auth-status" }));
 	let reply = await next("auth");
-	assert.deepEqual(reply.anthropic, { source: "secret" });
+	// Startup imported the secret file (sk-ant-test-not-real) into the encrypted store, so it now
+	// reads as a stored ("browser") key rather than a bare secret fallback.
+	assert.deepEqual(reply.anthropic, { source: "browser", hint: "…real" });
 
 	ws.send(JSON.stringify({ type: "auth-set", key: "not-a-key" }));
 	const bad = await next("error");
 	assert.match(String(bad.message), /sk-ant-/);
 
 	ws.send(JSON.stringify({ type: "auth-set", key: BROWSER_KEY }));
-	const refused = await next("error");
-	assert.match(String(refused.message), /master key/);
-	assert.ok(!JSON.stringify(refused).includes(BROWSER_KEY), "the key must not be echoed back");
+	// The master store is on, so the key is stored encrypted and the reply carries only its last four.
+	const saved = await new Promise<Record<string, any>>((resolve, reject) => {
+		const end = Date.now() + 5000;
+		const tick = () => {
+			const found = messages.find((m) => m.type === "auth" && (m.anthropic as Record<string, unknown> | undefined)?.hint === "…9876");
+			if (found) return resolve(found);
+			if (Date.now() > end) return reject(new Error("no auth reply for the saved key"));
+			setTimeout(tick, 20);
+		};
+		tick();
+	});
+	assert.deepEqual(saved.anthropic, { source: "browser", hint: "…9876" });
+	assert.equal(JSON.stringify(saved).includes(BROWSER_KEY), false, "the full key is never echoed back");
 	ws.send(JSON.stringify({ type: "auth-status" }));
 	reply = await next("auth");
-	assert.deepEqual(reply.anthropic, { source: "secret" }, "nothing was stored in plaintext");
+	assert.deepEqual(reply.anthropic, { source: "browser", hint: "…9876" }, "the saved key is the stored one thereafter");
 	ws.close();
 });
 

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
 import { ANTHROPIC_SECRET_NAME, META_SECRET_NAME, OPENAI_SECRET_NAME, type SecretStore } from "./secret-store.js";
@@ -11,7 +11,9 @@ export function isProviderId(v: unknown): v is string {
 }
 
 // Credential store for pi-ai, persisted to one JSON file (mode 600) in the app data dir.
-// Keys entered in the browser live here. The file is never served over HTTP and its contents are never logged.
+// Provider keys live in the encrypted store instead (LayeredCredentialStore below); this file now holds
+// only non-provider credentials, plus any legacy provider plaintext until startup migration/purge runs.
+// The file is never served over HTTP and its contents are never logged.
 // Writes are serialized per provider; each write goes to a temp file and is renamed over the old one.
 export class FileCredentialStore implements CredentialStore {
 	private map = new Map<string, Credential>();
@@ -32,6 +34,12 @@ export class FileCredentialStore implements CredentialStore {
 	}
 
 	private persist(): void {
+		// An empty store has no file at all (instead of a lingering "{}"), so a purged/deleted last
+		// credential never leaves a credentials.json behind.
+		if (this.map.size === 0) {
+			rmSync(this.path, { force: true });
+			return;
+		}
 		mkdirSync(dirname(this.path), { recursive: true });
 		const tmp = this.path + ".tmp";
 		writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.map), null, 2) + "\n", { mode: 0o600 });
@@ -70,22 +78,34 @@ export class FileCredentialStore implements CredentialStore {
 			if (this.map.delete(providerId)) this.persist();
 		});
 	}
+
+	// Startup purge: removes the given provider ids (by default the three store-backed providers) from the
+	// in-memory map and from disk. If no entries remain, the file is deleted; otherwise it is rewritten
+	// without them. Returns how many entries were removed. For the startup path, before serving.
+	purgeProviders(providerIds: readonly string[] = PROVIDER_IDS): number {
+		let removed = 0;
+		for (const id of providerIds) if (this.map.delete(id)) removed++;
+		if (removed > 0) this.persist();
+		else if (this.map.size === 0) rmSync(this.path, { force: true });
+		return removed;
+	}
 }
 
-// Anthropic key storage with the encrypted store (src/secret-store.ts) when it is on. The browser-entered key goes to
-// the store and any plaintext copy in credentials.json is removed on save. Keys saved before the store existed stay in
-// credentials.json; migrate() (run at startup) moves them into the store, so no manual step. Other providers, and
-// hosts without a master key, use the file store exactly as before.
+// Provider keys live only in the encrypted store (src/secret-store.ts): the store is mandatory at startup
+// (openSecretStore throws without a master key), so there is no credentials.json fallback for providers any
+// more. Non-provider credentials still delegate to the file store. A legacy plaintext provider key may sit
+// in credentials.json only until the startup steps below run: migrate() moves it into the store, then both
+// migrate() and importSecretFileKeys() purge provider plaintext from the file.
 export class LayeredCredentialStore implements CredentialStore {
 	private chain: Promise<unknown> = Promise.resolve();
 
 	constructor(
 		private readonly file: FileCredentialStore,
-		private readonly secrets: SecretStore | undefined,
+		private readonly secrets: SecretStore,
 	) {}
 
 	private useStore(providerId: string): boolean {
-		return isProviderId(providerId) && this.secrets !== undefined;
+		return isProviderId(providerId);
 	}
 
 	private secretName(providerId: string): string {
@@ -98,16 +118,25 @@ export class LayeredCredentialStore implements CredentialStore {
 		return queued;
 	}
 
+	// Removes provider plaintext left in credentials.json (startup only, after migrate()/import).
+	// Logs the entry count only, never a value.
+	private purgeFileProviders(): number {
+		const removed = this.file.purgeProviders(PROVIDER_IDS);
+		if (removed > 0) console.log(`credentials: removed ${removed} plaintext provider ${removed === 1 ? "entry" : "entries"} from credentials.json`);
+		return removed;
+	}
+
 	async read(providerId: string, options?: AuthOperationOptions): Promise<Credential | undefined> {
-		if (this.useStore(providerId) && this.secrets!.has(this.secretName(providerId))) {
-			return { type: "api_key", key: this.secrets!.read(this.secretName(providerId)) };
+		if (this.useStore(providerId)) {
+			const key = this.secrets.read(this.secretName(providerId));
+			return key === undefined ? undefined : { type: "api_key", key };
 		}
 		return this.file.read(providerId, options);
 	}
 
 	async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
-		const fromFile = (await this.file.list(options)).filter((info) => !(this.useStore(info.providerId) && this.secrets!.has(this.secretName(info.providerId))));
-		const fromStore = PROVIDER_IDS.filter((id) => this.useStore(id) && this.secrets!.has(this.secretName(id))).map((providerId) => ({ providerId, type: "api_key" as const }));
+		const fromFile = (await this.file.list(options)).filter((info) => !isProviderId(info.providerId));
+		const fromStore = PROVIDER_IDS.filter((id) => this.secrets.has(this.secretName(id))).map((providerId) => ({ providerId, type: "api_key" as const }));
 		return [...fromStore, ...fromFile];
 	}
 
@@ -123,32 +152,50 @@ export class LayeredCredentialStore implements CredentialStore {
 			const next = await fn(current);
 			if (next === undefined) return current;
 			if (next.type !== "api_key" || !next.key) throw new Error(`Only API keys can be stored for ${providerId}.`);
-			this.secrets!.set(this.secretName(providerId), next.key);
-			await this.file.delete(providerId); // drop any plaintext copy left by an earlier build
+			this.secrets.set(this.secretName(providerId), next.key);
 			return next;
 		});
 	}
 
-	// Startup step: moves a plaintext Anthropic key from credentials.json into the store when the store is on and has no key yet.
-	// Without a master key, or with no plaintext key, it does nothing. Returns true when a key was moved.
+	// Startup step: moves a legacy plaintext provider key from credentials.json into the store when the
+	// store has no key for that provider yet, then purges every provider entry from the file (moved keys,
+	// duplicates of a stored key, and non-api_key leftovers alike). Returns true when a key was moved.
 	async migrate(): Promise<boolean> {
-		if (this.secrets === undefined) return false;
 		let moved = false;
 		for (const id of PROVIDER_IDS) {
 			if (this.secrets.has(this.secretName(id))) continue;
 			const legacy = await this.file.read(id);
 			if (legacy?.type !== "api_key" || !legacy.key) continue;
 			this.secrets.set(this.secretName(id), legacy.key);
-			await this.file.delete(id);
 			moved = true;
 		}
+		this.purgeFileProviders();
 		return moved;
+	}
+
+	// Startup step, after migrate(): imports Docker secret-file values (read by the caller, never logged
+	// here) for providers whose store slot is still empty. A stored/browser or just-migrated key always
+	// wins: an existing store key is never overwritten. The secret files themselves are host-managed and
+	// are not deleted. Provider plaintext is then purged from credentials.json as in migrate().
+	// Returns the provider ids imported (ids only, no values).
+	async importSecretFileKeys(values: Readonly<Partial<Record<string, string | undefined>>>): Promise<string[]> {
+		const imported: string[] = [];
+		for (const id of PROVIDER_IDS) {
+			const value = values[id];
+			if (!value) continue;
+			const name = this.secretName(id);
+			if (this.secrets.has(name)) continue;
+			this.secrets.set(name, value);
+			imported.push(id);
+		}
+		this.purgeFileProviders();
+		return imported;
 	}
 
 	async delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
 		if (this.useStore(providerId)) {
-			this.secrets!.remove(this.secretName(providerId));
-			await this.file.delete(providerId, options);
+			options?.signal?.throwIfAborted();
+			this.secrets.remove(this.secretName(providerId));
 			return;
 		}
 		return this.file.delete(providerId, options);

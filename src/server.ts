@@ -32,7 +32,7 @@ import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./
 import { AGENTS_FILE, AGENTS_HEADER, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
-import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
+import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed, openSecretStore } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { effectivePushAllowed, foldersToMigrate, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
@@ -135,6 +135,10 @@ type ClientMessage =
 	| { type: "secret-grant"; name: string; folder: string; on: boolean };
 
 const config = loadConfig();
+// Fail closed at startup: the encrypted secret store is mandatory, so open/validate it before anything
+// else starts (and long before listening). A missing, unreadable, empty or non-64-hex master key throws
+// here and the process exits non-zero; openHarness opens the store again on its startup path.
+openSecretStore(config.dataDir, config.masterKeyFile);
 // AU4 read-only update check: polls the release manifest and caches the last good result in
 // DATA_DIR so Settings can show current-vs-available. Never applies anything (host updater, AU3/AU5).
 const updateChecker = new UpdateChecker({
@@ -148,7 +152,6 @@ const updateChecker = new UpdateChecker({
 });
 updateChecker.start();
 const accessToken = readAccessToken(config.tokenFile);
-// Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
 // Chat folders and workspace configs are loaded here, before openHarness (BUG-19): the harness closures
 // passed in below (folder/scope/internet/delegate) read them, and openHarness may resume chats — which can
 // run tools — before it returns, so they must not be in the temporal dead zone at that point.
@@ -238,7 +241,14 @@ function makeVoice(): VoiceClient {
 	return new VoiceClient({ baseUrl: audioUrlNow(), sttModel: config.audioSttModel, ttsModel: config.audioTtsModel });
 }
 let voice = makeVoice();
-const portalStore = new PortalStore(config.portalAdminUrl, config.portalAdminTokenFile);
+const portalStore = new PortalStore(config.dataDir, secretStore);
+// One-time import from the old portal volumes when mounted read-only at those paths during the upgrade
+// release; no-op otherwise (already imported, or neither source file is present).
+const portalImported = portalStore.importLegacy("/portal-state", "/portal-legacy");
+if (portalImported) {
+	console.log(`portal import: key=${portalImported.keyImported} hosts added=${portalImported.addedHosts.length} skipped=${portalImported.skippedHosts.length}`);
+	for (const warning of portalImported.warnings) console.log(`portal import warning: ${warning}`);
+}
 // The root chat is configured at startup without its own instructions, so apply them here if it has any.
 const titles: Titles = loadTitles(config.dataDir);
 const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir);
@@ -1063,7 +1073,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	const secretsReply = () => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set([...knownFolders(), ...Object.keys(grants).filter((k) => k !== "")])];
-		return { type: "secrets", available: secretStore !== undefined, names: secretStore?.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)) ?? [], reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
+		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
 	};
 
 	const handleMessage = async (raw: unknown) => {
@@ -1514,11 +1524,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const key = typeof msg.key === "string" ? msg.key.trim() : "";
 				const problem = checkProviderKeyFormat(provider, key);
 				if (problem) return send({ type: "error", message: problem });
-				// D4: a browser-entered key is only stored encrypted. Without the master key the store is off, so refuse.
-				if (!secretStore) {
-					auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "store off" });
-					return send({ type: "error", message: "Browser keys are stored encrypted, and the master key file is missing on this host. Use the Docker secret instead." });
-				}
+				// D4: a browser-entered key is only stored encrypted (the mandatory secret store).
 				await setProviderKey(models, provider, key);
 				auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "ok" });
 				send(await authPayload());
@@ -1550,7 +1556,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				send(secretsReply());
 			} else if (msg.type === "secrets-set" || msg.type === "secrets-remove") {
 				const name = typeof msg.name === "string" ? msg.name : "";
-				if (!secretStore) return send({ type: "error", message: "The secret store is off: the master key file is missing on this host." });
 				if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return send({ type: "error", message: "A provider key is changed in its provider key section, not here." });
 				if (!isReauthed(reauthAt, Date.now())) {
 					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "refused", detail: "not re-authenticated" });
@@ -1570,7 +1575,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const name = typeof msg.name === "string" ? msg.name : "";
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				const on = msg.on === true;
-				if (!secretStore) return send({ type: "error", message: "The secret store is off: the master key file is missing on this host." });
 				if (name !== GITHUB_TOKEN_SECRET) return send({ type: "error", message: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
 				if (on && !secretStore.list().some((x) => x.name === name)) return send({ type: "error", message: `Save ${name} in Secrets before granting it to a folder.` });
 				if (!isReauthed(reauthAt, Date.now())) {

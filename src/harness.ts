@@ -28,8 +28,8 @@ import { askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "./browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
-import { McpManager, PORTAL_SERVER } from "./mcp.js";
-import { fetchRemoteBundle } from "./portal-bundle.js";
+import { McpManager } from "./mcp.js";
+import { fetchRemoteBundle, remoteBundleExec } from "./portal-bundle.js";
 import { PortalStore } from "./portal.js";
 import { webSearchServer } from "./web-search.js";
 import { reaServer, REA_SERVER, REA_INSTRUCTIONS } from "./rea.js";
@@ -60,15 +60,21 @@ export const PROVIDERS = [
 export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false, registerChildFolder?: (childId: string, parentId: string) => void) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
-	// A key entered in the browser (stored in the data dir) wins over the Docker secret, so the secret is optional
-	// once a browser key exists. Neither key is ever logged.
-	// The Anthropic key goes to the encrypted store when a master key exists; everything else stays in credentials.json.
+	// Provider keys live only in the encrypted store: a stored (browser-entered, migrated or imported) key
+	// wins over the Docker secret file, so the secret file is optional once a stored key exists. Neither
+	// key is ever logged. The store is mandatory: openSecretStore throws when the master key file is
+	// missing or invalid. Startup import is once and absent-only: legacy plaintext keys in
+	// credentials.json migrate first, then a Docker secret-file value fills a still-empty store slot
+	// (never overwriting a stored key). The secret files themselves are host-managed and are not deleted;
+	// credentials.json provider plaintext is purged by migrate()/import.
 	const secretStore = openSecretStore(config.dataDir, config.masterKeyFile);
 	const credentials = new LayeredCredentialStore(new FileCredentialStore(join(config.dataDir, "credentials.json")), secretStore);
-	await credentials.migrate();
 	const secretKey = readOptionalApiKey(config.apiKeyFile);
 	const openaiSecretKey = readOptionalKey(config.openaiApiKeyFile);
 	const metaSecretKey = readOptionalKey(config.metaApiKeyFile);
+	await credentials.migrate();
+	const importedSecretKeys = await credentials.importSecretFileKeys({ anthropic: secretKey, openai: openaiSecretKey, meta: metaSecretKey });
+	if (importedSecretKeys.length > 0) console.log(`credentials: imported ${importedSecretKeys.length} provider key(s) from Docker secret files into the encrypted store`);
 	// pi-ai's providers read their keys from the environment; they stay in this process only.
 	if (secretKey) process.env.ANTHROPIC_API_KEY = secretKey;
 	if (openaiSecretKey) process.env.OPENAI_API_KEY = openaiSecretKey;
@@ -109,19 +115,18 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		runnerToken,
 		remoteUrl: config.gitRemoteUrl,
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
-		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
-		// git_push from a remote SSH checkout (src/portal-bundle.ts): the app calls the portal's remote_exec itself
-		// (app-internal, via McpManager) to bundle the branch on that host. `mcp` is created below; this closure runs
-		// only on a later push, when it exists. Without a portal URL the call is refused with a clear message.
-		remoteBundle: async (host, path, branch) => {
-			if (!config.portalUrl) throw new Error("Remote SSH hosts are not configured (PORTAL_URL is empty), so a branch cannot be bundled from a remote host.");
-			return fetchRemoteBundle(
-				(h, command, timeoutS) => mcp.callTool(PORTAL_SERVER, "remote_exec", { host: h, command, timeout: timeoutS, login: true }, (timeoutS + 30) * 1000),
+		getToken: () => secretStore.read(GITHUB_TOKEN_SECRET),
+		// git_push from a remote SSH checkout (src/portal-bundle.ts): the app bundles the branch on that host
+		// itself over SSH (src/ssh-exec.ts via PortalStore — the key and pinned host keys never leave the app),
+		// allowing the full 64MB bundle cap, far above ssh-exec's 512KB chat cap. `portalStore` is created
+		// below; this closure runs only on a later push, when it exists. Unknown hosts are refused by PortalStore.
+		remoteBundle: async (host, path, branch) =>
+			fetchRemoteBundle(
+				remoteBundleExec((h, command, timeoutMs, maxOutputBytes) => portalStore.runExec(h, command, timeoutMs, { login: true, maxOutputBytes })),
 				host,
 				path,
 				branch,
-			);
-		},
+			),
 	});
 	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
 	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).
@@ -131,25 +136,16 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	const allowed = (conversationId: string) =>
 		effectivePushAllowed(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)]?.pushWithoutAsking === true, loadAllowances(config.dataDir), conversationId);
 	registry.install(gitPushExtension(gitPush, granted, folderOf, allowed));
-	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
-	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
-	registry.install(githubMergeExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
-	registry.install(githubCloseExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubReadExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubOpenExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubMergeExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubCloseExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
-	// Each portal host becomes its own ssh-<host> server. The host list comes from the portal's admin API; an error keeps the current servers.
-	const portalAdmin = new PortalStore(config.portalAdminUrl, config.portalAdminTokenFile);
-	const portal = config.portalUrl
-		? {
-				url: config.portalUrl,
-				tokenFile: config.portalTokenFile,
-				hosts: async () => {
-					const status = await portalAdmin.status();
-					if (status.error) throw new Error(status.error);
-					return status.hosts.map((h) => h.name);
-				},
-			}
-		: undefined;
-	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(), reaServer(), androidServer()], portal);
+	// Each configured SSH host becomes its own ssh-<host> server. Remote access is local: the key is in the
+	// encrypted secret store and the host list is DATA_DIR/ssh/hosts.json, both owned by PortalStore, which
+	// structurally satisfies PortalAccess (listHostNames/runExec) for the MCP manager.
+	const portalStore = new PortalStore(config.dataDir, secretStore);
+	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(), reaServer(), androidServer()], portalStore);
 	const mcpErrors = await mcp.start();
 	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
@@ -176,6 +172,8 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	});
 	await applySettings(root, models, settings);
 	harness.resume(); // continue any run the last process left unfinished
+	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
+	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
 	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
 }
 

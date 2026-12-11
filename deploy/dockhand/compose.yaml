@@ -32,8 +32,9 @@ services:
       ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
       APP_TOKEN_FILE: /run/secrets/app_token
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
+      MASTER_KEY_FILE: /run/secrets/master_key
       ANTHROPIC_MODEL: claude-haiku-5-5
-    secrets: [anthropic_api_key, app_token, runner_token]
+    secrets: [anthropic_api_key, app_token, runner_token, master_key]
     volumes: ["app-data:/data"]
     ports: ["192.168.1.30:8790:8787"]   # LAN address of this host, as in production
     networks: [edge, tools]
@@ -104,6 +105,8 @@ secrets:
     file: ${SECRETS_DIR:-./secrets}/app_token
   runner_token:
     file: ${SECRETS_DIR:-./secrets}/runner_token
+  master_key:
+    file: ${SECRETS_DIR:-./secrets}/master_key
 
 volumes:
   app-data:

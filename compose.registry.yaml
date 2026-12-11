@@ -24,9 +24,6 @@ services:
   app:
     image: ghcr.io/angelgarzadev/pi-durable-harness/app:${PDW_VERSION:-latest}
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-  portal:
-    image: ghcr.io/angelgarzadev/pi-durable-harness/portal:${PDW_VERSION:-latest}
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
   runner:
     image: ghcr.io/angelgarzadev/pi-durable-harness/runner:${PDW_VERSION:-latest}
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"

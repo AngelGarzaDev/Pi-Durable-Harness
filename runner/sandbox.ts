@@ -7,7 +7,8 @@
 // Pure argv construction here; the process is started by runner/server.ts.
 //
 // Network (security audit D2; simplification report Phase 1): the sandbox always gets its own network namespace
-// (--unshare-net), so it has no route to the container networks (app, portal, runner). A chat whose folder has
+// (--unshare-net), so it has no route to the container networks (app, runner). The portal service
+// was removed in Phase 4; SSH runs in the app itself. A chat whose folder has
 // "internet" on gets a filtered egress path instead: the runner relays a unix socket to the egress container
 // (runner/egress.ts startEgressRelay), that socket directory is bound into the sandbox, and a small bridge
 // inside the sandbox turns 127.0.0.1:3128 into that socket. Unix sockets cross the network namespace, so the

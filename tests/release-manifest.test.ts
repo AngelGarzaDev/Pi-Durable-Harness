@@ -17,7 +17,7 @@ function run(...args: string[]) {
 }
 
 function digests(ch = "b"): string[] {
-  return ["app", "runner", "browser", "portal", "egress"].flatMap((svc) => [
+  return ["app", "runner", "browser", "egress"].flatMap((svc) => [
     "--digest",
     `${svc}=${digest(ch)}`,
   ]);
@@ -37,7 +37,7 @@ describe("release-manifest producer", () => {
     assert.equal(manifest.signaturesVerified, true);
     assert.equal(manifest.manualActionRequired, false);
     assert.equal(manifest.images.app.repository, "ghcr.io/angelgarzadev/pi-durable-harness/app");
-    assert.equal(manifest.images.portal.digest, digest("b"));
+    assert.equal(manifest.images.egress.digest, digest("b"));
 
     const plan = planUpdate({
       mode: "auto", channel: "stable", candidate: manifest, current: null,
@@ -67,12 +67,12 @@ describe("release-manifest producer", () => {
       ["--version", "main-abc1234", "--channel", "stable", "--git-sha", SHA, "--release-url", "https://x.test/r", ...digests()],
       // main with semver version
       ["--version", "1.3.0", "--channel", "main", "--git-sha", SHA, "--release-url", "https://x.test/r", ...digests()],
-      // missing portal digest
+      // missing egress digest
       ["--version", "1.3.0", "--channel", "stable", "--git-sha", SHA, "--release-url", "https://x.test/r",
         "--digest", `app=${digest("b")}`, "--digest", `runner=${digest("b")}`, "--digest", `browser=${digest("b")}`],
       // bad digest
       ["--version", "1.3.0", "--channel", "stable", "--git-sha", SHA, "--release-url", "https://x.test/r",
-        "--digest", "app=sha256:nope", "--digest", `runner=${digest("b")}`, "--digest", `browser=${digest("b")}`, "--digest", `portal=${digest("b")}`],
+        "--digest", "app=sha256:nope", "--digest", `runner=${digest("b")}`, "--digest", `browser=${digest("b")}`, "--digest", `egress=${digest("b")}`],
       // bad channel / bad sha / bad url / bad data-version
       ["--version", "1.3.0", "--channel", "beta", "--git-sha", SHA, "--release-url", "https://x.test/r", ...digests()],
       ["--version", "1.3.0", "--channel", "stable", "--git-sha", "zz", "--release-url", "https://x.test/r", ...digests()],

@@ -2,8 +2,8 @@
 # AU3 host updater (docs/AUTO-UPDATE.md, decisions D1-D6 adopted 2026-12-10).
 # Runs ON THE DOCKER HOST, never inside the app containers (no docker.sock in
 # containers; D4). Applies a published, cosign-signed digest set atomically:
-# verify signatures -> pull exact digests -> quiesce -> back up app-data and
-# portal-state -> recreate all four services from a digest-pinned compose ->
+# verify signatures -> pull exact digests -> quiesce -> back up app-data
+# (plus portal-state when present) -> recreate all services from a digest-pinned compose ->
 # health gate -> on failure roll back to the previous digest set (restoring
 # the backup first when the failed candidate had raised dataVersion).
 #
@@ -35,7 +35,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TSX="$ROOT/node_modules/.bin/tsx"
-SERVICES=(app runner browser portal egress)
+SERVICES=(app runner browser egress)
 
 PROJECT="${PDW_PROJECT:-pi-durable-web}"
 STATE_DIR="${PDW_UPDATE_STATE_DIR:-$ROOT/update-state}"
@@ -138,15 +138,19 @@ wait_healthy() {
 }
 
 resolve_volume_dir() {
-  # $1 = env override value, $2 = volume suffix (app-data|portal-state), $3 = env name
-  local override="$1" suffix="$2" env_name="$3" mountpoint=""
+  # $1 = env override value, $2 = volume suffix (app-data|portal-state), $3 = env name,
+  # $4 = optional (1 = print nothing instead of dying when unresolvable; legacy portal-state)
+  local override="$1" suffix="$2" env_name="$3" optional="${4:-0}" mountpoint=""
   if [ -n "$override" ]; then
     printf '%s' "$override"
     return 0
   fi
   mountpoint="$(docker volume inspect --format '{{.Mountpoint}}' "${PROJECT}_${suffix}" 2>/dev/null || true)"
   [ -z "$mountpoint" ] && mountpoint="$(docker volume inspect --format '{{.Mountpoint}}' "$suffix" 2>/dev/null || true)"
-  [ -n "$mountpoint" ] || die "cannot resolve volume ${PROJECT}_${suffix}; set ${env_name}"
+  if [ -z "$mountpoint" ]; then
+    [ "$optional" = "1" ] && return 0
+    die "cannot resolve volume ${PROJECT}_${suffix}; set ${env_name}"
+  fi
   printf '%s' "$mountpoint"
 }
 
@@ -285,18 +289,34 @@ compose_cmd "$PINNED_FILE" pull \
 
 # --- Quiesce and back up mutable state ---------------------------------------
 APP_DATA_DIR="$(resolve_volume_dir "${PDW_APP_DATA_DIR:-}" app-data PDW_APP_DATA_DIR)"
-PORTAL_STATE_DIR="$(resolve_volume_dir "${PDW_PORTAL_STATE_DIR:-}" portal-state PDW_PORTAL_STATE_DIR)"
+# portal-state is legacy (pre-Phase-4 stacks only): back it up best-effort when
+# present, never fail the update over it. app-data above stays mandatory.
+PORTAL_STATE_DIR="$(resolve_volume_dir "${PDW_PORTAL_STATE_DIR:-}" portal-state PDW_PORTAL_STATE_DIR 1 || true)"
+if [ -z "$PORTAL_STATE_DIR" ] || [ ! -d "$PORTAL_STATE_DIR" ]; then
+  PORTAL_STATE_DIR=""
+  log "skipping portal-state backup (volume not present)"
+fi
 APP_PARENT="$(dirname "$APP_DATA_DIR")"; APP_BASE="$(basename "$APP_DATA_DIR")"
-PORTAL_PARENT="$(dirname "$PORTAL_STATE_DIR")"; PORTAL_BASE="$(basename "$PORTAL_STATE_DIR")"
+PORTAL_PARENT=""; PORTAL_BASE=""
+if [ -n "$PORTAL_STATE_DIR" ]; then
+  PORTAL_PARENT="$(dirname "$PORTAL_STATE_DIR")"; PORTAL_BASE="$(basename "$PORTAL_STATE_DIR")"
+fi
 
 log "stopping services (quiesce)..."
 compose_cmd "$PINNED_FILE" stop \
   || die "stop failed; aborting before backup/recreate (stack may be partially stopped — check with docker compose ps; no backup was taken)"
 
-mkdir -p "$APP_DATA_DIR" "$PORTAL_STATE_DIR"
+mkdir -p "$APP_DATA_DIR"
 BACKUP_FILE="$BACKUP_DIR/backup-$(date +%Y%m%d%H%M%S)-$$.tar.gz"
-log "backing up app-data + portal-state -> $BACKUP_FILE"
-if ! tar -czf "$BACKUP_FILE" -C "$APP_PARENT" "$APP_BASE" -C "$PORTAL_PARENT" "$PORTAL_BASE"; then
+BACKUP_ARGS=(-C "$APP_PARENT" "$APP_BASE")
+if [ -n "$PORTAL_STATE_DIR" ]; then
+  mkdir -p "$PORTAL_STATE_DIR"
+  BACKUP_ARGS+=(-C "$PORTAL_PARENT" "$PORTAL_BASE")
+  log "backing up app-data + portal-state -> $BACKUP_FILE"
+else
+  log "backing up app-data -> $BACKUP_FILE"
+fi
+if ! tar -czf "$BACKUP_FILE" "${BACKUP_ARGS[@]}"; then
   log "backup FAILED; attempting to restart the previous stack"
   try_restart_previous || true
   die "backup failed; previous-stack restart attempted (possible partial backup: $BACKUP_FILE)"
@@ -334,11 +354,15 @@ else
         log "candidate raised dataVersion: restoring backup $BACKUP_FILE before rollback up"
       fi
       find "$APP_DATA_DIR" -mindepth 1 -delete
-      find "$PORTAL_STATE_DIR" -mindepth 1 -delete
+      if [ -n "$PORTAL_STATE_DIR" ]; then
+        find "$PORTAL_STATE_DIR" -mindepth 1 -delete
+      fi
       tar -xzf "$BACKUP_FILE" -C "$APP_PARENT" "$APP_BASE" \
         || die "backup restore FAILED for app-data; manual intervention required"
-      tar -xzf "$BACKUP_FILE" -C "$PORTAL_PARENT" "$PORTAL_BASE" \
-        || die "backup restore FAILED for portal-state; manual intervention required"
+      if [ -n "$PORTAL_STATE_DIR" ]; then
+        tar -xzf "$BACKUP_FILE" -C "$PORTAL_PARENT" "$PORTAL_BASE" \
+          || die "backup restore FAILED for portal-state; manual intervention required"
+      fi
     fi
     ROLLBACK_PINNED="$STATE_DIR/compose.rollback.yaml"
     ROLLBACK_TMP="${ROLLBACK_PINNED}.tmp.$$"

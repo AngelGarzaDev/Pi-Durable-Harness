@@ -22,10 +22,6 @@ fi
 [ -s secrets/runner_token ] || openssl rand -hex 32 > secrets/runner_token
 # Master key for the encrypted secret store (src/secret-store.ts). Keep a copy off the host: losing it makes stored secrets unreadable.
 [ -s secrets/master_key ] || openssl rand -hex 32 > secrets/master_key
-# Bearer token between the app and the portal-mcp-server container (plan P2).
-[ -s secrets/portal_token ] || openssl rand -hex 32 > secrets/portal_token
-# Bearer token between the app and the portal's admin API (key, scan, host list). Only app and portal hold it.
-[ -s secrets/portal_admin_token ] || openssl rand -hex 32 > secrets/portal_admin_token
 # Bearer token between the runner and the browser container (browser/server.ts). Only runner and browser hold it.
 [ -s secrets/browser_token ] || openssl rand -hex 32 > secrets/browser_token
 

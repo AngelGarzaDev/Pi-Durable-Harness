@@ -33,12 +33,6 @@ export interface Config {
 	masterKeyFile: string;
 	// Repository the git_push tool pushes main to. Empty = pushing is off (the tool says so).
 	gitRemoteUrl: string;
-	// portal-mcp-server (remote machines over SSH). Empty portalUrl = the portal tools are off.
-	portalUrl: string;
-	portalTokenFile: string;
-	// Admin API of the portal container (keygen, scan, host list). Empty = remote access is not configured.
-	portalAdminUrl: string;
-	portalAdminTokenFile: string;
 	// audio.cpp server for voice (speech to text, text to speech). Empty audioUrl = voice is off.
 	audioUrl: string;
 	audioSttModel: string;
@@ -72,10 +66,6 @@ export function loadConfig(env = process.env): Config {
 		tokenFile: env.APP_TOKEN_FILE ?? "/run/secrets/app_token",
 		masterKeyFile: env.MASTER_KEY_FILE ?? "/run/secrets/master_key",
 		gitRemoteUrl: env.GIT_REMOTE_URL ?? "",
-		portalUrl: env.PORTAL_URL ?? "",
-		portalTokenFile: env.PORTAL_TOKEN_FILE ?? "/run/secrets/portal_token",
-		portalAdminUrl: env.PORTAL_ADMIN_URL ?? "",
-		portalAdminTokenFile: env.PORTAL_ADMIN_TOKEN_FILE ?? "/run/secrets/portal_admin_token",
 		audioUrl: env.AUDIO_URL ?? "",
 		audioSttModel: env.AUDIO_STT_MODEL ?? "citrinet-asr",
 		audioTtsModel: env.AUDIO_TTS_MODEL ?? "chatterbox-turbo",

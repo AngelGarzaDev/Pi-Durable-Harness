@@ -3,7 +3,7 @@
 // style setups only insofar as git is available; here the exact remote command string is pinned.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bundleCommandFor, checkRemoteSource, fetchRemoteBundle, parseBundleResult, remotePathArg, shellQuote } from "../src/portal-bundle.ts";
+import { bundleCommandFor, checkRemoteSource, fetchRemoteBundle, MAX_REMOTE_BUNDLE_OUTPUT_BYTES, parseBundleResult, remoteBundleExec, remotePathArg, shellQuote } from "../src/portal-bundle.ts";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 const dict = (stdout: string, extra: Record<string, unknown> = {}) => JSON.stringify({ host: "truenas", command: "x", stdout, stderr: "", exit_code: 0, elapsed_s: 0.1, ...extra });
@@ -111,5 +111,32 @@ test("fetchRemoteBundle: a portal failure is wrapped with the host and path", as
 			throw new Error("portal is not connected.");
 		}, "truenas", "/srv/work", "main"),
 		/Could not reach host truenas over SSH.*portal is not connected/,
+	);
+});
+
+test("remoteBundleExec: a bundle over ssh-exec's 512KB cap arrives whole", async () => {
+	const payload = Buffer.alloc(700_000, 3);
+	const wrapped = payload.toString("base64").match(/.{1,76}/g)!.join("\n") + "\n";
+	let seen: { timeoutMs?: number; maxOutputBytes?: number; command?: string } = {};
+	const exec = async (_h: string, command: string, timeoutMs: number, maxOutputBytes: number) => {
+		seen = { timeoutMs, maxOutputBytes, command };
+		return { stdout: wrapped, stderr: "", exitCode: 0, timedOut: false, truncated: false };
+	};
+	const bytes = await fetchRemoteBundle(remoteBundleExec(exec), "truenas", "/srv/checkout", "main");
+	assert.deepEqual(bytes, payload);
+	assert.equal(seen.timeoutMs, 240_000);
+	assert.equal(seen.maxOutputBytes, MAX_REMOTE_BUNDLE_OUTPUT_BYTES);
+	assert.ok((seen.maxOutputBytes ?? 0) > 512 * 1024);
+	assert.match(String(seen.command), /bundle create/);
+});
+
+test("remoteBundleExec: truncation and timeout are refused", async () => {
+	await assert.rejects(
+		fetchRemoteBundle(remoteBundleExec(async () => ({ stdout: "AAAA", stderr: "", exitCode: 0, timedOut: false, truncated: true })), "truenas", "/srv/work", "main"),
+		/exceeded the \d+-byte cap/,
+	);
+	await assert.rejects(
+		fetchRemoteBundle(remoteBundleExec(async () => ({ stdout: "", stderr: "", exitCode: null, timedOut: true, truncated: false })), "truenas", "/srv/work", "main"),
+		/timed out after 240s/,
 	);
 });

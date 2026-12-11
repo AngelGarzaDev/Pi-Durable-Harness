@@ -25,7 +25,6 @@ function imageSet(ch: string): UpdateManifest["images"] {
     app: { repository: `${REPO}/app`, digest: digest(ch) },
     runner: { repository: `${REPO}/runner`, digest: digest(ch) },
     browser: { repository: `${REPO}/browser`, digest: digest(ch) },
-    portal: { repository: `${REPO}/portal`, digest: digest(ch) },
     egress: { repository: `${REPO}/egress`, digest: digest(ch) },
   };
 }
@@ -81,10 +80,10 @@ describe("AU3 update planner", () => {
 
   it("refuses a missing or malformed digest", () => {
     const images = imageSet("b");
-    delete images.portal;
+    delete images.egress;
     const p = plan({ candidate: candidate({ images }) });
     assert.equal(p.action, "refuse");
-    assert.ok(p.reasons.includes("missing-or-invalid-digest:portal"));
+    assert.ok(p.reasons.includes("missing-or-invalid-digest:egress"));
 
     const bad = plan({
       candidate: candidate({

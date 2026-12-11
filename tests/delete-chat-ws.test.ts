@@ -23,7 +23,7 @@ function start(): Promise<ChildProcess> {
 		cwd: join(import.meta.dirname, ".."),
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(PORT), DATA_DIR: dataDir,
-			ANTHROPIC_API_KEY_FILE: join(root, "key"), APP_TOKEN_FILE: join(root, "token"), RUNNER_TOKEN_FILE: join(root, "runner_token"), RUNNER_URL: "http://127.0.0.1:9",
+			ANTHROPIC_API_KEY_FILE: join(root, "key"), APP_TOKEN_FILE: join(root, "token"), RUNNER_TOKEN_FILE: join(root, "runner_token"), MASTER_KEY_FILE: join(root, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -50,6 +50,7 @@ before(async () => {
 	writeFileSync(join(root, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(root, "token"), TOKEN + "\n");
 	writeFileSync(join(root, "runner_token"), "r".repeat(48) + "\n");
+	writeFileSync(join(root, "master_key"), "ab".repeat(32) + "\n");
 	child = await start();
 	await connect();
 });
@@ -75,6 +76,19 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 	return take(type);
 }
 
+// Sends one message and waits for a "chats" list that no longer contains absentId. The server also broadcasts
+// chats lists for other events, so the first list after a delete can be a stale broadcast from the preceding
+// "new" (still in flight when the queue was cleared) that still shows the deleted chat.
+async function askChatsWithout(payload: Record<string, unknown>, absentId: string): Promise<Record<string, any>> {
+	messages = [];
+	ws.send(JSON.stringify(payload));
+	for (let i = 0; i < 20; i++) {
+		const list = await take("chats", 5000);
+		if (!list.chats.some((c: any) => String(c.id) === String(absentId))) return list;
+	}
+	throw new Error("no chats list without " + absentId);
+}
+
 test("the sidebar starts with the main chat, and it says which chat is main", async () => {
 	const list = await ask({ type: "list" }, "chats");
 	assert.equal(list.chats.length, 1);
@@ -84,7 +98,7 @@ test("the sidebar starts with the main chat, and it says which chat is main", as
 test("a new chat can be deleted; it leaves the sidebar and the socket moves to the main chat", async () => {
 	const created = await ask({ type: "new" }, "open");
 	const newId = created.conversationId;
-	const deleted = await ask({ type: "delete", conversationId: newId }, "chats");
+	const deleted = await askChatsWithout({ type: "delete", conversationId: newId }, newId);
 	assert.equal(deleted.chats.some((c: any) => c.id === newId), false, "deleted chat is gone from the list");
 	assert.equal(deleted.chats.length, 1);
 	const moved = await take("open");
