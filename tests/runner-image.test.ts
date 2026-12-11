@@ -97,9 +97,9 @@ test("AU1: portal Dockerfile stamps the same identity", () => {
 });
 
 test("AU1: every compose build passes PDW_VERSION/GIT_SHA build args", () => {
-	// compose.yaml builds all four services; deploy/production/compose.yaml builds app/runner/browser.
+	// compose.yaml builds all four services; deploy/production/compose.yaml builds app/runner/browser/portal (portal added to prod by agent/a-prod-meta-secret).
 	assert.equal(count(compose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 4, "compose.yaml: all 4 services pass PDW_VERSION");
 	assert.equal(count(compose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 4, "compose.yaml: all 4 services pass GIT_SHA");
-	assert.equal(count(prodCompose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 3, "production compose: all 3 services pass PDW_VERSION");
-	assert.equal(count(prodCompose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 3, "production compose: all 3 services pass GIT_SHA");
+	assert.equal(count(prodCompose, 'PDW_VERSION: "${PDW_VERSION:-dev}"'), 4, "production compose: all 4 services pass PDW_VERSION");
+	assert.equal(count(prodCompose, 'GIT_SHA: "${GIT_SHA:-unknown}"'), 4, "production compose: all 4 services pass GIT_SHA");
 });
