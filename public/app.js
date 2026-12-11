@@ -20,7 +20,7 @@ import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
-import { folderLabelText } from "./header-view.js";
+import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./header-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
@@ -74,8 +74,8 @@ const titleEl = document.getElementById("title");
 // Chat panel drawer (Phase 4): a body-level aside after #main, outside #top, so focus mode (which
 // hides #top) never leaves it stranded — entering focus mode closes it instead (applyFocusMode).
 // Defined here, before the focus-mode wiring below, so the on-load applyFocusMode(savedFocusMode,
-// false) call can close it without hitting a temporal-dead-zone const. Part B wires the model chip,
-// context ring, elapsed timer, Usage tab and branch/delete footer; they stay inert as marked up.
+// false) call can close it without hitting a temporal-dead-zone const. The model chip, context ring,
+// elapsed timer, Usage tab and branch/delete footer are wired from these elements below.
 const crumbEl = document.getElementById("crumb");
 const panelEl = document.getElementById("chatpanel");
 const panelBtn = document.getElementById("chatpanelbtn");
@@ -85,6 +85,17 @@ const tabSections = [...document.querySelectorAll("[data-chatpanel]")];
 const folderNoteEl = document.getElementById("foldernote");
 const openFolderBtn = document.getElementById("openfoldersettings");
 const schedCountEl = document.getElementById("schedcount");
+const modelChipEl = document.getElementById("modelchip");
+const ctxRingEl = document.getElementById("ctxring");
+const ringFillEl = document.getElementById("ringfill");
+const ctxPctEl = document.getElementById("ctxpcttext");
+const usageListEl = document.getElementById("usagelist");
+const workingElapsedEl = document.getElementById("workingelapsed");
+const branchBtn = document.getElementById("branchchat");
+const deleteBtn = document.getElementById("deletechat");
+ringFillEl.setAttribute("pathLength", "1");
+let lastBranchEntryId = null;
+let viewConvId = null;
 let openFolder = "";
 function setChatTab(name) {
 	const active = tabButtons.some((b) => b.dataset.chattab === name) ? name : "options";
@@ -113,6 +124,21 @@ openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
 const chatList = document.getElementById("chatlist");
 let openId = null;
 let mainChatId = null;
+// Footer Delete (Phase 4): hidden for the main chat (the server refuses it too) and before any chat
+// is open; refreshed wherever openId/mainChatId change (the open and chats handlers below).
+function refreshDeleteChatBtn() {
+	deleteBtn.hidden = !(openId !== null && mainChatId !== null && openId !== mainChatId);
+}
+branchBtn.onclick = () => {
+	if (lastBranchEntryId === null) return;
+	if (!confirm("Start a new chat that copies the history up to this message?")) return;
+	ws.send(JSON.stringify({ type: "fork", entryId: lastBranchEntryId }));
+};
+deleteBtn.onclick = () => {
+	if (openId === null) return;
+	if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
+	ws.send(JSON.stringify({ type: "delete", conversationId: openId }));
+};
 // Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
 // saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
 // While a restore is pending, an `open` does not save: the server auto-opens the main chat on each
@@ -180,9 +206,19 @@ function showNotice(text) {
 	el.hidden = !text;
 }
 
-// Working indicator: shown from the server's `working` label on each view (pi.live.run). No local timer.
+// Working indicator: shown from the server's `working` label on each view (pi.live.run), with a
+// client-side elapsed stamp (Phase 4 D7): stamped only on the idle->busy edge, so label changes while
+// busy keep counting; cleared on busy->idle and on conversation change (the view handler below —
+// the server sends the initial view BEFORE open, so resetting in the open handler would wipe both).
 // This is also the one place the composer swaps Send <-> Queue with body.busy (Phase 3, D4): while busy,
 // the form submit queues a follow-up, so the button reads Queue and the hint says Enter queues.
+let workingSince = null;
+let workingTimer = null;
+function resetWorkingTimer() {
+	workingSince = null;
+	if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }
+	workingElapsedEl.textContent = "";
+}
 function showWorking(label) {
 	const el = document.getElementById("working");
 	const text = workingText(label);
@@ -190,6 +226,18 @@ function showWorking(label) {
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
 	const busy = !!text;
+	if (busy && workingSince === null) {
+		workingSince = Date.now();
+		workingElapsedEl.textContent = `· ${formatElapsed(Date.now() - workingSince)}`;
+		workingTimer = setInterval(() => {
+			if (workingSince === null) return;
+			workingElapsedEl.textContent = `· ${formatElapsed(Date.now() - workingSince)}`;
+		}, 1000);
+	} else if (!busy) {
+		workingSince = null;
+		if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }
+		workingElapsedEl.textContent = "";
+	}
 	const sendBtn = document.getElementById("send");
 	const sendLabel = document.getElementById("sendlabel");
 	if (sendLabel) sendLabel.textContent = busy ? "Queue" : "Send";
@@ -221,6 +269,56 @@ function showChatStats(stats) {
 			if (seg.level !== "ok") span.className = `ctxpct-${seg.level}`;
 		}
 		el.append(span);
+	}
+}
+
+// Header model chip (Phase 4 D5): the effective model from the server's per-view model field, hidden
+// until a usable modelId is known; clicking it opens the chat panel on Options.
+function showModelChip(model, thinking) {
+	const text = modelChipText(model, thinking);
+	modelChipEl.hidden = text === null;
+	modelChipEl.textContent = text ?? "";
+}
+modelChipEl.onclick = () => openChatPanel("options");
+
+// Header context ring (Phase 4 D6): fraction/pct/level from public/header-view.js; hidden without a
+// usable context fill. The dasharray uses pathLength=1 (set once where ringFillEl is read above), so
+// the fill is `${fraction} 1`; lvl-attn/lvl-err carry the 60%/90% colours. Clicking opens Usage.
+function showContextRing(stats) {
+	const ring = contextRing(stats);
+	if (ring.fraction === null) { ctxRingEl.hidden = true; return; }
+	ctxRingEl.hidden = false;
+	ctxPctEl.textContent = ring.pctText;
+	ringFillEl.style.strokeDasharray = `${ring.fraction} 1`;
+	ringFillEl.classList.remove("lvl-attn", "lvl-err");
+	if (ring.level === "attn") ringFillEl.classList.add("lvl-attn");
+	else if (ring.level === "err") ringFillEl.classList.add("lvl-err");
+	ctxRingEl.setAttribute("aria-label", `Context ${ring.pctText} used`);
+}
+ctxRingEl.onclick = () => openChatPanel("usage");
+
+// Usage tab (Phase 4 D8): plain label/value rows from public/header-view.js, textContent only.
+function renderUsage(stats) {
+	const rows = usageRows(stats);
+	usageListEl.textContent = "";
+	if (!rows.length) {
+		const p = document.createElement("p");
+		p.className = "muted";
+		p.textContent = "No usage yet for this chat.";
+		usageListEl.appendChild(p);
+		return;
+	}
+	for (const row of rows) {
+		const div = document.createElement("div");
+		div.className = "usage-row";
+		const label = document.createElement("span");
+		label.className = "usage-label";
+		label.textContent = row.label;
+		const value = document.createElement("span");
+		value.className = "usage-value";
+		value.textContent = row.value;
+		div.append(label, value);
+		usageListEl.appendChild(div);
 	}
 }
 
@@ -1160,6 +1258,7 @@ function renderChats(chats, granted, pinned) {
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
 	if (msg.type === "view") {
+		if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }
 		render(msg.view.entries, msg.conversationId);
 		showNotice(msg.notice);
 		showWorking(msg.working);
@@ -1168,7 +1267,18 @@ function handleMessage(e) {
 		showBillionContext(msg.billionContext);
 		showDelegates(msg.delegates);
 		showThinking(msg.thinking);
+		showModelChip(msg.model, msg.thinking);
 		showChatStats(msg.stats);
+		showContextRing(msg.stats);
+		renderUsage(msg.stats);
+		// Footer Branch (Phase 4 D10): track the last entry the per-entry Branch button is offered on
+		// (the same guard as in render() below) so the footer forks up to and including it.
+		lastBranchEntryId = null;
+		for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {
+			const e = msg.view.entries[i];
+			if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) { lastBranchEntryId = e.id; break; }
+		}
+		branchBtn.disabled = lastBranchEntryId === null;
 		maybeReadAloud(msg.view.entries);
 		notifyPending(lastQuestions, lastPushes, msg.questions ?? [], msg.pushes ?? []);
 		lastQuestions = msg.questions ?? [];
@@ -1212,6 +1322,9 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
+		// Branch-entry/elapsed state intentionally NOT reset here: the server sends the initial view
+		// before open, and the view handler resets both on conversation change (see resetWorkingTimer).
+		refreshDeleteChatBtn();
 		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
 		if (!restorePending) saveLastChat(openId); // remember as the last open chat (see restorePending above)
 		follow = true; // a newly opened chat starts at its newest message
@@ -1233,6 +1346,7 @@ function handleMessage(e) {
 		ws.send(JSON.stringify({ type: "schedules" }));
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
+		refreshDeleteChatBtn();
 		// QN6: store the chat list before handling attention, or a first-load notification
 		// for a background chat finds no title yet and falls back to "Pi Durable".
 		if (Array.isArray(msg.chats)) lastChats = msg.chats;
@@ -1313,6 +1427,7 @@ function handleMessage(e) {
 		setStatus("connected");
 	} else if (msg.type === "folder-renamed") {
 		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; wsdlg.close(); }
+		if (msg.folder === openFolder) { openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(openFolder) ?? ""; crumbEl.title = openFolder ? `/workspace/${openFolder}` : ""; folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
 		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
 		newMsg.textContent = `Renamed folder ${msg.folder} to ${msg.newFolder}.`;
@@ -1879,7 +1994,7 @@ function showReview(r) {
 // Chat options popover replaced by the chat panel drawer: a click outside the panel closes it
 // (the panel button toggles it separately, and its contains check here keeps that click from
 // re-closing it). Escape is handled first in the focus-mode keydown handler above.
-document.addEventListener("click", (e) => { if (!panelEl.hidden && !panelEl.contains(e.target) && !panelBtn.contains(e.target)) closeChatPanel(false); });
+document.addEventListener("click", (e) => { if (!panelEl.hidden && !panelEl.contains(e.target) && !panelBtn.contains(e.target) && !modelChipEl.contains(e.target) && !ctxRingEl.contains(e.target) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatPanel(false); });
 
 // Settings bar: model and context limit, applied to every chat. The limit is in tokens; the server checks it.
 const modelSelect = document.getElementById("model");

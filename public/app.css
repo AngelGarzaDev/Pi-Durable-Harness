@@ -253,6 +253,10 @@ body.focus-mode #main { --col: 64rem; }
 #chatpanel .opt-sub { padding-left: 1.25rem; color: var(--muted); }
 #chatpanel select { max-width: 12rem; padding: .25rem .45rem; font-size: .85rem; }
 .chatpanel-foot { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .7rem; }
+/* Usage tab rows (Phase 4 D8): quiet label/value pairs from renderUsage in app.js. */
+.usage-row { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem .1rem; border-bottom: 1px solid var(--line); }
+.usage-label { color: var(--muted); }
+.usage-value { font-weight: 600; text-align: right; }
 /* checkboxes in the panel are drawn as switches (shared rule with the Settings forms, above) */
 /* the id selector above would beat the general "voice is off" rule, so the hidden state is repeated here */
 html:not(.voice-on) #chatpanel .voicectl { display: none; }

@@ -314,12 +314,12 @@
     <button type="button" id="chatpanelclose" aria-label="Close chat panel">Close</button>
   </div>
   <nav class="chatpanel-tabs" aria-label="Chat panel sections">
-    <button type="button" data-chattab="options" class="active" aria-selected="true">Options</button>
-    <button type="button" data-chattab="instructions" aria-selected="false">Instructions</button>
-    <button type="button" data-chattab="schedules" aria-selected="false">Schedules<span id="schedcount"></span></button>
-    <button type="button" data-chattab="usage" aria-selected="false">Usage</button>
+    <button type="button" role="tab" data-chattab="options" class="active" aria-selected="true">Options</button>
+    <button type="button" role="tab" data-chattab="instructions" aria-selected="false">Instructions</button>
+    <button type="button" role="tab" data-chattab="schedules" aria-selected="false">Schedules<span id="schedcount"></span></button>
+    <button type="button" role="tab" data-chattab="usage" aria-selected="false">Usage</button>
   </nav>
-  <section data-chatpanel="options">
+  <section data-chatpanel="options" role="tabpanel">
     <p id="foldernote" class="muted"></p>
     <button type="button" id="openfoldersettings">Folder settings</button>
     <div class="opts">
