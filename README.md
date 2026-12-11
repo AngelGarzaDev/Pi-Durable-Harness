@@ -71,9 +71,12 @@ cd Pi-Durable-Harness
 
 ./scripts/setup-secrets.sh          # asks for your Anthropic key (input hidden) and creates the secrets
 scripts/preflight.sh                # read-only check: every FAIL line must be fixed first
-docker compose --profile browser up -d --build   # builds the images and starts app, runner, egress and browser
+docker compose --profile browser up -d --build --wait --wait-timeout 300   # builds, starts app/runner/egress/browser, waits until healthy
 curl -s http://127.0.0.1:8787/healthz   # prints: ok
 ```
+
+`--wait` matters: plain `up -d` returns as soon as the containers start, before the app is listening,
+so the `curl` right after it would print nothing. `--wait` blocks until every service reports healthy.
 
 The first build takes a few minutes — the browser image downloads a pinned Chromium. Then open
 <http://127.0.0.1:8787> and sign in with the access token, which is the contents of
@@ -82,6 +85,22 @@ The first build takes a few minutes — the browser image downloads a pinned Chr
 ```sh
 cat secrets/app_token
 ```
+
+**Verify the sandbox, not just health.** `healthz` (and the compose healthchecks) only prove the app
+and runner *processes* are up. At startup the runner probes bubblewrap (the sandbox every chat's bash
+and file tools run in) and logs `runner: bubblewrap sandbox unavailable; bash is refused for confined
+chats` when the probe fails — the stack still prints `ok` above, but every chat then fails with
+"Could not create that folder on the runner" / "bash is unavailable: the sandbox (bwrap) is not
+available in the runner". Check the probe passed:
+
+```sh
+docker compose --profile browser logs runner | grep "bubblewrap sandbox unavailable" || echo "ok: sandbox probe passed"
+```
+
+If the failure line prints instead, your kernel or seccomp policy is blocking bubblewrap's user
+namespaces: set `PDW_SECCOMP=unconfined` in `.env` and recreate the runner
+(`docker compose --profile browser up -d runner`), then check again — see
+[If bash says the bubblewrap sandbox is unavailable](#if-bash-says-the-bubblewrap-sandbox-is-unavailable).
 
 By default the app listens on all host interfaces, so other devices on your network can reach it at
 `http://<your-host-ip>:8787`. To keep it on this machine only, add `APP_BIND=127.0.0.1` to `.env`
@@ -347,7 +366,7 @@ global browser setting.
 | `META_API_KEY_FILE` | `/run/secrets/meta_api_key` | Optional Meta (Muse) key file. Same note as OpenAI. |
 | `APP_TOKEN_FILE` | `/run/secrets/app_token` | File that holds the sign-in token. |
 | `RUNNER_TOKEN_FILE` | `/run/secrets/runner_token` | File that holds the token shared by the app and the runner. |
-| `MASTER_KEY_FILE` | `/run/secrets/master_key` | File that holds the master key for the encrypted secret store. Without it the store is off. |
+| `MASTER_KEY_FILE` | `/run/secrets/master_key` | File that holds the master key for the encrypted secret store. **Mandatory:** the app refuses to start without a valid 64-hex-character master key file. |
 | `RUNNER_URL` | `http://127.0.0.1:7000` | Base URL of the runner, as seen by the app (Compose: `http://runner:7000`). |
 | `RUNNER_HOST` | `0.0.0.0` | Runner listen address. |
 | `RUNNER_PORT` | `7000` | Runner listen port. |
@@ -463,8 +482,9 @@ Values are write-only: once saved, they are never shown again. Each change is re
 A key saved in the Provider keys section (under `anthropic_api_key`, `openai_api_key`, or
 `meta_api_key`) lives here too, not in plain text; the generic Secrets panel does not show or
 change that entry. A key saved before the store existed stays in `DATA_DIR/credentials.json` and
-keeps working; saving a new key removes the plaintext copy. Without `secrets/master_key` the
-store is off and keys are kept as before.
+keeps working; saving a new key removes the plaintext copy. `secrets/master_key` is mandatory:
+without a valid 64-hex-character master key file the app refuses to start (fail closed — there is
+no plaintext fallback store).
 
 To change a secret, open the Secrets panel in the global settings and enter the app token.
 Changes are allowed for 5 minutes after you enter it. The same re-auth window gates the other
@@ -499,7 +519,7 @@ Update the code and redeploy:
 ```sh
 git pull --ff-only origin main          # or copy the new files over your checkout
 scripts/preflight.sh                    # read-only check of secrets and .env; fix any FAIL first
-docker compose up -d --build            # rebuilds the images and restarts the containers
+docker compose --profile browser up -d --build --wait --wait-timeout 300   # rebuilds, restarts, waits until healthy
 curl -s http://127.0.0.1:8787/healthz   # prints: ok (if APP_BIND is one specific LAN address, use that address instead of 127.0.0.1)
 ```
 
@@ -511,7 +531,7 @@ that folder. If you instead get "Could not create that folder on the runner" or 
 the sandbox (bwrap) is not available in the runner", the runner's bubblewrap startup probe failed —
 see the seccomp note below.
 
-To roll back, check out the previous commit and run `docker compose up -d --build` again. Volumes are kept, but a
+To roll back, check out the previous commit and run `docker compose --profile browser up -d --build --wait` again. Volumes are kept, but a
 newer version may change the data format in a way an older version cannot read. Always take the backup first.
 Rolling back also restores the rolled-back `deploy/seccomp-runner.json` (it is a checkout file, below),
 so rolling back to a pre-fix commit brings the broken seccomp profile back unless
@@ -577,15 +597,16 @@ Docker stack first (`docker compose down`), so the app port (8787) is free.
 
 Only four secret files are needed in this mode — `anthropic_api_key`, `app_token`, `runner_token`
 and `master_key` (see [Secrets](#secrets)). The browser container does not run this way, so browser calls report "not configured"; the SSH
-tools run in the app itself. `MASTER_KEY_FILE`
-enables the encrypted secret store; without it the app still runs, but browser-entered keys fall
-back to the plaintext store described above.
+tools run in the app itself. `master_key` is mandatory here too: `MASTER_KEY_FILE` must point at a
+valid 64-hex-character master key or the app refuses to start (fail closed, no plaintext fallback).
 
 ```sh
 npm ci
 mkdir -p data workspace      # the runner requires ./workspace to exist
 
-# App settings. Paths are relative to the repo root.
+# App settings. Paths are relative to the repo root. Run this export block in BOTH terminals below:
+# each process reads its token files from these variables (their defaults point at /run/secrets/…,
+# which does not exist without Docker, and both processes refuse to start without their token file).
 export ANTHROPIC_API_KEY_FILE=secrets/anthropic_api_key APP_TOKEN_FILE=secrets/app_token \
        RUNNER_TOKEN_FILE=secrets/runner_token MASTER_KEY_FILE=secrets/master_key DATA_DIR=./data
 
