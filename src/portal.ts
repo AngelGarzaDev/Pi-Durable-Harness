@@ -408,7 +408,10 @@ export class PortalStore {
 	 * skipped) writes DATA_DIR/ssh/imported.json, so later calls are a no-op. When neither source file
 	 * exists, nothing is written and a later call can still import. Existing local hosts win by name and
 	 * the existing secret key is never replaced. Missing/corrupt source files become warnings, never
-	 * throws; a failure to write the marker (or save the merged hosts) does throw.
+	 * throws; a failure to write the marker (or save the merged hosts) does throw. One exception:
+	 * when the EXISTING local hosts.json is present but unreadable, the import aborts without
+	 * saving or marking (post-merge review #9) — continuing would overwrite it with the imported
+	 * hosts alone.
 	 */
 	importLegacy(stateDir: string, legacyDir: string): PortalImportSummary | undefined {
 		const sshDir = join(this.dataDir, "ssh");
@@ -424,11 +427,16 @@ export class PortalStore {
 		const addedHosts: string[] = [];
 		const skippedHosts: string[] = [];
 
-		let existing: StoredHost[] = [];
+		let existing: StoredHost[];
 		try {
 			existing = this.loadHosts();
 		} catch (error) {
+			// Fail closed (post-merge review #9): loadHosts throws only when hosts.json exists but is
+			// unreadable/corrupt (an absent file returns []). Continuing with existing=[] would save
+			// only the imported hosts over it and destroy the local pins. Abort: no save, no marker,
+			// no key import — a later run after the file is repaired can still import.
 			warnings.push(`could not read the existing local SSH hosts: ${errorMessage(error)}`);
+			return { addedHosts: [], skippedHosts: [], keyImported: false, warnings };
 		}
 		const takenNames = new Set(existing.map((h) => h.name));
 

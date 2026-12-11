@@ -9,6 +9,11 @@
 // travels this way: the bundle is made on the host, comes back to the app, and the app still pushes with its
 // own token after approval — the remote host needs no credential.
 
+// Markers bracketing the base64 in bundleCommandFor output (post-merge review #6): the bundle exec
+// runs in a login shell, whose profile output would otherwise prepend non-base64 noise to stdout.
+// The markers contain characters outside the base64 alphabet, so they cannot occur inside the payload.
+export const BUNDLE_BEGIN_MARKER = "PDW-BUNDLE-BEGIN";
+export const BUNDLE_END_MARKER = "PDW-BUNDLE-END";
 export const MAX_REMOTE_BUNDLE_BYTES = 64 * 1024 * 1024;
 // The most stdout bytes a bundle fetch may collect: base64 of the 64MB cap plus GNU base64's 76-column line
 // breaks (and slack). 96MiB covers 67,108,864 bytes -> ~90.7MB on the wire with margin.
@@ -58,7 +63,7 @@ export function bundleCommandFor(path: string, branch: string): string {
 		"core.fsmonitor=", "core.hooksPath=/dev/null", "core.sshCommand=", "core.gitProxy=",
 		"core.pager=cat", "credential.helper=", "core.askPass=",
 	].map((c) => `-c ${c}`).join(" ");
-	return `tmp=$(mktemp) && test -d ${gitDir} && test ! -L ${gitDir} && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C ${dir} ${neutralised} bundle create "$tmp" ${shellQuote(`refs/heads/${branch}`)} && base64 "$tmp"; rc=$?; rm -f "$tmp"; exit $rc`;
+	return `printf '${BUNDLE_BEGIN_MARKER}\\n'; tmp=$(mktemp) && test -d ${gitDir} && test ! -L ${gitDir} && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C ${dir} ${neutralised} bundle create "$tmp" ${shellQuote(`refs/heads/${branch}`)} && base64 "$tmp"; rc=$?; rm -f "$tmp"; printf '${BUNDLE_END_MARKER}\\n'; exit $rc`;
 }
 
 // The in-app SSH exec answers (for one host, one command) with stdout/stderr/exit code like the old portal
@@ -83,6 +88,15 @@ export function parseBundleResult(text: string, isError: boolean, maxBytes: numb
 	} catch (error) {
 		if (error instanceof Error && /^(Bundling|SSH exec)/.test(error.message)) throw error;
 		// Not JSON: fall through with the raw text as the payload.
+	}
+	// Login-shell noise (review #6): anything the remote profile printed before the begin marker (or
+	// after the end marker) is ignored; only the bracketed base64 segment is decoded.
+	const beginAt = payload.indexOf(BUNDLE_BEGIN_MARKER);
+	if (beginAt >= 0) {
+		const rest = payload.slice(beginAt + BUNDLE_BEGIN_MARKER.length).replace(/^\r?\n/, "");
+		const endAt = rest.indexOf(BUNDLE_END_MARKER);
+		if (endAt < 0) fail("The remote host's bundle output was truncated: its end marker is missing.");
+		payload = rest.slice(0, endAt);
 	}
 	const compact = payload.replace(/\s+/g, "");
 	if (!compact) fail("The remote host returned no bundle. The checkout may have no real .git directory at that path, or the branch may not exist there.");

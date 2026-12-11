@@ -38,12 +38,12 @@ test("checkRemoteSource: both halves, a portal host name, an absolute path", () 
 
 test("bundleCommandFor: real .git only, neutralised git config, base64 out, temp always removed", () => {
 	const cmd = bundleCommandFor("/srv/work", "agent/c-ssh-push");
-	assert.match(cmd, /^tmp=\$\(mktemp\) && test -d '\/srv\/work'\/\.git && test ! -L '\/srv\/work'\/\.git && /);
+	assert.match(cmd, /tmp=\$\(mktemp\) && test -d '\/srv\/work'\/\.git && test ! -L '\/srv\/work'\/\.git && /);
 	assert.match(cmd, /GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=\/dev\/null GIT_TERMINAL_PROMPT=0 git -C '\/srv\/work' /);
 	for (const flag of ["core.fsmonitor=", "core.hooksPath=/dev/null", "core.sshCommand=", "core.gitProxy=", "core.pager=cat", "credential.helper=", "core.askPass="]) {
 		assert.ok(cmd.includes(`-c ${flag}`), `missing -c ${flag}`);
 	}
-	assert.match(cmd, /bundle create "\$tmp" 'refs\/heads\/agent\/c-ssh-push' && base64 "\$tmp"; rc=\$\?; rm -f "\$tmp"; exit \$rc$/);
+	assert.match(cmd, /bundle create "\$tmp" 'refs\/heads\/agent\/c-ssh-push' && base64 "\$tmp"; rc=\$\?; rm -f "\$tmp"; printf 'PDW-BUNDLE-END\\n'; exit \$rc$/);
 });
 
 test("bundleCommandFor: a hostile path stays inside one quoted word", () => {
@@ -59,6 +59,23 @@ test("parseBundleResult: the portal's JSON dict with base64 stdout", () => {
 test("parseBundleResult: wrapped base64 (BSD/macOS style line breaks) is accepted", () => {
 	const wrapped = b64("x".repeat(200)).replace(/(.{76})/g, "$1\n");
 	assert.equal(parseBundleResult(dict(wrapped), false).toString("utf8"), "x".repeat(200));
+});
+
+test("parseBundleResult: login-shell profile noise around the marked base64 is ignored (review #6)", () => {
+	const marked = `welcome to the host\nlast login: today\nPDW-BUNDLE-BEGIN\n${b64("bundle-bytes")}\nPDW-BUNDLE-END\nlogout banner\n`;
+	assert.equal(parseBundleResult(dict(marked), false).toString("utf8"), "bundle-bytes");
+	assert.equal(parseBundleResult(marked, false).toString("utf8"), "bundle-bytes");
+});
+
+test("parseBundleResult: a marked reply missing its end marker is refused as truncated", () => {
+	const truncated = `PDW-BUNDLE-BEGIN\n${b64("bundle-bytes")}\n`;
+	assert.throws(() => parseBundleResult(dict(truncated), false), /truncated/);
+});
+
+test("bundleCommandFor: brackets the base64 between the PDW-BUNDLE markers", () => {
+	const cmd = bundleCommandFor("/srv/repo", "main");
+	assert.match(cmd, /printf 'PDW-BUNDLE-BEGIN/);
+	assert.match(cmd, /printf 'PDW-BUNDLE-END/);
 });
 
 test("parseBundleResult: a raw stdout reply (no JSON wrapper) is accepted", () => {
