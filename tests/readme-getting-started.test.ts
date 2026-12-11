@@ -49,3 +49,13 @@ test("Published images still need the checkout, backup, preflight, and a rollbac
 	assert.match(readme, /Take the volume backup above\s+and run `scripts\/preflight\.sh` before you pull/, "backup + preflight before a channel switch");
 	assert.match(readme, /To roll back a\s+published-image deploy, re-tag the previous digest/, "published deploys have a documented rollback");
 });
+
+test("Getting started + Updating document the seccomp/bwrap sandbox (2026-12-11 prod fix)", () => {
+	assert.ok(readme.includes("docker compose --profile browser up -d --build"), "quick start enables the browser profile (browser is profile-gated in the one compose)");
+	assert.ok(readme.includes("PDW_SECCOMP=unconfined"), "the documented seccomp fallback is named");
+	assert.ok(readme.includes("sandbox (bwrap) is not available in the runner"), "the exact prod symptom is named so operators can find the fix");
+	assert.ok(readme.includes("healthz` only proves the app (and runner process) is up"), "Updating warns that healthz passes while the sandbox probe has failed");
+	assert.ok(readme.includes("the profile is a **host file**, not part of any image"), "Updating warns that pulling images alone does not update the seccomp profile");
+	assert.ok(readme.includes("recreate only the runner"), "the immediate unblock is recreate-runner-only");
+	assert.doesNotMatch(readme, /runner adds\s+`seccomp=unconfined` and `apparmor=unconfined`/, "stale Architecture wording (seccomp=unconfined as the default) is gone");
+});
