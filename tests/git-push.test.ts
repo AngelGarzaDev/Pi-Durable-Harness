@@ -160,3 +160,44 @@ test("the remote set in the browser is used; GIT_REMOTE_URL is only the fallback
 	assert.equal(pushed.ok, true);
 	assert.equal(git(s.origin, ["rev-parse", "refs/heads/main"]).trim().length, 40);
 });
+
+test("remote changed between propose and push: refused, and nothing lands on the new remote (BUG-18)", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const browserRemote = { value: s.origin };
+	const svc = new GitPushService({ dataDir: s.dataDir, runnerUrl: "http://runner.test", runnerToken: "r".repeat(32), remoteUrl: "", getRemoteUrl: () => browserRemote.value, getToken: () => "test-token", fetchImpl: bundleFetch(s.work) });
+	assert.equal((await svc.propose(ID, "main")).ok, true);
+	const otherOrigin = join(s.root, "origin2.git");
+	execFileSync("git", ["init", "-q", "--bare", "-b", "main", otherOrigin]);
+	browserRemote.value = otherOrigin;
+	const pushed = await svc.push(ID);
+	assert.equal(pushed.ok, false);
+	assert.match(pushed.ok ? "" : pushed.error, /remote changed/);
+	assert.equal(git(otherOrigin, ["for-each-ref", "--format=%(refname)"]), "", "new remote has no refs");
+	assert.deepEqual(readdirSync(join(s.dataDir, "pushes")), [], "proposal consumed");
+});
+
+test("the bundle ref is deleted after proposing, so the mirror does not grow (BUG-18)", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const svc = service(s.dataDir, s.origin, bundleFetch(s.work));
+	assert.equal((await svc.propose(ID, "main")).ok, true);
+	const mirror = join(s.dataDir, "git-mirror.git");
+	assert.equal(execFileSync("git", ["--git-dir", mirror, "for-each-ref", "--format=%(refname)", "refs/bundles"], { encoding: "utf8" }).trim(), "");
+	// The objects are still in the mirror: the approved push still works.
+	assert.equal((await svc.push(ID)).ok, true);
+});
+
+test("overlapping proposes are serialised and both succeed (BUG-18)", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const svc = service(s.dataDir, s.origin, bundleFetch(s.work));
+	const id2 = "44444444-4444-4333-8444-555555555555";
+	const id3 = "55555555-5555-4333-8444-555555555555";
+	const [r1, r2] = await Promise.all([svc.propose(id2, "main"), svc.propose(id3, "main")]);
+	assert.equal(r1.ok, true);
+	assert.equal(r2.ok, true);
+	const mirror = join(s.dataDir, "git-mirror.git");
+	assert.equal(execFileSync("git", ["--git-dir", mirror, "for-each-ref", "--format=%(refname)", "refs/bundles"], { encoding: "utf8" }).trim(), "");
+	assert.equal((await svc.push(id3)).ok, true);
+});
