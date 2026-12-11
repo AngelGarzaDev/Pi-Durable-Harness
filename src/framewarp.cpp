@@ -1654,7 +1654,7 @@ static std::atomic<uint32_t> g_dlssg_asked{0};
 static std::atomic<int> g_fg_test{0};
 struct Generated
 {
-	std::atomic<uint64_t> first{0}, again{0}, gap_sum_us{0}, gap_most_us{0}, warped{0}, warped_real{0}, unhud{0};
+	std::atomic<uint64_t> first{0}, again{0}, gap_sum_us{0}, gap_most_us{0}, warped{0}, warped_real{0}, unhud{0}, unsure{0};
 	std::atomic<uint32_t> first_thread{0}, again_thread{0};
 };
 static Generated g_fg;
@@ -1664,6 +1664,11 @@ static bool g_present_again = false;
 // How many pictures the frame before this one was shown as (1: no frame generation at work), and which of this
 // frame's pictures this present is (0 the first). The pictures frame generation made come first, the game's own last.
 static uint32_t g_fg_size = 1, g_fg_place = 0;
+// How many of the game's frames in a row have been shown as the same number of pictures as the one before. Which
+// picture of a frame's is the game's own is told by counting (it is the last), from the frame before's count: so it
+// is only known while that count holds. Frame generation drops pictures when the card cannot keep up, and the count
+// then changes from frame to frame.
+static uint32_t g_fg_steady = 0;
 // The time from one of the game's frames to the next, as they are presented (microseconds, smoothed). The pictures
 // of a frame are presented within a millisecond of each other and the card shows them evenly apart: in experiment 3
 // each picture frame generation made is aimed where the mouse pointed as long ago as it is shown before the game's
@@ -2957,6 +2962,12 @@ static std::atomic<int> g_layer_test{0};
 // over a second. A time the layer had nothing new to show (the aim as it was) counts as shown: the picture on the screen
 // was the one a new frame would have been. Counting only new pictures, the number went up and down with the mouse.
 static std::atomic<float> g_fps_base{0}, g_fps_shown{0};
+// The game's own frames a second: without the pictures frame generation makes of them.
+static std::atomic<float> g_fps_game{0};
+// The counters on screen (the menu's Advanced part): the small ones not shown, and a big one on black.
+static std::atomic<bool> g_osd_hide{false}, g_osd_big{false};
+// The presents that were the first of one of the game's frames.
+static std::atomic<uint64_t> g_game_frames{0};
 static std::atomic<HWND> g_over_window{nullptr};
 // NVIDIA's runtime, used by one thread at a time; and a count that goes up when the picture's textures are let go.
 static std::mutex g_ngx_lock;
@@ -3162,8 +3173,198 @@ static bool over_objects()
 }
 
 // The game's frames a second and the frames a second shown, written on the layer (ReShade's own counter is drawn on the
-// game's frames, which are under it).
-static const UINT LABEL_WIDTH = 256, LABEL_HEIGHT = 48;
+// game's frames, which are under it). (The buffer is the big counter's size; the small one is written in a corner of it.)
+static const UINT LABEL_WIDTH = 768, LABEL_HEIGHT = 288, LABEL_SMALL_WIDTH = 256, LABEL_SMALL_HEIGHT = 48;
+
+// The big counter (the menu's Advanced part). Its words and digits are painted once, by GDI, into one picture. What
+// it shows is then put together out of pieces of that picture: by ReShade on the game's own frames, and copied piece
+// by piece into the layer's label while the layer is shown.
+struct Piece
+{
+	int x = 0, y = 0, w = 0, h = 0;
+};
+enum
+{
+	NAME_FPS,
+	NAME_BASE,
+	NAME_GEN,
+	NAME_SHOWN,
+	NAME_LATENCY,
+	NAMES
+};
+static const UINT ATLAS_WIDTH = 512, ATLAS_HEIGHT = 384;
+static const int BIG_PAD_X = 32, BIG_PAD_Y = 18, BIG_GAP = 44, BIG_UNIT_GAP = 11;
+struct Big
+{
+	bool ready = false;
+	// (Red, green, blue and all of alpha, a byte each.)
+	std::vector<uint32_t> pixels;
+	Piece digit[10], dash, names[NAMES], ms;
+	// A digit's width, a row's height, the whole width; where the letters stand in a piece.
+	int cell = 0, row = 0, width = 0, value_ascent = 0, name_ascent = 0;
+};
+static Big g_big;
+static std::once_flag g_big_once;
+
+static bool big_ready()
+{
+	std::call_once(g_big_once, [] {
+		const HDC dc = CreateCompatibleDC(nullptr);
+		BITMAPINFO info = {};
+		info.bmiHeader.biSize = sizeof(info.bmiHeader);
+		info.bmiHeader.biWidth = ATLAS_WIDTH;
+		info.bmiHeader.biHeight = -static_cast<LONG>(ATLAS_HEIGHT);
+		info.bmiHeader.biPlanes = 1;
+		info.bmiHeader.biBitCount = 32;
+		info.bmiHeader.biCompression = BI_RGB;
+		void *memory = nullptr;
+		const HBITMAP bitmap = dc != nullptr ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &memory, nullptr, 0) : nullptr;
+		const HFONT value = CreateFontW(-58, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+			DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+		const HFONT name = CreateFontW(-26, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+			DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+		if (bitmap != nullptr && memory != nullptr && value != nullptr && name != nullptr)
+		{
+			const HGDIOBJ bitmap_before = SelectObject(dc, bitmap);
+			memset(memory, 0, ATLAS_WIDTH * ATLAS_HEIGHT * 4);
+			SetBkMode(dc, TRANSPARENT);
+			// The digits (and a dash, for a number not known yet), each in a cell of the widest's width: white.
+			const HGDIOBJ font_before = SelectObject(dc, value);
+			TEXTMETRICW metrics = {};
+			GetTextMetricsW(dc, &metrics);
+			const int value_height = metrics.tmHeight;
+			g_big.value_ascent = metrics.tmAscent;
+			SetTextColor(dc, RGB(255, 255, 255));
+			int cell = 0;
+			for (wchar_t c = L'0'; c <= L'9'; c++)
+			{
+				SIZE size = {};
+				GetTextExtentPoint32W(dc, &c, 1, &size);
+				cell = std::max(cell, static_cast<int>(size.cx));
+			}
+			cell += 2;
+			int x = 2, y = 2;
+			for (int i = 0; i <= 10; i++)
+			{
+				const wchar_t c = i < 10 ? static_cast<wchar_t>(L'0' + i) : L'-';
+				SIZE size = {};
+				GetTextExtentPoint32W(dc, &c, 1, &size);
+				TextOutW(dc, x + (cell - static_cast<int>(size.cx)) / 2, y, &c, 1);
+				(i < 10 ? g_big.digit[i] : g_big.dash) = {x, y, cell, value_height};
+				x += cell + 2;
+			}
+			// The words, one under the other: grey, smaller, a little apart.
+			SelectObject(dc, name);
+			GetTextMetricsW(dc, &metrics);
+			g_big.name_ascent = metrics.tmAscent;
+			SetTextColor(dc, RGB(150, 158, 172));
+			SetTextCharacterExtra(dc, 1);
+			static const wchar_t *const WORDS[NAMES + 1] = {L"FPS", L"BASE FPS", L"FRAME GEN FPS", L"SHOWN FPS", L"LATENCY", L"ms"};
+			y += value_height + 4;
+			int widest = 0;
+			for (int i = 0; i <= NAMES; i++)
+			{
+				const int length = static_cast<int>(wcslen(WORDS[i]));
+				SIZE size = {};
+				GetTextExtentPoint32W(dc, WORDS[i], length, &size);
+				TextOutW(dc, 2, y, WORDS[i], length);
+				(i < NAMES ? g_big.names[i] : g_big.ms) = {2, y, static_cast<int>(size.cx) + 2, static_cast<int>(metrics.tmHeight)};
+				if (i < NAMES)
+					widest = std::max(widest, static_cast<int>(size.cx) + 2);
+				y += metrics.tmHeight + 2;
+			}
+			GdiFlush();
+			g_big.cell = cell;
+			g_big.row = value_height - 4;
+			g_big.width = BIG_PAD_X + widest + BIG_GAP + 4 * cell + BIG_UNIT_GAP + g_big.ms.w + BIG_PAD_X;
+			const uint32_t *const bits = static_cast<const uint32_t *>(memory);
+			g_big.pixels.resize(ATLAS_WIDTH * ATLAS_HEIGHT);
+			for (UINT i = 0; i < ATLAS_WIDTH * ATLAS_HEIGHT; i++)
+				g_big.pixels[i] = ((bits[i] >> 16) & 255) | (bits[i] & 0xFF00) | ((bits[i] & 255) << 16) | 0xFF000000u;
+			g_big.ready = x <= static_cast<int>(ATLAS_WIDTH) && y <= static_cast<int>(ATLAS_HEIGHT) && g_big.width <= static_cast<int>(LABEL_WIDTH) &&
+				BIG_PAD_Y * 2 + 3 * g_big.row + 4 <= static_cast<int>(LABEL_HEIGHT);
+			SelectObject(dc, font_before);
+			SelectObject(dc, bitmap_before);
+		}
+		if (value != nullptr)
+			DeleteObject(value);
+		if (name != nullptr)
+			DeleteObject(name);
+		if (bitmap != nullptr)
+			DeleteObject(bitmap);
+		if (dc != nullptr)
+			DeleteDC(dc);
+		if (!g_big.ready)
+			say("Frame Warp: the big counter could not be painted; it is not shown");
+	});
+	return g_big.ready;
+}
+
+// What the big counter says: the frames a second (the game's own and the pictures shown apart, where frame generation
+// or the extra frames make more of them), and the mouse's delay as it is now, one number. How many rows.
+struct BigRow
+{
+	int name = 0, value = -1;
+	bool unit = false;
+};
+static int big_rows(BigRow rows[3])
+{
+	const bool on = g_on.load() && !g_gave_up.load();
+	const auto whole = [](float number) { return number > 0 ? static_cast<int>(number + 0.5f) : 0; };
+	const int presents = whole(g_fps_base.load());
+	int count = 0;
+	// (While the menu's frame generation runs: the two rows always, so that they do not come and go.)
+	if (g_fg_test.load(std::memory_order_relaxed) != 0 && g_dlssg_asked.load() != 0)
+	{
+		rows[count++] = {NAME_BASE, whole(g_fps_game.load()), false};
+		rows[count++] = {NAME_GEN, presents, false};
+	}
+	else if (on && g_extra_fps.load() > 0 && g_over_showing.load())
+	{
+		rows[count++] = {NAME_BASE, presents, false};
+		rows[count++] = {NAME_SHOWN, whole(g_fps_shown.load()), false};
+	}
+	else
+		rows[count++] = {NAME_FPS, presents, false};
+	const float delay = g_osd_game_ms.load(), warp = g_osd_warp_ms.load();
+	const uint64_t warped_at = g_osd_warp_at_us.load();
+	const bool warping = on && warped_at != 0 && now_us() - warped_at < 1500000;
+	rows[count++] = {NAME_LATENCY, delay > 0 ? whole(warping ? warp : delay) : -1, true};
+	return count;
+}
+static int big_height(int count)
+{
+	return BIG_PAD_Y * 2 + count * g_big.row + 4;
+}
+// Each piece and where its top left corner goes: the word on the left, the number's digits up to a line on the right,
+// "ms" after that line.
+template <class Put>
+static void big_compose(const BigRow *rows, int count, Put &&put)
+{
+	const int right = g_big.width - BIG_PAD_X - g_big.ms.w - BIG_UNIT_GAP;
+	for (int i = 0; i < count; i++)
+	{
+		const int y = BIG_PAD_Y + i * g_big.row, word_y = y + g_big.value_ascent - g_big.name_ascent;
+		put(g_big.names[rows[i].name], BIG_PAD_X, word_y);
+		if (rows[i].value < 0)
+		{
+			put(g_big.dash, right - 2 * g_big.cell, y);
+			put(g_big.dash, right - g_big.cell, y);
+		}
+		else
+		{
+			int value = std::min(rows[i].value, 9999), x = right;
+			do
+			{
+				x -= g_big.cell;
+				put(g_big.digit[value % 10], x, y);
+				value /= 10;
+			} while (value != 0);
+		}
+		if (rows[i].unit)
+			put(g_big.ms, right + BIG_UNIT_GAP, word_y);
+	}
+}
 
 struct Screen
 {
@@ -3171,7 +3372,10 @@ struct Screen
 	ComPtr<IDXGISwapChain3> chain;
 	ComPtr<ID3D12Resource> buffers[3], output, label;
 	uint32_t *label_map = nullptr;
-	int label_base = -1, label_shown = -1;
+	// What is written in it, and how much of it that takes (none: nothing is shown).
+	wchar_t label_text[160] = {};
+	UINT label_size[2] = {};
+	bool label_big = false;
 	uint32_t width = 0, height = 0;
 	DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 	bool tearing = false, visible = false, failed = false;
@@ -3207,7 +3411,39 @@ static ComPtr<IDXGIFactory2> windows_factory()
 // (Only while the card has nothing of the layer's in hand: it copies from this buffer.)
 static void label_write(Screen &screen, int base, int shown)
 {
-	if (screen.label_map == nullptr || (base == screen.label_base && shown == screen.label_shown))
+	if (screen.label_map == nullptr)
+		return;
+	const bool ten = screen.format == DXGI_FORMAT_R10G10B10A2_UNORM;
+	const auto stored = [ten](uint32_t red, uint32_t green, uint32_t blue) {
+		return ten ? (red * 720 / 255) | ((green * 720 / 255) << 10) | ((blue * 720 / 255) << 20) | 0xC0000000u : red | (green << 8) | (blue << 16) | 0xFF000000u;
+	};
+	wchar_t all[160];
+	if (g_osd_big.load(std::memory_order_relaxed) && big_ready())
+	{
+		BigRow rows[3];
+		const int count = big_rows(rows);
+		swprintf_s(all, L"B|%d|%d:%d|%d:%d|%d:%d", count, rows[0].name, rows[0].value, rows[1].name, rows[1].value, rows[2].name, rows[2].value);
+		if (wcscmp(all, screen.label_text) == 0)
+			return;
+		static std::vector<uint32_t> canvas(LABEL_WIDTH * LABEL_HEIGHT);
+		std::fill(canvas.begin(), canvas.end(), 0xFF000000u);
+		big_compose(rows, count, [](const Piece &piece, int x, int y) {
+			const int wide = std::min(piece.w, static_cast<int>(LABEL_WIDTH) - x);
+			for (int row = 0; row < piece.h && x >= 0 && wide > 0; row++)
+				if (y + row >= 0 && y + row < static_cast<int>(LABEL_HEIGHT))
+					memcpy(&canvas[(y + row) * LABEL_WIDTH + x], &g_big.pixels[(piece.y + row) * ATLAS_WIDTH + piece.x], static_cast<size_t>(wide) * 4);
+		});
+		for (UINT i = 0; i < LABEL_WIDTH * LABEL_HEIGHT; i++)
+			screen.label_map[i] = stored(canvas[i] & 255, (canvas[i] >> 8) & 255, (canvas[i] >> 16) & 255);
+		wcscpy_s(screen.label_text, all);
+		screen.label_big = true;
+		screen.label_size[0] = static_cast<UINT>(g_big.width);
+		screen.label_size[1] = std::min<UINT>(LABEL_HEIGHT, static_cast<UINT>(big_height(count)));
+		return;
+	}
+	const bool hidden = g_osd_hide.load(std::memory_order_relaxed);
+	swprintf_s(all, L"S|%d|%d|%d", hidden ? 1 : 0, base, shown);
+	if (wcscmp(all, screen.label_text) == 0)
 		return;
 	static HDC dc = nullptr;
 	static uint32_t *bits = nullptr;
@@ -3218,8 +3454,8 @@ static void label_write(Screen &screen, int base, int shown)
 		dc = CreateCompatibleDC(nullptr);
 		BITMAPINFO info = {};
 		info.bmiHeader.biSize = sizeof(info.bmiHeader);
-		info.bmiHeader.biWidth = LABEL_WIDTH;
-		info.bmiHeader.biHeight = -static_cast<LONG>(LABEL_HEIGHT);
+		info.bmiHeader.biWidth = LABEL_SMALL_WIDTH;
+		info.bmiHeader.biHeight = -static_cast<LONG>(LABEL_SMALL_HEIGHT);
 		info.bmiHeader.biPlanes = 1;
 		info.bmiHeader.biBitCount = 32;
 		info.bmiHeader.biCompression = BI_RGB;
@@ -3238,21 +3474,25 @@ static void label_write(Screen &screen, int base, int shown)
 	}
 	if (bits == nullptr)
 		return;
-	screen.label_base = base;
-	screen.label_shown = shown;
-	memset(bits, 0, LABEL_WIDTH * LABEL_HEIGHT * 4);
+	wcscpy_s(screen.label_text, all);
+	screen.label_big = false;
+	screen.label_size[0] = hidden ? 0 : LABEL_SMALL_WIDTH;
+	screen.label_size[1] = hidden ? 0 : LABEL_SMALL_HEIGHT;
+	if (hidden)
+		return;
+	memset(bits, 0, LABEL_SMALL_WIDTH * LABEL_SMALL_HEIGHT * 4);
 	wchar_t text[48];
 	int length = swprintf_s(text, L"Base fps   %4d", base);
 	TextOutW(dc, 10, 3, text, length);
 	length = swprintf_s(text, L"Shown fps  %4d", shown);
 	TextOutW(dc, 10, 25, text, length);
 	GdiFlush();
-	const bool ten = screen.format == DXGI_FORMAT_R10G10B10A2_UNORM;
-	for (UINT i = 0; i < LABEL_WIDTH * LABEL_HEIGHT; i++)
-	{
-		const uint32_t red = (bits[i] >> 16) & 255, green = (bits[i] >> 8) & 255, blue = bits[i] & 255;
-		screen.label_map[i] = ten ? (red * 720 / 255) | ((green * 720 / 255) << 10) | ((blue * 720 / 255) << 20) | 0xC0000000u : red | (green << 8) | (blue << 16) | 0xFF000000u;
-	}
+	for (UINT y = 0; y < LABEL_SMALL_HEIGHT; y++)
+		for (UINT x = 0; x < LABEL_SMALL_WIDTH; x++)
+		{
+			const uint32_t one = bits[y * LABEL_SMALL_WIDTH + x];
+			screen.label_map[y * LABEL_WIDTH + x] = stored((one >> 16) & 255, (one >> 8) & 255, one & 255);
+		}
 }
 
 // A window over the game's and a swap chain in it, for pictures of this size. (The add-on's own thread.)
@@ -3278,7 +3518,8 @@ static bool screen_make(Screen &screen, const Taken &like, HANDLE done)
 	screen.output.Reset();
 	screen.label.Reset();
 	screen.label_map = nullptr;
-	screen.label_base = screen.label_shown = -1;
+	screen.label_text[0] = 0;
+	screen.label_size[0] = screen.label_size[1] = 0;
 	screen.failed = true;
 	if (screen.window == nullptr)
 	{
@@ -3428,7 +3669,7 @@ static bool over_draw(Screen &screen, Taken &taken, bool fresh, uint64_t now, fl
 		barriers[1] = transition(from, REST, D3D12_RESOURCE_STATE_COPY_SOURCE);
 		list->ResourceBarrier(warped ? 1 : 2, barriers);
 		list->CopyResource(back, from);
-		if (screen.label_map != nullptr && screen.label_base >= 0 && screen.width >= LABEL_WIDTH + 32 && screen.height >= LABEL_HEIGHT + 32)
+		if (screen.label_map != nullptr && screen.label_size[0] != 0 && screen.width >= LABEL_WIDTH + 64 && screen.height >= LABEL_HEIGHT + 64)
 		{
 			D3D12_TEXTURE_COPY_LOCATION to = {}, source = {};
 			to.pResource = back;
@@ -3436,11 +3677,12 @@ static bool over_draw(Screen &screen, Taken &taken, bool fresh, uint64_t now, fl
 			source.pResource = screen.label.Get();
 			source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
 			source.PlacedFootprint.Footprint.Format = screen.format;
-			source.PlacedFootprint.Footprint.Width = LABEL_WIDTH;
-			source.PlacedFootprint.Footprint.Height = LABEL_HEIGHT;
+			source.PlacedFootprint.Footprint.Width = screen.label_size[0];
+			source.PlacedFootprint.Footprint.Height = screen.label_size[1];
 			source.PlacedFootprint.Footprint.Depth = 1;
 			source.PlacedFootprint.Footprint.RowPitch = LABEL_WIDTH * 4;
-			list->CopyTextureRegion(&to, (screen.width - LABEL_WIDTH) / 2, 8, 0, &source, nullptr);
+			// (The small one in the middle of the top; the big one in the top left corner, where ReShade draws it on the game's own frames.)
+			list->CopyTextureRegion(&to, screen.label_big ? 24 : (screen.width - screen.label_size[0]) / 2, screen.label_big ? 24 : 8, 0, &source, nullptr);
 		}
 		barriers[0] = transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
 		barriers[1] = transition(from, D3D12_RESOURCE_STATE_COPY_SOURCE, REST);
@@ -3845,8 +4087,9 @@ static void line(uint64_t presents)
 		for (int i = 0; i < 8; i++)
 			sizes[i] = g_fg_sizes[i].exchange(0);
 		say("Frame Warp frame generation: of the game's frames, %u were shown as 1 picture, %u as 2, %u as 3, %u as 4, %u as 5, %u as 6 and %u as more; "
-			"asked for: %d pictures to a frame (0: what the game asks), at most %u; the HUD was left where it is on %llu pictures frame generation made",
-			sizes[1], sizes[2], sizes[3], sizes[4], sizes[5], sizes[6], sizes[7], g_fg_mult.load(), g_fg_most.load() + 1, g_fg.unhud.exchange(0));
+			"asked for: %d pictures to a frame (0: what the game asks), at most %u; the HUD was left where it is on %llu pictures frame generation made; "
+			"%llu pictures came while that number did not hold, and none of those was taken for the game's own",
+			sizes[1], sizes[2], sizes[3], sizes[4], sizes[5], sizes[6], sizes[7], g_fg_mult.load(), g_fg_most.load() + 1, g_fg.unhud.exchange(0), g_fg.unsure.exchange(0));
 		say("Frame Warp frame generation: experiment %d, a frame %.2f ms (the game asks for mode %u); %llu presents were the first of one of the game's frames "
 			"(thread %u) and %llu were the same frame again (thread %u), %.2f ms after the first on average (at most %.2f); warped: %llu "
 			"pictures that frame generation made and %llu of the game's own",
@@ -4257,7 +4500,13 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		scene = g_scenes[index & 3].index == index ? g_scenes[index & 3].picture : nullptr;
 		LeaveCriticalSection(&g_lock);
 	}
-	bool have[2] = {scene != nullptr && !generated && !beyond, g_present_ui != nullptr && fg < 2};
+	// (While the count of pictures to a frame does not hold, no picture is taken for the game's own: taken wrongly, a
+	// picture frame generation made would be warped with another frame's picture without the HUD, and the two do not
+	// agree anywhere. It is handled as one that may be either.)
+	const bool unsure = fg >= 2 && g_fg_steady < 2;
+	if (unsure)
+		g_fg.unsure++;
+	bool have[2] = {scene != nullptr && !generated && !beyond && !unsure, g_present_ui != nullptr && fg < 2};
 	for (int i = 0; i < 2; i++)
 	{
 		if (!have[i])
@@ -4289,7 +4538,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	if (worked_out && !cover_objects(desc.Width, desc.Height))
 		hud = false;
 	// (A picture frame generation made: the HUD of the game's frame before it, or of one not long before, is taken off it.)
-	const bool unhud = !hud && (generated || beyond) && fg_hud_objects(written, desc.Width, desc.Height) && index - g_fg_apart_of - 1 < 4;
+	const bool unhud = !hud && (generated || beyond || unsure) && fg_hud_objects(written, desc.Width, desc.Height) && index - g_fg_apart_of - 1 < 4;
 	const bool left = hud || unhud;
 	if (left && !g_said_hud)
 		say("Frame Warp: the game hands over the frame without its HUD: the HUD is left out of the warp (its cover %s)",
@@ -4804,13 +5053,16 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 		g_present_again = index == last;
 		if (!g_present_again)
 		{
-			g_fg_size = first_us != 0 ? g_fg_place + 1 : 1;
+			const uint32_t size = first_us != 0 ? g_fg_place + 1 : 1;
+			g_fg_steady = size == g_fg_size ? std::min<uint32_t>(g_fg_steady + 1, 1000) : 0;
+			g_fg_size = size;
 			g_fg_sizes[std::min<uint32_t>(g_fg_size, 7)]++;
 			g_fg_place = 0;
 			if (first_us != 0 && at - first_us > 2000 && at - first_us < 100000)
 				g_fg_frame_us = g_fg_frame_us == 0 ? at - first_us : (g_fg_frame_us * 7 + (at - first_us)) / 8;
 			first_us = at;
 			g_fg.first++;
+			g_game_frames++;
 			g_fg.first_thread = GetCurrentThreadId();
 		}
 		else
@@ -4909,19 +5161,21 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 				"5: the layer a small square, 6: the layer hidden, 7: the game's frames not held back, 0: no test)", test);
 	}
 	{
-		static uint64_t since = 0, presents_then = 0, shown_then = 0;
-		const uint64_t now = now_us(), presents = g_presents.load(std::memory_order_relaxed), shown = g_over.presents.load();
+		static uint64_t since = 0, presents_then = 0, shown_then = 0, first_then = 0;
+		const uint64_t now = now_us(), presents = g_presents.load(std::memory_order_relaxed), shown = g_over.presents.load(), first = g_game_frames.load();
 		if (since == 0 || now - since >= 1000000)
 		{
 			if (since != 0)
 			{
 				const float base = (presents - presents_then) * 1e6f / (now - since);
 				g_fps_base.store(base);
+				g_fps_game.store((first - first_then) * 1e6f / (now - since));
 				g_fps_shown.store(g_over_showing.load() ? (shown - shown_then) * 1e6f / (now - since) : base);
 			}
 			since = now;
 			presents_then = presents;
 			shown_then = shown;
+			first_then = first;
 		}
 	}
 	// While the layer is shown, the game's frame is not handed on before the card has the one before done (see g_layer_test).
@@ -4959,12 +5213,82 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 		SetEvent(g_sent_event);
 }
 
+// The big counter on the game's own frames: the picture of its pieces as a texture of ReShade's (made once for a
+// device), and a black window of ReShade's in the top left corner with the pieces put in it.
+static reshade::api::device *g_big_device = nullptr;
+static reshade::api::resource g_big_texture = {};
+static reshade::api::resource_view g_big_view = {};
+
+static void on_destroy_device(reshade::api::device *device)
+{
+	// (Its textures go with it.)
+	if (device == g_big_device)
+	{
+		g_big_device = nullptr;
+		g_big_texture = {};
+		g_big_view = {};
+	}
+}
+
+static void draw_big(reshade::api::effect_runtime *runtime)
+{
+	if (runtime == nullptr || !big_ready())
+		return;
+	reshade::api::device *const device = runtime->get_device();
+	if (device != g_big_device)
+	{
+		g_big_device = device;
+		g_big_texture = {};
+		g_big_view = {};
+		reshade::api::subresource_data data = {};
+		data.data = g_big.pixels.data();
+		data.row_pitch = ATLAS_WIDTH * 4;
+		data.slice_pitch = ATLAS_WIDTH * ATLAS_HEIGHT * 4;
+		if (!device->create_resource(reshade::api::resource_desc(ATLAS_WIDTH, ATLAS_HEIGHT, 1, 1, reshade::api::format::r8g8b8a8_unorm, 1, reshade::api::memory_heap::default_,
+					reshade::api::resource_usage::shader_resource),
+				&data, reshade::api::resource_usage::shader_resource, &g_big_texture) ||
+			!device->create_resource_view(g_big_texture, reshade::api::resource_usage::shader_resource,
+				reshade::api::resource_view_desc(reshade::api::format::r8g8b8a8_unorm, 0, 1, 0, 1), &g_big_view))
+		{
+			g_big_view = {};
+			say("Frame Warp: the big counter's picture could not be handed to ReShade; it is not shown");
+		}
+	}
+	if (g_big_view.handle == 0)
+		return;
+	BigRow rows[3];
+	const int count = big_rows(rows);
+	ImGui::SetNextWindowPos(ImVec2(24, 24), ImGuiCond_Always, ImVec2(0, 0));
+	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(g_big.width), static_cast<float>(big_height(count))), ImGuiCond_Always);
+	ImGui::SetNextWindowBgAlpha(1.0f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 1));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+	if (ImGui::Begin("##framewarp-big", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |
+			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove))
+		big_compose(rows, count, [](const Piece &piece, int x, int y) {
+			ImGui::SetCursorPos(ImVec2(static_cast<float>(x), static_cast<float>(y)));
+			ImGui::Image(ImTextureRef(static_cast<ImTextureID>(g_big_view.handle)), ImVec2(static_cast<float>(piece.w), static_cast<float>(piece.h)),
+				ImVec2(static_cast<float>(piece.x) / ATLAS_WIDTH, static_cast<float>(piece.y) / ATLAS_HEIGHT),
+				ImVec2(static_cast<float>(piece.x + piece.w) / ATLAS_WIDTH, static_cast<float>(piece.y + piece.h) / ATLAS_HEIGHT));
+		});
+	ImGui::End();
+	ImGui::PopStyleVar(4);
+	ImGui::PopStyleColor(1);
+}
+
 // The counter on screen (drawn by ReShade after the warp, so it is not warped).
-static void draw_counter(reshade::api::effect_runtime *)
+static void draw_counter(reshade::api::effect_runtime *runtime)
 {
 	const bool on = g_on.load() && !g_gave_up.load();
 	// (ReShade draws this on the game's frames, which are under the add-on's own layer while that is shown: the two numbers are written on the layer then.)
 	if (on && g_extra_fps.load() > 0 && g_over_showing.load())
+		return;
+	if (g_osd_big.load())
+		draw_big(runtime);
+	if (g_osd_hide.load())
 		return;
 	ImGui::Text("Base fps: %.0f", g_fps_base.load());
 	ImGui::Text("Shown fps: %.0f", g_fps_shown.load());
@@ -5104,6 +5428,20 @@ static void draw_settings(reshade::api::effect_runtime *)
 		tip("Switches draw ahead off and back on at the value it had.");
 	}
 	ImGui::TextUnformatted("No extra frames while any of the first three is on.");
+	bool hide = g_osd_hide.load();
+	if (ImGui::Checkbox("Hide the small counters", &hide))
+	{
+		g_osd_hide.store(hide);
+		reshade::set_config_value(nullptr, "FrameWarp", "HideCounters", hide ? 1 : 0);
+	}
+	tip("Hides the fps and mouse delay lines ReShade draws, and the fps box of the extra frames.");
+	bool big = g_osd_big.load();
+	if (ImGui::Checkbox("Big fps and latency", &big))
+	{
+		g_osd_big.store(big);
+		reshade::set_config_value(nullptr, "FrameWarp", "BigCounter", big ? 1 : 0);
+	}
+	tip("A big black box in the top left corner: fps and latency. Base and generated fps apart while frame generation runs.");
 	bool record = g_rec.load();
 	if (ImGui::Checkbox("Record mouse and frames (3 min)", &record))
 		g_rec.store(record);
@@ -5155,6 +5493,7 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 		return false;
 	reshade::register_event<reshade::addon_event::init_swapchain>(on_init_swapchain);
 	reshade::register_event<reshade::addon_event::destroy_swapchain>(on_destroy_swapchain);
+	reshade::register_event<reshade::addon_event::destroy_device>(on_destroy_device);
 	reshade::register_event<reshade::addon_event::present>(on_present);
 	reshade::register_event<reshade::addon_event::init_command_list>(on_init_command_list);
 	reshade::register_overlay("OSD", draw_counter);
@@ -5163,6 +5502,11 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	if (reshade::get_config_value(nullptr, "FrameWarp", "Movement", move))
 		g_move.store(move);
 	int extra = 0;
+	int counters = 0;
+	if (reshade::get_config_value(nullptr, "FrameWarp", "HideCounters", counters))
+		g_osd_hide.store(counters != 0);
+	if (reshade::get_config_value(nullptr, "FrameWarp", "BigCounter", counters))
+		g_osd_big.store(counters != 0);
 	if (reshade::get_config_value(nullptr, "FrameWarp", "ExtraFps", extra))
 		g_extra_fps.store(std::clamp(extra, 0, EXTRA_MOST + 1));
 	int delay = 0;

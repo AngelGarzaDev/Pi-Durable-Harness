@@ -131,7 +131,7 @@ In Cyberpunk's graphics settings:
 - **DLSS on** (any mode, DLAA included). The add-on takes the frame's depth when the game runs DLSS.
 - **DLSS Frame Generation on.** The game only hands over the picture without its HUD while this is on. Unless you tick Frame generation in the add-on's menu, the add-on passes the setting on to Streamline as "off" and no frames are generated; the switch just has to be on in the game's menu.
 
-Then play. **F10** switches the warp on and off (a high beep: on, a low one: off). A small counter drawn by ReShade shows the mouse delay with and without the warp, and the fps.
+Then play. **F10** switches the warp on and off (a high beep: on, a low one: off). A small counter drawn by ReShade shows the mouse delay with and without the warp, and the fps. Advanced can hide it and show a big one in its place.
 
 The warp only runs while the mouse turns a first-person camera. The add-on measures, all the time, how far one mouse count turns the game's camera, and warps a frame only while those measurements predict the game's next camera. Whenever they do not (menus, for one), the frame is shown as the game made it. Only the mouse is followed; a controller is not.
 
@@ -231,11 +231,12 @@ Known problems:
 - Movement is not in the warp of generated pictures.
 - Parts of the HUD that change every frame, the minimap while turning for one, may leave a faint ghost on generated pictures.
 - At 6x about 3 in 100 of the game's frames were counted as five pictures and the next as seven, so now and then one picture is warped from the wrong point between two cameras.
+- When the card cannot hold the multiplier, frame generation drops pictures and the number to a frame changes from frame to frame (in one log at 6x: 1, 5 and 6 mixed, at a base of 53 to 60 fps). The add-on tells the game's own picture by counting, so up to v0.2.0 it then took the wrong one and the whole picture broke up into ghosts. Since v0.3.0 no picture is taken for the game's own while the number does not hold. That is reasoned from the log and not yet seen at 6x in the game. A lower multiplier that holds is the better choice either way.
 - Input delay works with it, but that has not been checked in the game since it was last changed.
 
 ## Looking at the warp itself
 
-The Advanced part of the menu is for seeing what the warp does, not for play. It is new and little tested. None of it is kept after a restart, and there are no extra frames while any of the first three is on.
+The Advanced part of the menu is for seeing what the warp does, not for play. It is new and little tested. Only the two counter settings are kept after a restart, and there are no extra frames while any of the first three is on.
 
 | Setting | What it does |
 |---|---|
@@ -243,6 +244,8 @@ The Advanced part of the menu is for seeing what the warp does, not for play. It
 | Zoom out | 0 to 70 degrees. Only the warp's aimed camera sees wider, so the frame sits inside the screen and its edges show |
 | Black where nothing is warped | NVIDIA's runtime leaves the old pixel where it has nothing to warp, which cannot be told from picture. This draws those pixels black. It comes on with the two above, and can be ticked alone while you play |
 | Draw ahead on | Draw ahead off, and back on at the value it had |
+| Hide the small counters | The small counter is not drawn |
+| Big fps and latency | A black box at the top left with the fps and the latency in large figures. The latency is how old the camera turn on screen is: with the warp while it is warping, the game's own when it is not. With Frame generation at work it shows the base fps and the frame generation fps apart; with extra frames, the base fps and the fps shown |
 | Record mouse and frames (3 min) | See [Draw ahead](#draw-ahead) |
 
 Turning alone only uncovers the edges of the screen. Holes inside the picture come from the camera moving, when near things shift further than what is behind them, and from what is left out of the warp: the gun and the HUD stay put while the world behind them moves.
