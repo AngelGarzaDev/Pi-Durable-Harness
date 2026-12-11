@@ -1,5 +1,5 @@
-// Chat footer statistics (pure formatting, Pi-Agent style): cumulative token arrows, cache hit rate,
-// cost, context fill, and the last response's output tok/s. Zero-valued parts are omitted; nothing is
+// Chat footer statistics (pure formatting, Pi-Agent style): cumulative tokens in/out/cached/cache stored,
+// cache hit rate, cost, context fill, and the last response's output tokens/s. Zero-valued parts are omitted; nothing is
 // shown for a chat with no usage yet. The cache hit rate is cumulative over the chat's billed totals
 // (cacheRead / prompt tokens), like Pi Agent's /session view — its footer CH is the latest message only,
 // which jumps around too much here. The tok/s is likewise the newest completed response only (the server
@@ -58,21 +58,23 @@ export function contextLevel(s) {
  * contextTokens, contextLimit, contextWindow, nudgeGentle, nudgeEmergency, outputTps,
  * lastOutputTokens, lastDurationMs}), or null when there is nothing to show. Context % is against the
  * chat's context limit (the operative cap here), not the model window, and the limit is shown right
- * after the % (`ctx 6.2% of 200k`). `segments` splits the text so the caller can colour just the
- * percentage: [{text}, {text: "ctx "}, {text: "6.2%", level}, {text: " of 200k"}].
+ * after the % (`Context 6.2% of 200k`). `segments` splits the text so the caller can colour just the
+ * percentage: [{text}, {text: "Context "}, {text: "6.2%", level}, {text: " of 200k"}]. The `level` stays
+ * on the %-only segment (app.js showChatStats turns just that segment into the coloured span), so the
+ * plain "Context" word lives in the preceding segment rather than widening the coloured one.
  */
 export function chatStatsText(s) {
 	if (!s || typeof s !== "object") return null;
 	const parts = [];
-	if (s.input > 0) parts.push(`↑${formatTokens(s.input)}`);
-	if (s.output > 0) parts.push(`↓${formatTokens(s.output)}`);
-	if (s.cacheRead > 0) parts.push(`R${formatTokens(s.cacheRead)}`);
-	if (s.cacheWrite > 0) parts.push(`W${formatTokens(s.cacheWrite)}`);
+	if (s.input > 0) parts.push(`${formatTokens(s.input)} in`);
+	if (s.output > 0) parts.push(`${formatTokens(s.output)} out`);
+	if (s.cacheRead > 0) parts.push(`${formatTokens(s.cacheRead)} cached`);
+	if (s.cacheWrite > 0) parts.push(`${formatTokens(s.cacheWrite)} cache stored`);
 	const rate = cacheHitRate(s);
-	if (rate !== null) parts.push(`CH${rate.toFixed(1)}%`);
+	if (rate !== null) parts.push(`Cache hit ${rate.toFixed(1)}%`);
 	if (s.costUsd > 0) parts.push(`$${Number(s.costUsd).toFixed(3)}`);
 	const tps = formatTps(s.outputTps);
-	if (tps !== null) parts.push(`${tps} tok/s`);
+	if (tps !== null) parts.push(`${tps} tokens/s`);
 	const hasContext = typeof s.contextTokens === "number" && s.contextLimit > 0;
 	const pct = hasContext ? `${((100 * s.contextTokens) / s.contextLimit).toFixed(1)}%` : null;
 	const level = hasContext ? contextLevel(s) : null;
@@ -96,7 +98,7 @@ export function chatStatsText(s) {
 	if (parts.length) segments.push({ text: parts.join(" ") });
 	if (hasContext) {
 		if (segments.length) segments.push({ text: " " });
-		segments.push({ text: "ctx " });
+		segments.push({ text: "Context " });
 		segments.push(level ? { text: pct, level } : { text: pct });
 		segments.push({ text: ` of ${formatTokens(s.contextLimit)}` });
 	}

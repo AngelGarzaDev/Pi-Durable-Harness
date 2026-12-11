@@ -179,14 +179,15 @@ test("chatStatsText renders the Pi-style parts and omits zero ones", () => {
 		contextTokens: 12_400, contextLimit: 200_000, contextWindow: 1_000_000,
 	});
 	assert.ok(shown);
-	assert.match(shown.text, /↑1\.2k/);
-	assert.match(shown.text, /↓300/);
-	assert.match(shown.text, /R450/);
-	assert.match(shown.text, /W120/);
+	assert.match(shown.text, /1\.2k in/);
+	assert.match(shown.text, /300 out/);
+	assert.match(shown.text, /450 cached/);
+	assert.match(shown.text, /120 cache stored/);
 	// 450 / (1234+450+120) = 24.9%
-	assert.match(shown.text, /CH24\.9%/);
+	assert.match(shown.text, /Cache hit 24\.9%/);
 	assert.match(shown.text, /\$0\.420/);
-	assert.match(shown.text, /ctx 6\.2% of 200k/);
+	assert.match(shown.text, /Context 6\.2% of 200k/);
+	assert.doesNotMatch(shown.text, /↑|↓|\bR\d|\bW\d|\bCH\d/, "no cryptic tokens in the visible text");
 	// No nudge thresholds in this payload: the % is shown with its max but coloured at no level.
 	assert.equal(shown.contextLevel, null);
 	assert.deepEqual(shown.segments.at(-2), { text: "6.2%" });
@@ -205,7 +206,7 @@ test("chatStatsText appends tok/s after cost and explains it in the tooltip", ()
 		outputTps: 42.4, lastOutputTokens: 212, lastDurationMs: 5000,
 	});
 	assert.ok(shown);
-	assert.match(shown.text, /\$0\.010 42 tok\/s ctx 50\.0% of 100k/);
+	assert.match(shown.text, /\$0\.010 42 tokens\/s Context 50\.0% of 100k/);
 	assert.match(shown.title, /Last response 212 tok in 5\.0s · 42 tok\/s/);
 });
 
@@ -215,7 +216,7 @@ test("chatStatsText keeps a bare tok/s tooltip when the detail fields are absent
 		contextTokens: null, contextLimit: 100_000, contextWindow: 0, outputTps: 12.2,
 	});
 	assert.ok(shown);
-	assert.match(shown.text, /12 tok\/s$/);
+	assert.match(shown.text, /12 tokens\/s$/);
 	assert.match(shown.title, /Last response 12 tok\/s$/);
 });
 
@@ -224,7 +225,7 @@ test("chatStatsText shows nothing until there is usage or context", () => {
 	assert.equal(chatStatsText(undefined), null);
 	assert.equal(chatStatsText({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, contextTokens: null, contextLimit: 100_000, contextWindow: 0 }), null);
 	const onlyCtx = chatStatsText({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0, contextTokens: 5000, contextLimit: 100_000, contextWindow: 0 });
-	assert.equal(onlyCtx?.text, "ctx 5.0% of 100k");
+	assert.equal(onlyCtx?.text, "Context 5.0% of 100k");
 });
 
 test("contextLevel follows the nudge thresholds in the payload, boundaries included", () => {
@@ -251,8 +252,9 @@ test("chatStatsText colours only the percentage segment, by the payload's nudge 
 	assert.ok(gentle);
 	assert.equal(gentle.contextLevel, "gentle");
 	assert.equal(gentle.contextPercent, "70.0%");
-	assert.match(gentle.text, /ctx 70\.0% of 100k$/);
-	assert.deepEqual(gentle.segments.find((seg: { level?: string }) => seg.level), { text: "70.0%", level: "gentle" });
+	assert.match(gentle.text, /Context 70\.0% of 100k$/);
+	assert.deepEqual(gentle.segments.find((seg: { level?: string }) => seg.level), { text: "70.0%", level: "gentle" }, "level stays on the %-only segment, so only it is coloured");
+	assert.deepEqual(gentle.segments.at(-3), { text: "Context " }, "the plain Context word is the preceding, unlevelled segment");
 	assert.deepEqual(gentle.segments.at(-1), { text: " of 100k" }, "the max sits next to the %, itself uncoloured");
 	const emergency = chatStatsText({ ...base, contextTokens: 95_000 });
 	assert.equal(emergency?.contextLevel, "emergency");

@@ -55,6 +55,30 @@ test("per-chat settings live in Chat options, not under the box", () => {
 	assert.ok(!actions.includes('id="review"'), "review left the actions row");
 });
 
+test("the needs-you strips sit in the dock above the composer, with notice and working outside it", () => {
+	const dockStart = html.indexOf('<div id="dock"');
+	assert.ok(dockStart > 0, "the dock exists");
+	const dock = html.slice(dockStart, html.indexOf('<form id="f"'));
+	for (const id of ["dockhead", "pushes", "questions", "queued", "subagents"])
+		assert.ok(dock.includes(`id="${id}"`), `#${id} is inside the dock`);
+	const order = ["dockhead", "pushes", "questions", "queued", "subagents"].map((id) => dock.indexOf(`id="${id}"`));
+	assert.deepEqual([...order].sort((a, b) => a - b), order, "dock strips are in dockhead, pushes, questions, queued, subagents order");
+	assert.ok(!dock.includes('id="notice"'), "notice stays outside the dock");
+	assert.ok(!dock.includes('id="working"'), "the working line stays outside the dock");
+	assert.ok(html.indexOf('id="notice"') < dockStart && html.indexOf('id="working"') < dockStart, "notice and working sit above the dock");
+});
+
+test("quick chips sit in the composer bar between the text box and its tools", () => {
+	for (const [id, label] of [["chip-review", "Review"], ["chip-keepgoing", "Keep going"], ["chip-delegates", "Delegates"]] as const) {
+		assert.ok(bar.includes(`id="${id}"`), `#${id} is in the bar`);
+		assert.ok(bar.includes(`>${label}</button>`), `#${id} is labelled ${label}`);
+		assert.ok(bar.includes(`id="${id}" class="chip" aria-pressed="false"`), `#${id} starts unpressed`);
+	}
+	const order = ['id="msg"', 'id="chip-review"', 'id="chip-keepgoing"', 'id="chip-delegates"', 'class="bar-tools"'].map((s) => bar.indexOf(s));
+	assert.ok(order.every((n) => n >= 0), "text box, chips and tools are all in the bar");
+	assert.deepEqual([...order].sort((a, b) => a - b), order, "chips sit after the text box and before the bar tools");
+});
+
 test("the Compact and New context buttons are gone, and the token metrics sit at the right", () => {
 	for (const id of ["compact", "reset"])
 		assert.ok(!actions.includes(`id="${id}"`), `#${id} is no longer in the actions row`);

@@ -181,7 +181,8 @@ test("folder level: migration turns on each allowed chat's effective folder, de-
 test("the card choices: Allow always is an approval only, and a rejection never turns it on", () => {
 	const push = { taskId: 4, key: "k" };
 	const labels = PUSH_CHOICES.map(([label]) => label);
-	assert.ok(labels.includes("Allow always in this folder"), "the card grant now names the folder");
+	assert.deepEqual(labels, ["Push", "Push and stop asking in this folder", "Decline"], "plain-words labels; ids/values unchanged below");
+	assert.deepEqual(PUSH_CHOICES, [["Push", true, false], ["Push and stop asking in this folder", true, true], ["Decline", false, false]]);
 	assert.deepEqual(pushDecisionMessage(push, true, true), { type: "push-decide", taskId: 4, key: "k", approve: true, allowAlways: true });
 	assert.deepEqual(pushDecisionMessage(push, false, true), { type: "push-decide", taskId: 4, key: "k", approve: false, allowAlways: false });
 });

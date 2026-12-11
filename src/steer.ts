@@ -62,6 +62,19 @@ export function queuedMessages(docs: Record<string, unknown> | undefined): Queue
 }
 
 /**
+ * The full server-side text of the queued message with this submission id, or null when no queued
+ * item carries it. Used only by the server's `queued-steer-now` handler (Card 3C): the text resubmitted
+ * as a steer must be this full text — the client card preview is truncated to 280 chars and must never be
+ * resubmitted. Delegate reports carry no id (see above), so they are unreachable here by construction.
+ * Tolerates a non-array or odd entries without throwing.
+ */
+export function queuedSteerNowText(queued: QueuedMessage[], id: number): string | null {
+	if (!Array.isArray(queued)) return null;
+	const found = queued.find((q) => q?.id === id);
+	return found && typeof found.text === "string" ? found.text : null;
+}
+
+/**
  * True when a deliverable input is stranded in pi.inbox with no live run: deliverable inputs only
  * place at a boundary, and a run that failed (model error, turn limit) after the input queued
  * never reaches one — under pi-durable's default `afterFailedRun: "keep"` the failed run leaves

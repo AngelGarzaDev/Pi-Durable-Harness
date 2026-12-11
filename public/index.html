@@ -330,11 +330,20 @@
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
-  <div id="questions"></div>
-  <div id="queued"></div>
-  <div id="subagents" hidden></div>
+  <div id="dock" hidden>
+    <div id="dockhead" class="dock-head" hidden></div>
+    <div id="pushes"></div>
+    <div id="questions"></div>
+    <div id="queued"></div>
+    <div id="subagents" hidden></div>
+  </div>
   <form id="f" class="bar" autocomplete="off">
     <textarea id="msg" rows="1" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Message Pi Durable"></textarea>
+    <div class="chips">
+      <button type="button" id="chip-review" class="chip" aria-pressed="false">Review</button>
+      <button type="button" id="chip-keepgoing" class="chip" aria-pressed="false">Keep going</button>
+      <button type="button" id="chip-delegates" class="chip" aria-pressed="false">Delegates</button>
+    </div>
     <div class="bar-tools">
       <span class="attachwrap">
         <button type="button" id="attach" class="icon" aria-haspopup="menu" aria-expanded="false" aria-label="Attach" title="Upload a file or a whole folder to this chat's workspace folder. Its path is added to your message."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -349,11 +358,11 @@
       <span class="bar-gap"></span>
       <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
       <button type="button" id="stop" title="Abort the current answer">Stop</button>
-      <button id="send" class="icon" aria-label="Send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      <button id="send" class="icon" aria-label="Send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span id="sendlabel">Send</span></button>
     </div>
   </form>
   <div id="actions">
-    <span class="hint muted">Enter to send · Shift+Enter for a new line</span>
+    <span id="composerhint" class="hint muted">Enter to send · Shift+Enter for a new line</span>
     <span id="audiomsg" class="voicectl" role="status"></span>
     <span id="chatstats" class="muted" role="status"></span>
   </div>

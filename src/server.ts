@@ -11,7 +11,7 @@ import { workingLabel } from "./working.js";
 import { chatStats, type StatsEntry } from "./chat-stats.js";
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
-import { hasStrandedQueuedMessage, queuedMessages } from "./steer.js";
+import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -59,6 +59,8 @@ type ClientMessage =
 	| { type: "submit"; content: string; whenBusy?: "steer" | "followUp" }
 	// Delete one queued steer/follow-up (its pi.inbox submission id, as sent in the view's `queued` list).
 	| { type: "queued-delete"; id: number }
+	// Steer one queued message now: withdraw it and resubmit its full server-side text as a steer (Card 3C).
+	| { type: "queued-steer-now"; id: number }
 	// Voice (audio.cpp). audio is base64 of the browser clip; text is the reply to read aloud.
 	| { type: "voice-status" }
 	| { type: "voice-stt"; audio: string; mime?: string }
@@ -486,7 +488,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "turn-limit-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js", "delegate-view.js", "run-view.js", "event-view.js", "block-cache.js", "app.css", "vendor/fonts/inter-latin-wght-normal.woff2", "vendor/fonts/jetbrains-mono-latin-wght-normal.woff2"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "turn-limit-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js", "delegate-view.js", "run-view.js", "event-view.js", "block-cache.js", "dock-view.js", "app.css", "vendor/fonts/inter-latin-wght-normal.woff2", "vendor/fonts/jetbrains-mono-latin-wght-normal.woff2"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -1100,6 +1102,26 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const open = queuedMessages(watch?.value.docs);
 				if (!open.some((q) => q.id === msg.id)) return;
 				await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
+			} else if (msg.type === "queued-steer-now") {
+				// Steer one queued message now (Card 3C, D1: no native promote, so withdraw + resubmit). Only an id
+				// still queued in the chat open on this socket can be steered now, and the withdrawal is scoped to
+				// that chat, so a stale or foreign id can never touch another chat's message. An id that already
+				// landed between the card rendering and the click is a quiet no-op, exactly like queued-delete.
+				// The resubmitted payload is the full server-side queued text looked up by id below — never the
+				// client card preview, which is truncated to 280 chars and would lose the tail of the message.
+				// Abort-first ordering: the original submission is withdrawn first and the text is resubmitted
+				// only when that withdrawal reports "aborted"; "settled"/"not_found" means it already landed (or
+				// never existed here), and resubmitting then would deliver it twice. The accepted cost is the
+				// reverse race: if the resubmit itself throws after a successful abort, the message is lost —
+				// still better than a duplicate delivery. Unlike the submit handler above, there is deliberately
+				// no folder-rules refresh or title side effect here: the payload is an existing queued user
+				// message already admitted to this chat, not new user text typed at the composer.
+				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be steered now." });
+				const text = queuedSteerNowText(queuedMessages(watch?.value.docs), msg.id);
+				if (text === null) return;
+				const result = await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
+				if (result !== "aborted") return;
+				watchTurnLimit(active, await active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
 			} else if (msg.type === "abort") {
 				await active.abort(context);
 			} else if (msg.type === "fork") {

@@ -366,7 +366,11 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .entry-actions .speakbtn { margin: 0; }
 
 /* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
-#notice, #working, #questions, #queued, #subagents, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+#notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+/* Needs-you dock (Phase 3): wraps pushes/questions/queued/subagents under one heading; notice and working stay outside it. */
+#dock { margin-top: .3rem; }
+.dock-head { color: var(--muted); font-size: .8rem; font-weight: 600; margin: .4rem 0 .2rem; }
+#pushes:empty, #dockhead:empty { display: none; }
 #notice, .notice { color: #f5d88a; background: rgba(240, 198, 116, .08); border: 1px solid rgba(240, 198, 116, .25); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: .9rem; }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #0e1a2b; padding: .4rem .6rem; border-radius: var(--radius); }
@@ -374,8 +378,8 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .question.done { opacity: .55; }
 .queued-card { opacity: .85; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }
-.queued-actions { display: flex; margin-top: .45rem; }
-.queued-delete { padding: .2rem .55rem; font-size: .78rem; }
+.queued-actions { display: flex; gap: .35rem; margin-top: .45rem; }
+.queued-delete, .queued-steer-now { padding: .2rem .55rem; font-size: .78rem; }
 /* Running subagents above the composer: quiet indented lines under the open chat, like forked
    chats indented under their parent in the sidebar (#chats button.chat.child) — no card box.
    The indent icon is » (SUBAGENT_ICON in delegate-view.js), different from the fork ↳. */
@@ -418,6 +422,11 @@ form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 1
 #msg:focus { outline: none; border: 0; box-shadow: none; }
 #msg::placeholder { color: var(--faint); }
 .bar-tools { display: flex; align-items: center; gap: .3rem; }
+/* Composer quick chips (Phase 3): toggle the per-chat Review / Keep going / Delegates switches; aria-pressed mirrors the checkbox. */
+.chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.chips .chip { height: 1.7rem; padding: 0 .65rem; font-size: .78rem; background: none; color: var(--muted); }
+.chips .chip:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--ghost-hover); color: var(--text); }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .bar-gap { flex: 1; }
 #f button { height: 2.1rem; padding: 0 .75rem; border-radius: 999px; font-size: .88rem; }
 #f .icon { width: 2.1rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -431,6 +440,10 @@ form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 1
 #send:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
 /* Steer and Stop only make sense while a run is in progress: app.js sets body.busy from the server's working label. */
 body:not(.busy) #steer, body:not(.busy) #stop { display: none; }
+/* Phase 3: idle Send stays the round icon button; while busy it widens into a labelled Queue button (D4). */
+#sendlabel { display: none; }
+body.busy #send { width: auto; padding: 0 .8rem; gap: .3rem; }
+body.busy #sendlabel { display: inline; }
 .attachwrap { position: relative; display: inline-flex; }
 .attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
 #f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: 8px; border-color: transparent; background: none; text-align: left; white-space: nowrap; }
@@ -453,7 +466,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #top { padding: 0 .5rem 0 .9rem; }
   #top .ghost span, #chatsettings > summary span { display: none; }
   #transcript { min-height: 50vh; padding: 1rem .9rem; }
-  #notice, #working, #questions, #queued, #subagents, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   #actions .hint { display: none; }
   .keyrow input { width: 100%; }
