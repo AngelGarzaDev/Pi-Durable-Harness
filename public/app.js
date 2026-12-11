@@ -773,6 +773,7 @@ function handleMessage(e) {
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
+		showDelegates(msg.delegates);
 		showInternet(msg.internet);
 		showThinking(msg.thinking);
 		showChatStats(msg.stats);
@@ -1417,6 +1418,12 @@ const bcBox = document.getElementById("billioncontext");
 bcBox.onchange = () => ws.send(JSON.stringify({ type: "billioncontext", on: bcBox.checked }));
 function showBillionContext(on) {
 	bcBox.checked = on !== false;
+}
+// Delegates: per chat, off by default (server sends delegates with each view).
+const delegatesBox = document.getElementById("delegates");
+delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));
+function showDelegates(on) {
+	delegatesBox.checked = on === true;
 }
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
