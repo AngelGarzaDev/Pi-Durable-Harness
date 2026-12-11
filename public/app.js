@@ -8,6 +8,7 @@ import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
+import { SUBAGENT_TOOL_NAME, subagentRole, delegateCallInfo, delegateResultInfo, subagentCallBadge, subagentResultBadge, runningSubagentLine, subagentBannerText } from "./subagent-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
@@ -69,6 +70,9 @@ const titleEl = document.getElementById("title");
 const chatList = document.getElementById("chatlist");
 let openId = null;
 let mainChatId = null;
+// The open chat's subagent info ({role, parentId} from the server's open message), or null for an
+// ordinary chat. Set on every open; items() labels assistant rows with it, and the banner shows it.
+let openSubagent = null;
 // Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
 // saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
 // While a restore is pending, an `open` does not save: the server auto-opens the main chat on each
@@ -111,10 +115,22 @@ function items(entry) {
 			result.push({ cls: "user", label: "you", text: blockText(msg.content) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
-			result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text: blockText(msg.content), key: `${entry.id}:${result.length}` });
+			// A delegate result is a subagent's answer coming back: label and badge it as such (role,
+			// status and child chat from the result's details), with a button to open the subagent chat.
+			if (msg.toolName === SUBAGENT_TOOL_NAME) {
+				const info = delegateResultInfo(msg.details ?? msg.structuredOutput);
+				result.push({ cls: (msg.isError ? "tool-error" : "tool-result") + " tool-subagent", label: `subagent result${err}`, text: blockText(msg.content), key: `${entry.id}:${result.length}`, badge: subagentResultBadge(info), childId: info.childId });
+			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text: blockText(msg.content), key: `${entry.id}:${result.length}` });
 		} else {
 			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
-				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
+				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: openSubagent ? "subagent" : "claude", text: b.text, speak: true });
+				else if (b.type === "toolCall" && b.name === SUBAGENT_TOOL_NAME) {
+					// Spawning a subagent: say so in words (role + the task's first line) instead of raw JSON.
+					// The full arguments stay in the expandable body.
+					const info = delegateCallInfo(b.arguments);
+					const sumText = info.taskLine ? `${info.role ? info.role + ": " : ""}${info.taskLine}` : undefined;
+					result.push({ cls: "tool-call tool-subagent", label: "subagent call", text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, badge: subagentCallBadge(info), sumText });
+				}
 				else if (b.type === "toolCall") result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}` });
 			}
 		}
@@ -138,6 +154,62 @@ function showWorking(label) {
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
 	if (text) document.getElementById("workingtext").textContent = text;
+}
+
+// Running-subagents strip above the composer: one card per delegate call this chat is parked on
+// (server-sourced `subagents` on each view, from pi.live — never a local guess, so it cannot stick
+// after the subagent answers, times out or the chat switches). Each card opens that subagent's chat.
+const subagentsEl = document.getElementById("subagents");
+function renderRunningSubagents(subs) {
+	const list = Array.isArray(subs) ? subs : [];
+	subagentsEl.textContent = "";
+	subagentsEl.hidden = list.length === 0;
+	// The working line itself turns accent-coloured while a subagent is the thing being waited on.
+	document.getElementById("working").classList.toggle("working-subagents", list.length > 0);
+	for (const s of list) {
+		const card = document.createElement("div");
+		card.className = "subagent-card";
+		const badge = document.createElement("span");
+		badge.className = "subagent-running-badge";
+		badge.textContent = "SUBAGENT RUNNING";
+		const line = document.createElement("span");
+		line.className = "subagent-line";
+		line.textContent = runningSubagentLine(s);
+		card.append(badge, line);
+		const childId = s?.childId;
+		if (childId !== undefined && childId !== null && childId !== "") {
+			const openChild = document.createElement("button");
+			openChild.type = "button";
+			openChild.className = "subagent-open";
+			openChild.textContent = "Open subagent chat";
+			openChild.title = "Open the subagent's own chat while it runs (hidden from the sidebar)";
+			openChild.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: Number(childId) }));
+			card.appendChild(openChild);
+		}
+		subagentsEl.appendChild(card);
+	}
+}
+
+// Banner at the top of a child chat: this transcript belongs to a subagent, not to the parent chat
+// the user was reading. Shown/hidden from the server's `subagent` on the open message.
+function showSubagentBanner(info) {
+	const el = document.getElementById("subagentbanner");
+	el.textContent = "";
+	el.hidden = !info;
+	if (!info) return;
+	const text = document.createElement("span");
+	text.textContent = subagentBannerText(info);
+	el.appendChild(text);
+	const parentId = info.parentId;
+	if (parentId !== undefined && parentId !== null && parentId !== "") {
+		const back = document.createElement("button");
+		back.type = "button";
+		back.className = "subagent-back";
+		back.textContent = "Back to parent chat";
+		back.title = "Open the chat that delegated this subagent";
+		back.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: parentId }));
+		el.appendChild(back);
+	}
 }
 
 // Footer statistics under the composer (cost, tokens, cache hit rate, context fill), from the server's
@@ -376,18 +448,41 @@ function renderToolRow(it) {
 	kind.textContent = it.label;
 	const sum = document.createElement("span");
 	sum.className = "tool-sum";
-	sum.textContent = toolSummary(it.text);
+	sum.textContent = it.sumText ?? toolSummary(it.text);
+	const headParts = [kind, sum];
+	// A delegate row carries its SUBAGENT badge (role/status/child chat) so it cannot be mistaken
+	// for an ordinary tool call or result in this chat.
+	if (it.badge) {
+		const badge = document.createElement("span");
+		badge.className = "tool-subagent-badge";
+		badge.textContent = it.badge;
+		headParts.push(badge);
+	}
 	const evidenceId = extractEvidenceId(it.text);
 	if (evidenceId) {
 		const badge = document.createElement("span");
 		badge.className = "tool-evidence";
 		badge.textContent = `evidence ${evidenceId}`;
 		badge.title = "REA Evidence id — cite it and page with inspect_analysis_view (parent_evidence_id)";
-		head.append(kind, sum, badge);
-	} else head.append(kind, sum);
+		headParts.push(badge);
+	}
+	head.append(...headParts);
 	const body = document.createElement("pre");
 	body.className = "tool-pre";
 	row.append(head, body);
+	// The subagent's own chat (hidden from the sidebar, openable by id): one click from its result.
+	if (it.childId) {
+		const actions = document.createElement("div");
+		actions.className = "tool-subagent-actions";
+		const openChild = document.createElement("button");
+		openChild.type = "button";
+		openChild.className = "tool-subagent-open";
+		openChild.textContent = "Open subagent chat";
+		openChild.title = "Open the subagent's own chat (hidden from the sidebar)";
+		openChild.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: Number(it.childId) }));
+		actions.appendChild(openChild);
+		row.appendChild(actions);
+	}
 	// The full text is only put in the page while the row is open, so long results cost nothing when closed.
 	const paint = () => { body.textContent = row.open ? it.text : ""; };
 	row.open = openTools.has(it.key);
@@ -400,7 +495,12 @@ function renderToolRow(it) {
 	return row;
 }
 
+// The newest entries painted, kept so an `open` message (which arrives just after the first view
+// of a chat) can repaint them with the right subagent labelling without waiting for the next view.
+let lastEntries = [];
+
 function render(entries) {
+	lastEntries = entries;
 	const top = out.scrollTop;
 	out.textContent = "";
 	for (const e of entries) {
@@ -603,6 +703,8 @@ function noteAttentionMap(next) {
 	}
 	if (!suppressedSig) dedupeNotifyStatusSig = "";
 }
+// Chats without a real folder sit in server folders named chat-<digits>; label those groups "Unfiled" in the sidebar (display only).
+const folderLabel = (name) => /^chat-\d+$/.test(name) ? "Unfiled" : name;
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
@@ -630,7 +732,7 @@ function renderChats(chats, granted, pinned) {
 			h.setAttribute("aria-expanded", String(!isCollapsed));
 			const fname = document.createElement("span");
 			fname.className = "chat-title";
-			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + group.folder;
+			fname.textContent = (isCollapsed ? "▸ " : "▾ ") + folderLabel(group.folder);
 			h.append(fname);
 			if (isCollapsed && activityState === "attention") {
 				const dot = document.createElement("span");
@@ -791,11 +893,11 @@ function handleMessage(e) {
 		render(msg.view.entries);
 		showNotice(msg.notice);
 		showWorking(msg.working);
+		renderRunningSubagents(msg.subagents ?? []);
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
 		showDelegates(msg.delegates);
-		showInternet(msg.internet);
 		showThinking(msg.thinking);
 		showChatStats(msg.stats);
 		maybeReadAloud(msg.view.entries);
@@ -831,9 +933,6 @@ function handleMessage(e) {
 	} else if (msg.type === "billioncontext") {
 		showBillionContext(msg.on);
 		settingsMsg.textContent = msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).";
-	} else if (msg.type === "internet") {
-		showInternet(msg);
-		settingsMsg.textContent = msg.on ? "Internet is on for this chat." : "Internet is off for this chat.";
 	} else if (msg.type === "thinking") {
 		showThinking(msg);
 		settingsMsg.textContent = msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`;
@@ -845,6 +944,12 @@ function handleMessage(e) {
 		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
 		if (!restorePending) saveLastChat(openId); // remember as the last open chat (see restorePending above)
 		follow = true; // a newly opened chat starts at its newest message
+		// Subagent child or ordinary chat (server-sourced): drives the banner and the transcript's
+		// assistant labelling. The first view of the chat may already have painted (with the previous
+		// chat's labelling), so repaint it — after follow=true above, so the repaint lands at the newest.
+		openSubagent = msg.subagent ?? null;
+		showSubagentBanner(openSubagent);
+		if (lastEntries.length) render(lastEntries);
 		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
@@ -1450,21 +1555,7 @@ function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
 	keepMax.value = String(k?.maxContinues ?? 1);
 }
-// Internet: per chat, inheriting the folder switch until toggled here (server sends internet with each view).
-// The globe sits with attach/mic in the composer; on = accent tint + aria-pressed. The click sends the
-// opposite of the effective state, which the server stores as this chat's own override.
-const internetBtn = document.getElementById("internet");
-let internetOn = false;
-function showInternet(state) {
-	internetOn = state?.on === true;
-	const inherited = state?.inherited === true;
-	internetBtn.classList.toggle("on", internetOn);
-	internetBtn.setAttribute("aria-pressed", String(internetOn));
-	const label = `Internet access ${internetOn ? "on" : "off"}${inherited ? " (from this chat's folder)" : " for this chat"}`;
-	internetBtn.setAttribute("aria-label", label);
-	internetBtn.title = `${label}. Click to turn ${internetOn ? "off" : "on"} for this chat. Applies to sandboxed bash commands (Orchestrator off) from their next run, through the filtered proxy on ports 80/443 only.`;
-}
-internetBtn.onclick = () => ws.send(JSON.stringify({ type: "internet", on: !internetOn }));
+// Internet is folder-level only, set in the workspace dialog (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
 const thinkingChat = document.getElementById("thinkingchat");
 function showThinking(th) {
@@ -1601,9 +1692,8 @@ const wsMaxTurns = document.getElementById("wsmaxturns");
 const wsMcp = document.getElementById("wsmcp");
 const wsCfgMsg = document.getElementById("wscfgmsg");
 const wsVoice = document.getElementById("wsvoice");
-const wsOrch = document.getElementById("wsorch");
+const wsScope = document.getElementById("wsscope");
 const wsInternet = document.getElementById("wsinternet");
-const wsBrowser = document.getElementById("wbrowser");
 const wsPushAllow = document.getElementById("wspushallow");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
@@ -1650,9 +1740,8 @@ function showWorkspace(msg) {
 	wsLimit.placeholder = current ? "global " + current.settings.contextLimit : "global";
 	wsMaxTurns.placeholder = current ? "global " + current.settings.maxTurns : "global";
 	wsVoice.checked = cfg.voiceTools === true;
-	wsOrch.checked = cfg.orchestrator === true;
-	wsInternet.checked = cfg.internet === true;
-	wsBrowser.checked = cfg.browser === true;
+	wsScope.value = msg.scope ?? cfg.scope ?? "folder";
+	wsInternet.checked = (msg.internet ?? cfg.internet) === true;
 	wsPushAllow.checked = cfg.pushWithoutAsking === true;
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
@@ -1715,9 +1804,8 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		enabledMcp,
 		disabledMcp: null,
 		voiceTools: wsVoice.checked,
-		orchestrator: wsOrch.checked,
+		scope: wsScope.value,
 		internet: wsInternet.checked,
-		browser: wsBrowser.checked,
 		pushWithoutAsking: wsPushAllow.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";

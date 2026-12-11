@@ -6,9 +6,59 @@
 type LiveDoc = {
 	run?: { afterRun?: unknown; yield?: unknown } | null;
 	generation?: { retry?: unknown; deferred?: unknown; message?: unknown } | null;
-	tools?: Array<{ name?: unknown; status?: unknown }> | null;
+	tools?: Array<{ name?: unknown; status?: unknown; details?: unknown }> | null;
 	compactions?: unknown[] | null;
 };
+
+/** One delegate call parked or running in this chat (a subagent at work). Shapes are defensive: details come from the delegate tool (src/delegate/tool.ts), but an odd slot yields nulls, never a throw. */
+export interface RunningSubagent {
+	role: string | null;
+	task: string | null;
+	childId: string | null;
+	status: string;
+}
+
+const SUBAGENT_ROLES = ["reviewer", "researcher", "planner", "oracle"];
+const ACTIVE_TOOL_STATUSES = ["pending", "running", "sleeping", "waiting"];
+
+function oneLineTask(text: unknown): string | null {
+	if (typeof text !== "string") return null;
+	const flat = text.replace(/\s+/g, " ").trim();
+	if (!flat) return null;
+	return flat.length > 120 ? flat.slice(0, 119).trimEnd() + "…" : flat;
+}
+
+/** The subagents this chat is currently waiting on: active `delegate` tool slots in pi.live, with the role/task/child chat the delegate tool recorded in its details. Empty when no delegate call is active (the ordinary case, and every shape oddity). */
+export function runningSubagents(docs: Record<string, unknown> | undefined): RunningSubagent[] {
+	const doc = live(docs);
+	if (!doc || !Array.isArray(doc.tools)) return [];
+	const out: RunningSubagent[] = [];
+	for (const t of doc.tools) {
+		if (!t || typeof t !== "object" || t.name !== "delegate") continue;
+		const status = String(t.status ?? "");
+		if (!ACTIVE_TOOL_STATUSES.includes(status)) continue;
+		const d = t.details && typeof t.details === "object" ? (t.details as { agent?: unknown; task?: unknown; conversationId?: unknown }) : {};
+		const childId = typeof d.conversationId === "number" || typeof d.conversationId === "string" ? String(d.conversationId) : null;
+		out.push({
+			role: typeof d.agent === "string" && SUBAGENT_ROLES.includes(d.agent) ? d.agent : null,
+			task: oneLineTask(d.task),
+			childId: childId && /^\d{1,20}$/.test(childId) ? childId : null,
+			status,
+		});
+	}
+	return out;
+}
+
+function subagentsLabel(subs: RunningSubagent[]): string {
+	const name = (s: RunningSubagent) => (s.role ? `subagent (${s.role})` : "subagent");
+	if (subs.length === 1) {
+		const task = subs[0].task ? ` — ${subs[0].task}` : "";
+		return `Working… ${name(subs[0])} running${task}`;
+	}
+	const named = subs.slice(0, 3).map(name).join(", ");
+	const more = subs.length > 3 ? ` and ${subs.length - 3} more` : "";
+	return `Working… ${subs.length} subagents running (${named}${more})`;
+}
 
 function live(docs: Record<string, unknown> | undefined): LiveDoc | undefined {
 	const doc = docs?.["pi.live"];
@@ -31,6 +81,12 @@ export function workingLabel(docs: Record<string, unknown> | undefined): string 
 	const doc = live(docs);
 	if (!doc) return null;
 	if (doc.run) {
+		// A parked/running delegate call is a subagent at work: name it (role, task, count) instead of
+		// the raw tool name, so it is obvious whose work the chat is waiting on. It wins over other
+		// active tools for the same reason — a delegate in the same block as other calls is still the
+		// long pole the user is waiting for.
+		const subs = runningSubagents(docs);
+		if (subs.length) return subagentsLabel(subs);
 		const active = (Array.isArray(doc.tools) ? doc.tools : []).find(
 			(t) => ["pending", "running", "sleeping", "waiting"].includes(String(t?.status)),
 		);

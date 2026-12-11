@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasGrant, hasGrantForFolder, loadGrants, noGrantMessage, saveGrants, withGrant, grantsFile } from "../src/secret-grants.ts";
+import { hasGrant, hasGrantForFolder, loadGrants, migrateRootGrants, noGrantMessage, saveGrants, withGrant, grantsFile } from "../src/secret-grants.ts";
 
 test("a folder starts with no grants", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-grants-"));
@@ -18,12 +18,18 @@ test("grant and revoke are per folder and leave other folders alone", () => {
 	let g = withGrant({}, "proj", "github_repo_token", true);
 	assert.equal(hasGrant(g, "proj", "github_repo_token"), true);
 	assert.equal(hasGrant(g, "other", "github_repo_token"), false);
-	g = withGrant(g, "", "github_repo_token", true);
-	assert.equal(hasGrant(g, "", "github_repo_token"), true, "workspace root is its own folder");
 	g = withGrant(g, "proj", "github_repo_token", false);
 	assert.equal(hasGrant(g, "proj", "github_repo_token"), false);
-	assert.equal(hasGrant(g, "", "github_repo_token"), true);
-	assert.deepEqual(withGrant(g, "", "github_repo_token", false), {}, "empty folders are dropped");
+	assert.deepEqual(g, {}, "empty folders are dropped");
+});
+
+test("withGrant refuses the retired workspace-root (\"\") folder", () => {
+	const before = { proj: ["a"] };
+	assert.deepEqual(withGrant(before, "", "github_repo_token", true), before, "granting the root folder is a no-op");
+	assert.deepEqual(withGrant(before, "", "a", false), before, "revoking from the root folder is a no-op too");
+	assert.equal(hasGrant(withGrant(before, "", "github_repo_token", true), "", "github_repo_token"), false);
+	assert.deepEqual(withGrant({}, "", "github_repo_token", true), {});
+	assert.deepEqual(before, { proj: ["a"] }, "the object it was given is not changed");
 });
 
 test("withGrant does not change the object it was given", () => {
@@ -51,22 +57,36 @@ test("the no-grant message names the secret and no value", () => {
 	assert.equal(noGrantMessage("github_repo_token"), "This folder has no access to github_repo_token. Ask the user to grant it under Secrets.");
 });
 
-// BUG-05: a folderless chat's effective folder is its private pdw-chat-<id> folder, which the settings
-// UI can never grant (private names are refused there), so the "workspace root" grant ("") is what
-// folderless chats match — and only folderless chats; a real folder never falls back to root.
-test("hasGrantForFolder lets a private folder use the workspace-root grant", () => {
-	const rootOnly = withGrant({}, "", "github_repo_token", true);
-	assert.equal(hasGrantForFolder(rootOnly, "pdw-chat-7", "github_repo_token"), true);
-	assert.equal(hasGrantForFolder(rootOnly, "", "github_repo_token"), true);
-	const otherPrivate = withGrant({}, "pdw-chat-8", "github_repo_token", true);
-	assert.equal(hasGrantForFolder(otherPrivate, "pdw-chat-7", "github_repo_token"), false, "another chat's private grant does not transfer");
-	assert.equal(hasGrantForFolder({}, "pdw-chat-7", "github_repo_token"), false);
+// Phase 3: the BUG-05 root-grant fallback is removed. A legacy "" entry may still be on disk (loadGrants
+// keeps it for the migration), but hasGrantForFolder matches only a folder's own entries — never "",
+// never a private/unfiled folder via the root grant. Migrated chats get the grant under their own
+// folder name (migrateRootGrants, tested below and in tests/folder-migration.test.ts).
+test("hasGrantForFolder matches only the folder's own grant (no root fallback)", () => {
+	const grants = { "": ["github_repo_token"], proj: ["github_repo_token"], "chat-7": ["other"], "pdw-chat-8": ["github_repo_token"] };
+	assert.equal(hasGrantForFolder(grants, "proj", "github_repo_token"), true, "a real folder matches its own grant");
+	assert.equal(hasGrantForFolder(grants, "", "github_repo_token"), false, "the root folder itself never matches");
+	assert.equal(hasGrantForFolder(grants, "pdw-chat-7", "github_repo_token"), false, "no root fallback for a (retired) private folder");
+	assert.equal(hasGrantForFolder(grants, "chat-7", "github_repo_token"), false, "no root fallback for an unfiled folder");
+	assert.equal(hasGrantForFolder(grants, "chat-7", "other"), true, "an unfiled folder matches its own grant");
+	assert.equal(hasGrantForFolder(grants, "pdw-chat-7", "github_repo_token"), false, "another chat's private grant does not transfer either");
+	assert.equal(hasGrantForFolder({}, "proj", "github_repo_token"), false);
 });
 
-test("hasGrantForFolder does not let a real folder use the workspace-root grant", () => {
-	const rootOnly = withGrant({}, "", "github_repo_token", true);
-	assert.equal(hasGrantForFolder(rootOnly, "proj", "github_repo_token"), false);
-	const own = withGrant(rootOnly, "proj", "github_repo_token", true);
-	assert.equal(hasGrantForFolder(own, "proj", "github_repo_token"), true);
-	assert.equal(hasGrantForFolder(own, "pdw-chat-7", "github_repo_token"), true, "private folder still matches root");
+test("loadGrants keeps a legacy root entry for the migration, but it never matches", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-grants-"));
+	writeFileSync(grantsFile(dir), JSON.stringify({ "": ["github_repo_token"], proj: ["x"] }));
+	const grants = loadGrants(dir);
+	assert.deepEqual(grants, { "": ["github_repo_token"], proj: ["x"] }, "the raw root entry is kept so migrateRootGrants can copy it");
+	assert.equal(hasGrantForFolder(grants, "", "github_repo_token"), false);
+	assert.equal(hasGrantForFolder(grants, "chat-7", "github_repo_token"), false);
+	assert.equal(hasGrantForFolder(grants, "proj", "x"), true);
+});
+
+test("migrateRootGrants copies the root grant to the listed folders only, merges without duplicates, deletes root", () => {
+	const before = { "": ["b", "a"], proj: ["a", "c"], other: ["x"] };
+	const after = migrateRootGrants(before, ["proj", "chat-7", "proj"]);
+	assert.deepEqual(after, { proj: ["a", "b", "c"], other: ["x"], "chat-7": ["a", "b"] });
+	assert.deepEqual(before, { "": ["b", "a"], proj: ["a", "c"], other: ["x"] }, "pure: the input is not changed");
+	assert.deepEqual(migrateRootGrants(before, []), { proj: ["a", "c"], other: ["x"] }, "root is deleted even with no folders to migrate to");
+	assert.deepEqual(migrateRootGrants({ proj: ["a"] }, ["chat-7"]), { proj: ["a"] }, "no root entry: nothing added, no empty folders created");
 });

@@ -1,8 +1,7 @@
-// Per-folder grants for secrets. The secret list is global; a folder (chat folder, "" = workspace root) starts with none.
+// Per-folder grants for secrets. The secret list is global; a folder starts with none.
 // Only the person can change grants (re-auth + audit in server.ts). A missing or unreadable file means no grants (fail closed).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPrivateFolderName } from "./confine.js";
 
 export type SecretGrants = Record<string, string[]>;
 
@@ -10,6 +9,10 @@ export function grantsFile(dataDir: string): string {
 	return join(dataDir, "secret-grants.json");
 }
 
+// Note: a legacy "" (workspace-root) entry in the file is kept here on purpose, so the start-up
+// migration (src/folder-migration.ts migrateRootGrants) can copy it to the folders of chats that
+// used to be folderless. hasGrantForFolder never matches "" (or falls back to it): every chat now
+// has its own folder that can be granted directly.
 export function loadGrants(dataDir: string): SecretGrants {
 	const file = grantsFile(dataDir);
 	if (!existsSync(file)) return {};
@@ -38,15 +41,20 @@ export function hasGrant(grants: SecretGrants, folder: string, name: string): bo
 	return grants[folder]?.includes(name) === true;
 }
 
-// Grant check for a chat's effective folder (BUG-05): a folderless chat's effective folder is its private
-// folder (pdw-chat-<id>), which can never be granted by name (checkFolderName reserves it), so such a chat
-// matches the workspace-root ("") grant instead. A real folder matches only its own grant.
+// Grant check for a chat's effective folder: the folder's own entries only. The retired root-grant
+// fallback (BUG-05, where a folderless chat's private folder matched the "" grant) is gone — every
+// chat has a folder that can be granted by name, and "" never matches.
 export function hasGrantForFolder(grants: SecretGrants, effectiveFolder: string, name: string): boolean {
-	return hasGrant(grants, effectiveFolder, name) || (isPrivateFolderName(effectiveFolder) && hasGrant(grants, "", name));
+	if (!effectiveFolder) return false;
+	return hasGrant(grants, effectiveFolder, name);
 }
 
 // Returns a new grants object with the grant added (on) or removed (off). Empty folders are dropped.
+// The "" folder is refused (a no-op returning an unchanged copy): folderless chats no longer exist,
+// so there is no root folder to grant. A legacy "" entry already in the object is left untouched
+// for the migration to copy and delete.
 export function withGrant(grants: SecretGrants, folder: string, name: string, on: boolean): SecretGrants {
+	if (folder === "") return { ...grants };
 	const set = new Set(grants[folder] ?? []);
 	if (on) set.add(name);
 	else set.delete(name);
@@ -54,6 +62,24 @@ export function withGrant(grants: SecretGrants, folder: string, name: string, on
 	if (set.size > 0) next[folder] = [...set].sort();
 	else delete next[folder];
 	return next;
+}
+
+// Pure start-up migration helper: copies any legacy "" (workspace-root) grant entries to each listed
+// folder (merging with that folder's own entries, no duplicates) and deletes the "" entry. Callers
+// pass the folders newly assigned by the migration, so only migrated chats inherit the root grant;
+// real folders keep exactly their own grants. The input is not mutated.
+export function migrateRootGrants(grants: SecretGrants, folders: string[]): SecretGrants {
+	const root = grants[""] ?? [];
+	const out: SecretGrants = {};
+	for (const [folder, names] of Object.entries(grants)) {
+		if (folder !== "") out[folder] = [...names];
+	}
+	for (const folder of folders) {
+		if (folder === "") continue;
+		if (root.length === 0 && !(folder in out)) continue;
+		out[folder] = [...new Set([...(out[folder] ?? []), ...root])].sort();
+	}
+	return out;
 }
 
 // The message a tool returns when the folder has no grant. The model passes it on; it names no value.

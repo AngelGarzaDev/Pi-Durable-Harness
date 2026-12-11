@@ -57,3 +57,20 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 export function delegateRoleSpec(role: string): DelegateRoleSpec | undefined {
 	return (DELEGATE_ROLES as readonly string[]).includes(role) ? DELEGATE_ROLE_SPECS[role as DelegateRole] : undefined;
 }
+
+// Unique job phrase per role prompt above. The server uses these to name the role of a child chat
+// it opens (its configured instructions are the role prompt, possibly with rules around it), so the
+// browser can label the chat as that subagent instead of a generic one. Keep in sync with the prompts.
+const ROLE_JOB_PHRASES: [DelegateRole, string][] = [
+	["reviewer", "Your job is code review"],
+	["researcher", "Your job is investigation"],
+	["planner", "Your job is planning"],
+	["oracle", "Your job is advice"],
+];
+
+/** The delegate role whose prompt a child's instructions carry, or null when none matches. */
+export function delegateRoleFromInstructions(instructions: string | null | undefined): DelegateRole | null {
+	if (!instructions) return null;
+	for (const [role, phrase] of ROLE_JOB_PHRASES) if (instructions.includes(phrase)) return role;
+	return null;
+}

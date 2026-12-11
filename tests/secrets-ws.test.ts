@@ -173,7 +173,7 @@ test("a grant needs the GitHub token to exist and a valid folder name", async ()
 test("granting a folder shows it in the grants list and only that folder; revoke removes it", async () => {
 	const on = await ask({ type: "secret-grant", name: "github_repo_token", folder: "proj", on: true }, "secrets");
 	assert.deepEqual(on.grants, { proj: ["github_repo_token"] });
-	assert.ok(on.folders.includes("") && on.folders.includes("proj"));
+	assert.ok(on.folders.includes("proj") && !on.folders.includes(""), "the retired root folder is gone");
 	// The sidebar badge: the chat list after a grant names the folder; after revoke it does not (checked below).
 	const chats = await ask({ type: "list" }, "chats");
 	assert.deepEqual(chats.granted, ["proj"]);

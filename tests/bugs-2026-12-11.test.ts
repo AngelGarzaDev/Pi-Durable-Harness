@@ -18,16 +18,18 @@ const harness = read("../src/harness.ts");
 const config = read("../src/config.ts");
 const runnerServer = read("../runner/server.ts");
 
-test("BUG-01: a delegate child is stored under the parent's effective folder, never the empty string", () => {
+test("BUG-01: a delegate child is stored under the parent's effective folder; a folderless parent's folder is chat-<parentId>", () => {
 	assert.match(server, /const eff = effectiveFolderOf\(parentId\)/);
 	assert.match(server, /chatFolders\[childId\] = eff/);
 	assert.doesNotMatch(server, /chatFolders\[childId\] = folderOf\(parentId\)/);
-	assert.match(server, /function knownFolders[\s\S]{0,400}isPrivateFolderName/);
+	assert.match(server, /chatFolders\[String\(id\)\] \?\? defaultFolderFor\(id\)/, "a chat with no folder-map entry falls back to its deterministic chat-<id> folder");
+	assert.match(server, /function knownFolders[\s\S]{0,400}isUnfiledFolderName/, "knownFolders excludes unfiled chat-<id> folders");
+	assert.match(server, /!isUnfiledFolderName\(f\) && !isReservedFolderName\(f\)/, "knownFolders excludes reserved names too");
 	assert.ok([...server.matchAll(/!chatUsesFolder\(folder\)/g)].length >= 6, "every folder-use guard goes through chatUsesFolder");
 });
 
-test("BUG-05: the harness grant check resolves private folders to the workspace-root grant", () => {
-	assert.match(harness, /hasGrantForFolder\(/);
+test("BUG-05: the harness grant check uses the chat's effective folder, with no workspace-root fallback", () => {
+	assert.match(harness, /hasGrantForFolder\(loadGrants\(config\.dataDir\), folderOf\(conversationId\)/, "the check resolves the chat's effective folder (chat-<id> for a folderless chat)");
 });
 
 test("BUG-07: deleting a chat or a folder removes its schedules", () => {
@@ -67,9 +69,9 @@ test("BUG-19: chatFolders and workspaceConfigs are loaded before openHarness run
 	}
 });
 
-test("BUG-20: forking a folderless chat copies the private folder via the runner endpoint", () => {
-	assert.match(server, /copyFolderOnRunner\(from, to\)/);
-	assert.match(runnerServer, /\/v1\/folder\/copy/);
+test("BUG-20: forking a folderless chat shares the parent's chat-<id> folder instead of copying it", () => {
+	assert.match(server, /chatFolders\[String\(fork\.id\)\] = folderOf\(active\.id\)/, "the fork is recorded in its parent's effective folder");
+	assert.doesNotMatch(server, /copyFolderOnRunner\(/, "no folder copy on the runner: the same files are already there");
 });
 
 test("BUG-21: TRUST_PROXY=1 makes the rate limiter key on X-Forwarded-For", () => {

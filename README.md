@@ -20,7 +20,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 
 | | |
 |---|---|
-| 🧑‍💻 **Real work, sandboxed** | Shell, read/write/edit and a real Chromium browser — inside containers with no model credentials. Each folder confines its chats to that folder (bubblewrap sandbox); an **Orchestrator** switch widens one folder to the whole workspace, an **Internet** switch controls sandboxed network access. Folderless chats get a private folder that lives and dies with the chat. |
+| 🧑‍💻 **Real work, sandboxed** | Shell, read/write/edit and a real Chromium browser — inside containers with no model credentials. Each folder confines its chats to that folder (bubblewrap sandbox); a **Scope** switch widens one folder to the whole workspace, an **Internet** switch controls sandboxed network access. Chats created without a folder are filed under **Unfiled** in a real `chat-<id>` folder. |
 | 🤖 **Any provider, per chat** | Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat — plus context limit, **thinking level**, turn limit and optional **answer review** (a second model checks each reply, one retry). |
 | 🔌 **MCP everything** | Add your own MCP servers (stdio in the runner, HTTP in the app); built-in **web search/fetch**; per-host **SSH** servers for remote machines; opt-in **REA** static analysis for JavaScript/Electron apps; opt-in **Android** Gradle build/test (build-only, no device/emulator). |
 | 🔁 **Keeps going, folds context** | The **keep-going** loop continues a run until the model signals `DONE` (on by default, 1 extra round), and **fold context** lets the model compress older history into summaries instead of losing it. |
@@ -143,22 +143,21 @@ call can use a different one again). Keys come from secret files or, more easily
 
 ### Folders, confinement and uploads
 
-Each chat works in a folder (workspace). By default a chat is **confined**: file tools, bash
+Every chat works in a folder (workspace). By default a chat is **confined**: file tools, bash
 (bubblewrap-sandboxed) and stdio MCP servers can only reach that folder, and sandboxed bash has
 no network unless the folder's **Internet** switch is on (then only public web ports 80/443,
-through a filtered proxy). Two per-folder switches change this:
+through a filtered proxy). Two per-folder switches control this:
 
-- **Orchestrator** — the folder sees the whole `/workspace` and all subfolders, but bash still
-  runs inside bubblewrap (the whole workspace bound at `/workspace`), and there is no network
-  unless **Internet** is on, in which case it goes through the egress container's filtered
-  proxy like confined chats.
-- **Internet** — sandboxed chats may reach the public web on ports 80/443. Each chat inherits
-  its folder's switch; the globe button in the chat box (next to attach and the mic) toggles an
-  explicit per-chat override that wins over the folder until toggled again. Orchestrator
-  changes only what is bound in, not whether bubblewrap is used.
+- **Scope** — *Folder* (the default) confines the chat to its folder. *Workspace* lets the folder
+  see the whole `/workspace` and all subfolders, but bash still runs inside bubblewrap (the whole
+  workspace bound at `/workspace`), and there is no network unless **Internet** is on, in which
+  case it goes through the egress container's filtered proxy like confined chats.
+- **Internet** — sandboxed chats may reach the public web on ports 80/443. The switch is
+  per-folder and applies to every chat in it; Scope changes only what is bound in, not whether
+  bubblewrap is used.
 
-A chat with no folder is confined to a private folder, `pdw-chat-<id>`, created for it and
-deleted when the chat is deleted (the sidebar's main chat included). Folders can be renamed from
+A chat created without a folder is filed under **Unfiled**: it gets a real folder,
+`chat-<id>`, which stays in place when the chat is deleted. Folders can be renamed from
 the workspace dialog; chats, grants and pins follow the new name. A folder's rules are its
 `AGENTS.md` file — edited in the workspace dialog, re-read on every request, with the chat's own
 notes layered after them.
@@ -174,7 +173,7 @@ Uploads:
   Staging folders older than 24 hours are swept by the runner.
 - If a name is already taken, the upload is saved with a suffix such as `-2` or `-3`. Existing folders are
   never merged. Leading dots are removed from names, so `.github` is saved as `github`.
-- A chat with no folder uploads into its private `pdw-chat-<id>` folder.
+- A chat with no folder uploads into its Unfiled `chat-<id>` folder.
 
 ### Keep going
 
@@ -231,7 +230,7 @@ transcript as a turn-limit check line. With keep going off, the maximum is a har
   Exa's free tier, which is rate-limited; add an `exaApiKey` (or another provider) in
   `web-search.json` under `DATA_DIR/web-access/` for unthrottled search. Keys in that file are
   never printed. For plain reading, fetch/search is cheaper than the browser tool below.
-- **Browser** — a real Chromium (agent-browser) in its own container, per folder switch; see
+- **Browser** — a real Chromium (agent-browser) in its own container, for folders with Internet on; see
   [Browser tool (per folder)](#browser-tool-per-folder).
 - **MCP servers** — add your own in Settings → MCP: stdio servers run in the runner sandbox
   (same folder confinement as bash; a per-server Internet switch gives them the filtered
@@ -331,8 +330,8 @@ is kept. You can still set "Compact at" lower per chat or per folder.
 
 ### Browser tool (per folder)
 
-A folder can give its chats a real browser: in the folder's workspace dialog, switch on **Browser** (off by
-default). Confined chats (Orchestrator off) get it too — Chrome runs in its own `browser` container with
+Folders with **Internet** on give their chats a real browser (the old Browser switch folded into Internet).
+Confined and workspace-scope chats alike get it — Chrome runs in its own `browser` container with
 no workspace volume, so confinement is preserved. The browser is agent-browser with Chromium in that container
 (pinned in the `Dockerfile` browser stage), one session per chat; the runner forwards each command over the
 internal `private` network and maps `/workspace/...` file paths into the chat's folder.
@@ -360,10 +359,9 @@ Docker Compose creates three networks. Only the app port is published on the hos
 
 **Who gets internet?** It depends on the chat. Every chat's bash runs inside bubblewrap with its
 own network namespace and no route to the container networks. A chat has **no network at all**
-unless internet is on for that chat — by its folder's Internet switch, or by the per-chat globe
-toggle in the chat box overriding it — and then only to public addresses on ports 80/443 through
+unless internet is on for its folder — and then only to public addresses on ports 80/443 through
 the egress container's filtered proxy (the sandbox reaches it via a unix socket relayed by the
-runner). Orchestrator widens the bind to the whole workspace but does not change this. The runner
+runner). Workspace scope widens the bind to the whole workspace but does not change this. The runner
 holds no credentials either way, but the model can fetch URLs and install packages on chats that
 have egress.
 
@@ -575,7 +573,7 @@ browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶
 The app calls the runner over HTTP with a bearer token. The runner refuses any path that resolves outside
 `/workspace`, including paths that go through symbolic links, and refuses dangling symbolic links.
 Every chat's bash (and stdio MCP servers) additionally get a bubblewrap sandbox: confined chats
-see only their folder bound in, orchestrator chats see the whole workspace — always at
+see only their folder bound in, workspace-scope chats see the whole workspace — always at
 `/workspace` or `/workspace/<folder>`, with read-only system paths.
 
 All five containers run as your user ID and group ID (from `.env`, default 1000 — run

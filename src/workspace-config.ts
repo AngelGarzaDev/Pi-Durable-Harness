@@ -17,15 +17,14 @@ export type WorkspaceConfig = {
 	disabledMcp?: string[];
 	// Lets the voice chat of this folder (Home Assistant) use the folder's tools. Off by default: voice chats get no tools.
 	voiceTools?: boolean;
-	// "Orchestrator": chats in this folder may use the whole workspace (the parent and its subdirectories).
-	// Off by default: a chat is confined to /workspace/<folder>. Enforced by the runner (runner/confine.ts).
-	orchestrator?: boolean;
-	// "Internet": a sandboxed (non-orchestrator) chat in this folder may reach the internet through the runner's filtered
-	// proxy (runner/egress.ts). Off by default: a sandboxed command has no network at all.
+	// "Scope": "folder" (the default when absent) confines chats to /workspace/<folder>; "workspace" lets chats
+	// use the whole workspace (the parent and its subdirectories). Enforced by the runner (runner/confine.ts).
+	// This replaces the legacy "orchestrator" switch: orchestrator:true migrates to scope:"workspace" (cleanConfig).
+	scope?: "folder" | "workspace";
+	// "Internet": a sandboxed (folder-scope) chat in this folder may reach the internet through the runner's filtered
+	// proxy (runner/egress.ts). Off by default: a sandboxed command has no network at all. The legacy "browser"
+	// switch folds into this: browser:true migrates to internet:true (cleanConfig).
 	internet?: boolean;
-	// "Browser": chats in this folder get the browser tool (agent-browser in the runner). Off by default. It also
-	// needs "Orchestrator" on: confined chats never get a browser (Goal 13 decision (b)).
-	browser?: boolean;
 	// "Pushes without asking" ("Allow always"): chats in this folder push non-main branches without an approval
 	// card (main always asks). Off by default. Every chat in the folder inherits it; the app-token reauth
 	// window is needed to change it. Migrated at startup from the legacy per-chat push-allow.json (server.ts).
@@ -34,7 +33,7 @@ export type WorkspaceConfig = {
 
 export type WorkspaceConfigs = Record<string, WorkspaceConfig>;
 
-const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "orchestrator", "internet", "browser", "pushWithoutAsking"] as const;
+const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurns", "enabledMcp", "disabledMcp", "voiceTools", "scope", "internet", "pushWithoutAsking"] as const;
 
 // The names of MCP servers that are switched off for a chat in a folder with this config (`names` = every server name).
 // enabledMcp, when present, wins: every server not in it is off. Otherwise the legacy disabledMcp list applies.
@@ -48,7 +47,12 @@ function uniqueNames(list: unknown[]): string[] {
 }
 
 // Keeps only known fields with the right types. A bad entry is dropped, not repaired.
-function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
+// Legacy migration: a valid incoming scope wins, else legacy orchestrator:true becomes scope:"workspace"
+// (orchestrator:false becomes scope:"folder"). Internet is on when either the incoming internet switch or
+// the legacy browser switch was on. Legacy keys never appear in the output. Scope/internet are only
+// materialised when scope, internet or a legacy switch was present, so an empty or unrelated config
+// stays empty (absent scope/internet keep their folder/off defaults) exactly as before.
+export function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
 	const r = raw as Record<string, unknown>;
 	const out: WorkspaceConfig = {};
@@ -58,9 +62,9 @@ function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	if (Number.isInteger(r.contextLimit)) out.contextLimit = r.contextLimit as number;
 	if (Number.isInteger(r.maxTurns)) out.maxTurns = r.maxTurns as number;
 	if (typeof r.voiceTools === "boolean") out.voiceTools = r.voiceTools;
-	if (typeof r.orchestrator === "boolean") out.orchestrator = r.orchestrator;
-	if (typeof r.internet === "boolean") out.internet = r.internet;
-	if (typeof r.browser === "boolean") out.browser = r.browser;
+	if (r.scope === "folder" || r.scope === "workspace") out.scope = r.scope;
+	else if (typeof r.orchestrator === "boolean") out.scope = r.orchestrator ? "workspace" : "folder";
+	if (typeof r.internet === "boolean" || typeof r.browser === "boolean") out.internet = r.internet === true || r.browser === true;
 	if (typeof r.pushWithoutAsking === "boolean") out.pushWithoutAsking = r.pushWithoutAsking;
 	if (Array.isArray(r.enabledMcp)) out.enabledMcp = uniqueNames(r.enabledMcp);
 	if (Array.isArray(r.disabledMcp)) {
@@ -112,9 +116,8 @@ export function checkWorkspaceConfig(
 	if (out.maxTurns !== undefined && typeof out.maxTurns !== "number") return { error: "Max tool rounds must be a number." };
 	if (out.thinkingLevel !== undefined && typeof out.thinkingLevel !== "string") return { error: "Thinking must be a level name." };
 	if (out.voiceTools !== undefined && typeof out.voiceTools !== "boolean") return { error: "Voice tools must be on or off." };
-	if (out.orchestrator !== undefined && typeof out.orchestrator !== "boolean") return { error: "Orchestrator must be on or off." };
+	if (out.scope !== undefined && out.scope !== "folder" && out.scope !== "workspace") return { error: 'Scope must be "folder" or "workspace".' };
 	if (out.internet !== undefined && typeof out.internet !== "boolean") return { error: "Internet access must be on or off." };
-	if (out.browser !== undefined && typeof out.browser !== "boolean") return { error: "Browser must be on or off." };
 	if (out.pushWithoutAsking !== undefined && typeof out.pushWithoutAsking !== "boolean") return { error: "Pushes without asking must be on or off." };
 	if (out.disabledMcp !== undefined && (!Array.isArray(out.disabledMcp) || out.disabledMcp.some((n) => typeof n !== "string"))) {
 		return { error: "Disabled MCP servers must be a list of names." };
@@ -122,7 +125,13 @@ export function checkWorkspaceConfig(
 	if (out.enabledMcp !== undefined && (!Array.isArray(out.enabledMcp) || out.enabledMcp.some((n) => typeof n !== "string"))) {
 		return { error: "Enabled MCP servers must be a list of names." };
 	}
-	const cleaned = cleanConfig(out) ?? {};
+	// Legacy orchestrator/browser keys (an old client, or a caller passing a saved config) are not validated
+	// any more and are not in FIELDS; boolean ones are handed to cleanConfig so they still fold into
+	// scope/internet, and non-boolean ones are ignored.
+	const legacy: Record<string, unknown> = {};
+	if (typeof r.orchestrator === "boolean") legacy.orchestrator = r.orchestrator;
+	if (typeof r.browser === "boolean") legacy.browser = r.browser;
+	const cleaned = cleanConfig({ ...out, ...legacy }) ?? {};
 	// Check the combination the folder would really run with, not each field alone.
 	const merged: ChatSettings = {
 		provider: cleaned.provider ?? providerOf(global),

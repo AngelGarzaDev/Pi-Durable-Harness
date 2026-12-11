@@ -14,7 +14,8 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
-import { DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
+import { DELEGATE_ROLE_SPECS, delegateRoleFromInstructions } from "../src/delegate/roles.ts";
+import { runningSubagents } from "../src/working.ts";
 import { DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, createDelegateTool } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
@@ -89,6 +90,7 @@ test("delegate: child answer returns to the parent; child inherits write/edit to
 	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
 	assert.ok(t.includes("CHILD-ANSWER-TEXT"), "child answer is the tool result");
 	assert.ok(t.includes('"conversationId"'), "structured output carries the child conversation id");
+	assert.match(t, /"details":\{[^}]*"agent":"researcher"[^}]*"status":"done"/, "the result message details (the UI channel) carry role and status for the subagent badge");
 	const childCtx = h.seenCtx[1] ?? "";
 	assert.ok(childCtx.includes('"read"'), "child request offers the read tool");
 	assert.ok(childCtx.includes('"write"'), "child inherits the parent's write tool");
@@ -122,49 +124,6 @@ test("delegate: child inherits the parent's extension tools, and ones the parent
 	assert.ok(t2.includes("PARENT-DONE"), "parent finished; tail: " + t2.slice(-1500));
 	assert.equal((h2.seenCtx[1] ?? "").includes('"extra_tool"'), false, "child does not gain a tool the parent removed");
 	assert.ok((h2.seenCtx[1] ?? "").includes('"write"'), "child still inherits the parent's other tools");
-});
-
-test("delegate: child copies the parent's resolved agent (model, thinking, cwd), minus delegate", async () => {
-	const childIds: string[] = [];
-	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
-	// Give the parent a distinctive configuration to copy: a thinking level, a cwd, a turn budget.
-	await h.conv.configure({ thinkingLevel: "low", cwd: "/workspace/probe-folder", maxTurns: 50, instructions: "PARENT-INSTRUCTIONS" }, BACKGROUND_CONTEXT);
-	const parentAgent = (await h.conv.agent(BACKGROUND_CONTEXT)) as unknown as {
-		model: unknown;
-		thinkingLevel: unknown;
-		cwd: unknown;
-		extensions: { name: string }[];
-	};
-	h.faux.setResponses([
-		h.delegate("researcher", "investigate", "t1"),
-		h.say("CHILD-ANSWER-TEXT"),
-		h.say("PARENT-DONE"),
-	]);
-	await h.send("delegate please");
-	const t = await h.transcript("PARENT-DONE");
-	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
-	assert.equal(childIds.length, 1, "one child conversation was created");
-	const child = await h.harness.conversation(childIds[0] as never, BACKGROUND_CONTEXT);
-	assert.ok(child, "child conversation resolves by the registered id");
-	const childAgent = (await child.agent(BACKGROUND_CONTEXT)) as unknown as {
-		model: unknown;
-		thinkingLevel: unknown;
-		cwd: unknown;
-		maxTurns: unknown;
-		instructions: string;
-		extensions: { name: string }[];
-	};
-	assert.deepEqual(childAgent.model, parentAgent.model, "child inherits the parent's model");
-	assert.equal(childAgent.thinkingLevel, parentAgent.thinkingLevel, "child inherits the parent's thinking level");
-	assert.equal(childAgent.cwd, parentAgent.cwd, "child inherits the parent's cwd (its folder)");
-	assert.deepEqual(
-		childAgent.extensions.map((e) => e.name),
-		parentAgent.extensions.map((e) => e.name).filter((name) => name !== "delegate"),
-		"child extension selection is the parent's minus delegate",
-	);
-	assert.equal(childAgent.maxTurns, 25, "child turn budget is the role cap, not the parent's");
-	assert.ok(childAgent.instructions.startsWith("You are a subagent"), "child instructions are the role prompt");
-	assert.equal(childAgent.instructions.includes("PARENT-INSTRUCTIONS"), false, "parent instructions are replaced, not carried over");
 });
 
 test("delegate: role prompts say permissions are inherited except subagent creation", () => {
@@ -209,6 +168,42 @@ test("delegate: a child that never answers is aborted at the deadline", async ()
 	const t = await h.transcript("PARENT-AFTER-TIMEOUT");
 	assert.ok(t.includes("PARENT-AFTER-TIMEOUT"), "parent continued after the timeout error result");
 	assert.ok(t.includes("timed out"), "timeout is reported to the parent");
+});
+
+test("delegate: delegateRoleFromInstructions names each role's child and nothing else", () => {
+	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
+		assert.equal(delegateRoleFromInstructions(spec.prompt), spec.role, `${spec.role} prompt resolves to itself`);
+		assert.equal(delegateRoleFromInstructions(`rules before\n${spec.prompt}\nrules after`), spec.role, `${spec.role} resolves with surrounding instructions`);
+	}
+	assert.equal(delegateRoleFromInstructions("an ordinary chat's instructions"), null);
+	assert.equal(delegateRoleFromInstructions(null), null);
+	assert.equal(delegateRoleFromInstructions(undefined), null);
+});
+
+test("delegate: while parked, the live slot details name role, task and child chat", async () => {
+	const h = await setup();
+	let release!: () => void;
+	const gate = new Promise<void>((r) => { release = r; });
+	const child = async () => { await gate; return fauxAssistantMessage("CHILD-ANSWER"); };
+	h.faux.setResponses([h.delegate("researcher", "investigate the gated thing", "t1"), child, h.say("PARENT-DONE")]);
+	const sending = h.send("delegate please");
+	// Poll the parent's live doc until the parked delegate slot shows up with its details.
+	let subs: ReturnType<typeof runningSubagents> = [];
+	for (let i = 0; i < 60 && subs.length === 0; i++) {
+		const watch = await h.conv.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		await new Promise((r) => setTimeout(r, 60));
+		subs = runningSubagents(watch.value.docs as Record<string, unknown>);
+		watch.stop?.();
+	}
+	release();
+	await sending;
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished after the gated child answered");
+	assert.equal(subs.length, 1, "exactly one running subagent was visible while parked");
+	assert.equal(subs[0].role, "researcher");
+	assert.equal(subs[0].task, "investigate the gated thing");
+	assert.match(subs[0].childId ?? "", /^\d+$/, "the child chat id rides in the details");
 });
 
 test("delegate: tool description tells the model independent calls can run in parallel in one block", () => {

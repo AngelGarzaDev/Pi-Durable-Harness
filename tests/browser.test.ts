@@ -57,13 +57,13 @@ test("browserRun: a runner failure and a network failure both surface as tool er
 	assert.match(down.output, /browser failed: refused/);
 });
 
-test("workspace config: browser is a boolean, off unless the folder turns it on", () => {
+test("workspace config: the legacy browser switch folds into internet", () => {
 	const global = { modelId: "big", contextLimit: 100000, maxTurns: 50 };
 	const lookup = (id: string) => (id === "big" ? { id, name: id, contextWindow: 200000 } : undefined);
-	assert.deepEqual(checkWorkspaceConfig({ browser: true }, global, lookup), { config: { browser: true } });
-	assert.deepEqual(checkWorkspaceConfig({ browser: false }, global, lookup), { config: { browser: false } });
+	assert.deepEqual(checkWorkspaceConfig({ browser: true }, global, lookup), { config: { internet: true } });
+	assert.deepEqual(checkWorkspaceConfig({ browser: false }, global, lookup), { config: { internet: false } });
 	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "no browser field means no browser");
-	assert.match((checkWorkspaceConfig({ browser: "yes" }, global, lookup) as { error: string }).error, /Browser must be on or off/);
+	assert.deepEqual(checkWorkspaceConfig({ browser: "yes" }, global, lookup), { config: {} }, "a non-boolean legacy browser value is ignored");
 });
 
 async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {

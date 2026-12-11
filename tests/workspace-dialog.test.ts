@@ -29,7 +29,7 @@ test("the folder dialog is grouped into the six labeled sections in order", () =
 test("every control app.js uses for the folder dialog exists exactly once", () => {
 	const ids = [
 		"wsdlg", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking",
-		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsorch", "wsinternet", "wbrowser", "wspushallow",
+		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsscope", "wsinternet", "wspushallow",
 		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsuploadform", "wsupload",
 		"wsuploadmsg", "wsuploaddir", "wsrename", "wsrenamemsg", "wsrenamehint", "wsnewname", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
 	];
@@ -44,7 +44,7 @@ test("each control sits in its own section", () => {
 	const model = slice("Model and limits", "Tools and access");
 	for (const id of ["wsmodel", "wsthinking", "wslimit", "wsmaxturns"]) assert.match(model, new RegExp(`id="${id}"`), `#${id} in Model and limits`);
 	const access = slice("Tools and access", "Rules — AGENTS.md");
-	for (const id of ["wsmcp", "wsvoice", "wsorch", "wsinternet", "wbrowser", "wspushallow"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
+	for (const id of ["wsmcp", "wsvoice", "wsscope", "wsinternet", "wspushallow"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
 	const rules = slice("Rules — AGENTS.md", "Files — upload");
 	assert.match(rules, /id="wsagents"/);
 	assert.match(rules, /id="wsagentscount"/, "the character/word count sits at the bottom of the Rules box");

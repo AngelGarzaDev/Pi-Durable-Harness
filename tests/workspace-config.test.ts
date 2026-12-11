@@ -52,10 +52,45 @@ test("voice tools: a boolean, off unless the folder turns it on", () => {
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: true }, global, lookup), { config: { voiceTools: true } });
 	assert.deepEqual(checkWorkspaceConfig({ voiceTools: false }, global, lookup), { config: { voiceTools: false } });
 	assert.match((checkWorkspaceConfig({ voiceTools: "yes" }, global, lookup) as { error: string }).error, /on or off/);
-	// Orchestrator defaults to off (absent) and is kept only as a real boolean.
-	assert.deepEqual(checkWorkspaceConfig({ orchestrator: true }, global, lookup), { config: { orchestrator: true } });
-	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "no orchestrator field means confined");
-	assert.match((checkWorkspaceConfig({ orchestrator: "yes" }, global, lookup) as { error: string }).error, /Orchestrator must be on or off/);
+});
+
+test("scope: \"folder\" or \"workspace\", absent means folder; legacy orchestrator/browser fold in", () => {
+	assert.deepEqual(checkWorkspaceConfig({ scope: "workspace" }, global, lookup), { config: { scope: "workspace" } });
+	assert.deepEqual(checkWorkspaceConfig({ scope: "folder" }, global, lookup), { config: { scope: "folder" } });
+	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "no scope field means confined to the folder");
+	assert.match((checkWorkspaceConfig({ scope: "wide" }, global, lookup) as { error: string }).error, /Scope must be "folder" or "workspace"\./);
+	assert.match((checkWorkspaceConfig({ scope: true }, global, lookup) as { error: string }).error, /Scope must be "folder" or "workspace"\./);
+	// Legacy switches are no longer validated as fields; boolean ones fold into scope/internet via cleanConfig.
+	assert.deepEqual(checkWorkspaceConfig({ orchestrator: true }, global, lookup), { config: { scope: "workspace" } });
+	assert.deepEqual(checkWorkspaceConfig({ orchestrator: false }, global, lookup), { config: { scope: "folder" } });
+	assert.deepEqual(checkWorkspaceConfig({ browser: true }, global, lookup), { config: { internet: true } });
+	assert.deepEqual(checkWorkspaceConfig({ browser: false }, global, lookup), { config: { internet: false } });
+	assert.deepEqual(checkWorkspaceConfig({ orchestrator: true, browser: true }, global, lookup), { config: { scope: "workspace", internet: true } });
+	assert.deepEqual(checkWorkspaceConfig({ orchestrator: "yes" }, global, lookup), { config: {} }, "a non-boolean legacy switch is ignored, not an error");
+	assert.deepEqual(checkWorkspaceConfig({ scope: "workspace", orchestrator: false }, global, lookup), { config: { scope: "workspace" } }, "a valid incoming scope wins over the legacy switch");
+});
+
+test("store: legacy orchestrator/browser in the file fold to scope/internet on load", () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-wcfg-"));
+	writeFileSync(join(dir, "workspace-config.json"), JSON.stringify({
+		a: { orchestrator: true, browser: true },
+		b: { orchestrator: false, internet: false },
+		c: { scope: "workspace", orchestrator: false },
+		d: { scope: "folder", browser: true },
+		e: { maxTurns: 9 },
+	}));
+	const loaded = loadWorkspaceConfigs(dir);
+	assert.deepEqual(loaded, {
+		a: { scope: "workspace", internet: true },
+		b: { scope: "folder", internet: false },
+		c: { scope: "workspace" },
+		d: { scope: "folder", internet: true },
+		e: { maxTurns: 9 },
+	});
+	for (const cfg of Object.values(loaded)) {
+		assert.equal("orchestrator" in cfg, false);
+		assert.equal("browser" in cfg, false);
+	}
 });
 
 test("pushes without asking: a boolean folder switch, off unless the folder turns it on", () => {

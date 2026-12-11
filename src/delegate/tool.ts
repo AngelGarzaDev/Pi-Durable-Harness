@@ -62,7 +62,9 @@ function assistantText(model: unknown): string {
 }
 
 function textResult(text: string, isError: boolean, structuredOutput: { [key: string]: JsonValue }) {
-	return { output: [{ type: "text" as const, text }], isError, structuredOutput };
+	// structuredOutput is for programs; details is the UI channel Pi Durable stores on the tool-result
+	// message, and is what the browser badges a subagent result with (role/status/child chat). Same object.
+	return { output: [{ type: "text" as const, text }], isError, structuredOutput, details: structuredOutput };
 }
 
 export function createDelegateTool(options: DelegateToolOptions = {}) {
@@ -158,7 +160,10 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				return created.id;
 			}, context);
 			options.onChildCreated?.(String(childId), parentId);
-			await api.details({ conversationId: childId, agent: spec.role }, context);
+			// Details ride the live tool slot for the UI only (the working label and the running-subagents
+			// strip in the parent chat read role + task + child chat from them; see src/working.ts).
+			// The task is capped: the full text already sits in the call arguments in the transcript.
+			await api.details({ conversationId: childId, agent: spec.role, task: String(args.task).slice(0, 500) }, context);
 			const request = {
 				type: "input",
 				content: args.task,

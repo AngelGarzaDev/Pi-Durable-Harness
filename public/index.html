@@ -323,6 +323,28 @@ details.tool > summary:focus-visible { outline: none; box-shadow: var(--focus); 
 details.tool-error .tool-kind { color: var(--error-fg); }
 .tool-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
 .tool-evidence { flex: none; font-size: .72rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 .45rem; }
+/* Subagent (delegate) rows: unmistakable in the parent transcript — accent edge and tint, and a
+   filled SUBAGENT badge (role · status · child chat on results). Errors keep the error colours. */
+details.tool.tool-subagent { --tool: var(--accent); border-left: 3px solid var(--accent); background: rgba(122,162,247,.07); border-radius: 0 6px 6px 0; }
+details.tool.tool-subagent.tool-error { border-left-color: var(--error-fg); }
+details.tool-subagent .tool-kind { color: var(--accent); font-weight: 600; }
+details.tool-subagent.tool-error .tool-kind { color: var(--error-fg); }
+.tool-subagent-badge { flex: none; font-size: .68rem; font-weight: 700; letter-spacing: .04em; color: var(--accent-ink); background: var(--accent); border-radius: 999px; padding: .08rem .5rem; }
+details.tool-error .tool-subagent-badge { background: var(--error-fg); }
+.tool-subagent-actions { margin: 0 0 .35rem 1.45rem; }
+.tool-subagent-open { font-size: .72rem; padding: .15rem .55rem; }
+/* Child-chat banner and the running-subagents strip: same accent treatment, above the transcript /
+   above the composer, so "a subagent is working" is visible without hunting through tool rows. */
+#subagentbanner, #subagents { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+#subagentbanner[hidden], #subagents[hidden] { display: none; }
+.subagent-banner { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; flex: none; margin-top: .6rem; padding: .5rem .8rem; border: 1px solid rgba(122,162,247,.45); background: rgba(122,162,247,.10); border-radius: var(--radius); font-size: .85rem; }
+.subagent-back { flex: none; margin-left: auto; font-size: .78rem; padding: .2rem .6rem; }
+#subagents { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; }
+.subagent-card { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; padding: .4rem .7rem; border: 1px solid rgba(122,162,247,.45); background: rgba(122,162,247,.10); border-radius: 8px; font-size: .82rem; }
+.subagent-running-badge { flex: none; font-size: .68rem; font-weight: 700; letter-spacing: .04em; color: var(--accent-ink); background: var(--accent); border-radius: 999px; padding: .1rem .5rem; }
+.subagent-line { flex: 1 1 auto; min-width: 0; }
+.subagent-open { flex: none; font-size: .75rem; padding: .2rem .6rem; }
+#working.working-subagents { color: var(--accent); font-weight: 600; }
 details.tool[open] .tool-sum { visibility: hidden; }
 .tool-pre { margin: .3rem 0 .5rem 1.45rem; padding: .6rem .75rem; max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #c3c8d4; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
 /* entries with no message (for example a compaction) are a thin labelled divider */
@@ -377,11 +399,8 @@ form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 1
 #f button { height: 2.1rem; padding: 0 .75rem; border-radius: 999px; font-size: .88rem; }
 #f .icon { width: 2.1rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 #f svg { width: 1.05rem; height: 1.05rem; }
-#attach, #mic, #steer, #internet { background: none; border-color: transparent; color: var(--muted); }
-#attach:hover:not(:disabled), #mic:hover:not(:disabled), #steer:hover:not(:disabled), #internet:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
-/* the internet globe, on: accent tint so the state reads at a glance (app.js sets aria-pressed + .on) */
-#internet.on { color: var(--accent); background: rgba(122, 162, 247, .14); }
-#internet.on:hover:not(:disabled) { color: var(--accent); background: rgba(122, 162, 247, .22); }
+#attach, #mic, #steer { background: none; border-color: transparent; color: var(--muted); }
+#attach:hover:not(:disabled), #mic:hover:not(:disabled), #steer:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 #steer { border-color: var(--border); color: var(--text); }
 #stop { background: none; border-color: rgba(240, 140, 140, .35); color: var(--error-fg); }
 #stop:hover:not(:disabled) { background: rgba(240, 140, 140, .1); border-color: rgba(240, 140, 140, .5); }
@@ -411,7 +430,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #top { padding: 0 .5rem 0 .9rem; }
   #top .ghost span, #chatsettings > summary span { display: none; }
   #transcript { min-height: 50vh; padding: 1rem .9rem; }
-  #notice, #working, #questions, #queued, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  #notice, #working, #questions, #queued, #subagentbanner, #subagents, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   #actions .hint { display: none; }
   .keyrow input { width: 100%; }
@@ -438,9 +457,8 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <p class="muted hint">What chats in this folder may use. Changes apply from the next request.</p>
       <fieldset><legend>MCP servers</legend><div id="wsmcp" class="muted">Loading…</div></fieldset>
       <label class="ws-check"><input type="checkbox" id="wsvoice"> <span>Voice requests (Home Assistant) may use this folder's tools: read, write, edit, bash and MCP. Off: voice is chat only.</span></label>
-      <label class="ws-check"><input type="checkbox" id="wsorch"> <span>Orchestrator: chats in this folder may use the whole workspace (the parent folder and every other folder). Off (default): a chat sees only its own folder.</span></label>
-      <label title="Applies to sandboxed chats (Orchestrator off). Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl). Off (default): no network at all, not even other containers. A chat inherits this switch and can override it with the globe button in its message box.</span></label>
-      <label class="ws-check" title="Gives chats a real browser (Chromium in its own container, separate from the runner) for JavaScript-heavy pages. Works in confined chats too — the browser container has no access to the workspace. Only public websites can be opened. Takes effect on the next request."><input type="checkbox" id="wbrowser"> <span>Browser: chats may browse the web with a real browser. Off (default): no browser tool in this folder.</span></label>
+      <label class="ws-check"><span>Scope <select id="wsscope"><option value="folder">This folder only</option><option value="workspace">Whole workspace</option></select></span> <span>Chats in this folder stay in this folder only, or may use the whole workspace (the parent folder and every other folder).</span></label>
+      <label class="ws-check" title="When on, chats in this folder reach the internet through the filtered egress proxy. The browser tool follows this same switch. Takes effect on the next command: a command already running keeps its network setting."><input type="checkbox" id="wsinternet"> <span>Internet access: bash commands in this folder's chats may reach public websites (git, npm, curl) through the filtered egress proxy. Off (default): no network at all, not even other containers. The browser tool follows this same switch.</span></label>
       <label class="ws-check" title="When on, git_push from every chat in this folder sends non-main branches without an approval card (main always asks; the fast-forward check still runs and each result shows in the transcript). Changing it needs the app token unlocked in Settings first: a locked save that changes it is refused."><input type="checkbox" id="wspushallow"> <span>Pushes without asking: every chat in this folder may push non-main branches without asking. Off (default): every push shows an approval card.</span></label>
     </section>
     <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
@@ -740,10 +758,12 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     </div>
   </div>
   </dialog>
+  <div id="subagentbanner" class="subagent-banner" hidden></div>
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
+  <div id="subagents" hidden aria-live="polite"></div>
   <div id="questions"></div>
   <div id="queued"></div>
   <form id="f" class="bar" autocomplete="off">
@@ -759,7 +779,6 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
       <input type="file" id="attachfile" hidden multiple>
       <input type="file" id="attachdirpick" hidden webkitdirectory multiple>
       <button type="button" id="mic" class="voicebtn" hidden title="Record a message. Press again to stop; the words go into the box for you to check before you send.">Mic</button>
-      <button type="button" id="internet" class="icon" aria-pressed="false" aria-label="Internet access" title="Internet access for this chat. Click to toggle. Applies to sandboxed bash commands (Orchestrator off) from their next run, through the filtered proxy on ports 80/443 only."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></button>
       <span class="bar-gap"></span>
       <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
       <button type="button" id="stop" title="Abort the current answer">Stop</button>
