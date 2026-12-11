@@ -304,6 +304,7 @@ global browser setting.
 | `AUDIO_STT_MODEL` | `citrinet-asr` | Speech-to-text model name on the audio server. |
 | `AUDIO_TTS_MODEL` | `chatterbox-turbo` | Text-to-speech model name on the audio server. |
 | `SECURE_COOKIES` | off | Set to `1` when the app is served over HTTPS. This adds the `Secure` flag to the session cookie. |
+| `TRUST_PROXY` | off | Set to `1` only when a reverse proxy you control sets `X-Forwarded-For`: the login and app-token rate limits then key on the first forwarded address instead of the proxy's. Leave off when clients can reach the app directly, or anyone could spoof their address to dodge the limits. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time user/group IDs the containers run as. `scripts/setup-secrets.sh` writes your real IDs into `.env`. |
 | `PDW_VERSION` | `latest` (registry) / `dev` (local build) | Legacy for manual deploys: tag used by `compose.registry.yaml` (the host updater's digest-pin template). Manual deploys pick the channel by compose filename instead — `compose.stable.yaml` or `compose.main.yaml` — with no env setting. Also stamped into built images as the version shown in Settings → About (see [Updating](#published-images-optional)). |
 | `GIT_SHA` | `unknown` | Git commit stamped into built/published images alongside `PDW_VERSION`; the `main`-channel update check compares builds by it. |
