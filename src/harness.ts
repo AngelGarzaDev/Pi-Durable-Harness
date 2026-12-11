@@ -36,6 +36,7 @@ import { GitPushService, GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { githubReadExtension } from "./github-read.js";
 import { githubOpenExtension } from "./github-write.js";
 import { githubMergeExtension } from "./github-merge.js";
+import { githubCloseExtension } from "./github-close.js";
 import { hasGrant, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
 import { isAllowed, loadAllowances } from "./push-allowlist.js";
@@ -117,6 +118,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubMergeExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubCloseExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
 	// Each portal host becomes its own ssh-<host> server. The host list comes from the portal's admin API; an error keeps the current servers.
 	const portalAdmin = new PortalStore(config.portalAdminUrl, config.portalAdminTokenFile);

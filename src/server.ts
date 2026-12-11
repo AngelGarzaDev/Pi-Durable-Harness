@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { clampMaxContinues } from "./keep-going.js";
+import { ChatInternetSettings } from "./chat-internet.js";
 import { createTurnLimitWatcher, latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
@@ -98,6 +99,7 @@ type ClientMessage =
 	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
+	| { type: "internet"; on?: boolean }
 	// Per-chat thinking override: a level, or null/""/absent to inherit the default (workspace, then global).
 	| { type: "thinking"; level?: string | null }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
@@ -145,7 +147,10 @@ const updateChecker = new UpdateChecker({
 updateChecker.start();
 const accessToken = readAccessToken(config.tokenFile);
 // Encrypted secret store. Disabled (undefined) when the master key file is absent, so the app still starts.
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, workspaceConfigs[effectiveFolderOf(id)]?.internet), (id) => browserOn(effectiveFolderOf(id)));
+// Per-chat internet overrides (settings.json "chatInternet"): no entry = inherit the folder switch. Created
+// here, before openHarness, because the scope closure below reads it on every runner call.
+const chatInternet = new ChatInternetSettings(config.dataDir);
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, internetFor(id)), (id) => browserOn(effectiveFolderOf(id)));
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
@@ -225,6 +230,16 @@ function effectiveFolderOf(id: unknown): string {
 function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings & { warning?: string } {
 	const folder = folderOf(id);
 	return resolveSettings(global, folder ? workspaceConfigs[folder] : undefined, (m, p) => modelInfo(models, m, p));
+}
+// A chat's effective internet state: its own composer toggle when set, else its (effective) folder's switch,
+// else off. `inherited` tells the browser the folder switch still decides, so its tooltip can say so.
+function internetState(id: unknown): { on: boolean; inherited: boolean } {
+	const override = chatInternet.get(Number(id));
+	const folderOn = workspaceConfigs[effectiveFolderOf(id)]?.internet === true;
+	return { on: override ?? folderOn, inherited: override === null };
+}
+function internetFor(id: unknown): boolean {
+	return internetState(id).on;
 }
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
 async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
@@ -872,10 +887,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		};
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
@@ -1218,6 +1233,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const on = billionContext.update(active.id, msg.on);
 				await applyChat(active, active.id);
 				send({ type: "billioncontext", conversationId: active.id, on });
+			} else if (msg.type === "internet") {
+				// Per chat, overriding the folder switch. No applyChat needed: the scope is read on every runner
+				// call, so this takes effect at the next command (a command already running keeps its setting).
+				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Internet switch needs on: true or false." });
+				chatInternet.update(active.id, msg.on);
+				send({ type: "internet", conversationId: active.id, ...internetState(active.id) });
 			} else if (msg.type === "thinking") {
 				// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
 				const raw = msg.level;
