@@ -156,6 +156,14 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--panel-2
 #chats .folder-row.dragging { opacity: .45; }
 #chats .folder-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
 #chats .folder-row:active { cursor: grabbing; }
+/* Folder pin button (restored 2026-12-11) and the up/down arrows on pinned folders: monochrome
+   pushpin in currentColor like the gear/+ glyphs; ".on" marks a pinned folder. */
+#chats button.folder-pin svg { width: 1em; height: 1em; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#chats button.folder-pin.on { color: var(--text); background: var(--panel-2); border-color: var(--border); }
+#chats .folder-moves { display: inline-flex; flex-direction: column; flex: 0 0 auto; }
+#chats button.folder-move { width: 1.2rem; height: .95rem; padding: 0; font-size: .55rem; line-height: 1; border: 0; background: none; color: var(--muted); }
+#chats button.folder-move:hover:not(:disabled) { color: var(--text); }
+#chats button.folder-move:disabled { opacity: .25; }
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
@@ -323,28 +331,6 @@ details.tool > summary:focus-visible { outline: none; box-shadow: var(--focus); 
 details.tool-error .tool-kind { color: var(--error-fg); }
 .tool-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
 .tool-evidence { flex: none; font-size: .72rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 .45rem; }
-/* Subagent (delegate) rows: unmistakable in the parent transcript — accent edge and tint, and a
-   filled SUBAGENT badge (role · status · child chat on results). Errors keep the error colours. */
-details.tool.tool-subagent { --tool: var(--accent); border-left: 3px solid var(--accent); background: rgba(122,162,247,.07); border-radius: 0 6px 6px 0; }
-details.tool.tool-subagent.tool-error { border-left-color: var(--error-fg); }
-details.tool-subagent .tool-kind { color: var(--accent); font-weight: 600; }
-details.tool-subagent.tool-error .tool-kind { color: var(--error-fg); }
-.tool-subagent-badge { flex: none; font-size: .68rem; font-weight: 700; letter-spacing: .04em; color: var(--accent-ink); background: var(--accent); border-radius: 999px; padding: .08rem .5rem; }
-details.tool-error .tool-subagent-badge { background: var(--error-fg); }
-.tool-subagent-actions { margin: 0 0 .35rem 1.45rem; }
-.tool-subagent-open { font-size: .72rem; padding: .15rem .55rem; }
-/* Child-chat banner and the running-subagents strip: same accent treatment, above the transcript /
-   above the composer, so "a subagent is working" is visible without hunting through tool rows. */
-#subagentbanner, #subagents { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
-#subagentbanner[hidden], #subagents[hidden] { display: none; }
-.subagent-banner { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; flex: none; margin-top: .6rem; padding: .5rem .8rem; border: 1px solid rgba(122,162,247,.45); background: rgba(122,162,247,.10); border-radius: var(--radius); font-size: .85rem; }
-.subagent-back { flex: none; margin-left: auto; font-size: .78rem; padding: .2rem .6rem; }
-#subagents { display: flex; flex-direction: column; gap: .3rem; margin-top: .4rem; }
-.subagent-card { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; padding: .4rem .7rem; border: 1px solid rgba(122,162,247,.45); background: rgba(122,162,247,.10); border-radius: 8px; font-size: .82rem; }
-.subagent-running-badge { flex: none; font-size: .68rem; font-weight: 700; letter-spacing: .04em; color: var(--accent-ink); background: var(--accent); border-radius: 999px; padding: .1rem .5rem; }
-.subagent-line { flex: 1 1 auto; min-width: 0; }
-.subagent-open { flex: none; font-size: .75rem; padding: .2rem .6rem; }
-#working.working-subagents { color: var(--accent); font-weight: 600; }
 details.tool[open] .tool-sum { visibility: hidden; }
 .tool-pre { margin: .3rem 0 .5rem 1.45rem; padding: .6rem .75rem; max-height: 22rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: #c3c8d4; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
 /* entries with no message (for example a compaction) are a thin labelled divider */
@@ -353,7 +339,7 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .review { margin-top: .5rem; padding: .1rem 0 .1rem .75rem; border-left: 2px solid var(--border); color: var(--muted); font-size: .82rem; white-space: pre-wrap; }
 
 /* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
-#notice, #working, #questions, #queued, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
+#notice, #working, #questions, #queued, #subagents, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
 #notice, .notice { color: #f5d88a; background: rgba(240, 198, 116, .08); border: 1px solid rgba(240, 198, 116, .25); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: .9rem; }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: #0e1a2b; padding: .4rem .6rem; border-radius: var(--radius); }
@@ -363,6 +349,16 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }
 .queued-actions { display: flex; margin-top: .45rem; }
 .queued-delete { padding: .2rem .55rem; font-size: .78rem; }
+/* Running subagents above the composer: quiet indented lines under the open chat, like forked
+   chats indented under their parent in the sidebar (#chats button.chat.child) — no card box.
+   The indent icon is » (SUBAGENT_ICON in delegate-view.js), different from the fork ↳. */
+#subagents { margin-top: .3rem; margin-bottom: .1rem; }
+.subagent-line { display: flex; align-items: flex-start; gap: .45rem; padding-left: 1.5rem; margin: .15rem 0; color: var(--muted); font-size: .85rem; }
+.subagent-icon { flex: 0 0 auto; }
+.subagent-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.subagent-open { flex: 0 0 auto; padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: .78rem; }
+.subagent-open:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
+.tool-open-sub { flex: 0 0 auto; padding: .05rem .4rem; font-size: .72rem; }
 .question-text { font-weight: 600; margin-bottom: .2rem; }
 .question-hint, .question-note { color: #97a6ba; font-size: .85em; }
 .question-options { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
@@ -430,7 +426,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #top { padding: 0 .5rem 0 .9rem; }
   #top .ghost span, #chatsettings > summary span { display: none; }
   #transcript { min-height: 50vh; padding: 1rem .9rem; }
-  #notice, #working, #questions, #queued, #subagentbanner, #subagents, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  #notice, #working, #questions, #queued, #subagents, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   #actions .hint { display: none; }
   .keyrow input { width: 100%; }
@@ -521,8 +517,8 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
         <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
           <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
         </label>
-        <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. Off by default: each delegate call costs a full extra run. Only this chat.">
-          <span>Delegates</span><input type="checkbox" id="delegates">
+        <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.">
+          <span>Delegates</span><input type="checkbox" id="delegates" checked>
         </label>
         <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
           <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
@@ -608,6 +604,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
           <label><span class="flabel">Thinking</span><span class="fctrl"><select id="thinking"></select></span></label>
           <label><span class="flabel">Compact at</span><span class="fctrl"><input id="limit" type="number" step="1000"> <span class="muted">tokens</span></span></label>
           <label title="Tool rounds per round. With Keep going on in a chat, a round that reaches this limit is checked and may continue within that chat's keep-going limit."><span class="flabel">Max tool rounds</span><span class="fctrl"><input id="maxturns" type="number" min="1" step="1"></span></label>
+          <label title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes."><span class="flabel">Max subagents</span><span class="fctrl"><input id="maxsubagents" type="number" min="1" max="32" step="1"> <span class="muted" title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes.">running at once, all chats</span></span></label>
           <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
         </form>
       </section>
@@ -758,14 +755,13 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
     </div>
   </div>
   </dialog>
-  <div id="subagentbanner" class="subagent-banner" hidden></div>
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
-  <div id="subagents" hidden aria-live="polite"></div>
   <div id="questions"></div>
   <div id="queued"></div>
+  <div id="subagents" hidden></div>
   <form id="f" class="bar" autocomplete="off">
     <textarea id="msg" rows="1" autofocus autocomplete="off" autocapitalize="sentences" spellcheck="true" data-form-type="other" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" placeholder="Message Pi Durable"></textarea>
     <div class="bar-tools">

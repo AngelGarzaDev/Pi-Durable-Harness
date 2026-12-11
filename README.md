@@ -24,6 +24,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 | 🤖 **Any provider, per chat** | Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat — plus context limit, **thinking level**, turn limit and optional **answer review** (a second model checks each reply, one retry). |
 | 🔌 **MCP everything** | Add your own MCP servers (stdio in the runner, HTTP in the app); built-in **web search/fetch**; per-host **SSH** servers for remote machines; opt-in **REA** static analysis for JavaScript/Electron apps; opt-in **Android** Gradle build/test (build-only, no device/emulator). |
 | 🔁 **Keeps going, folds context** | The **keep-going** loop continues a run until the model signals `DONE` (on by default, 1 extra round), and **fold context** lets the model compress older history into summaries instead of losing it. |
+| 🤝 **Subagents** | **Delegates** are on by default (Chat options, per chat): the model hands a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child chat with the same tools and permissions — except creating subagents of its own. A global **Max subagents** setting (Settings > General, default 4) caps how many run at once across all chats, and a delegate can run in the background with its answer posted back when it finishes. Running subagents show above the composer, and every delegate row in the transcript can open the subagent's chat. |
 | 🗣️ **Ask, schedule, notify** | The model can park on a question card and wait for your answer; prompt a chat **on a schedule**; **steer** a running answer; working chats spin in the sidebar, and a question or push awaiting you blinks there (even in the open chat, until you answer it) and can raise a browser notification. |
 | 🔐 **Secrets stay secrets** | Token sign-in with lockout. Browser-entered secrets are AES-256-GCM encrypted, write-only and audited; per-folder grants decide which folders may use them (e.g. the GitHub tools). Git pushes always show an approval card — `main` always asks. |
 | 🎙️ **Voice (optional)** | Speak your prompts and have replies read aloud, via an audio.cpp server you run yourself. Also speaks Home Assistant: an OpenAI-compatible endpoint with its own revocable API keys. |
@@ -125,11 +126,9 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   Settings to also get an OS notification (auto-closed after a minute).
 - **Delegates (subagents):** with **Delegates** on in Chat options, the model can hand a
   self-contained task to a subagent (reviewer, researcher, planner or oracle) in its own child
-  chat and get the answer back. Subagent work is marked everywhere it appears: while one runs, a
-  "SUBAGENT RUNNING" card above the composer names its role and task (and the working line turns
-  accent-coloured); in the transcript its call and result rows carry a SUBAGENT badge (role,
-  status, child chat) instead of looking like ordinary tool steps; and opening the child chat
-  shows a banner saying these are the subagent's turns, with a way back to the parent chat.
+  chat and get the answer back. Subagent work is marked where it appears: while one runs, an
+  indented line above the composer names its role and task, and in the transcript its call and
+  result rows are labelled by role and outcome, with an Open subagent button to the child chat.
 - **Schedule:** a chat can take a prompt on a schedule ("Send this prompt…"). It lands as your
   message; a busy chat queues it.
 
@@ -157,7 +156,10 @@ through a filtered proxy). Two per-folder switches control this:
   bubblewrap is used.
 
 A chat created without a folder is filed under **Unfiled**: it gets a real folder,
-`chat-<id>`, which stays in place when the chat is deleted. Folders can be renamed from
+`chat-<id>`, which stays in place when the chat is deleted. A folder can be pinned to the
+top of the sidebar with the pin button on its folder row; pinned folders keep their chosen
+order (up/down arrows, or dragging the row), and pins are saved on the server so every browser
+shows the same top of the sidebar. Folders can be renamed from
 the workspace dialog; chats, grants and pins follow the new name. A folder's rules are its
 `AGENTS.md` file — edited in the workspace dialog, re-read on every request, with the chat's own
 notes layered after them.
@@ -199,6 +201,34 @@ to restore one, `search_context` to find entries by keyword, and `acp_status` to
 `m00001`, `m00002`, ... in transcript order. The transcript keeps the original messages; only the requests change. When a
 chat gets near its context limit, a short note is added to that request (never stored) asking the model to compress.
 Credit and licence: [billion-context](https://github.com/ranxianglei/billion-context) (MIT, see `THIRD_PARTY/billion-context-LICENSE`).
+
+### Subagents (delegates)
+
+Off by default no longer applies — delegates are **on by default**; untick **Delegates** in Chat options for a chat to turn them off for that chat, and the model gains the `delegate` tool while they are on.
+It hands a self-contained task to a subagent — reviewer, researcher, planner or oracle — in a fresh
+child conversation with a clean context. The subagent inherits the parent chat's model, tools and
+permissions exactly, except it cannot create subagents of its own. Independent delegate calls in the
+same block run in parallel, and each answer comes back inline (capped, with a pointer to the full
+child transcript). Each delegate call costs a full extra model run, so turn delegates off for chats that
+never need it.
+
+There is a global cap on how many subagents may run at once across all chats: **Settings > General >
+Max subagents** (default 4, from 1 to 32). A delegate call beyond the cap is refused with an error
+naming the cap and how many are running, and no child chat is created.
+
+A delegate can also run in the **background** (`delegate` with `background: true`): the call returns
+straight away with a run id, the subagent keeps running while the model works (it survives the parent
+chat's ordinary Stop), and its capped answer is posted back into the parent chat as a follow-up when
+it finishes. `delegate_wait` blocks for one run's answer by run id (or child chat id), and
+`delegate_cancel` stops a run, which then reports as cancelled. Waiting for a run and also letting the
+posted follow-up arrive delivers the same answer twice — the model is told to pick one.
+
+Subagents are visible while they work: an indented line above the composer (a `»` icon, unlike the
+`↳` on forked chats in the sidebar) names each running subagent's role
+and task, delegate calls and results in the transcript are labelled (`call delegate · researcher`,
+`result delegate · researcher ✓`), and an **Open subagent** button on the result (or the running
+line) opens the subagent's own chat, where you can watch it work live. Subagent chats stay out of
+the sidebar, as before; reopen the parent chat from the sidebar to return.
 
 ### Answer review
 
@@ -246,7 +276,10 @@ transcript as a turn-limit check line. With keep going off, the maximum is a har
   the commits and files, for `main` always; a folder may be allowed to auto-approve non-`main`
   agent branches (“Pushes without asking” in the folder's workspace settings — every chat in
   the folder inherits it — or “Allow always in this folder” on a push card; both behind the
-  app-token re-auth). The GitHub
+  app-token re-auth). When the commits were made and tested in a checkout on a remote host
+  over SSH, pass `host` + `remotePath` to `git_push`: the app bundles the branch there (via the
+  portal) and the same approval card applies — the token never leaves the app and the remote
+  host needs no GitHub credential; the card names the `host:path` source. The GitHub
   read/open/merge/close tools are **grant-gated**: they work only in folders you have granted the
   stored GitHub token to, and secrets never reach bash or the model. Close can shut a stale
   issue or pull request with an optional explanatory comment (it never merges, and never

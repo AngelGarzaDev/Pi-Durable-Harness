@@ -11,6 +11,8 @@ export type DelegateRole = (typeof DELEGATE_ROLES)[number];
 
 export interface DelegateRoleSpec {
 	role: DelegateRole;
+	/** One line shown in the delegate tool description so the model can pick a role (DG1). */
+	summary: string;
 	/** System-prompt instructions configured on the child conversation. */
 	prompt: string;
 	/** Tool-round budget for one child run (configure maxTurns). */
@@ -26,6 +28,7 @@ const SUBAGENT_RULE =
 export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	reviewer: {
 		role: "reviewer",
+		summary: "reads named code and reports bugs, races and risks with file:line",
 		maxTurns: 25,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is code review: read the code the parent names, look for bugs, races, and risks, ` +
@@ -33,6 +36,7 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	},
 	researcher: {
 		role: "researcher",
+		summary: "investigates a question across the codebase and docs and reports what it found and ruled out",
 		maxTurns: 25,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is investigation: answer the parent's question from the codebase and docs, ` +
@@ -40,6 +44,7 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	},
 	planner: {
 		role: "planner",
+		summary: "reads the code and returns a step-by-step plan with files, tests and risks; does not implement",
 		maxTurns: 25,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is planning: read the relevant code and docs, then return a concrete step-by-step plan ` +
@@ -47,6 +52,7 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	},
 	oracle: {
 		role: "oracle",
+		summary: "answers a focused question after checking the workspace for facts",
 		maxTurns: 25,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is advice: answer the parent's question accurately and concisely, checking the workspace ` +
@@ -56,21 +62,4 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 
 export function delegateRoleSpec(role: string): DelegateRoleSpec | undefined {
 	return (DELEGATE_ROLES as readonly string[]).includes(role) ? DELEGATE_ROLE_SPECS[role as DelegateRole] : undefined;
-}
-
-// Unique job phrase per role prompt above. The server uses these to name the role of a child chat
-// it opens (its configured instructions are the role prompt, possibly with rules around it), so the
-// browser can label the chat as that subagent instead of a generic one. Keep in sync with the prompts.
-const ROLE_JOB_PHRASES: [DelegateRole, string][] = [
-	["reviewer", "Your job is code review"],
-	["researcher", "Your job is investigation"],
-	["planner", "Your job is planning"],
-	["oracle", "Your job is advice"],
-];
-
-/** The delegate role whose prompt a child's instructions carry, or null when none matches. */
-export function delegateRoleFromInstructions(instructions: string | null | undefined): DelegateRole | null {
-	if (!instructions) return null;
-	for (const [role, phrase] of ROLE_JOB_PHRASES) if (instructions.includes(phrase)) return role;
-	return null;
 }

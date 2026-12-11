@@ -28,7 +28,8 @@ import { askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "./browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
-import { McpManager } from "./mcp.js";
+import { McpManager, PORTAL_SERVER } from "./mcp.js";
+import { fetchRemoteBundle } from "./portal-bundle.js";
 import { PortalStore } from "./portal.js";
 import { webSearchServer } from "./web-search.js";
 import { reaServer, REA_SERVER, REA_INSTRUCTIONS } from "./rea.js";
@@ -109,6 +110,18 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		remoteUrl: config.gitRemoteUrl,
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
+		// git_push from a remote SSH checkout (src/portal-bundle.ts): the app calls the portal's remote_exec itself
+		// (app-internal, via McpManager) to bundle the branch on that host. `mcp` is created below; this closure runs
+		// only on a later push, when it exists. Without a portal URL the call is refused with a clear message.
+		remoteBundle: async (host, path, branch) => {
+			if (!config.portalUrl) throw new Error("Remote SSH hosts are not configured (PORTAL_URL is empty), so a branch cannot be bundled from a remote host.");
+			return fetchRemoteBundle(
+				(h, command, timeoutS) => mcp.callTool(PORTAL_SERVER, "remote_exec", { host: h, command, timeout: timeoutS, login: true }, (timeoutS + 30) * 1000),
+				host,
+				path,
+				branch,
+			);
+		},
 	});
 	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
 	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).
@@ -138,10 +151,10 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		: undefined;
 	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(), reaServer(), androidServer()], portal);
 	const mcpErrors = await mcp.start();
-	// billion-context delegates: installed for all chats, default OFF; a chat switches it on (settings.json "delegates").
+	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
 	const delegates = new DelegateSettings(config.dataDir);
-	registry.install(delegateExtension({ onChildCreated: registerChildFolder }));
+	registry.install(delegateExtension({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning() }));
 	const harness = await Harness.open(storage, {
 		models,
 		registry,
@@ -199,8 +212,8 @@ export async function applySettings(
 		...off.map((name) => mcpStub(name)),
 		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : []),
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
-		// Delegates are off unless the chat switched them on (settings.json "delegates", default off).
-		...(options.delegates === true ? [] : [delegateOffStub()]),
+		// Delegates are on by default; only an explicit per-chat off (options.delegates === false) removes the tool.
+		...(options.delegates === false ? [delegateOffStub()] : []),
 		// The browser tool only exists in chats whose folder switches it on (with Orchestrator); elsewhere it is removed.
 		...(options.browser === true ? [] : [browserStub()]),
 	];
