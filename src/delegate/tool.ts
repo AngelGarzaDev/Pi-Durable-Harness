@@ -69,7 +69,8 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 			"Delegate a self-contained task to a subagent (a fresh child conversation with its own clean context) and get its answer back. " +
 			`agent is one of: ${DELEGATE_ROLES.join(", ")} (all read-only in v1: they can read files and run shell commands but cannot edit). ` +
 			"The subagent works in the same workspace folder as this chat. Its answer is returned inline (capped); the full transcript stays in its own chat. " +
-			"Use it for independent research, review, or planning whose intermediate steps would clutter this conversation. The subagent cannot see this conversation — put everything it needs in task.",
+			"Use it for independent research, review, or planning whose intermediate steps would clutter this conversation. The subagent cannot see this conversation — put everything it needs in task. " +
+			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together; each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.",
 		parameters: obj({ agent: str(), task: str({ minLength: 1 }) }),
 		replay: "safe",
 		async execute(args, api, context) {
