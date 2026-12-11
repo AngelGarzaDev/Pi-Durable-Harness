@@ -761,3 +761,44 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   `avc-trial` exports, the optional ff of
   `origin/feat/agent-vcs`, and T3.8 sign-off. PR #251 untouched;
   prod 8787/8790 untouched; `origin/main` untouched.
+
+## agent_d — live-test model rule + Meta key placement (2026-12-10)
+
+- User directive: live tests use **Meta Ember 1.1 only** — model id
+  `muse-ember-1.1` in `@earendil-works/pi-ai/providers/meta`
+  (verified against the installed provider's model list; the other
+  Meta ids are `muse-ember-1.0`, `muse-spark-1.1/1.2/1.2-contributor/
+  1.3/1.3-contributor`, `muse-wonder-1.0`). No substitution or
+  fallback: if `muse-ember-1.1` is unavailable, a live test fails
+  rather than using another model.
+- Live test prepared: `tests/avc-live-meta.test.ts` (commit
+  `9312f98`, merged into feat as `2e0acb6`). It runs a real Harness
+  on `muse-ember-1.1` with dummy write/bash tools and asserts the
+  AVC extension posts records + a snapshot whose conversationId,
+  assistant EntryId and toolCallIds come from the committed
+  entries. It is gated: skipped unless `AVC_LIVE_META=1` **and**
+  `META_API_KEY` is present in the environment (injected
+  out-of-band by the operator; never committed, never printed).
+  Verified locally without a key: 1 test skipped, exit 0.
+- Key availability at preparation time: no Meta key was available
+  to the agent through a sanctioned channel — `/run/secrets/
+  meta_api_key` absent in this container, no provider env vars,
+  no `data/credentials.json` in the workspace, and the portal
+  secret probe on htpc reported `meta_api_key` not set (refused
+  pre-exec; no value was handled). The live run is therefore
+  pending key placement; nothing was run against a real model yet
+  in this step.
+- Where the Meta key belongs (never in chat, never in a committed
+  file): for Pi Durable Web itself, the GUI secret store secret
+  named `meta_api_key` (`META_SECRET_NAME` in
+  `src/secret-store.ts`; the app reads the secret file
+  `/run/secrets/meta_api_key` per `src/config.ts`, or the `meta`
+  credential from the GUI store) **in the target test stack**,
+  placed by the user in the GUI. For an agent-executed live run
+  on htpc, the user runs `portal secret set meta_api_key` in
+  their own terminal; portal injects it as `META_API_KEY` (upper-
+  cased env var, redacted in output) into that run only.
+- Still gated on the user: placing the key by either route
+  above, then saying "done" so the gated live test can run with
+  `muse-ember-1.1` only. PR #251 untouched; prod 8787/8790
+  untouched; no avc code on main.
