@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRegistry, Harness, type TaskId } from "@earendil-works/pi-durable";
+import { createRegistry, Harness, type SubmissionId, type TaskId } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
@@ -67,6 +67,75 @@ test("queuedMessages skips write items, odd shapes, and empty text without throw
 	);
 	// Duplicate texts with distinct ids are distinct queued messages.
 	assert.equal(queuedMessages(docs({ items: [{ id: 1, mode: "steer", content: "same" }, { id: 2, mode: "steer", content: "same" }] })).length, 2);
+});
+
+// Deleting a queued message: the server's queued-delete handler withdraws the submission by its pi.inbox
+// id via harness.abortSubmission(id, context, openChatId). While parked, withdraw the steer: it leaves the
+// inbox at once, settles unanswered, and never reaches the transcript or the model, while the follow-up
+// queued behind it still lands. A withdrawal scoped to another conversation is not_found and changes nothing.
+test("a queued steer deleted by id never joins the run; the follow-up behind it still lands", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-steer-delete-"));
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(askExtension);
+	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	try {
+		const model = faux.getModel();
+		const root = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall(ASK_TOOL, { question: "Which colour?", options: ["Red", "Blue"] }, { id: "c1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Done, noted."),
+			fauxAssistantMessage("Stairs later."),
+		]);
+		const watch = await root.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		try {
+			await root.submit({ type: "input", content: "pick a colour", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const question = await waitFor(() => pendingQuestions(watch.value.docs)[0]);
+
+			await root.submit({ type: "input", content: "ZZDELETE steer weather", whenBusy: "steer" }, BACKGROUND_CONTEXT);
+			await root.submit({ type: "input", content: "ZZKEEP stairs followup", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const queued = await waitFor(() => {
+				const q = queuedMessages(watch.value.docs);
+				return q.length === 2 ? q : undefined;
+			});
+			const [steer, followUp] = queued;
+			assert.equal(steer.kind, "steer");
+			assert.equal(typeof steer.id, "number", "the steer card carries its submission id");
+			assert.equal(typeof followUp.id, "number", "the follow-up card carries its submission id");
+
+			// Scoped to another conversation, the same id withdraws nothing.
+			const other = await harness.createConversation({ ownership: { kind: "ownerless" } }, BACKGROUND_CONTEXT);
+			assert.equal(await harness.abortSubmission(steer.id as unknown as SubmissionId, BACKGROUND_CONTEXT, other.id), "not_found");
+			assert.equal(queuedMessages(watch.value.docs).length, 2, "both messages are still queued");
+
+			// The delete itself: aborted at once, out of the inbox, settled unanswered.
+			assert.equal(await harness.abortSubmission(steer.id as unknown as SubmissionId, BACKGROUND_CONTEXT, root.id), "aborted");
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 1 ? true : undefined));
+			assert.deepEqual(queuedMessages(watch.value.docs).map((q) => q.text), ["ZZKEEP stairs followup"], "only the follow-up remains queued");
+			const deleted = await (await harness.submission(steer.id as unknown as SubmissionId, BACKGROUND_CONTEXT))?.status(BACKGROUND_CONTEXT);
+			assert.equal(deleted?.status, "unanswered");
+			assert.equal((deleted as { reason?: unknown } | undefined)?.reason, "aborted");
+			assert.equal(await harness.abortSubmission(steer.id as unknown as SubmissionId, BACKGROUND_CONTEXT, root.id), "settled", "deleting again is a settled no-op");
+
+			const result = await harness.signal(question.taskId as unknown as TaskId, AnswerSignal, question.key, { text: "Blue" }, BACKGROUND_CONTEXT);
+			assert.equal(result, "delivered");
+
+			await waitFor(() => (JSON.stringify(watch.value.entries).includes("Stairs later.") ? true : undefined));
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 0 ? true : undefined));
+			const entries = JSON.stringify(watch.value.entries);
+			assert.equal(entries.split("ZZDELETE steer weather").length - 1, 0, "the deleted steer never reaches the transcript");
+			assert.equal(entries.split("ZZKEEP stairs followup").length - 1, 1, "the follow-up behind it is recorded exactly once");
+		} finally {
+			await watch.stop();
+		}
+	} finally {
+		await harness.close(BACKGROUND_CONTEXT);
+	}
 });
 
 async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {

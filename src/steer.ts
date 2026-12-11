@@ -7,7 +7,9 @@
 //
 // pi.inbox shape (pi-durable harness InboxState/InboxItem): { items: [{ id, mode: "steer"|"followUp"|"write",
 // content, ... }] } where user content is a string or an array of text/image parts, and "write" items are
-// display-only entry writes with no content. Anything odd is skipped, never thrown on.
+// display-only entry writes with no content. Anything odd is skipped, never thrown on. The numeric id is the
+// submission id: the browser sends it back with `queued-delete` and the server withdraws exactly that
+// submission (harness.abortSubmission), so a queued message can be deleted before it joins the run.
 
 export interface QueuedMessage {
 	text: string;
