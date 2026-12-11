@@ -95,12 +95,12 @@ test("subagent visibility is wired end to end (statics)", () => {
 	assert.match(app, /runningSubagentText\(s\)/, "strip lines are rendered by the pure helper");
 	assert.match(app, /line\.className = "subagent-line"/, "a running subagent renders as an indented line, not a card");
 	assert.match(app, /icon\.textContent = SUBAGENT_ICON/, "the line carries the SUBAGENT_ICON indent icon");
-	assert.match(app, /aria-hidden/, "the indent icon is decorative (aria-hidden)");
+	assert.match(app, /icon\.setAttribute\("aria-hidden", "true"\)/, "the indent icon span is aria-hidden");
 	assert.doesNotMatch(app, /subagent-card/, "no boxed subagent card remains in app.js");
 	const html = readFileSync(join(root, "public", "index.html"), "utf8");
 	assert.match(html, /id="subagents"/, "the running-subagents container exists above the composer");
 	assert.match(html, /\.subagent-line \{[^}]*padding-left: 1\.5rem/, "subagent lines are indented like sidebar fork rows (.chat.child)");
-	assert.match(html, /\.subagent-icon/, "subagent icon CSS exists");
+	assert.match(html, /\.subagent-icon \{ flex: 0 0 auto; \}/, "subagent icon CSS exists");
 	assert.doesNotMatch(html, /\.subagent-card/, "the old boxed-card CSS is gone");
 	assert.match(html, /\.tool-open-sub/, "transcript Open-button CSS exists");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
