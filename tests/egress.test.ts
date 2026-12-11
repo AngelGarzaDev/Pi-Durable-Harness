@@ -77,6 +77,9 @@ test("plain-HTTP targets: absolute-form and Host header, port 80 only", () => {
 	assert.equal(parsePlainTarget({ url: "/", headers: { host: "example.com:22" } }), undefined, "non-80 Host refused");
 	assert.equal(parsePlainTarget({ url: "https://example.com/", headers: {} }), undefined);
 	assert.equal(parsePlainTarget({ url: "/", headers: {} }), undefined, "no host, no forward");
+	// A Host header naming a different host than the absolute URI is refused (it was never checked).
+	assert.equal(parsePlainTarget({ url: "http://example.com/", headers: { host: "internal.example" } }), undefined, "Host/URI mismatch refused");
+	assert.deepEqual(parsePlainTarget({ url: "http://EXAMPLE.com/", headers: { host: "example.com.:80" } })?.host, "example.com", "case, trailing dot and :80 still match");
 });
 
 test("decideTarget refuses a name that resolves to loopback, and a wrong port", async () => {

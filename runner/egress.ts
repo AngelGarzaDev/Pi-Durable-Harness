@@ -139,6 +139,18 @@ export function parsePlainTarget(req: { url?: string; headers?: Record<string, s
 		if (parsed.port && parsed.port !== "80") return undefined;
 		host = parsed.hostname;
 		hostHeaderOut = parsed.port ? parsed.host : (hostHeader ?? parsed.host);
+		// The Host header must name the same host the filter checked (review of Phase 1): forwarding a
+		// spoofed Host to the checked address would route by a vhost whose own name was never checked.
+		// Compared case-insensitively, ignoring a trailing dot and an explicit default :80 port.
+		if (hostHeader) {
+			const norm = (h: string): string | undefined => {
+				const m = /^(\[[^\]]+\]|[a-z0-9._-]+)(?::(\d+))?$/i.exec(h.trim());
+				if (!m) return undefined;
+				const name = m[1]!.startsWith("[") ? m[1]! : m[1]!.replace(/\.$/, "");
+				return m[2] && m[2] !== "80" ? `${name.toLowerCase()}:${m[2]}` : name.toLowerCase();
+			};
+			if (!norm(hostHeader) || norm(hostHeader) !== norm(parsed.host)) return undefined;
+		}
 		path = `${parsed.pathname}${parsed.search}`;
 	} else {
 		if (!hostHeader) return undefined;

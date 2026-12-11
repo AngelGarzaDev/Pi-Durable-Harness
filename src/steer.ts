@@ -15,7 +15,22 @@ export interface QueuedMessage {
 	text: string;
 	kind: "steer" | "followUp";
 	id?: number;
+	/** A background delegate's reporter post (see below): labelled distinctly in the browser, no Delete. */
+	delegateReport?: boolean;
 }
+
+/**
+ * The prefix every background-delegate report starts with (`delegateReportText` in
+ * src/delegate/tool.ts: "[Background subagent <role> finished] …" / "[… <status>] …"). A queued
+ * report is not the user's message: while the parent run is busy the agent has not received it yet —
+ * it waits in pi.inbox until the current run answers, then starts the next run with the report
+ * placed. Tagging it lets the browser say so instead of showing a generic queued card, and its
+ * submission id is withheld so the card offers no Delete (deleting would withdraw the subagent's
+ * answer before the agent ever sees it; the full answer remains in the child chat). Accepted
+ * edge: a user message starting with this exact prefix is tagged the same way — the cost is only
+ * the missing Delete button.
+ */
+export const DELEGATE_REPORT_PREFIX = "[Background subagent ";
 
 function textFromContent(content: unknown): string | undefined {
 	if (typeof content === "string") return content;
@@ -39,7 +54,8 @@ export function queuedMessages(docs: Record<string, unknown> | undefined): Queue
 		const text = textFromContent(item.content);
 		if (text === undefined || text === "") continue;
 		const queued: QueuedMessage = { text, kind: item.mode };
-		if (typeof item.id === "number") queued.id = item.id;
+		if (text.startsWith(DELEGATE_REPORT_PREFIX)) queued.delegateReport = true;
+		else if (typeof item.id === "number") queued.id = item.id;
 		out.push(queued);
 	}
 	return out;

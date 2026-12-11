@@ -20,7 +20,7 @@ import {
 	type PortalHost,
 } from "./portal-keys.js";
 import type { SecretStore } from "./secret-store.js";
-import { runSshExec, scanHostKey, type SshExecResult, type SshHostKey } from "./ssh-exec.js";
+import { runSshExec, scanHostKey, type SshExecOptions, type SshExecResult, type SshHostKey } from "./ssh-exec.js";
 
 export { PortalConfigError } from "./portal-keys.js";
 
@@ -393,12 +393,12 @@ export class PortalStore {
 	}
 
 	/** Runs a command on a configured host over SSH (used by the ssh-<host> MCP tools). */
-	async runExec(name: string, command: string, timeoutMs?: number): Promise<SshExecResult> {
+	async runExec(name: string, command: string, timeoutMs?: number, options?: SshExecOptions): Promise<SshExecResult> {
 		const host = this.loadHosts().find((h) => h.name === name);
 		if (!host) throw new Error(`Unknown SSH host "${name}".`);
 		const pem = this.privateKeyPem();
 		if (pem === undefined) throw new Error("No SSH key configured.");
-		return runSshExec(host, pem, command, timeoutMs);
+		return runSshExec(host, pem, command, timeoutMs, options);
 	}
 
 	/**

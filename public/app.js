@@ -8,7 +8,7 @@ import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
-import { SUBAGENT_TOOL_NAME, subagentRole, delegateCallInfo, delegateResultInfo, subagentCallBadge, subagentResultBadge, runningSubagentLine, subagentBannerText } from "./subagent-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { wsUrl } from "./ws-url.js";
@@ -70,9 +70,6 @@ const titleEl = document.getElementById("title");
 const chatList = document.getElementById("chatlist");
 let openId = null;
 let mainChatId = null;
-// The open chat's subagent info ({role, parentId} from the server's open message), or null for an
-// ordinary chat. Set on every open; items() labels assistant rows with it, and the banner shows it.
-let openSubagent = null;
 // Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
 // saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
 // While a restore is pending, an `open` does not save: the server auto-opens the main chat on each
@@ -115,23 +112,23 @@ function items(entry) {
 			result.push({ cls: "user", label: "you", text: blockText(msg.content) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
-			// A delegate result is a subagent's answer coming back: label and badge it as such (role,
-			// status and child chat from the result's details), with a button to open the subagent chat.
-			if (msg.toolName === SUBAGENT_TOOL_NAME) {
-				const info = delegateResultInfo(msg.details ?? msg.structuredOutput);
-				result.push({ cls: (msg.isError ? "tool-error" : "tool-result") + " tool-subagent", label: `subagent result${err}`, text: blockText(msg.content), key: `${entry.id}:${result.length}`, badge: subagentResultBadge(info), childId: info.childId });
-			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text: blockText(msg.content), key: `${entry.id}:${result.length}` });
+			const text = blockText(msg.content);
+			// Subagent visibility: a delegate result is labelled with its role and outcome, and carries
+			// its child chat id (msg.details, with the older "child chat N" text as fallback) so the row
+			// can offer Open subagent. Details-less results (e.g. unknown role) keep the generic row.
+			const dinfo = msg.toolName === "delegate" ? delegateResultInfo(msg.details, msg.isError, text) : null;
+			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, key: `${entry.id}:${result.length}`, delegate: dinfo });
+			else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}` });
 		} else {
 			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
-				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: openSubagent ? "subagent" : "claude", text: b.text, speak: true });
-				else if (b.type === "toolCall" && b.name === SUBAGENT_TOOL_NAME) {
-					// Spawning a subagent: say so in words (role + the task's first line) instead of raw JSON.
-					// The full arguments stay in the expandable body.
-					const info = delegateCallInfo(b.arguments);
-					const sumText = info.taskLine ? `${info.role ? info.role + ": " : ""}${info.taskLine}` : undefined;
-					result.push({ cls: "tool-call tool-subagent", label: "subagent call", text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, badge: subagentCallBadge(info), sumText });
+				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
+				else if (b.type === "toolCall") {
+					// Subagent visibility: a delegate call is labelled with its role and summarised by its
+					// task text, not the JSON arguments blob. The full arguments stay as the row body.
+					const cinfo = b.name === "delegate" ? delegateCallInfo(b.arguments) : null;
+					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}` });
+					else result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}` });
 				}
-				else if (b.type === "toolCall") result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}` });
 			}
 		}
 	}
@@ -154,62 +151,6 @@ function showWorking(label) {
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
 	if (text) document.getElementById("workingtext").textContent = text;
-}
-
-// Running-subagents strip above the composer: one card per delegate call this chat is parked on
-// (server-sourced `subagents` on each view, from pi.live — never a local guess, so it cannot stick
-// after the subagent answers, times out or the chat switches). Each card opens that subagent's chat.
-const subagentsEl = document.getElementById("subagents");
-function renderRunningSubagents(subs) {
-	const list = Array.isArray(subs) ? subs : [];
-	subagentsEl.textContent = "";
-	subagentsEl.hidden = list.length === 0;
-	// The working line itself turns accent-coloured while a subagent is the thing being waited on.
-	document.getElementById("working").classList.toggle("working-subagents", list.length > 0);
-	for (const s of list) {
-		const card = document.createElement("div");
-		card.className = "subagent-card";
-		const badge = document.createElement("span");
-		badge.className = "subagent-running-badge";
-		badge.textContent = "SUBAGENT RUNNING";
-		const line = document.createElement("span");
-		line.className = "subagent-line";
-		line.textContent = runningSubagentLine(s);
-		card.append(badge, line);
-		const childId = s?.childId;
-		if (childId !== undefined && childId !== null && childId !== "") {
-			const openChild = document.createElement("button");
-			openChild.type = "button";
-			openChild.className = "subagent-open";
-			openChild.textContent = "Open subagent chat";
-			openChild.title = "Open the subagent's own chat while it runs (hidden from the sidebar)";
-			openChild.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: Number(childId) }));
-			card.appendChild(openChild);
-		}
-		subagentsEl.appendChild(card);
-	}
-}
-
-// Banner at the top of a child chat: this transcript belongs to a subagent, not to the parent chat
-// the user was reading. Shown/hidden from the server's `subagent` on the open message.
-function showSubagentBanner(info) {
-	const el = document.getElementById("subagentbanner");
-	el.textContent = "";
-	el.hidden = !info;
-	if (!info) return;
-	const text = document.createElement("span");
-	text.textContent = subagentBannerText(info);
-	el.appendChild(text);
-	const parentId = info.parentId;
-	if (parentId !== undefined && parentId !== null && parentId !== "") {
-		const back = document.createElement("button");
-		back.type = "button";
-		back.className = "subagent-back";
-		back.textContent = "Back to parent chat";
-		back.title = "Open the chat that delegated this subagent";
-		back.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: parentId }));
-		el.appendChild(back);
-	}
 }
 
 // Footer statistics under the composer (cost, tokens, cache hit rate, context fill), from the server's
@@ -243,6 +184,11 @@ const questionsEl = document.getElementById("questions");
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
 let lastQueued = [];
 const queuedEl = document.getElementById("queued");
+// Running-subagent lines above the composer: one indented line per parked delegate call in the open
+// chat (server `subagents` on every view), like a forked chat indented under its parent in the
+// sidebar but with the subagent indent icon (SUBAGENT_ICON, not the fork ↳). Empty (hidden)
+// whenever no subagent is running.
+const subagentsEl = document.getElementById("subagents");
 // Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
 let lastPushes = [];
@@ -338,6 +284,38 @@ function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 		focused: document.hasFocus(),
 		chatTitle: titleEl.textContent,
 	}), openId);
+}
+// One indented line per running subagent (indent icon + role/task text, from delegate-view.js)
+// with an Open button inline on the same line. Rebuilt from every view, like the queued cards;
+// hidden when none are running.
+function renderSubagents(list) {
+	subagentsEl.textContent = "";
+	const rows = (Array.isArray(list) ? list : []).filter((s) => s && typeof s === "object");
+	subagentsEl.hidden = rows.length === 0;
+	for (const s of rows) {
+		const line = document.createElement("div");
+		line.className = "subagent-line";
+		const icon = document.createElement("span");
+		icon.className = "subagent-icon";
+		icon.textContent = SUBAGENT_ICON;
+		icon.setAttribute("aria-hidden", "true");
+		line.appendChild(icon);
+		const head = document.createElement("span");
+		head.className = "subagent-text";
+		head.textContent = runningSubagentText(s);
+		line.appendChild(head);
+		const msg = openSubagentMessage(s.conversationId);
+		if (msg) {
+			const open = document.createElement("button");
+			open.type = "button";
+			open.className = "subagent-open";
+			open.textContent = "Open subagent";
+			open.title = `Open the subagent's chat (chat ${s.conversationId}). Reopen this chat from the sidebar.`;
+			open.onclick = () => ws.send(JSON.stringify(msg));
+			line.appendChild(open);
+		}
+		subagentsEl.appendChild(line);
+	}
 }
 function renderQueued(queued) {
 	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
@@ -448,16 +426,8 @@ function renderToolRow(it) {
 	kind.textContent = it.label;
 	const sum = document.createElement("span");
 	sum.className = "tool-sum";
-	sum.textContent = it.sumText ?? toolSummary(it.text);
+	sum.textContent = toolSummary(it.sum ?? it.text);
 	const headParts = [kind, sum];
-	// A delegate row carries its SUBAGENT badge (role/status/child chat) so it cannot be mistaken
-	// for an ordinary tool call or result in this chat.
-	if (it.badge) {
-		const badge = document.createElement("span");
-		badge.className = "tool-subagent-badge";
-		badge.textContent = it.badge;
-		headParts.push(badge);
-	}
 	const evidenceId = extractEvidenceId(it.text);
 	if (evidenceId) {
 		const badge = document.createElement("span");
@@ -466,23 +436,26 @@ function renderToolRow(it) {
 		badge.title = "REA Evidence id — cite it and page with inspect_analysis_view (parent_evidence_id)";
 		headParts.push(badge);
 	}
+	// Subagent visibility: a finished delegate result names its child chat — open it by id (the
+	// sidebar still hides subagents, D7). Clicking must not toggle the row open/closed.
+	const openMsg = it.delegate ? openSubagentMessage(it.delegate.conversationId) : null;
+	if (openMsg) {
+		const openBtn = document.createElement("button");
+		openBtn.type = "button";
+		openBtn.className = "tool-open-sub";
+		openBtn.textContent = "Open subagent";
+		openBtn.title = `Open the subagent's chat (chat ${it.delegate.conversationId}). Reopen this chat from the sidebar.`;
+		openBtn.onclick = (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			ws.send(JSON.stringify(openMsg));
+		};
+		headParts.push(openBtn);
+	}
 	head.append(...headParts);
 	const body = document.createElement("pre");
 	body.className = "tool-pre";
 	row.append(head, body);
-	// The subagent's own chat (hidden from the sidebar, openable by id): one click from its result.
-	if (it.childId) {
-		const actions = document.createElement("div");
-		actions.className = "tool-subagent-actions";
-		const openChild = document.createElement("button");
-		openChild.type = "button";
-		openChild.className = "tool-subagent-open";
-		openChild.textContent = "Open subagent chat";
-		openChild.title = "Open the subagent's own chat (hidden from the sidebar)";
-		openChild.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: Number(it.childId) }));
-		actions.appendChild(openChild);
-		row.appendChild(actions);
-	}
 	// The full text is only put in the page while the row is open, so long results cost nothing when closed.
 	const paint = () => { body.textContent = row.open ? it.text : ""; };
 	row.open = openTools.has(it.key);
@@ -495,12 +468,7 @@ function renderToolRow(it) {
 	return row;
 }
 
-// The newest entries painted, kept so an `open` message (which arrives just after the first view
-// of a chat) can repaint them with the right subagent labelling without waiting for the next view.
-let lastEntries = [];
-
 function render(entries) {
-	lastEntries = entries;
 	const top = out.scrollTop;
 	out.textContent = "";
 	for (const e of entries) {
@@ -726,6 +694,9 @@ function renderChats(chats, granted, pinned) {
 		if (hasFolder) {
 			const row = document.createElement("div");
 			row.className = "folder-row";
+			const pinIndex = lastPinned.indexOf(group.folder);
+			const isPinned = pinIndex >= 0;
+			if (isPinned) row.classList.add("pinned");
 			const h = document.createElement("button");
 			h.type = "button";
 			h.className = "folder";
@@ -779,10 +750,50 @@ function renderChats(chats, granted, pinned) {
 			plus.title = "New chat in /workspace/" + group.folder;
 			plus.setAttribute("aria-label", "New chat in " + group.folder);
 			plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
-			row.append(h, gear, plus);
+			// Pin: same place and look as the other row buttons. Pinned rows also get up/down arrows to reorder the pins.
+			// (Restored 2026-12-11 at the user's request: the buttons were removed for drag-only reorder on
+			// 2026-12-05, but dragging is mouse-only and undiscoverable — the pin button and arrows work by
+			// touch and keyboard too. Drag stays, as a shortcut for the same pinned list.)
+			const pin = document.createElement("button");
+			pin.type = "button";
+			pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
+			// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
+			const svgNs = "http://www.w3.org/2000/svg";
+			const svg = document.createElementNS(svgNs, "svg");
+			svg.setAttribute("viewBox", "0 0 24 24");
+			svg.setAttribute("aria-hidden", "true");
+			svg.setAttribute("focusable", "false");
+			for (const d of ["M8 3h8l-1.5 6 2.5 3H7l2.5-3z", "M12 12v9"]) {
+				const path = document.createElementNS(svgNs, "path");
+				path.setAttribute("d", d);
+				svg.append(path);
+			}
+			pin.append(svg);
+			pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
+			pin.setAttribute("aria-label", pin.title);
+			pin.setAttribute("aria-pressed", String(isPinned));
+			pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
+			row.append(h, pin, gear, plus);
+			if (isPinned) {
+				const mk = (label, dir, disabled) => {
+					const b = document.createElement("button");
+					b.type = "button";
+					b.className = "folder-plus folder-move";
+					b.textContent = label;
+					b.disabled = disabled;
+					b.title = (dir < 0 ? "Move up" : "Move down") + " in the pinned list";
+					b.setAttribute("aria-label", b.title + " (" + group.folder + ")");
+					b.onclick = () => ws.send(JSON.stringify({ type: "folder-move", folder: group.folder, dir }));
+					return b;
+				};
+				const moves = document.createElement("span");
+				moves.className = "folder-moves";
+				moves.append(mk("\u25B2", -1, pinIndex === 0), mk("\u25BC", 1, pinIndex === lastPinned.length - 1));
+				row.append(moves);
+			}
 			// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 			row.draggable = true;
-			row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder";
+			row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
 			row.addEventListener("dragstart", (e) => {
 				e.dataTransfer.setData("text/plain", group.folder);
 				e.dataTransfer.effectAllowed = "move";
@@ -803,8 +814,13 @@ function renderChats(chats, granted, pinned) {
 				const dragged = e.dataTransfer.getData("text/plain");
 				row.classList.remove("drop-target");
 				if (!dragged || dragged === group.folder) return;
-				const order = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
-				order.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
+				const visible = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
+				visible.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
+				// Keep pin membership coherent with the pin button: a drop saves the pinned folders (plus the
+				// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
+				// silently pin all of them and wipe the curated subset. If every folder is already pinned
+				// (an older full drag order), this is still the whole visible order.
+				const order = visible.filter((f) => f === dragged || lastPinned.includes(f));
 				ws.send(JSON.stringify({ type: "folder-order", folders: order }));
 			});
 			chatList.appendChild(row);
@@ -893,7 +909,6 @@ function handleMessage(e) {
 		render(msg.view.entries);
 		showNotice(msg.notice);
 		showWorking(msg.working);
-		renderRunningSubagents(msg.subagents ?? []);
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
@@ -908,6 +923,7 @@ function handleMessage(e) {
 		renderPushes(lastPushes);
 		lastQueued = msg.queued ?? [];
 		renderQueued(lastQueued);
+		renderSubagents(msg.subagents ?? []);
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
 			pushAllowBox.checked = msg.on === true;
@@ -944,12 +960,6 @@ function handleMessage(e) {
 		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
 		if (!restorePending) saveLastChat(openId); // remember as the last open chat (see restorePending above)
 		follow = true; // a newly opened chat starts at its newest message
-		// Subagent child or ordinary chat (server-sourced): drives the banner and the transcript's
-		// assistant labelling. The first view of the chat may already have painted (with the previous
-		// chat's labelling), so repaint it — after follow=true above, so the repaint lands at the newest.
-		openSubagent = msg.subagent ?? null;
-		showSubagentBanner(openSubagent);
-		if (lastEntries.length) render(lastEntries);
 		autoRead = { baseline: undefined };
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
@@ -1545,11 +1555,11 @@ bcBox.onchange = () => ws.send(JSON.stringify({ type: "billioncontext", on: bcBo
 function showBillionContext(on) {
 	bcBox.checked = on !== false;
 }
-// Delegates: per chat, off by default (server sends delegates with each view).
+// Delegates: per chat, on by default (server sends delegates with each view).
 const delegatesBox = document.getElementById("delegates");
 delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));
 function showDelegates(on) {
-	delegatesBox.checked = on === true;
+	delegatesBox.checked = on !== false;
 }
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
@@ -1578,6 +1588,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatSett
 const modelSelect = document.getElementById("model");
 const limitInput = document.getElementById("limit");
 const maxTurnsInput = document.getElementById("maxturns");
+const maxSubagentsInput = document.getElementById("maxsubagents");
 const settingsMsg = document.getElementById("settings-msg");
 
 // Global settings dialog.
@@ -1872,6 +1883,7 @@ function showSettings(msg) {
 	thinkingSelect.value = msg.settings.thinkingLevel ?? "off";
 	limitInput.value = msg.settings.contextLimit;
 	maxTurnsInput.value = msg.settings.maxTurns;
+	maxSubagentsInput.value = msg.settings.maxSubagents ?? 4;
 	settingsMsg.textContent = "Saved.";
 }
 const thinkingSelect = document.getElementById("thinking");
@@ -1887,6 +1899,7 @@ modelSelect.onchange = () => {
 };
 limitInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
 maxTurnsInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
+maxSubagentsInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
 const instrText = document.getElementById("instrtext");
 const instrMsg = document.getElementById("instrmsg");
 document.getElementById("instrform").onsubmit = (e) => {
@@ -1995,7 +2008,7 @@ document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	settingsMsg.textContent = "Applying…";
 	const parsed = parseModelValue(modelSelect.value);
-	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value) }));
+	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }));
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.

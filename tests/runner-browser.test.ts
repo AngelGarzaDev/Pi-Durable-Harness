@@ -175,6 +175,15 @@ test("runBrowser (Phase 1): a service-set proxyServer reaches agent-browser as A
 	assert.ok(!(got.argv as string[]).some((a) => a.includes("egress:3128")), "the proxy is not a model-visible argv flag");
 });
 
+test("runBrowser (Phase 1 review): an explicitly empty proxyServer refuses instead of launching unproxied", async (t) => {
+	const dir = makeExecDir(t);
+	const bin = fakeBin(dir, `console.log("LAUNCHED");`);
+	const r = await runBrowser({ args: ["snapshot", "-i"], conversationId: "42", cwd: dir, bin, homeBase: join(dir, "homes"), proxyServer: "" });
+	assert.equal(r.ok, false);
+	assert.match(r.output, /egress proxy/);
+	assert.doesNotMatch(r.output, /LAUNCHED/, "the binary never runs");
+});
+
 test("runBrowser: a failing command returns ok false with the exit code and output", async (t) => {
 	const dir = makeExecDir(t);
 	const bin = fakeBin(dir, `console.error("no ref @e9"); process.exit(1);`);

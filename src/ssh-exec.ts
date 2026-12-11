@@ -34,6 +34,21 @@ export interface SshExecResult {
 /** Per-stream output cap for runSshExec; excess output is drained and discarded. */
 export const SSH_EXEC_MAX_OUTPUT_BYTES = 512 * 1024;
 
+/** Options for runSshExec. login defaults to true (see loginShellCommand); maxOutputBytes overrides the per-stream cap. */
+export interface SshExecOptions {
+	login?: boolean;
+	maxOutputBytes?: number;
+}
+
+/**
+ * Wraps a command in a login shell, the way the old portal's remote_exec `login: true` did: a non-login SSH
+ * exec channel often lacks the user's PATH (nvm/pyenv installs), which silently breaks commands like git.
+ * POSIX single-quoting: everything between the quotes is literal, an embedded quote ends it, escapes, reopens.
+ */
+export function loginShellCommand(command: string): string {
+	return `bash -lc '${command.replace(/'/g, `'\\''`)}'`;
+}
+
 const GOODBYE_COMMAND = "echo pi-durable-web-ok";
 
 /**
@@ -150,6 +165,7 @@ export async function scanHostKey(host: string, port: number, timeoutMs = 15_000
 async function connectStrict(host: SshHost, privateKeyPem: string, readyTimeoutMs: number): Promise<SshClient> {
 	const expected = host.fingerprint.trim();
 	let presented: string | null = null;
+	let hostKeyRejected = false;
 	const client = new Client();
 	try {
 		await new Promise<void>((resolve, reject) => {
@@ -160,8 +176,10 @@ async function connectStrict(host: SshHost, privateKeyPem: string, readyTimeoutM
 				reject(error);
 			};
 			client.on("error", (error) => {
-				if (presented !== null) {
-					fail(new Error(`fingerprint mismatch for ${host.host}:${host.port}: expected ${expected}, server presented ${presented}`));
+				if (hostKeyRejected) {
+					// Never put either fingerprint in the message: the presented one is server-controlled and
+					// neither value helps the user (the scan dialog shows the presented key out-of-band).
+					fail(new Error(`fingerprint mismatch for ${host.host}:${host.port} (the host key does not match the pinned fingerprint)`));
 				} else {
 					fail(new Error(`SSH connection to ${host.user}@${host.host}:${host.port} failed: ${errorMessage(error)}`));
 				}
@@ -182,7 +200,8 @@ async function connectStrict(host: SshHost, privateKeyPem: string, readyTimeoutM
 					// compare SHA256 of the blob directly against the pin.
 					hostVerifier: (key: Buffer, verify: (accept: boolean) => void) => {
 						presented = fingerprintOfBlob(Buffer.from(key));
-						verify(presented === expected);
+						hostKeyRejected = presented !== expected;
+						verify(!hostKeyRejected);
 					},
 				});
 			} catch (error) {
@@ -199,7 +218,7 @@ async function connectStrict(host: SshHost, privateKeyPem: string, readyTimeoutM
 }
 
 /** Runs one command on an already-connected client, collecting capped output. */
-async function execOnClient(client: SshClient, command: string, timeoutMs: number): Promise<SshExecResult> {
+async function execOnClient(client: SshClient, command: string, timeoutMs: number, maxOutputBytes: number = SSH_EXEC_MAX_OUTPUT_BYTES): Promise<SshExecResult> {
 	return new Promise<SshExecResult>((resolve, reject) => {
 		let settled = false;
 		let timedOut = false;
@@ -213,14 +232,14 @@ async function execOnClient(client: SshClient, command: string, timeoutMs: numbe
 
 		const push = (chunks: Buffer[], chunk: Buffer, stored: number): number => {
 			const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-			if (stored >= SSH_EXEC_MAX_OUTPUT_BYTES) {
+			if (stored >= maxOutputBytes) {
 				truncated = true;
 				return stored;
 			}
-			if (stored + buf.length > SSH_EXEC_MAX_OUTPUT_BYTES) {
-				chunks.push(buf.subarray(0, SSH_EXEC_MAX_OUTPUT_BYTES - stored));
+			if (stored + buf.length > maxOutputBytes) {
+				chunks.push(buf.subarray(0, maxOutputBytes - stored));
 				truncated = true;
-				return SSH_EXEC_MAX_OUTPUT_BYTES;
+				return maxOutputBytes;
 			}
 			chunks.push(buf);
 			return stored + buf.length;
@@ -304,7 +323,7 @@ async function execOnClient(client: SshClient, command: string, timeoutMs: numbe
 export async function testSshConnection(host: SshHost, privateKeyPem: string, timeoutMs?: number): Promise<void> {
 	const client = await connectStrict(host, privateKeyPem, timeoutMs ?? 8_000);
 	try {
-		const result = await execOnClient(client, GOODBYE_COMMAND, timeoutMs ?? 10_000);
+		const result = await execOnClient(client, loginShellCommand(GOODBYE_COMMAND), timeoutMs ?? 10_000);
 		if (result.timedOut) {
 			throw new Error(`SSH connection test to ${host.user}@${host.host}:${host.port} timed out`);
 		}
@@ -321,16 +340,20 @@ export async function testSshConnection(host: SshHost, privateKeyPem: string, ti
 }
 
 /**
- * Runs a command on a pinned host and collects its output (512KiB cap per stream).
- * Default timeout 60000ms, mirroring the old portal MCP call timeout; the connect
- * readyTimeout is that budget bounded to at most 15000ms. On timeout the channel
- * and connection are destroyed and the partial output resolves with timedOut set.
+ * Runs a command on a pinned host and collects its output (512KiB cap per stream unless overridden).
+ * The command runs in a login shell by default (`bash -lc '...'`), like the old portal's login:true —
+ * pass { login: false } only for a command that must reach the host byte-for-byte. Default timeout
+ * 60000ms, mirroring the old portal MCP call timeout; the connect readyTimeout is that budget clamped
+ * between 2000ms and 15000ms, so a tiny exec timeout cannot starve the handshake. On timeout the channel and connection are destroyed and the partial output
+ * resolves with timedOut set.
  */
-export async function runSshExec(host: SshHost, privateKeyPem: string, command: string, timeoutMs = 60_000): Promise<SshExecResult> {
-	const readyTimeout = Math.min(Math.max(timeoutMs, 1), 15_000);
+export async function runSshExec(host: SshHost, privateKeyPem: string, command: string, timeoutMs = 60_000, options?: SshExecOptions): Promise<SshExecResult> {
+	const readyTimeout = Math.min(Math.max(timeoutMs, 2_000), 15_000);
+	const login = options?.login ?? true;
+	const maxOutputBytes = options?.maxOutputBytes ?? SSH_EXEC_MAX_OUTPUT_BYTES;
 	const client = await connectStrict(host, privateKeyPem, readyTimeout);
 	try {
-		return await execOnClient(client, command, timeoutMs);
+		return await execOnClient(client, login ? loginShellCommand(command) : command, timeoutMs, maxOutputBytes);
 	} finally {
 		destroyClient(client);
 	}

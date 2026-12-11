@@ -162,6 +162,8 @@ export function resolveSettings(
 		...((cfg.thinkingLevel ?? global.thinkingLevel) ? { thinkingLevel: cfg.thinkingLevel ?? global.thinkingLevel } : {}),
 		contextLimit: cfg.contextLimit ?? global.contextLimit,
 		maxTurns: cfg.maxTurns ?? global.maxTurns,
+		// The subagent cap is global only (no per-folder override): pass the global value through.
+		...(global.maxSubagents !== undefined ? { maxSubagents: global.maxSubagents } : {}),
 	};
 	const info = lookup(merged.modelId, merged.provider ?? providerOf(global));
 	const problem = info ? checkSettings(merged, info) : `Unknown model ${merged.modelId}.`;

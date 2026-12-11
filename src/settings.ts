@@ -30,6 +30,9 @@ export type ChatSettings = {
 	contextLimit: number;
 	// Most tool rounds one answer may take before it stops. Guards against runaway loops.
 	maxTurns: number;
+	// Most subagents (delegate children) running at once across all chats. Optional so settings saved
+	// before the cap existed still load (then DEFAULT_MAX_SUBAGENTS applies — see maxSubagentsOf).
+	maxSubagents?: number;
 };
 
 export type ModelInfo = { id: string; name: string; contextWindow: number; provider?: string; thinkingLevels?: string[] };
@@ -44,6 +47,17 @@ export const DEFAULT_MAX_TURNS = 50;
 // deliberate choice) and migrated to the model's max — see migrateLegacyDefaultContextLimit.
 export const LEGACY_DEFAULT_CONTEXT_LIMIT = 100000;
 export const MAX_TURNS_CAP = 500;
+// Global cap on simultaneously running subagents (delegate children, foreground and background, all
+// chats combined). The General settings form edits it; the delegate tool enforces it at spawn.
+export const DEFAULT_MAX_SUBAGENTS = 4;
+export const MAX_SUBAGENTS_CAP = 32;
+
+/** The effective subagent cap for a settings object: the saved value when usable, else the default. */
+export function maxSubagentsOf(s: { maxSubagents?: unknown }): number {
+	return typeof s.maxSubagents === "number" && Number.isInteger(s.maxSubagents) && s.maxSubagents >= 1 && s.maxSubagents <= MAX_SUBAGENTS_CAP
+		? s.maxSubagents
+		: DEFAULT_MAX_SUBAGENTS;
+}
 
 export function maxContextLimit(info: ModelInfo): number {
 	return info.contextWindow - ANSWER_ROOM;
@@ -52,7 +66,7 @@ export function maxContextLimit(info: ModelInfo): number {
 export function defaultSettings(info: ModelInfo, modelId: string): ChatSettings {
 	// "Compact at" defaults to the model's max context size (window minus ANSWER_ROOM, the largest
 	// value checkSettings accepts) — user decision 2026-12-11, replacing the fixed 100,000 default.
-	return { provider: info.provider ?? "anthropic", modelId, thinkingLevel: DEFAULT_THINKING, contextLimit: maxContextLimit(info), maxTurns: DEFAULT_MAX_TURNS };
+	return { provider: info.provider ?? "anthropic", modelId, thinkingLevel: DEFAULT_THINKING, contextLimit: maxContextLimit(info), maxTurns: DEFAULT_MAX_TURNS, maxSubagents: DEFAULT_MAX_SUBAGENTS };
 }
 
 /**
@@ -75,6 +89,7 @@ export function checkSettings(s: ChatSettings, info: ModelInfo): string | undefi
 	if (s.contextLimit < MIN_CONTEXT_LIMIT) return `Context limit must be at least ${MIN_CONTEXT_LIMIT.toLocaleString("en-US")} tokens.`;
 	if (!Number.isInteger(s.maxTurns) || s.maxTurns < 1 || s.maxTurns > MAX_TURNS_CAP) return `Max tool rounds must be a whole number from 1 to ${MAX_TURNS_CAP}.`;
 	if (s.contextLimit > maxContextLimit(info)) return `Context limit must be at most ${maxContextLimit(info).toLocaleString("en-US")} tokens for ${info.name}.`;
+	if (s.maxSubagents !== undefined && (!Number.isInteger(s.maxSubagents) || s.maxSubagents < 1 || s.maxSubagents > MAX_SUBAGENTS_CAP)) return `Max subagents must be a whole number from 1 to ${MAX_SUBAGENTS_CAP}.`;
 	return undefined;
 }
 
@@ -107,7 +122,7 @@ export function writeSettingsFile(dataDir: string, data: Record<string, unknown>
 export function loadSettings(dataDir: string): ChatSettings | undefined {
 	const raw = readSettingsFile(dataDir) as Partial<ChatSettings>;
 	if (typeof raw.modelId === "string" && typeof raw.contextLimit === "number") {
-		return { ...(isProviderId(raw.provider) ? { provider: raw.provider } : {}), ...(isThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS };
+		return { ...(isProviderId(raw.provider) ? { provider: raw.provider } : {}), ...(isThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS, ...(typeof raw.maxSubagents === "number" && Number.isInteger(raw.maxSubagents) && raw.maxSubagents >= 1 && raw.maxSubagents <= MAX_SUBAGENTS_CAP ? { maxSubagents: raw.maxSubagents } : {}) };
 	}
 	return undefined;
 }

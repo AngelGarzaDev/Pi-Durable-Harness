@@ -11,6 +11,12 @@
 // chatInternet map, push-allow.json, schedules.json records, and pdw-chat-<id>/chat-<id> directories
 // under the workspace root. Entries with path separators or ".." are refused, and symlinked
 // directories are never followed or moved.
+//
+// Deployment note: the app container has no workspace mount, so in production the directory moves
+// above silently do nothing (the paths simply do not exist there). `adoptIds` therefore also lists
+// every numeric chat whose final folder is its chat-<id> folder — including chats already mapped in
+// earlier runs, so a failed adopt retries on the next start — and the server asks the runner (which
+// owns the workspace mount) to adopt each private folder; see runner/folder-adopt.ts.
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, type Stats } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { FOLDER_RE, defaultFolderFor, saveChatFolders, type ChatFolders } from "./chat-folder.js";
@@ -24,6 +30,10 @@ export type FolderMigrationResult = {
 	assigned: string[];
 	// Chat ids whose pdw-chat-<id> directory was moved into, or merged into, their new folder.
 	moved: string[];
+	// Numeric chat ids whose final folder is chat-<id>: the server asks the runner to adopt each
+	// pdw-chat-<id> folder (the app has no workspace mount in deployment). Includes pre-existing
+	// mappings so an adopt that failed on an earlier start retries.
+	adoptIds: string[];
 	// How many chatInternet overrides were folded into workspace-config internet switches.
 	foldedOverrides: number;
 	// True when anything changed that the person should be told about once (see phase3FolderNotice).
@@ -259,5 +269,7 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir }: { workspaceRo
 	}
 	if (settingsChanged) writeSettingsFile(dataDir, nextSettings);
 
-	return { assigned, moved, foldedOverrides, notice };
+	const adoptIds = sortIds(Object.entries(finalMap).filter(([id, folder]) => /^\d+$/.test(id) && folder === `chat-${id}`).map(([id]) => id));
+
+	return { assigned, moved, adoptIds, foldedOverrides, notice };
 }

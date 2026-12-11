@@ -1,16 +1,18 @@
 // The app's side of the approval-gated push. The app holds the GitHub token (from the secret store), the runner never
-// sees it. Steps: ask the runner for a bundle of a branch (main or agent/<name>-<task>), check it, list what it would send,
-// and push only after approval.
+// sees it. Steps: ask the runner (or a checkout on a remote SSH host, see portal-bundle.ts) for a bundle of a branch
+// (main or agent/<name>-<task>), check it, list what it would send, and push only after approval.
 // The token goes to git through GIT_CONFIG_* environment variables: never on the command line, in a file or in logs.
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkBranch, checkBundleHeads, tokenGitConfig, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, refFor, type CommitLine, type NameStatus } from "./git-policy.js";
+import { checkRemoteSource, type RemoteSource } from "./portal-bundle.js";
 
 export const GITHUB_TOKEN_SECRET = "github_repo_token";
 export const NO_TOKEN = `No GitHub token is set. Add it in Secrets as ${GITHUB_TOKEN_SECRET}.`;
 
-export type Proposal = { id: string; branch: string; tip: string; remoteTip?: string; remoteUrl?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
+// source, when set, is "<host>:<path>" of the remote SSH checkout the bundle came from (see portal-bundle.ts).
+export type Proposal = { id: string; branch: string; tip: string; remoteTip?: string; remoteUrl?: string; source?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
 export type PushOutcome = { ok: true; message: string } | { ok: false; error: string };
 
 export type PushServiceOptions = {
@@ -23,6 +25,9 @@ export type PushServiceOptions = {
 	// Returns the GitHub token from the secret store, or undefined when none is set.
 	getToken: () => string | undefined;
 	fetchImpl?: typeof fetch;
+	// Bundles a branch in a checkout on a remote SSH host and returns the bundle bytes (wired to the portal in
+	// harness.ts; src/portal-bundle.ts). Undefined when remote hosts are not configured: a remote proposal is refused.
+	remoteBundle?: (host: string, path: string, branch: string) => Promise<Buffer>;
 };
 
 export class GitPushService {
@@ -49,37 +54,54 @@ export class GitPushService {
 		this.fetchImpl = opts.fetchImpl ?? fetch;
 	}
 
-	// Asks the runner for a bundle, checks it and lists what it would send. Nothing is pushed here. `id` is the
-	// approval's id (memoized by the tool), so a rerun writes the same files.
-	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = ""): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
-		return this.serial(() => this.proposeInner(id, branch, folder));
+	// Asks the runner (or, with `remote`, a checkout on a remote SSH host) for a bundle, checks it and lists what it
+	// would send. Nothing is pushed here. `id` is the approval's id (memoized by the tool), so a rerun writes the same files.
+	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+		return this.serial(() => this.proposeInner(id, branch, folder, remote));
 	}
 
-	private async proposeInner(id: string, branch: unknown = PUSH_BRANCH, folder = ""): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+	private async proposeInner(id: string, branch: unknown = PUSH_BRANCH, folder = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
 		const policy = checkBranch(branch);
 		if (!policy.ok) return policy;
 		const name = branch as string;
 		if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Bad push id." };
+		let source: string | undefined;
+		if (remote) {
+			const checked = checkRemoteSource(remote.host, remote.path);
+			if (!checked.ok) return checked;
+			if (!this.opts.remoteBundle) return { ok: false, error: "Pushing from a remote SSH host is not available: remote hosts are not configured." };
+			source = `${checked.source.host}:${checked.source.path}`;
+		}
 		if (!this.remote()) return { ok: false, error: "No git remote is set. Enter it under Settings, Git remote." };
 		const remoteUrl = this.remote();
 		if (!this.opts.getToken()) return { ok: false, error: NO_TOKEN };
 		mkdirSync(this.dir, { recursive: true });
 		const bundlePath = join(this.dir, `${id}.bundle`);
-		let r: Response;
-		try {
-			r = await this.fetchImpl(`${this.opts.runnerUrl}/v1/git/bundle`, {
-				method: "POST",
-				headers: { authorization: `Bearer ${this.opts.runnerToken}`, "content-type": "application/json" },
-				body: JSON.stringify({ branch: name, folder }),
-			});
-		} catch {
-			return { ok: false, error: "Could not reach the runner." };
+		let bytes: Buffer;
+		if (remote) {
+			try {
+				bytes = await this.opts.remoteBundle!(remote.host, remote.path, name);
+			} catch (error) {
+				return { ok: false, error: this.clean(error instanceof Error ? error.message : String(error)) };
+			}
+		} else {
+			let r: Response;
+			try {
+				r = await this.fetchImpl(`${this.opts.runnerUrl}/v1/git/bundle`, {
+					method: "POST",
+					headers: { authorization: `Bearer ${this.opts.runnerToken}`, "content-type": "application/json" },
+					body: JSON.stringify({ branch: name, folder }),
+				});
+			} catch {
+				return { ok: false, error: "Could not reach the runner." };
+			}
+			if (!r.ok) {
+				const body = (await r.json().catch(() => ({}))) as { error?: string };
+				return { ok: false, error: body.error ?? "The runner refused to make a bundle." };
+			}
+			bytes = Buffer.from(await r.arrayBuffer());
 		}
-		if (!r.ok) {
-			const body = (await r.json().catch(() => ({}))) as { error?: string };
-			return { ok: false, error: body.error ?? "The runner refused to make a bundle." };
-		}
-		writeFileSync(bundlePath, Buffer.from(await r.arrayBuffer()));
+		writeFileSync(bundlePath, bytes);
 		try {
 			const tip = await this.inspectBundle(bundlePath, name);
 			if (typeof tip !== "string") return { ok: false, error: tip.error };
@@ -105,6 +127,7 @@ export class GitPushService {
 				tip,
 				remoteTip,
 				remoteUrl,
+				...(source ? { source } : {}),
 				commitCount: count,
 				commits,
 				files: parseNameStatus(files),

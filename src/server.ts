@@ -7,18 +7,18 @@ import { clampMaxContinues } from "./keep-going.js";
 import { createTurnLimitWatcher, latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
-import { runningSubagents, workingLabel } from "./working.js";
-import { delegateRoleFromInstructions } from "./delegate/roles.js";
+import { workingLabel } from "./working.js";
 import { chatStats, type StatsEntry } from "./chat-stats.js";
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { queuedMessages } from "./steer.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
+import { runningSubagents } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { loadConfig } from "./config.js";
+import { loadConfig, readRunnerToken } from "./config.js";
 import { UpdateChecker } from "./update-check.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
@@ -78,7 +78,7 @@ type ClientMessage =
 	| { type: "schedule-run"; id: string }
 	| { type: "open"; conversationId: number }
 	| { type: "build"; id: string }
-	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number }
+	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number }
 	| { type: "chat-instructions"; text: string }
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
 	| { type: "api-keys-get" }
@@ -159,6 +159,31 @@ const accessToken = readAccessToken(config.tokenFile);
 // (folderless chats become chat-<id>), per-chat internet overrides fold into folder settings, and legacy
 // root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
 const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir });
+// The app container has no workspace mount, so the migration's directory moves cannot land here in
+// deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
+// pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
+// no-op on the runner, failures are logged and retried next start, and startup never blocks beyond
+// a few short attempts.
+if (folderMigration.adoptIds.length > 0) {
+	const adoptToken = readRunnerToken(config.runnerTokenFile);
+	for (const id of folderMigration.adoptIds) {
+		for (let attempt = 1; attempt <= 2; attempt++) {
+			try {
+				const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private`, {
+					method: "POST",
+					headers: { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" },
+					body: JSON.stringify({ id }),
+					signal: AbortSignal.timeout(3000),
+				});
+				const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+				if (r.ok && data.ok === true) break;
+				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner status ${r.status}); will retry next start`);
+			} catch {
+				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner unreachable); will retry next start`);
+			}
+		}
+	}
+}
 let pendingFolderNotice: string | undefined = folderMigration.notice
 	? "Folder settings changed: chats without a folder now have their own chat-<id> folder, and a chat's internet access now follows its folder's Internet setting."
 	: undefined;
@@ -474,7 +499,7 @@ await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 // Only these files are served. Nothing else under public/ is reachable.
-const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "turn-limit-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "subagent-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js"]);
+const PUBLIC_FILES = new Set(["index.html", "login.html", "app.js", "login.js", "review-view.js", "keep-going-view.js", "turn-limit-view.js", "billion-context-view.js", "ask-view.js", "voice-view.js", "push-view.js", "markdown-view.js", "chat-order.js", "folder-pins.js", "chat-width.js", "last-chat.js", "focus-view.js", "scroll-follow.js", "code-selection.js", "ws-url.js", "tool-view.js", "vendor/marked.esm.js", "vendor/purify.es.mjs", "working-view.js", "status-view.js", "steer-view.js", "notify-view.js", "agents-count.js", "chat-stats-view.js", "delegate-view.js"]);
 // Build id: a hash of the browser files as they are on disk now. It changes when a deploy changes them.
 // index.html carries it in <meta name="pdw-build">; the page compares it with the server's (see checkBuild in app.js).
 const hash = createHash("sha256");
@@ -1008,19 +1033,13 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		watch.start(async (call) => {
 			// A callback from a watch this socket has since left (fast open/new/fork) must not paint over the current chat (BUG-10).
 			if (String(active.id) !== String(conv.id)) return;
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), subagents: runningSubagents(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), subagents: runningSubagents(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), stats: statsFor(watch.value) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
-		// A task-owned child (a delegate subagent's chat) is labelled for the browser so it can mark the
-		// chat and its turns as the subagent's, with a way back to the parent. The record lookup is one
-		// scan on open only (chatList below does the same scan for the sidebar). Role comes from the
-		// child's configured instructions (the delegate role prompt); parent from the owner edge.
-		const record = (await allConversations()).find((r) => String(r.id) === String(conv.id));
-		const subagent = record?.owner ? { role: delegateRoleFromInstructions(agent.instructions), parentId: record.owner.conversationId } : null;
-		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id), subagent });
+		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id) });
 		// The start-up folder-migration notice goes out once, with the first open reply.
 		pendingFolderNotice = undefined;
 	};
@@ -1213,7 +1232,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const info = modelInfo(models, String(msg.modelId), provider);
 				if (!info) return send({ type: "error", message: "Unknown model." });
 				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
-				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns };
+				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : settings.maxSubagents !== undefined ? { maxSubagents: settings.maxSubagents } : {}) };
 				const problem = checkSettings(next, info);
 				if (problem) return send({ type: "error", message: problem });
 				await applyToAll(next);
@@ -1275,15 +1294,20 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				send(await workspaceReply(folder));
 			} else if (msg.type === "folder-order") {
-				// Drag reorder: save the whole visible folder order (only folders a chat actually uses, no-folder excluded).
-				const used = new Set(Object.values(chatFolders).filter((f) => chatUsesFolder(f)));
+				// Drag reorder: save the whole visible folder order (only folders a chat actually uses,
+				// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
+				// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
+				const used = new Set((await chatList()).chats.map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
 				folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
 				saveFolderPins(config.dataDir, folderPins);
 				send(await chatList());
 			} else if (msg.type === "folder-pin" || msg.type === "folder-move") {
-				// Sidebar pins. The folder must be one a chat uses (or the no-folder group, which cannot be pinned).
+				// Sidebar pins. The folder must be one a chat uses; that includes Unfiled chat-<id>
+				// folders (pinned by their real name, labelled "Unfiled" in the sidebar), which
+				// chatUsesFolder/knownFolders deliberately excludes as workspace-dialog targets.
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!folder || !chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
+				const used = new Set((await chatList()).chats.map((c) => c.folder));
+				if (!folder || !used.has(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				if (msg.type === "folder-pin") folderPins = pinnedSet(folderPins, folder, msg.pinned === true);
 				else if (folderPins.includes(folder)) folderPins = pinnedMove(folderPins, folder, msg.dir === -1 ? -1 : 1);
 				saveFolderPins(config.dataDir, folderPins);
@@ -1400,7 +1424,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				await applyChat(active, active.id);
 				send({ type: "billioncontext", conversationId: active.id, on });
 			} else if (msg.type === "delegates") {
-				// Per chat, default off: a delegate call costs a full child run on top of the parent's (applyChat applies it).
+				// Per chat, on by default: a delegate call costs a full child run on top of the parent's (applyChat applies it).
 				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Delegates switch needs on: true or false." });
 				const on = delegates.update(active.id, msg.on);
 				await applyChat(active, active.id);

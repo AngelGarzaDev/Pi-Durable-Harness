@@ -25,6 +25,10 @@ localhost. It uses a shared sign-in token. It is not hardened for multiple users
 - The SSH private key for remote machines is stored in the app's encrypted secret store as single-line
   base64 under `ssh_private_key`; host pins live in `DATA_DIR/ssh/hosts.json`. SSH host keys are
   strictly verified against the pinned fingerprint, and a host presenting a different key is refused.
+  That key lives in the app container, so on each remote host authorise it for a dedicated non-root
+  user only, and restrict the `authorised_keys` entry with a `from=` limit to the app's source
+  address (plus `restrict` where possible) so a leaked copy cannot be used from elsewhere or reach
+  beyond that user's permissions.
 
 ## Accepted risks
 
