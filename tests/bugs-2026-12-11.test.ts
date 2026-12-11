@@ -49,6 +49,8 @@ test("BUG-10: one socket's messages are handled serially and stale watch callbac
 
 test("BUG-13: a missing provider stays undefined so callers can fall back", () => {
 	assert.match(server, /function providerOfMsg\(v: unknown\): string \| undefined/);
+	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(settings\)/);
+	assert.equal([...server.matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
 });
 
 test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {

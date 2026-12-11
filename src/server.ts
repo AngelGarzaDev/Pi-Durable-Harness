@@ -1168,8 +1168,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveSchedules(config.dataDir, schedules);
 				broadcastSchedules();
 			} else if (msg.type === "settings") {
-				const provider = providerOfMsg(msg.provider);
-				if (provider === undefined || provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
+				// A missing provider keeps the historical anthropic default (only the review handler falls
+				// back to the saved reviewer provider, BUG-13); an unrecognised one is refused.
+				const provider = providerOfMsg(msg.provider) ?? "anthropic";
+				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
 				const info = modelInfo(models, String(msg.modelId), provider);
 				if (!info) return send({ type: "error", message: "Unknown model." });
 				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
@@ -1423,8 +1425,8 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "auth-status") {
 				send(await authPayload());
 			} else if (msg.type === "auth-set") {
-				const provider = providerOfMsg(msg.provider);
-				if (provider === undefined || provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
+				const provider = providerOfMsg(msg.provider) ?? "anthropic";
+				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
 				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
 				if (!isReauthed(reauthAt, Date.now())) {
 					auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "not re-authenticated" });
@@ -1442,8 +1444,8 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "ok" });
 				send(await authPayload());
 			} else if (msg.type === "auth-clear") {
-				const provider = providerOfMsg(msg.provider);
-				if (provider === undefined || provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
+				const provider = providerOfMsg(msg.provider) ?? "anthropic";
+				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
 				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
 				if (!isReauthed(reauthAt, Date.now())) {
 					auditSecret(config.dataDir, { action: "remove", name: secretName, outcome: "refused", detail: "not re-authenticated" });
