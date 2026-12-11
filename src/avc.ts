@@ -42,6 +42,11 @@ export type AvcSnapshotPayload = {
 	entryId: string;
 };
 
+export type AvcEnsurePayload = {
+	conversationId: string;
+	workspace: string;
+};
+
 function report(opts: AvcOptions, message: string): void {
 	if (opts.onError) opts.onError(message);
 	else console.error(message);
@@ -113,7 +118,7 @@ export function buildAvcRecords(input: {
 	return records;
 }
 
-async function postAvc(opts: AvcOptions, conversationId: string, pathname: string, body: AvcRecordPayload | AvcSnapshotPayload): Promise<boolean> {
+async function postAvc(opts: AvcOptions, conversationId: string, pathname: string, body: AvcRecordPayload | AvcSnapshotPayload | AvcEnsurePayload): Promise<boolean> {
 	if (opts.enabled && !opts.enabled(conversationId)) return false;
 	const scope = opts.scopeOf?.(conversationId);
 	try {
@@ -146,11 +151,31 @@ export async function avcSnapshot(opts: AvcOptions, payload: AvcSnapshotPayload)
 	return postAvc(opts, payload.conversationId, "/v1/avc/snapshot", payload);
 }
 
+export async function avcEnsureWorkspace(opts: AvcOptions, payload: AvcEnsurePayload): Promise<boolean> {
+	return postAvc(opts, payload.conversationId, "/v1/avc/ensure", payload);
+}
+
 export function avcExtension(opts: AvcOptions) {
 	return defineExtension({
 		name: AVC_EXTENSION,
 		hooks: [
 			hook(GenerationTask, {
+				// Before every request attempt — in particular before the run's first tool runs: make sure the
+				// chat folder has an avc workspace (provisioned by the runner from current main when the folder
+				// is still empty). Idempotent: a folder with a marker costs one cheap runner check per request.
+				beforeRequest: async (_request, api, _context) => {
+					try {
+						const conversationId = String(api.conversationId);
+						if (opts.enabled && !opts.enabled(conversationId)) return undefined;
+						await avcEnsureWorkspace(opts, {
+							conversationId,
+							workspace: avcWorkspaceForScope(opts.scopeOf?.(conversationId)),
+						});
+					} catch (error) {
+						report(opts, `avc: beforeRequest ensure failed: ${errorText(error)}`);
+					}
+					return undefined;
+				},
 				// After every tool of the round is terminal: record each finished call with its ids.
 				afterTools: async (assistantId, resultIds, api, context) => {
 					try {

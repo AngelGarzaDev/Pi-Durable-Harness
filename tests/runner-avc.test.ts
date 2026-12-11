@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, beforeEach, afterEach } from "node:test";
 import {
+  deriveAvcWorkspaceName,
+  handleAvcEnsure,
   handleAvcRecord,
   handleAvcSnapshot,
   toWorkspaceRelative,
@@ -282,5 +284,78 @@ describe("handleAvcSnapshot", () => {
     assert.equal((await handleAvcSnapshot({ entryId: "e" }, deps())).status, 400);
     assert.equal((await handleAvcSnapshot({ conversationId: "c" }, deps())).status, 400);
     assert.equal(calls.length, 0);
+  });
+});
+
+describe("deriveAvcWorkspaceName", () => {
+  it("sanitizes the folder basename to the avc name rules", () => {
+    assert.equal(deriveAvcWorkspaceName("/workspace/pdw-chat-1"), "pdw-chat-1");
+    assert.equal(deriveAvcWorkspaceName("/workspace"), "workspace");
+    assert.equal(deriveAvcWorkspaceName("/workspace/My Folder!"), "my-folder");
+    assert.equal(deriveAvcWorkspaceName("/workspace/---"), undefined);
+    assert.equal(deriveAvcWorkspaceName(`/workspace/${"a".repeat(50)}`)?.length, 41);
+  });
+});
+
+describe("handleAvcEnsure", () => {
+  it("creates a workspace cloned from main in an empty folder", async () => {
+    const dir = join(root, "pdw-chat-9");
+    mkdirSync(dir, { recursive: true });
+    const r = await handleAvcEnsure({ conversationId: "conv-9", workspace: "/workspace/pdw-chat-9" }, deps());
+    assert.equal(r.status, 200);
+    const body = r.body as { ok: boolean; created: boolean; workspace: string };
+    assert.equal(body.ok, true);
+    assert.equal(body.created, true);
+    assert.equal(body.workspace, "pdw-chat-9");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0]?.args, ["ws", "create", "pdw-chat-9", "--path", dir, "--actor", "chat-conv-9"]);
+    assert.equal(calls[0]?.cwd, dir);
+    assert.equal(calls[0]?.env.AVC_STORE, storeDir);
+    assert.equal(calls[0]?.env.AVC_WORKSPACE, dir);
+  });
+
+  it("leaves an existing workspace alone", async () => {
+    seedWorkspace();
+    const r = await handleAvcEnsure({ conversationId: "conv-1", workspace: "/workspace/team" }, deps());
+    assert.equal(r.status, 200);
+    const body = r.body as { ok: boolean; created: boolean; workspace: string };
+    assert.equal(body.created, false);
+    assert.equal(body.workspace, "team");
+    assert.equal(calls.length, 0);
+  });
+
+  it("refuses a non-empty folder without a marker (409, nothing execs)", async () => {
+    const dir = join(root, "plain");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "existing.txt"), "keep me\n");
+    const r = await handleAvcEnsure({ conversationId: "conv-1", workspace: "/workspace/plain" }, deps());
+    assert.equal(r.status, 409);
+    assert.match(String((r.body as { error?: unknown }).error), /not empty/);
+    assert.equal(calls.length, 0);
+  });
+
+  it("refuses with 501 when AVC_STORE is unset", async () => {
+    mkdirSync(join(root, "pdw-chat-9"), { recursive: true });
+    const r = await handleAvcEnsure(
+      { conversationId: "conv-9", workspace: "/workspace/pdw-chat-9" },
+      deps({ storeDir: undefined, env: {} }),
+    );
+    assert.equal(r.status, 501);
+    assert.equal(calls.length, 0);
+  });
+
+  it("requires conversationId", async () => {
+    const r = await handleAvcEnsure({ workspace: "/workspace/pdw-chat-9" }, deps());
+    assert.equal(r.status, 400);
+    assert.equal(calls.length, 0);
+  });
+
+  it("surfaces an avc ws create failure as 409 with its stderr", async () => {
+    mkdirSync(join(root, "pdw-chat-9"), { recursive: true });
+    execResult = { stdout: "", stderr: "avc: usage: workspace already exists: pdw-chat-9\n", exitCode: 1 };
+    const r = await handleAvcEnsure({ conversationId: "conv-9", workspace: "/workspace/pdw-chat-9" }, deps());
+    assert.equal(r.status, 409);
+    assert.match(String((r.body as { error?: unknown }).error), /already exists/);
+    assert.equal(calls.length, 1);
   });
 });

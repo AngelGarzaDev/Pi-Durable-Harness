@@ -19,7 +19,7 @@ import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { browserViaService } from "./browser-client.js";
-import { handleAvcRecord, handleAvcSnapshot } from "./avc.js";
+import { handleAvcEnsure, handleAvcRecord, handleAvcSnapshot } from "./avc.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -471,10 +471,10 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/reader") return send(res, 200, await handleReaderOp(await readBody(req)));
 		if (url.pathname === "/v1/exec") return await handleExec(await readBody(req), req, res);
 		if (url.pathname === "/v1/browser") return send(res, 200, await handleBrowser(await readBody(req)));
-		if (url.pathname === "/v1/avc/record" || url.pathname === "/v1/avc/snapshot") {
+		if (url.pathname === "/v1/avc/record" || url.pathname === "/v1/avc/snapshot" || url.pathname === "/v1/avc/ensure") {
 			const avcScope = requestScope.getStore();
 			const deps = { root: ROOT, virtualRoot: VIRTUAL_ROOT, storeDir: AVC_STORE || undefined, bin: AVC_BIN, scopeBase: avcScope ? scopeBase(avcScope) : ROOT, isInsideVirtual: (p: string) => insideWorkspace(p) };
-			const r = url.pathname === "/v1/avc/record" ? await handleAvcRecord(await readBody(req), deps) : await handleAvcSnapshot(await readBody(req), deps);
+			const r = url.pathname === "/v1/avc/record" ? await handleAvcRecord(await readBody(req), deps) : url.pathname === "/v1/avc/ensure" ? await handleAvcEnsure(await readBody(req), deps) : await handleAvcSnapshot(await readBody(req), deps);
 			return send(res, r.status, r.body);
 		}
 		if (url.pathname.startsWith("/v1/mcp/")) return send(res, 200, await handleMcp(url.pathname.slice("/v1/mcp/".length), await readBody(req)));
