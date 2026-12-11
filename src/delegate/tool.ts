@@ -3,8 +3,12 @@
 // settled-notification, and parks until the child answers or the deadline passes. The child
 // starts as a copy of the parent's agent (model, extensions, tools, cwd), so it inherits the
 // parent chat's permissions exactly — everything the parent selected stays selected, and
-// everything the parent removed stays removed. The one removal is this `delegate` extension
-// itself: subagents cannot create subagents (no inception). Its file/shell tools run in the
+// everything the parent removed stays removed. The removals are this `delegate` extension
+// itself (subagents cannot create subagents — no inception) and `keep-going` (the DONE-marker
+// loop is a top-level chat's final-answer protocol, not a tool or permission; a child id has no
+// keep-going settings entry, so the default-on hook would continue the child after its report
+// and the answer would degrade to a closing-only/bare-DONE final message — see selectionForChild).
+// Its file/shell tools run in the
 // runner via the same RemoteExecutionEnv as the parent, so no new credentials.
 import { AgentDoc, configure, defineExtension, defineSignal, defineTask, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
 import type { ConversationId, TaskRecord, TaskRuntime, Tx } from "@earendil-works/pi-durable";
@@ -12,6 +16,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { DELEGATE_ROLE_SPECS, DELEGATE_ROLES, delegateRoleSpec } from "./roles.js";
+import { endsWithDone, KEEP_GOING_EXTENSION } from "../keep-going.js";
 
 export const DELEGATE_TOOL_NAME = "delegate";
 export const DELEGATE_WAIT_TOOL_NAME = "delegate_wait";
@@ -82,19 +87,29 @@ function stub(name: string) {
 	return defineExtension({ name, tools: [] });
 }
 
+/** Extensions removed from every delegate child on top of the parent's own selection. */
+const CHILD_REMOVED_EXTENSIONS = [DELEGATE_EXTENSION, KEEP_GOING_EXTENSION];
+
 /**
- * The child's extension selection with `delegate` removed, preserving the parent's selection.
- * configure() replaces the stored selection as a whole, so passing only {remove:[delegate]} would
- * silently drop the parent's own removals (disabled MCP servers, the browser stub, no-tools, ...)
- * that the task-owned copy just carried over. Merge instead: an explicit list loses the name, an
- * add/remove object gains it in remove, and no selection (default: everything installed) gains
- * a remove list with just it.
+ * The child's extension selection with `delegate` and `keep-going` removed, preserving the
+ * parent's selection. configure() replaces the stored selection as a whole, so passing only
+ * {remove:[delegate]} would silently drop the parent's own removals (disabled MCP servers, the
+ * browser stub, no-tools, ...) that the task-owned copy just carried over. Merge instead: an
+ * explicit list loses the names, an add/remove object gains them in remove, and no selection
+ * (default: everything installed) gains a remove list with just them.
+ *
+ * `keep-going` is removed because its onYield hook is default-on for a conversation id with no
+ * settings entry — which every child id is — while the child never gets the KEEP_GOING_PROMPT
+ * DONE rule (its instructions are the role prompt). The hook therefore continued every child
+ * once after its report; the child's continuation answer was a closing line / bare DONE, and
+ * extraction returns the newest assistant message, so the report never reached the parent
+ * (the repeated bare-DONE delegate failures in docs/STATE.md/NOTES.md, 2026-12-11).
  */
-function selectionWithoutDelegate(selection: unknown) {
-	if (Array.isArray(selection)) return selection.filter((name) => name !== DELEGATE_EXTENSION).map((name) => stub(String(name)));
+function selectionForChild(selection: unknown) {
+	if (Array.isArray(selection)) return selection.filter((name) => !CHILD_REMOVED_EXTENSIONS.includes(String(name))).map((name) => stub(String(name)));
 	const obj = (selection ?? {}) as { add?: unknown; remove?: unknown };
 	const add = Array.isArray(obj.add) ? obj.add.map((name) => stub(String(name))) : undefined;
-	const removeNames = [...(Array.isArray(obj.remove) ? obj.remove.map(String) : []), DELEGATE_EXTENSION];
+	const removeNames = [...(Array.isArray(obj.remove) ? obj.remove.map(String) : []), ...CHILD_REMOVED_EXTENSIONS];
 	return { ...(add ? { add } : {}), remove: [...new Set(removeNames)].map(stub) };
 }
 
@@ -110,6 +125,43 @@ function assistantText(model: unknown): string {
 		if (text) return text;
 	}
 	return "";
+}
+
+/** The text with a trailing lone-DONE line removed (the lenient endsWithDone shape), or unchanged. */
+function withoutTrailingDone(text: string): string {
+	if (!endsWithDone(text)) return text;
+	const lines = text.split("\n");
+	for (let i = lines.length - 1; i >= 0; i--) {
+		if (lines[i].trim()) return lines.slice(0, i).join("\n");
+	}
+	return text;
+}
+
+/**
+ * The answer a settled child returns to its parent, from its transcript entries newest-first
+ * (the scanEntries descending order both call sites use). Normally the newest assistant text.
+ * A newest message that is only a DONE marker (bare DONE, possibly dressed up) carries no
+ * report — it is a continuation's closing line — so fall back to the newest earlier substantive
+ * assistant text, preferring one that did not accompany a tool call (a final report over
+ * mid-work narration). Returns "" when no substantive assistant text exists, so callers show
+ * their existing empty-answer text instead of a bare DONE.
+ */
+export function childAnswerText(entries: Iterable<unknown>): string {
+	const found: { text: string; toolCall: boolean }[] = [];
+	for (const e of entries) {
+		const m = (e as { model?: unknown })?.model;
+		if (!Array.isArray(m) || (m[0] as { role?: string })?.role !== "assistant") continue;
+		const text = assistantText(m);
+		if (!text) continue;
+		const toolCall = m.some((msg) => {
+			const content = (msg as { content?: unknown })?.content;
+			return Array.isArray(content) && content.some((p) => (p as { type?: string })?.type === "toolCall" || (p as { type?: string })?.type === "tool_use");
+		});
+		found.push({ text, toolCall });
+	}
+	const substantive = (text: string) => withoutTrailingDone(text).trim().length > 0;
+	if (found[0] && substantive(found[0].text)) return found[0].text;
+	return found.find((f) => !f.toolCall && substantive(f.text))?.text ?? found.find((f) => substantive(f.text))?.text ?? "";
 }
 
 function textResult(text: string, isError: boolean, structuredOutput: { [key: string]: JsonValue }, details?: { [key: string]: JsonValue }) {
@@ -277,7 +329,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					if (existing !== undefined) { childId = existing.id as number | string; return undefined; }
 					const created = await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } });
 					const copied = (await tx.doc(AgentDoc, created.id)).extensions;
-					await configure(tx, created.id, { extensions: selectionWithoutDelegate(copied), instructions: spec.prompt, maxTurns: spec.maxTurns });
+					await configure(tx, created.id, { extensions: selectionForChild(copied), instructions: spec.prompt, maxTurns: spec.maxTurns });
 					childId = created.id as number | string;
 					return undefined;
 				}, context);
@@ -319,10 +371,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 				let answer = "";
 				await runtime.commit(async (tx) => {
 					const page = await tx.scanEntries({ conversationId: childId as never, order: "descending" }, 40);
-					for (const e of page.items) {
-						const m = (e as { model?: unknown }).model;
-						if (Array.isArray(m) && (m[0] as { role?: string })?.role === "assistant") { answer = assistantText(m); break; }
-					}
+					answer = childAnswerText(page.items);
 					return undefined;
 				}, context);
 				await finishAnchor(runtime, context, { runId: input.runId, agent: input.agent, status: "done", conversationId: childId, answer: capAnswer(answer, childId) });
@@ -396,11 +445,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					}
 					const answer = await api.commit(async (tx) => {
 						const page = await tx.scanEntries({ conversationId: childId as never, order: "descending" }, 40);
-						for (const e of page.items) {
-							const m = (e as { model?: unknown }).model;
-							if (Array.isArray(m) && (m[0] as { role?: string })?.role === "assistant") return assistantText(m);
-						}
-						return "";
+						return childAnswerText(page.items);
 					}, context);
 					const capped = capAnswer(answer, childId);
 					limiter.release(fgKey);
@@ -459,11 +504,12 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 				if (existing !== undefined) return existing.id;
 				const created = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
 				// The child already copied this conversation's agent (Pi Durable task-owned creation), so
-				// its permissions are the parent's. Remove only `delegate` — merged into the copied
-				// selection, since configure() replaces it as a whole: no subagent inception.
+				// its permissions are the parent's. Remove `delegate` (no subagent inception) and
+				// `keep-going` (see selectionForChild) — merged into the copied selection, since
+				// configure() replaces it as a whole.
 				const copied = (await tx.doc(AgentDoc, created.id)).extensions;
 				await configure(tx, created.id, {
-					extensions: selectionWithoutDelegate(copied),
+					extensions: selectionForChild(copied),
 					instructions: spec.prompt,
 					maxTurns: spec.maxTurns,
 				});
