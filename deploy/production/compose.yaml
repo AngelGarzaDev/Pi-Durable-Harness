@@ -23,6 +23,10 @@ services:
       ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
       APP_TOKEN_FILE: /run/secrets/app_token
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
+      PORTAL_URL: http://portal:8000/mcp
+      PORTAL_TOKEN_FILE: /run/secrets/portal_token
+      PORTAL_ADMIN_URL: http://portal:8001
+      PORTAL_ADMIN_TOKEN_FILE: /run/secrets/portal_admin_token
       ANTHROPIC_MODEL: claude-haiku-5-5
       # AU4 read-only update check (docs/AUTO-UPDATE.md): forwarded so UPDATE_* in the
       # production .env reaches the app; defaults keep checks off until the owner opts in.
@@ -30,13 +34,14 @@ services:
       UPDATE_CHANNEL: ${UPDATE_CHANNEL:-stable}
       UPDATE_MANIFEST_URL: ${UPDATE_MANIFEST_URL:-}
       UPDATE_POLL_MS: ${UPDATE_POLL_MS:-}
-    secrets: [anthropic_api_key, app_token, runner_token]
+    secrets: [anthropic_api_key, app_token, runner_token, meta_api_key, master_key, portal_token, portal_admin_token]
     volumes: ["app-data:/data"]
     # Published address and port come from deploy/production/.env (PROD_BIND, PROD_PORT). Default: all interfaces (LAN). Set PROD_BIND=127.0.0.1 to keep it local.
     ports: ["${PROD_BIND:-0.0.0.0}:${PROD_PORT:-8790}:8787"]
     networks: [edge, tools]
     depends_on:
       runner: { condition: service_healthy }
+      portal: { condition: service_started }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
@@ -106,6 +111,27 @@ services:
       timeout: 5s
       retries: 3
 
+  portal:
+    build:
+      context: ../portal
+      args: { APP_UID: "${HOST_UID:-1000}", APP_GID: "${HOST_GID:-1000}", PDW_VERSION: "${PDW_VERSION:-dev}", GIT_SHA: "${GIT_SHA:-unknown}" }
+    image: pi-durable-prod-portal:local
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      PORTAL_ADMIN_TOKEN_FILE: /run/secrets/portal_admin_token
+    secrets: [portal_token, portal_admin_token]
+    volumes: ["portal-state:/state"]
+    networks: [tools, lan]
+    healthcheck:
+      test: ["CMD", "python3", "/usr/local/bin/portal-healthcheck.py"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
 networks:
   edge: {}
   tools: { internal: true }
@@ -119,9 +145,18 @@ secrets:
     file: ./secrets/app_token
   runner_token:
     file: ./secrets/runner_token
+  meta_api_key:
+    file: ./secrets/meta_api_key
+  master_key:
+    file: ./secrets/master_key
   browser_token:
     file: ./secrets/browser_token
+  portal_token:
+    file: ./secrets/portal_token
+  portal_admin_token:
+    file: ./secrets/portal_admin_token
 
 volumes:
   app-data: {}
   workspace: {}
+  portal-state: {}
