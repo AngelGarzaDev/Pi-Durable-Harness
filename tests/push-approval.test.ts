@@ -14,7 +14,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { GitPushService } from "../src/git-push.ts";
 import { PUSH_TOOL, PushDecisionSignal, gitPushExtension, pendingPushes } from "../src/push-approval.ts";
 import { pushDecisionMessage, pushSummaryLine, PUSH_CHOICES } from "../public/push-view.js";
-import { isAllowed, loadAllowances, saveAllowances, withAllowance } from "../src/push-allowlist.ts";
+import { effectivePushAllowed, foldersToMigrate, isAllowed, loadAllowances, saveAllowances, withAllowance } from "../src/push-allowlist.ts";
 
 const ident = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"];
 const git = (cwd: string, args: string[]) => execFileSync("git", [...ident, ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim();
@@ -134,7 +134,7 @@ test("Allow always on a non-main branch pushes without a card, and the transcrip
 	assert.equal(r.card, undefined, "no card for an agent branch when allowed");
 	assert.deepEqual(r.allowedIds, [r.chatId], "the rule was asked for this chat");
 	assert.equal(git(r.origin, ["rev-parse", "agent/notes-1"]), r.tip, "pushed the proposed tip to the agent branch");
-	assert.match(r.entries, /Sent without asking: Allow always is on for this chat, branch agent\/notes-1/);
+	assert.match(r.entries, /Sent without asking: Allow always is on for this folder, branch agent\/notes-1/);
 });
 
 test("Allow always is per chat: another chat still gets a card", async () => {
@@ -158,10 +158,24 @@ test("allow always file: on, off, unknown chat and bad file fail closed", () => 
 	assert.deepEqual(loadAllowances(dir), {}, "unreadable file means none");
 });
 
+test("folder level: effective allowance inherits the folder setting, legacy per-chat entries still count", () => {
+	assert.equal(effectivePushAllowed(true, {}, "chat-a"), true, "folder on covers a chat with no legacy entry");
+	assert.equal(effectivePushAllowed(false, {}, "chat-a"), false, "folder off and no legacy entry: asks");
+	assert.equal(effectivePushAllowed(false, { "chat-a": true }, "chat-a"), true, "legacy entry still counts (pre-migration safety)");
+	assert.equal(effectivePushAllowed(false, { "chat-a": true }, "chat-b"), false, "a legacy entry covers only its own chat");
+});
+
+test("folder level: migration turns on each allowed chat's effective folder, de-duplicated", () => {
+	const folderOf = (id: string) => ({ a: "notes", b: "notes", c: "pdw-chat-c" } as Record<string, string>)[id] ?? "";
+	assert.deepEqual(foldersToMigrate({}, folderOf), []);
+	assert.deepEqual(foldersToMigrate({ a: true, b: true, c: true }, folderOf), ["notes", "pdw-chat-c"], "two chats in one folder migrate it once; a folderless chat migrates its private folder");
+	assert.deepEqual(foldersToMigrate({ a: false }, folderOf), [], "only true entries migrate");
+});
+
 test("the card choices: Allow always is an approval only, and a rejection never turns it on", () => {
 	const push = { taskId: 4, key: "k" };
 	const labels = PUSH_CHOICES.map(([label]) => label);
-	assert.ok(labels.includes("Allow always for this chat"));
+	assert.ok(labels.includes("Allow always in this folder"), "the card grant now names the folder");
 	assert.deepEqual(pushDecisionMessage(push, true, true), { type: "push-decide", taskId: 4, key: "k", approve: true, allowAlways: true });
 	assert.deepEqual(pushDecisionMessage(push, false, true), { type: "push-decide", taskId: 4, key: "k", approve: false, allowAlways: false });
 });

@@ -40,7 +40,8 @@ import { githubMergeExtension } from "./github-merge.js";
 import { githubCloseExtension } from "./github-close.js";
 import { hasGrantForFolder, loadGrants } from "./secret-grants.js";
 import { gitPushExtension } from "./push-approval.js";
-import { isAllowed, loadAllowances } from "./push-allowlist.js";
+import { effectivePushAllowed, loadAllowances } from "./push-allowlist.js";
+import { loadWorkspaceConfigs } from "./workspace-config.js";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -112,8 +113,10 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
 	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).
 	const granted = (conversationId: string) => hasGrantForFolder(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
-	// Allow always: a chat the person has set to push without a card (src/push-allowlist.ts).
-	const allowed = (conversationId: string) => isAllowed(loadAllowances(config.dataDir), conversationId);
+	// Allow always: the folder-level setting (WorkspaceConfig.pushWithoutAsking) every chat in the folder inherits,
+	// read from disk per push like the grants above; a legacy per-chat entry still counts (startup migration, push-allowlist.ts).
+	const allowed = (conversationId: string) =>
+		effectivePushAllowed(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)]?.pushWithoutAsking === true, loadAllowances(config.dataDir), conversationId);
 	registry.install(gitPushExtension(gitPush, granted, folderOf, allowed));
 	registry.install(githubReadExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
