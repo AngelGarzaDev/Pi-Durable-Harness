@@ -1,13 +1,15 @@
 // The `delegate` tool (D5/D6): spawns a task-owned child conversation (Pi Durable 1.9.0
-// "Abort and Subagents" pattern), configures it as a read-only role, submits the task with a
+// "Abort and Subagents" pattern), gives it the role's instructions, submits the task with a
 // settled-notification, and parks until the child answers or the deadline passes. The child
-// inherits the parent's agent (model, tools, cwd) minus what configure() removes; its file/shell
-// tools run in the runner via the same RemoteExecutionEnv as the parent, so no new credentials.
-import { configure, defineExtension, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
+// starts as a copy of the parent's agent (model, extensions, tools, cwd), so it inherits the
+// parent chat's permissions exactly — everything the parent selected stays selected, and
+// everything the parent removed stays removed. The one removal is this `delegate` extension
+// itself: subagents cannot create subagents (no inception). Its file/shell tools run in the
+// runner via the same RemoteExecutionEnv as the parent, so no new credentials.
+import { AgentDoc, configure, defineExtension, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
 import type { JsonValue } from "@earendil-works/chord/json";
-import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { obj, str } from "@earendil-works/pi-schema";
-import { DELEGATE_STRIPPED_EXTENSIONS, delegateRoleSpec, DELEGATE_ROLES } from "./roles.js";
+import { DELEGATE_ROLES, delegateRoleSpec } from "./roles.js";
 
 export const DELEGATE_TOOL_NAME = "delegate";
 export const DELEGATE_EXTENSION = "delegate";
@@ -19,8 +21,6 @@ const SETTLED_KEY = "answered";
 export interface DelegateToolOptions {
 	/** Register a new child conversation id with its parent's folder (D4; harness/server own the maps). */
 	onChildCreated?: (childId: string, parentId: string) => void;
-	/** Extra extension names to strip from children (MCP servers are named `mcp:<name>`). */
-	stripExtensionNames?: () => string[];
 	/** Hard deadline per delegate run. Default 10 minutes (owner decision). Tests inject small values. */
 	timeoutMs?: number;
 }
@@ -29,6 +29,22 @@ type ParkCheckpoint = { childId: number | string; deadline: number };
 
 function stub(name: string) {
 	return defineExtension({ name, tools: [] });
+}
+
+/**
+ * The child's extension selection with `delegate` removed, preserving the parent's selection.
+ * configure() replaces the stored selection as a whole, so passing only {remove:[delegate]} would
+ * silently drop the parent's own removals (disabled MCP servers, the browser stub, no-tools, ...)
+ * that the task-owned copy just carried over. Merge instead: an explicit list loses the name, an
+ * add/remove object gains it in remove, and no selection (default: everything installed) gains
+ * a remove list with just it.
+ */
+function selectionWithoutDelegate(selection: unknown) {
+	if (Array.isArray(selection)) return selection.filter((name) => name !== DELEGATE_EXTENSION).map((name) => stub(String(name)));
+	const obj = (selection ?? {}) as { add?: unknown; remove?: unknown };
+	const add = Array.isArray(obj.add) ? obj.add.map((name) => stub(String(name))) : undefined;
+	const removeNames = [...(Array.isArray(obj.remove) ? obj.remove.map(String) : []), DELEGATE_EXTENSION];
+	return { ...(add ? { add } : {}), remove: [...new Set(removeNames)].map(stub) };
 }
 
 function assistantText(model: unknown): string {
@@ -51,8 +67,6 @@ function textResult(text: string, isError: boolean, structuredOutput: { [key: st
 
 export function createDelegateTool(options: DelegateToolOptions = {}) {
 	const timeoutMs = options.timeoutMs ?? DELEGATE_DEFAULT_TIMEOUT_MS;
-	const codingTools = createCodingTools().tools ?? [];
-	const writeTools = codingTools.filter((t) => t.name === "write" || t.name === "edit");
 
 	async function abortChild(api: { conversation: (id: never, ctx: never) => Promise<{ abort: (ctx: never) => Promise<unknown> } | undefined> }, childId: number | string, context: never) {
 		try {
@@ -67,7 +81,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 		name: DELEGATE_TOOL_NAME,
 		description:
 			"Delegate a self-contained task to a subagent (a fresh child conversation with its own clean context) and get its answer back. " +
-			`agent is one of: ${DELEGATE_ROLES.join(", ")} (all read-only in v1: they can read files and run shell commands but cannot edit). ` +
+			`agent is one of: ${DELEGATE_ROLES.join(", ")}. The subagent inherits this chat's tools and permissions exactly, except it cannot create subagents of its own (there is no delegate tool for it). ` +
 			"The subagent works in the same workspace folder as this chat. Its answer is returned inline (capped); the full transcript stays in its own chat. " +
 			"Use it for independent research, review, or planning whose intermediate steps would clutter this conversation. The subagent cannot see this conversation — put everything it needs in task. " +
 			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together; each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.",
@@ -132,10 +146,12 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				const existing = (await tx.scanConversations({ ownerTaskId: api.taskId }, 1)).items[0];
 				if (existing !== undefined) return existing.id;
 				const created = await tx.createConversation({ ownership: { kind: "task", taskId: api.taskId } });
-				const stripNames = [...DELEGATE_STRIPPED_EXTENSIONS, ...(options.stripExtensionNames?.() ?? [])];
+				// The child already copied this conversation's agent (Pi Durable task-owned creation), so
+				// its permissions are the parent's. Remove only `delegate` — merged into the copied
+				// selection, since configure() replaces it as a whole: no subagent inception.
+				const copied = (await tx.doc(AgentDoc, created.id)).extensions;
 				await configure(tx, created.id, {
-					extensions: { remove: stripNames.map(stub) },
-					...(spec.readOnly && writeTools.length > 0 ? { tools: { remove: writeTools } } : {}),
+					extensions: selectionWithoutDelegate(copied),
 					instructions: spec.prompt,
 					maxTurns: spec.maxTurns,
 				});
