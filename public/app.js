@@ -1524,6 +1524,7 @@ function handleMessage(e) {
 		if (unlockProblem) {
 			unlockMsg.textContent = msg.message;
 			if (msg.reauth) {
+				unlockBar.hidden = false;
 				// The window closed (or was never open): show the lock, and say so where the user is looking.
 				setUnlockLeft(0);
 				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.");
@@ -2203,10 +2204,13 @@ unlockForm.onsubmit = (e) => {
 };
 
 // Settings sections: one panel shown at a time, chosen from the left column.
-const settingsNav = document.querySelectorAll(".settings-nav button");
+// Scoped to buttons with a data-section: #logout also sits in the nav, and its own handler must not be overwritten here.
+const settingsNav = document.querySelectorAll(".settings-nav button[data-section]");
+const gatedSettingsSections = new Set(["voice", "ai", "git", "machines", "mcp", "secrets"]);
 function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
 	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
+	unlockBar.hidden = !gatedSettingsSections.has(name);
 }
 for (const b of settingsNav) b.onclick = () => showSettingsSection(b.dataset.section);
 

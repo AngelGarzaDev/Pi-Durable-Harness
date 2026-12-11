@@ -33,9 +33,14 @@ test("the chat panel holds the per-chat switches and the instructions box", () =
 	assert.ok(app.includes("closeChatPanel(false)"), "an outside click closes without stealing focus");
 });
 
-test("Sign out is a real button in the Settings dialog, not text inside the status line", () => {
+test("Sign out is a real button at the bottom of the Settings nav, not text inside the status line", () => {
+	// Card 6B (PLAN D7): #logout moved from the dialog head to the bottom of the settings nav.
 	const head = between('<div class="settings-head">', '<p class="muted settings-intro">');
-	assert.ok(head.includes('id="logout"'), "Sign out sits in the Settings header");
+	assert.ok(!head.includes('id="logout"'), "Sign out left the Settings header");
+	const nav = between('<nav class="settings-nav"', "</nav>");
+	assert.ok(nav.includes('id="logout"'), "Sign out sits in the Settings nav");
+	assert.ok(nav.indexOf('id="logout"') > nav.indexOf('data-section="about"'), "Sign out follows the last section button");
+	assert.equal([...html.matchAll(/id="logout"/g)].length, 1, "id=logout occurs exactly once");
 	assert.doesNotMatch(between('<span id="status"', "</span>"), /<button/, "status is text only, so setting its text cannot remove a button");
 });
 

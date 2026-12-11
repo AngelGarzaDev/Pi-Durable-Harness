@@ -55,6 +55,41 @@ test("every control that needs the app token sits inside a gated fieldset", () =
 	for (const id of ["model", "limit", "maxturns"]) assert.doesNotMatch(blocks, new RegExp(`id="${id}"`), `#${id} needs no unlock`);
 });
 
+test("the nav is regrouped under General, Access and App headings, with no Folders entry yet", () => {
+	// Card 6B regroups the existing sections; the Folders heading/button/panel is Card 6C.
+	const start = html.indexOf('<nav class="settings-nav"');
+	assert.ok(start >= 0, "settings nav exists");
+	const nav = html.slice(start, html.indexOf("</nav>", start));
+	assert.equal([...nav.matchAll(/class="settings-nav-heading"/g)].length, 3, "three group headings");
+	const at = (needle: string) => nav.indexOf(needle);
+	assert.ok(at(">General<") >= 0 && at(">General<") < at('data-section="general"'), "General heading precedes the general button");
+	assert.ok(at('data-section="general"') < at('data-section="voice"') && at('data-section="voice"') < at(">Access<"), "voice stays in the General group");
+	assert.ok(at(">Access<") >= 0 && at(">Access<") < at('data-section="ai"'), "Access heading precedes the ai button");
+	assert.ok(at('data-section="ai"') < at('data-section="secrets"') && at('data-section="secrets"') < at(">App<"), "secrets stays in the Access group");
+	assert.ok(at(">App<") >= 0 && at(">App<") < at('data-section="about"'), "App heading precedes the about button");
+	assert.doesNotMatch(html, /data-section="folders"/, "no Folders nav button yet (Card 6C)");
+	assert.doesNotMatch(html, /data-panel="folders"/, "no Folders panel yet (Card 6C)");
+	assert.doesNotMatch(nav, />Folders</, "no Folders heading yet (Card 6C)");
+});
+
+test("Sign out sits exactly once, at the bottom of the settings nav rather than in the dialog head", () => {
+	assert.equal([...html.matchAll(/id="logout"/g)].length, 1, "id=logout occurs exactly once");
+	const start = html.indexOf('<nav class="settings-nav"');
+	const nav = html.slice(start, html.indexOf("</nav>", start));
+	assert.ok(nav.includes('id="logout"'), "#logout is inside the settings nav");
+	assert.ok(nav.indexOf('id="logout"') > nav.indexOf('data-section="about"'), "#logout follows the last section button");
+	const head = html.slice(html.indexOf('<div class="settings-head">'), html.indexOf('<p class="muted settings-intro">'));
+	assert.doesNotMatch(head, /id="logout"/, "#logout left the Settings header");
+});
+
+test("the unlock bar starts hidden and is scoped to gated sections in app.js", () => {
+	assert.match(html, /<section id="unlockbar"[^>]*\bhidden>/, "#unlockbar starts hidden");
+	assert.match(js, /gatedSettingsSections = new Set\(\["voice", "ai", "git", "machines", "mcp", "secrets"\]\)/, "the gated set for Card 6B (folders joins in 6C)");
+	assert.match(js, /unlockBar\.hidden = !gatedSettingsSections\.has\(name\)/, "showSettingsSection hides the bar on ungated sections");
+	assert.match(js, /if \(msg\.reauth\) \{\s*unlockBar\.hidden = false;/, "a reauth error re-shows the bar");
+	assert.match(js, /settingsNav = document\.querySelectorAll\("\.settings-nav button\[data-section\]"\)/, "nav wiring must skip #logout so it cannot overwrite the Sign out handler");
+});
+
 test("the gated fieldsets are disabled until the unlock is open, and the page toggles them", () => {
 	assert.match(js, /fs\.disabled = !open/);
 	assert.match(js, /fieldset\[data-gated\]/);

@@ -88,10 +88,10 @@
   <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
   <div class="settings-head">
     <h2 id="globaldlg-title">Settings</h2>
-    <span class="settings-head-actions"><button type="button" id="logout" class="linkish">Sign out</button> <button type="button" id="globalclose">Close</button></span>
+    <span class="settings-head-actions"><button type="button" id="globalclose">Close</button></span>
   </div>
-  <p class="muted settings-intro">These apply to every chat. Workspace settings are on each workspace's gear button.</p>
-  <section id="unlockbar" class="unlockbar" aria-live="polite">
+  <p class="muted settings-intro">These apply to every chat.</p>
+  <section id="unlockbar" class="unlockbar" aria-live="polite" hidden>
     <div class="unlock-text">
       <strong id="unlockstate">Locked.</strong>
       <span class="muted">Changing keys, servers, hosts, secrets or the GitHub remote needs your app token. Unlock lasts 5 minutes.</span>
@@ -104,14 +104,18 @@
   </section>
   <div class="settings-body">
     <nav class="settings-nav" aria-label="Settings sections">
+      <div class="settings-nav-heading">General</div>
       <button type="button" data-section="general" class="active">General</button>
       <button type="button" data-section="voice">Voice and Home Assistant</button>
+      <div class="settings-nav-heading">Access</div>
       <button type="button" data-section="ai">Provider keys</button>
       <button type="button" data-section="git">GitHub remote</button>
       <button type="button" data-section="machines">Remote machines</button>
       <button type="button" data-section="mcp">MCP servers</button>
       <button type="button" data-section="secrets">Secrets</button>
+      <div class="settings-nav-heading">App</div>
       <button type="button" data-section="about">About</button>
+      <button type="button" id="logout" class="linkish">Sign out</button>
     </nav>
     <div class="settings-panels">
       <section class="settings-panel" data-panel="general">
