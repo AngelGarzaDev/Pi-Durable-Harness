@@ -705,19 +705,59 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
 - Full agent-vcs vitest on htpc at `ae2f90a`, run as `piagent`:
   23 files, 174 passed, 1 skipped (175) — same total as the earlier
   host run (the pivot touched app/runner code, not agent-vcs).
-- API key for a real-model run: still needed, and sudo does not
-  replace it. `piagent`'s `~/.pi/agent/auth.json` is still 2 bytes
-  (`pi auth check --provider openai` → not_ready). The key must be
-  placed by the user in their own terminal, never in chat:
-  `ssh piagent@192.168.1.30`, then `pi auth login <provider>` and
-  paste at the prompt (stored in `auth.json`, mode 0600), verify
-  with `pi auth check --provider <p>`, then say "done". Alternative:
-  `portal secret set llm_api_key` in the user's own terminal and
-  the assistant injects it per-run, redacted. The Pi Durable GUI
-  secret store does not feed the htpc `pi` CLI.
-- Still gated: the real-model deployed test-stack run (needs the
-  login above plus a user hand-restart of a test stack with
-  `AVC_RECORDING=1`); htpc GitHub push credential for `avc-trial`
+- API key for a real-model run: needed by Pi Durable Web, not by
+  any htpc `pi` CLI. This project's target is Pi Durable Web
+  (`src/avc.ts` + runner, amendments 1/9/10 in
+  `docs/AGENT-VCS.md`); the standalone `pi` CLI campaigns on htpc
+  were host rehearsal only. Pi Durable Web reads provider keys
+  from its secret files (`/run/secrets/anthropic_api_key`,
+  `openai_api_key`, `meta_api_key` per `src/config.ts`), supplied
+  by the deployment's GUI secret store / compose secrets — so the
+  key belongs in the **test stack's** GUI secret store (placed by
+  the user in the GUI, never pasted in chat), not in
+  `~/.pi/agent/auth.json`. No `pi auth login` is required.
+- Still gated: the real-model deployed test-stack run (needs a
+  user-deployed Pi Durable Web test stack — hand-deployed by the
+  user, never prod — with the provider key in its GUI secret
+  store, `AVC_RECORDING=1`, and `AVC_STORE` + the `avc` binary on
+  its runner); htpc GitHub push credential for `avc-trial`
   exports; optional ff of `origin/feat/agent-vcs`; T3.8 sign-off.
   PR #251 untouched; prod 8787/8790 untouched; `origin/main`
   untouched.
+
+## agent_d — correction: Pi Durable Web is the target (2026-12-10)
+
+- The user flagged that recent reports kept giving standalone
+  `pi` CLI commands (`pi auth login` on htpc) although this
+  project is implemented into Pi Durable Web. Correct — that was
+  a conflation of two paths. The product path is Pi Durable Web:
+  app-side `src/avc.ts` (installed only with `AVC_RECORDING=1`)
+  POSTing to runner `runner/avc.ts` `/v1/avc/record|snapshot`
+  (amendments 1, 2 and 9 in `docs/AGENT-VCS.md`). The standalone
+  `@earendil-works/pi-coding-agent` CLI on htpc — mock-provider
+  campaigns, ZFS/landing rehearsals, and the T1.9 standalone
+  extension (`agent-vcs/extension/pi/`) — was a host rehearsal
+  stand-in only. Amendment 10 in `docs/AGENT-VCS.md` now states
+  this explicitly.
+- Superseded: every earlier entry in this file that lists
+  "piagent LLM login" / `~/.pi/agent/auth.json` / `pi auth check`
+  as a project blocker, and the previous version of the bullet
+  above it. Those described only the standalone-CLI rehearsal
+  (which in any case ran fine against mock/faux providers).
+  No htpc `pi` login is required for the product path. The
+  earlier sentence "The Pi Durable GUI secret store does not feed
+  the htpc `pi` CLI" was literally true and materially
+  misleading; it is removed — the GUI secret store / secret
+  files are exactly how Pi Durable Web gets its provider keys
+  (`src/config.ts`, `src/harness.ts`).
+- `docs/AVC-CONTAINER-PROPOSAL.md` corrected the same way: agent
+  containers/runners need the `avc` binary and `AVC_STORE`, not
+  the standalone Pi extension; recording lives app-side.
+- Unchanged: all test results already recorded stand (host
+  tests, harness e2e, htpc runner smoke, ZFS/landing campaigns
+  were rehearsal evidence). Still gated on the user: deploying
+  a Pi Durable Web test stack by hand (prod 8787/8790 never
+  touched by agents), the htpc GitHub push credential for
+  `avc-trial` exports, the optional ff of
+  `origin/feat/agent-vcs`, and T3.8 sign-off. PR #251 untouched;
+  prod 8787/8790 untouched; `origin/main` untouched.

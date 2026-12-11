@@ -10,9 +10,13 @@
 Run each agent in its own ZFS-clone workspace, created by `avcd` on the
 host, and bind-mount that clone into the agent's container at the same
 path the agent already uses as its workspace (for example
-`/workspace/durable-web-c`). The agent then records changes with the
-`avc` CLI / Pi extension exactly as on the host; nothing inside the
-container needs to know about ZFS.
+`/workspace/durable-web-c`). The agent then records changes through
+Pi Durable Web's app-side recording extension (`src/avc.ts` →
+runner `/v1/avc/record|snapshot`, enabled with `AVC_RECORDING=1`);
+nothing inside the container needs to know about ZFS. (Historical
+note corrected 2026-12-10: the standalone Pi extension
+`agent-vcs/extension/pi/` targets the standalone `pi` CLI used only
+for host rehearsal — it is not installed for Pi Durable Web.)
 
 ## Host side (already implemented, T2.1–T2.5)
 
@@ -50,8 +54,11 @@ For **test agent** containers only, add:
 3. **Image contents**
    - `avc`: build `agent-vcs` (`npm ci --include=dev && npm run build`,
      Node ≥ 22.5) and put its `avc` bin on `PATH`;
-   - the Pi extension from T1.9 (`extension/pi/`), once E1/E5 are
-     answered (where agents run, how extensions are installed).
+   - **not** the standalone Pi extension from T1.9
+     (`agent-vcs/extension/pi/`): that targets the standalone `pi`
+     CLI (host rehearsal only). For Pi Durable Web the recording
+     extension is app-side (`src/avc.ts`, deployed with the app);
+     the runner/container needs only the `avc` binary above.
 
 ## Acceptance (when approved and applied to test agents)
 
