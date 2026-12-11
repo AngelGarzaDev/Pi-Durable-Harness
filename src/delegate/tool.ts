@@ -79,12 +79,15 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 
 	return defineTool({
 		name: DELEGATE_TOOL_NAME,
+		// Order matters (DG2): benefit first, roles, behaviour, the parallel rule (with its cost
+		// phrase) in the middle, and the self-contained-task rule last — the cost warning must not
+		// be the final thing the model reads.
 		description:
-			"Delegate a self-contained task to a subagent (a fresh child conversation with its own clean context) and get its answer back. " +
-			`agent is one of the following roles:\n${DELEGATE_ROLES.map((role) => `- ${role}: ${DELEGATE_ROLE_SPECS[role].summary}`).join("\n")}. The subagent inherits this chat's tools and permissions exactly, except it cannot create subagents of its own (there is no delegate tool for it). ` +
-			"The subagent works in the same workspace folder as this chat. Its answer is returned inline (capped); the full transcript stays in its own chat. " +
-			"Use it for independent research, review, or planning whose intermediate steps would clutter this conversation. The subagent cannot see this conversation — put everything it needs in task. " +
-			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together; each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.",
+			"Hand a self-contained task to a subagent: a fresh child conversation with its own clean context. Use it to keep long investigation, review or planning out of this chat, and to run independent work at the same time.\n\n" +
+			`Roles (agent):\n${DELEGATE_ROLES.map((role) => `- ${role}: ${DELEGATE_ROLE_SPECS[role].summary}`).join("\n")}\n\n` +
+			`This chat waits for the answer, up to ${Math.round(timeoutMs / 60000)} minutes. The answer comes back inline (capped at ${DELEGATE_MAX_ANSWER_CHARS.toLocaleString("en-US")} characters); the full transcript stays in the subagent's own chat. The subagent works in the same workspace folder and inherits this chat's tools and permissions exactly, except it cannot create subagents of its own.\n\n` +
+			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together. Each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.\n\n" +
+			"The subagent cannot see this conversation, so put everything it needs in task: the goal, the file paths, the constraints and what to report back.",
 		parameters: obj({ agent: str(), task: str({ minLength: 1 }) }),
 		replay: "safe",
 		async execute(args, api, context) {

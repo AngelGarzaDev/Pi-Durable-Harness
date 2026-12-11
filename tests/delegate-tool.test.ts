@@ -224,6 +224,9 @@ test("delegate: tool description tells the model independent calls can run in pa
 	for (const spec of Object.values(DELEGATE_ROLE_SPECS)) {
 		assert.ok(description.includes(`${spec.role}: ${spec.summary}`), `${spec.role} summary appears in the description`);
 	}
+	// DG2: the self-contained-task rule is last; the cost phrase sits in the middle, not at the end.
+	assert.ok(description.trimEnd().endsWith("what to report back."), "description ends with the self-contained-task rule");
+	assert.ok(description.indexOf("full extra model run") < description.indexOf("cannot see this conversation"), "cost phrase is not the last thing the model reads");
 });
 
 test("delegate: two calls in one block run parallel children with distinct ids and answers", async () => {
