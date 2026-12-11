@@ -1,6 +1,6 @@
 # STATE
 
-## Summary (agent_c, 2026-12-11) — github_close tool (branch agent/c-github-close, awaiting PR merge)
+## Summary (agent_c, 2026-12-11) — github_close tool MERGED PR #255 (merge 423c5cf, head 9a7101e)
 New `github_close` tool (src/github-close.ts, wired in src/harness.ts) per user request "add ability to close PRs and other items to the github tool": closes an issue or PR in the Git remote repo with the app token (grant-gated like github_open/github_merge, token never to model/runner), optional comment posted first (issues-comments endpoint serves PRs too; a refused comment aborts), GET pre-check refuses already-closed/already-merged/wrong-kind (issue call on a PR number), PATCH {state:"closed"} must be confirmed by GitHub's reply; never merges, never deletes the head branch, no replay flag. Follow-up to PR #91, which the owner had to close by hand (record MERGED PR #252, merge 1f20587). Tests tests/github-close.test.ts (16 new); targeted github tools 48/48; typecheck adds no errors (pinned tsgo panics in container, known; JS tsc 5.7.3 shows only the pre-existing clean-main turn-limit.ts error). Branch merged origin/main PR #253/#254 (merge 1561503, PLAN conflict resolved keeping both entries); merged-tree full suite 924 = 879 pass / 31 known container-env fails / 14 skipped (baseline unchanged). Production pi-durable-web:8787 untouched — owner redeploys from main to pick it up.
 
 ## Summary (agent_b, 2026-12-11) — Per-chat internet toggle MERGED PR #253
