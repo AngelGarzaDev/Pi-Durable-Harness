@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitPushService, NO_TOKEN } from "../src/git-push.ts";
@@ -200,4 +200,85 @@ test("overlapping proposes are serialised and both succeed (BUG-18)", async () =
 	const mirror = join(s.dataDir, "git-mirror.git");
 	assert.equal(execFileSync("git", ["--git-dir", mirror, "for-each-ref", "--format=%(refname)", "refs/bundles"], { encoding: "utf8" }).trim(), "");
 	assert.equal((await svc.push(id3)).ok, true);
+});
+
+// The remote (SSH) source: the bundle comes from the injected remoteBundle (the portal in production, a real
+// bundle of a local repo here); the runner is never asked, and the proposal carries the host:path source.
+function remoteBundleOf(work: string) {
+	return async (_host: string, _path: string, branch: string): Promise<Buffer> => {
+		const file = join(mkdtempSync(join(tmpdir(), "pdw-test-bundle-")), "b.bundle");
+		git(work, ["bundle", "create", file, `refs/heads/${branch}`]);
+		return readFileSync(file);
+	};
+}
+function remoteService(dataDir: string, origin: string, work: string, remoteBundle?: (host: string, path: string, branch: string) => Promise<Buffer>) {
+	return new GitPushService({
+		dataDir,
+		runnerUrl: "http://runner.test",
+		runnerToken: "r".repeat(32),
+		remoteUrl: origin,
+		getToken: () => "test-token",
+		fetchImpl: async () => {
+			throw new Error("the runner must not be asked for a remote-source proposal");
+		},
+		...(remoteBundle ? { remoteBundle } : {}),
+	});
+}
+
+test("remote source: the bundle is fetched from the host, the proposal names it, the push lands", async () => {
+	const s = setup();
+	const tip = commit(s.work, "a.txt", "one", "first");
+	const asked: string[] = [];
+	const svc = remoteService(s.dataDir, s.origin, s.work, async (host, path, branch) => {
+		asked.push(`${host}|${path}|${branch}`);
+		return remoteBundleOf(s.work)(host, path, branch);
+	});
+	const proposed = await svc.propose(ID, "main", "", { host: "truenas", path: "/home/piagent/checkout" });
+	assert.equal(proposed.ok, true);
+	if (!proposed.ok) return;
+	assert.deepEqual(asked, ["truenas|/home/piagent/checkout|main"]);
+	assert.equal(proposed.proposal.source, "truenas:/home/piagent/checkout");
+	assert.equal(proposed.proposal.tip, tip);
+	assert.equal((await svc.push(ID)).ok, true);
+	assert.equal(git(s.origin, ["rev-parse", "main"]), tip);
+});
+
+test("remote source: refused when remote hosts are not configured, and the runner is not asked", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const svc = remoteService(s.dataDir, s.origin, s.work);
+	const proposed = await svc.propose(ID, "main", "", { host: "truenas", path: "/home/piagent/checkout" });
+	assert.equal(proposed.ok, false);
+	if (proposed.ok) return;
+	assert.match(proposed.error, /remote hosts are not configured/);
+});
+
+test("remote source: a half-given or malformed source is refused before anything is bundled", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	let called = false;
+	const svc = remoteService(s.dataDir, s.origin, s.work, async () => ((called = true), Buffer.alloc(0)));
+	for (const remote of [
+		{ host: "truenas", path: "" },
+		{ host: "", path: "/srv/work" },
+		{ host: "TrueNAS", path: "/srv/work" },
+		{ host: "truenas", path: "relative/work" },
+	]) {
+		const proposed = await svc.propose(ID, "main", "", remote);
+		assert.equal(proposed.ok, false, JSON.stringify(remote));
+	}
+	assert.equal(called, false, "no bundle was requested for a bad source");
+});
+
+test("remote source: a bundling failure on the host is the proposal error, and nothing is pushed", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const svc = remoteService(s.dataDir, s.origin, s.work, async () => {
+		throw new Error("Bundling on the remote host failed (exit 128): fatal: no branch (host truenas, path /srv/work)");
+	});
+	const proposed = await svc.propose(ID, "main", "", { host: "truenas", path: "/srv/work" });
+	assert.equal(proposed.ok, false);
+	if (proposed.ok) return;
+	assert.match(proposed.error, /Bundling on the remote host failed/);
+	assert.equal(git(s.origin, ["for-each-ref", "--format=%(refname)"]), "");
 });
