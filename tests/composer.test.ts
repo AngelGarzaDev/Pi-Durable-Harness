@@ -13,7 +13,7 @@ const section = (open: string, close: string) => {
 	return m ? m[0] : "";
 };
 const bar = section('<form id="f"', "</form>");
-const options = section('<details id="chatsettings">', "</details>");
+const options = section('<aside id="chatpanel"', "</aside>");
 const actions = section('<div id="actions">', "</div>");
 
 test("the chat box is a textarea that still refuses autofill", () => {
@@ -49,9 +49,9 @@ test("Attach is one button with a Files/Folder menu", () => {
 	assert.ok(app.includes('getElementById("attachfolder").onclick'), "Folder picks the directory input");
 });
 
-test("per-chat settings live in Chat options, not under the box", () => {
+test("per-chat settings live in the chat panel, not under the box", () => {
 	for (const id of ["readaloud", "review", "reviewer", "thinkingchat", "billioncontext", "keepgoing", "keepmax"])
-		assert.ok(options.includes(`id="${id}"`), `#${id} is in Chat options`);
+		assert.ok(options.includes(`id="${id}"`), `#${id} is in the chat panel`);
 	assert.ok(!actions.includes('id="review"'), "review left the actions row");
 });
 

@@ -41,8 +41,8 @@ test("panel titles read as titles; subheads keep the quiet uppercase eyebrow sty
 test("form rows do not hover-highlight, checkboxes are switches in both places, and labels align in two columns", () => {
 	assert.doesNotMatch(css, /\.settings-form label:hover \{/);
 	assert.match(css, /\.settings-form label \{ display: grid; grid-template-columns: minmax\(8\.5rem, 11rem\) minmax\(0, 1fr\);/);
-	assert.match(css, /\.settings-form input\[type="checkbox"\], #chatsettings \.opt input\[type="checkbox"\] \{ appearance: none;/);
-	assert.equal([...css.matchAll(/#chatsettings \.opt input\[type="checkbox"\] \{ appearance: none;/g)].length, 1, "the switch rule exists once, shared");
+	assert.match(css, /\.settings-form input\[type="checkbox"\], #chatpanel \.opt input\[type="checkbox"\] \{ appearance: none;/);
+	assert.equal([...css.matchAll(/#chatpanel \.opt input\[type="checkbox"\] \{ appearance: none;/g)].length, 1, "the switch rule exists once, shared");
 });
 
 test(".muted is actually muted, once, app-wide", () => {

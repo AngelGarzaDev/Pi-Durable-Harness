@@ -1,4 +1,4 @@
-// Schedules UI: popover markup, kinds, and client wiring.
+// Schedules UI: chat panel markup, kinds, and client wiring.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,16 +9,16 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const html = readFileSync(join(root, "public/index.html"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
 
-test("the schedules section is in the Chat options popover", () => {
-	assert.match(html, /<details id="chatsettings">[\s\S]*?<div class="opts">/);
-	const popover = html.slice(html.indexOf('<details id="chatsettings">'), html.indexOf("</details>", html.indexOf('<details id="chatsettings">')));
+test("the schedules section is in the chat panel's Schedules tab", () => {
+	assert.match(html, /<aside id="chatpanel"[\s\S]*?<section data-chatpanel="schedules"/);
+	const panel = html.slice(html.indexOf('<aside id="chatpanel"'), html.indexOf("</aside>", html.indexOf('<aside id="chatpanel"')));
 	for (const id of ["schedform", "schedtext", "schedkind", "schedminutes", "schedtime", "schedtz", "schedmsg", "schedlist"]) {
-		assert.ok(popover.includes(`id="${id}"`), `missing #${id} in popover`);
+		assert.ok(panel.includes(`id="${id}"`), `missing #${id} in panel`);
 	}
 	assert.equal((html.match(/id="schedform"/g) ?? []).length, 1, "exactly one schedform");
-	assert.match(popover, /<option value="every">/);
-	assert.match(popover, /<option value="daily">/);
-	assert.match(popover, /<option value="weekly">/);
+	assert.match(panel, /<option value="every">/);
+	assert.match(panel, /<option value="daily">/);
+	assert.match(panel, /<option value="weekly">/);
 });
 
 test("the client sends schedule-add with built timing and renders the broadcast list", () => {

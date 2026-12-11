@@ -71,72 +71,12 @@
 <div id="main">
   <div id="updatebar" hidden>A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
   <div id="top">
+    <span id="crumb" class="crumb" title=""></span>
     <h1 id="title">Pi Durable</h1>
     <span id="status" data-state="off" role="status">connecting…</span>
-    <details id="chatsettings">
-      <summary title="Options and instructions for this chat only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Chat options</span></summary>
-      <div class="opts">
-        <div class="opt-title">This chat</div>
-        <label class="opt" title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
-          <span>Review answers</span><input type="checkbox" id="review">
-        </label>
-        <label class="opt opt-sub" title="Model that checks each answer when review is on. Same as chat uses this chat's model.">
-          <span>Reviewer</span><select id="reviewer"></select>
-        </label>
-        <label class="opt" title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
-          <span>Thinking</span><select id="thinkingchat"></select>
-        </label>
-        <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
-          <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
-        </label>
-        <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.">
-          <span>Delegates</span><input type="checkbox" id="delegates" checked>
-        </label>
-        <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
-          <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
-        </label>
-        <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on, including rounds resumed after Max tool rounds. Default 1 round.">
-          <span>Extra rounds</span>
-          <select id="keepmax">
-            <option value="1" selected>1 round</option><option value="3">3 rounds</option><option value="5">5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
-          </select>
-        </label>
-        <label class="opt" id="pushallowlabel" title="When on, pushes from all chats in this folder go out without an approval card (main always asks). Each push still shows its result in the transcript. This sets the folder setting, so it applies to the whole folder; turning it on or off needs the app token.">
-          <span>Pushes without asking</span><input type="checkbox" id="pushallow">
-        </label>
-        <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
-          <span>Read replies aloud</span><input type="checkbox" id="readaloud">
-        </label>
-        <label class="opt" title="Shows a browser notification for 1 minute when the agent asks a question, or waits for push approval, while this tab is hidden or unfocused. Your choice is kept in this browser; turning it on asks for the browser's notification permission.">
-          <span>Browser notifications</span><input type="checkbox" id="notify">
-        </label>
-        <form id="instrform">
-          <label for="instrtext">Instructions for this chat</label>
-          <textarea id="instrtext" rows="3" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
-          <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
-        </form>
-        <div class="opt-title">Schedules for this chat</div>
-        <form id="schedform" title="Send this prompt to this chat on a schedule. It lands as your message; a busy chat queues it.">
-          <label for="schedtext">Prompt</label>
-          <textarea id="schedtext" rows="2" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Prompt to send on each run"></textarea>
-          <label class="opt"><span>Repeats</span>
-            <select id="schedkind">
-              <option value="every">Every interval</option>
-              <option value="daily">Daily at…</option>
-              <option value="weekly">Weekly on…</option>
-            </select>
-          </label>
-          <label class="opt" id="sched-every-row"><span>Every</span><span><input id="schedminutes" type="number" min="1" step="1" value="60" style="width:4.5rem"> minutes</span></label>
-          <label class="opt sched-when-row" hidden><span>At</span><input id="schedtime" type="time" value="09:00"></label>
-          <label class="opt sched-when-row" hidden><span>Time zone</span><input id="schedtz" type="text" placeholder="Europe/London" autocomplete="off"></label>
-          <div class="opt sched-wd-row" hidden><span>Days</span><span class="sched-wd">
-            <label><input type="checkbox" class="schedwd" value="1">Mon</label><label><input type="checkbox" class="schedwd" value="2">Tue</label><label><input type="checkbox" class="schedwd" value="3">Wed</label><label><input type="checkbox" class="schedwd" value="4">Thu</label><label><input type="checkbox" class="schedwd" value="5">Fri</label><label><input type="checkbox" class="schedwd" value="6">Sat</label><label><input type="checkbox" class="schedwd" value="7">Sun</label>
-          </span></div>
-          <div class="row"><button type="submit">Add schedule</button> <span id="schedmsg"></span></div>
-        </form>
-        <div id="schedlist"></div>
-      </div>
-    </details>
+    <button type="button" id="modelchip" class="ghost chipbtn" hidden></button>
+    <button type="button" id="ctxring" class="ghost ringbtn" hidden aria-label="Context usage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="9"></circle><circle id="ringfill" class="ring-fill" cx="12" cy="12" r="9"></circle></svg><span id="ctxpcttext"></span></button>
+    <button type="button" id="chatpanelbtn" class="ghost" aria-expanded="false" aria-controls="chatpanel">Chat panel</button>
     <button type="button" id="focusbtn" class="ghost" aria-pressed="false" title="Focus mode: hide the chats bar and this header, leaving just the open chat (Ctrl+. toggles it)">Focus</button>
     <button type="button" id="globalbtn" class="ghost" title="Settings for every chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
   </div>
@@ -329,7 +269,7 @@
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
-  <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span></div>
+  <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span id="workingtext"></span><span id="workingelapsed" aria-hidden="true"></span></div>
   <div id="dock" hidden>
     <div id="dockhead" class="dock-head" hidden></div>
     <div id="pushes"></div>
@@ -368,5 +308,95 @@
   </div>
   <button type="button" id="focusexit" hidden title="Exit focus mode (Ctrl+. or Esc)"><span id="focusdot" class="focus-dot" hidden></span>Exit focus</button>
 </div>
+<aside id="chatpanel" hidden aria-label="Chat panel">
+  <div class="chatpanel-head">
+    <span class="chatpanel-title">Chat panel</span>
+    <button type="button" id="chatpanelclose" aria-label="Close chat panel">Close</button>
+  </div>
+  <nav class="chatpanel-tabs" aria-label="Chat panel sections">
+    <button type="button" data-chattab="options" class="active" aria-selected="true">Options</button>
+    <button type="button" data-chattab="instructions" aria-selected="false">Instructions</button>
+    <button type="button" data-chattab="schedules" aria-selected="false">Schedules<span id="schedcount"></span></button>
+    <button type="button" data-chattab="usage" aria-selected="false">Usage</button>
+  </nav>
+  <section data-chatpanel="options">
+    <p id="foldernote" class="muted"></p>
+    <button type="button" id="openfoldersettings">Folder settings</button>
+    <div class="opts">
+      <div class="opt-title">This chat</div>
+      <label class="opt" title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
+        <span>Review answers</span><input type="checkbox" id="review">
+      </label>
+      <label class="opt opt-sub" title="Model that checks each answer when review is on. Same as chat uses this chat's model.">
+        <span>Reviewer</span><select id="reviewer"></select>
+      </label>
+      <label class="opt" title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
+        <span>Thinking</span><select id="thinkingchat"></select>
+      </label>
+      <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
+        <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
+      </label>
+      <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.">
+        <span>Delegates</span><input type="checkbox" id="delegates" checked>
+      </label>
+      <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
+        <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
+      </label>
+      <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on, including rounds resumed after Max tool rounds. Default 1 round.">
+        <span>Extra rounds</span>
+        <select id="keepmax">
+          <option value="1" selected>1 round</option><option value="3">3 rounds</option><option value="5">5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
+        </select>
+      </label>
+      <div class="opt-title">This folder</div>
+      <label class="opt" id="pushallowlabel" title="When on, pushes from all chats in this folder go out without an approval card (main always asks). Each push still shows its result in the transcript. This sets the folder setting, so it applies to the whole folder; turning it on or off needs the app token.">
+        <span>Pushes without asking</span><input type="checkbox" id="pushallow">
+      </label>
+      <div class="opt-title">This browser</div>
+      <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
+        <span>Read replies aloud</span><input type="checkbox" id="readaloud">
+      </label>
+      <label class="opt" title="Shows a browser notification for 1 minute when the agent asks a question, or waits for push approval, while this tab is hidden or unfocused. Your choice is kept in this browser; turning it on asks for the browser's notification permission.">
+        <span>Browser notifications</span><input type="checkbox" id="notify">
+      </label>
+    </div>
+  </section>
+  <section data-chatpanel="instructions" role="tabpanel" hidden>
+    <form id="instrform">
+      <label for="instrtext">Instructions for this chat</label>
+      <textarea id="instrtext" rows="3" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
+      <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
+    </form>
+  </section>
+  <section data-chatpanel="schedules" role="tabpanel" hidden>
+    <div class="opt-title">Schedules for this chat</div>
+    <form id="schedform" title="Send this prompt to this chat on a schedule. It lands as your message; a busy chat queues it.">
+      <label for="schedtext">Prompt</label>
+      <textarea id="schedtext" rows="2" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Prompt to send on each run"></textarea>
+      <label class="opt"><span>Repeats</span>
+        <select id="schedkind">
+          <option value="every">Every interval</option>
+          <option value="daily">Daily at…</option>
+          <option value="weekly">Weekly on…</option>
+        </select>
+      </label>
+      <label class="opt" id="sched-every-row"><span>Every</span><span><input id="schedminutes" type="number" min="1" step="1" value="60" style="width:4.5rem"> minutes</span></label>
+      <label class="opt sched-when-row" hidden><span>At</span><input id="schedtime" type="time" value="09:00"></label>
+      <label class="opt sched-when-row" hidden><span>Time zone</span><input id="schedtz" type="text" placeholder="Europe/London" autocomplete="off"></label>
+      <div class="opt sched-wd-row" hidden><span>Days</span><span class="sched-wd">
+        <label><input type="checkbox" class="schedwd" value="1">Mon</label><label><input type="checkbox" class="schedwd" value="2">Tue</label><label><input type="checkbox" class="schedwd" value="3">Wed</label><label><input type="checkbox" class="schedwd" value="4">Thu</label><label><input type="checkbox" class="schedwd" value="5">Fri</label><label><input type="checkbox" class="schedwd" value="6">Sat</label><label><input type="checkbox" class="schedwd" value="7">Sun</label>
+      </span></div>
+      <div class="row"><button type="submit">Add schedule</button> <span id="schedmsg"></span></div>
+    </form>
+    <div id="schedlist"></div>
+  </section>
+  <section data-chatpanel="usage" role="tabpanel" hidden>
+    <div id="usagelist"></div>
+  </section>
+  <div class="chatpanel-foot">
+    <button type="button" id="branchchat" disabled>Branch this chat</button>
+    <button type="button" id="deletechat" hidden>Delete chat</button>
+  </div>
+</aside>
 <script type="module" src="chat-width.js"></script>
 <script type="module" src="app.js"></script>

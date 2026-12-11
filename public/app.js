@@ -20,6 +20,7 @@ import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
+import { folderLabelText } from "./header-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
@@ -70,6 +71,45 @@ function setStatus(text) {
 	status.dataset.state = statusState(text);
 }
 const titleEl = document.getElementById("title");
+// Chat panel drawer (Phase 4): a body-level aside after #main, outside #top, so focus mode (which
+// hides #top) never leaves it stranded — entering focus mode closes it instead (applyFocusMode).
+// Defined here, before the focus-mode wiring below, so the on-load applyFocusMode(savedFocusMode,
+// false) call can close it without hitting a temporal-dead-zone const. Part B wires the model chip,
+// context ring, elapsed timer, Usage tab and branch/delete footer; they stay inert as marked up.
+const crumbEl = document.getElementById("crumb");
+const panelEl = document.getElementById("chatpanel");
+const panelBtn = document.getElementById("chatpanelbtn");
+const panelCloseBtn = document.getElementById("chatpanelclose");
+const tabButtons = [...document.querySelectorAll("[data-chattab]")];
+const tabSections = [...document.querySelectorAll("[data-chatpanel]")];
+const folderNoteEl = document.getElementById("foldernote");
+const openFolderBtn = document.getElementById("openfoldersettings");
+const schedCountEl = document.getElementById("schedcount");
+let openFolder = "";
+function setChatTab(name) {
+	const active = tabButtons.some((b) => b.dataset.chattab === name) ? name : "options";
+	for (const b of tabButtons) {
+		const selected = b.dataset.chattab === active;
+		b.classList.toggle("active", selected);
+		b.setAttribute("aria-selected", String(selected));
+	}
+	for (const s of tabSections) s.hidden = s.dataset.chatpanel !== active;
+}
+function openChatPanel(tab = "options") {
+	panelEl.hidden = false;
+	panelBtn.setAttribute("aria-expanded", "true");
+	setChatTab(tab || "options");
+	panelCloseBtn.focus();
+}
+function closeChatPanel(restoreFocus = true) {
+	panelEl.hidden = true;
+	panelBtn.setAttribute("aria-expanded", "false");
+	if (restoreFocus) panelBtn.focus();
+}
+panelBtn.onclick = () => { if (panelEl.hidden) openChatPanel(); else closeChatPanel(true); };
+panelCloseBtn.onclick = () => closeChatPanel(true);
+for (const b of tabButtons) b.onclick = () => setChatTab(b.dataset.chattab);
+openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
 const chatList = document.getElementById("chatlist");
 let openId = null;
 let mainChatId = null;
@@ -1182,7 +1222,11 @@ function handleMessage(e) {
 		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = "";
-		setStatus(msg.folder ? "connected · folder " + msg.folder : "connected");
+		openFolder = typeof msg.folder === "string" ? msg.folder : "";
+		crumbEl.textContent = folderLabelText(openFolder) ?? "";
+		crumbEl.title = openFolder ? `/workspace/${openFolder}` : "";
+		folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
+		setStatus("connected");
 		newMsg.textContent = "";
 		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
 		ws.send(JSON.stringify({ type: "list" }));
@@ -1272,7 +1316,7 @@ function handleMessage(e) {
 		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
 		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
 		newMsg.textContent = `Renamed folder ${msg.folder} to ${msg.newFolder}.`;
-		setStatus(msg.newFolder ? "connected · folder " + msg.newFolder : "connected");
+		setStatus("connected");
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
@@ -1340,6 +1384,7 @@ function updateFocusDot() {
 	if (focusExit) focusExit.setAttribute("aria-label", waiting > 0 ? `Exit focus mode. ${waiting} background chat${waiting === 1 ? " is" : "s are"} waiting for your input.` : "Exit focus mode");
 }
 function applyFocusMode(on, save = true) {
+	if (on) closeChatPanel(false);
 	focusMode = on;
 	document.body.classList.toggle("focus-mode", on);
 	focusBtn.setAttribute("aria-pressed", String(on));
@@ -1354,10 +1399,20 @@ focusBtn.onclick = () => applyFocusMode(true);
 focusExit.onclick = () => applyFocusMode(false);
 document.addEventListener("keydown", (e) => {
 	const dialogOpen = !!document.querySelector("dialog[open]");
+	// An open chat panel owns Esc and Ctrl+. first: Esc closes it and returns focus to its button
+	// without exiting focus mode, and Ctrl+. while it is open closes the panel only (a second
+	// Ctrl+. then toggles focus mode). An open dialog (e.g. Folder settings opened from the panel)
+	// keeps priority, as before, so neither key reaches the panel behind it.
+	if (!dialogOpen && !panelEl.hidden && e.key === "Escape") {
+		e.preventDefault();
+		closeChatPanel(true);
+		return;
+	}
 	if (e.key === "." && e.ctrlKey && !e.altKey && !e.metaKey) {
 		if (!dialogOpen) {
 			e.preventDefault();
-			applyFocusMode(!focusMode);
+			if (!panelEl.hidden) closeChatPanel(true);
+			else applyFocusMode(!focusMode);
 		}
 		return;
 	}
@@ -1821,10 +1876,10 @@ function showReview(r) {
 	reviewChip.setAttribute("aria-pressed", String(reviewBox.checked));
 	reviewerSelect.value = r?.reviewerModel ? `${r.reviewerProvider ?? "anthropic"}:${r.reviewerModel}` : "";
 }
-// Chat options popover: a <details> in the header. A click outside it, or Escape, closes it.
-const chatSettings = document.getElementById("chatsettings");
-document.addEventListener("click", (e) => { if (chatSettings.open && !e.target.closest("#chatsettings")) chatSettings.open = false; });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && chatSettings.open) chatSettings.open = false; });
+// Chat options popover replaced by the chat panel drawer: a click outside the panel closes it
+// (the panel button toggles it separately, and its contains check here keeps that click from
+// re-closing it). Escape is handled first in the focus-mode keydown handler above.
+document.addEventListener("click", (e) => { if (!panelEl.hidden && !panelEl.contains(e.target) && !panelBtn.contains(e.target)) closeChatPanel(false); });
 
 // Settings bar: model and context limit, applied to every chat. The limit is in tokens; the server checks it.
 const modelSelect = document.getElementById("model");
@@ -2147,6 +2202,7 @@ function timingLabel(t) {
 function showSchedules(list) {
 	schedList.textContent = "";
 	const mine = (Array.isArray(list) ? list : []).filter((s) => String(s.chatId) === String(openId));
+	if (schedCountEl) schedCountEl.textContent = mine.length ? ` (${mine.length})` : "";
 	if (mine.length === 0) {
 		const p = document.createElement("p");
 		p.className = "sched-meta";

@@ -95,12 +95,12 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 /* one primary action per form, the same accent as New chat and Send */
 .settings-form button[type="submit"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .settings-form button[type="submit"]:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
-/* checkboxes are switches, same as the Chat options popover */
-.settings-form input[type="checkbox"], #chatsettings .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4152; cursor: pointer; transition: background .15s; }
-.settings-form input[type="checkbox"]::after, #chatsettings .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: 50%; background: #e6e8ee; transition: transform .15s; }
-.settings-form input[type="checkbox"]:checked, #chatsettings .opt input[type="checkbox"]:checked { background: var(--accent); }
-.settings-form input[type="checkbox"]:checked::after, #chatsettings .opt input[type="checkbox"]:checked::after { transform: translateX(.9rem); }
-.settings-form input[type="checkbox"]:focus-visible, #chatsettings .opt input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
+/* checkboxes are switches, same as the Chat panel options */
+.settings-form input[type="checkbox"], #chatpanel .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #3a4152; cursor: pointer; transition: background .15s; }
+.settings-form input[type="checkbox"]::after, #chatpanel .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: 50%; background: #e6e8ee; transition: transform .15s; }
+.settings-form input[type="checkbox"]:checked, #chatpanel .opt input[type="checkbox"]:checked { background: var(--accent); }
+.settings-form input[type="checkbox"]:checked::after, #chatpanel .opt input[type="checkbox"]:checked::after { transform: translateX(.9rem); }
+.settings-form input[type="checkbox"]:focus-visible, #chatpanel .opt input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
 .settings-form .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .gated-box, fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset:disabled { opacity: .5; }
@@ -196,6 +196,7 @@ body.resizing { cursor: col-resize; user-select: none; }
    transcript, composer and stats footer, with a wider column. app.js toggles body.focus-mode
    from the #focusbtn button / Ctrl+. and keeps the choice in this browser (public/focus-view.js). */
 body.focus-mode #chats, body.focus-mode #chatsplit, body.focus-mode #top { display: none; }
+body.focus-mode #chatpanel { display: none !important; }
 body.focus-mode #main { --col: 64rem; }
 #focusexit { position: fixed; top: .55rem; right: .8rem; z-index: 30; display: inline-flex; align-items: center; gap: .45rem; opacity: .55; }
 #focusexit:hover, #focusexit:focus-visible { opacity: 1; }
@@ -211,29 +212,50 @@ body.focus-mode #main { --col: 64rem; }
 #status[data-state="error"] { color: var(--error-fg); }
 #status[data-state="error"]::before { background: var(--error-fg); }
 /* quiet header buttons: no border until hovered */
-#top .ghost, #chatsettings > summary { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .6rem; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-size: .85rem; cursor: pointer; user-select: none; }
-#top .ghost:hover:not(:disabled), #chatsettings > summary:hover, #chatsettings[open] > summary { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+#top .ghost { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .6rem; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--muted); font-size: .85rem; cursor: pointer; user-select: none; }
+#top .ghost:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 #top svg { width: 1rem; height: 1rem; flex: none; }
+/* Header (Phase 4): folder crumb, model chip and context ring. app.js unhides the chip/ring, sets
+   the ring fill's dasharray and adds lvl-attn/lvl-err as context fills (public/header-view.js). */
+.crumb { color: var(--muted); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#top .chipbtn { border-radius: 999px; font-size: .8rem; white-space: nowrap; }
+.ringbtn { display: inline-flex; align-items: center; gap: .3rem; }
+#top .ringbtn svg { width: 1.4rem; height: 1.4rem; flex: none; }
+.ring-track { fill: none; stroke: var(--line); stroke-width: 3; }
+.ring-fill { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dasharray .2s, stroke .2s; }
+.ring-fill.lvl-attn { stroke: var(--attn); }
+.ring-fill.lvl-err { stroke: var(--err); }
 /* The update bar must obey the hidden attribute. Its display is set here, not inline, because an inline display beats [hidden]. */
 [hidden] { display: none !important; }
 #updatebar { background:#4a3b00;color:#fff3c4;padding:.4rem .75rem;border-radius:4px;margin-bottom:.5rem;display:flex;gap:.75rem;align-items:center; }
 /* (The General form used to be a boxed inline bar, #settings.panel/border/padding; inside the
    Settings panels it is now a plain .settings-form like every other form there.) */
 #settings-msg { color: var(--muted); }
-/* Chat options: a popover under its header button. It is a <details>, so it opens without script; app.js only closes it on an outside click or Escape. */
-#chatsettings { position: relative; flex: none; }
-#chatsettings > summary { list-style: none; }
-#chatsettings > summary::-webkit-details-marker { display: none; }
-#chatsettings > summary:focus-visible { outline: none; box-shadow: var(--focus); }
-#chatsettings .opts { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 30; width: min(22rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 5rem); overflow-y: auto; display: flex; flex-direction: column; padding: .5rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); font-size: .88rem; color: var(--text); }
-#chatsettings .opt-title { padding: .3rem .5rem .4rem; font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-#chatsettings .opt { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.2rem; padding: .25rem .5rem; border-radius: 8px; cursor: pointer; }
-#chatsettings .opt:hover { background: var(--ghost-hover); }
-#chatsettings .opt-sub { padding-left: 1.25rem; color: var(--muted); }
-#chatsettings select { max-width: 12rem; padding: .25rem .45rem; font-size: .85rem; }
-/* checkboxes in the popover are drawn as switches (shared rule with the Settings forms, below) */
+/* Chat panel (Phase 4): a body-level drawer after #main (outside #top, which focus mode hides),
+   toggled hidden by app.js. The options that used to sit in a header popover are a static column
+   inside the open tab section now; the drawer itself scrolls. */
+#chatpanel { position: fixed; top: 0; right: 0; height: 100dvh; width: min(380px, 100vw); background: var(--surface); border-left: 1px solid var(--line); z-index: 40; overflow-y: auto; padding: 1rem .9rem; box-shadow: -8px 0 24px rgba(0, 0, 0, .35); color: var(--text); font-size: .88rem; }
+#chatpanel[hidden] { display: none; }
+.chatpanel-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-bottom: .6rem; }
+.chatpanel-title { font-weight: 600; }
+/* tab strip in the .settings-nav idiom (muted text, accent when current), underlined instead of boxed */
+.chatpanel-tabs { display: flex; gap: .35rem; overflow-x: auto; border-bottom: 1px solid var(--line); }
+.chatpanel-tabs button { flex: 0 0 auto; white-space: nowrap; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-size: .85rem; padding: .45rem .4rem; }
+.chatpanel-tabs button:hover:not(:disabled) { background: none; color: var(--text); }
+.chatpanel-tabs button.active { background: none; border-bottom: 2px solid var(--accent); color: var(--accent); font-weight: 600; }
+#chatpanel section[data-chatpanel] { padding-top: .7rem; }
+#foldernote { margin: 0 0 .5rem; font-size: .85rem; line-height: 1.45; }
+#openfoldersettings { margin-bottom: .6rem; }
+#chatpanel .opts { position: static; width: auto; display: flex; flex-direction: column; padding: .4rem 0 0; font-size: .88rem; color: var(--text); }
+#chatpanel .opt-title { padding: .3rem .5rem .4rem; font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#chatpanel .opt { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.2rem; padding: .25rem .5rem; border-radius: 8px; cursor: pointer; }
+#chatpanel .opt:hover { background: var(--ghost-hover); }
+#chatpanel .opt-sub { padding-left: 1.25rem; color: var(--muted); }
+#chatpanel select { max-width: 12rem; padding: .25rem .45rem; font-size: .85rem; }
+.chatpanel-foot { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .7rem; }
+/* checkboxes in the panel are drawn as switches (shared rule with the Settings forms, above) */
 /* the id selector above would beat the general "voice is off" rule, so the hidden state is repeated here */
-html:not(.voice-on) #chatsettings .voicectl { display: none; }
+html:not(.voice-on) #chatpanel .voicectl { display: none; }
 #instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
 #instrform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 #instrtext { width: 100%; min-height: 4.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
@@ -241,7 +263,7 @@ html:not(.voice-on) #chatsettings .voicectl { display: none; }
 #instrform .row { display: flex; align-items: center; gap: .5rem; }
 #instrform button { padding: .3rem .7rem; font-size: .85rem; }
 #instrmsg { color: var(--muted); font-size: .8rem; }
-/* Schedules (PLAN SE1): the form reuses the popover's .opt rows; the list is quiet hairline rows. */
+/* Schedules (PLAN SE1): the form reuses the panel's .opt rows; the list is quiet hairline rows. */
 #schedform { display: flex; flex-direction: column; gap: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
 #schedform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 #schedtext { width: 100%; min-height: 2.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
@@ -398,6 +420,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 /* working indicator: above the composer, so it stays visible while the transcript scrolls */
 #working { margin-top: .4rem; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .85rem; }
 #working .spinner { flex: 0 0 auto; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
+#workingelapsed { color: var(--muted); font-family: 'JetBrains Mono', ui-monospace, monospace; margin-left: .4rem; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
 @keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-spinner { animation: none; } }
@@ -464,7 +487,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #chats { width: 100%; flex: none; border-right: 0; border-bottom: 1px solid var(--line); max-height: 40vh; }
   #main { height: auto; min-height: 60vh; }
   #top { padding: 0 .5rem 0 .9rem; }
-  #top .ghost span, #chatsettings > summary span { display: none; }
+  #top .ghost span { display: none; }
   #transcript { min-height: 50vh; padding: 1rem .9rem; }
   #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }

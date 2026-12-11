@@ -1,4 +1,4 @@
-// Main area layout (redesign 2026-12): a slim header, Chat options as a popover, one-line tool rows, and a composer
+// Main area layout (redesign 2026-12): a slim header, the chat panel drawer, one-line tool rows, and a composer
 // whose run controls only show while a run is in progress. Static checks on public/index.html and public/app.js.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -17,17 +17,19 @@ const between = (open: string, close: string) => {
 	return html.slice(start, end);
 };
 
-test("the header holds the title, the status, the Focus button and the two menu buttons, and nothing else that needs a click", () => {
+test("the header holds the crumb, title, status, model chip, context ring, panel button, Focus and Settings, and nothing else that needs a click", () => {
 	const top = between('<div id="top">', '<dialog id="globaldlg"');
-	for (const id of ["title", "status", "focusbtn", "chatsettings", "globalbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
-	assert.equal([...top.matchAll(/<button /g)].length, 4, "four buttons: Focus, Save instructions and Add schedule (inside the popover) and Settings");
+	for (const id of ["crumb", "title", "status", "modelchip", "ctxring", "chatpanelbtn", "focusbtn", "globalbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
+	assert.equal([...top.matchAll(/<button /g)].length, 5, "five buttons: model chip, context ring, chat panel, Focus and Settings");
 });
 
-test("Chat options holds the per-chat switches and the instructions box", () => {
-	const options = between('<details id="chatsettings">', "</details>");
-	for (const id of ["pushallow", "instrform", "instrtext", "instrmsg"]) assert.ok(options.includes(`id="${id}"`), `#${id} is in Chat options`);
+test("the chat panel holds the per-chat switches and the instructions box", () => {
+	const options = between('<aside id="chatpanel"', "</aside>");
+	for (const id of ["pushallow", "instrform", "instrtext", "instrmsg"]) assert.ok(options.includes(`id="${id}"`), `#${id} is in the chat panel`);
 	assert.ok(!html.includes('<details id="instr">'), "the separate Chat instructions panel is gone");
-	assert.ok(app.includes('!e.target.closest("#chatsettings")'), "a click outside closes the popover");
+	assert.ok(app.includes("!panelEl.contains(e.target)"), "a click outside closes the chat panel");
+	assert.ok(app.includes("!panelBtn.contains(e.target)"), "the panel button itself is exempt, so its toggle is not undone");
+	assert.ok(app.includes("closeChatPanel(false)"), "an outside click closes without stealing focus");
 });
 
 test("Sign out is a real button in the Settings dialog, not text inside the status line", () => {
