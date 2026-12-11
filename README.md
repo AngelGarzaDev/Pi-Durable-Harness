@@ -258,7 +258,10 @@ transcript as a turn-limit check line. With keep going off, the maximum is a har
   the commits and files, for `main` always; a folder may be allowed to auto-approve non-`main`
   agent branches (“Pushes without asking” in the folder's workspace settings — every chat in
   the folder inherits it — or “Allow always in this folder” on a push card; both behind the
-  app-token re-auth). The GitHub
+  app-token re-auth). When the commits were made and tested in a checkout on a remote host
+  over SSH, pass `host` + `remotePath` to `git_push`: the app bundles the branch there (via the
+  portal) and the same approval card applies — the token never leaves the app and the remote
+  host needs no GitHub credential; the card names the `host:path` source. The GitHub
   read/open/merge/close tools are **grant-gated**: they work only in folders you have granted the
   stored GitHub token to, and secrets never reach bash or the model. Close can shut a stale
   issue or pull request with an optional explanatory comment (it never merges, and never
