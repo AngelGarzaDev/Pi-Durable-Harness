@@ -378,8 +378,8 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .question.done { opacity: .55; }
 .queued-card { opacity: .85; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }
-.queued-actions { display: flex; margin-top: .45rem; }
-.queued-delete { padding: .2rem .55rem; font-size: .78rem; }
+.queued-actions { display: flex; gap: .35rem; margin-top: .45rem; }
+.queued-delete, .queued-steer-now { padding: .2rem .55rem; font-size: .78rem; }
 /* Running subagents above the composer: quiet indented lines under the open chat, like forked
    chats indented under their parent in the sidebar (#chats button.chat.child) — no card box.
    The indent icon is » (SUBAGENT_ICON in delegate-view.js), different from the fork ↳. */
@@ -440,6 +440,10 @@ form.bar:focus-within { border-color: #46506a; box-shadow: 0 0 0 3px rgba(122, 1
 #send:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
 /* Steer and Stop only make sense while a run is in progress: app.js sets body.busy from the server's working label. */
 body:not(.busy) #steer, body:not(.busy) #stop { display: none; }
+/* Phase 3: idle Send stays the round icon button; while busy it widens into a labelled Queue button (D4). */
+#sendlabel { display: none; }
+body.busy #send { width: auto; padding: 0 .8rem; }
+body.busy #sendlabel { display: inline; }
 .attachwrap { position: relative; display: inline-flex; }
 .attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
 #f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: 8px; border-color: transparent; background: none; text-align: left; white-space: nowrap; }

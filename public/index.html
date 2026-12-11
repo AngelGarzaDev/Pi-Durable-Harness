@@ -358,11 +358,11 @@
       <span class="bar-gap"></span>
       <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
       <button type="button" id="stop" title="Abort the current answer">Stop</button>
-      <button id="send" class="icon" aria-label="Send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+      <button id="send" class="icon" aria-label="Send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span id="sendlabel">Send</span></button>
     </div>
   </form>
   <div id="actions">
-    <span class="hint muted">Enter to send · Shift+Enter for a new line</span>
+    <span id="composerhint" class="hint muted">Enter to send · Shift+Enter for a new line</span>
     <span id="audiomsg" class="voicectl" role="status"></span>
     <span id="chatstats" class="muted" role="status"></span>
   </div>

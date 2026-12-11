@@ -2,7 +2,7 @@
 import { isReviewContinuation } from "./review-view.js";
 import { isKeepGoingContinuation } from "./keep-going-view.js";
 import { isTurnLimitContinuation } from "./turn-limit-view.js";
-import { answerMessage, questionHint } from "./ask-view.js";
+import { answerMessage, questionHint, optionForKey } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
@@ -18,7 +18,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
-import { queuedCards, queuedDeleteMessage } from "./steer-view.js";
+import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
@@ -141,12 +141,24 @@ function showNotice(text) {
 }
 
 // Working indicator: shown from the server's `working` label on each view (pi.live.run). No local timer.
+// This is also the one place the composer swaps Send <-> Queue with body.busy (Phase 3, D4): while busy,
+// the form submit queues a follow-up, so the button reads Queue and the hint says Enter queues.
 function showWorking(label) {
 	const el = document.getElementById("working");
 	const text = workingText(label);
 	el.hidden = !text;
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
+	const busy = !!text;
+	const sendBtn = document.getElementById("send");
+	const sendLabel = document.getElementById("sendlabel");
+	if (sendLabel) sendLabel.textContent = busy ? "Queue" : "Send";
+	if (sendBtn) {
+		sendBtn.setAttribute("aria-label", busy ? "Queue" : "Send");
+		sendBtn.title = busy ? "Queue a follow-up after the current answer. Enter queues; Shift+Enter starts a new line." : "Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line.";
+	}
+	const composerHint = document.getElementById("composerhint");
+	if (composerHint) composerHint.textContent = busy ? "Enter queues · Steer joins after the current step" : "Enter to send · Shift+Enter for a new line";
 	if (text) document.getElementById("workingtext").textContent = text;
 }
 
@@ -175,6 +187,9 @@ function showChatStats(stats) {
 // Question cards above the form: one per open ask_user question. Keys already answered stay disabled until the view drops them.
 const answered = new Set();
 let lastQuestions = [];
+// Live unanswered questions with their option buttons, rebuilt by renderQuestions on every view, so the
+// global 1-3 key handler below can answer the first unanswered card without re-reading the DOM.
+let liveQuestions = [];
 // Browser notifications (BN): dedupe keys already notified this page session; forgotten when a key departs.
 const notifiedKeys = new Set();
 const questionsEl = document.getElementById("questions");
@@ -331,23 +346,49 @@ function renderQueued(queued) {
 		box.append(head, body);
 		// Deleting withdraws this one queued message before it joins the run. The card stays (button disabled)
 		// until the server's next view drops it from `queued`; if it landed first, that view shows it in the
-		// transcript instead and the click simply has no effect.
+		// transcript instead and the click simply has no effect. A follow-up card (kind "followUp") also gets
+		// Steer now beside Delete: it asks the server to steer this queued message after the current step
+		// instead of waiting for the answer (Card 3C resubmits the full server-side text by id). Steer cards
+		// already join after the step and delegate reports carry no id, so neither gets a Steer now button.
 		const msg = queuedDeleteMessage(card.id);
-		if (msg) {
+		const steerNowMsg = card.kind === "followUp" ? queuedSteerNowMessage(card.id) : null;
+		if (msg || steerNowMsg) {
 			const row = document.createElement("div");
 			row.className = "queued-actions";
-			const del = document.createElement("button");
-			del.type = "button";
-			del.className = "queued-delete";
-			del.textContent = "Delete";
-			del.title = "Delete this queued message — it will not be sent";
-			del.setAttribute("aria-label", "Delete this queued message — it will not be sent");
-			del.onclick = () => {
-				del.disabled = true;
-				del.textContent = "Deleting…";
-				ws.send(JSON.stringify(msg));
-			};
-			row.appendChild(del);
+			let del = null;
+			let steerNow = null;
+			if (steerNowMsg) {
+				const steerBtn = document.createElement("button");
+				steerBtn.type = "button";
+				steerBtn.className = "queued-steer-now";
+				steerBtn.textContent = "Steer now";
+				steerBtn.title = "Steer this queued message into the current answer, after the current step";
+				steerBtn.setAttribute("aria-label", "Steer this queued message into the current answer, after the current step");
+				steerBtn.onclick = () => {
+					steerBtn.disabled = true;
+					if (del) del.disabled = true;
+					steerBtn.textContent = "Steering…";
+					ws.send(JSON.stringify(steerNowMsg));
+				};
+				steerNow = steerBtn;
+			}
+			if (msg) {
+				const delBtn = document.createElement("button");
+				delBtn.type = "button";
+				delBtn.className = "queued-delete";
+				delBtn.textContent = "Delete";
+				delBtn.title = "Delete this queued message — it will not be sent";
+				delBtn.setAttribute("aria-label", "Delete this queued message — it will not be sent");
+				delBtn.onclick = () => {
+					delBtn.disabled = true;
+					delBtn.textContent = "Deleting…";
+					if (steerNow) steerNow.disabled = true;
+					ws.send(JSON.stringify(msg));
+				};
+				del = delBtn;
+			}
+			if (steerNow) row.appendChild(steerNow);
+			if (del) row.appendChild(del);
 			box.appendChild(row);
 		}
 		queuedEl.appendChild(box);
@@ -355,6 +396,7 @@ function renderQueued(queued) {
 }
 function renderQuestions(questions) {
 	questionsEl.querySelectorAll(".question:not(.push-card)").forEach((el) => el.remove());
+	liveQuestions = [];
 	for (const q of questions ?? []) {
 		const card = document.createElement("div");
 		card.className = "question";
@@ -385,11 +427,16 @@ function renderQuestions(questions) {
 			card.classList.add("done");
 			for (const el of card.querySelectorAll("button, input")) el.disabled = true;
 		};
+		const optionButtons = [];
+		const keyPrefixes = ["1 · ", "2 · ", "3 · "];
+		let optionIndex = 0;
 		for (const option of q.options ?? []) {
 			const b = document.createElement("button");
 			b.className = "option";
-			b.textContent = option;
+			b.textContent = (keyPrefixes[optionIndex] ?? "") + option;
+			optionIndex++;
 			b.onclick = () => sendAnswer(option);
+			optionButtons.push(b);
 			choices.appendChild(b);
 		}
 		send.onclick = () => sendAnswer(input.value);
@@ -400,10 +447,28 @@ function renderQuestions(questions) {
 			card.classList.add("done");
 			for (const el of card.querySelectorAll("button, input")) el.disabled = true;
 			note.textContent = "Sent.";
+		} else {
+			liveQuestions.push({ question: q, optionButtons });
 		}
 		questionsEl.appendChild(card);
 	}
 }
+// Question digit keys (Phase 3): 1-3 answer the first unanswered question's matching option, whose
+// button label carries the same number prefix. Guarded so typing anywhere editable (the composer's
+// textarea, a question's own-answer input, settings fields), modifier shortcuts and key-repeat never
+// answer a question; preventDefault only when a click actually happens.
+document.addEventListener("keydown", (e) => {
+	if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+	if (!["1", "2", "3"].includes(e.key)) return;
+	const target = e.target;
+	if (target instanceof Element && (target.closest("input, textarea, select, [contenteditable]") || target.isContentEditable)) return;
+	const live = liveQuestions.find((entry) => !answered.has(entry.question.key));
+	if (!live || optionForKey(live.question, e.key) === null) return;
+	const button = live.optionButtons[Number(e.key) - 1];
+	if (!button || button.disabled) return;
+	e.preventDefault();
+	button.click();
+});
 // Needs-you dock heading/visibility (Phase 3): the header counts only questions + pushes waiting for
 // the user; the dock itself shows whenever any of its four strips has content.
 function renderDock(questions, pushes, queued, subagents) {

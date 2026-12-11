@@ -63,6 +63,34 @@ test("the view handler renders the dock after the four strips", () => {
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "renderDock runs last, after the strips it summarizes");
 });
 
+test("a queued follow-up card gets Steer now beside Delete, wired to queued-steer-now by id", () => {
+	const queued = segment("function renderQueued(", "function renderQuestions(");
+	assert.ok(queued.includes('card.kind === "followUp" ? queuedSteerNowMessage(card.id) : null'), "Steer now is offered follow-ups only, by server id");
+	assert.ok(queued.includes('steerBtn.textContent = "Steer now"'), "the button reads Steer now");
+	assert.ok(queued.includes('steerBtn.textContent = "Steering…"'), "clicking it confirms with Steering…");
+	assert.ok(queued.includes("ws.send(JSON.stringify(steerNowMsg))"), "clicking it sends the queued-steer-now message");
+	assert.match(css, /\.queued-steer-now \{/, "the Steer now button has card-action styling");
+});
+
+test("question options carry 1-3 key prefixes and a guarded digit handler answers the first unanswered card", () => {
+	const questions = segment("function renderQuestions(", "// Needs-you dock heading");
+	assert.ok(questions.includes('"1 · "'), "option buttons are prefixed with their number key");
+	const keys = segment('document.addEventListener("keydown"', "// Needs-you dock heading");
+	assert.ok(keys.includes("optionForKey(live.question, e.key)"), "the handler validates through optionForKey");
+	assert.ok(keys.includes("e.metaKey || e.ctrlKey || e.altKey || e.repeat"), "modifier and repeat keys never answer");
+	assert.ok(keys.includes('target.closest("input, textarea, select, [contenteditable]")'), "typing in any editable field never answers");
+	assert.ok(keys.includes("button.click()"), "a valid key clicks the matching option button");
+});
+
+test("the composer Send button becomes Queue while busy, with the hint saying Enter queues", () => {
+	assert.ok(html.includes('<span id="sendlabel">Send</span>'), "the send button carries its label span");
+	assert.ok(html.includes('<span id="composerhint" class="hint muted">'), "the hint span carries composerhint");
+	assert.ok(app.includes('busy ? "Queue" : "Send"'), "showWorking swaps the label with body.busy");
+	assert.ok(app.includes('"Enter queues · Steer joins after the current step"'), "the busy hint names queueing");
+	assert.match(css, /body\.busy #send \{ width: auto/, "busy Queue is a labelled wide button, idle Send stays round");
+	assert.match(css, /#sendlabel \{ display: none; \}/, "the label is hidden on the idle round button");
+});
+
 test("quick chips toggle their Chat options checkboxes and sync aria-pressed in the show functions", () => {
 	assert.ok(app.includes("reviewChip.onclick = () => reviewBox.click();"), "the Review chip clicks #review");
 	assert.ok(app.includes("keepGoingChip.onclick = () => keepBox.click();"), "the Keep going chip clicks #keepgoing");
