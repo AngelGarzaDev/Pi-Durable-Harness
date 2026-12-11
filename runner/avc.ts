@@ -6,7 +6,7 @@
 // directory must be an avc workspace (`.avc/workspace` marker) before anything runs — except /v1/avc/ensure,
 // which provisions that workspace in an empty folder at run start (see handleAvcEnsure below).
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { insideRoot } from "./guard.js";
 
@@ -192,8 +192,11 @@ export async function handleAvcSnapshot(body: Record<string, unknown>, deps: Avc
 // beforeRequest hook). Policy, deliberately narrow:
 // - a folder that already has a `.avc/workspace` marker is left alone ({created:false});
 // - an EMPTY folder gets a workspace cloned from current main (`avc ws create`), named after the folder;
-// - a non-empty folder without a marker is REFUSED (409): recording stays off for that folder until an
-//   admin creates/imports a workspace there. We never materialize main over existing files, never adopt a
+// - a folder containing ONLY the app-written AGENTS.md (named folder chats get one before the first run)
+//   is provisioned the same way: AGENTS.md is set aside, main is cloned in, then AGENTS.md is restored
+//   verbatim and recorded as the first op (tool `avc-ensure`; amendment 12);
+// - any other non-empty folder without a marker is REFUSED (409): recording stays off for that folder
+//   until an admin creates/imports a workspace there. We never materialize main over existing files, never adopt a
 //   pre-existing tree silently, and never walk up to an ancestor workspace — each confined chat folder is
 //   its own clone, which keeps concurrent chats isolated and landing bases honest. Root/orchestrator
 //   chats resolve to the workspace root, where an admin-provisioned marker (or the same refusal) applies.
@@ -220,21 +223,69 @@ export async function handleAvcEnsure(body: Record<string, unknown>, deps: AvcDe
 	} catch {
 		return fail(404, "avc workspace not found");
 	}
-	if (entries.length > 0) {
-		return fail(409, "no avc workspace at that path and the folder is not empty; recording stays off for this folder until an admin creates a workspace there");
-	}
 	const name = deriveAvcWorkspaceName(resolved.virtual);
 	if (!name) return fail(400, "cannot derive an avc workspace name from the folder path");
+	const agentsPath = join(resolved.dir, "AGENTS.md");
+	let agentsBytes: Buffer | null = null;
+	if (entries.length > 0) {
+		// Named folder chats get an app-written AGENTS.md before the first run, so a folder holding only
+		// that file is still fresh: set it aside, clone main in, then restore and record it (amendment 12).
+		// Anything else present is a pre-existing tree we must not adopt silently.
+		let onlyAgents = false;
+		if (entries.length === 1 && entries[0] === "AGENTS.md") {
+			try {
+				const st = statSync(agentsPath);
+				if (st.isFile() && st.size <= 1024 * 1024) {
+					agentsBytes = readFileSync(agentsPath);
+					onlyAgents = true;
+				}
+			} catch {
+				onlyAgents = false;
+			}
+		}
+		if (!onlyAgents) {
+			return fail(409, "no avc workspace at that path and the folder is not empty; recording stays off for this folder until an admin creates a workspace there");
+		}
+		try {
+			unlinkSync(agentsPath);
+		} catch (error) {
+			return fail(500, error instanceof Error ? error.message : String(error));
+		}
+	}
 	const { env, bin, actor } = avcExecContext(deps, body, storeDir, resolved.dir);
 	const exec = deps.exec ?? defaultAvcExec;
 	try {
 		const result = await exec(bin, ["ws", "create", name, "--path", resolved.dir, "--actor", actor], { cwd: resolved.dir, env, timeoutMs: deps.timeoutMs ?? AVC_TIMEOUT_MS });
 		if (result.exitCode !== 0) {
+			if (agentsBytes) {
+				try {
+					writeFileSync(agentsPath, agentsBytes);
+				} catch {
+					/* best-effort restore */
+				}
+			}
 			const detail = (result.stderr || result.stdout).trim();
 			return fail(409, `avc ws create failed (exit ${result.exitCode})${detail ? `: ${detail}` : ""}`);
 		}
-		return { status: 200, body: { ok: true, created: true, workspace: name, path: resolved.virtual } };
+		let agentsMdRecorded = false;
+		if (agentsBytes) {
+			writeFileSync(agentsPath, agentsBytes);
+			try {
+				const rec = await exec(bin, ["record", "AGENTS.md", "--session", conversationId, "--tool", "avc-ensure"], { cwd: resolved.dir, env, timeoutMs: deps.timeoutMs ?? AVC_TIMEOUT_MS });
+				agentsMdRecorded = rec.exitCode === 0;
+			} catch {
+				agentsMdRecorded = false;
+			}
+		}
+		return { status: 200, body: { ok: true, created: true, workspace: name, path: resolved.virtual, ...(agentsBytes ? { agentsMd: true, agentsMdRecorded } : {}) } };
 	} catch (error) {
+		if (agentsBytes) {
+			try {
+				writeFileSync(agentsPath, agentsBytes);
+			} catch {
+				/* best-effort restore */
+			}
+		}
 		return fail(500, error instanceof Error ? error.message : String(error));
 	}
 }

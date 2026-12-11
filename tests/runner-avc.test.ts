@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, beforeEach, afterEach } from "node:test";
@@ -348,6 +348,48 @@ describe("handleAvcEnsure", () => {
     const r = await handleAvcEnsure({ workspace: "/workspace/pdw-chat-9" }, deps());
     assert.equal(r.status, 400);
     assert.equal(calls.length, 0);
+  });
+
+  it("provisions a folder holding only the app-written AGENTS.md and records it", async () => {
+    const dir = join(root, "folderchat");
+    mkdirSync(dir, { recursive: true });
+    const agents = "# folderchat\n\nYour workspace for this chat is /workspace/folderchat.\n";
+    writeFileSync(join(dir, "AGENTS.md"), agents);
+    const r = await handleAvcEnsure({ conversationId: "conv-7", workspace: "/workspace/folderchat" }, deps());
+    assert.equal(r.status, 200);
+    const body = r.body as { ok: boolean; created: boolean; workspace: string; agentsMd: boolean; agentsMdRecorded: boolean };
+    assert.equal(body.ok, true);
+    assert.equal(body.created, true);
+    assert.equal(body.workspace, "folderchat");
+    assert.equal(body.agentsMd, true);
+    assert.equal(body.agentsMdRecorded, true);
+    assert.equal(readFileSync(join(dir, "AGENTS.md"), "utf8"), agents);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[0]?.args, ["ws", "create", "folderchat", "--path", dir, "--actor", "chat-conv-7"]);
+    assert.deepEqual(calls[1]?.args, ["record", "AGENTS.md", "--session", "conv-7", "--tool", "avc-ensure"]);
+    assert.equal(calls[1]?.cwd, dir);
+  });
+
+  it("refuses AGENTS.md plus any other file (409, AGENTS.md untouched)", async () => {
+    const dir = join(root, "mixed");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "AGENTS.md"), "# mixed\n");
+    writeFileSync(join(dir, "poem.txt"), "draft\n");
+    const r = await handleAvcEnsure({ conversationId: "conv-1", workspace: "/workspace/mixed" }, deps());
+    assert.equal(r.status, 409);
+    assert.equal(calls.length, 0);
+    assert.equal(readFileSync(join(dir, "AGENTS.md"), "utf8"), "# mixed\n");
+  });
+
+  it("restores AGENTS.md when ws create fails", async () => {
+    const dir = join(root, "folderchat2");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "AGENTS.md"), "# folderchat2\n");
+    execResult = { stdout: "", stderr: "avc: usage: boom\n", exitCode: 1 };
+    const r = await handleAvcEnsure({ conversationId: "conv-9", workspace: "/workspace/folderchat2" }, deps());
+    assert.equal(r.status, 409);
+    assert.equal(calls.length, 1);
+    assert.equal(readFileSync(join(dir, "AGENTS.md"), "utf8"), "# folderchat2\n");
   });
 
   it("surfaces an avc ws create failure as 409 with its stderr", async () => {
