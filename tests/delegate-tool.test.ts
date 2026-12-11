@@ -243,6 +243,23 @@ test("delegate: parameter schema lists the roles as an enum and describes both p
 	assert.ok(params.properties.task?.description?.includes("self-contained"), "task parameter is described");
 });
 
+test("delegate: <delegation> section renders with the switch on, not off, and not for a child (DG4)", async () => {
+	const on = await setup();
+	on.faux.setResponses([on.delegate("reviewer", "review the thing", "t1"), on.say("CHILD-ANSWER"), on.say("PARENT-DONE")]);
+	await on.send("delegate please");
+	const t = await on.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok((on.seenCtx[0] ?? "").includes("<delegation>"), "parent system prompt carries the section when the switch is on");
+	assert.ok((on.seenCtx[0] ?? "").includes("Account for every delegate"), "guidance text is present");
+	assert.equal((on.seenCtx[1] ?? "").includes("<delegation>"), false, "child request has no delegation section (delegate stripped)");
+
+	const off = await setup();
+	await off.conv.configure({ extensions: { remove: [defineExtension({ name: "delegate", tools: [] })] } }, BACKGROUND_CONTEXT);
+	off.faux.setResponses([off.say("PLAIN-DONE")]);
+	await off.send("hello");
+	assert.equal((off.seenCtx[0] ?? "").includes("<delegation>"), false, "no section when the switch is off");
+});
+
 test("delegate: two calls in one block run parallel children with distinct ids and answers", async () => {
 	const childIds: string[] = [];
 	const h = await setup({
