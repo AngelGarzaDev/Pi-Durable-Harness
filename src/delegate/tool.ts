@@ -61,8 +61,8 @@ function assistantText(model: unknown): string {
 	return "";
 }
 
-function textResult(text: string, isError: boolean, structuredOutput: { [key: string]: JsonValue }) {
-	return { output: [{ type: "text" as const, text }], isError, structuredOutput };
+function textResult(text: string, isError: boolean, structuredOutput: { [key: string]: JsonValue }, details?: { [key: string]: JsonValue }) {
+	return { output: [{ type: "text" as const, text }], isError, structuredOutput, ...(details ? { details } : {}) };
 }
 
 export function createDelegateTool(options: DelegateToolOptions = {}) {
@@ -106,6 +106,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 							`Delegate ${spec.role} did not answer (status ${settled.status}${settled.reason ? `: ${settled.reason}` : ""}). Its transcript is child chat ${childId}.`,
 							true,
 							{ agent: spec.role, status: settled.status, conversationId: childId },
+							{ agent: spec.role, status: settled.status, conversationId: childId },
 						);
 					}
 					const answer = await api.commit(async (tx) => {
@@ -125,7 +126,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 						status: "done",
 						conversationId: childId,
 						answerChars: answer.length,
-					});
+					}, { agent: spec.role, status: "done", conversationId: childId });
 				}
 				if (api.now() >= parked.deadline) {
 					// Fire-and-forget: aborting waits for the child run to settle, and a child stuck in a
@@ -134,6 +135,7 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 					return textResult(
 						`Delegate ${spec.role} timed out after ${Math.round(timeoutMs / 1000)}s and was aborted. Its partial transcript is child chat ${parked.childId}.`,
 						true,
+						{ agent: spec.role, status: "timeout", conversationId: parked.childId },
 						{ agent: spec.role, status: "timeout", conversationId: parked.childId },
 					);
 				}
@@ -158,7 +160,11 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 				return created.id;
 			}, context);
 			options.onChildCreated?.(String(childId), parentId);
-			await api.details({ conversationId: childId, agent: spec.role }, context);
+			// UI visibility: the spawn-time details ride the live tool slot while the child runs (the server
+			// turns sleeping slots into the running-subagents strip) and become the result details when the
+			// result omits its own; the result paths above set explicit details anyway. Task text is capped:
+			// details are stored, and the full task already lives in the call arguments.
+			await api.details({ conversationId: childId, agent: spec.role, task: capDetailTask(args.task) }, context);
 			const request = {
 				type: "input",
 				content: args.task,
@@ -180,4 +186,40 @@ export function createDelegateTool(options: DelegateToolOptions = {}) {
 /** Removing this stub from a conversation switches delegates off there (same pattern as mcpStub). */
 export function delegateOffStub() {
 	return defineExtension({ name: DELEGATE_EXTENSION, tools: [] });
+}
+
+/** Cap for the task text carried in spawn-time details (display only; see the api.details call). */
+export const DELEGATE_DETAILS_TASK_MAX = 500;
+
+export function capDetailTask(task: string): string {
+	return task.length > DELEGATE_DETAILS_TASK_MAX ? `${task.slice(0, DELEGATE_DETAILS_TASK_MAX)}…` : task;
+}
+
+/** What the browser shows for one subagent: the role, the child chat to open, and (while running) the task. */
+export interface DelegateDetails {
+	conversationId: string | number;
+	agent: string;
+	status?: string;
+	task?: string;
+}
+
+export type RunningSubagent = DelegateDetails & { taskId: number; task: string };
+
+// Running subagents for the browser strip. Reads the live tool slots of a view: a delegate call that is
+// parked (sleeping) — or in the brief running window before it parks — with its spawn-time details.
+// Finished calls are not live slots, so they drop out; their transcript rows carry the result details.
+// Same rule as pendingQuestions/pendingPushes in ask.ts/push-approval.ts.
+export function runningSubagents(docs: Record<string, unknown> | undefined): RunningSubagent[] {
+	const slots = (docs?.["pi.live"] as { tools?: unknown[] } | undefined)?.tools;
+	if (!Array.isArray(slots)) return [];
+	const out: RunningSubagent[] = [];
+	for (const slot of slots) {
+		if (!slot || typeof slot !== "object") continue;
+		const s = slot as { name?: unknown; status?: unknown; taskId?: unknown; details?: unknown };
+		if (s.name !== DELEGATE_TOOL_NAME || (s.status !== "sleeping" && s.status !== "running") || typeof s.taskId !== "number") continue;
+		const d = s.details as Partial<DelegateDetails> | undefined;
+		if (!d || (typeof d.conversationId !== "string" && typeof d.conversationId !== "number") || typeof d.agent !== "string") continue;
+		out.push({ taskId: s.taskId, conversationId: d.conversationId, agent: d.agent, task: typeof d.task === "string" ? d.task : "" });
+	}
+	return out;
 }
