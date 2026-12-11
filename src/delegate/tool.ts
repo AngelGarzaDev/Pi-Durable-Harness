@@ -138,7 +138,7 @@ type DelegateAnchorInput = { runId: string; agent: string; task: string; deadlin
 type DelegateAnchorState = { phase: "start" } | { phase: "wait"; childId: number | string; cancelled: boolean };
 type DelegateReporterInput = DelegateRunResult;
 
-/** The follow-up text a reporter posts into the parent chat when a background run ends. */
+/** The report text a reporter posts into the parent chat when a background run ends. */
 export function delegateReportText(result: DelegateRunResult): string {
 	const child = result.conversationId !== undefined ? `, child chat ${result.conversationId}` : "";
 	if (result.status === "done") return `[Background subagent ${result.agent} finished] Run ${result.runId}${child}.\n\n${result.answer ?? "(it returned an empty answer)"}`;
@@ -211,7 +211,12 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 	}
 
 	// The reporter: posts a finished background run's capped answer back into the parent chat as a
-	// follow-up input, in the same commit that ends it (requestId-deduped, so a restart cannot send twice).
+	// steer, in the same commit that ends it (requestId-deduped, so a restart cannot send twice).
+	// Steer, not follow-up: a busy parent receives the report after its current tool step instead of
+	// only when the run answers, and `onAbort: "keep"` so a parent Stop while the report is queued
+	// cannot withdraw it — background anchors survive ordinary Stop, and their reports must too
+	// (the server drains a stranded report with a continue; see src/steer.ts). When the parent is
+	// idle the steer places at once and starts a new run, exactly as a follow-up would.
 	const reporterTask = defineTask<DelegateReporterInput, { phase: "report" }, { reported: boolean }, object>({
 		name: DELEGATE_REPORTER_TASK,
 		version: 1,
@@ -220,7 +225,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 			report: async (task, runtime, context) => {
 				const handle = (await runtime.conversation(runtime.conversationId, context))!;
 				await runtime.commit(async (tx) => {
-					await handle.admit(tx, { type: "input", content: delegateReportText(task.input), whenBusy: "followUp", requestId: `delegate-report:${task.input.runId}` });
+					await handle.admit(tx, { type: "input", content: delegateReportText(task.input), whenBusy: "steer", onAbort: "keep", requestId: `delegate-report:${task.input.runId}` });
 					return { status: "terminal" as const, outcome: { status: "completed" as const, result: { reported: true } } };
 				}, context);
 			},
@@ -346,7 +351,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 			`Roles (agent):\n${DELEGATE_ROLES.map((role) => `- ${role}: ${DELEGATE_ROLE_SPECS[role].summary}`).join("\n")}\n\n` +
 			`This chat waits for the answer, up to ${Math.round(timeoutMs / 60000)} minutes. The answer comes back inline (capped at ${DELEGATE_MAX_ANSWER_CHARS.toLocaleString("en-US")} characters); the full transcript stays in the subagent's own chat. The subagent works in the same workspace folder and inherits this chat's tools and permissions exactly, except it cannot create subagents of its own.\n\n` +
 			"When several delegate tasks are independent of each other, issue the delegate calls in the same block so they run in parallel and you receive the answers together. Each call is a full extra model run, so only parallelize tasks that do not depend on each other's results.\n\n" +
-			"Background option: pass background:true to start the subagent without waiting. The call returns straight away with a run id, the subagent keeps running while you work, and its answer is posted back into this chat as a follow-up when it finishes. Use delegate_wait(runId) to block for one run's answer, and delegate_cancel(runId) to stop one. If you wait for a run, the posted follow-up repeats the same answer — account for it once.\n\n" +
+			"Background option: pass background:true to start the subagent without waiting. The call returns straight away with a run id, the subagent keeps running while you work, and its answer is posted back into this chat when it finishes — as a steer, so it joins after your current step if you are busy, or starts a new run if you are idle. Use delegate_wait(runId) to block for one run's answer, and delegate_cancel(runId) to stop one. If you wait for a run, the posted report repeats the same answer — account for it once.\n\n" +
 			"The subagent cannot see this conversation, so put everything it needs in task: the goal, the file paths, the constraints and what to report back.",
 		// DG3: agent is an enum of the roles. Checked against the installed pi-ai validator:
 		// an out-of-enum value fails with `agent: expected one of [...]`, a clear error result
@@ -433,7 +438,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					const details = { agent: spec.role, status: "running", background: true, runId, anchorTaskId: Number(anchorId), task: capDetailTask(args.task) };
 					await api.details(details, context);
 					return textResult(
-						`Background delegate ${spec.role} started (run ${runId}). It keeps running while you work; its answer will be posted back into this chat as a follow-up when it finishes. Use delegate_wait with runId "${runId}" to block for the answer instead, or delegate_cancel with that runId to stop it.`,
+						`Background delegate ${spec.role} started (run ${runId}). It keeps running while you work; its answer will be posted back into this chat when it finishes (joining after your current step if you are busy, or starting a new run if you are idle). Use delegate_wait with runId "${runId}" to block for the answer instead, or delegate_cancel with that runId to stop it.`,
 						false,
 						{ agent: spec.role, status: "running", background: true, runId, anchorTaskId: Number(anchorId) },
 						details,

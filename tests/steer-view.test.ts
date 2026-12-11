@@ -55,7 +55,7 @@ test("queuedCards normalises server items and drops odd shapes, preserving order
 // answer, and NO submission id even if the wire item carried one — renderQueued only shows the
 // Delete button for a card with an id, so a report cannot be withdrawn from its card.
 test("queuedCards labels a delegate report distinctly and never gives it a Delete id", () => {
-	assert.equal(QUEUED_DELEGATE_REPORT_LABEL, "Subagent response queued — the agent receives it after the current answer");
+	assert.equal(QUEUED_DELEGATE_REPORT_LABEL, "Subagent response queued — the agent receives it after the current step");
 	assert.deepEqual(
 		queuedCards([
 			{ kind: "followUp", text: "[Background subagent researcher finished] Run run-t1.\n\nANSWER", id: 31, delegateReport: true },
