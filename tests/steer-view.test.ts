@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL } from "../public/steer-view.js";
+import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, queuedSteerNowMessage, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL } from "../public/steer-view.js";
 
 test("queuedLabel distinguishes steer from followUp and rejects unknown kinds", () => {
 	assert.equal(queuedLabel("steer"), QUEUED_STEER_LABEL);
@@ -100,6 +100,17 @@ test("queuedDeleteMessage builds the queued-delete WS message only for a valid s
 	assert.equal(queuedDeleteMessage(-1), null);
 	assert.equal(queuedDeleteMessage(1.5), null);
 	assert.equal(queuedDeleteMessage(Number.NaN), null);
+});
+
+test("queuedSteerNowMessage builds the queued-steer-now WS message only for a valid submission id", () => {
+	assert.deepEqual(queuedSteerNowMessage(13), { type: "queued-steer-now", id: 13 });
+	assert.equal(queuedSteerNowMessage(undefined), null);
+	assert.equal(queuedSteerNowMessage(null), null);
+	assert.equal(queuedSteerNowMessage("13"), null);
+	assert.equal(queuedSteerNowMessage(0), null);
+	assert.equal(queuedSteerNowMessage(-1), null);
+	assert.equal(queuedSteerNowMessage(1.5), null);
+	assert.equal(queuedSteerNowMessage(Number.NaN), null);
 });
 
 test("the queued card is rendered from msg.queued, has a container + CSS, and is served (SQ3 statics)", () => {

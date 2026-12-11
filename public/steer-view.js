@@ -59,3 +59,12 @@ export function queuedDeleteMessage(id) {
 	if (!Number.isInteger(id) || id <= 0) return null;
 	return { type: "queued-delete", id };
 }
+
+// The WS message that steers one queued message now, by the same validation as queuedDeleteMessage:
+// null when the id cannot name a queued submission (the card then shows no Steer now button at all).
+// The server re-checks the id against the open chat's current queued list and resubmits the full
+// server-side text, never the card's truncated preview (Card 3C).
+export function queuedSteerNowMessage(id) {
+	if (!Number.isInteger(id) || id <= 0) return null;
+	return { type: "queued-steer-now", id };
+}

@@ -8,12 +8,12 @@ export function pushDecisionMessage(push, approve, allowAlways = false) {
 	return { type: "push-decide", taskId: push.taskId, key: push.key, approve: ok, allowAlways: ok && allowAlways === true };
 }
 
-// The three choices on a push card. Allow always is listed last and says what it covers: it turns on the
-// folder setting, so every chat in this folder inherits it.
+// The three choices on a push card. "Push and stop asking in this folder" is listed second and says what
+// it covers: it turns on the folder setting, so every chat in this folder inherits it.
 export const PUSH_CHOICES = [
-	["Approve push", true, false],
-	["Allow always in this folder", true, true],
-	["Reject", false, false],
+	["Push", true, false],
+	["Push and stop asking in this folder", true, true],
+	["Decline", false, false],
 ];
 
 // Heading line: what is pushed, how many commits, and how many files, with the cut-off noted. A push bundled from a

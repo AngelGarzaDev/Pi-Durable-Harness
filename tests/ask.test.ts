@@ -11,7 +11,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ASK_TOOL, AnswerSignal, askExtension, checkAnswer, pendingQuestions, MAX_ANSWER } from "../src/ask.ts";
-import { answerMessage, questionHint } from "../public/ask-view.js";
+import { answerMessage, questionHint, optionForKey } from "../public/ask-view.js";
 
 test("pendingQuestions lists only parked ask_user calls with details", () => {
 	const docs = {
@@ -43,6 +43,32 @@ test("answerMessage builds the WebSocket message, or null when empty", () => {
 	assert.equal(answerMessage(q, "  "), null);
 	assert.equal(questionHint({ ...q, options: ["A"] }), "Pick an option or type your own answer.");
 	assert.equal(questionHint(q), "Type your answer.");
+});
+
+test("optionForKey maps keys 1-3 (string or numeric) to the first three options, else null", () => {
+	const q = { taskId: 3, key: "abc", question: "?", options: ["Red", "Blue", "Green", "Gold"] };
+	assert.equal(optionForKey(q, "1"), "Red");
+	assert.equal(optionForKey(q, "2"), "Blue");
+	assert.equal(optionForKey(q, "3"), "Green");
+	assert.equal(optionForKey(q, 1), "Red");
+	assert.equal(optionForKey(q, 2), "Blue");
+	assert.equal(optionForKey(q, 3), "Green");
+	assert.equal(optionForKey(q, "4"), null, "only the first three options have keys");
+	assert.equal(optionForKey(q, 4), null);
+	assert.equal(optionForKey(q, "0"), null);
+	assert.equal(optionForKey(q, 0), null);
+	assert.equal(optionForKey(q, -1), null);
+	assert.equal(optionForKey(q, 1.5), null);
+	assert.equal(optionForKey(q, "01"), null);
+	assert.equal(optionForKey(q, ""), null);
+	assert.equal(optionForKey(q, undefined), null);
+	assert.equal(optionForKey(q, null), null);
+	assert.equal(optionForKey(q, true), null);
+	assert.equal(optionForKey({ ...q, options: ["Red"] }, "2"), null, "no option at that index");
+	assert.equal(optionForKey({ ...q, options: [] }, "1"), null);
+	assert.equal(optionForKey({ taskId: 3, key: "abc", question: "?" }, "1"), null, "missing options tolerated");
+	assert.equal(optionForKey(null, "1"), null);
+	assert.equal(optionForKey(undefined, 1), null);
 });
 
 async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
