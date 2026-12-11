@@ -11,7 +11,7 @@ import { workingLabel } from "./working.js";
 import { chatStats, type StatsEntry } from "./chat-stats.js";
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
-import { queuedMessages } from "./steer.js";
+import { hasStrandedDelegateReport, queuedMessages } from "./steer.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -1029,14 +1029,27 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			const info = modelInfo(models, eff.modelId, eff.provider);
 			return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0);
 		};
+		// A delegate report stranded in pi.inbox with no live run (its parent run failed or was
+		// stopped after the report queued) never places at a boundary — nothing is coming. Submit
+		// a continue when we see one: it places queued items first and starts a run on them, so
+		// the agent receives the report. Busy races reject with ConversationBusy and are ignored;
+		// the in-flight guard stops this socket resubmitting on every view while one is landing.
+		let reportDrainInFlight = false;
+		const drainStrandedReport = (docs: Record<string, unknown> | undefined) => {
+			if (reportDrainInFlight || !hasStrandedDelegateReport(docs)) return;
+			reportDrainInFlight = true;
+			void conv.submit({ type: "continue" }, context).catch(() => {}).finally(() => { reportDrainInFlight = false; });
+		};
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
 			// A callback from a watch this socket has since left (fast open/new/fork) must not paint over the current chat (BUG-10).
 			if (String(active.id) !== String(conv.id)) return;
 			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
+			drainStrandedReport(call.kind === "value" ? call.value.docs : undefined);
 		});
 		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), stats: statsFor(watch.value) });
+		drainStrandedReport(watch.value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id) });

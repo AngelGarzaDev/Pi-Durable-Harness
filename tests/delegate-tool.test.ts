@@ -459,6 +459,36 @@ test("delegate phase 2: a background delegate returns at once and its reporter p
 	assert.equal(childCtx.includes('"delegate"'), false, "the background child still cannot delegate");
 });
 
+test("delegate phase 2: a background report steers into a busy parent run instead of waiting for its answer", async () => {
+	// The parent is parked in a slow foreground delegate when the background child finishes.
+	// The reporter steers: the report places after that tool round, inside the same run, so the
+	// parent's next request already carries it. With the old follow-up admit the parent would
+	// answer first (PREMATURE-ANSWER) and the report would only start a second run afterwards.
+	const h = await setup();
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent") && s.includes("bg investigate")) {
+			await new Promise((r) => setTimeout(r, 300));
+			return fauxAssistantMessage("BG-CHILD-ANSWER");
+		}
+		if (s.includes("You are a subagent") && s.includes("fg investigate")) {
+			await new Promise((r) => setTimeout(r, 1000));
+			return fauxAssistantMessage("FG-CHILD-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("STEER-IN-SAME-RUN");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "fg investigate" }, { id: "t2" })], { stopReason: "toolUse" });
+		if (s.includes("FG-CHILD-ANSWER")) return fauxAssistantMessage("PREMATURE-ANSWER");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg investigate", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate both ways");
+	const t = await h.transcript("STEER-IN-SAME-RUN");
+	assert.ok(t.includes("STEER-IN-SAME-RUN"), "parent answered with the report in context; tail: " + t.slice(-1500));
+	assert.equal(t.includes("PREMATURE-ANSWER"), false, "the parent did not answer before receiving the report (follow-up behaviour)");
+	assert.ok(t.indexOf("[Background subagent researcher finished]") < t.indexOf("STEER-IN-SAME-RUN"), "the report entry precedes the same-run answer");
+	assert.ok(t.includes("Background delegate researcher started (run run-t1)"), "the background spawn named its run id");
+});
+
 test("delegate phase 2 (PR2): a background delegate's child is recorded under its parent (onChildCreated carries the parent id)", async () => {
 	// The server's registration (src/server.ts) maps onChildCreated(childId, parentId) to
 	// chatFolders[childId] = effectiveFolderOf(parentId), so the child lands in the parent's folder.
@@ -492,7 +522,6 @@ test("delegate phase 2: delegate_wait blocks for a background run and returns it
 			return fauxAssistantMessage("BG-WAIT-ANSWER");
 		}
 		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
-		if (s.includes("BG-WAIT-ANSWER")) return fauxAssistantMessage("PARENT-AFTER-WAIT");
 		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall("delegate_wait", { runId: "run-t1" }, { id: "t2" })], { stopReason: "toolUse" });
 		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg work to wait on", background: true }, { id: "t1" })], { stopReason: "toolUse" });
 	};
@@ -500,8 +529,7 @@ test("delegate phase 2: delegate_wait blocks for a background run and returns it
 	await h.send("delegate in background and wait for it");
 	const t = await h.transcript("PARENT-GOT-REPORT");
 	assert.ok(t.includes("BG-WAIT-ANSWER"), "the wait result carries the child's answer; tail: " + t.slice(-1500));
-	assert.ok(t.includes("PARENT-AFTER-WAIT"), "the parent continued after the wait returned");
-	assert.ok(t.includes("PARENT-GOT-REPORT"), "the reporter follow-up still arrived afterwards");
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the reporter steered the same answer in right after the wait's tool round (duplicate delivery, as documented)");
 });
 
 test("delegate phase 2: delegate_cancel stops a background run and the wait reports cancelled", async () => {
@@ -514,7 +542,6 @@ test("delegate phase 2: delegate_cancel stops a background run and the wait repo
 			return fauxAssistantMessage("BG-LATE-ANSWER");
 		}
 		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-CANCEL-REPORT");
-		if (s.includes("ended with status cancelled")) return fauxAssistantMessage("PARENT-CANCELLED-DONE");
 		if (s.includes("Cancellation requested")) return fauxAssistantMessage([fauxToolCall("delegate_wait", { runId: "run-t1" }, { id: "t3" })], { stopReason: "toolUse" });
 		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage([fauxToolCall("delegate_cancel", { runId: "run-t1" }, { id: "t2" })], { stopReason: "toolUse" });
 		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg work to cancel", background: true }, { id: "t1" })], { stopReason: "toolUse" });
@@ -524,7 +551,7 @@ test("delegate phase 2: delegate_cancel stops a background run and the wait repo
 	const t = await h.transcript("PARENT-GOT-CANCEL-REPORT");
 	assert.ok(t.includes("Cancellation requested for background delegate researcher (run run-t1)"), "cancel was accepted; tail: " + t.slice(-1500));
 	assert.ok(t.includes("ended with status cancelled"), "the wait reported the run cancelled");
-	assert.ok(t.includes("PARENT-CANCELLED-DONE"), "the parent continued after the cancelled wait");
+	assert.ok(t.includes("PARENT-GOT-CANCEL-REPORT"), "the cancelled report steered into the same run right after the wait returned");
 	assert.equal(t.includes("BG-LATE-ANSWER"), false, "the cancelled child's late answer never landed");
 	assert.equal(childIds.length, 1, "exactly one child conversation was created");
 });
