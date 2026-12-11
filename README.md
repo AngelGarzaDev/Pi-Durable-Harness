@@ -106,7 +106,11 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
 - **Steer** adds your message to an answer that is still in progress. It joins after the current tool step
   finishes; the answer does not stop. The button's tooltip says the same. A message sent while a run is busy
   shows as a queued card above the composer until it joins; its **Delete** button withdraws it before it
-  does, so it is never sent.
+  does, so it is never sent. A background subagent's response is posted back the same way — as a
+  follow-up after the current answer (at once, as a new run, if the chat is idle) — and while it waits
+  its card says so ("Subagent response queued — the agent receives it after the current answer") and
+  has no Delete button, so the answer cannot be withdrawn before the agent receives it; the full
+  answer also stays in the subagent's child chat.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
 - **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
   tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last
