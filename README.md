@@ -150,7 +150,10 @@ through a filtered proxy). Two per-folder switches change this:
   unsandboxed either way.
 
 A chat with no folder is confined to a private folder, `pdw-chat-<id>`, created for it and
-deleted when the chat is deleted (the sidebar's main chat included). Folders can be renamed from
+deleted when the chat is deleted (the sidebar's main chat included). A folder can be pinned to
+the top of the sidebar with the pin button on its folder row; pinned folders keep their chosen
+order (up/down arrows, or dragging the row), and pins are saved on the server so every browser
+shows the same top of the sidebar. Folders can be renamed from
 the workspace dialog; chats, grants and pins follow the new name. A folder's rules are its
 `AGENTS.md` file — edited in the workspace dialog, re-read on every request, with the chat's own
 notes layered after them.
