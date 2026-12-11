@@ -1,4 +1,6 @@
 # STATE
+## Summary (agent_a, 2026-12-10) — Local prod (:8790) updated to feat tip 6500d1c (AVC images revision=6500d1c, main ab4fd90 baseline snapshot 5, recording live: 2 active workspaces)
+Per owner m00847: cloned feat/agent-vcs @6500d1c (contains latest main — no merge), tests clean (root 1026 pass/0 fail/1 skipped; agent-vcs 176/1), rebuilt AVC app image (revision label 6500d1cd), re-imported baseline ab4fd90 --force (snapshot 5, 368 files, store kept), force-recreated app+runner via compose.avc.yaml. Verified health ok/all healthy, AVC_RECORDING=1, avc 0.1.0, ws list pdw-chat-6942 + durable-vcs-alpha active. .deployed-commit still 4dfbce4 (override governs); TrueNAS untouched.
 ## Summary (agent_a, 2026-12-10) — feat/agent-vcs fast-forwarded to agent_d push tip 6500d1c (== agent/d-avc-feat-push)
 Per owner m00832 (agent_d tools refuse feat base): pushed 6500d1c:feat/agent-vcs FF 3350b5e..6500d1c via one-off askpass; verified 0/0 with push branch. Prod :8790 still on AVC images from 5d08737; redeploy from 6500d1c on request.
 ## Summary (agent_a, 2026-12-10) — Local prod (:8790) updated from latest feat/agent-vcs: AVC images @5d08737 (feat+main 0c738ce incl PR #283), PR #285 merged (3350b5e), recording verified live (ws pdw-chat-6942)
