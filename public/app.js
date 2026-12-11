@@ -9,6 +9,7 @@ import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
 import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./run-view.js";
 import { pillFor } from "./event-view.js";
+import { createBlockCache, blockSignature } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
@@ -412,6 +413,10 @@ out.addEventListener("scroll", () => {
 const openTools = new Set();
 // Runs the reader has expanded. Keys are the first tool item key of the run, as for openTools.
 const runOpen = new Set();
+// Incremental transcript blocks (public/block-cache.js): entry boxes and runs are reused across views
+// while their signature is unchanged, so open details, focus, selection and listeners survive a re-render.
+const blockCache = createBlockCache();
+let blockCacheConversationId = null;
 
 // One tool call or result: a one-line row that opens to the full text.
 function renderToolRow(it) {
@@ -520,30 +525,42 @@ function renderRun(items) {
 	return run;
 }
 
-function render(entries) {
+function render(entries, conversationId) {
 	const top = out.scrollTop;
-	out.textContent = "";
+	if (conversationId !== undefined && conversationId !== null && conversationId !== blockCacheConversationId) {
+		blockCache.clear();
+		blockCacheConversationId = conversationId;
+	}
+	const ordered = [];
+	const usedKeys = new Set();
 	let pending = [];
 	const flushRun = () => {
-		const run = renderRun(pending);
+		if (!pending.length) return;
+		const flushing = pending;
 		pending = [];
-		if (run) out.appendChild(run);
+		const key = `run:${flushing[0].key}`;
+		const run = blockCache.get(key, blockSignature(flushing), () => renderRun(flushing));
+		if (run) {
+			ordered.push(run);
+			usedKeys.add(key);
+		}
 	};
-	for (const e of entries) {
+	for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
+		const e = entries[entryIndex];
 		const list = items(e);
 		if (list.length === 0) continue;
-		// One box per entry, so the branch button can sit under the whole entry and show on hover.
-		const box = document.createElement("div");
-		box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
+		// First pass over the entry's items: buffer its tool items into the pending run and collect
+		// the content items for its box, flushing a previous run at exactly the points the old
+		// rebuild did (before an entry whose first content precedes its tools, otherwise after
+		// buffering this entry's tools and before its box).
+		const contentItems = [];
 		let entryHasContent = false;
 		let flushedAtEntryStart = false;
 		let entryToolCount = 0;
-		const copyButtons = [];
-		const speakButtons = [];
 		for (const it of list) {
 			if (it.key) {
 				pending.push(it);
-			entryToolCount += 1;
+				entryToolCount += 1;
 				continue;
 			}
 			if (!entryHasContent && entryToolCount === 0) {
@@ -551,63 +568,86 @@ function render(entries) {
 				flushedAtEntryStart = true;
 			}
 			entryHasContent = true;
-			if (it.cls === "pill") {
-				if (it.pill.detail) {
-					const pill = document.createElement("details");
-					pill.className = `event-pill pill-${it.pill.tone}`;
-					const head = document.createElement("summary");
-					head.className = "pill-text";
-					head.textContent = it.pill.text;
-					const detail = document.createElement("pre");
-					detail.className = "pill-detail";
-					detail.textContent = it.pill.detail;
-					pill.append(head, detail);
-					box.appendChild(pill);
-				} else {
-					const pill = document.createElement("div");
-					pill.className = `pill pill-${it.pill.tone}`;
-					pill.textContent = it.pill.text;
-					box.appendChild(pill);
+			contentItems.push(it);
+		}
+		if (!entryHasContent) continue;
+		if (!flushedAtEntryStart) flushRun();
+		const entryKey = `entry:${e.id ?? entryIndex}`;
+		const showActions = Boolean((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length);
+		// Read aloud buttons are built for every assistant item; html.voice-on only shows or hides
+		// them in CSS (app.css), so a cached box stays valid when that class toggles.
+		const box = blockCache.get(entryKey, blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
+			// One box per entry, so the branch button can sit under the whole entry and show on hover.
+			const box = document.createElement("div");
+			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
+			const copyButtons = [];
+			const speakButtons = [];
+			for (const it of contentItems) {
+				if (it.cls === "pill") {
+					if (it.pill.detail) {
+						const pill = document.createElement("details");
+						pill.className = `event-pill pill-${it.pill.tone}`;
+						const head = document.createElement("summary");
+						head.className = "pill-text";
+						head.textContent = it.pill.text;
+						const detail = document.createElement("pre");
+						detail.className = "pill-detail";
+						detail.textContent = it.pill.detail;
+						pill.append(head, detail);
+						box.appendChild(pill);
+					} else {
+						const pill = document.createElement("div");
+						pill.className = `pill pill-${it.pill.tone}`;
+						pill.textContent = it.pill.text;
+						box.appendChild(pill);
+					}
+					continue;
 				}
-				continue;
+				const div = document.createElement("div");
+				div.className = it.cls;
+				if (it.cls === "assistant") {
+					const role = document.createElement("div");
+					role.className = "role";
+					role.textContent = it.label;
+					const body = document.createElement("div");
+					body.className = "md";
+					body.innerHTML = renderMarkdown(it.text);
+					enhanceCode(body);
+					div.append(role, body);
+					if (it.speak) {
+						copyButtons.push(copyButton(it.text));
+						speakButtons.push(speakButton(it.text));
+					}
+				} else div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+				box.appendChild(div);
 			}
-			const div = document.createElement("div");
-			div.className = it.cls;
-			if (it.cls === "assistant") {
-				const role = document.createElement("div");
-				role.className = "role";
-				role.textContent = it.label;
-				const body = document.createElement("div");
-				body.className = "md";
-				body.innerHTML = renderMarkdown(it.text);
-				enhanceCode(body);
-				div.append(role, body);
-				if (it.speak) {
-					copyButtons.push(copyButton(it.text));
-					speakButtons.push(speakButton(it.text));
-				}
-			} else div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
-			box.appendChild(div);
-		}
-		if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) {
-			const actions = document.createElement("div");
-			actions.className = "entry-actions";
-			const b = document.createElement("button");
-			b.className = "branch";
-			b.textContent = "Branch from here";
-			b.title = "Start a new chat with the history up to this message";
-			b.onclick = () => {
-				if (confirm("Start a new chat that copies the history up to this message?")) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
-			};
-			actions.append(...copyButtons, ...speakButtons, b);
-			box.appendChild(actions);
-		}
-		if (entryHasContent) {
-			if (!flushedAtEntryStart) flushRun();
-			out.appendChild(box);
-		}
+			if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) {
+				const actions = document.createElement("div");
+				actions.className = "entry-actions";
+				const b = document.createElement("button");
+				b.className = "branch";
+				b.textContent = "Branch from here";
+				b.title = "Start a new chat with the history up to this message";
+				b.onclick = () => {
+					if (confirm("Start a new chat that copies the history up to this message?")) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
+				};
+				actions.append(...copyButtons, ...speakButtons, b);
+				box.appendChild(actions);
+			}
+			return box;
+		});
+		ordered.push(box);
+		usedKeys.add(entryKey);
 	}
 	flushRun();
+	// Reconcile the transcript with the ordered blocks: drop stale children, then append each block
+	// in display order (appending a reused node moves it), and prune cached blocks no longer shown.
+	const orderedSet = new Set(ordered);
+	for (const child of Array.from(out.children)) {
+		if (!orderedSet.has(child)) child.remove();
+	}
+	for (const node of ordered) out.appendChild(node);
+	blockCache.prune(usedKeys);
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
 	if (follow) out.scrollTop = out.scrollHeight;
 	else out.scrollTo({ top, behavior: "instant" });
@@ -1002,7 +1042,7 @@ function renderChats(chats, granted, pinned) {
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
 	if (msg.type === "view") {
-		render(msg.view.entries);
+		render(msg.view.entries, msg.conversationId);
 		showNotice(msg.notice);
 		showWorking(msg.working);
 		showReview(msg.review);
