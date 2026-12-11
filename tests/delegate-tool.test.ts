@@ -12,16 +12,16 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { delegateExtension } from "../src/delegate/extension.ts";
-import { DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME } from "../src/delegate/tool.ts";
+import { DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, createDelegateTool } from "../src/delegate/tool.ts";
 
-async function setup(opts: { timeoutMs?: number } = {}) {
+async function setup(opts: { timeoutMs?: number; onChildCreated?: (childId: string, parentId: string) => void } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-delegate-"));
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	registry.install(createCodingTools());
-	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs }));
+	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, onChildCreated: opts.onChildCreated }));
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -54,7 +54,7 @@ async function setup(opts: { timeoutMs?: number } = {}) {
 		return out;
 	};
 	const delegate = (agent: string, task: string, id: string) => tool(DELEGATE_TOOL_NAME, { agent, task }, id);
-	return { faux, harness, conv, seenCtx, tool, say, send, transcript, delegate };
+	return { faux, harness, conv, seenCtx, record, tool, say, send, transcript, delegate };
 }
 
 test("delegate: child answer returns to the parent; child offers read but not delegate/write/edit tools", async () => {
@@ -110,4 +110,56 @@ test("delegate: a child that never answers is aborted at the deadline", async ()
 	const t = await h.transcript("PARENT-AFTER-TIMEOUT");
 	assert.ok(t.includes("PARENT-AFTER-TIMEOUT"), "parent continued after the timeout error result");
 	assert.ok(t.includes("timed out"), "timeout is reported to the parent");
+});
+
+test("delegate: tool description tells the model independent calls can run in parallel in one block", () => {
+	const description = String(createDelegateTool().description ?? "");
+	assert.match(description, /same block so they run in parallel/);
+	assert.match(description, /answers together/);
+	assert.match(description, /full extra model run/);
+	assert.match(description, /do not depend on each other's results/);
+});
+
+test("delegate: two calls in one block run parallel children with distinct ids and answers", async () => {
+	const childIds: string[] = [];
+	const h = await setup({
+		onChildCreated: (childId) => {
+			childIds.push(childId);
+		},
+	});
+	let active = 0;
+	let maxActive = 0;
+	// Echo whichever task this child was given, after a delay: if the two child runs
+	// execute one after another instead of overlapping, maxActive stays 1.
+	const echoChild = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		const tag = s.includes("TASK-ALPHA") ? "ALPHA" : s.includes("TASK-BETA") ? "BETA" : "UNKNOWN";
+		active++;
+		maxActive = Math.max(maxActive, active);
+		await new Promise((r) => setTimeout(r, 200));
+		active--;
+		return fauxAssistantMessage(`CHILD-ANSWER-${tag}`);
+	};
+	h.faux.setResponses([
+		h.record(
+			fauxAssistantMessage(
+				[
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "investigate TASK-ALPHA" }, { id: "t1" }),
+					fauxToolCall(DELEGATE_TOOL_NAME, { agent: "oracle", task: "investigate TASK-BETA" }, { id: "t2" }),
+				],
+				{ stopReason: "toolUse" },
+			),
+		),
+		echoChild,
+		echoChild,
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate two things in parallel");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1500));
+	assert.ok(t.includes("CHILD-ANSWER-ALPHA"), "first child's answer reached the parent");
+	assert.ok(t.includes("CHILD-ANSWER-BETA"), "second child's answer reached the parent");
+	assert.equal(childIds.length, 2, "two child conversations were created");
+	assert.notEqual(childIds[0], childIds[1], "parallel calls do not share a child (dedupe keys are per tool-call task)");
+	assert.equal(maxActive, 2, "child runs overlapped instead of running one after another");
 });
