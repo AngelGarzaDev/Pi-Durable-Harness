@@ -84,6 +84,12 @@ const crumbEl = document.getElementById("crumb");
 const panelEl = document.getElementById("chatpanel");
 const panelBtn = document.getElementById("chatpanelbtn");
 const panelCloseBtn = document.getElementById("chatpanelclose");
+// Chats drawer (Phase 7 Card 7B): #chats doubles as a phone-only drawer. phoneMq is the single
+// viewport helper, used only where JS must know the width (drawer guard, rail + splitter bypass,
+// Ctrl+K). Declared here so the load-time focus/rail wiring below can use the drawer safely.
+const phoneMq = window.matchMedia("(max-width: 760px)");
+const chatsBtn = document.getElementById("chatsbtn");
+const chatsClose = document.getElementById("chatsclose");
 const tabButtons = [...document.querySelectorAll("[data-chattab]")];
 const tabSections = [...document.querySelectorAll("[data-chatpanel]")];
 const folderNoteEl = document.getElementById("foldernote");
@@ -111,6 +117,7 @@ function setChatTab(name) {
 	for (const s of tabSections) s.hidden = s.dataset.chatpanel !== active;
 }
 function openChatPanel(tab = "options") {
+	closeChatsDrawer(false);
 	panelEl.hidden = false;
 	panelBtn.setAttribute("aria-expanded", "true");
 	setChatTab(tab || "options");
@@ -121,8 +128,25 @@ function closeChatPanel(restoreFocus = true) {
 	panelBtn.setAttribute("aria-expanded", "false");
 	if (restoreFocus) panelBtn.focus();
 }
+// Chats drawer (Phase 7 Card 7B, D2/D4): mirrors the chat panel above — body.chats-open gates the
+// 760px drawer CSS, opening closes the chat panel (and vice versa in openChatPanel), Close/Esc
+// restore focus to the toggle, and opening is a no-op above phone width.
+function openChatsDrawer() {
+	if (!phoneMq.matches) return;
+	if (!panelEl.hidden) closeChatPanel(false);
+	document.body.classList.add("chats-open");
+	chatsBtn.setAttribute("aria-expanded", "true");
+	chatsClose.focus();
+}
+function closeChatsDrawer(restoreFocus = true) {
+	document.body.classList.remove("chats-open");
+	chatsBtn.setAttribute("aria-expanded", "false");
+	if (restoreFocus) chatsBtn.focus();
+}
 panelBtn.onclick = () => { if (panelEl.hidden) openChatPanel(); else closeChatPanel(true); };
 panelCloseBtn.onclick = () => closeChatPanel(true);
+chatsBtn.onclick = () => { if (document.body.classList.contains("chats-open")) closeChatsDrawer(true); else openChatsDrawer(); };
+chatsClose.onclick = () => closeChatsDrawer(true);
 for (const b of tabButtons) b.onclick = () => setChatTab(b.dataset.chattab);
 openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
 const chatList = document.getElementById("chatlist");
@@ -964,6 +988,7 @@ railBtn.onclick = () => applyRail(!railOn);
 railNew.onclick = () => applyRail(false);
 splitEl.addEventListener("pointerdown", (e) => {
 	if (railOn) return;
+	if (phoneMq.matches) return;
 	if (e.button !== 0) return;
 	e.preventDefault();
 	const startX = e.clientX;
@@ -984,6 +1009,7 @@ splitEl.addEventListener("pointerdown", (e) => {
 });
 splitEl.addEventListener("keydown", (e) => {
 	if (railOn) return;
+	if (phoneMq.matches) return;
 	if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
 	e.preventDefault();
 	const dir = e.key === "ArrowLeft" ? -1 : 1;
@@ -1122,7 +1148,7 @@ function renderChats(chats, granted, pinned) {
 	// Rebuild the Settings Folders picker from the same groups (its declarations are hoisted
 	// above this function's first synchronous call, so this is safe on the init-time render).
 	syncFolderSelect();
-	if (railOn) {
+	if (railOn && !phoneMq.matches) {
 		// Rail (Phase 5): a flat list of initials buttons in group order — collapse, preview and any
 		// search query are ignored here (the query stays in the hidden search box and applies again on expand).
 		for (const group of groups) {
@@ -1133,7 +1159,7 @@ function renderChats(chats, granted, pinned) {
 				btn.textContent = chatInitials(pair[0].title);
 				btn.title = pair[0].title;
 				btn.setAttribute("aria-label", pair[0].title);
-				btn.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: pair[0].id }));
+				btn.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: pair[0].id })); };
 				// Same marker precedence as a normal row: attention, then working, then unread.
 				const att = attentionLabelFor(attentionById, pair[0].id);
 				if (att) {
@@ -1364,7 +1390,7 @@ function renderChats(chats, granted, pinned) {
 					b.append(dot);
 				}
 				b.title = c.title;
-				b.onclick = () => ws.send(JSON.stringify({ type: "open", conversationId: c.id }));
+				b.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: c.id })); };
 				row.appendChild(b);
 				// The main chat has no delete button (the server refuses it too).
 				if (c.id !== mainChatId) {
@@ -1422,6 +1448,7 @@ chatSearch.addEventListener("keydown", (e) => {
 		const id = firstMatchId(filterSidebarGroups(currentGroups, chatSearch.value.trim()));
 		if (id !== null) {
 			e.preventDefault();
+			closeChatsDrawer(false);
 			ws.send(JSON.stringify({ type: "open", conversationId: id }));
 		}
 	}
@@ -1672,7 +1699,7 @@ function updateFocusDot() {
 	if (focusExit) focusExit.setAttribute("aria-label", waiting > 0 ? `Exit focus mode. ${waiting} background chat${waiting === 1 ? " is" : "s are"} waiting for your input.` : "Exit focus mode");
 }
 function applyFocusMode(on, save = true) {
-	if (on) closeChatPanel(false);
+	if (on) { closeChatPanel(false); closeChatsDrawer(false); }
 	focusMode = on;
 	document.body.classList.toggle("focus-mode", on);
 	focusBtn.setAttribute("aria-pressed", String(on));
@@ -1696,6 +1723,11 @@ document.addEventListener("keydown", (e) => {
 		closeChatPanel(true);
 		return;
 	}
+	if (!dialogOpen && document.body.classList.contains("chats-open") && e.key === "Escape") {
+		e.preventDefault();
+		closeChatsDrawer(true);
+		return;
+	}
 	if (e.key === "." && e.ctrlKey && !e.altKey && !e.metaKey) {
 		if (!dialogOpen) {
 			e.preventDefault();
@@ -1708,6 +1740,7 @@ document.addEventListener("keydown", (e) => {
 		if (!dialogOpen && !focusMode) {
 			e.preventDefault();
 			if (railOn) applyRail(false);
+			if (phoneMq.matches) openChatsDrawer();
 			chatSearch.focus();
 			chatSearch.select();
 		}
@@ -2188,7 +2221,10 @@ function showReview(r) {
 // Chat options popover replaced by the chat panel drawer: a click outside the panel closes it
 // (the panel button toggles it separately, and its contains check here keeps that click from
 // re-closing it). Escape is handled first in the focus-mode keydown handler above.
-document.addEventListener("click", (e) => { if (!panelEl.hidden && !panelEl.contains(e.target) && !panelBtn.contains(e.target) && !modelChipEl.contains(e.target) && !ctxRingEl.contains(e.target) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatPanel(false); });
+document.addEventListener("click", (e) => {
+	if (!panelEl.hidden && !panelEl.contains(e.target) && !panelBtn.contains(e.target) && !modelChipEl.contains(e.target) && !ctxRingEl.contains(e.target) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatPanel(false);
+	if (document.body.classList.contains("chats-open") && !chatsEl.contains(e.target) && e.target !== chatsBtn && !chatsBtn.contains(e.target) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatsDrawer(false);
+});
 
 // Settings bar: model and context limit, applied to every chat. The limit is in tokens; the server checks it.
 const modelSelect = document.getElementById("model");

@@ -1,13 +1,16 @@
-// Phone chrome (GUI Phase 7, Card 7A): 44px touch targets, a touch-visible
+// Phone chrome (GUI Phase 7, Cards 7A+7B): 44px touch targets, a touch-visible
 // chat-delete, the hidden settings-nav headings / splitter, and safe-area
-// insets at <=760px only. Static pins on public/app.css + public/index.html;
-// desktop rules outside the 760px blocks are untouched by this card.
+// insets at <=760px only (7A); the chats drawer, dvh shell and rail completion
+// at <=760px, with the app.js drawer wiring (7B). Static pins on public/app.css
+// + public/index.html + public/app.js; desktop rules are untouched by 7A and
+// the drawer is phone-only by 7B.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 
 // Inner text of the @media block whose opening is at `start` (brace-counted,
 // so later rules in the file cannot leak into the slice).
@@ -108,4 +111,76 @@ test("settings-nav headings hide instead of spanning the row (D10) and safe area
 	assert.ok(css.includes("env(safe-area-inset-"), "env(safe-area-inset- is used");
 	assert.ok(lastInner.includes("padding: env(safe-area-inset-top)"), "#top top padding takes the top inset");
 	assert.ok(lastInner.includes("margin-bottom: calc(.7rem + env(safe-area-inset-bottom))"), "#actions bottom margin takes the bottom inset");
+});
+
+test("the chats drawer toggle and close exist once, in the right places (7B markup)", () => {
+	assert.equal([...html.matchAll(/id="chatsbtn"/g)].length, 1, "#chatsbtn occurs exactly once");
+	assert.equal([...html.matchAll(/id="chatsclose"/g)].length, 1, "#chatsclose occurs exactly once");
+	const topAt = html.indexOf('id="top"');
+	const btnAt = html.indexOf('id="chatsbtn"');
+	const crumbAt = html.indexOf('id="crumb"');
+	assert.ok(topAt >= 0 && btnAt > topAt && crumbAt > btnAt, "#chatsbtn is the first control in #top, before #crumb");
+	assert.match(html, /<button type="button" id="chatsbtn" class="ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats">☰<\/button>/);
+	const brand = html.slice(html.indexOf('id="brandrow"'), html.indexOf('id="chatsearch"'));
+	assert.ok(brand.includes('id="chatsclose"'), "#chatsclose sits in the brand row inside #chats");
+});
+
+test("the phone chats drawer and dvh shell CSS live in the last 760px block (7B D2/D5/D6)", () => {
+	const rule = (sel: string) => lastRules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(sel));
+	const chatsBase = rule("#chats");
+	assert.ok(chatsBase && /display:\s*none/.test(chatsBase.body), "#chats is display:none by default on phone (no 40vh stack)");
+	const drawer = rule("body.chats-open #chats");
+	assert.ok(drawer, "body.chats-open #chats rule exists");
+	assert.match(drawer.body, /display:\s*flex/, "open drawer displays as the flex column");
+	assert.match(drawer.body, /position:\s*fixed/, "drawer is fixed");
+	assert.match(drawer.body, /width:\s*min\(320px, 85vw\) !important/, "drawer width beats the JS inline width");
+	assert.match(drawer.body, /z-index:\s*35/, "drawer stacks below the chat panel (40)");
+	assert.match(drawer.body, /height:\s*100dvh/, "drawer is full-height");
+	assert.match(drawer.body, /env\(safe-area-inset-bottom\)/, "drawer bottom takes the safe-area inset");
+	assert.ok(lastInner.includes("height: 100dvh"), "dvh shell height in the block");
+	assert.ok(lastInner.includes("overflow: hidden"), "the phone body does not page-scroll in the shell");
+	const main = rule("#main");
+	assert.ok(main && /min-height:\s*0/.test(main.body), "#main min-height: 0 in the shell");
+	const transcript = rule("#transcript");
+	assert.ok(transcript && /min-height:\s*0/.test(transcript.body), "#transcript min-height: 0 (internal scroll, pinned composer)");
+	const crumb = rule("#crumb");
+	assert.ok(crumb && /display:\s*none/.test(crumb.body), "#crumb hides on phone to pay for the toggle");
+	for (const sel of [
+		"body.chats-rail #chats #brandname",
+		"body.chats-rail #chats #chatsearch",
+		"body.chats-rail #chats #newfolder",
+		"body.chats-rail #chats #new",
+		"body.chats-rail #chats #newmsg",
+		"body.chats-rail #chats #notifybar",
+		"body.chats-rail #chats #sideversion",
+		"body.chats-rail #chats #sidefoot #globalbtn span",
+	]) {
+		assert.ok(rule(sel), `${sel} is restored under a persisted rail on phone (D5)`);
+	}
+	const railnew = rule("body.chats-rail #railnew");
+	assert.ok(railnew && /display:\s*none/.test(railnew.body), "#railnew hides on phone even when railed");
+	const brandrow = rule("body.chats-rail #chats #brandrow");
+	assert.ok(brandrow && /justify-content:\s*flex-start/.test(brandrow.body), "rail brandrow centering does not leak into the phone drawer");
+	const sidefoot = rule("body.chats-rail #chats #sidefoot");
+	assert.ok(sidefoot && /justify-content:\s*space-between/.test(sidefoot.body), "rail sidefoot centering does not leak into the phone drawer");
+});
+
+test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-closes (7B)", () => {
+	assert.equal([...js.matchAll(/matchMedia/g)].length, 1, "exactly one matchMedia helper in app.js");
+	assert.match(js, /const phoneMq = window\.matchMedia\("\(max-width: 760px\)"\);/);
+	assert.match(js, /function openChatsDrawer\(\) \{\s*if \(!phoneMq\.matches\) return;\s*if \(!panelEl\.hidden\) closeChatPanel\(false\);/, "openChatsDrawer guards on phone width and closes the chat panel first");
+	assert.match(js, /function closeChatsDrawer\(restoreFocus = true\) \{/);
+	assert.match(js, /chatsBtn\.onclick = \(\) => \{ if \(document\.body\.classList\.contains\("chats-open"\)\) closeChatsDrawer\(true\); else openChatsDrawer\(\); \};/, "the toggle opens/closes with focus restore");
+	assert.match(js, /body\.classList\.add\("chats-open"\)/, "opening adds the drawer class");
+	assert.match(js, /chatsClose\.focus\(\)/, "opening focuses the in-drawer Close button");
+	const kd = js.slice(js.indexOf('document.addEventListener("keydown"'));
+	const cpEsc = kd.indexOf("closeChatPanel(true)");
+	const cdEsc = kd.indexOf("closeChatsDrawer(true)");
+	const ctrlDot = kd.indexOf('e.key === "."');
+	assert.ok(cpEsc >= 0 && cdEsc > cpEsc && ctrlDot > cdEsc, "drawer Esc comes after chatpanel Esc and before Ctrl+.");
+	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
+	assert.match(js, /!chatsEl\.contains\(e\.target\) && e\.target !== chatsBtn && !chatsBtn\.contains\(e\.target\)/, "outside-tap exemptions: #chats, the toggle, and dialogs");
+	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 6, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click");
+	assert.match(js, /if \(railOn && !phoneMq\.matches\) \{/);
+	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
 });
