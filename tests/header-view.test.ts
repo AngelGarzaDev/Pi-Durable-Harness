@@ -169,6 +169,7 @@ test("usageRows omits zero token/cost rows and the window suffix at 0, keeps a c
 		[
 			{ label: "Input", value: "1.0k" },
 			{ label: "Output", value: "200" },
+			{ label: "Cache read", value: "0 (0.0% hit)" },
 		],
 	);
 	assert.deepEqual(
@@ -211,7 +212,7 @@ test("usageRows has no Context row without a computable contextRing fill", () =>
 		{ ...base, contextTokens: "5000", contextLimit: 100_000 },
 		{ ...base, contextLimit: 100_000 },
 	]) {
-		assert.deepEqual(labels(stats), ["Input"], `stats ${JSON.stringify(stats)}`);
+		assert.deepEqual(labels(stats), ["Input", "Cache read"], `stats ${JSON.stringify(stats)} (Cache read 0 surfaces its 0.0% hit)`);
 	}
 });
 
