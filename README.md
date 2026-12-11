@@ -8,6 +8,8 @@ It works in Cyberpunk 2077. It is written so that it can be adapted to other D3D
 
 Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
 
+**Want to discuss it or need help?** Join the Discord: https://discord.gg/zd5C6dv3y
+
 > **Single-player only.** The add-on hooks the game's Streamline calls, reads the mouse itself and, for "draw ahead", changes one function of the game in memory. Never use it in an online game or any game with anti-cheat, THE FINALS included. It is an experiment: use it at your own risk.
 
 ## What it does
@@ -195,6 +197,12 @@ Empty files next to the add-on switch on its own diagnostics; each is described 
 - `build.bat`: the build, with MSVC.
 
 Whether you may ship NVIDIA's DLL with your own software is a question for NVIDIA's licence terms, not this repository.
+
+## Help and discussion
+
+Questions, help with setting it up, or just talking about Frame Warp: https://discord.gg/zd5C6dv3y
+
+Bugs can also go in this repository's [issues](https://github.com/chasmlol/reflex2-framewarp-reshade/issues).
 
 ## Licence
 
