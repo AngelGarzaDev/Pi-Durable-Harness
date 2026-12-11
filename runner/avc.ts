@@ -1,0 +1,156 @@
+// Runner side of Agent VCS recording (docs/AGENT-VCS.md amendment 9): the app extension (src/avc.ts) posts
+// conversation/entry/tool ids here; this module runs the `avc` binary in the chat's workspace clone with
+// execFile (no shell), cwd at the workspace root and AVC_STORE/AVC_WORKSPACE in the environment. The runner
+// holds no credentials and AVC_STORE is configured by the deployment; without it these endpoints answer 501
+// and recording is simply off. Path confinement is re-checked here against the request scope, and the target
+// directory must be an avc workspace (`.avc/workspace` marker) before anything runs.
+import { execFile } from "node:child_process";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { insideRoot } from "./guard.js";
+
+export const AVC_TIMEOUT_MS = 30_000;
+
+export type AvcExecResult = { stdout: string; stderr: string; exitCode: number };
+export type AvcExec = (bin: string, args: readonly string[], opts: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number }) => Promise<AvcExecResult>;
+
+export type AvcDeps = {
+	// Real workspace root on this host (server ROOT, already realpath'd).
+	root: string;
+	// Virtual root the app/agent sees ("/workspace").
+	virtualRoot: string;
+	// avc store directory; unset = recording off (501).
+	storeDir?: string;
+	bin?: string;
+	exec?: AvcExec;
+	env?: NodeJS.ProcessEnv;
+	// Host dir for the request's scope (or the root when unscoped): the fallback when the payload names no workspace.
+	scopeBase?: string;
+	// Whether a virtual path is inside the caller's workspace (server insideWorkspace, scope-aware).
+	isInsideVirtual?: (virtualPath: string) => boolean;
+	timeoutMs?: number;
+};
+
+export type AvcResponse = { status: number; body: Record<string, unknown> };
+
+export const defaultAvcExec: AvcExec = (bin, args, opts) =>
+	new Promise((resolveExec) => {
+		execFile(bin, [...args], { cwd: opts.cwd, env: opts.env, timeout: opts.timeoutMs, maxBuffer: 1024 * 1024, shell: false }, (error, stdout, stderr) => {
+			const out = String(stdout ?? "");
+			const errText = String(stderr ?? "");
+			if (!error) {
+				resolveExec({ stdout: out, stderr: errText, exitCode: 0 });
+				return;
+			}
+			const code = (error as { code?: unknown }).code;
+			// A nonzero exit keeps avc's own stderr; execFile's boilerplate message is only surfaced when
+			// avc printed nothing (spawn failure, timeout kill).
+			const shownStderr = errText || (typeof code === "number" ? "" : String(error.message ?? error));
+			resolveExec({ stdout: out, stderr: shownStderr, exitCode: typeof code === "number" ? code : -1 });
+		});
+	});
+
+function str(value: unknown): string | undefined {
+	return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function fail(status: number, error: string): AvcResponse {
+	return { status, body: { ok: false, error } };
+}
+
+// Convert a tool-call path argument to a path relative to the avc workspace. Returns undefined when the
+// payload carries no path, null when the path is outside that workspace or traverses out of it. Absolute
+// paths are matched against the workspace's own virtual prefix (e.g. /workspace/team), not just the root:
+// a file at /workspace/team/notes/todo.md in workspace /workspace/team records as notes/todo.md.
+export function toWorkspaceRelative(payloadPath: unknown, virtualRoot: string, workspacePrefix: string = virtualRoot): string | undefined | null {
+	if (payloadPath === undefined || payloadPath === null || payloadPath === "") return undefined;
+	if (typeof payloadPath !== "string") return null;
+	if (payloadPath === workspacePrefix) return null;
+	let rel = payloadPath;
+	if (rel.startsWith(workspacePrefix + "/")) rel = rel.slice(workspacePrefix.length + 1);
+	else if (rel.startsWith("/")) return null;
+	while (rel.startsWith("./")) rel = rel.slice(2);
+	if (rel === "" || rel === ".") return null;
+	const parts = rel.split("/").filter((part) => part !== "" && part !== ".");
+	if (parts.length === 0 || parts.some((part) => part === "..")) return null;
+	return parts.join("/");
+}
+
+function resolveAvcDir(deps: AvcDeps, body: Record<string, unknown>): { dir: string } | { response: AvcResponse } {
+	const rootReal = deps.root;
+	let candidateHost: string;
+	const workspaceRaw = body.workspace;
+	if (typeof workspaceRaw === "string" && workspaceRaw !== "") {
+		let virtual = workspaceRaw;
+		if (!virtual.startsWith("/")) virtual = `${deps.virtualRoot}/${virtual.replace(/^\.\//, "")}`;
+		if (deps.isInsideVirtual && !deps.isInsideVirtual(virtual)) return { response: fail(400, "avc workspace is outside the workspace") };
+		if (virtual === deps.virtualRoot) candidateHost = rootReal;
+		else if (virtual.startsWith(deps.virtualRoot + "/")) candidateHost = rootReal + virtual.slice(deps.virtualRoot.length);
+		else return { response: fail(400, "avc workspace is outside the workspace") };
+	} else {
+		candidateHost = deps.scopeBase ?? rootReal;
+	}
+	let dir: string;
+	try {
+		dir = realpathSync(candidateHost);
+	} catch {
+		return { response: fail(404, "avc workspace not found") };
+	}
+	if (!insideRoot(rootReal, dir)) return { response: fail(400, "avc workspace is outside the workspace") };
+	let isDir = false;
+	try {
+		isDir = statSync(dir).isDirectory();
+	} catch {
+		return { response: fail(404, "avc workspace not found") };
+	}
+	if (!isDir) return { response: fail(404, "avc workspace not found") };
+	if (!existsSync(join(dir, ".avc", "workspace"))) return { response: fail(404, "no avc workspace at that path (missing .avc/workspace)") };
+	return { dir };
+}
+
+// The virtual prefix of the workspace the payload names (absolute), or null when it names none. Mirrors the
+// normalization in resolveAvcDir.
+function virtualWorkspaceOf(deps: AvcDeps, body: Record<string, unknown>): string | null {
+	const workspaceRaw = body.workspace;
+	if (typeof workspaceRaw !== "string" || workspaceRaw === "") return null;
+	return workspaceRaw.startsWith("/") ? workspaceRaw : `${deps.virtualRoot}/${workspaceRaw.replace(/^\.\//, "")}`;
+}
+
+async function executeAvc(deps: AvcDeps, body: Record<string, unknown>, args: readonly string[]): Promise<AvcResponse> {
+	const envBase = deps.env ?? process.env;
+	const storeDir = deps.storeDir ?? str(envBase.AVC_STORE);
+	if (!storeDir) return fail(501, "AVC_STORE is not set in the runner");
+	const resolved = resolveAvcDir(deps, body);
+	if ("response" in resolved) return resolved.response;
+	const conversationId = str(body.conversationId) ?? "";
+	const actor = str(body.actor) ?? str(envBase.AVC_ACTOR) ?? `chat-${conversationId}`;
+	const env: NodeJS.ProcessEnv = { ...envBase, AVC_STORE: storeDir, AVC_WORKSPACE: resolved.dir, AVC_ACTOR: actor };
+	const bin = deps.bin ?? str(envBase.AVC_BIN) ?? "avc";
+	const exec = deps.exec ?? defaultAvcExec;
+	try {
+		const result = await exec(bin, args, { cwd: resolved.dir, env, timeoutMs: deps.timeoutMs ?? AVC_TIMEOUT_MS });
+		if (result.exitCode !== 0) return { status: 200, body: { ok: false, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr } };
+		return { status: 200, body: { ok: true, stdout: result.stdout, stderr: result.stderr } };
+	} catch (error) {
+		return { status: 200, body: { ok: false, exitCode: -1, stdout: "", stderr: error instanceof Error ? error.message : String(error) } };
+	}
+}
+
+export async function handleAvcRecord(body: Record<string, unknown>, deps: AvcDeps): Promise<AvcResponse> {
+	const conversationId = str(body.conversationId);
+	const entryId = str(body.entryId);
+	const toolCallId = str(body.toolCallId);
+	const toolName = str(body.toolName);
+	if (!conversationId || !entryId || !toolCallId || !toolName) return fail(400, "conversationId, entryId, toolCallId and toolName are required");
+	const rel = toWorkspaceRelative(body.path, deps.virtualRoot, virtualWorkspaceOf(deps, body) ?? deps.virtualRoot);
+	if (rel === null) return fail(400, "avc path is outside the workspace");
+	const args = ["record", ...(rel ? [rel] : []), "--session", conversationId, "--entry", entryId, "--tool", toolName, "--call", toolCallId];
+	return executeAvc(deps, body, args);
+}
+
+export async function handleAvcSnapshot(body: Record<string, unknown>, deps: AvcDeps): Promise<AvcResponse> {
+	const conversationId = str(body.conversationId);
+	const entryId = str(body.entryId);
+	if (!conversationId || !entryId) return fail(400, "conversationId and entryId are required");
+	return executeAvc(deps, body, ["snapshot", "--session", conversationId, "--entry", entryId]);
+}

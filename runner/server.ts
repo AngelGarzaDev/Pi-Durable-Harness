@@ -19,6 +19,7 @@ import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { browserViaService } from "./browser-client.js";
+import { handleAvcRecord, handleAvcSnapshot } from "./avc.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -39,6 +40,10 @@ if (RUNNER_TOKEN.length < 32) throw new Error("runner token file is missing or t
 // browser service/secret is not deployed yet. See browser/server.ts and docs/UPGRADING.md.
 const BROWSER_URL = process.env.BROWSER_URL ?? "http://browser:7000";
 const BROWSER_TOKEN = (() => { try { return readFileSync(process.env.BROWSER_TOKEN_FILE ?? "/run/secrets/browser_token", "utf8").trim(); } catch { return process.env.BROWSER_TOKEN ?? ""; } })();
+// Agent VCS recording (runner/avc.ts): the avc store the runner records into, configured by the deployment.
+// Unset AVC_STORE = recording off (the /v1/avc/* endpoints answer 501 and nothing runs).
+const AVC_STORE = process.env.AVC_STORE ?? "";
+const AVC_BIN = process.env.AVC_BIN ?? "avc";
 
 // Methods the app may call on the environment. Anything else is refused.
 const CALLS: Record<string, (...args: any[]) => Promise<Result<unknown, unknown>>> = {
@@ -466,6 +471,12 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/reader") return send(res, 200, await handleReaderOp(await readBody(req)));
 		if (url.pathname === "/v1/exec") return await handleExec(await readBody(req), req, res);
 		if (url.pathname === "/v1/browser") return send(res, 200, await handleBrowser(await readBody(req)));
+		if (url.pathname === "/v1/avc/record" || url.pathname === "/v1/avc/snapshot") {
+			const avcScope = requestScope.getStore();
+			const deps = { root: ROOT, virtualRoot: VIRTUAL_ROOT, storeDir: AVC_STORE || undefined, bin: AVC_BIN, scopeBase: avcScope ? scopeBase(avcScope) : ROOT, isInsideVirtual: (p: string) => insideWorkspace(p) };
+			const r = url.pathname === "/v1/avc/record" ? await handleAvcRecord(await readBody(req), deps) : await handleAvcSnapshot(await readBody(req), deps);
+			return send(res, r.status, r.body);
+		}
 		if (url.pathname.startsWith("/v1/mcp/")) return send(res, 200, await handleMcp(url.pathname.slice("/v1/mcp/".length), await readBody(req)));
 		return send(res, 404, { error: "not found" });
 	}
