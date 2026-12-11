@@ -1,0 +1,74 @@
+// Pure helpers for subagent visibility: labelling delegate tool rows in the transcript and the
+// running-subagents strip above the composer. The server sends `subagents: [{taskId, conversationId,
+// agent, task}]` on every view (sleeping delegate slots, src/delegate/tool.ts runningSubagents), and
+// a finished delegate result carries `details {agent, status, conversationId}` on its tool-result
+// message. Child chats stay out of the sidebar (decision D7); the way in is the Open button here,
+// which sends the existing WS open-by-id message. Everything rendered from these helpers goes through
+// textContent in app.js, never HTML.
+
+export const SUBAGENT_TASK_PREVIEW_MAX = 120;
+
+// A delegate call's arguments, as an object or a JSON string (the transcript carries both shapes
+// depending on the entry). Returns {agent, task} with whichever string fields are present, or null
+// when the arguments cannot be read as a delegate call at all.
+export function delegateCallInfo(args) {
+	let obj = args;
+	if (typeof args === "string") {
+		try {
+			obj = JSON.parse(args);
+		} catch {
+			return null;
+		}
+	}
+	if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+	const info = {};
+	if (typeof obj.agent === "string" && obj.agent) info.agent = obj.agent;
+	if (typeof obj.task === "string" && obj.task) info.task = obj.task;
+	return info.agent || info.task ? info : null;
+}
+
+// A finished delegate result's details (msg.details on the tool-result message), normalised for
+// labelling and the Open button. conversationId falls back to the "child chat N" pointer the older
+// error/timeout/truncated texts carry, so pre-details transcripts still get a button where the text
+// names the child. Returns null when neither details nor text identify a subagent result.
+export function delegateResultInfo(details, isError, text) {
+	const d = details && typeof details === "object" && !Array.isArray(details) ? details : {};
+	let conversationId = null;
+	if (typeof d.conversationId === "number" && Number.isFinite(d.conversationId)) conversationId = d.conversationId;
+	else if (typeof d.conversationId === "string" && /^\d+$/.test(d.conversationId)) conversationId = Number(d.conversationId);
+	else if (typeof text === "string") {
+		const m = text.match(/child chat (\d+)/);
+		if (m) conversationId = Number(m[1]);
+	}
+	const agent = typeof d.agent === "string" && d.agent ? d.agent : null;
+	const status = typeof d.status === "string" && d.status ? d.status : isError ? "error" : "done";
+	if (agent === null && conversationId === null && typeof d.status !== "string") return null;
+	return { agent, status, conversationId };
+}
+
+export function delegateCallLabel(info) {
+	return info?.agent ? `call delegate · ${info.agent}` : "call delegate";
+}
+
+export function delegateResultLabel(info) {
+	if (!info) return "result delegate";
+	const mark = info.status === "done" ? "✓" : info.status === "error" ? "✗" : `✗ ${info.status}`;
+	return `result delegate${info.agent ? ` · ${info.agent}` : ""} ${mark}`;
+}
+
+// One line for a running-subagent card: role plus the task's first line, capped.
+export function runningSubagentText(item) {
+	const agent = typeof item?.agent === "string" && item.agent ? item.agent : "subagent";
+	const line = typeof item?.task === "string" ? item.task.split("\n").map((l) => l.trim()).find((l) => l) ?? "" : "";
+	const task = line.length > SUBAGENT_TASK_PREVIEW_MAX ? line.slice(0, SUBAGENT_TASK_PREVIEW_MAX - 1) + "…" : line;
+	return `Subagent · ${agent} running${task ? ` — ${task}` : ""}`;
+}
+
+// The WS message that opens a subagent's child chat by id, or null when the id cannot name a chat
+// (the card/row then shows no Open button at all). Ids are the numeric conversation ids the sidebar
+// already sends; a digit string is normalised to the number.
+export function openSubagentMessage(conversationId) {
+	if (typeof conversationId === "number" && Number.isInteger(conversationId) && conversationId > 0) return { type: "open", conversationId };
+	if (typeof conversationId === "string" && /^\d+$/.test(conversationId)) return { type: "open", conversationId: Number(conversationId) };
+	return null;
+}
