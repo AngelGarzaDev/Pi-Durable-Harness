@@ -58,7 +58,8 @@ test("wiring: server confines by the effective folder, creates its folder on app
 	assert.match(app, /groupByFolder\(lastChats, mainChatId\)/, "sidebar ordering knows the main chat");
 	assert.match(app, /" chat-main"/, "main chat row gets the muted class");
 	const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-	assert.match(html, /button\.chat\.chat-main/, "muted main-chat CSS");
+	const css = await readFile(new URL("../public/app.css", import.meta.url), "utf8");
+	assert.match(css, /button\.chat\.chat-main/, "muted main-chat CSS");
 });
 
 test("every runner request carries the chat's scope as x-confine", async () => {
