@@ -29,7 +29,8 @@ import { browserExtension, browserStub } from "./browser.js";
 import { avcExtension } from "./avc.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
-import { McpManager } from "./mcp.js";
+import { McpManager, PORTAL_SERVER } from "./mcp.js";
+import { fetchRemoteBundle } from "./portal-bundle.js";
 import { PortalStore } from "./portal.js";
 import { webSearchServer } from "./web-search.js";
 import { reaServer, REA_SERVER, REA_INSTRUCTIONS } from "./rea.js";
@@ -113,6 +114,18 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		remoteUrl: config.gitRemoteUrl,
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore?.read(GITHUB_TOKEN_SECRET),
+		// git_push from a remote SSH checkout (src/portal-bundle.ts): the app calls the portal's remote_exec itself
+		// (app-internal, via McpManager) to bundle the branch on that host. `mcp` is created below; this closure runs
+		// only on a later push, when it exists. Without a portal URL the call is refused with a clear message.
+		remoteBundle: async (host, path, branch) => {
+			if (!config.portalUrl) throw new Error("Remote SSH hosts are not configured (PORTAL_URL is empty), so a branch cannot be bundled from a remote host.");
+			return fetchRemoteBundle(
+				(h, command, timeoutS) => mcp.callTool(PORTAL_SERVER, "remote_exec", { host: h, command, timeout: timeoutS, login: true }, (timeoutS + 30) * 1000),
+				host,
+				path,
+				branch,
+			);
+		},
 	});
 	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
 	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).

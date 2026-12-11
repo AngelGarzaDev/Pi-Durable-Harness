@@ -16,14 +16,16 @@ export const PUSH_CHOICES = [
 	["Reject", false, false],
 ];
 
-// Heading line: what is pushed, how many commits, and how many files, with the cut-off noted.
+// Heading line: what is pushed, how many commits, and how many files, with the cut-off noted. A push bundled from a
+// remote SSH checkout names its source ("<host>:<path>") so the card shows where the commits come from.
 export function pushSummaryLine(push) {
 	const commits = push.commitCount === 1 ? "1 commit" : `${push.commitCount} commits`;
 	const total = push.filesTotal ?? (push.files ?? []).length;
 	const files = total === 1 ? "1 file" : `${total} files`;
 	const shown = (push.files ?? []).length;
 	const cut = total > shown ? ` (first ${shown} shown)` : "";
-	return `Push ${push.branch ?? "main"} to origin: ${commits}, ${files}${cut}.`;
+	const from = push.source ? ` from ${push.source}` : "";
+	return `Push ${push.branch ?? "main"} to origin${from}: ${commits}, ${files}${cut}.`;
 }
 
 // One line per commit: short sha, author, subject.

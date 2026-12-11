@@ -349,8 +349,15 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }
 .queued-actions { display: flex; margin-top: .45rem; }
 .queued-delete { padding: .2rem .55rem; font-size: .78rem; }
-.subagent-card { opacity: .9; }
-.subagent-open { padding: .2rem .55rem; font-size: .78rem; }
+/* Running subagents above the composer: quiet indented lines under the open chat, like forked
+   chats indented under their parent in the sidebar (#chats button.chat.child) — no card box.
+   The indent icon is » (SUBAGENT_ICON in delegate-view.js), different from the fork ↳. */
+#subagents { margin-top: .3rem; margin-bottom: .1rem; }
+.subagent-line { display: flex; align-items: flex-start; gap: .45rem; padding-left: 1.5rem; margin: .15rem 0; color: var(--muted); font-size: .85rem; }
+.subagent-icon { flex: 0 0 auto; }
+.subagent-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.subagent-open { flex: 0 0 auto; padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: .78rem; }
+.subagent-open:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
 .tool-open-sub { flex: 0 0 auto; padding: .05rem .4rem; font-size: .72rem; }
 .question-text { font-weight: 600; margin-bottom: .2rem; }
 .question-hint, .question-note { color: #97a6ba; font-size: .85em; }
