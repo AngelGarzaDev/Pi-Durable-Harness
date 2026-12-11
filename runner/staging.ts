@@ -1,6 +1,6 @@
 // Staged folder uploads: files land in <workspace>/.staging/<id>/ and only move into place when the whole folder
 // has arrived (commitStaged). Pure filesystem checks, kept free of server code so they can be unit tested.
-import { mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { insideRoot, hasSymlinkComponent } from "./guard.js";
 
@@ -8,6 +8,7 @@ export const STAGING_DIR = ".staging";
 export const STAGE_ID_RE = /^[a-f0-9]{32}$/;
 export const STAGE_TRIES = 50;
 export const STAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const UPLOAD_TEMP_RE = /^\.upload-[a-f0-9]{16}$/;
 
 export type StageResult = { ok: true; name: string; path: string } | { ok: false; status: number; error: string };
 
@@ -100,6 +101,44 @@ export function sweepStaging(root: string, now: number = Date.now(), maxAge: num
 			try {
 				if (now - statSync(full).mtimeMs > maxAge) {
 					rmSync(full, { recursive: true, force: true });
+					removed++;
+				}
+			} catch {
+				// vanished meanwhile
+			}
+		}
+	}
+	return removed;
+}
+
+// Removes abandoned `.upload-*` temp files (post-merge review #13): a crashed or idle-stopped
+// file worker never aborts its in-flight uploads, so their temp files would otherwise live
+// forever beside the destination. Only files older than maxAge are removed (an in-flight
+// upload keeps its temp's mtime fresh). Symlinks are never followed, and .staging (owned by
+// sweepStaging), .git and node_modules are not walked.
+const SWEEP_SKIP_DIRS = new Set([STAGING_DIR, ".git", "node_modules"]);
+export function sweepUploadTemps(root: string, now: number = Date.now(), maxAge: number = STAGE_MAX_AGE_MS): number {
+	let removed = 0;
+	const stack = [root];
+	while (stack.length > 0) {
+		const dir = stack.pop() as string;
+		let entries;
+		try {
+			entries = readdirSync(dir, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			if (entry.isSymbolicLink()) continue;
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				if (!SWEEP_SKIP_DIRS.has(entry.name)) stack.push(full);
+				continue;
+			}
+			if (!entry.isFile() || !UPLOAD_TEMP_RE.test(entry.name)) continue;
+			try {
+				if (now - lstatSync(full).mtimeMs > maxAge) {
+					rmSync(full, { force: true });
 					removed++;
 				}
 			} catch {

@@ -212,6 +212,8 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 	const uploadId = begin.uploadId;
 	let size = 0;
 	let tooLarge = false;
+	let readFailed = false;
+	const declaredLength = Number(req.headers["content-length"] ?? NaN);
 	try {
 		for await (const chunk of req) {
 			const buf = chunk as Buffer;
@@ -226,12 +228,25 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 			}
 		}
 	} catch {
-		tooLarge = size > UPLOAD_MAX_BYTES;
+		// Any read failure (browser disconnect mid-body, socket error, a failed worker chunk)
+		// aborts the upload. Falling through to uploadEnd here would link the partial temp file
+		// into place under the user's file name (post-merge review #3).
+		readFailed = true;
+	}
+	if (readFailed) {
+		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
+		try { return send(res, 400, { ok: false, error: "upload aborted" }); } catch { return; }
 	}
 	if (tooLarge) {
 		// Clean up the temp file in the worker before replying (the old finally-cleanup guarantee, BUG-15).
 		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
 		return send(res, 413, { ok: false, error: "file too large" });
+	}
+	if (Number.isFinite(declaredLength) && size !== declaredLength) {
+		// The body ended cleanly but short of (or past) its declared length: not the file the
+		// client meant to send, so abort instead of linking the temp file into place.
+		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
+		return send(res, 400, { ok: false, error: "upload incomplete" });
 	}
 	let end: any;
 	try {

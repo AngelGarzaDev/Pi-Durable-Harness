@@ -135,6 +135,35 @@ test("upload declared over 1 GiB is refused with 413 before the body is read", a
 	assert.equal(existsSync(join(workspace, "up", "huge.bin")), false);
 });
 
+test("upload aborted mid-body places no file and leaves no temp file", async () => {
+	const { connect } = await import("node:net");
+	const upDir = join(workspace, "up");
+	const temps = () => (existsSync(upDir) ? readdirSync(upDir).filter((f) => f.startsWith(".upload-")) : []);
+	const port = Number(new URL(BASE).port);
+	// Raw socket: send headers + half the declared body, wait for the worker temp to appear
+	// (it is created by the first forwarded chunk), then cut the connection mid-upload.
+	let sock!: ReturnType<typeof connect>;
+	await new Promise<void>((resolve, reject) => {
+		sock = connect(port, "127.0.0.1", () => {
+			sock.write(`POST /v1/upload HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer ${TOKEN}\r\nx-upload-path: /workspace/up/partial.bin\r\nx-upload-tries: 1\r\ncontent-length: 10\r\n\r\n12345`);
+			resolve();
+		});
+		sock.on("error", () => resolve());
+		setTimeout(() => reject(new Error("connect timed out")), 5000).unref();
+	});
+	let seen = false;
+	for (let i = 0; i < 50 && !seen; i++) {
+		seen = temps().length > 0;
+		if (!seen) await new Promise((r) => setTimeout(r, 100));
+	}
+	assert.equal(seen, true, "upload temp file appeared before the abort");
+	sock.destroy();
+	// The runner must abort the temp in the file worker; poll briefly for it to disappear.
+	for (let i = 0; i < 30 && temps().length > 0; i++) await new Promise((r) => setTimeout(r, 100));
+	assert.equal(existsSync(join(upDir, "partial.bin")), false, "the partial file was not linked into place");
+	assert.deepEqual(temps(), [], "no temp file left behind");
+});
+
 test("upload takes the next free name when allowed to try more, and never overwrites", async () => {
 	writeFileSync(join(workspace, "up-clash.txt"), "original");
 	const second = await up("/workspace/up-clash.txt", 3, "new");

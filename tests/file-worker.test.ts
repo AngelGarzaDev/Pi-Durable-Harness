@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync , utimesSync } from "node:fs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -107,6 +107,21 @@ test("worker commits a staged folder", { skip: SKIP_SANDBOX }, async (t) => {
 	const r = await callFileWorker(bind, "stageCommit", { staging: `/workspace/folder/.staging/${id}/thing`, dir: "/workspace/folder", name: "thing" });
 	assert.equal(r.ok, true, JSON.stringify(r));
 	assert.equal(readFileSync(join(root, "folder", "thing", "sub", "f.txt"), "utf8"), "staged");
+});
+
+test("worker sweep removes stale .upload-* temps but keeps recent ones", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	mkdirSync(join(root, "inbox"), { recursive: true });
+	const stale = join(root, "inbox", ".upload-0123456789abcdef");
+	const fresh = join(root, "inbox", ".upload-fedcba9876543210");
+	writeFileSync(stale, "partial");
+	writeFileSync(fresh, "partial");
+	const past = new Date(Date.now() - 48 * 60 * 60 * 1000);
+	utimesSync(stale, past, past);
+	const r = await callFileWorker(bind, "sweep", { maxAgeMs: 24 * 60 * 60 * 1000 });
+	assert.equal(r.removed >= 1, true, JSON.stringify(r));
+	assert.equal(existsSync(stale), false, "stale temp removed");
+	assert.equal(existsSync(fresh), true, "recent temp kept");
 });
 
 test("worker deletes and the client refuses when bwrap is unavailable", { skip: SKIP_SANDBOX }, async (t) => {

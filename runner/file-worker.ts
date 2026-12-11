@@ -17,7 +17,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { hasSymlinkComponent } from "./guard.js";
-import { commitStaged, discardStaged, sweepStaging } from "./staging.js";
+import { commitStaged, discardStaged, sweepStaging, sweepUploadTemps } from "./staging.js";
 import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
 import { repoGitDirOk } from "./git-bundle.js";
@@ -122,7 +122,7 @@ async function dispatch(req: any): Promise<any> {
 		case "folderDelete": return deleteWorkspaceFolder(MOUNT, req.folder);
 		case "folderRename": return renameWorkspaceFolder(MOUNT, req.folder, req.newFolder);
 		case "repoOk": return { ok: repoGitDirOk(MOUNT) };
-		case "sweep": return { removed: sweepStaging(MOUNT, Date.now(), req.maxAgeMs) };
+		case "sweep": return { removed: sweepStaging(MOUNT, Date.now(), req.maxAgeMs) + sweepUploadTemps(MOUNT, Date.now(), req.maxAgeMs) };
 		case "uploadBegin": {
 			const path = String(req.path);
 			const dir = dirname(path);
