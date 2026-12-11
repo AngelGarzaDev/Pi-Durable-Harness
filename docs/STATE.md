@@ -802,3 +802,34 @@ avcd side: new env `AVC_ZFS_BIN` (default `zfs`, commit 2a357ee) lets avcd run a
   above, then saying "done" so the gated live test can run with
   `muse-ember-1.1` only. PR #251 untouched; prod 8787/8790
   untouched; no avc code on main.
+
+## agent_d — Meta key placement: user chose GUI route (2026-12-10)
+
+- Asked to choose how the Meta key becomes available for live
+  tests, the user chose the GUI secret store over portal-secret
+  injection. Correct product placement: Pi Durable Web GUI
+  secret store, secret named `meta_api_key` (`META_SECRET_NAME`
+  in `src/secret-store.ts`), in the target test stack. The value
+  is entered only in the GUI — never in chat, files, or commits.
+  The app reads it as the `meta` credential / secret file
+  `/run/secrets/meta_api_key` (`src/config.ts`, `src/harness.ts`)
+  and the model picker then offers Muse Ember 1.1
+  (`muse-ember-1.1`).
+- The agent will not extract GUI-store secrets out of the
+  prod-shaped instance it runs in (8790) into separate test
+  processes. Under the GUI route, live verification is a real
+  chat in a user-deployed Pi Durable Web test stack (deployed by
+  hand by the user, never prod 8787/8790) with `AVC_RECORDING=1`
+  app-side, `AVC_STORE` + the `avc` binary on its runner, and an
+  imported workspace: chat on Muse Ember 1.1 only (strict rule
+  unchanged), then verify via `avc log --session
+  <conversationId>` and `avc why`.
+- The portal route remains available if preferred later:
+  `portal secret set meta_api_key` (user's own terminal) injects
+  `META_API_KEY` redacted into the gated htpc live test
+  (`tests/avc-live-meta.test.ts`, staged at `41aa311`).
+- Pending: user places `meta_api_key` in the GUI secret store
+  (and, for a recorded live chat, deploys the test stack above);
+  then says "done". Live run has not happened yet. PR #251
+  untouched; prod 8787/8790 untouched by agents; no avc code on
+  main.
