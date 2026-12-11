@@ -99,6 +99,7 @@ type ClientMessage =
 	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
+	| { type: "delegates"; on?: boolean }
 	| { type: "internet"; on?: boolean }
 	// Per-chat thinking override: a level, or null/""/absent to inherit the default (workspace, then global).
 	| { type: "thinking"; level?: string | null }
@@ -150,7 +151,11 @@ const accessToken = readAccessToken(config.tokenFile);
 // Per-chat internet overrides (settings.json "chatInternet"): no entry = inherit the folder switch. Created
 // here, before openHarness, because the scope closure below reads it on every runner call.
 const chatInternet = new ChatInternetSettings(config.dataDir);
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, internetFor(id)), (id) => browserOn(effectiveFolderOf(id)));
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.orchestrator, internetFor(id)), (id) => browserOn(effectiveFolderOf(id)), (childId, parentId) => {
+		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id).
+		chatFolders[childId] = folderOf(parentId);
+		saveChatFolders(config.dataDir, chatFolders);
+	});
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
@@ -267,6 +272,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		noTools: voiceNoTools,
 		keepGoing: keepGoing.isOn(Number(id)),
 		billionContext: billionContext.isOn(Number(id)),
+		delegates: delegates.isOn(Number(id)),
 		thinkingLevel: thinking.get(Number(id)) ?? undefined,
 		contextLimits,
 		// The browser needs Browser on for the folder (it runs in its own container, so confined chats are safe), and voice chats running without tools never get it.
@@ -540,7 +546,8 @@ const workingTracker = new WorkingTracker(
 );
 
 async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
-	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)));
+	// Task-owned delegate children (owner set) stay out of the sidebar but remain openable by id (D7).
+	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)) && r.owner === undefined);
 	await workingTracker.refresh(records.map((r) => r.id));
 	const chats = records.map((r) => ({
 		id: r.id,
@@ -887,10 +894,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		};
 		watch = await conv.watch(context);
 		watch.start(async (call) => {
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 		});
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: settingsFor(conv.id).thinkingLevel ?? "off" }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), stats: statsFor(watch.value) });
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: chatFolders[String(conv.id)] ?? "", pushAllow: isAllowed(loadAllowances(config.dataDir), String(conv.id)) });
@@ -1233,6 +1240,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const on = billionContext.update(active.id, msg.on);
 				await applyChat(active, active.id);
 				send({ type: "billioncontext", conversationId: active.id, on });
+			} else if (msg.type === "delegates") {
+				// Per chat, default off: a delegate call costs a full child run on top of the parent's (applyChat applies it).
+				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Delegates switch needs on: true or false." });
+				const on = delegates.update(active.id, msg.on);
+				await applyChat(active, active.id);
+				send({ type: "delegates", conversationId: active.id, on });
 			} else if (msg.type === "internet") {
 				// Per chat, overriding the folder switch. No applyChat needed: the scope is read on every runner
 				// call, so this takes effect at the next command (a command already running keeps its setting).
