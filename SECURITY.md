@@ -52,6 +52,11 @@ These are known and not fixed.
   let it do.
 - **Internet access can move data out.** The runner has no credentials, so the token cannot be sent out. A sandboxed
   chat with Internet on can still send its folder's files to any public host on ports 80/443. No domain allowlist is in place.
+- **Do not allowlist Docker's own address ranges in `EGRESS_ALLOW_CIDRS`.** That setting is the deliberate exception
+  that lets the egress proxy reach non-public addresses (typically specific LAN hosts). If it covers a Docker bridge
+  range (for example `172.16.0.0/12`), an Internet-on sandboxed chat can also reach the app, its TLS terminator and
+  other containers over the `edge` network. Allowlist only the specific LAN addresses you need, never a whole
+  Docker subnet range.
 
 ## Reporting a problem
 
