@@ -206,10 +206,11 @@ same block run in parallel, and each answer comes back inline (capped, with a po
 child transcript). Each delegate call costs a full extra model run, so leave it off for chats that
 never need it.
 
-Subagents are visible while they work: a card above the composer names each running subagent's role
-and task, delegate calls and results in the transcript are labelled (`call delegate · researcher`,
+Subagents are visible while they work: an indented line above the composer (a `»` icon, unlike the
+`↳` on forked chats in the sidebar) names each running subagent's role and task, delegate calls
+and results in the transcript are labelled (`call delegate · researcher`,
 `result delegate · researcher ✓`), and an **Open subagent** button on the result (or the running
-card) opens the subagent's own chat, where you can watch it work live. Subagent chats stay out of
+line) opens the subagent's own chat, where you can watch it work live. Subagent chats stay out of
 the sidebar, as before; reopen the parent chat from the sidebar to return.
 
 ### Answer review
