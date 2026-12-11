@@ -1,0 +1,186 @@
+# Frame Warp for ReShade - NVIDIA Reflex 2 Frame Warp in Cyberpunk 2077
+
+A ReShade add-on that runs NVIDIA's real Frame Warp runtime (`nvngx_latewarp.dll`, the one THE FINALS ships) on the frames of a game that has no Frame Warp of its own. Each frame is turned to where the mouse points at the moment it is shown, so aiming feels as if the game ran with less delay.
+
+It works in Cyberpunk 2077. It is written so that it can be adapted to other D3D12 games that use NVIDIA Streamline (DLSS), but no other game has been tried.
+
+**No NVIDIA files are in this repository.** The runtime DLL ships with THE FINALS; you get it from your own Steam account as described below. The NGX SDK headers are fetched from NVIDIA's public Streamline repository when you build.
+
+Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
+
+> **Single-player only.** The add-on hooks the game's Streamline calls, reads the mouse itself and, for "draw ahead", changes one function of the game in memory. Never use it in an online game or any game with anti-cheat, THE FINALS included. It is an experiment: use it at your own risk.
+
+## What it does
+
+- **One NVIDIA warp per frame.** Right before a frame is presented, it is warped from the camera it was drawn with to the camera the mouse points at by then. The HUD is left out of the warp, and so is everything nearer than a distance you set (the gun and hands).
+- **Draw ahead** (Cyberpunk 2077 only). The game draws each frame with the camera turned a little further, by the turn it made since the frame before, so the warp has less to make up and the edges smear less.
+- **Extra frames** (off by default). The game's newest frame is warped again and again to the newest mouse position and shown between the game's own frames, on a window of the add-on's own over the game. A box at the top of the screen shows the game's own fps and the fps shown.
+- **Movement in the warp** (a checkbox, experimental). The warp also moves the picture as the camera walked.
+
+There is no guard band: the game is drawn at exactly the screen's size and field of view, and what you see at the edges when you turn fast is the runtime's own behaviour.
+
+### What is NVIDIA's and what is not
+
+| Part | Whose |
+|---|---|
+| The warp itself: every warped picture is made by `nvngx_latewarp.dll` | NVIDIA's |
+| One warp per frame, just before the present, with the newest camera | The way THE FINALS uses it |
+| Working out the newest camera from the mouse | The add-on's (the game does not give its next camera in time) |
+| Draw ahead | The add-on's |
+| Extra frames between the game's, and their window | The add-on's (THE FINALS warps each frame once) |
+| Holding the game's frames back while extra frames are shown | The add-on's |
+
+How the runtime itself works, and the wrapper used here to call it (`src/latewarp.h`), come from [reflex2-warp-lab](https://github.com/chasmlol/reflex2-warp-lab).
+
+## What you need
+
+- Windows 10/11 and a GeForce RTX card.
+- Cyberpunk 2077. Tested with the Steam build of December 2026 (`Cyberpunk2077.exe` file version 3.0.5832351) at 2560x1440 on an RTX 5090.
+- [ReShade](https://reshade.me) 6.8.0 or newer, **the build with full add-on support**, installed for Cyberpunk 2077 with the DirectX 10/11/12 option (it then sits in the game's `bin\x64` folder as `dxgi.dll`).
+- THE FINALS in your Steam library. It is free to play and does not need to be installed.
+- To build: Visual Studio 2022 or newer (or its Build Tools) with "Desktop development with C++", and Git for Windows (with Git LFS, which its installer includes by default).
+
+## 1. Get the Frame Warp file from THE FINALS
+
+The add-on needs one file: `nvngx_latewarp.dll` (under 1 MB).
+
+### If THE FINALS is installed
+
+Copy it from the game's folder:
+
+```
+<Steam library>\steamapps\common\THE FINALS\Engine\Plugins\Runtime\Nvidia\StreamlineCore\Binaries\ThirdParty\Win64\nvngx_latewarp.dll
+```
+
+### If it is not installed
+
+Download just that file instead of the roughly 48 GB game, with [DepotDownloader](https://github.com/SteamRE/DepotDownloader). Install it once:
+
+```powershell
+winget install SteamRE.DepotDownloader
+```
+
+Then, in a new terminal, from this folder:
+
+```powershell
+scripts\get-frame-warp-file.cmd
+```
+
+A window opens showing a QR code. Scan it with the Steam mobile app and approve the sign-in. No password is typed. The file lands under `finals-reflex2\`, and the script prints where.
+
+The script runs this one command, which you can also run yourself:
+
+```powershell
+DepotDownloader -app 2073850 -qr -filelist scripts\frame-warp-file.txt -dir finals-reflex2
+```
+
+- `-app 2073850` is THE FINALS.
+- `-filelist` points at [scripts/frame-warp-file.txt](scripts/frame-warp-file.txt), a pattern that matches only `nvngx_latewarp.dll`. Everything else in the game is skipped.
+- If the QR code will not scan in your terminal (it needs dark-on-light colours), use the script, which sets them. Or replace `-qr` with `-username <your steam name>` and DepotDownloader asks for the password and Steam Guard code itself.
+
+### Check the file
+
+```powershell
+Get-FileHash nvngx_latewarp.dll
+```
+
+The add-on was written against v310.7.0, SHA-256 `4CD075C1602458F731480DB39C8C84965FB15C36E77C5ECC3304A6C199A893D2` (THE FINALS, 10 December 2026). A newer game build may ship a newer runtime, which may or may not behave the same.
+
+## 2. Build
+
+```powershell
+.\build.bat
+```
+
+This fetches ReShade's add-on headers, Dear ImGui and the NGX SDK into `deps\` and builds `build\FrameWarp.addon64`.
+
+## 3. Install
+
+Copy these two files into `Cyberpunk 2077\bin\x64\`, next to ReShade's `dxgi.dll`:
+
+- `build\FrameWarp.addon64`
+- `nvngx_latewarp.dll`
+
+Optionally make a text file `framewarp-gun.txt` in the same folder holding a distance in metres, for example:
+
+```
+0.75
+```
+
+Everything nearer than that is left out of the warp, which keeps the gun and hands still. Without the file nothing is left out.
+
+To remove the add-on, delete those files.
+
+## 4. In the game
+
+In Cyberpunk's graphics settings:
+
+- **DLSS on** (any mode, DLAA included). The add-on takes the frame's depth when the game runs DLSS.
+- **DLSS Frame Generation on.** The game only hands over the picture without its HUD while this is on. The add-on passes the setting on to Streamline as "off", so no frames are generated; the switch just has to be on in the game's menu.
+
+Then play. **F10** switches the warp on and off (a high beep: on, a low one: off). A small counter drawn by ReShade shows the mouse delay with and without the warp, and the fps.
+
+The warp only runs while the mouse turns a first-person camera. The add-on measures, all the time, how far one mouse count turns the game's camera, and warps a frame only while those measurements predict the game's next camera. Whenever they do not (menus, for one), the frame is shown as the game made it. Only the mouse is followed; a controller is not.
+
+Settings are in ReShade's menu (Home), under Add-ons, Frame Warp:
+
+| Setting | What it does |
+|---|---|
+| Frame Warp on (F10) | The whole thing on or off |
+| Movement in the warp | The warp also follows walking, not only turning |
+| Extra frames | Frames a second to show; 0 is off. See below |
+| Draw ahead | 0 is off; 1 draws each frame as far ahead as a frame takes to reach the screen. Page Up / Page Down change it by 0.1 in the game |
+
+The add-on writes what it is doing to `ReShade.log` in the game's folder, in lines that start with `[Frame Warp]`, every five seconds.
+
+## Extra frames
+
+With the slider above 0, the add-on opens a borderless, click-through window of its own over the game's window and shows its pictures there: each of the game's frames as soon as the card has finished it, and then the same frame warped again to wherever the mouse points, as often as you ask for. No new picture of the world is made; only the aim is newer.
+
+What to expect, measured on an RTX 5090 at 2560x1440:
+
+- Each extra frame is one more warp and costs the card about 1 to 2 ms, so the ceiling is roughly 400 a second while turning. Typical play showed 180 to 250.
+- A frame is only shown when the mouse has moved since the last one. The "Shown fps" number counts a moment where nothing moved as a frame too, as any fps counter does.
+- The game's own fps stayed the same in one test (56 to 58 with about 270 shown) and dipped a little in another (about 96 to 90).
+- Edge smear is largest on the extra frames shown late in a game frame's life, because the frame is oldest then. A higher base fps and more draw ahead both shrink it.
+- While the window is shown, each of the game's frames is held back until the card has finished the one before (7 to 8 ms at 57 fps). Without that, showing extra pictures made the game queue its frames about one frame deeper, and they came out more than twice as old. Why it does is not understood yet.
+
+Known problems:
+
+- **RivaTuner Statistics Server (MSI Afterburner's overlay) crashes the game** as soon as extra frames start. Close it first.
+- ReShade's menu and effects are drawn on the game's own frames, which are under the window. Extra frames pause while ReShade's menu is open.
+- Only 8-bit and 10-bit swap chain formats are handled; with any other, extra frames stay off.
+- Borderless or windowed only; exclusive fullscreen has not been tried.
+
+## Other games
+
+Nothing here has been tried outside Cyberpunk 2077. What the add-on relies on:
+
+- Direct3D 12 and NVIDIA Streamline (`sl.interposer.dll`), with the game giving Streamline its camera matrices each frame.
+- The game running DLSS (for the depth buffer) and handing Streamline the picture without its HUD (in Cyberpunk: only with frame generation switched on).
+- A first-person camera turned by the raw mouse.
+- For draw ahead: one function of the game, found by its bytes (`hook_frame_camera` in `src/framewarp.cpp`). In another game it is not found and draw ahead is simply not offered.
+
+## Looking inside
+
+Empty files next to the add-on switch on its own diagnostics; each is described in `src/framewarp.cpp`:
+
+- `framewarp-dump.on`: writes the pictures of one warp (colour, depth, output, mask).
+- `framewarp-trace.on`: a line per frame to `framewarp-trace.csv`.
+- `framewarp-presents.on`: what the game does around its presents, to `framewarp-presents.csv`.
+- `framewarp-selftest.on`: checks of the first frames.
+- `framewarp-layer-test.txt` holding a number: tests of the extra frames (see `g_layer_test`).
+
+## Files
+
+- `src\framewarp.cpp`: the add-on.
+- `src\latewarp.h/.cpp`: the wrapper around NGX feature 15, from reflex2-warp-lab.
+- `scripts\get-frame-warp-file.cmd`, `scripts\frame-warp-file.txt`: the download from THE FINALS.
+- `scripts\fetch-deps.bat`: fetches ReShade's headers, ImGui and the NGX SDK into `deps\`.
+- `build.bat`: the build, with MSVC.
+
+Whether you may ship NVIDIA's DLL with your own software is a question for NVIDIA's licence terms, not this repository.
+
+## Licence
+
+MIT for the files in this repository; see [LICENSE](LICENSE).

@@ -1,0 +1,4101 @@
+// Frame Warp: a ReShade add-on that warps each frame of a game that uses
+// NVIDIA Streamline (DLSS) with NVIDIA's own Reflex 2 Frame Warp runtime
+// (nvngx_latewarp.dll), right before the frame is presented.
+//
+// What it takes from the game, without changing any of it:
+//   - the camera each frame was drawn with (slSetConstants),
+//   - the frame's depth (the buffer tagged as depth, copied on the game's own
+//     command list when the game evaluates DLSS),
+//   - which frame is being presented (the PCL markers),
+//   - the mouse as the game reads it (GetRawInputData).
+// The game does not tell Streamline the next frame's camera before a frame is
+// presented, so where the camera looks at the present is worked out from the
+// mouse: the turn a mouse count makes is measured from the game's own cameras
+// all the time, and a frame is only warped while those measurements predict
+// the game's next camera (the game is in first person and the mouse turns it).
+//
+// The warp turns the picture and, with "Movement in the warp" ticked in the
+// menu, moves it as the camera walked. A pixel the warp cannot fill is
+// NVIDIA's to fill. There is no guard band.
+//
+// Three things here are the add-on's own and not NVIDIA's:
+//
+// Drawing ahead (the menu's slider, or Page Up / Page Down; kept in
+// framewarp-ahead.txt next to the add-on; only in a game whose hand-over of
+// the camera is known: Cyberpunk 2077): the one thing that is changed in the
+// game. The camera the game hands to its renderer is turned on by the turn it
+// made since the frame before, as far as it would go in the time the frame
+// takes to reach the screen. The game's own camera (where it aims and shoots)
+// is not touched. The warp then has only the rest to make up.
+//
+// Extra frames (the menu's slider; 0, off, unless set): the game's newest
+// finished frame is warped again to where the mouse points by then and shown
+// on a window of the add-on's own over the game's, a number of times before
+// the game's next frame. NVIDIA's Frame Warp in THE FINALS warps each frame
+// once. See "Frames of the add-on's own, between the game's" below.
+//
+// Holding the game's frames back while those extra frames are shown: see
+// g_layer_test.
+//
+// F10 switches the warp on and off (a high beep: on, a low one: off).
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#define ImTextureID ImU64
+#include <imgui.h>
+#include <reshade.hpp>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <intrin.h>
+#include <d3dcompiler.h>
+#include <share.h>
+#include <tlhelp32.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "latewarp.h"
+#pragma comment(lib, "gdi32.lib")
+
+using Microsoft::WRL::ComPtr;
+
+// --- Streamline's structures, as its headers (2.x) lay them out ------------
+
+namespace sl
+{
+	struct BaseStructure
+	{
+		BaseStructure *next;
+		GUID type;
+		size_t version;
+	};
+
+	struct FrameToken
+	{
+		virtual operator uint32_t() const = 0;
+	};
+
+	struct ViewportHandle
+	{
+		BaseStructure base;
+		uint32_t value;
+	};
+
+	struct Resource
+	{
+		BaseStructure base;
+		char type;
+		void *native;
+		void *memory;
+		void *view;
+		uint32_t state;
+		uint32_t width;
+		uint32_t height;
+		uint32_t native_format;
+		uint32_t mip_levels;
+		uint32_t array_layers;
+		uint64_t gpu_virtual_address;
+		uint32_t flags;
+		uint32_t usage;
+		uint16_t internal_flags;
+		uint16_t reserved;
+	};
+
+	struct Extent
+	{
+		uint32_t top, left, width, height;
+	};
+
+	struct ResourceTag
+	{
+		BaseStructure base;
+		Resource *resource;
+		uint32_t type;
+		uint32_t lifecycle;
+		Extent extent;
+	};
+
+	struct Constants
+	{
+		BaseStructure base;
+		float camera_view_to_clip[16];
+		float clip_to_camera_view[16];
+		float clip_to_lens_clip[16];
+		float clip_to_prev_clip[16];
+		float prev_clip_to_clip[16];
+		float jitter_offset[2];
+		float mvec_scale[2];
+		float camera_pinhole_offset[2];
+		float camera_pos[3];
+		float camera_up[3];
+		float camera_right[3];
+		float camera_fwd[3];
+		float camera_near;
+		float camera_far;
+		float camera_fov;
+		float camera_aspect_ratio;
+		float motion_vectors_invalid_value;
+		uint8_t depth_inverted;
+		uint8_t camera_motion_included;
+		uint8_t motion_vectors_3d;
+		uint8_t reset;
+		uint8_t orthographic_projection;
+		uint8_t motion_vectors_dilated;
+		uint8_t motion_vectors_jittered;
+		float min_relative_linear_depth_object_separation;
+	};
+
+	const uint32_t FEATURE_DLSS = 0, FEATURE_DLSS_RR = 1001;
+	const uint32_t BUFFER_DEPTH = 0, BUFFER_HUDLESS = 2, BUFFER_UI = 23;
+	const uint32_t VALID_UNTIL_PRESENT = 1;
+	const uint32_t FEATURE_DLSS_G = 1000;
+	const uint32_t MARKER_SIMULATION_START = 0, MARKER_PRESENT_START = 4;
+}
+
+static_assert(sizeof(sl::BaseStructure) == 32, "sl::BaseStructure");
+static_assert(offsetof(sl::Constants, camera_pos) == 32 + 5 * 64 + 24, "sl::Constants");
+static_assert(offsetof(sl::Constants, depth_inverted) == 32 + 5 * 64 + 24 + 48 + 20, "sl::Constants");
+static_assert(offsetof(sl::ResourceTag, type) == 40, "sl::ResourceTag");
+static_assert(offsetof(sl::Resource, state) == 64, "sl::Resource");
+
+// --- Time, log, trace ---------------------------------------------------------
+
+static HMODULE g_module = nullptr;
+static LARGE_INTEGER g_frequency, g_started;
+static CRITICAL_SECTION g_trace_lock;
+static FILE *g_trace = nullptr;
+
+static uint64_t now_us()
+{
+	LARGE_INTEGER now;
+	QueryPerformanceCounter(&now);
+	return static_cast<uint64_t>((now.QuadPart - g_started.QuadPart) * 1000000 / g_frequency.QuadPart);
+}
+
+static void say(const char *format, ...)
+{
+	char text[1400];
+	va_list args;
+	va_start(args, format);
+	_vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
+	va_end(args);
+	reshade::log::message(reshade::log::level::info, text);
+}
+
+void logf(const char *format, ...)
+{
+	char text[1024];
+	va_list args;
+	va_start(args, format);
+	_vsnprintf_s(text, sizeof(text), _TRUNCATE, format, args);
+	va_end(args);
+	reshade::log::message(reshade::log::level::info, text);
+}
+
+// A line of the trace (only written when a file framewarp-trace.on lies
+// next to the add-on): microseconds, then what the event says.
+static void row(const char *format, ...)
+{
+	if (g_trace == nullptr)
+		return;
+	char line[768];
+	int head = _snprintf_s(line, sizeof(line), _TRUNCATE, "%llu,", now_us());
+	va_list args;
+	va_start(args, format);
+	int body = _vsnprintf_s(line + head, sizeof(line) - head - 2, _TRUNCATE, format, args);
+	va_end(args);
+	if (body < 0)
+		body = static_cast<int>(strlen(line + head));
+	line[head + body] = '\n';
+	EnterCriticalSection(&g_trace_lock);
+	fwrite(line, 1, head + body + 1, g_trace);
+	LeaveCriticalSection(&g_trace_lock);
+}
+
+static std::wstring beside(const wchar_t *name)
+{
+	wchar_t path[MAX_PATH] = L"";
+	GetModuleFileNameW(g_module, path, MAX_PATH);
+	wchar_t *slash = wcsrchr(path, L'\\');
+	if (slash != nullptr)
+		slash[name[0] != 0 ? 1 : 0] = 0;
+	return std::wstring(path) + name;
+}
+
+// --- The mouse, as the game reads it ----------------------------------------
+
+static std::atomic<int64_t> g_mouse_x{0}, g_mouse_y{0};
+
+// --- The mouse, as it arrives -------------------------------------------------
+//
+// With Reflex on, the game reads the mouse once a frame, right before it
+// simulates: between then and the present it has read nothing new, though
+// the reports are waiting in its queue. (A reader in another process does not
+// do: Windows hands a background reader the mouse late and in lumps.)
+//
+// So the mouse's raw input is made to arrive at a window of the add-on's, on
+// a thread of its own, which has each report the moment it comes. Each report
+// is kept, and passed on to the game's window as the message the game would
+// have had, with a made-up handle in place of the system's; when the game
+// asks for that handle's data (GetRawInputData), it is given the kept report.
+// The game reads the same reports in the same order as before, and the add-on
+// knows exactly which of them the game has read.
+
+struct Arrived
+{
+	RAWINPUTHEADER header;
+	RAWMOUSE mouse;
+	// The counts of every report up to and including this one.
+	int64_t sum_x, sum_y;
+};
+static const uint64_t ARRIVED = 16384;
+static Arrived g_arrived[ARRIVED];
+// The newest report (they are numbered from 1), and the newest the game has read (or will never be given).
+static std::atomic<uint64_t> g_arrived_count{0}, g_game_took{0};
+// When the newest report came.
+static std::atomic<uint64_t> g_last_report_us{0};
+static std::atomic<bool> g_taken{false};
+static HWND g_mouse_window = nullptr;
+// Where the game asked for the mouse's input (null: the window with the focus), and how.
+static std::atomic<HWND> g_game_mouse_window{nullptr}, g_game_window{nullptr};
+static std::atomic<DWORD> g_game_mouse_flags{0};
+static std::atomic<uint64_t> g_passed_on{0}, g_kept_back{0};
+static const uintptr_t MADE_UP = 0x4657000000000000ull, MADE_UP_MASK = 0xFFFF000000000000ull;
+
+using RegisterRawInputDevicesFn = BOOL WINAPI(PCRAWINPUTDEVICE, UINT, UINT);
+static RegisterRawInputDevicesFn *g_register_raw_input_devices = nullptr;
+
+static void took(uint64_t report)
+{
+	uint64_t before = g_game_took.load(std::memory_order_relaxed);
+	while (before < report && !g_game_took.compare_exchange_weak(before, report))
+	{
+	}
+}
+
+static LRESULT CALLBACK mouse_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
+{
+	if (message == WM_INPUT)
+	{
+		struct
+		{
+			RAWINPUTHEADER header;
+			RAWMOUSE mouse;
+			BYTE more[128];
+		} raw;
+		UINT size = sizeof(raw);
+		if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lparam), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1) &&
+			raw.header.dwType == RIM_TYPEMOUSE)
+		{
+			// On to the game, as it would have had it: while the game has the focus (or always, if it asked for that).
+			HWND to = g_game_mouse_window.load(std::memory_order_relaxed);
+			if (to == nullptr)
+				to = g_game_window.load(std::memory_order_relaxed);
+			bool ours = (g_game_mouse_flags.load(std::memory_order_relaxed) & RIDEV_INPUTSINK) != 0;
+			bool front = false;
+			if (const HWND focus = GetForegroundWindow())
+			{
+				DWORD process = 0;
+				GetWindowThreadProcessId(focus, &process);
+				front = process == GetCurrentProcessId();
+			}
+			// (A report the game is not to have, the mouse being another window's, does not turn its picture either.)
+			const bool passed = to != nullptr && (front || ours);
+			const uint64_t report = g_arrived_count.load(std::memory_order_relaxed) + 1;
+			const Arrived &last = g_arrived[(report - 1) % ARRIVED];
+			Arrived &one = g_arrived[report % ARRIVED];
+			const bool relative = passed && (raw.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0;
+			const int64_t sum_x = last.sum_x + (relative ? raw.mouse.lLastX : 0), sum_y = last.sum_y + (relative ? raw.mouse.lLastY : 0);
+			one.header = raw.header;
+			one.mouse = raw.mouse;
+			one.sum_x = sum_x;
+			one.sum_y = sum_y;
+			g_arrived_count.store(report, std::memory_order_release);
+			if (passed)
+				g_last_report_us.store(now_us(), std::memory_order_relaxed);
+
+			if (passed && PostMessageW(to, WM_INPUT, front ? RIM_INPUT : RIM_INPUTSINK, static_cast<LPARAM>(MADE_UP | report)))
+				g_passed_on++;
+			else
+			{
+				// (Never to be read by the game: not news to it either.)
+				took(report);
+				g_kept_back++;
+			}
+		}
+	}
+	return DefWindowProcW(window, message, wparam, lparam);
+}
+
+static DWORD WINAPI mouse_thread(void *ready)
+{
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+	WNDCLASSW cls = {};
+	cls.lpfnWndProc = mouse_proc;
+	cls.hInstance = g_module;
+	cls.lpszClassName = L"FrameWarpMouse";
+	RegisterClassW(&cls);
+	g_mouse_window = CreateWindowExW(0, cls.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, g_module, nullptr);
+	SetEvent(static_cast<HANDLE>(ready));
+	if (g_mouse_window == nullptr)
+		return 1;
+	MSG message;
+	while (GetMessageW(&message, nullptr, 0, 0) > 0)
+		DispatchMessageW(&message);
+	return 0;
+}
+
+// The registration the game made (or is making) for the mouse, with our
+// window in place of its own. Not for a registration that is not plainly the mouse's.
+static bool ours_instead(RAWINPUTDEVICE &device)
+{
+	const DWORD kind = device.dwFlags & 0x30;
+	if (g_mouse_window == nullptr || device.usUsagePage != 1 || device.usUsage != 2 || (device.dwFlags & RIDEV_REMOVE) != 0 || kind == RIDEV_EXCLUDE ||
+		kind == RIDEV_PAGEONLY)
+		return false;
+	g_game_mouse_flags.store(device.dwFlags);
+	g_game_mouse_window.store(device.hwndTarget);
+	device.dwFlags |= RIDEV_INPUTSINK;
+	device.hwndTarget = g_mouse_window;
+	return true;
+}
+
+static BOOL WINAPI on_register_raw_input_devices(PCRAWINPUTDEVICE devices, UINT count, UINT size)
+{
+	if (devices == nullptr || size != sizeof(RAWINPUTDEVICE) || count == 0 || count > 64)
+		return g_register_raw_input_devices(devices, count, size);
+	RAWINPUTDEVICE mine[64];
+	memcpy(mine, devices, count * sizeof(RAWINPUTDEVICE));
+	bool taking = false, leaving = false;
+	for (UINT i = 0; i < count; i++)
+	{
+		if (mine[i].usUsagePage == 1 && mine[i].usUsage == 2 && (mine[i].dwFlags & RIDEV_REMOVE) != 0)
+			leaving = true;
+		else if (ours_instead(mine[i]))
+			taking = true;
+	}
+	const BOOL done = g_register_raw_input_devices(mine, count, size);
+	if (done && (taking || leaving))
+	{
+		g_taken.store(taking);
+		say("Frame Warp: the game %s the mouse's raw input (flags 0x%lX)%s", taking ? "registered for" : "let go of", g_game_mouse_flags.load(),
+			taking ? "; it arrives at the add-on first" : "");
+	}
+	return done;
+}
+
+// Once: the window, and the mouse if the game has registered for it already.
+static void start_mouse()
+{
+	static bool started = false;
+	if (started)
+		return;
+	started = true;
+	const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+	const HANDLE thread = ready != nullptr ? CreateThread(nullptr, 0, mouse_thread, ready, 0, nullptr) : nullptr;
+	if (thread == nullptr || WaitForSingleObject(ready, 2000) != WAIT_OBJECT_0 || g_mouse_window == nullptr)
+	{
+		say("Frame Warp: no window for the mouse; it is taken as the game reads it");
+		return;
+	}
+	CloseHandle(thread);
+	UINT count = 0;
+	GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE));
+	RAWINPUTDEVICE devices[64];
+	if (count == 0 || count > 64 || GetRegisteredRawInputDevices(devices, &count, sizeof(RAWINPUTDEVICE)) == static_cast<UINT>(-1))
+	{
+		say("Frame Warp: the game has not registered for raw input yet; the mouse is taken over when it does");
+		return;
+	}
+	for (UINT i = 0; i < count; i++)
+	{
+		const DWORD flags = devices[i].dwFlags;
+		if (!ours_instead(devices[i]))
+			continue;
+		if (RegisterRawInputDevices(&devices[i], 1, sizeof(RAWINPUTDEVICE)))
+		{
+			g_taken.store(true);
+			say("Frame Warp: the game had registered for the mouse's raw input (flags 0x%lX); it arrives at the add-on first now", flags);
+		}
+		else
+			say("Frame Warp: the mouse's raw input could not be taken over (error %lu); it is taken as the game reads it", GetLastError());
+		return;
+	}
+	say("Frame Warp: the game has not registered for the mouse's raw input yet; it is taken over when it does");
+}
+
+// --- What is known of each frame ---------------------------------------------
+
+struct Vec3
+{
+	double x, y, z;
+};
+
+static Vec3 vec(const float *v)
+{
+	return {v[0], v[1], v[2]};
+}
+static double dot(const Vec3 &a, const Vec3 &b)
+{
+	return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// A camera's three directions in the world (the world's Z is up).
+struct Axes
+{
+	Vec3 right, up, fwd;
+};
+
+// The camera turned by `heading` about the world's up and then by `pitch`
+// about its own right (radians; the heading is atan2(fwd.y, fwd.x), the
+// pitch asin(fwd.z)).
+static Axes turned(const Axes &a, double heading, double pitch)
+{
+	const double c = std::cos(heading), s = std::sin(heading);
+	const auto about_up = [&](const Vec3 &v) { return Vec3{v.x * c - v.y * s, v.x * s + v.y * c, v.z}; };
+	const Vec3 right = about_up(a.right), up = about_up(a.up), fwd = about_up(a.fwd);
+	const double cp = std::cos(pitch), sp = std::sin(pitch);
+	return {right, {up.x * cp - fwd.x * sp, up.y * cp - fwd.y * sp, up.z * cp - fwd.z * sp},
+		{fwd.x * cp + up.x * sp, fwd.y * cp + up.y * sp, fwd.z * cp + up.z * sp}};
+}
+
+static double heading_of(const Vec3 &fwd)
+{
+	return std::atan2(fwd.y, fwd.x);
+}
+static double pitch_of(const Vec3 &fwd)
+{
+	return std::asin(std::clamp(fwd.z, -1.0, 1.0));
+}
+static double wrapped(double angle)
+{
+	const double pi = 3.14159265358979323846;
+	while (angle > pi)
+		angle -= 2 * pi;
+	while (angle < -pi)
+		angle += 2 * pi;
+	return angle;
+}
+static double between(const Vec3 &a, const Vec3 &b)
+{
+	return std::acos(std::clamp(dot(a, b), -1.0, 1.0));
+}
+
+// World to view for a camera at the origin (the warp turns, it does not
+// move, so both cameras are put there): rows are the world's axes, columns
+// the camera's right, up and forward.
+static void world_to_view(const Axes &a, float out[16])
+{
+	const float m[16] = {
+		static_cast<float>(a.right.x), static_cast<float>(a.up.x), static_cast<float>(a.fwd.x), 0,
+		static_cast<float>(a.right.y), static_cast<float>(a.up.y), static_cast<float>(a.fwd.y), 0,
+		static_cast<float>(a.right.z), static_cast<float>(a.up.z), static_cast<float>(a.fwd.z), 0,
+		0, 0, 0, 1};
+	memcpy(out, m, sizeof(m));
+}
+
+// The same for a camera that stands `at` from where the world is counted from.
+static void world_to_view_at(const Axes &a, const double at[3], float out[16])
+{
+	world_to_view(a, out);
+	out[12] = static_cast<float>(-(at[0] * a.right.x + at[1] * a.right.y + at[2] * a.right.z));
+	out[13] = static_cast<float>(-(at[0] * a.up.x + at[1] * a.up.y + at[2] * a.up.z));
+	out[14] = static_cast<float>(-(at[0] * a.fwd.x + at[1] * a.fwd.y + at[2] * a.fwd.z));
+}
+
+// How far a camera has gone since its frame was simulated, at the speed it had then (for a tenth of a second at most).
+static void displaced(const double velocity[3], uint64_t simulated_us, uint64_t now, double out[3])
+{
+	const double dt = now > simulated_us ? std::min(static_cast<double>(now - simulated_us), 100000.0) : 0.0;
+	for (int i = 0; i < 3; i++)
+		out[i] = velocity[i] * dt;
+}
+
+// A check of the camera's place and of the matrices built from it: the game
+// tells Streamline, with each frame, the matrix from this frame's picture to
+// the one before. The same matrix is built here from the two cameras, and the
+// two are compared by where they put points of the picture (in pixels of a
+// picture 2560 wide), with the camera's place and without it.
+struct Placed
+{
+	uint64_t count = 0;
+	double off_sum = 0, off_most = 0, without_sum = 0, step_sum = 0;
+};
+static Placed g_placed;
+// The camera's place goes into the warp only while that check holds: a score
+// that a frame in agreement raises by one and one out of it lowers by four
+// (0 to 60; in the warp from 30).
+static std::atomic<int> g_place_score{0};
+static const int PLACE_ON = 30, PLACE_MOST = 60;
+struct Frame
+{
+	uint32_t index = 0xFFFFFFFFu;
+	bool has_camera = false, has_mouse = false;
+	Axes axes = {};
+	float view_to_clip[16] = {};
+	float fov = 0;
+	bool depth_inverted = false;
+	// Where the camera stands in the game's world.
+	double pos[3] = {};
+	bool has_pos = false;
+	// The mouse's sums and the time when the game began to simulate the frame.
+	int64_t mouse[2] = {};
+	uint64_t simulated_us = 0;
+	// The newest mouse report the game had read by then (if the mouse arrives at the add-on first).
+	uint64_t game_took = 0;
+	bool taken = false;
+	// Which of our copies holds its depth, and the part of it that counts.
+	int depth = -1;
+	uint32_t depth_size[2] = {};
+	// How far ahead of the game's own camera the frame was drawn (heading and pitch, radians; see "Drawing ahead").
+	double lead[2] = {};
+	bool has_lead = false;
+};
+
+// Everything below is under this lock: the game's threads write, the thread
+// that presents reads.
+static CRITICAL_SECTION g_lock;
+static Frame g_frames[64];
+
+static Frame &frame_for(uint32_t index)
+{
+	Frame &frame = g_frames[index & 63];
+	if (frame.index != index)
+	{
+		frame = Frame{};
+		frame.index = index;
+	}
+	return frame;
+}
+
+// --- How far a mouse count turns the camera, measured ------------------------
+
+// One axis (0: the heading from the mouse's x, 1: the pitch from its y).
+struct Axis
+{
+	// Radians a count, once enough frames agree on it.
+	double per_count = 0;
+	bool known = false;
+	// What the last frames the mouse moved in gave, each on its own.
+	double window[15] = {};
+	int count = 0, next = 0;
+	// Raised by a frame the measure foretold, cut by one it did not; the
+	// axis is warped while it is high.
+	int trust = 0;
+};
+static Axis g_axis[2];
+static const int TRUST_MOST = 24, TRUST_ON = 12, TRUST_CUT = 6;
+
+struct Checks
+{
+	uint64_t told = 0, missed = 0;
+	double off_sum = 0, off_most = 0;
+};
+static Checks g_checks[2];
+
+// How far the camera built from the measures (as the warp builds its own)
+// was from the game's next camera.
+struct Built
+{
+	uint64_t count = 0;
+	double off_sum = 0, off_most = 0;
+};
+static Built g_built;
+
+// The camera turned by `angle` while the game was handed `counts` of the mouse.
+static void measured(int which, double counts, double angle)
+{
+	Axis &axis = g_axis[which];
+	if (counts == 0)
+	{
+		// Turned by something else (a scene, a pad, a vehicle): not the mouse's to foretell.
+		if (std::fabs(angle) > 0.01)
+			axis.trust = std::max(0, axis.trust - TRUST_CUT);
+		return;
+	}
+	if (axis.known)
+	{
+		const double told = axis.per_count * counts, off = std::fabs(angle - told);
+		const bool right = off <= 1.5 * std::fabs(axis.per_count) + 0.1 * std::fabs(told);
+		axis.trust = right ? std::min(TRUST_MOST, axis.trust + 1) : std::max(0, axis.trust - TRUST_CUT);
+		Checks &checks = g_checks[which];
+		checks.told++;
+		checks.missed += right ? 0 : 1;
+		checks.off_sum += off;
+		checks.off_most = std::max(checks.off_most, off);
+	}
+	if (std::fabs(counts) < 6 || std::fabs(counts) > 4000)
+		return;
+	axis.window[axis.next] = angle / counts;
+	axis.next = (axis.next + 1) % 15;
+	axis.count = std::min(15, axis.count + 1);
+	if (axis.count < 8)
+		return;
+	double sorted[15];
+	std::copy(axis.window, axis.window + axis.count, sorted);
+	std::sort(sorted, sorted + axis.count);
+	const double middle = sorted[axis.count / 2];
+	int agree = 0;
+	for (int i = 0; i < axis.count; i++)
+		agree += std::fabs(sorted[i] - middle) <= 0.15 * std::fabs(middle) ? 1 : 0;
+	// (A middle of nothing: the mouse is moving something that is not the camera, a menu's pointer.)
+	if (std::fabs(middle) > 2e-5 && agree * 10 >= axis.count * 6)
+	{
+		axis.per_count = middle;
+		axis.known = true;
+	}
+}
+
+// --- The frame's depth, copied ------------------------------------------------
+
+struct DepthTag
+{
+	ID3D12Resource *texture = nullptr;
+	uint32_t state = 0;
+	uint32_t size[2] = {};
+};
+static DepthTag g_depth_tag;
+
+static ID3D12Device *g_device = nullptr;
+// The device as the game has it: ReShade's wrapper of the one above (and
+// Streamline's of that). ReShade wraps descriptor heaps, and only a command
+// list made through its device takes a wrapped heap; NVIDIA's runtime binds
+// heaps made through the game's device, so the list it records on must be
+// made through that device too.
+static ComPtr<ID3D12Device> g_game_device;
+static ComPtr<ID3D12Resource> g_depth[3];
+static uint64_t g_depth_like[3] = {};
+// Textures no longer used, each kept until lists that may name it have run.
+static std::vector<std::pair<uint64_t, ComPtr<ID3D12Resource>>> g_retired;
+static std::atomic<uint64_t> g_presents{0};
+
+static const D3D12_RESOURCE_STATES REST = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
+static D3D12_RESOURCE_BARRIER transition(ID3D12Resource *resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
+{
+	D3D12_RESOURCE_BARRIER barrier = {};
+	barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+	barrier.Transition.pResource = resource;
+	barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+	barrier.Transition.StateBefore = before;
+	barrier.Transition.StateAfter = after;
+	return barrier;
+}
+
+static ComPtr<ID3D12Resource> texture(DXGI_FORMAT format, uint64_t width, uint32_t height, D3D12_RESOURCE_FLAGS flags)
+{
+	D3D12_HEAP_PROPERTIES heap = {};
+	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+	D3D12_RESOURCE_DESC desc = {};
+	desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	desc.Width = width;
+	desc.Height = height;
+	desc.DepthOrArraySize = 1;
+	desc.MipLevels = 1;
+	desc.Format = format;
+	desc.SampleDesc.Count = 1;
+	desc.Flags = flags;
+	ComPtr<ID3D12Resource> made;
+	if (FAILED(g_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, REST, nullptr, IID_PPV_ARGS(&made))))
+		return nullptr;
+	return made;
+}
+
+static std::atomic<bool> g_on{true}, g_gave_up{false};
+// Whether the camera's going through the world (walking) is in the warp, or its turning alone.
+static std::atomic<bool> g_move{true};
+// A check of the whole path without anyone at the mouse: with a file
+// framewarp-selftest.on next to the add-on, the first frames that have a
+// camera and a depth are warped by a sixth of a degree, whatever the mouse does.
+static int g_selftest = 0;
+static std::atomic<uint64_t> g_depth_copies{0};
+
+// On the game's own list, while the depth is as the game tagged it: the
+// frame's depth is copied into a texture of ours, since the game draws the
+// next frame's over it. (Under the lock.)
+static void copy_depth(uint32_t index, ID3D12GraphicsCommandList *list)
+{
+	const DepthTag tag = g_depth_tag;
+	if (tag.texture == nullptr || g_device == nullptr || list == nullptr)
+		return;
+	const D3D12_RESOURCE_DESC desc = tag.texture->GetDesc();
+	if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || desc.SampleDesc.Count != 1)
+		return;
+	// Read as plain numbers where the format allows a copy into one that is.
+	DXGI_FORMAT format = desc.Format;
+	D3D12_RESOURCE_FLAGS flags = desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+	switch (desc.Format)
+	{
+	case DXGI_FORMAT_R32_TYPELESS:
+	case DXGI_FORMAT_D32_FLOAT:
+	case DXGI_FORMAT_R32_FLOAT:
+		format = DXGI_FORMAT_R32_FLOAT;
+		flags = D3D12_RESOURCE_FLAG_NONE;
+		break;
+	case DXGI_FORMAT_R16_TYPELESS:
+	case DXGI_FORMAT_D16_UNORM:
+	case DXGI_FORMAT_R16_UNORM:
+		format = DXGI_FORMAT_R16_UNORM;
+		flags = D3D12_RESOURCE_FLAG_NONE;
+		break;
+	default:
+		break;
+	}
+	const int slot = static_cast<int>(index % 3);
+	const uint64_t like[3] = {desc.Width, desc.Height, static_cast<uint64_t>(format)};
+	if (memcmp(like, g_depth_like, sizeof(like)) != 0)
+	{
+		for (ComPtr<ID3D12Resource> &old : g_depth)
+			if (old != nullptr)
+				g_retired.emplace_back(g_presents.load() + 600, std::move(old));
+		memcpy(g_depth_like, like, sizeof(like));
+		for (Frame &frame : g_frames)
+			frame.depth = -1;
+	}
+	if (g_depth[slot] == nullptr)
+	{
+		g_depth[slot] = texture(format, desc.Width, desc.Height, flags);
+		if (g_depth[slot] == nullptr)
+			return;
+	}
+	ID3D12Resource *ours = g_depth[slot].Get();
+	const D3D12_RESOURCE_STATES tagged = static_cast<D3D12_RESOURCE_STATES>(tag.state);
+	const bool readable = (tagged & D3D12_RESOURCE_STATE_COPY_SOURCE) != 0;
+	D3D12_RESOURCE_BARRIER to[2] = {transition(ours, REST, D3D12_RESOURCE_STATE_COPY_DEST), transition(tag.texture, tagged, D3D12_RESOURCE_STATE_COPY_SOURCE)};
+	D3D12_RESOURCE_BARRIER from[2] = {transition(ours, D3D12_RESOURCE_STATE_COPY_DEST, REST), transition(tag.texture, D3D12_RESOURCE_STATE_COPY_SOURCE, tagged)};
+	list->ResourceBarrier(readable ? 1 : 2, to);
+	D3D12_TEXTURE_COPY_LOCATION source = {}, target = {};
+	source.pResource = tag.texture;
+	source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	target.pResource = ours;
+	target.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	list->CopyTextureRegion(&target, 0, 0, 0, &source, nullptr);
+	list->ResourceBarrier(readable ? 1 : 2, from);
+	Frame &frame = frame_for(index);
+	frame.depth = slot;
+	frame.depth_size[0] = tag.size[0] != 0 ? tag.size[0] : static_cast<uint32_t>(desc.Width);
+	frame.depth_size[1] = tag.size[1] != 0 ? tag.size[1] : desc.Height;
+	g_depth_copies.fetch_add(1, std::memory_order_relaxed);
+}
+
+// --- The picture without the HUD, and the HUD ---------------------------------
+//
+// A game that can do DLSS frame generation hands Streamline, while that is
+// switched on, the frame without its HUD and the HUD's own colour and alpha.
+// Those are what NVIDIA's Frame Warp takes to leave the HUD where it is. Each
+// is copied when the game tags it (on the game's list, if it gives one, or
+// at the present if the game says it stays valid until then).
+
+struct Layer
+{
+	ComPtr<ID3D12Resource> copy;
+	// The two copies before this one: the frame on screen may still be warped from its own (see "Frames of the add-on's own").
+	ComPtr<ID3D12Resource> spare[2];
+	uint64_t like[3] = {};
+	// Tagged since the last present, and copied on the game's list already.
+	bool fresh = false, copied = false;
+	// Not copied yet: the game's own texture, and the state it is in.
+	ID3D12Resource *held = nullptr;
+	uint32_t held_state = 0;
+};
+static Layer g_hudless, g_ui;
+static std::atomic<uint64_t> g_layer_copies{0};
+
+// A format a copy can be made in and NVIDIA's runtime can read.
+static DXGI_FORMAT readable(DXGI_FORMAT format)
+{
+	switch (format)
+	{
+	case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+		return DXGI_FORMAT_R8G8B8A8_UNORM;
+	case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+		return DXGI_FORMAT_B8G8R8A8_UNORM;
+	case DXGI_FORMAT_R10G10B10A2_TYPELESS:
+		return DXGI_FORMAT_R10G10B10A2_UNORM;
+	case DXGI_FORMAT_R16G16B16A16_TYPELESS:
+		return DXGI_FORMAT_R16G16B16A16_FLOAT;
+	default:
+		return format;
+	}
+}
+
+// The game's texture into the layer's copy, on `list`. (Under the lock.)
+static bool copy_layer(Layer &layer, ID3D12Resource *from, uint32_t state, ID3D12GraphicsCommandList *list)
+{
+	if (from == nullptr || g_device == nullptr || list == nullptr)
+		return false;
+	const D3D12_RESOURCE_DESC desc = from->GetDesc();
+	if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || desc.SampleDesc.Count != 1)
+		return false;
+	const DXGI_FORMAT format = readable(desc.Format);
+	const uint64_t like[3] = {desc.Width, desc.Height, static_cast<uint64_t>(format)};
+	if (memcmp(like, layer.like, sizeof(like)) != 0)
+		for (ComPtr<ID3D12Resource> *old : {std::addressof(layer.copy), std::addressof(layer.spare[0]), std::addressof(layer.spare[1])})
+			if (*old != nullptr)
+				g_retired.emplace_back(g_presents.load() + 600, std::move(*old));
+	std::swap(layer.copy, layer.spare[0]);
+	std::swap(layer.spare[0], layer.spare[1]);
+	if (memcmp(like, layer.like, sizeof(like)) != 0 || layer.copy == nullptr)
+	{
+		layer.copy = texture(format, desc.Width, desc.Height, D3D12_RESOURCE_FLAG_NONE);
+		if (layer.copy == nullptr)
+			return false;
+		memcpy(layer.like, like, sizeof(like));
+	}
+	const D3D12_RESOURCE_STATES tagged = static_cast<D3D12_RESOURCE_STATES>(state);
+	const bool as_it_is = (tagged & D3D12_RESOURCE_STATE_COPY_SOURCE) != 0;
+	D3D12_RESOURCE_BARRIER to[2] = {transition(layer.copy.Get(), REST, D3D12_RESOURCE_STATE_COPY_DEST), transition(from, tagged, D3D12_RESOURCE_STATE_COPY_SOURCE)};
+	D3D12_RESOURCE_BARRIER back[2] = {transition(layer.copy.Get(), D3D12_RESOURCE_STATE_COPY_DEST, REST), transition(from, D3D12_RESOURCE_STATE_COPY_SOURCE, tagged)};
+	list->ResourceBarrier(as_it_is ? 1 : 2, to);
+	D3D12_TEXTURE_COPY_LOCATION source = {}, target = {};
+	source.pResource = from;
+	source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	target.pResource = layer.copy.Get();
+	target.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+	list->CopyTextureRegion(&target, 0, 0, 0, &source, nullptr);
+	list->ResourceBarrier(as_it_is ? 1 : 2, back);
+	g_layer_copies.fetch_add(1, std::memory_order_relaxed);
+	return true;
+}
+
+// --- The game's calls into Streamline ---------------------------------------
+
+using SetConstants = uint32_t(const sl::Constants &, const sl::FrameToken &, const sl::ViewportHandle &);
+using SetTag = uint32_t(const sl::ViewportHandle &, const sl::ResourceTag *, uint32_t, void *);
+using EvaluateFeature = uint32_t(uint32_t, const sl::FrameToken &, const sl::BaseStructure **, uint32_t, void *);
+using GetFeatureFunction = uint32_t(uint32_t, const char *, void *&);
+using SetMarker = uint32_t(uint32_t, const sl::FrameToken &);
+using GetRawInputDataFn = UINT WINAPI(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
+
+static SetConstants *g_set_constants = nullptr;
+static SetTag *g_set_tag = nullptr;
+static EvaluateFeature *g_evaluate_feature = nullptr;
+static GetFeatureFunction *g_get_feature_function = nullptr;
+static SetMarker *g_reflex_set_marker = nullptr, *g_pcl_set_marker = nullptr;
+static GetRawInputDataFn *g_get_raw_input_data = nullptr;
+
+static std::atomic<uint32_t> g_presenting{0xFFFFFFFFu};
+static std::atomic<uint64_t> g_cameras{0};
+
+// --- Drawing ahead -----------------------------------------------------------
+
+// NVIDIA's part: a frame drawn with the camera where it is foretold to be,
+// by the speed it had (slReflexGetPredictedCameraData: the turn since the
+// frame before, made once more), so that the warp has less to make up.
+// Ours: where that is put into a game that does not ask for it, and how far
+// ahead (NVIDIA's goes one frame ahead; here it is a share of the time a frame
+// is measured to take to the screen, from framewarp-ahead.txt: 1 is all of
+// it, 0 or no file none).
+//
+// Cyberpunk 2077 (2.x) hands its camera to the frame it is about to draw in
+// one function, once a frame, on its main thread: f(frame, camera) copies the
+// camera to frame + 0x330; the turn is a quaternion (x, y, z, w) at + 0x10
+// of it, the camera's x being its right, y its forward and z its up. That
+// copy is turned; the camera it was copied from is the game's own and is left.
+static std::atomic<float> g_ahead_share{0};
+static std::atomic<uint64_t> g_game_delay_us{0}, g_able_us{0};
+using SetFrameCamera = void *(void *, void *);
+static SetFrameCamera *g_set_frame_camera = nullptr;
+
+// Each camera handed over: as it is drawn, and how far that is ahead of the game's own. (Under g_lock.)
+struct Handed
+{
+	Axes drawn = {};
+	double lead[2] = {};
+};
+static Handed g_handed[16];
+static uint64_t g_handed_count = 0;
+struct Ahead
+{
+	uint64_t handed = 0, turned = 0, found = 0, lost = 0;
+	double sum = 0, most = 0;
+};
+static Ahead g_ahead;
+
+static void spun(const double q[4], const double v[3], double out[3])
+{
+	const double t[3] = {2 * (q[1] * v[2] - q[2] * v[1]), 2 * (q[2] * v[0] - q[0] * v[2]), 2 * (q[0] * v[1] - q[1] * v[0])};
+	out[0] = v[0] + q[3] * t[0] + (q[1] * t[2] - q[2] * t[1]);
+	out[1] = v[1] + q[3] * t[1] + (q[2] * t[0] - q[0] * t[2]);
+	out[2] = v[2] + q[3] * t[2] + (q[0] * t[1] - q[1] * t[0]);
+}
+static Axes axes_of(const double q[4])
+{
+	const double x[3] = {1, 0, 0}, y[3] = {0, 1, 0}, z[3] = {0, 0, 1};
+	double right[3], fwd[3], up[3];
+	spun(q, x, right);
+	spun(q, y, fwd);
+	spun(q, z, up);
+	return {{right[0], right[1], right[2]}, {up[0], up[1], up[2]}, {fwd[0], fwd[1], fwd[2]}};
+}
+// a * b
+static void times(const double a[4], const double b[4], double out[4])
+{
+	out[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+	out[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+	out[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+	out[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+
+static void *on_set_frame_camera(void *frame, void *camera)
+{
+	void *const result = g_set_frame_camera(frame, camera);
+	float *const stored = reinterpret_cast<float *>(static_cast<uint8_t *>(frame) + 0x340);
+	const double q[4] = {stored[0], stored[1], stored[2], stored[3]};
+	const double length = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+	if (!(std::fabs(length - 1) < 0.01))
+		return result;
+	const uint64_t now = now_us();
+	const Axes own = axes_of(q);
+	const double steepest = 1.4, heading = heading_of(own.fwd), pitch = pitch_of(own.fwd);
+	// (Not while it leans or looks straight up or down: the heading and the pitch are not the whole of it then.)
+	const bool level = std::fabs(own.right.z) < 0.02 && std::fabs(pitch) < steepest;
+	// The game's own camera at the hand-over before (this thread's alone).
+	static double last_heading = 0, last_pitch = 0;
+	static uint64_t last_us = 0;
+	static bool last_level = false;
+	const double share = g_ahead_share.load(std::memory_order_relaxed), delay = static_cast<double>(g_game_delay_us.load(std::memory_order_relaxed));
+	const double dt = static_cast<double>(now - last_us);
+	double lead[2] = {};
+	EnterCriticalSection(&g_lock);
+	// Only while the warp is at work and knows where the mouse points: it has to make up for what is done here.
+	const bool told = g_axis[0].known && g_axis[1].known && g_axis[0].trust >= TRUST_ON && g_axis[1].trust >= TRUST_ON;
+	if (share > 0 && level && last_level && told && g_on.load() && !g_gave_up.load() && now - g_able_us.load(std::memory_order_relaxed) < 250000 &&
+		dt >= 2000 && dt <= 100000 && delay >= 1000 && delay <= 100000)
+	{
+		const double far_ahead = share * delay / dt, most = 0.35;
+		lead[0] = std::clamp(wrapped(heading - last_heading) * far_ahead, -most, most);
+		lead[1] = std::clamp((pitch - last_pitch) * far_ahead, -most, most);
+		lead[1] = std::clamp(pitch + lead[1], -steepest, steepest) - pitch;
+		if (std::fabs(lead[0]) < 1e-6 && std::fabs(lead[1]) < 1e-6)
+			lead[0] = lead[1] = 0;
+	}
+	Handed &handed = g_handed[g_handed_count++ % 16];
+	handed.drawn = own;
+	handed.lead[0] = lead[0];
+	handed.lead[1] = lead[1];
+	g_ahead.handed++;
+	if (lead[0] != 0 || lead[1] != 0)
+	{
+		// About the world's up by the heading, about the camera's own right by the pitch (as `turned` does).
+		const double about_up[4] = {0, 0, std::sin(lead[0] / 2), std::cos(lead[0] / 2)}, about_right[4] = {std::sin(lead[1] / 2), 0, 0, std::cos(lead[1] / 2)};
+		double half[4], whole[4];
+		times(about_up, q, half);
+		times(half, about_right, whole);
+		for (int i = 0; i < 4; i++)
+			stored[i] = static_cast<float>(whole[i]);
+		const double written[4] = {stored[0], stored[1], stored[2], stored[3]};
+		handed.drawn = axes_of(written);
+		const double by = between(own.fwd, handed.drawn.fwd);
+		g_ahead.turned++;
+		g_ahead.sum += by;
+		g_ahead.most = std::max(g_ahead.most, by);
+	}
+	LeaveCriticalSection(&g_lock);
+	last_heading = heading;
+	last_pitch = pitch;
+	last_us = now;
+	last_level = level;
+	return result;
+}
+
+// How far ahead, set from ReShade's menu or the keys: kept in the file, which is read again a few times a second.
+static const float AHEAD_MOST = 3.0f;
+static void set_ahead(float share)
+{
+	char text[16];
+	snprintf(text, sizeof(text), "%.2f", std::clamp(share, 0.0f, AHEAD_MOST));
+	share = g_set_frame_camera != nullptr ? strtof(text, nullptr) : 0.0f;
+	if (FILE *file = _wfsopen(beside(L"framewarp-ahead.txt").c_str(), L"wb", _SH_DENYNO))
+	{
+		fputs(text, file);
+		fclose(file);
+	}
+	if (g_ahead_share.exchange(share) != share)
+		say("Frame Warp: frames are drawn %.2f of their time to the screen ahead (0: not at all)", share);
+}
+
+// The game's function is found by its first instructions (once in the whole
+// program, or it is left alone), and made to begin with a jump to ours; ours
+// calls a copy of those instructions that jumps back into the rest.
+static void hook_frame_camera()
+{
+	static bool tried = false;
+	if (tried)
+		return;
+	tried = true;
+	static const uint8_t first[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x40, 0x48, 0x8B, 0xD9, 0x48, 0x81, 0xC1, 0x30, 0x03, 0x00, 0x00, 0xE8};
+	static const uint8_t after[] = {0x48, 0x8B, 0x93, 0xB8, 0x06, 0x00, 0x00, 0x48, 0x85, 0xD2};
+	const size_t whole = sizeof(first) + 4 + sizeof(after), moved = 16;
+	const auto base = reinterpret_cast<uint8_t *>(GetModuleHandleW(nullptr));
+	const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return;
+	const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+	const IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(nt);
+	uint8_t *target = nullptr;
+	int found = 0;
+	for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; i++, section++)
+	{
+		if ((section->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0 || section->Misc.VirtualSize < whole)
+			continue;
+		uint8_t *const begin = base + section->VirtualAddress, *const end = begin + section->Misc.VirtualSize - whole;
+		for (uint8_t *at = begin; at <= end; at++)
+		{
+			at = static_cast<uint8_t *>(memchr(at, first[0], end - at + 1));
+			if (at == nullptr)
+				break;
+			if (memcmp(at, first, sizeof(first)) == 0 && memcmp(at + sizeof(first) + 4, after, sizeof(after)) == 0)
+			{
+				target = at;
+				found++;
+			}
+		}
+	}
+	if (found != 1)
+	{
+		say("Frame Warp: this game's hand-over of its camera is not known (%d places like Cyberpunk 2077's): no drawing ahead", found);
+		return;
+	}
+	auto *const copy = static_cast<uint8_t *>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+	if (copy == nullptr)
+		return;
+	const uint8_t jump[6] = {0xFF, 0x25, 0, 0, 0, 0};
+	const void *const back = target + moved, *const ours = reinterpret_cast<void *>(&on_set_frame_camera);
+	memcpy(copy, target, moved);
+	memcpy(copy + moved, jump, 6);
+	memcpy(copy + moved + 6, &back, 8);
+	g_set_frame_camera = reinterpret_cast<SetFrameCamera *>(copy);
+	uint8_t begins[16];
+	memcpy(begins, jump, 6);
+	memcpy(begins + 6, &ours, 8);
+	begins[14] = begins[15] = 0x90;
+	// The other threads stand still meanwhile, and none of them is inside those instructions.
+	static HANDLE threads[1024];
+	int count = 0;
+	const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+	if (all != INVALID_HANDLE_VALUE)
+	{
+		THREADENTRY32 entry = {sizeof(entry)};
+		for (BOOL more = Thread32First(all, &entry); more && count < 1024; more = Thread32Next(all, &entry))
+			if (entry.th32OwnerProcessID == GetCurrentProcessId() && entry.th32ThreadID != GetCurrentThreadId())
+				if (const HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, entry.th32ThreadID))
+					threads[count++] = thread;
+		CloseHandle(all);
+	}
+	bool clear = true, written = false;
+	for (int i = 0; i < count; i++)
+		SuspendThread(threads[i]);
+	for (int i = 0; i < count && clear; i++)
+	{
+		CONTEXT context;
+		context.ContextFlags = CONTEXT_CONTROL;
+		if (GetThreadContext(threads[i], &context))
+			clear = !(context.Rip >= reinterpret_cast<uintptr_t>(target) && context.Rip < reinterpret_cast<uintptr_t>(target) + moved);
+	}
+	DWORD protection = 0;
+	if (clear && VirtualProtect(target, moved, PAGE_EXECUTE_READWRITE, &protection))
+	{
+		memcpy(target, begins, moved);
+		VirtualProtect(target, moved, protection, &protection);
+		FlushInstructionCache(GetCurrentProcess(), target, moved);
+		written = true;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		ResumeThread(threads[i]);
+		CloseHandle(threads[i]);
+	}
+	say("Frame Warp: the game's hand-over of its camera to the frame it draws (Cyberpunk 2077's, at +0x%llX) %s", static_cast<unsigned long long>(target - base),
+		written ? "now passes through the add-on: frames can be drawn ahead (framewarp-ahead.txt)" : "could not be changed: no drawing ahead");
+}
+
+static uint32_t on_set_constants(const sl::Constants &c, const sl::FrameToken &token, const sl::ViewportHandle &viewport)
+{
+	const uint32_t index = static_cast<uint32_t>(token);
+	bool sound = true;
+	for (int i = 0; i < 3; i++)
+		sound = sound && std::isfinite(c.camera_right[i]) && std::isfinite(c.camera_up[i]) && std::isfinite(c.camera_fwd[i]);
+	const Axes axes = {vec(c.camera_right), vec(c.camera_up), vec(c.camera_fwd)};
+	sound = sound && std::fabs(dot(axes.fwd, axes.fwd) - 1) < 0.01 && std::fabs(dot(axes.right, axes.right) - 1) < 0.01 && c.orthographic_projection != 1;
+	EnterCriticalSection(&g_lock);
+	Frame &frame = frame_for(index);
+	frame.has_camera = sound;
+	frame.axes = axes;
+	memcpy(frame.view_to_clip, c.camera_view_to_clip, sizeof(frame.view_to_clip));
+	frame.fov = c.camera_fov;
+	frame.depth_inverted = c.depth_inverted == 1;
+	frame.has_pos = sound;
+	for (int i = 0; i < 3; i++)
+	{
+		frame.pos[i] = c.camera_pos[i];
+		frame.has_pos = frame.has_pos && std::isfinite(c.camera_pos[i]);
+	}
+	{
+		const Frame &last = g_frames[(index - 1) & 63];
+		const double step[3] = {last.pos[0] - frame.pos[0], last.pos[1] - frame.pos[1], last.pos[2] - frame.pos[2]};
+		const double far_off = std::sqrt(step[0] * step[0] + step[1] * step[1] + step[2] * step[2]);
+		if (frame.has_pos && last.index == index - 1 && last.has_camera && last.has_pos && far_off > 0.01 && far_off < 3 && c.camera_view_to_clip[11] == 1)
+		{
+			const double none[3] = {};
+			float here[16], there[16], there_without[16], with[32], without[32];
+			world_to_view(axes, here);
+			world_to_view_at(last.axes, step, there);
+			world_to_view_at(last.axes, none, there_without);
+			Latewarp::buildMatrixBuffer(with, here, c.camera_view_to_clip, there, last.view_to_clip);
+			Latewarp::buildMatrixBuffer(without, here, c.camera_view_to_clip, there_without, last.view_to_clip);
+			double off = 0, off_without = 0;
+			for (int n = 0; n < 8; n++)
+			{
+				// Four points of the picture, 2 and 20 metres away.
+				const double z = n < 4 ? 2.0 : 20.0;
+				const double point[4] = {(n & 1) ? 0.7 : -0.7, (n & 2) ? 0.7 : -0.7, c.camera_view_to_clip[10] + c.camera_view_to_clip[14] / z, 1.0};
+				double put[3][2];
+				const float *const by[3] = {c.clip_to_prev_clip, with, without};
+				for (int m = 0; m < 3; m++)
+				{
+					double out[4];
+					for (int k = 0; k < 4; k++)
+						out[k] = point[0] * by[m][k] + point[1] * by[m][4 + k] + point[2] * by[m][8 + k] + point[3] * by[m][12 + k];
+					put[m][0] = out[0] / out[3] * 1280.0;
+					put[m][1] = out[1] / out[3] * 1280.0;
+				}
+				off = std::max(off, std::hypot(put[1][0] - put[0][0], put[1][1] - put[0][1]));
+				off_without = std::max(off_without, std::hypot(put[2][0] - put[0][0], put[2][1] - put[0][1]));
+			}
+			if (std::isfinite(off) && std::isfinite(off_without))
+			{
+				g_placed.count++;
+				g_placed.off_sum += off;
+				g_placed.off_most = std::max(g_placed.off_most, off);
+				g_placed.without_sum += off_without;
+				g_placed.step_sum += far_off;
+				// (In agreement: within two pixels and a third of what the camera's place makes.)
+				if (off_without > 3.0)
+					g_place_score.store(std::clamp(g_place_score.load() + (off < 2.0 + 0.3 * off_without ? 1 : -4), 0, PLACE_MOST));
+			}
+		}
+	}
+	// Which hand-over this camera is: how far ahead of the game's own it was drawn.
+	frame.has_lead = false;
+	frame.lead[0] = frame.lead[1] = 0;
+	for (uint64_t n = 0; sound && n < 16 && n < g_handed_count; n++)
+	{
+		const Handed &handed = g_handed[(g_handed_count - 1 - n) % 16];
+		const auto apart = [](const Vec3 &a, const Vec3 &b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); };
+		if (apart(handed.drawn.fwd, axes.fwd) < 5e-5 && apart(handed.drawn.right, axes.right) < 5e-5)
+		{
+			frame.has_lead = true;
+			frame.lead[0] = handed.lead[0];
+			frame.lead[1] = handed.lead[1];
+			break;
+		}
+	}
+	if (sound && g_handed_count != 0)
+		(frame.has_lead ? g_ahead.found : g_ahead.lost)++;
+	// What the mouse did between the frame before and this one, against what the camera did.
+	const Frame &before = g_frames[(index - 1) & 63];
+	if (sound && before.index == index - 1 && before.has_camera && before.has_mouse && frame.has_mouse && before.fov == frame.fov)
+	{
+		const double counts[2] = {static_cast<double>(frame.mouse[0] - before.mouse[0]), static_cast<double>(frame.mouse[1] - before.mouse[1])};
+		// (The game's own cameras: without what the two frames were drawn ahead by.)
+		const double led[2] = {frame.lead[0] - before.lead[0], frame.lead[1] - before.lead[1]};
+		measured(0, counts[0], wrapped(heading_of(axes.fwd) - heading_of(before.axes.fwd) - led[0]));
+		measured(1, counts[1], pitch_of(axes.fwd) - pitch_of(before.axes.fwd) - led[1]);
+		if (g_axis[0].known && g_axis[1].known && (counts[0] != 0 || counts[1] != 0))
+		{
+			const Axes told = turned(before.axes, g_axis[0].per_count * counts[0] + led[0], g_axis[1].per_count * counts[1] + led[1]);
+			const double off = std::max(between(told.fwd, axes.fwd), between(told.right, axes.right));
+			g_built.count++;
+			g_built.off_sum += off;
+			g_built.off_most = std::max(g_built.off_most, off);
+		}
+	}
+	LeaveCriticalSection(&g_lock);
+	g_cameras.fetch_add(1, std::memory_order_relaxed);
+	row("camera,%u,%.7f,%.7f,%.7f,%.5f,%lld,%lld", index, c.camera_fwd[0], c.camera_fwd[1], c.camera_fwd[2], c.camera_fov, g_mouse_x.load(), g_mouse_y.load());
+	return g_set_constants(c, token, viewport);
+}
+
+static uint32_t on_set_tag(const sl::ViewportHandle &viewport, const sl::ResourceTag *tags, uint32_t count, void *list)
+{
+	for (uint32_t i = 0; tags != nullptr && i < count; i++)
+	{
+		const sl::ResourceTag &one = tags[i];
+		ID3D12Resource *const native = one.resource != nullptr ? static_cast<ID3D12Resource *>(one.resource->native) : nullptr;
+		// What the game tags, for the log: each kind once, and again when it changes how.
+		static uint32_t said[64] = {};
+		const uint32_t how = 1 + (native != nullptr ? 2 : 0) + (list != nullptr ? 4 : 0) + one.lifecycle * 8;
+		if (one.type < 64 && said[one.type] != how)
+		{
+			said[one.type] = how;
+			if (native != nullptr)
+			{
+				const D3D12_RESOURCE_DESC desc = native->GetDesc();
+				say("Frame Warp: the game tags buffer type %u: %llux%u format %u, state 0x%X, part %ux%u, lifecycle %u, %s", one.type, desc.Width, desc.Height,
+					static_cast<uint32_t>(desc.Format), one.resource->state, one.extent.width, one.extent.height, one.lifecycle,
+					list != nullptr ? "with a command list" : "without a command list");
+			}
+			else
+				say("Frame Warp: the game tags buffer type %u as nothing", one.type);
+		}
+		if (one.type == sl::BUFFER_HUDLESS || one.type == sl::BUFFER_UI)
+		{
+			EnterCriticalSection(&g_lock);
+			Layer &layer = one.type == sl::BUFFER_HUDLESS ? g_hudless : g_ui;
+			layer.fresh = layer.copied = false;
+			layer.held = nullptr;
+			// (Kept by the game until the present: copied then, when it surely holds the frame. Otherwise now.)
+			if (native != nullptr && one.lifecycle != sl::VALID_UNTIL_PRESENT && list != nullptr)
+				layer.fresh = layer.copied = copy_layer(layer, native, one.resource->state, static_cast<ID3D12GraphicsCommandList *>(list));
+			else if (native != nullptr && one.lifecycle == sl::VALID_UNTIL_PRESENT)
+			{
+				layer.fresh = true;
+				layer.held = native;
+				layer.held_state = one.resource->state;
+			}
+			LeaveCriticalSection(&g_lock);
+		}
+		if (tags[i].type != sl::BUFFER_DEPTH)
+			continue;
+		DepthTag tag;
+		if (tags[i].resource != nullptr && tags[i].resource->native != nullptr)
+		{
+			tag.texture = static_cast<ID3D12Resource *>(tags[i].resource->native);
+			tag.state = tags[i].resource->state;
+			tag.size[0] = tags[i].extent.width;
+			tag.size[1] = tags[i].extent.height;
+		}
+		EnterCriticalSection(&g_lock);
+		g_depth_tag = tag;
+		LeaveCriticalSection(&g_lock);
+	}
+	return g_set_tag(viewport, tags, count, list);
+}
+
+static uint32_t on_evaluate_feature(uint32_t feature, const sl::FrameToken &token, const sl::BaseStructure **inputs, uint32_t count, void *list)
+{
+	if ((feature == sl::FEATURE_DLSS || feature == sl::FEATURE_DLSS_RR) && list != nullptr && g_on.load() && !g_gave_up.load())
+	{
+		const uint32_t index = static_cast<uint32_t>(token);
+		EnterCriticalSection(&g_lock);
+		if (g_game_device == nullptr)
+			static_cast<ID3D12GraphicsCommandList *>(list)->GetDevice(IID_PPV_ARGS(&g_game_device));
+		if (frame_for(index).depth < 0)
+			copy_depth(index, static_cast<ID3D12GraphicsCommandList *>(list));
+		LeaveCriticalSection(&g_lock);
+	}
+	return g_evaluate_feature(feature, token, inputs, count, list);
+}
+
+static void marked(uint32_t marker, const sl::FrameToken &token)
+{
+	const uint32_t index = static_cast<uint32_t>(token);
+	if (marker == sl::MARKER_SIMULATION_START)
+	{
+		const uint64_t now = now_us();
+		EnterCriticalSection(&g_lock);
+		Frame &frame = frame_for(index);
+		frame.mouse[0] = g_mouse_x.load(std::memory_order_relaxed);
+		frame.mouse[1] = g_mouse_y.load(std::memory_order_relaxed);
+		frame.game_took = g_game_took.load(std::memory_order_acquire);
+		frame.taken = g_taken.load(std::memory_order_relaxed);
+		frame.simulated_us = now;
+		frame.has_mouse = true;
+		LeaveCriticalSection(&g_lock);
+	}
+	else if (marker == sl::MARKER_PRESENT_START)
+	{
+		g_presenting.store(index, std::memory_order_relaxed);
+	}
+}
+
+static uint32_t on_reflex_set_marker(uint32_t marker, const sl::FrameToken &token)
+{
+	marked(marker, token);
+	return g_reflex_set_marker(marker, token);
+}
+
+static uint32_t on_pcl_set_marker(uint32_t marker, const sl::FrameToken &token)
+{
+	marked(marker, token);
+	return g_pcl_set_marker(marker, token);
+}
+
+// The game hands over the frame without its HUD only while its DLSS frame
+// generation is switched on. Frame generation itself is not wanted (the warp
+// is of the frames the game draws): what the game asks for is passed on to
+// Streamline as "off", and the game goes on tagging.
+using DlssgSetOptions = uint32_t(const sl::ViewportHandle &, const sl::BaseStructure &);
+static DlssgSetOptions *g_dlssg_set_options = nullptr;
+static std::atomic<uint32_t> g_dlssg_asked{0};
+
+static uint32_t on_dlssg_set_options(const sl::ViewportHandle &viewport, const sl::BaseStructure &options)
+{
+	// (sl::DLSSGOptions: its mode comes first, 0 off, 1 on, 2 auto.)
+	uint32_t *const mode = reinterpret_cast<uint32_t *>(const_cast<char *>(reinterpret_cast<const char *>(&options)) + sizeof(sl::BaseStructure));
+	const uint32_t asked = *mode;
+	const bool news = g_dlssg_asked.exchange(asked) != asked;
+	if (asked == 0)
+	{
+		if (news)
+			say("Frame Warp: the game switched its DLSS frame generation off; it no longer hands over the frame without the HUD");
+		return g_dlssg_set_options(viewport, options);
+	}
+	MEMORY_BASIC_INFORMATION memory = {};
+	if (VirtualQuery(mode, &memory, sizeof(memory)) == 0 || (memory.Protect & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE)) == 0)
+	{
+		if (news)
+			say("Frame Warp: the game switched its DLSS frame generation on (mode %u) and that could not be passed on as off: frames are generated", asked);
+		return g_dlssg_set_options(viewport, options);
+	}
+	if (news)
+		say("Frame Warp: the game switched its DLSS frame generation on (mode %u); passed on to Streamline as off, no frames are generated", asked);
+	*mode = 0;
+	const uint32_t result = g_dlssg_set_options(viewport, options);
+	*mode = asked;
+	return result;
+}
+
+// What the game asks Streamline about its features, for the log (each answer once, and again when it changes).
+using IsFeatureSupported = uint32_t(uint32_t, const void *);
+using IsFeatureLoaded = uint32_t(uint32_t, bool &);
+using SetFeatureLoaded = uint32_t(uint32_t, bool);
+static IsFeatureSupported *g_is_feature_supported = nullptr;
+static IsFeatureLoaded *g_is_feature_loaded = nullptr;
+static SetFeatureLoaded *g_set_feature_loaded = nullptr;
+
+static bool news_of(uint32_t feature, int what, uint32_t answer)
+{
+	static std::atomic<uint32_t> last[3][8];
+	const uint32_t features[8] = {0, 1, 3, 4, 1000, 1001, 1002, 1003};
+	for (int i = 0; i < 8; i++)
+		if (features[i] == feature)
+			return last[what][i].exchange(answer + 1) != answer + 1;
+	return false;
+}
+
+static uint32_t on_is_feature_supported(uint32_t feature, const void *adapter)
+{
+	const uint32_t result = g_is_feature_supported(feature, adapter);
+	if (news_of(feature, 0, result))
+		say("Frame Warp: the game asked whether feature %u is supported: result %u (0 is yes)", feature, result);
+	return result;
+}
+
+static uint32_t on_is_feature_loaded(uint32_t feature, bool &loaded)
+{
+	const uint32_t result = g_is_feature_loaded(feature, loaded);
+	if (news_of(feature, 1, result * 2 + (loaded ? 1 : 0)))
+		say("Frame Warp: the game asked whether feature %u is loaded: %s (result %u)", feature, loaded ? "yes" : "no", result);
+	return result;
+}
+
+static uint32_t on_set_feature_loaded(uint32_t feature, bool loaded)
+{
+	const uint32_t result = g_set_feature_loaded(feature, loaded);
+	if (news_of(feature, 2, result * 2 + (loaded ? 1 : 0)))
+		say("Frame Warp: the game %s feature %u (result %u)", loaded ? "loaded" : "unloaded", feature, result);
+	return result;
+}
+
+static uint32_t on_get_feature_function(uint32_t feature, const char *name, void *&function)
+{
+	const uint32_t result = g_get_feature_function(feature, name, function);
+	if (name != nullptr && (feature == sl::FEATURE_DLSS_G || result != 0))
+	{
+		// (Each of a feature's functions once per answer.)
+		static char said[32][48];
+		static uint32_t said_result[32];
+		static std::atomic<int> count{0};
+		bool told = false;
+		const int known = count.load();
+		for (int i = 0; i < known && !told; i++)
+			told = strncmp(said[i], name, 47) == 0 && said_result[i] == result;
+		if (!told && known < 32)
+		{
+			strncpy_s(said[known], name, 47);
+			said_result[known] = result;
+			count.store(known + 1);
+			say("Frame Warp: the game asked for function %s of feature %u: result %u (0 is given, 31 is feature missing)", name, feature, result);
+		}
+	}
+	if (result != 0 || name == nullptr || function == nullptr)
+		return result;
+	if (feature == sl::FEATURE_DLSS_G && strcmp(name, "slDLSSGSetOptions") == 0)
+	{
+		if (function != reinterpret_cast<void *>(&on_dlssg_set_options))
+			g_dlssg_set_options = reinterpret_cast<DlssgSetOptions *>(function);
+		function = reinterpret_cast<void *>(&on_dlssg_set_options);
+		return result;
+	}
+	const struct
+	{
+		const char *name;
+		SetMarker **real;
+		SetMarker *ours;
+	} wrapped[] = {{"slReflexSetMarker", &g_reflex_set_marker, &on_reflex_set_marker}, {"slPCLSetMarker", &g_pcl_set_marker, &on_pcl_set_marker}};
+	for (const auto &one : wrapped)
+	{
+		if (strcmp(name, one.name) != 0)
+			continue;
+		if (function != reinterpret_cast<void *>(one.ours))
+			*one.real = reinterpret_cast<SetMarker *>(function);
+		function = reinterpret_cast<void *>(one.ours);
+	}
+	return result;
+}
+
+static UINT WINAPI on_get_raw_input_data(HRAWINPUT input, UINT command, LPVOID data, PUINT size, UINT header_size)
+{
+	// A report of ours, passed on to the game under a made-up handle.
+	if ((reinterpret_cast<uintptr_t>(input) & MADE_UP_MASK) == MADE_UP)
+	{
+		const uint64_t report = reinterpret_cast<uintptr_t>(input) & ~MADE_UP_MASK, newest = g_arrived_count.load(std::memory_order_acquire);
+		const UINT whole = command == RID_HEADER ? sizeof(RAWINPUTHEADER) : sizeof(RAWINPUTHEADER) + sizeof(RAWMOUSE);
+		if (report == 0 || report > newest || newest - report >= ARRIVED - 2 || size == nullptr || header_size != sizeof(RAWINPUTHEADER) ||
+			(command != RID_INPUT && command != RID_HEADER))
+		{
+			SetLastError(ERROR_INVALID_HANDLE);
+			return static_cast<UINT>(-1);
+		}
+		if (data == nullptr)
+		{
+			*size = whole;
+			return 0;
+		}
+		if (*size < whole)
+		{
+			*size = whole;
+			SetLastError(ERROR_INSUFFICIENT_BUFFER);
+			return static_cast<UINT>(-1);
+		}
+		const Arrived &one = g_arrived[report % ARRIVED];
+		memcpy(data, &one, whole);
+		if (command == RID_INPUT && report > g_game_took.load(std::memory_order_relaxed))
+		{
+			if ((one.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
+			{
+				g_mouse_x.fetch_add(one.mouse.lLastX, std::memory_order_relaxed);
+				g_mouse_y.fetch_add(one.mouse.lLastY, std::memory_order_relaxed);
+			}
+			took(report);
+		}
+		return whole;
+	}
+	const UINT result = g_get_raw_input_data(input, command, data, size, header_size);
+	if (command == RID_INPUT && data != nullptr && result != static_cast<UINT>(-1) && result >= sizeof(RAWINPUTHEADER) + sizeof(RAWMOUSE))
+	{
+		const RAWINPUT *raw = static_cast<const RAWINPUT *>(data);
+		if (raw->header.dwType == RIM_TYPEMOUSE && (raw->data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0)
+		{
+			g_mouse_x.fetch_add(raw->data.mouse.lLastX, std::memory_order_relaxed);
+			g_mouse_y.fetch_add(raw->data.mouse.lLastY, std::memory_order_relaxed);
+		}
+	}
+	return result;
+}
+
+// --- Import table entries ----------------------------------------------------
+
+// Points `module`'s import of `name` from `dll` at `ours` (null: at nothing
+// new); what it pointed at before, or null if there is no such import.
+static void *redirect(HMODULE module, const char *dll, const char *name, void *ours)
+{
+	const auto base = reinterpret_cast<uint8_t *>(module);
+	const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return nullptr;
+	const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+	const IMAGE_DATA_DIRECTORY &directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (directory.VirtualAddress == 0)
+		return nullptr;
+	for (auto imports = reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR *>(base + directory.VirtualAddress); imports->Name != 0; imports++)
+	{
+		if (_stricmp(reinterpret_cast<const char *>(base + imports->Name), dll) != 0 || imports->OriginalFirstThunk == 0)
+			continue;
+		auto names = reinterpret_cast<const IMAGE_THUNK_DATA *>(base + imports->OriginalFirstThunk);
+		auto slots = reinterpret_cast<IMAGE_THUNK_DATA *>(base + imports->FirstThunk);
+		for (; names->u1.AddressOfData != 0; names++, slots++)
+		{
+			if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal))
+				continue;
+			const auto by_name = reinterpret_cast<const IMAGE_IMPORT_BY_NAME *>(base + names->u1.AddressOfData);
+			if (strcmp(by_name->Name, name) != 0)
+				continue;
+			void *before = reinterpret_cast<void *>(slots->u1.Function);
+			if (ours == nullptr)
+				return before;
+			DWORD protection = 0;
+			if (!VirtualProtect(&slots->u1.Function, sizeof(void *), PAGE_READWRITE, &protection))
+				return nullptr;
+			slots->u1.Function = reinterpret_cast<ULONG_PTR>(ours);
+			VirtualProtect(&slots->u1.Function, sizeof(void *), protection, &protection);
+			return before;
+		}
+	}
+	return nullptr;
+}
+
+static bool g_redirected = false;
+
+static void redirect_all()
+{
+	if (g_redirected)
+		return;
+	g_redirected = true;
+	const HMODULE game = GetModuleHandleW(nullptr);
+	const struct
+	{
+		const char *dll, *name;
+		void **real;
+		void *ours;
+	} imports[] = {
+		{"sl.interposer.dll", "slSetConstants", reinterpret_cast<void **>(&g_set_constants), reinterpret_cast<void *>(&on_set_constants)},
+		{"sl.interposer.dll", "slSetTag", reinterpret_cast<void **>(&g_set_tag), reinterpret_cast<void *>(&on_set_tag)},
+		{"sl.interposer.dll", "slEvaluateFeature", reinterpret_cast<void **>(&g_evaluate_feature), reinterpret_cast<void *>(&on_evaluate_feature)},
+		{"sl.interposer.dll", "slGetFeatureFunction", reinterpret_cast<void **>(&g_get_feature_function), reinterpret_cast<void *>(&on_get_feature_function)},
+		{"sl.interposer.dll", "slIsFeatureSupported", reinterpret_cast<void **>(&g_is_feature_supported), reinterpret_cast<void *>(&on_is_feature_supported)},
+		{"sl.interposer.dll", "slIsFeatureLoaded", reinterpret_cast<void **>(&g_is_feature_loaded), reinterpret_cast<void *>(&on_is_feature_loaded)},
+		{"sl.interposer.dll", "slSetFeatureLoaded", reinterpret_cast<void **>(&g_set_feature_loaded), reinterpret_cast<void *>(&on_set_feature_loaded)},
+		{"USER32.dll", "GetRawInputData", reinterpret_cast<void **>(&g_get_raw_input_data), reinterpret_cast<void *>(&on_get_raw_input_data)},
+		{"USER32.dll", "RegisterRawInputDevices", reinterpret_cast<void **>(&g_register_raw_input_devices),
+			reinterpret_cast<void *>(&on_register_raw_input_devices)},
+	};
+	char found[512] = "", missing[512] = "";
+	for (const auto &import : imports)
+	{
+		// (The real function is known before the entry points at ours: another thread may be calling.)
+		void *before = redirect(game, import.dll, import.name, nullptr);
+		if (before != nullptr)
+		{
+			*import.real = before;
+			redirect(game, import.dll, import.name, import.ours);
+		}
+		char *list = before != nullptr ? found : missing;
+		strcat_s(list, 512, list[0] != 0 ? ", " : "");
+		strcat_s(list, 512, import.name);
+	}
+	say("Frame Warp: the game's calls now pass through the add-on: %s%s%s", found[0] != 0 ? found : "none",
+		missing[0] != 0 ? "; not imported by the game (no warp without them): " : "", missing);
+}
+
+// --- The warp, at the present --------------------------------------------------
+
+// One warp's own things: there are four, used in turn.
+struct Own
+{
+	ComPtr<ID3D12CommandAllocator> allocator;
+	uint64_t sent = 0;
+	// The two cameras as NVIDIA's runtime reads them when the card runs the
+	// warp (Latewarp.MatrixBuffer), and what it takes to write them once more
+	// at that moment, with the mouse as it is then. (Under g_late_lock.)
+	ComPtr<ID3D12Resource> buffer;
+	float *map = nullptr;
+	Axes axes = {};
+	float view_to_clip[16] = {};
+	double per_count[2] = {};
+	int64_t base[2] = {};
+	bool again = false, again_mouse = false, moving = false;
+	uint64_t handed_us = 0, aimed_us = 0;
+	// The turn as it was at the present, the camera's speed through the world and when its frame was simulated.
+	double turn[2] = {}, velocity[3] = {};
+	uint64_t simulated_us = 0;
+	// How far ahead of the game's own camera the frame was drawn.
+	double lead[2] = {};
+	// One of the add-on's own frames between the game's (not counted with the warps of the game's frames).
+	bool extra = false;
+	// The three pictures of the pass that works out the HUD's cover, as the card is shown them.
+	ComPtr<ID3D12DescriptorHeap> views;
+};
+static Own g_own[4];
+static uint64_t g_warps = 0;
+// NVIDIA's own plugin has the card wait, right before the warp, on a fence
+// that is signalled once the newest camera is in the buffer. So here: the
+// card waits at a gate before each warp, and the thread that watches the
+// card writes the buffer again and opens the gate the moment the card gets
+// there. A gate that is not opened in a quarter of a second is opened anyway.
+static CRITICAL_SECTION g_late_lock;
+static ComPtr<ID3D12Fence> g_gate;
+static uint64_t g_gates = 0, g_gate_at_us[64] = {};
+static std::atomic<uint64_t> g_late_count{0}, g_late_sum_us{0}, g_gates_forced{0};
+static ComPtr<ID3D12GraphicsCommandList> g_list;
+// The list above as the card's queue takes it: what ReShade's wrapper holds.
+static ID3D12CommandList *g_list_inside = nullptr;
+static thread_local bool t_making_list = false;
+static ComPtr<ID3D12Device> g_list_device;
+static ComPtr<ID3D12Fence> g_fence;
+static uint64_t g_sent = 0;
+static HANDLE g_done = nullptr;
+
+static ComPtr<ID3D12Resource> g_colour, g_output;
+static uint64_t g_picture_like[3] = {};
+static Latewarp g_warp;
+static int g_failures = 0;
+static bool g_said_format = false, g_said_first = false;
+
+// Since the last line in the log.
+struct Stats
+{
+	uint64_t warped = 0, still = 0, off = 0, untold = 0, no_camera = 0, no_depth = 0, cut = 0, failed = 0, fresh = 0, fresh_reports = 0, hud = 0;
+	uint64_t walked = 0, masked = 0, led = 0;
+	double lead_sum = 0;
+	double angle_sum = 0, angle_most = 0, age_sum_ms = 0, walk_sum = 0, walk_most = 0;
+};
+static Stats g_stats;
+static uint64_t g_last_line_us = 0, g_last_presents = 0;
+
+// How long after a warp was aimed (the mouse read, the list handed to the
+// queue) the card had finished it: a thread waits on the fence for each.
+static std::atomic<uint64_t> g_sent_known{0}, g_sent_at_us[64];
+// For the counter on screen: of each present, when the game began to simulate
+// its frame (0: not known) and whether it was warped. From those and the time
+// the card was done: how old the mouse in the picture is when the card has
+// finished it, as the game made it and as shown.
+static std::atomic<uint64_t> g_sent_simulated_us[64], g_sent_gate[64];
+// What each signal on the fence marks: 0 a frame as the game made it, 1 the
+// card about to run a warp (it waits at the gate), 2 a warp done. And whose.
+static std::atomic<uint8_t> g_sent_kind[64], g_sent_slot[64];
+static std::atomic<float> g_osd_game_ms{0}, g_osd_warp_ms{0};
+static std::atomic<uint64_t> g_osd_warp_at_us{0};
+static std::atomic<bool> g_osd_trusted{false};
+// The frame being presented: without its HUD, and the HUD (null: the game did not hand them over).
+static ComPtr<ID3D12Resource> g_present_hudless, g_present_ui;
+static ID3D12Resource *g_present_held[2] = {};
+static uint32_t g_present_held_state[2] = {};
+static bool g_said_hud = false, g_said_no_hud = false;
+static bool g_signalled = false;
+
+// The HUD's cover, worked out. (This step is the add-on's, not NVIDIA's.)
+// NVIDIA's runtime leaves the HUD where it is given three pictures: the frame
+// with the HUD, the frame without it, and how much the HUD covers each pixel.
+// This game hands over the second only. The third is worked out from the
+// other two, per pixel: the least cover a HUD must have to turn the frame
+// without it into the frame with it (0 where the two are the same).
+static const char COVER_SOURCE[] =
+	"Texture2D<float4> shown : register(t0);\n"
+	"Texture2D<float4> scene : register(t1);\n"
+	"RWTexture2D<float4> cover : register(u0);\n"
+	"[numthreads(8, 8, 1)]\n"
+	"void main(uint3 id : SV_DispatchThreadID)\n"
+	"{\n"
+	"	float3 b = saturate(shown[id.xy].rgb), h = saturate(scene[id.xy].rgb);\n"
+	"	float3 lit = (b - h) / max(1.0 - h, 1.0 / 255.0);\n"
+	"	float3 dimmed = (h - b) / max(h, 1.0 / 255.0);\n"
+	"	float3 each = max(lit, dimmed);\n"
+	"	float3 apart = abs(b - h);\n"
+	"	float gap = max(apart.r, max(apart.g, apart.b));\n"
+	"	float a = saturate(max(each.r, max(each.g, each.b))) * smoothstep(1.5 / 255.0, 4.0 / 255.0, gap);\n"
+	"	cover[id.xy] = float4(0.0, 0.0, 0.0, a);\n"
+	"}\n";
+// What the camera holds: the gun and the arms. (Filling the mask is the
+// add-on's; the mask is NVIDIA's: Latewarp.NoWarpMask, a pixel marked in it
+// is left where it is.) The game hands over no such mask. What the camera
+// holds is drawn nearer than the rest of the world, so the mask is filled
+// from the frame's depth: everything nearer than a distance that is set per
+// game, in metres, in framewarp-gun.txt next to the add-on (none: no mask).
+static const char MASK_SOURCE[] =
+	"Texture2D<float> depth : register(t0);\n"
+	"RWTexture2D<float> mask : register(u0);\n"
+	"cbuffer how : register(b0) { float nearest; float inverted; };\n"
+	"[numthreads(8, 8, 1)]\n"
+	"void main(uint3 id : SV_DispatchThreadID)\n"
+	"{\n"
+	"	float d = depth[id.xy];\n"
+	"	bool held = inverted > 0.5 ? d > nearest : d < nearest;\n"
+	"	mask[id.xy] = held ? 1.0 : 0.0;\n"
+	"}\n";
+static ComPtr<ID3D12RootSignature> g_cover_signature, g_mask_signature;
+static ComPtr<ID3D12PipelineState> g_cover_pipeline, g_mask_pipeline;
+static ComPtr<ID3D12Resource> g_cover, g_mask;
+// (The two before each, and before the frame's own picture: see turn_pictures.)
+static ComPtr<ID3D12Resource> g_colour_before[2], g_cover_before[2], g_mask_before[2];
+static uint64_t g_mask_like[2] = {};
+static bool g_passes_tried = false, g_passes = false;
+static std::atomic<float> g_gun_metres{0};
+
+// A compute pass that reads `reads` textures and writes one (and takes two numbers, if `numbers`).
+static bool one_pass(const char *source, size_t size, const char *name, uint32_t reads, bool numbers, ComPtr<ID3D12RootSignature> &signature,
+	ComPtr<ID3D12PipelineState> &pipeline)
+{
+	ID3D12Device *device = g_list_device.Get();
+	ComPtr<ID3DBlob> code, errors, blob;
+	if (FAILED(D3DCompile(source, size, name, nullptr, nullptr, "main", "cs_5_0", 0, 0, &code, &errors)))
+	{
+		say("Frame Warp: the pass '%s' did not compile: %s", name, errors != nullptr ? static_cast<const char *>(errors->GetBufferPointer()) : "?");
+		return false;
+	}
+	D3D12_DESCRIPTOR_RANGE ranges[2] = {};
+	ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	ranges[0].NumDescriptors = reads;
+	ranges[0].OffsetInDescriptorsFromTableStart = 0;
+	ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+	ranges[1].NumDescriptors = 1;
+	ranges[1].OffsetInDescriptorsFromTableStart = reads;
+	D3D12_ROOT_PARAMETER parameters[2] = {};
+	parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	parameters[0].DescriptorTable.NumDescriptorRanges = 2;
+	parameters[0].DescriptorTable.pDescriptorRanges = ranges;
+	parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	parameters[1].Constants.ShaderRegister = 0;
+	parameters[1].Constants.Num32BitValues = 2;
+	D3D12_ROOT_SIGNATURE_DESC desc = {};
+	desc.NumParameters = numbers ? 2 : 1;
+	desc.pParameters = parameters;
+	if (FAILED(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors)) ||
+		FAILED(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&signature))))
+		return false;
+	D3D12_COMPUTE_PIPELINE_STATE_DESC state = {};
+	state.pRootSignature = signature.Get();
+	state.CS = {code->GetBufferPointer(), code->GetBufferSize()};
+	return SUCCEEDED(device->CreateComputePipelineState(&state, IID_PPV_ARGS(&pipeline)));
+}
+
+static bool pass_objects()
+{
+	if (g_passes_tried)
+		return g_passes;
+	g_passes_tried = true;
+	if (!one_pass(COVER_SOURCE, sizeof(COVER_SOURCE) - 1, "cover", 2, false, g_cover_signature, g_cover_pipeline) ||
+		!one_pass(MASK_SOURCE, sizeof(MASK_SOURCE) - 1, "mask", 1, true, g_mask_signature, g_mask_pipeline))
+		return false;
+	for (Own &own : g_own)
+	{
+		// (Three for the cover's pass, two for the mask's.)
+		D3D12_DESCRIPTOR_HEAP_DESC heap = {};
+		heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+		heap.NumDescriptors = 5;
+		heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+		if (FAILED(g_list_device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&own.views))))
+			return false;
+	}
+	g_passes = true;
+	say("Frame Warp: the add-on's own passes (the HUD's cover, the gun's mask) are ready");
+	return true;
+}
+
+static bool cover_objects(uint64_t width, uint32_t height)
+{
+	if (!pass_objects())
+		return false;
+	if (g_cover == nullptr)
+		g_cover = texture(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+	return g_cover != nullptr;
+}
+
+// On `list`: the cover from the frame with the HUD and the frame without it.
+static void work_out_cover(ID3D12GraphicsCommandList *list, Own &own, ID3D12Resource *shown, ID3D12Resource *scene, uint32_t width, uint32_t height)
+{
+	ID3D12Device *device = g_list_device.Get();
+	const uint32_t step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	D3D12_CPU_DESCRIPTOR_HANDLE at = own.views->GetCPUDescriptorHandleForHeapStart();
+	device->CreateShaderResourceView(shown, nullptr, at);
+	at.ptr += step;
+	device->CreateShaderResourceView(scene, nullptr, at);
+	at.ptr += step;
+	device->CreateUnorderedAccessView(g_cover.Get(), nullptr, nullptr, at);
+	ID3D12DescriptorHeap *heaps[] = {own.views.Get()};
+	list->SetDescriptorHeaps(1, heaps);
+	list->SetComputeRootSignature(g_cover_signature.Get());
+	list->SetPipelineState(g_cover_pipeline.Get());
+	list->SetComputeRootDescriptorTable(0, own.views->GetGPUDescriptorHandleForHeapStart());
+	D3D12_RESOURCE_BARRIER barrier = transition(g_cover.Get(), REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	list->ResourceBarrier(1, &barrier);
+	list->Dispatch((width + 7) / 8, (height + 7) / 8, 1);
+	barrier = transition(g_cover.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, REST);
+	list->ResourceBarrier(1, &barrier);
+}
+
+// On `list`: the mask from the frame's depth (a texture the depth's size).
+static bool work_out_mask(ID3D12GraphicsCommandList *list, Own &own, ID3D12Resource *depth, float nearest, bool inverted)
+{
+	if (!pass_objects())
+		return false;
+	const D3D12_RESOURCE_DESC desc = depth->GetDesc();
+	if (desc.Format != DXGI_FORMAT_R32_FLOAT && desc.Format != DXGI_FORMAT_R16_UNORM)
+		return false;
+	if (g_mask_like[0] != desc.Width || g_mask_like[1] != desc.Height)
+	{
+		EnterCriticalSection(&g_lock);
+		for (ComPtr<ID3D12Resource> *old : {std::addressof(g_mask), std::addressof(g_mask_before[0]), std::addressof(g_mask_before[1])})
+			if (*old != nullptr)
+				g_retired.emplace_back(g_presents.load() + 600, std::move(*old));
+		LeaveCriticalSection(&g_lock);
+		g_mask_like[0] = g_mask_like[1] = 0;
+	}
+	if (g_mask == nullptr)
+	{
+		g_mask = texture(DXGI_FORMAT_R8_UNORM, desc.Width, desc.Height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		if (g_mask == nullptr)
+			return false;
+		g_mask_like[0] = desc.Width;
+		g_mask_like[1] = desc.Height;
+	}
+	ID3D12Device *device = g_list_device.Get();
+	const uint32_t step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	D3D12_CPU_DESCRIPTOR_HANDLE at = own.views->GetCPUDescriptorHandleForHeapStart();
+	at.ptr += 3ull * step;
+	device->CreateShaderResourceView(depth, nullptr, at);
+	at.ptr += step;
+	device->CreateUnorderedAccessView(g_mask.Get(), nullptr, nullptr, at);
+	D3D12_GPU_DESCRIPTOR_HANDLE table = own.views->GetGPUDescriptorHandleForHeapStart();
+	table.ptr += 3ull * step;
+	ID3D12DescriptorHeap *heaps[] = {own.views.Get()};
+	list->SetDescriptorHeaps(1, heaps);
+	list->SetComputeRootSignature(g_mask_signature.Get());
+	list->SetPipelineState(g_mask_pipeline.Get());
+	list->SetComputeRootDescriptorTable(0, table);
+	const float how[2] = {nearest, inverted ? 1.0f : 0.0f};
+	list->SetComputeRoot32BitConstants(1, 2, how, 0);
+	D3D12_RESOURCE_BARRIER barrier = transition(g_mask.Get(), REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	list->ResourceBarrier(1, &barrier);
+	list->Dispatch(static_cast<uint32_t>((desc.Width + 7) / 8), (desc.Height + 7) / 8, 1);
+	barrier = transition(g_mask.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, REST);
+	list->ResourceBarrier(1, &barrier);
+	return true;
+}
+
+// A look at one warp: with a file framewarp-dump.on next to the add-on (or
+// in the self-test), the pictures of one warp are written next to it as
+// framewarp-dump-shown.bmp (the frame as the game made it, HUD and all),
+// -scene.bmp (without its HUD), -cover.bmp (the HUD's cover, white is all),
+// -warped.bmp (what went to the screen) and -depth.bin (the frame's depth,
+// row after row of 32-bit floats).
+static int g_dump = 0; // 1 wanted, 2 on its way back from the card
+static uint64_t g_dump_sent = 0;
+static ComPtr<ID3D12Resource> g_dump_buffer[5];
+static D3D12_PLACED_SUBRESOURCE_FOOTPRINT g_dump_print[5];
+static double g_dump_angle = 0;
+static float g_dump_projection[2] = {};
+
+static bool dump_record(ID3D12GraphicsCommandList *list, ID3D12Resource *const pictures[5])
+{
+	ID3D12Resource *use[5] = {};
+	for (int i = 0; i < 5; i++)
+	{
+		g_dump_buffer[i].Reset();
+		if (pictures[i] == nullptr)
+			continue;
+		const D3D12_RESOURCE_DESC desc = pictures[i]->GetDesc();
+		if (desc.Format != (i == 4 ? DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM))
+		{
+			if (i == 4)
+				continue;
+			return false;
+		}
+		uint64_t bytes = 0;
+		g_device->GetCopyableFootprints(&desc, 0, 1, 0, &g_dump_print[i], nullptr, nullptr, &bytes);
+		D3D12_HEAP_PROPERTIES heap = {};
+		heap.Type = D3D12_HEAP_TYPE_READBACK;
+		D3D12_RESOURCE_DESC buffer = {};
+		buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		buffer.Width = bytes;
+		buffer.Height = 1;
+		buffer.DepthOrArraySize = 1;
+		buffer.MipLevels = 1;
+		buffer.SampleDesc.Count = 1;
+		buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		if (FAILED(g_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&g_dump_buffer[i]))))
+			return false;
+		use[i] = pictures[i];
+	}
+	for (int i = 0; i < 5; i++)
+	{
+		if (use[i] == nullptr)
+			continue;
+		// (The fourth is the warped picture, which is a copy's source as it is.)
+		D3D12_RESOURCE_BARRIER barrier = transition(use[i], REST, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		if (i != 3)
+			list->ResourceBarrier(1, &barrier);
+		D3D12_TEXTURE_COPY_LOCATION source = {}, target = {};
+		source.pResource = use[i];
+		source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		target.pResource = g_dump_buffer[i].Get();
+		target.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		target.PlacedFootprint = g_dump_print[i];
+		list->CopyTextureRegion(&target, 0, 0, 0, &source, nullptr);
+		barrier = transition(use[i], D3D12_RESOURCE_STATE_COPY_SOURCE, REST);
+		if (i != 3)
+			list->ResourceBarrier(1, &barrier);
+	}
+	return true;
+}
+
+static void dump_write()
+{
+	static const wchar_t *const names[5] = {L"framewarp-dump-shown.bmp", L"framewarp-dump-scene.bmp", L"framewarp-dump-cover.bmp", L"framewarp-dump-warped.bmp",
+		L"framewarp-dump-depth.bin"};
+	int written = 0;
+	uint32_t depth_size[2] = {};
+	for (int i = 0; i < 5; i++)
+	{
+		const uint32_t width = g_dump_print[i].Footprint.Width, height = g_dump_print[i].Footprint.Height, pitch = g_dump_print[i].Footprint.RowPitch;
+		void *map = nullptr;
+		if (g_dump_buffer[i] == nullptr || FAILED(g_dump_buffer[i]->Map(0, nullptr, &map)))
+			continue;
+		if (FILE *file = _wfsopen(beside(names[i]).c_str(), L"wb", _SH_DENYWR))
+		{
+			if (i == 4)
+			{
+				for (uint32_t y = 0; y < height; y++)
+					fwrite(static_cast<const uint8_t *>(map) + g_dump_print[i].Offset + static_cast<size_t>(y) * pitch, 4, width, file);
+				depth_size[0] = width;
+				depth_size[1] = height;
+			}
+			else
+			{
+				BITMAPFILEHEADER head = {};
+				BITMAPINFOHEADER info = {};
+				head.bfType = 0x4D42;
+				head.bfOffBits = sizeof(head) + sizeof(info);
+				head.bfSize = head.bfOffBits + width * height * 3;
+				info.biSize = sizeof(info);
+				info.biWidth = static_cast<LONG>(width);
+				info.biHeight = -static_cast<LONG>(height);
+				info.biPlanes = 1;
+				info.biBitCount = 24;
+				fwrite(&head, sizeof(head), 1, file);
+				fwrite(&info, sizeof(info), 1, file);
+				std::vector<uint8_t> line((width * 3 + 3) & ~3u);
+				for (uint32_t y = 0; y < height; y++)
+				{
+					const uint8_t *from = static_cast<const uint8_t *>(map) + g_dump_print[i].Offset + static_cast<size_t>(y) * pitch;
+					for (uint32_t x = 0; x < width; x++)
+					{
+						const bool cover = i == 2;
+						line[x * 3 + 0] = from[x * 4 + (cover ? 3 : 2)];
+						line[x * 3 + 1] = from[x * 4 + (cover ? 3 : 1)];
+						line[x * 3 + 2] = from[x * 4 + (cover ? 3 : 0)];
+					}
+					fwrite(line.data(), 1, line.size(), file);
+				}
+			}
+			fclose(file);
+			written++;
+		}
+		g_dump_buffer[i]->Unmap(0, nullptr);
+		g_dump_buffer[i].Reset();
+	}
+	DeleteFileW(beside(L"framewarp-dump.on").c_str());
+	say("Frame Warp: the pictures of one warp (by %.3f degrees) are written next to the add-on: %d of 5; depth %ux%u, a point z metres away has depth %.9g + %.9g / z",
+		g_dump_angle * 57.29577951308232, written, depth_size[0], depth_size[1], g_dump_projection[0], g_dump_projection[1]);
+}static uint64_t g_present_simulated_us = 0;
+static std::atomic<uint64_t> g_lag_sum_us{0}, g_lag_count{0}, g_lag_most_us{0}, g_behind_sum{0};
+static HANDLE g_sent_event = nullptr;
+
+static void open_gate(uint64_t gate)
+{
+	EnterCriticalSection(&g_late_lock);
+	if (g_gate != nullptr && g_gate->GetCompletedValue() < gate)
+		g_gate->Signal(gate);
+	LeaveCriticalSection(&g_late_lock);
+}
+
+// The warps as the card ran them: by how much, and by how much they would have been had their frames not been drawn
+// ahead (from the game's own camera to the same aim). (Under g_late_lock.)
+struct Final
+{
+	uint64_t count = 0;
+	double sum = 0, most = 0, bare_sum = 0, bare_most = 0;
+};
+static Final g_final;
+
+// The warp's cameras once more, with the mouse as it is now. (Under g_late_lock.)
+static bool aim_again(Own &own, uint64_t now)
+{
+	if (!own.again || own.map == nullptr)
+		return false;
+	double turn[2] = {own.turn[0], own.turn[1]};
+	if (own.again_mouse)
+	{
+		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
+		const Arrived &latest = g_arrived[newest % ARRIVED];
+		const double counts[2] = {static_cast<double>(latest.sum_x - own.base[0]), static_cast<double>(latest.sum_y - own.base[1])};
+		const double steepest = 1.4, pitch = pitch_of(own.axes.fwd), game_pitch = pitch - own.lead[1];
+		turn[0] = own.per_count[0] * counts[0] - own.lead[0];
+		turn[1] = own.per_count[1] * counts[1];
+		turn[1] = (std::fabs(game_pitch) < steepest ? std::clamp(game_pitch + turn[1], -steepest, steepest) : game_pitch) - pitch;
+	}
+	const Axes target = turned(own.axes, turn[0], turn[1]);
+	// (Too far: the cameras stay as they were written at the present.)
+	if (!(between(own.axes.fwd, target.fwd) < 0.6))
+		return false;
+	float rendered[16], aimed[16], both[32];
+	double moved[3];
+	displaced(own.velocity, own.simulated_us, now, moved);
+	world_to_view(own.axes, rendered);
+	world_to_view_at(target, moved, aimed);
+	Latewarp::buildMatrixBuffer(both, aimed, own.view_to_clip, rendered, own.view_to_clip);
+	memcpy(own.map, both, sizeof(both));
+	own.aimed_us = now;
+	if (own.extra)
+		return true;
+	const double by = between(own.axes.fwd, target.fwd), bare = between(turned(own.axes, -own.lead[0], -own.lead[1]).fwd, target.fwd);
+	g_final.count++;
+	g_final.sum += by;
+	g_final.most = std::max(g_final.most, by);
+	g_final.bare_sum += bare;
+	g_final.bare_most = std::max(g_final.bare_most, bare);
+	own.moving = own.moving || now - g_last_report_us.load(std::memory_order_relaxed) < 30000;
+	return true;
+}
+
+static DWORD WINAPI watch_the_card(void *)
+{
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+	const HANDLE finished = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	uint64_t seen = 0, since = now_us(), game_sum = 0, game_count = 0, warp_sum = 0, warp_count = 0;
+	for (;;)
+	{
+		WaitForSingleObject(g_sent_event, 500);
+		const uint64_t sent = g_sent_known.load();
+		ID3D12Fence *fence = g_fence.Get();
+		if (fence == nullptr || finished == nullptr)
+			continue;
+		while (seen < sent)
+		{
+			const uint64_t next = seen + 1;
+			// (Found done already, and not the newest: when it was done is not known.)
+			bool timed = true;
+			if (fence->GetCompletedValue() < next)
+			{
+				if (FAILED(fence->SetEventOnCompletion(next, finished)) || WaitForSingleObject(finished, 1000) != WAIT_OBJECT_0)
+					break;
+			}
+			else if (next < sent)
+				timed = false;
+			seen = next;
+			const uint64_t done = now_us(), simulated = g_sent_simulated_us[seen % 64].load();
+			const uint8_t kind = g_sent_kind[seen % 64].load();
+			Own &own = g_own[g_sent_slot[seen % 64].load() % 4];
+			if (kind == 1)
+			{
+				// The card has the game's frame done and waits at the gate: the cameras once more, and on.
+				const uint64_t gate = g_sent_gate[seen % 64].load();
+				EnterCriticalSection(&g_late_lock);
+				if (g_gate != nullptr && g_gate->GetCompletedValue() < gate)
+				{
+					if (aim_again(own, done))
+					{
+						g_late_count++;
+						g_late_sum_us += done - own.handed_us;
+					}
+					g_gate->Signal(gate);
+				}
+				LeaveCriticalSection(&g_late_lock);
+				continue;
+			}
+			if (kind == 2 && timed)
+			{
+				EnterCriticalSection(&g_late_lock);
+				const uint64_t aimed = own.aimed_us;
+				const bool moving = own.moving;
+				LeaveCriticalSection(&g_late_lock);
+				const uint64_t lag = done - aimed;
+				if (done > aimed && lag < 1000000)
+				{
+					g_lag_sum_us += lag;
+					g_lag_count++;
+					if (lag > g_lag_most_us.load())
+						g_lag_most_us = lag;
+					if (moving)
+					{
+						warp_sum += lag;
+						warp_count++;
+					}
+				}
+			}
+			if (timed && simulated != 0 && done > simulated && done - simulated < 1000000)
+			{
+				game_sum += done - simulated;
+				game_count++;
+			}
+			if (done - since >= 500000)
+			{
+				if (game_count != 0)
+				{
+					g_osd_game_ms = static_cast<float>(game_sum / 1e3 / game_count);
+					g_game_delay_us = game_sum / game_count;
+				}
+				if (warp_count >= 3)
+				{
+					g_osd_warp_ms = static_cast<float>(warp_sum / 1e3 / warp_count);
+					g_osd_warp_at_us = done;
+				}
+				since = done;
+				game_sum = game_count = warp_sum = warp_count = 0;
+			}
+		}
+	}
+}
+
+// A gate the watching thread has not opened in a quarter of a second is opened here: the card is never left waiting.
+static void open_stale_gates(uint64_t now)
+{
+	if (g_gate == nullptr)
+		return;
+	const uint64_t open = g_gate->GetCompletedValue();
+	for (uint64_t gate = g_gates; gate > open && g_gates - gate < 60; gate--)
+	{
+		if (now - g_gate_at_us[gate % 64] < 250000)
+			continue;
+		open_gate(gate);
+		g_gates_forced++;
+		break;
+	}
+}
+static void wait_for(uint64_t value)
+{
+	if (g_fence == nullptr || g_fence->GetCompletedValue() >= value)
+		return;
+	if (SUCCEEDED(g_fence->SetEventOnCompletion(value, g_done)))
+		WaitForSingleObject(g_done, 2000);
+}
+
+// --- Frames of the add-on's own, between the game's -----------------------------
+
+// The game's newest finished frame is warped once more, to where the mouse
+// points by then, and shown, a number of times before the game's next frame is
+// finished. No new picture of the world is made: only the turn (and the walk)
+// is newer. This is the add-on's own; NVIDIA's Frame Warp in THE FINALS warps
+// each frame once. Each such frame is one more of NVIDIA's warps of the same
+// inputs.
+//
+// Measured in Cyberpunk 2077: work handed to the game's own queue is done by
+// the card about 11 ms later (behind the game's frame), work handed to a queue
+// of the add-on's own about 1.6 ms later. And the game names the swap chain's
+// next buffer a frame's work before the card fills it. So these frames go
+// through a queue of the add-on's own to a swap chain of its own, in a window
+// of its own that covers the game's and lets the mouse through. Every frame
+// seen is then the add-on's: the game's frames that are not warped are shown
+// there as the game made them.
+static std::atomic<int> g_extra_fps{0};
+static std::atomic<bool> g_menu_open{false}, g_over_showing{false};
+// A test, from a file framewarp-layer-test.txt beside the add-on (looked up a few times a second), of what it is about
+// these frames that makes the game's own frames older: 1: the frames between the game's are warped on the card but not
+// shown; 2: they are shown but not warped (the warp of the game's frame, again); 3: there are none; 5: the layer is a
+// small square in the corner of the game's window; 6: the layer is presented to but hidden; 7: the game's frames are not
+// held back. (Measured with 1: the game's frames as fresh as without the layer; with 2: as old as with all of it. So it
+// is the showing, not the warps' work on the card.)
+//
+// While the layer is shown, the game's frame is not handed on before the card has the one before done (the add-on's
+// own; not NVIDIA's). Measured at 2560x1440, 56 to 58 frames a second, 250 to 290 a second shown: without it the card
+// had each of the game's frames whole 46 to 49 ms after its present, with 4 earlier steps unfinished at the hand-over,
+// and the warps were by 3.2 to 4.2 degrees on average; with it 18.7 ms, none unfinished, 0.75 to 1.2 degrees, and the
+// game's frames a second the same. Each frame is held 7 to 8 ms.
+static std::atomic<int> g_layer_test{0};
+// The game's frames a second and the frames a second shown (the layer's, while it is over the game), for the counters,
+// over a second. A time the layer had nothing new to show (the aim as it was) counts as shown: the picture on the screen
+// was the one a new frame would have been. Counting only new pictures, the number went up and down with the mouse.
+static std::atomic<float> g_fps_base{0}, g_fps_shown{0};
+static std::atomic<HWND> g_over_window{nullptr};
+// NVIDIA's runtime, used by one thread at a time; and a count that goes up when the picture's textures are let go.
+static std::mutex g_ngx_lock;
+static std::atomic<uint64_t> g_epoch{0};
+
+// One of the game's frames as it was taken at its present: what it takes to show it, and to warp it once more.
+struct Taken
+{
+	bool warp = false;
+	uint64_t epoch = 0, at_us = 0, ready = 0;
+	// (Its pictures are whole once the card has passed `ready` on this fence.)
+	ComPtr<ID3D12Fence> fence;
+	WarpInputs in;
+	float both[32] = {}, rendered[16] = {}, aimed[16] = {}, view_to_clip[16] = {};
+	Own aim;
+	ComPtr<ID3D12Resource> colour, depth, hudless, ui, mask;
+	uint32_t width = 0, height = 0;
+	DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+};
+static std::mutex g_taken_lock;
+static std::deque<Taken> g_queue_of_taken;
+// (The thread that presents.)
+static bool g_taken_now = false;
+
+struct Over
+{
+	std::atomic<uint64_t> shown{0}, warped{0}, plain{0}, same{0}, busy{0}, failed{0}, taken{0}, dropped{0}, timed{0}, lag_sum_us{0}, lag_most_us{0}, present_most_us{0};
+	// Warped but not shown, shown again but not warped (the test), and how long after its present the card had each of the game's frames whole.
+	std::atomic<uint64_t> unseen{0}, again{0}, age_sum_us{0}, age_most_us{0}, held{0}, held_sum_us{0}, presents{0};
+};
+static Over g_over;
+
+// The aim of a warp, for one more warp of the same frame.
+static void copy_aim(Own &to, const Own &from)
+{
+	to.axes = from.axes;
+	memcpy(to.view_to_clip, from.view_to_clip, sizeof(to.view_to_clip));
+	memcpy(to.per_count, from.per_count, sizeof(to.per_count));
+	memcpy(to.base, from.base, sizeof(to.base));
+	memcpy(to.turn, from.turn, sizeof(to.turn));
+	memcpy(to.velocity, from.velocity, sizeof(to.velocity));
+	memcpy(to.lead, from.lead, sizeof(to.lead));
+	to.again = from.again;
+	to.again_mouse = from.again_mouse;
+	to.simulated_us = from.simulated_us;
+}
+
+// Each frame's pictures are in textures of their own, three in turn: the frame being shown keeps its own while the
+// game's next are written. (The thread that presents, once for each frame taken.)
+static void turn_pictures()
+{
+	std::swap(g_colour, g_colour_before[0]);
+	std::swap(g_colour_before[0], g_colour_before[1]);
+	std::swap(g_cover, g_cover_before[0]);
+	std::swap(g_cover_before[0], g_cover_before[1]);
+	std::swap(g_mask, g_mask_before[0]);
+	std::swap(g_mask_before[0], g_mask_before[1]);
+}
+
+// A frame of the game's that is not warped (the mouse still, a menu): taken as it is. (The thread that presents.)
+static ComPtr<ID3D12GraphicsCommandList> g_plain_list;
+static ID3D12CommandList *g_plain_inside = nullptr;
+static thread_local bool t_making_plain = false;
+static ComPtr<ID3D12CommandAllocator> g_plain_allocator[4];
+static uint64_t g_plain_sent_of[4] = {}, g_plain_sent = 0, g_plains = 0;
+static ComPtr<ID3D12Fence> g_plain_fence;
+
+static void take_plain(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain)
+{
+	if (swapchain->get_device()->get_api() != reshade::api::device_api::d3d12)
+		return;
+	ID3D12Resource *back = reinterpret_cast<ID3D12Resource *>(swapchain->get_current_back_buffer().handle);
+	ID3D12CommandQueue *native_queue = reinterpret_cast<ID3D12CommandQueue *>(queue->get_native());
+	ID3D12Device *device = g_list_device.Get();
+	// (The picture's textures are made at the first warp: none taken before that.)
+	if (back == nullptr || native_queue == nullptr || device == nullptr || g_output == nullptr || g_done == nullptr)
+		return;
+	const D3D12_RESOURCE_DESC desc = back->GetDesc();
+	const uint64_t like[3] = {desc.Width, desc.Height, static_cast<uint64_t>(desc.Format)};
+	if (memcmp(like, g_picture_like, sizeof(like)) != 0)
+		return;
+	if (g_plain_list == nullptr)
+	{
+		if (g_plain_fence != nullptr || FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_plain_fence))))
+			return;
+		for (ComPtr<ID3D12CommandAllocator> &allocator : g_plain_allocator)
+			if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))))
+				return;
+		ComPtr<ID3D12GraphicsCommandList> list;
+		t_making_plain = true;
+		const HRESULT made = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g_plain_allocator[0].Get(), nullptr, IID_PPV_ARGS(&list));
+		t_making_plain = false;
+		if (FAILED(made))
+			return;
+		list->Close();
+		if (g_plain_inside == nullptr)
+			g_plain_inside = list.Get();
+		g_plain_list = list;
+	}
+	const DXGI_FORMAT written = g_output->GetDesc().Format;
+	turn_pictures();
+	if (g_colour == nullptr && (g_colour = texture(written, desc.Width, desc.Height, D3D12_RESOURCE_FLAG_NONE)) == nullptr)
+		return;
+	const int slot = static_cast<int>(g_plains++ % 4);
+	if (g_plain_fence->GetCompletedValue() < g_plain_sent_of[slot] && SUCCEEDED(g_plain_fence->SetEventOnCompletion(g_plain_sent_of[slot], g_done)))
+		WaitForSingleObject(g_done, 2000);
+	if (FAILED(g_plain_allocator[slot]->Reset()) || FAILED(g_plain_list->Reset(g_plain_allocator[slot].Get(), nullptr)))
+		return;
+	ID3D12GraphicsCommandList *list = g_plain_list.Get();
+	D3D12_RESOURCE_BARRIER barriers[2] = {transition(back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
+		transition(g_colour.Get(), REST, D3D12_RESOURCE_STATE_COPY_DEST)};
+	list->ResourceBarrier(2, barriers);
+	list->CopyResource(g_colour.Get(), back);
+	barriers[0] = transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
+	barriers[1] = transition(g_colour.Get(), D3D12_RESOURCE_STATE_COPY_DEST, REST);
+	list->ResourceBarrier(2, barriers);
+	if (FAILED(list->Close()))
+		return;
+	ID3D12CommandList *lists[] = {g_plain_inside};
+	native_queue->ExecuteCommandLists(1, lists);
+	g_plain_sent_of[slot] = ++g_plain_sent;
+	native_queue->Signal(g_plain_fence.Get(), g_plain_sent);
+	Taken taken;
+	taken.epoch = g_epoch.load();
+	taken.at_us = now_us();
+	taken.fence = g_plain_fence;
+	taken.ready = g_plain_sent;
+	taken.colour = g_colour;
+	taken.width = static_cast<uint32_t>(desc.Width);
+	taken.height = desc.Height;
+	taken.format = written;
+	std::lock_guard<std::mutex> hold(g_taken_lock);
+	g_queue_of_taken.push_back(std::move(taken));
+	g_taken_now = true;
+}
+
+// The add-on's own thread, queue, window and swap chain.
+static ComPtr<ID3D12GraphicsCommandList> g_extra_list;
+static ID3D12CommandList *g_extra_inside = nullptr;
+static thread_local bool t_making_extra = false;
+static ComPtr<ID3D12CommandAllocator> g_extra_allocator;
+static Own *g_extra_own = nullptr;
+static ComPtr<ID3D12CommandQueue> g_over_queue;
+static ComPtr<ID3D12Fence> g_over_fence;
+static std::atomic<uint64_t> g_over_sent{0};
+
+static bool over_objects()
+{
+	if (g_extra_list != nullptr)
+		return true;
+	static bool tried = false;
+	ID3D12Device *device = g_list_device.Get();
+	if (tried || device == nullptr || g_device == nullptr)
+		return false;
+	tried = true;
+	g_extra_own = new Own;
+	D3D12_COMMAND_QUEUE_DESC queue = {};
+	queue.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+	queue.Priority = D3D12_COMMAND_QUEUE_PRIORITY_HIGH;
+	D3D12_HEAP_PROPERTIES heap = {};
+	heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+	D3D12_RESOURCE_DESC desc = {};
+	desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	desc.Width = 256;
+	desc.Height = 1;
+	desc.DepthOrArraySize = 1;
+	desc.MipLevels = 1;
+	desc.SampleDesc.Count = 1;
+	desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	void *map = nullptr;
+	if (FAILED(g_device->CreateCommandQueue(&queue, IID_PPV_ARGS(&g_over_queue))) ||
+		FAILED(g_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_over_fence))) ||
+		FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&g_extra_allocator))) ||
+		FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+			IID_PPV_ARGS(&g_extra_own->buffer))) ||
+		FAILED(g_extra_own->buffer->Map(0, nullptr, &map)))
+	{
+		say("Frame Warp extra: the add-on's own queue could not be made");
+		return false;
+	}
+	g_extra_own->map = static_cast<float *>(map);
+	g_extra_own->extra = true;
+	t_making_extra = true;
+	ComPtr<ID3D12GraphicsCommandList> list;
+	const HRESULT made = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g_extra_allocator.Get(), nullptr, IID_PPV_ARGS(&list));
+	t_making_extra = false;
+	if (FAILED(made))
+		return false;
+	list->Close();
+	if (g_extra_inside == nullptr)
+		g_extra_inside = list.Get();
+	g_extra_list = list;
+	say("Frame Warp extra: the add-on has a queue of its own on the card");
+	return true;
+}
+
+// The game's frames a second and the frames a second shown, written on the layer (ReShade's own counter is drawn on the
+// game's frames, which are under it).
+static const UINT LABEL_WIDTH = 256, LABEL_HEIGHT = 48;
+
+struct Screen
+{
+	HWND window = nullptr;
+	ComPtr<IDXGISwapChain3> chain;
+	ComPtr<ID3D12Resource> buffers[3], output, label;
+	uint32_t *label_map = nullptr;
+	int label_base = -1, label_shown = -1;
+	uint32_t width = 0, height = 0;
+	DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+	bool tearing = false, visible = false, failed = false;
+	RECT at = {};
+};
+
+static LRESULT CALLBACK over_proc(HWND window, UINT message, WPARAM first, LPARAM second)
+{
+	// (Never the window the mouse or the keys go to.)
+	if (message == WM_NCHITTEST)
+		return HTTRANSPARENT;
+	if (message == WM_MOUSEACTIVATE)
+		return MA_NOACTIVATE;
+	return DefWindowProcW(window, message, first, second);
+}
+
+// Windows' own DXGI (the game's folder has ReShade under that name).
+static ComPtr<IDXGIFactory2> windows_factory()
+{
+	wchar_t path[MAX_PATH + 16] = {};
+	const UINT length = GetSystemDirectoryW(path, MAX_PATH);
+	if (length == 0 || length >= MAX_PATH)
+		return nullptr;
+	wcscat_s(path, L"\\dxgi.dll");
+	const HMODULE dxgi = LoadLibraryW(path);
+	const auto make = dxgi != nullptr ? reinterpret_cast<HRESULT(WINAPI *)(UINT, REFIID, void **)>(GetProcAddress(dxgi, "CreateDXGIFactory2")) : nullptr;
+	ComPtr<IDXGIFactory2> factory;
+	if (make == nullptr || FAILED(make(0, IID_PPV_ARGS(&factory))))
+		return nullptr;
+	return factory;
+}
+
+// (Only while the card has nothing of the layer's in hand: it copies from this buffer.)
+static void label_write(Screen &screen, int base, int shown)
+{
+	if (screen.label_map == nullptr || (base == screen.label_base && shown == screen.label_shown))
+		return;
+	static HDC dc = nullptr;
+	static uint32_t *bits = nullptr;
+	static bool tried = false;
+	if (!tried)
+	{
+		tried = true;
+		dc = CreateCompatibleDC(nullptr);
+		BITMAPINFO info = {};
+		info.bmiHeader.biSize = sizeof(info.bmiHeader);
+		info.bmiHeader.biWidth = LABEL_WIDTH;
+		info.bmiHeader.biHeight = -static_cast<LONG>(LABEL_HEIGHT);
+		info.bmiHeader.biPlanes = 1;
+		info.bmiHeader.biBitCount = 32;
+		info.bmiHeader.biCompression = BI_RGB;
+		void *memory = nullptr;
+		const HBITMAP bitmap = dc != nullptr ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &memory, nullptr, 0) : nullptr;
+		if (bitmap != nullptr)
+		{
+			bits = static_cast<uint32_t *>(memory);
+			SelectObject(dc, bitmap);
+			if (const HFONT font = CreateFontW(-19, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+					ANTIALIASED_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas"))
+				SelectObject(dc, font);
+			SetBkMode(dc, TRANSPARENT);
+			SetTextColor(dc, RGB(255, 255, 255));
+		}
+	}
+	if (bits == nullptr)
+		return;
+	screen.label_base = base;
+	screen.label_shown = shown;
+	memset(bits, 0, LABEL_WIDTH * LABEL_HEIGHT * 4);
+	wchar_t text[48];
+	int length = swprintf_s(text, L"Base fps   %4d", base);
+	TextOutW(dc, 10, 3, text, length);
+	length = swprintf_s(text, L"Shown fps  %4d", shown);
+	TextOutW(dc, 10, 25, text, length);
+	GdiFlush();
+	const bool ten = screen.format == DXGI_FORMAT_R10G10B10A2_UNORM;
+	for (UINT i = 0; i < LABEL_WIDTH * LABEL_HEIGHT; i++)
+	{
+		const uint32_t red = (bits[i] >> 16) & 255, green = (bits[i] >> 8) & 255, blue = bits[i] & 255;
+		screen.label_map[i] = ten ? (red * 720 / 255) | ((green * 720 / 255) << 10) | ((blue * 720 / 255) << 20) | 0xC0000000u : red | (green << 8) | (blue << 16) | 0xFF000000u;
+	}
+}
+
+// A window over the game's and a swap chain in it, for pictures of this size. (The add-on's own thread.)
+static bool screen_make(Screen &screen, const Taken &like, HANDLE done)
+{
+	if (screen.failed)
+		return false;
+	if (screen.chain != nullptr && screen.width == like.width && screen.height == like.height && screen.format == like.format)
+		return true;
+	if (like.format != DXGI_FORMAT_R8G8B8A8_UNORM && like.format != DXGI_FORMAT_R10G10B10A2_UNORM)
+	{
+		say("Frame Warp extra: pictures of format %u are not shown on a layer of the add-on's own here; none", static_cast<uint32_t>(like.format));
+		screen.failed = true;
+		return false;
+	}
+	// (Nothing of the one before still with the card.)
+	const uint64_t sent = g_over_sent.load();
+	if (g_over_fence->GetCompletedValue() < sent && SUCCEEDED(g_over_fence->SetEventOnCompletion(sent, done)))
+		WaitForSingleObject(done, 2000);
+	for (ComPtr<ID3D12Resource> &buffer : screen.buffers)
+		buffer.Reset();
+	screen.chain.Reset();
+	screen.output.Reset();
+	screen.label.Reset();
+	screen.label_map = nullptr;
+	screen.label_base = screen.label_shown = -1;
+	screen.failed = true;
+	if (screen.window == nullptr)
+	{
+		WNDCLASSEXW kind = {sizeof(kind)};
+		kind.lpfnWndProc = over_proc;
+		kind.hInstance = GetModuleHandleW(nullptr);
+		kind.lpszClassName = L"FrameWarpLayer";
+		RegisterClassExW(&kind);
+		screen.window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+			kind.lpszClassName, L"", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, kind.hInstance, nullptr);
+		if (screen.window == nullptr)
+		{
+			say("Frame Warp extra: no window for the add-on's own layer (error %lu)", GetLastError());
+			return false;
+		}
+		SetLayeredWindowAttributes(screen.window, 0, 255, LWA_ALPHA);
+		g_over_window.store(screen.window);
+	}
+	const ComPtr<IDXGIFactory2> factory = windows_factory();
+	if (factory == nullptr)
+	{
+		say("Frame Warp extra: Windows' DXGI could not be reached");
+		return false;
+	}
+	BOOL tearing = FALSE;
+	ComPtr<IDXGIFactory5> newer;
+	screen.tearing = SUCCEEDED(factory.As(&newer)) && SUCCEEDED(newer->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearing, sizeof(tearing))) && tearing;
+	DXGI_SWAP_CHAIN_DESC1 desc = {};
+	desc.Width = like.width;
+	desc.Height = like.height;
+	desc.Format = like.format;
+	desc.SampleDesc.Count = 1;
+	desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+	desc.BufferCount = 3;
+	desc.Scaling = DXGI_SCALING_STRETCH;
+	desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+	desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+	desc.Flags = screen.tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+	ComPtr<IDXGISwapChain1> chain;
+	const HRESULT made = factory->CreateSwapChainForHwnd(g_over_queue.Get(), screen.window, &desc, nullptr, nullptr, &chain);
+	if (FAILED(made) || FAILED(chain.As(&screen.chain)))
+	{
+		say("Frame Warp extra: no swap chain for the add-on's own layer (0x%08lX)", static_cast<unsigned long>(made));
+		return false;
+	}
+	factory->MakeWindowAssociation(screen.window, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
+	for (UINT i = 0; i < 3; i++)
+		if (FAILED(screen.chain->GetBuffer(i, IID_PPV_ARGS(&screen.buffers[i]))))
+			return false;
+	screen.output = texture(like.format, like.width, like.height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+	if (screen.output == nullptr)
+		return false;
+	{
+		// (The two numbers: without them the layer still works.)
+		D3D12_HEAP_PROPERTIES heap = {};
+		heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+		D3D12_RESOURCE_DESC buffer = {};
+		buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		buffer.Width = LABEL_WIDTH * LABEL_HEIGHT * 4;
+		buffer.Height = 1;
+		buffer.DepthOrArraySize = 1;
+		buffer.MipLevels = 1;
+		buffer.SampleDesc.Count = 1;
+		buffer.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		void *map = nullptr;
+		if (SUCCEEDED(g_device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&screen.label))) &&
+			SUCCEEDED(screen.label->Map(0, nullptr, &map)))
+			screen.label_map = static_cast<uint32_t *>(map);
+		else
+			screen.label.Reset();
+	}
+	screen.width = like.width;
+	screen.height = like.height;
+	screen.format = like.format;
+	screen.failed = false;
+	say("Frame Warp extra: the add-on's own layer over the game's window: %ux%u, format %u, %s", like.width, like.height, static_cast<uint32_t>(like.format),
+		screen.tearing ? "presented without waiting for the screen" : "tearing not allowed here");
+	return true;
+}
+
+// One frame of the add-on's own: the frame taken, warped to where the mouse points now (or as it is), and shown.
+// False if there is nothing new to show. (The add-on's own thread.)
+static bool over_draw(Screen &screen, Taken &taken, bool fresh, uint64_t now, float *last, uint64_t &sent_us, int test)
+{
+	// (The test: see g_layer_test.)
+	const bool work = taken.warp && (fresh || test != 2), show = fresh || test != 1;
+	std::lock_guard<std::mutex> hold(g_ngx_lock);
+	if (taken.epoch != g_epoch.load())
+		return false;
+	Own &own = *g_extra_own;
+	if (taken.warp)
+	{
+		EnterCriticalSection(&g_late_lock);
+		copy_aim(own, taken.aim);
+		own.extra = true;
+		memcpy(own.map, taken.both, sizeof(taken.both));
+		aim_again(own, now);
+		float both[32];
+		memcpy(both, own.map, sizeof(both));
+		LeaveCriticalSection(&g_late_lock);
+		const bool same = memcmp(both, last, sizeof(both)) == 0;
+		memcpy(last, both, sizeof(both));
+		if (same && !fresh)
+		{
+			// (The picture on the screen is the one this would have been: counted as shown for the counter, as a game counts a frame that is the same as its last.)
+			g_over.same++;
+			g_over.presents++;
+			return false;
+		}
+	}
+	else if (!fresh)
+	{
+		g_over.presents++;
+		return false;
+	}
+	if (FAILED(g_extra_allocator->Reset()) || FAILED(g_extra_list->Reset(g_extra_allocator.Get(), nullptr)))
+	{
+		g_over.failed++;
+		return false;
+	}
+	ID3D12GraphicsCommandList *list = g_extra_list.Get();
+	ID3D12Resource *const back = screen.buffers[screen.chain->GetCurrentBackBufferIndex() % 3].Get();
+	label_write(screen, static_cast<int>(g_fps_base.load() + 0.5f), static_cast<int>(g_fps_shown.load() + 0.5f));
+	D3D12_RESOURCE_BARRIER barriers[2];
+	bool warped = false;
+	if (work)
+	{
+		WarpInputs in = taken.in;
+		in.output = screen.output.Get();
+		in.renderedWorldToView = taken.rendered;
+		in.targetWorldToView = taken.aimed;
+		in.renderedViewToClip = in.targetViewToClip = taken.view_to_clip;
+		in.matrixBuffer = own.buffer.Get();
+		barriers[0] = transition(screen.output.Get(), REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		list->ResourceBarrier(1, barriers);
+		warped = g_warp.evaluate(list, in);
+		barriers[0] = transition(screen.output.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, warped ? D3D12_RESOURCE_STATE_COPY_SOURCE : REST);
+		list->ResourceBarrier(1, barriers);
+		if (!warped)
+			g_over.failed++;
+	}
+	// (A frame that is not warped, or could not be: as the game made it. In the test: the last warp once more.)
+	ID3D12Resource *const from = warped || (taken.warp && !work) ? screen.output.Get() : taken.colour.Get();
+	if (show)
+	{
+		barriers[0] = transition(back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
+		barriers[1] = transition(from, REST, D3D12_RESOURCE_STATE_COPY_SOURCE);
+		list->ResourceBarrier(warped ? 1 : 2, barriers);
+		list->CopyResource(back, from);
+		if (screen.label_map != nullptr && screen.label_base >= 0 && screen.width >= LABEL_WIDTH + 32 && screen.height >= LABEL_HEIGHT + 32)
+		{
+			D3D12_TEXTURE_COPY_LOCATION to = {}, source = {};
+			to.pResource = back;
+			to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+			source.pResource = screen.label.Get();
+			source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+			source.PlacedFootprint.Footprint.Format = screen.format;
+			source.PlacedFootprint.Footprint.Width = LABEL_WIDTH;
+			source.PlacedFootprint.Footprint.Height = LABEL_HEIGHT;
+			source.PlacedFootprint.Footprint.Depth = 1;
+			source.PlacedFootprint.Footprint.RowPitch = LABEL_WIDTH * 4;
+			list->CopyTextureRegion(&to, (screen.width - LABEL_WIDTH) / 2, 8, 0, &source, nullptr);
+		}
+		barriers[0] = transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+		barriers[1] = transition(from, D3D12_RESOURCE_STATE_COPY_SOURCE, REST);
+		list->ResourceBarrier(2, barriers);
+	}
+	else if (warped)
+	{
+		barriers[0] = transition(screen.output.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, REST);
+		list->ResourceBarrier(1, barriers);
+	}
+	if (FAILED(list->Close()))
+	{
+		g_over.failed++;
+		return false;
+	}
+	ID3D12CommandList *lists[] = {g_extra_inside};
+	sent_us = now_us();
+	g_over_queue->ExecuteCommandLists(1, lists);
+	const uint64_t sent = g_over_sent.load() + 1;
+	g_over_queue->Signal(g_over_fence.Get(), sent);
+	g_over_sent.store(sent);
+	if (!show)
+	{
+		g_over.unseen++;
+		return true;
+	}
+	if (taken.warp && !work)
+		g_over.again++;
+	const HRESULT presented = screen.chain->Present(0, screen.tearing ? DXGI_PRESENT_ALLOW_TEARING : 0);
+	const uint64_t took = now_us() - sent_us;
+	if (took > g_over.present_most_us.load())
+		g_over.present_most_us = took;
+	if (FAILED(presented))
+	{
+		say("Frame Warp extra: presenting on the add-on's own layer failed (0x%08lX); no more of it", static_cast<unsigned long>(presented));
+		screen.failed = true;
+		return false;
+	}
+	g_over.shown++;
+	g_over.presents++;
+	(warped ? g_over.warped : g_over.plain)++;
+	return true;
+}
+
+static void sleep_until(HANDLE timer, uint64_t due)
+{
+	uint64_t now = now_us();
+	if (due > now + 400 && timer != nullptr)
+	{
+		LARGE_INTEGER wait;
+		wait.QuadPart = -static_cast<LONGLONG>((due - now - 250) * 10);
+		if (SetWaitableTimer(timer, &wait, 0, nullptr, nullptr, FALSE))
+			WaitForSingleObject(timer, 200);
+	}
+	while (now_us() < due)
+		YieldProcessor();
+}
+
+static DWORD WINAPI over_thread(void *)
+{
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+	const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* high resolution */, TIMER_ALL_ACCESS);
+	const HANDLE done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	Screen screen;
+	Taken taken;
+	bool have = false, fresh = false;
+	uint64_t taken_us = 0, next = 0, placed_us = 0;
+	int placed_test = 0;
+	float last[32] = {};
+	const auto hide = [&screen]() {
+		g_over_showing.store(false);
+		if (screen.visible)
+			ShowWindow(screen.window, SW_HIDE);
+		screen.visible = false;
+	};
+	for (;;)
+	{
+		MSG message;
+		while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+			DispatchMessageW(&message);
+		const int fps = g_extra_fps.load();
+		const HWND game = g_game_window.load();
+		// Only over the game while it is played: not off, not behind another window, not with ReShade's menu open (that is drawn on the game's own frames).
+		if (fps <= 0 || done == nullptr || !g_on.load() || g_gave_up.load() || g_menu_open.load() || game == nullptr || GetForegroundWindow() != GetAncestor(game, GA_ROOT) ||
+			IsIconic(game) || screen.failed)
+		{
+			hide();
+			{
+				std::lock_guard<std::mutex> hold(g_taken_lock);
+				g_queue_of_taken.clear();
+			}
+			if (have)
+				taken = Taken{};
+			have = fresh = false;
+			Sleep(20);
+			continue;
+		}
+		uint64_t now = now_us();
+		// The game's newest frame that the card has finished.
+		{
+			std::lock_guard<std::mutex> hold(g_taken_lock);
+			while (!g_queue_of_taken.empty() && g_queue_of_taken.front().fence->GetCompletedValue() >= g_queue_of_taken.front().ready)
+			{
+				if (fresh)
+					g_over.dropped++;
+				taken = std::move(g_queue_of_taken.front());
+				g_queue_of_taken.pop_front();
+				have = fresh = true;
+				taken_us = now;
+				g_over.taken++;
+				const uint64_t age = now - std::min(now, taken.at_us);
+				g_over.age_sum_us += age;
+				if (age > g_over.age_most_us.load())
+					g_over.age_most_us = age;
+			}
+			while (g_queue_of_taken.size() > 8)
+			{
+				g_queue_of_taken.pop_front();
+				g_over.dropped++;
+			}
+		}
+		if (have && taken.epoch != g_epoch.load())
+		{
+			taken = Taken{};
+			have = fresh = false;
+		}
+		// None for a while (the game is loading, or stopped): the game's own window is seen again.
+		if (!have || now - taken_us > 150000)
+		{
+			hide();
+			sleep_until(timer, now + 1000);
+			continue;
+		}
+		if (!over_objects() || !screen_make(screen, taken, done))
+		{
+			hide();
+			Sleep(50);
+			continue;
+		}
+		const int test = g_layer_test.load();
+		if (test != placed_test)
+		{
+			placed_test = test;
+			placed_us = 0;
+		}
+		if (now - placed_us > 250000)
+		{
+			placed_us = now;
+			RECT inside = {};
+			POINT corner = {};
+			if (GetClientRect(game, &inside) && ClientToScreen(game, &corner) && inside.right > 0 && inside.bottom > 0)
+			{
+				RECT at = {corner.x, corner.y, corner.x + inside.right, corner.y + inside.bottom};
+				// (The test: a small square in the corner.)
+				if (test == 5)
+				{
+					at.right = at.left + 32;
+					at.bottom = at.top + 32;
+				}
+				// (Leaving the bottom row of the game's window uncovered was tried: measured, it changes nothing.)
+				if (memcmp(&at, &screen.at, sizeof(at)) != 0)
+				{
+					screen.at = at;
+					SetWindowPos(screen.window, HWND_TOPMOST, at.left, at.top, at.right - at.left, at.bottom - at.top, SWP_NOACTIVATE);
+				}
+			}
+		}
+		// The card first finishes the one before: the game's own work is not held up by a pile of these.
+		uint64_t sent = g_over_sent.load();
+		if (g_over_fence->GetCompletedValue() < sent)
+		{
+			ResetEvent(done);
+			if (SUCCEEDED(g_over_fence->SetEventOnCompletion(sent, done)))
+				WaitForSingleObject(done, 4);
+			if (g_over_fence->GetCompletedValue() < sent)
+			{
+				g_over.busy++;
+				continue;
+			}
+			now = now_us();
+		}
+		if (next < now)
+			next = now;
+		uint64_t sent_us = 0;
+		if ((fresh || test != 3) && over_draw(screen, taken, fresh, now, last, sent_us, test))
+		{
+			fresh = false;
+			sent = g_over_sent.load();
+			const uint64_t period = 1000000ull / static_cast<uint64_t>(fps);
+			ResetEvent(done);
+			// (Seen only once its first picture is there.)
+			const DWORD patience = !screen.visible ? 100 : static_cast<DWORD>(std::max<uint64_t>(period / 1000, 1));
+			if (SUCCEEDED(g_over_fence->SetEventOnCompletion(sent, done)) && WaitForSingleObject(done, patience) == WAIT_OBJECT_0)
+			{
+				const uint64_t lag = now_us() - sent_us;
+				g_over.timed++;
+				g_over.lag_sum_us += lag;
+				if (lag > g_over.lag_most_us.load())
+					g_over.lag_most_us = lag;
+			}
+			if (test == 6 && screen.visible)
+			{
+				ShowWindow(screen.window, SW_HIDE);
+				screen.visible = false;
+			}
+			if (test != 6 && !screen.visible)
+			{
+				SetWindowPos(screen.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+				screen.visible = true;
+			}
+			// (The game's own window is seen in these two tests: its frames are warped as without the layer.)
+			g_over_showing.store(test != 5 && test != 6);
+		}
+		next += 1000000ull / static_cast<uint64_t>(fps);
+		sleep_until(timer, next);
+	}
+}
+
+// Nothing of ours names the swap chain's buffers or the picture's textures any more.
+static void forget_picture()
+{
+	// (None of the add-on's own frames under way, and none more of this picture: NVIDIA's runtime is let go of below.)
+	std::lock_guard<std::mutex> hold(g_ngx_lock);
+	g_epoch++;
+	{
+		std::lock_guard<std::mutex> also(g_taken_lock);
+		g_queue_of_taken.clear();
+	}
+	if (g_over_fence != nullptr && g_over_fence->GetCompletedValue() < g_over_sent.load() && g_done != nullptr &&
+		SUCCEEDED(g_over_fence->SetEventOnCompletion(g_over_sent.load(), g_done)))
+		WaitForSingleObject(g_done, 2000);
+	if (g_plain_fence != nullptr && g_plain_fence->GetCompletedValue() < g_plain_sent && g_done != nullptr &&
+		SUCCEEDED(g_plain_fence->SetEventOnCompletion(g_plain_sent, g_done)))
+		WaitForSingleObject(g_done, 2000);
+	open_gate(g_gates);
+	wait_for(g_sent);
+	g_warp.releaseFeature();
+	g_colour.Reset();
+	g_output.Reset();
+	g_cover.Reset();
+	for (int i = 0; i < 2; i++)
+	{
+		g_colour_before[i].Reset();
+		g_cover_before[i].Reset();
+	}
+	memset(g_picture_like, 0, sizeof(g_picture_like));
+}
+
+// ReShade tells of each list made through its device: ours is the one made
+// while the flag is up.
+static void on_init_command_list(reshade::api::command_list *list)
+{
+	if (t_making_list)
+		g_list_inside = reinterpret_cast<ID3D12CommandList *>(list->get_native());
+	if (t_making_extra)
+		g_extra_inside = reinterpret_cast<ID3D12CommandList *>(list->get_native());
+	if (t_making_plain)
+		g_plain_inside = reinterpret_cast<ID3D12CommandList *>(list->get_native());
+}
+
+static bool own_objects()
+{
+	if (g_list != nullptr)
+		return g_done != nullptr;
+	EnterCriticalSection(&g_lock);
+	g_list_device = g_game_device;
+	LeaveCriticalSection(&g_lock);
+	// (Not known before the game has evaluated DLSS once.)
+	if (g_list_device == nullptr)
+		return false;
+	ID3D12Device *device = g_list_device.Get();
+	if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_fence))) ||
+		FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g_gate))))
+		return false;
+	for (Own &own : g_own)
+	{
+		if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&own.allocator))))
+			return false;
+		D3D12_HEAP_PROPERTIES heap = {};
+		heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+		D3D12_RESOURCE_DESC desc = {};
+		desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		desc.Width = 256;
+		desc.Height = 1;
+		desc.DepthOrArraySize = 1;
+		desc.MipLevels = 1;
+		desc.SampleDesc.Count = 1;
+		desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+		void *map = nullptr;
+		if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
+				IID_PPV_ARGS(&own.buffer))) ||
+			FAILED(own.buffer->Map(0, nullptr, &map)))
+			return false;
+		own.map = static_cast<float *>(map);
+	}
+	t_making_list = true;
+	const HRESULT made = device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, g_own[0].allocator.Get(), nullptr, IID_PPV_ARGS(&g_list));
+	t_making_list = false;
+	if (FAILED(made))
+		return false;
+	g_list->Close();
+	// (No word from ReShade: the list is not wrapped.)
+	if (g_list_inside == nullptr)
+		g_list_inside = g_list.Get();
+	say("Frame Warp: its command list was made through the game's device (%s the card's own device; the list %s wrapped)",
+		device == g_device ? "which is" : "a wrapper of", g_list_inside == static_cast<ID3D12CommandList *>(g_list.Get()) ? "is not" : "is");
+	g_done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	g_sent_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+	if (g_sent_event != nullptr)
+		if (const HANDLE thread = CreateThread(nullptr, 0, watch_the_card, nullptr, 0, nullptr))
+			CloseHandle(thread);
+	return g_done != nullptr;
+}
+
+static void line(uint64_t presents)
+{
+	const uint64_t now = now_us();
+	if (now - g_last_line_us < 5000000)
+		return;
+	const double seconds = (now - g_last_line_us) / 1e6;
+	Axis axis[2];
+	Checks checks[2];
+	EnterCriticalSection(&g_lock);
+	memcpy(axis, g_axis, sizeof(axis));
+	memcpy(checks, g_checks, sizeof(checks));
+	g_checks[0] = g_checks[1] = Checks{};
+	const Built built = g_built;
+	g_built = Built{};
+	const Placed placed = g_placed;
+	g_placed = Placed{};
+	const Ahead ahead = g_ahead;
+	g_ahead = Ahead{};
+	LeaveCriticalSection(&g_lock);
+	const double deg = 57.29577951308232;
+	const Stats s = g_stats;
+	const uint64_t lag_count = g_lag_count.exchange(0), behind = g_behind_sum.exchange(0), late_count = g_late_count.exchange(0);
+	const double late_sum = static_cast<double>(g_late_sum_us.exchange(0));
+	const double lag_sum = static_cast<double>(g_lag_sum_us.exchange(0)), lag_most = static_cast<double>(g_lag_most_us.exchange(0));
+	if (g_cameras.exchange(0) != 0 || s.warped != 0)
+		say("Frame Warp %s: %.0f frames a second; warped %llu (by %.2f degrees on average, at most %.2f, with mouse motion %.1f ms newer than the "
+			"frame's own); not warped: %llu the mouse still, %llu the mouse not trusted to turn the camera, %llu no camera or frame, %llu no depth, "
+			"%llu too far, %llu failed, %llu switched off; a count turns the camera %.5f degrees sideways (%s, trust %d of %d) and %.5f up and down "
+			"(%s, trust %d of %d); the game's next camera was foretold %llu times sideways (%llu missed, off by %.4f degrees on average, at most "
+			"%.3f) and %llu times up and down (%llu missed, off by %.4f, at most %.3f); the camera built from the measures was %.4f degrees "
+			"from the game's next on average (at most %.3f, %llu frames); %llu depth copies; the card had each warp finished %.1f ms after it was "
+			"aimed (at most %.1f, %llu timed), with %.2f earlier warps still unfinished when it was handed over; the mouse was the add-on's own "
+			"for %llu presents (%.1f reports newer than the game had read; %llu reports passed on to the game, %llu kept back, %s); on screen: "
+			"%.1f ms as the game made it, %.1f ms warped; aimed again when the card got to the warp for %llu of them, %.1f ms after the "
+			"hand-over (%llu gates opened late); the HUD was left out of the warp for %llu (%llu copies of the game's layers)",
+			g_gave_up.load() ? "gave up" : (g_on.load() ? "on" : "off"), (presents - g_last_presents) / seconds, s.warped,
+			s.warped != 0 ? s.angle_sum / s.warped * deg : 0.0, s.angle_most * deg, s.warped != 0 ? s.age_sum_ms / s.warped : 0.0, s.still, s.untold,
+			s.no_camera, s.no_depth, s.cut, s.failed, s.off, axis[0].per_count * deg, axis[0].known ? "measured" : "not known yet", axis[0].trust,
+			TRUST_MOST, axis[1].per_count * deg, axis[1].known ? "measured" : "not known yet", axis[1].trust, TRUST_MOST, checks[0].told,
+			checks[0].missed, checks[0].told != 0 ? checks[0].off_sum / checks[0].told * deg : 0.0, checks[0].off_most * deg, checks[1].told,
+			checks[1].missed, checks[1].told != 0 ? checks[1].off_sum / checks[1].told * deg : 0.0, checks[1].off_most * deg,
+			built.count != 0 ? built.off_sum / built.count * deg : 0.0, built.off_most * deg, built.count, g_depth_copies.exchange(0),
+			lag_count != 0 ? lag_sum / 1e3 / lag_count : 0.0, lag_most / 1e3, lag_count, s.warped != 0 ? static_cast<double>(behind) / s.warped : 0.0,
+			s.fresh, s.fresh != 0 ? static_cast<double>(s.fresh_reports) / s.fresh : 0.0, g_passed_on.exchange(0), g_kept_back.exchange(0),
+			g_taken.load() ? "arriving at the add-on first" : "as the game reads it", g_osd_game_ms.load(), g_osd_warp_ms.load(), late_count,
+			late_count != 0 ? late_sum / 1e3 / late_count : 0.0, g_gates_forced.exchange(0), s.hud, g_layer_copies.exchange(0));
+	if (s.warped != 0 || placed.count != 0)
+		say("Frame Warp motion: the camera's place was in the warp for %llu frames (%.1f cm on average, at most %.1f); the gun's mask was given "
+			"for %llu; the game's own matrix to the frame before against the one built here: %llu frames, %.2f pixels apart on average (at most "
+			"%.2f; %.2f without the camera's place; the camera went %.1f cm a frame; agreement %d of %d, in the warp from %d)",
+			s.walked, s.walked != 0 ? s.walk_sum / s.walked * 100 : 0.0, s.walk_most * 100, s.masked, placed.count,
+			placed.count != 0 ? placed.off_sum / placed.count : 0.0, placed.off_most, placed.count != 0 ? placed.without_sum / placed.count : 0.0,
+			placed.count != 0 ? placed.step_sum / placed.count * 100 : 0.0, g_place_score.load(), PLACE_MOST, PLACE_ON);
+	EnterCriticalSection(&g_late_lock);
+	const Final final = g_final;
+	g_final = Final{};
+	LeaveCriticalSection(&g_late_lock);
+	if (final.count != 0 && g_set_frame_camera != nullptr)
+		say("Frame Warp strips: as the card ran them, %llu warps were by %.2f degrees on average (at most %.2f); had their frames not been drawn "
+			"ahead they would have been by %.2f degrees on average (at most %.2f)",
+			final.count, final.sum / final.count * deg, final.most * deg, final.bare_sum / final.count * deg, final.bare_most * deg);
+	if (ahead.handed != 0 && (ahead.turned != 0 || g_ahead_share.load() > 0))
+		say("Frame Warp ahead: the game handed %llu cameras to its frames; %llu were turned ahead (by %.2f degrees on average, at most %.2f; "
+			"%.2f of the %.1f ms a frame takes to the screen); of the cameras the game then drew with, %llu were known as handed over and %llu "
+			"were not; %llu warps were of frames drawn ahead (by %.2f degrees on average), and the warps themselves were by %.2f degrees on average",
+			ahead.handed, ahead.turned, ahead.turned != 0 ? ahead.sum / ahead.turned * deg : 0.0, ahead.most * deg, g_ahead_share.load(),
+			g_game_delay_us.load() / 1e3, ahead.found, ahead.lost, s.led, s.led != 0 ? s.lead_sum / s.led * deg : 0.0,
+			s.warped != 0 ? s.angle_sum / s.warped * deg : 0.0);
+	{
+		const uint64_t shown = g_over.shown.exchange(0), warped = g_over.warped.exchange(0), plain = g_over.plain.exchange(0), same = g_over.same.exchange(0),
+			busy = g_over.busy.exchange(0), failed = g_over.failed.exchange(0), taken = g_over.taken.exchange(0), dropped = g_over.dropped.exchange(0),
+			timed = g_over.timed.exchange(0), sum = g_over.lag_sum_us.exchange(0), most = g_over.lag_most_us.exchange(0), present = g_over.present_most_us.exchange(0),
+			unseen = g_over.unseen.exchange(0), again = g_over.again.exchange(0), age = g_over.age_sum_us.exchange(0), oldest = g_over.age_most_us.exchange(0),
+			held = g_over.held.exchange(0), held_sum = g_over.held_sum_us.exchange(0);
+		if (g_extra_fps.load() > 0 || shown != 0)
+			say("Frame Warp extra: %.0f frames a second shown on the add-on's own layer (asked for %d; the layer is %s now) from %.0f of the game's a second "
+				"(%.0f presented): %.0f warped to the mouse and %.0f as the game made them; the card had each done %.2f ms after it was handed over (at "
+				"most %.2f, %llu timed); handing one over and presenting it took at most %.2f ms; not shown: %llu the aim as it was, %llu the card busy "
+				"with the one before, %llu failed, %llu of the game's frames passed over",
+				shown / seconds, g_extra_fps.load(), g_over_showing.load() ? "over the game" : "hidden", taken / seconds, (presents - g_last_presents) / seconds,
+				warped / seconds, plain / seconds, timed != 0 ? sum / 1e3 / timed : 0.0, most / 1e3, timed, present / 1e3, same, busy, failed, dropped);
+		if (taken != 0)
+			say("Frame Warp layer: test %d; the card had each of the game's frames whole %.1f ms after its present on average (at most %.1f, %llu frames); "
+				"%.0f frames a second shown, %.0f a second warped and not shown, %.0f a second shown again and not warped; "
+				"%llu of the game's frames held back, %.1f ms each on average",
+				g_layer_test.load(), age / 1e3 / taken, oldest / 1e3, taken, shown / seconds, unseen / seconds, again / seconds,
+				held, held != 0 ? held_sum / 1e3 / held : 0.0);
+	}
+	g_stats = Stats{};
+	g_last_line_us = now;
+	g_last_presents = presents;
+	if (g_trace != nullptr)
+	{
+		EnterCriticalSection(&g_trace_lock);
+		fflush(g_trace);
+		LeaveCriticalSection(&g_trace_lock);
+	}
+}
+
+static void beep(DWORD pitch)
+{
+	CloseHandle(CreateThread(
+		nullptr, 0, [](LPVOID pitch) -> DWORD { Beep(static_cast<DWORD>(reinterpret_cast<uintptr_t>(pitch)), 90); return 0; },
+		reinterpret_cast<LPVOID>(static_cast<uintptr_t>(pitch)), 0, nullptr));
+}
+
+static void warp_at_present(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain)
+{
+	const uint64_t presents = g_presents.fetch_add(1, std::memory_order_relaxed) + 1;
+	line(presents);
+
+	// F10: on and off.
+	static bool held = false;
+	const bool down = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
+	if (down && !held)
+	{
+		DWORD process = 0;
+		GetWindowThreadProcessId(GetForegroundWindow(), &process);
+		if (process == GetCurrentProcessId())
+		{
+			const bool on = !g_on.load();
+			g_on.store(on);
+			beep(on ? 1200 : 500);
+			say("Frame Warp switched %s (F10)", on ? "on" : "off");
+		}
+	}
+	held = down;
+	// Page Up and Page Down: frames drawn further ahead and less far, a tenth at a time (a higher beep: further).
+	static bool held_more = false, held_less = false;
+	const bool more = (GetAsyncKeyState(VK_PRIOR) & 0x8000) != 0, less = (GetAsyncKeyState(VK_NEXT) & 0x8000) != 0;
+	if (((more && !held_more) || (less && !held_less)) && g_set_frame_camera != nullptr)
+	{
+		DWORD process = 0;
+		GetWindowThreadProcessId(GetForegroundWindow(), &process);
+		if (process == GetCurrentProcessId())
+		{
+			const float step = more && !held_more ? 0.1f : -0.1f;
+			set_ahead(std::round((g_ahead_share.load() + step) * 10) / 10);
+			beep(static_cast<DWORD>(600 + 400 * g_ahead_share.load()));
+		}
+	}
+	held_more = more;
+	held_less = less;
+
+	if (!g_on.load() || g_gave_up.load())
+	{
+		g_stats.off++;
+		return;
+	}
+	reshade::api::device *device = swapchain->get_device();
+	if (device->get_api() != reshade::api::device_api::d3d12 || queue == nullptr)
+		return;
+	g_device = reinterpret_cast<ID3D12Device *>(device->get_native());
+
+	// The frame being presented: its camera, its depth, and how far the mouse has gone since it was simulated.
+	const uint32_t index = g_presenting.load(std::memory_order_relaxed);
+	const uint64_t now = now_us();
+	const int64_t mouse[2] = {g_mouse_x.load(std::memory_order_relaxed), g_mouse_y.load(std::memory_order_relaxed)};
+	Frame frame, before;
+	ComPtr<ID3D12Resource> depth;
+	double per_count[2] = {};
+	EnterCriticalSection(&g_lock);
+	frame = g_frames[index & 63];
+	before = g_frames[(index - 1) & 63];
+	if (frame.index == index && frame.depth >= 0)
+		depth = g_depth[frame.depth];
+	for (int i = 0; i < 2; i++)
+		per_count[i] = g_axis[i].known && g_axis[i].trust >= TRUST_ON ? g_axis[i].per_count : 0.0;
+	g_retired.erase(std::remove_if(g_retired.begin(), g_retired.end(), [&](const auto &old) { return old.first <= presents; }), g_retired.end());
+	LeaveCriticalSection(&g_lock);
+
+	if (frame.index != index || !frame.has_camera || !frame.has_mouse)
+	{
+		g_stats.no_camera++;
+		return;
+	}
+	g_osd_trusted.store(per_count[0] != 0 || per_count[1] != 0, std::memory_order_relaxed);
+	// The mouse since the frame was simulated: as the game has read it, or,
+	// from the reader, as it has arrived.
+	double counts[2] = {static_cast<double>(mouse[0] - frame.mouse[0]), static_cast<double>(mouse[1] - frame.mouse[1])};
+	int64_t base[2] = {};
+	bool have_base = false;
+	if (frame.taken && g_taken.load(std::memory_order_relaxed))
+	{
+		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
+		if (newest >= frame.game_took && newest - frame.game_took < ARRIVED - 2)
+		{
+			const Arrived &then = g_arrived[frame.game_took % ARRIVED], &latest = g_arrived[newest % ARRIVED];
+			counts[0] = static_cast<double>(latest.sum_x - then.sum_x);
+			counts[1] = static_cast<double>(latest.sum_y - then.sum_y);
+			base[0] = then.sum_x;
+			base[1] = then.sum_y;
+			have_base = true;
+			g_stats.fresh++;
+			g_stats.fresh_reports += newest - frame.game_took;
+		}
+	}
+	const bool testing = g_selftest > 0 && depth != nullptr;
+	if (testing)
+		g_selftest--;
+	// How fast the camera goes through the world (metres a microsecond), from this frame and the one before: the
+	// warp puts the camera where it is by now at that speed. (NVIDIA's own guess of a camera, slReflexGetPredictedCameraData,
+	// is the same: the speed it had.)
+	double velocity[3] = {};
+	bool walking = false;
+	if (!testing && g_move.load(std::memory_order_relaxed) && frame.has_pos && before.index == index - 1 && before.has_pos && before.has_mouse &&
+		frame.simulated_us > before.simulated_us)
+	{
+		const double dt = static_cast<double>(frame.simulated_us - before.simulated_us);
+		const double step[3] = {frame.pos[0] - before.pos[0], frame.pos[1] - before.pos[1], frame.pos[2] - before.pos[2]};
+		const double far_off = std::sqrt(step[0] * step[0] + step[1] * step[1] + step[2] * step[2]);
+		// (Not a jump to another place, and not standing: 5 centimetres a second or more.)
+		if (dt >= 2000 && dt <= 100000 && far_off < 3.0 && far_off / dt > 5e-8 && g_place_score.load(std::memory_order_relaxed) >= PLACE_ON)
+		{
+			for (int i = 0; i < 3; i++)
+				velocity[i] = step[i] / dt;
+			walking = true;
+		}
+	}
+	// The mouse may yet move before the card runs the warp: a frame is warped
+	// while the mouse is in motion, whether or not it has moved since the frame.
+	const uint64_t reported = g_last_report_us.load(std::memory_order_relaxed);
+	const bool lately = have_base && reported != 0 && now - reported < 150000;
+	// A frame drawn ahead of the game's own camera is warped whatever the mouse does: back by what the mouse did not do.
+	const double lead[2] = {testing ? 0.0 : frame.lead[0], testing ? 0.0 : frame.lead[1]};
+	const bool ahead = lead[0] != 0 || lead[1] != 0;
+	if (!testing && counts[0] == 0 && counts[1] == 0 && !lately && !walking && !ahead)
+	{
+		g_stats.still++;
+		g_able_us.store(now, std::memory_order_relaxed);
+		return;
+	}
+	if (!testing && per_count[0] == 0 && per_count[1] == 0 && !walking && !ahead)
+	{
+		g_stats.untold++;
+		return;
+	}
+	// The pitch stops short of straight up and down, as the game's does.
+	const double steepest = 1.4, pitch = pitch_of(frame.axes.fwd), game_pitch = pitch - lead[1];
+	double turn[2] = {per_count[0] * counts[0] - lead[0], per_count[1] * counts[1]};
+	turn[1] = (std::fabs(game_pitch) < steepest ? std::clamp(game_pitch + turn[1], -steepest, steepest) : game_pitch) - pitch;
+	if (testing)
+	{
+		turn[0] = 0.003;
+		turn[1] = 0;
+	}
+	const Axes target = turned(frame.axes, turn[0], turn[1]);
+	const double angle = between(frame.axes.fwd, target.fwd);
+	if (!(angle < 0.6))
+	{
+		g_stats.cut++;
+		return;
+	}
+	if (depth == nullptr)
+	{
+		g_stats.no_depth++;
+		return;
+	}
+
+	ID3D12Resource *back = reinterpret_cast<ID3D12Resource *>(swapchain->get_current_back_buffer().handle);
+	ID3D12CommandQueue *native_queue = reinterpret_cast<ID3D12CommandQueue *>(queue->get_native());
+	if (back == nullptr || native_queue == nullptr || !own_objects())
+		return;
+	if (!g_warp.tried())
+		g_warp.init(g_list_device.Get(), beside(L""), beside(L"framewarp-ngx-logs"));
+	if (!g_warp.ready())
+	{
+		if (!g_gave_up.exchange(true))
+			say("Frame Warp: NVIDIA's runtime is not usable here (%s); the game's frames are shown as they are", g_warp.status().c_str());
+		return;
+	}
+
+	const D3D12_RESOURCE_DESC desc = back->GetDesc();
+	// The picture is written by a compute pass: a format one can write that way, and copy to the buffer's.
+	DXGI_FORMAT written = DXGI_FORMAT_UNKNOWN;
+	switch (desc.Format)
+	{
+	case DXGI_FORMAT_R8G8B8A8_UNORM:
+	case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+		written = DXGI_FORMAT_R8G8B8A8_UNORM;
+		break;
+	case DXGI_FORMAT_R10G10B10A2_UNORM:
+	case DXGI_FORMAT_R16G16B16A16_FLOAT:
+		written = desc.Format;
+		break;
+	default:
+		break;
+	}
+	if (written == DXGI_FORMAT_UNKNOWN)
+	{
+		if (!g_said_format)
+			say("Frame Warp: the swap chain's format %u is not one the warp is written to here; no warp", static_cast<uint32_t>(desc.Format));
+		g_said_format = true;
+		return;
+	}
+	const uint64_t like[3] = {desc.Width, desc.Height, static_cast<uint64_t>(desc.Format)};
+	if (memcmp(like, g_picture_like, sizeof(like)) != 0 || g_output == nullptr)
+	{
+		forget_picture();
+		g_output = texture(written, desc.Width, desc.Height, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+		if (g_output == nullptr)
+			return;
+		memcpy(g_picture_like, like, sizeof(like));
+	}
+	turn_pictures();
+	if (g_colour == nullptr && (g_colour = texture(written, desc.Width, desc.Height, D3D12_RESOURCE_FLAG_NONE)) == nullptr)
+		return;
+
+	const uint8_t slot = static_cast<uint8_t>(g_warps % 4);
+	Own &own = g_own[slot];
+	wait_for(own.sent);
+	if (FAILED(own.allocator->Reset()) || FAILED(g_list->Reset(own.allocator.Get(), nullptr)))
+		return;
+	ID3D12GraphicsCommandList *list = g_list.Get();
+
+	float rendered[16], aimed[16];
+	double moved[3];
+	displaced(velocity, frame.simulated_us, now, moved);
+	world_to_view(frame.axes, rendered);
+	world_to_view_at(target, moved, aimed);
+	WarpInputs in;
+	in.colour = g_colour.Get();
+	in.depth = depth.Get();
+	in.output = g_output.Get();
+	in.width = static_cast<uint32_t>(desc.Width);
+	in.height = desc.Height;
+	in.depthWidth = frame.depth_size[0];
+	in.depthHeight = frame.depth_size[1];
+	in.depthInverted = frame.depth_inverted;
+	in.renderedWorldToView = rendered;
+	in.renderedViewToClip = frame.view_to_clip;
+	in.targetWorldToView = aimed;
+	in.targetViewToClip = frame.view_to_clip;
+	// The cameras as they are now, in the buffer the card reads them from when it runs the warp.
+	float both[32];
+	Latewarp::buildMatrixBuffer(both, aimed, frame.view_to_clip, rendered, frame.view_to_clip);
+	EnterCriticalSection(&g_late_lock);
+	memcpy(own.map, both, sizeof(both));
+	own.axes = frame.axes;
+	memcpy(own.view_to_clip, frame.view_to_clip, sizeof(own.view_to_clip));
+	own.per_count[0] = per_count[0];
+	own.per_count[1] = per_count[1];
+	own.base[0] = base[0];
+	own.base[1] = base[1];
+	own.again_mouse = have_base && !testing;
+	own.again = !testing && (have_base || walking);
+	own.moving = counts[0] != 0 || counts[1] != 0 || testing || walking || ahead;
+	own.lead[0] = lead[0];
+	own.lead[1] = lead[1];
+	own.turn[0] = turn[0];
+	own.turn[1] = turn[1];
+	memcpy(own.velocity, velocity, sizeof(own.velocity));
+	own.simulated_us = frame.simulated_us;
+	own.handed_us = own.aimed_us = now;
+	LeaveCriticalSection(&g_late_lock);
+	in.matrixBuffer = own.buffer.Get();
+
+	// The frame without its HUD, if the game handed it over for this frame and it is the picture's size: NVIDIA's
+	// runtime then warps what is under the HUD and leaves the HUD. The HUD's own layer too, from a game that hands
+	// that over; from one that does not, its cover is worked out here.
+	bool have[2] = {g_present_hudless != nullptr, g_present_ui != nullptr};
+	for (int i = 0; i < 2; i++)
+	{
+		if (!have[i])
+			continue;
+		Layer &layer = i == 0 ? g_hudless : g_ui;
+		ID3D12Resource *const copy = (i == 0 ? g_present_hudless : g_present_ui).Get();
+		const D3D12_RESOURCE_DESC ours = copy->GetDesc();
+		have[i] = ours.Width == desc.Width && ours.Height == desc.Height;
+		if (have[i] && g_present_held[i] != nullptr)
+		{
+			// (Not copied when it was tagged: the game keeps it until the present, in the state it said.)
+			const D3D12_RESOURCE_DESC theirs = g_present_held[i]->GetDesc();
+			if (theirs.Width != ours.Width || theirs.Height != ours.Height || readable(theirs.Format) != static_cast<DXGI_FORMAT>(layer.like[2]))
+			{
+				have[i] = false;
+				continue;
+			}
+			const D3D12_RESOURCE_STATES tagged = static_cast<D3D12_RESOURCE_STATES>(g_present_held_state[i]);
+			const bool as_it_is = (tagged & D3D12_RESOURCE_STATE_COPY_SOURCE) != 0;
+			D3D12_RESOURCE_BARRIER to[2] = {transition(copy, REST, D3D12_RESOURCE_STATE_COPY_DEST), transition(g_present_held[i], tagged, D3D12_RESOURCE_STATE_COPY_SOURCE)};
+			D3D12_RESOURCE_BARRIER from[2] = {transition(copy, D3D12_RESOURCE_STATE_COPY_DEST, REST), transition(g_present_held[i], D3D12_RESOURCE_STATE_COPY_SOURCE, tagged)};
+			list->ResourceBarrier(as_it_is ? 1 : 2, to);
+			list->CopyResource(copy, g_present_held[i]);
+			list->ResourceBarrier(as_it_is ? 1 : 2, from);
+		}
+	}
+	bool hud = have[0];
+	const bool worked_out = hud && !have[1];
+	if (worked_out && !cover_objects(desc.Width, desc.Height))
+		hud = false;
+	if (hud && !g_said_hud)
+		say("Frame Warp: the game hands over the frame without its HUD: the HUD is left out of the warp (its cover %s)",
+			worked_out ? "worked out from the frame with it and the frame without" : "as the game gives it");
+	if (!hud && g_said_hud && !g_said_no_hud)
+		say("Frame Warp: the game no longer hands over the frame without its HUD: the HUD is warped with the picture");
+	g_said_no_hud = !hud && g_said_hud;
+	g_said_hud = hud || (g_said_hud && !g_said_no_hud);
+
+	// The buffer's picture into ours, warped, and back into the buffer.
+	D3D12_RESOURCE_BARRIER barriers[2] = {transition(back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
+		transition(g_colour.Get(), REST, D3D12_RESOURCE_STATE_COPY_DEST)};
+	list->ResourceBarrier(2, barriers);
+	list->CopyResource(g_colour.Get(), back);
+	barriers[0] = transition(g_colour.Get(), D3D12_RESOURCE_STATE_COPY_DEST, REST);
+	barriers[1] = transition(g_output.Get(), REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+	list->ResourceBarrier(2, barriers);
+	// What the camera holds (the gun, the arms) is left where it is: NVIDIA's mask, filled from the depth.
+	const float gun = g_gun_metres.load(std::memory_order_relaxed);
+	if (gun > 0 && frame.view_to_clip[11] == 1 && frame.view_to_clip[14] != 0 &&
+		work_out_mask(list, own, depth.Get(), frame.view_to_clip[10] + frame.view_to_clip[14] / gun, frame.depth_inverted))
+	{
+		in.noWarpMask = g_mask.Get();
+		in.maskWidth = in.depthWidth;
+		in.maskHeight = in.depthHeight;
+		g_stats.masked++;
+	}
+	if (hud)
+	{
+		if (worked_out)
+			work_out_cover(list, own, g_colour.Get(), g_present_hudless.Get(), in.width, in.height);
+		in.backbuffer = g_colour.Get();
+		in.colour = g_present_hudless.Get();
+		in.uiColorAlpha = worked_out ? g_cover.Get() : g_present_ui.Get();
+		g_stats.hud++;
+	}
+	// (While the add-on's own layer covers the game's window, the game's own frame is not warped here: it is not seen,
+	// and its pictures are warped on the layer.)
+	const bool covered = g_over_showing.load() && g_extra_fps.load() > 0 && g_dump != 1 && !testing;
+	bool ran = false;
+	if (!covered)
+	{
+		std::lock_guard<std::mutex> hold(g_ngx_lock);
+		ran = g_warp.evaluate(list, in);
+	}
+	const bool evaluated = ran || covered;
+	barriers[0] = transition(g_output.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, ran ? D3D12_RESOURCE_STATE_COPY_SOURCE : REST);
+	barriers[1] = transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, ran ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_PRESENT);
+	list->ResourceBarrier(2, barriers);
+	bool dumped = false;
+	if (ran)
+	{
+		list->CopyResource(back, g_output.Get());
+		// A look at this warp, if one is wanted (in the self-test: of its 300th).
+		static bool looked = false;
+		if (hud && angle > 0.002 && (g_dump == 1 || (testing && g_selftest <= 300 && g_dump == 0 && !looked)))
+		{
+			ID3D12Resource *const pictures[5] = {g_colour.Get(), in.colour, in.uiColorAlpha, g_output.Get(), depth.Get()};
+			g_dump_projection[0] = frame.view_to_clip[10];
+			g_dump_projection[1] = frame.view_to_clip[14];
+			dumped = dump_record(list, pictures);
+			looked = looked || testing;
+			g_dump_angle = angle;
+		}
+		barriers[0] = transition(g_output.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, REST);
+		barriers[1] = transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
+		list->ResourceBarrier(2, barriers);
+	}	if (FAILED(list->Close()))
+		return;
+	ID3D12CommandList *lists[] = {g_list_inside};
+	g_behind_sum += g_sent - std::min(g_sent, g_fence->GetCompletedValue());
+	// The card tells when it gets to the warp, and waits there for the gate.
+	const uint64_t gate = ++g_gates;
+	g_gate_at_us[gate % 64] = now;
+	g_sent++;
+	g_sent_at_us[g_sent % 64] = now;
+	g_sent_simulated_us[g_sent % 64] = 0;
+	g_sent_kind[g_sent % 64] = 1;
+	g_sent_slot[g_sent % 64] = slot;
+	g_sent_gate[g_sent % 64] = gate;
+	native_queue->Signal(g_fence.Get(), g_sent);
+	native_queue->Wait(g_gate.Get(), gate);
+	native_queue->ExecuteCommandLists(1, lists);
+	g_sent++;
+	g_sent_at_us[g_sent % 64] = now;
+	g_sent_simulated_us[g_sent % 64] = frame.simulated_us;
+	g_sent_kind[g_sent % 64] = evaluated ? 2 : 0;
+	g_sent_slot[g_sent % 64] = slot;
+	g_signalled = true;
+	native_queue->Signal(g_fence.Get(), g_sent);
+	g_warps++;
+	own.sent = g_sent;
+	if (dumped)
+	{
+		g_dump = 2;
+		g_dump_sent = g_sent;
+	}
+	g_sent_known = g_sent;
+	if (g_sent_event != nullptr)
+		SetEvent(g_sent_event);
+	if (evaluated && g_extra_fps.load(std::memory_order_relaxed) > 0)
+	{
+		// (For the add-on's own layer: this frame, to be warped there as often as is asked for.)
+		Taken taken;
+		taken.warp = true;
+		taken.epoch = g_epoch.load();
+		taken.at_us = now;
+		taken.fence = g_fence;
+		taken.ready = g_sent;
+		taken.in = in;
+		memcpy(taken.both, both, sizeof(both));
+		memcpy(taken.rendered, rendered, sizeof(rendered));
+		memcpy(taken.aimed, aimed, sizeof(aimed));
+		memcpy(taken.view_to_clip, frame.view_to_clip, sizeof(taken.view_to_clip));
+		EnterCriticalSection(&g_late_lock);
+		copy_aim(taken.aim, own);
+		LeaveCriticalSection(&g_late_lock);
+		taken.colour = g_colour;
+		taken.depth = depth;
+		taken.hudless = hud ? g_present_hudless : nullptr;
+		taken.ui = hud ? (worked_out ? g_cover : g_present_ui) : nullptr;
+		taken.mask = in.noWarpMask != nullptr ? g_mask : nullptr;
+		taken.width = in.width;
+		taken.height = in.height;
+		taken.format = written;
+		std::lock_guard<std::mutex> hold(g_taken_lock);
+		g_queue_of_taken.push_back(std::move(taken));
+		g_taken_now = true;
+	}
+
+	if (evaluated)
+	{
+		g_failures = 0;
+		g_stats.warped++;
+		g_able_us.store(now, std::memory_order_relaxed);
+		if (ahead)
+		{
+			g_stats.led++;
+			g_stats.lead_sum += between(frame.axes.fwd, turned(frame.axes, -lead[0], -lead[1]).fwd);
+		}
+		if (walking)
+		{
+			const double far_off = std::sqrt(moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2]);
+			g_stats.walked++;
+			g_stats.walk_sum += far_off;
+			g_stats.walk_most = std::max(g_stats.walk_most, far_off);
+		}
+		g_stats.angle_sum += angle;
+		g_stats.angle_most = std::max(g_stats.angle_most, angle);
+		g_stats.age_sum_ms += (now - frame.simulated_us) / 1e3;
+		if (!g_said_first)
+			say("Frame Warp: the first frame warped: %ux%u format %u, depth %ux%u%s, by %.3f degrees", in.width, in.height,
+				static_cast<uint32_t>(desc.Format), in.depthWidth, in.depthHeight, in.depthInverted ? " inverted" : "", angle * 57.29577951308232);
+		g_said_first = true;
+		row("warp,%u,%.6f,%.6f,%.0f,%.0f,%.2f", index, turn[0], turn[1], counts[0], counts[1], (now - frame.simulated_us) / 1e3);
+	}
+	else
+	{
+		g_stats.failed++;
+		if (++g_failures >= 30 && !g_gave_up.exchange(true))
+			say("Frame Warp: 30 evaluations failed in a row (%s); the game's frames are shown as they are for the rest of the run", g_warp.status().c_str());
+	}
+}
+
+// --- A look at how the game presents ---------------------------------------------
+
+// With a file framewarp-presents.on next to the add-on when the game starts:
+// for 240 presents, once frames are being warped, every use of the swap
+// chain and of its buffers is noted (when, on which thread, from where) and
+// written to framewarp-presents.csv. Nothing is changed by it. It is what
+// showing frames of the add-on's own between the game's has to be built on.
+struct Seen
+{
+	uint64_t at_us = 0, a = 0, b = 0;
+	uint32_t thread = 0;
+	uint8_t kind = 0, inside = 0;
+	void *stack[6] = {};
+};
+static const uint32_t SEEN = 32768;
+static Seen *g_seen = nullptr;
+static std::atomic<uint32_t> g_seen_count{0};
+static std::atomic<int> g_looking{0}; // 0: not, 1: looking, 2: done
+static bool g_look_wanted = false;
+static int g_look_presents = 0;
+static uint64_t g_look_buffers[16] = {};
+static uint32_t g_look_buffer_count = 0;
+static thread_local bool t_presenting = false;
+static std::mutex g_touched_lock;
+static std::vector<void *> g_touched;
+static void **g_chain_table = nullptr;
+static void *g_chain_real[4] = {};
+static const char *const SEEN_NAMES[] = {"present (ReShade's event)", "GetCurrentBackBufferIndex", "GetBuffer", "barrier on a back buffer", "back buffer bound as target",
+	"copy to a back buffer", "list that used a back buffer executed", "Present called", "present finished", "Present1 called", "copy from a back buffer"};
+
+static void seen(uint8_t kind, uint64_t a = 0, uint64_t b = 0)
+{
+	if (g_looking.load(std::memory_order_relaxed) != 1)
+		return;
+	const uint32_t n = g_seen_count.fetch_add(1);
+	if (n >= SEEN)
+		return;
+	Seen &one = g_seen[n];
+	one.at_us = now_us();
+	one.a = a;
+	one.b = b;
+	one.thread = GetCurrentThreadId();
+	one.kind = kind;
+	one.inside = t_presenting ? 1 : 0;
+	RtlCaptureStackBackTrace(2, 6, one.stack, nullptr);
+}
+static bool is_back(reshade::api::resource resource)
+{
+	for (uint32_t i = 0; i < g_look_buffer_count; i++)
+		if (g_look_buffers[i] == resource.handle)
+			return resource.handle != 0;
+	return false;
+}
+static void touched(void *list)
+{
+	std::lock_guard<std::mutex> lock(g_touched_lock);
+	if (std::find(g_touched.begin(), g_touched.end(), list) == g_touched.end())
+		g_touched.push_back(list);
+}
+static void look_barrier(reshade::api::command_list *list, uint32_t count, const reshade::api::resource *resources, const reshade::api::resource_usage *,
+	const reshade::api::resource_usage *after)
+{
+	if (g_looking.load(std::memory_order_relaxed) != 1)
+		return;
+	for (uint32_t i = 0; i < count; i++)
+		if (is_back(resources[i]))
+		{
+			seen(3, reinterpret_cast<uint64_t>(list), static_cast<uint64_t>(after[i]));
+			touched(list);
+		}
+}
+static void look_targets(reshade::api::command_list *list, uint32_t count, const reshade::api::resource_view *targets, reshade::api::resource_view)
+{
+	if (g_looking.load(std::memory_order_relaxed) != 1)
+		return;
+	for (uint32_t i = 0; i < count; i++)
+		if (targets[i].handle != 0 && is_back(list->get_device()->get_resource_from_view(targets[i])))
+		{
+			seen(4, reinterpret_cast<uint64_t>(list));
+			touched(list);
+		}
+}
+static bool look_copy(reshade::api::command_list *list, reshade::api::resource from, reshade::api::resource to)
+{
+	if (g_looking.load(std::memory_order_relaxed) == 1 && (is_back(to) || is_back(from)))
+	{
+		seen(is_back(to) ? 5 : 10, reinterpret_cast<uint64_t>(list));
+		touched(list);
+	}
+	return false;
+}
+static bool look_copy_region(reshade::api::command_list *list, reshade::api::resource from, uint32_t, const reshade::api::subresource_box *, reshade::api::resource to,
+	uint32_t, const reshade::api::subresource_box *, reshade::api::filter_mode)
+{
+	return look_copy(list, from, to);
+}
+static void look_reset(reshade::api::command_list *list)
+{
+	if (g_looking.load(std::memory_order_relaxed) != 1)
+		return;
+	std::lock_guard<std::mutex> lock(g_touched_lock);
+	g_touched.erase(std::remove(g_touched.begin(), g_touched.end(), static_cast<void *>(list)), g_touched.end());
+}
+static void look_execute(reshade::api::command_queue *queue, reshade::api::command_list *list)
+{
+	if (g_looking.load(std::memory_order_relaxed) != 1)
+		return;
+	bool used;
+	{
+		std::lock_guard<std::mutex> lock(g_touched_lock);
+		used = std::find(g_touched.begin(), g_touched.end(), static_cast<void *>(list)) != g_touched.end();
+	}
+	if (used)
+		seen(6, reinterpret_cast<uint64_t>(list), reinterpret_cast<uint64_t>(queue));
+}
+static void look_finished(reshade::api::command_queue *, reshade::api::swapchain *)
+{
+	seen(8);
+}
+// The card's own swap chain: four of its functions pass through here while the look lasts.
+static HRESULT STDMETHODCALLTYPE look_present(IDXGISwapChain *chain, UINT interval, UINT flags)
+{
+	seen(7, interval, flags);
+	return reinterpret_cast<HRESULT(STDMETHODCALLTYPE *)(IDXGISwapChain *, UINT, UINT)>(g_chain_real[0])(chain, interval, flags);
+}
+static HRESULT STDMETHODCALLTYPE look_get_buffer(IDXGISwapChain *chain, UINT buffer, REFIID riid, void **out)
+{
+	seen(2, buffer);
+	return reinterpret_cast<HRESULT(STDMETHODCALLTYPE *)(IDXGISwapChain *, UINT, REFIID, void **)>(g_chain_real[1])(chain, buffer, riid, out);
+}
+static HRESULT STDMETHODCALLTYPE look_present1(IDXGISwapChain1 *chain, UINT interval, UINT flags, const DXGI_PRESENT_PARAMETERS *parameters)
+{
+	seen(9, interval, flags);
+	return reinterpret_cast<HRESULT(STDMETHODCALLTYPE *)(IDXGISwapChain1 *, UINT, UINT, const DXGI_PRESENT_PARAMETERS *)>(g_chain_real[2])(chain, interval, flags, parameters);
+}
+static UINT STDMETHODCALLTYPE look_index(IDXGISwapChain3 *chain)
+{
+	const UINT index = reinterpret_cast<UINT(STDMETHODCALLTYPE *)(IDXGISwapChain3 *)>(g_chain_real[3])(chain);
+	seen(1, index);
+	return index;
+}
+static const int CHAIN_SLOTS[4] = {8, 9, 22, 36};
+static void chain_table(bool ours)
+{
+	static void *const mine[4] = {reinterpret_cast<void *>(&look_present), reinterpret_cast<void *>(&look_get_buffer), reinterpret_cast<void *>(&look_present1),
+		reinterpret_cast<void *>(&look_index)};
+	for (int i = 0; i < 4 && g_chain_table != nullptr; i++)
+	{
+		void **const slot = g_chain_table + CHAIN_SLOTS[i];
+		if (ours)
+			g_chain_real[i] = *slot;
+		if (g_chain_real[i] == nullptr)
+			continue;
+		DWORD protection = 0;
+		if (VirtualProtect(slot, sizeof(void *), PAGE_READWRITE, &protection))
+		{
+			*slot = ours ? mine[i] : g_chain_real[i];
+			VirtualProtect(slot, sizeof(void *), protection, &protection);
+		}
+	}
+}
+static void look_start(reshade::api::swapchain *swapchain)
+{
+	if (g_seen == nullptr)
+		g_seen = new Seen[SEEN];
+	g_look_buffer_count = std::min<uint32_t>(swapchain->get_back_buffer_count(), 16);
+	for (uint32_t i = 0; i < g_look_buffer_count; i++)
+		g_look_buffers[i] = swapchain->get_back_buffer(i).handle;
+	ComPtr<IDXGISwapChain3> chain;
+	IUnknown *const native = reinterpret_cast<IUnknown *>(swapchain->get_native());
+	if (native == nullptr || FAILED(native->QueryInterface(IID_PPV_ARGS(&chain))))
+	{
+		g_looking = 2;
+		return;
+	}
+	DXGI_SWAP_CHAIN_DESC1 desc = {};
+	chain->GetDesc1(&desc);
+	say("Frame Warp: a look at the game's presents begins: the swap chain has %u buffers (%u seen through ReShade), swap effect %u, flags 0x%X, usage 0x%X",
+		desc.BufferCount, g_look_buffer_count, static_cast<uint32_t>(desc.SwapEffect), desc.Flags, static_cast<uint32_t>(desc.BufferUsage));
+	g_chain_table = *reinterpret_cast<void ***>(chain.Get());
+	g_seen_count = 0;
+	g_look_presents = 0;
+	chain_table(true);
+	g_looking = 1;
+}
+static void look_write()
+{
+	chain_table(false);
+	const uint32_t count = std::min(g_seen_count.load(), SEEN);
+	FILE *file = _wfsopen(beside(L"framewarp-presents.csv").c_str(), L"wb", _SH_DENYWR);
+	if (file != nullptr)
+	{
+		fprintf(file, "n,us,thread,what,in_addon_present,a,b,from\n");
+		for (uint32_t n = 0; n < count; n++)
+		{
+			const Seen &one = g_seen[n];
+			fprintf(file, "%u,%llu,%u,%s,%u,%llu,%llu,", n, one.at_us - g_seen[0].at_us, one.thread, SEEN_NAMES[one.kind], one.inside, one.a, one.b);
+			for (void *const address : one.stack)
+			{
+				HMODULE module = nullptr;
+				wchar_t path[MAX_PATH] = L"";
+				if (address == nullptr || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+						static_cast<LPCWSTR>(address), &module) || GetModuleFileNameW(module, path, MAX_PATH) == 0)
+					continue;
+				const wchar_t *name = wcsrchr(path, L'\\');
+				fprintf(file, "%ls+%llX|", name != nullptr ? name + 1 : path, static_cast<unsigned long long>(static_cast<uint8_t *>(address) - reinterpret_cast<uint8_t *>(module)));
+			}
+			fprintf(file, "\n");
+		}
+		fclose(file);
+	}
+	DeleteFileW(beside(L"framewarp-presents.on").c_str());
+	say("Frame Warp: the look at the game's presents is done: %u things noted over %d presents (framewarp-presents.csv)", count, g_look_presents);
+}
+
+static void on_present_inner(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain);
+static void on_present(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain, const reshade::api::rect *, const reshade::api::rect *,
+	uint32_t, const reshade::api::rect *)
+{
+	if (g_look_wanted && g_looking.load() == 0 && g_said_first && g_stats.warped > 20)
+		look_start(swapchain);
+	if (g_looking.load() == 1)
+	{
+		seen(0, swapchain->get_current_back_buffer_index(), reinterpret_cast<uint64_t>(queue));
+		if (++g_look_presents > 240 || g_seen_count.load() >= SEEN)
+		{
+			g_looking = 2;
+			look_write();
+		}
+	}
+	t_presenting = true;
+	on_present_inner(queue, swapchain);
+	t_presenting = false;
+}
+
+static void on_present_inner(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain)
+{
+	// (Not the add-on's own layer.)
+	if (g_over_window.load() != nullptr && static_cast<HWND>(swapchain->get_hwnd()) == g_over_window.load())
+		return;
+	// When the game began to simulate the frame being presented (once a frame).
+	static uint32_t last = 0xFFFFFFFFu;
+	const uint32_t index = g_presenting.load(std::memory_order_relaxed);
+	g_signalled = false;
+	g_present_simulated_us = 0;
+	if (index != last)
+	{
+		EnterCriticalSection(&g_lock);
+		const Frame &frame = g_frames[index & 63];
+		if (frame.index == index && frame.has_mouse)
+			g_present_simulated_us = frame.simulated_us;
+		LeaveCriticalSection(&g_lock);
+	}
+	last = index;
+
+	// The frame's layers, if the game tagged them since the last present.
+	EnterCriticalSection(&g_lock);
+	for (int i = 0; i < 2; i++)
+	{
+		Layer &layer = i == 0 ? g_hudless : g_ui;
+		// (Held, not copied: its copy is made at the present, in a texture like the game's.)
+		if (layer.fresh && layer.held != nullptr && g_device != nullptr)
+		{
+			const D3D12_RESOURCE_DESC desc = layer.held->GetDesc();
+			const uint64_t like[3] = {desc.Width, desc.Height, static_cast<uint64_t>(readable(desc.Format))};
+			if (layer.copy != nullptr && memcmp(like, layer.like, sizeof(like)) != 0)
+				g_retired.emplace_back(g_presents.load() + 600, std::move(layer.copy));
+			if (layer.copy == nullptr && desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && desc.SampleDesc.Count == 1)
+			{
+				layer.copy = texture(readable(desc.Format), desc.Width, desc.Height, D3D12_RESOURCE_FLAG_NONE);
+				memcpy(layer.like, like, sizeof(like));
+			}
+		}
+		const bool have = layer.fresh && layer.copy != nullptr;
+		(i == 0 ? g_present_hudless : g_present_ui) = have ? layer.copy : nullptr;
+		g_present_held[i] = have && !layer.copied ? layer.held : nullptr;
+		g_present_held_state[i] = layer.held_state;
+		layer.fresh = layer.copied = false;
+		layer.held = nullptr;
+	}
+	LeaveCriticalSection(&g_lock);
+	if (g_dump == 2 && g_fence != nullptr && g_fence->GetCompletedValue() >= g_dump_sent)
+	{
+		g_dump = 0;
+		dump_write();
+	}
+	else if (g_dump == 0 && (g_presents.load(std::memory_order_relaxed) & 63) == 0 &&
+		GetFileAttributesW(beside(L"framewarp-dump.on").c_str()) != INVALID_FILE_ATTRIBUTES)
+		g_dump = 1;
+	// How near the gun is, for this game (looked up a few times a second).
+	if ((g_presents.load(std::memory_order_relaxed) & 63) == 0)
+	{
+		float metres = 0;
+		if (FILE *file = _wfsopen(beside(L"framewarp-gun.txt").c_str(), L"rb", _SH_DENYNO))
+		{
+			if (fscanf(file, "%f", &metres) != 1)
+				metres = 0;
+			fclose(file);
+		}
+		if (!(metres > 0 && metres < 100))
+			metres = 0;
+		if (g_gun_metres.exchange(metres) != metres)
+			say("Frame Warp: what is nearer than %.3f metres is left out of the warp (framewarp-gun.txt; 0: nothing)", metres);
+		// How far ahead the game's frames are drawn: a share of the time a frame takes to the screen.
+		float share = 0;
+		if (FILE *file = _wfsopen(beside(L"framewarp-ahead.txt").c_str(), L"rb", _SH_DENYNO))
+		{
+			if (fscanf(file, "%f", &share) != 1)
+				share = 0;
+			fclose(file);
+		}
+		if (!(share > 0 && share <= AHEAD_MOST) || g_set_frame_camera == nullptr)
+			share = 0;
+		if (g_ahead_share.exchange(share) != share)
+			say("Frame Warp: frames are drawn %.2f of their time to the screen ahead (framewarp-ahead.txt; 0: not at all)", share);
+	}
+	if ((g_presents.load(std::memory_order_relaxed) & 15) == 0)
+	{
+		int test = 0;
+		if (FILE *file = _wfsopen(beside(L"framewarp-layer-test.txt").c_str(), L"rb", _SH_DENYNO))
+		{
+			if (fscanf(file, "%d", &test) != 1 || test < 0 || test > 7)
+				test = 0;
+			fclose(file);
+		}
+		if (g_layer_test.exchange(test) != test)
+			say("Frame Warp extra: test %d (framewarp-layer-test.txt; 1: frames between the game's warped but not shown, 2: shown but not warped, 3: none, "
+				"5: the layer a small square, 6: the layer hidden, 7: the game's frames not held back, 0: no test)", test);
+	}
+	{
+		static uint64_t since = 0, presents_then = 0, shown_then = 0;
+		const uint64_t now = now_us(), presents = g_presents.load(std::memory_order_relaxed), shown = g_over.presents.load();
+		if (since == 0 || now - since >= 1000000)
+		{
+			if (since != 0)
+			{
+				const float base = (presents - presents_then) * 1e6f / (now - since);
+				g_fps_base.store(base);
+				g_fps_shown.store(g_over_showing.load() ? (shown - shown_then) * 1e6f / (now - since) : base);
+			}
+			since = now;
+			presents_then = presents;
+			shown_then = shown;
+		}
+	}
+	// While the layer is shown, the game's frame is not handed on before the card has the one before done (see g_layer_test).
+	if (g_layer_test.load() != 7 && g_over_showing.load() && g_fence != nullptr && g_fence->GetCompletedValue() < g_sent)
+	{
+		static const HANDLE waited = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+		const uint64_t from = now_us();
+		if (waited != nullptr && SUCCEEDED(g_fence->SetEventOnCompletion(g_sent, waited)))
+			WaitForSingleObject(waited, 50);
+		g_over.held++;
+		g_over.held_sum_us += now_us() - from;
+	}
+	open_stale_gates(now_us());
+	g_taken_now = false;
+	warp_at_present(queue, swapchain);
+	// (A frame that was not warped is shown on the add-on's own layer as it is.)
+	if (!g_taken_now && g_extra_fps.load(std::memory_order_relaxed) > 0 && g_on.load() && !g_gave_up.load())
+		take_plain(queue, swapchain);
+	g_present_hudless.Reset();
+	g_present_ui.Reset();
+
+	// Not warped: the card is still asked when it has the frame done.
+	if (g_signalled || queue == nullptr || swapchain->get_device()->get_api() != reshade::api::device_api::d3d12 || !own_objects())
+		return;
+	ID3D12CommandQueue *native_queue = reinterpret_cast<ID3D12CommandQueue *>(queue->get_native());
+	if (native_queue == nullptr)
+		return;
+	g_sent++;
+	g_sent_at_us[g_sent % 64] = now_us();
+	g_sent_simulated_us[g_sent % 64] = g_present_simulated_us;
+	g_sent_kind[g_sent % 64] = 0;
+	native_queue->Signal(g_fence.Get(), g_sent);
+	g_sent_known = g_sent;
+	if (g_sent_event != nullptr)
+		SetEvent(g_sent_event);
+}
+
+// The counter on screen (drawn by ReShade after the warp, so it is not warped).
+static void draw_counter(reshade::api::effect_runtime *)
+{
+	const bool on = g_on.load() && !g_gave_up.load();
+	// (ReShade draws this on the game's frames, which are under the add-on's own layer while that is shown: the two numbers are written on the layer then.)
+	if (on && g_extra_fps.load() > 0 && g_over_showing.load())
+		return;
+	ImGui::Text("Base fps: %.0f", g_fps_base.load());
+	ImGui::Text("Shown fps: %.0f", g_fps_shown.load());
+	const float game = g_osd_game_ms.load(), warp = g_osd_warp_ms.load();
+	const uint64_t warped_at = g_osd_warp_at_us.load();
+	const bool warping = on && warped_at != 0 && now_us() - warped_at < 1500000;
+	ImGui::Text("Frame Warp %s", g_gave_up.load() ? "FAILED" : !on ? "OFF" : g_osd_trusted.load() ? "ON" : "ON (learning the mouse)");
+	if (g_set_frame_camera != nullptr)
+		ImGui::Text("Draw ahead: %.2f", g_ahead_share.load());
+	if (game <= 0)
+	{
+		ImGui::TextUnformatted("Mouse delay: waiting for the game");
+		return;
+	}
+	if (warping)
+	{
+		ImGui::Text("Mouse delay: %.0f ms", warp);
+		ImGui::Text("Without warp: %.0f ms", game);
+	}
+	else
+	{
+		ImGui::Text("Mouse delay: %.0f ms", game);
+		ImGui::TextUnformatted(on ? "(not warping: mouse still)" : "(warp off)");
+	}
+}
+
+// The add-on's own settings, in ReShade's menu (Add-ons, under Frame Warp).
+static void draw_settings(reshade::api::effect_runtime *)
+{
+	bool on = g_on.load();
+	if (ImGui::Checkbox("Frame Warp on (F10)", &on))
+	{
+		g_on.store(on);
+		say("Frame Warp switched %s (menu)", on ? "on" : "off");
+	}
+	bool move = g_move.load();
+	if (ImGui::Checkbox("Movement in the warp (walking, WASD)", &move))
+	{
+		g_move.store(move);
+		reshade::set_config_value(nullptr, "FrameWarp", "Movement", move);
+		say("Frame Warp: the camera's movement is %s the warp (menu)", move ? "in" : "left out of");
+	}
+	int extra = g_extra_fps.load();
+	if (ImGui::SliderInt("Extra frames: frames a second to show", &extra, 0, 1000))
+	{
+		extra = std::clamp(extra, 0, 1000);
+		g_extra_fps.store(extra);
+		reshade::set_config_value(nullptr, "FrameWarp", "ExtraFps", extra);
+	}
+	ImGui::TextUnformatted("0 = off. The game's newest frame is shown again, aimed where the mouse points by then, on a layer of the add-on's own over the game.");
+	ImGui::TextUnformatted("Paused while this menu is open. While it is on, a box at the top of the screen shows the game's own fps (base) and the fps shown.");
+	ImGui::TextUnformatted("Close RivaTuner / MSI Afterburner's overlay before turning this up: with it the game crashes.");
+	if (g_set_frame_camera == nullptr)
+	{
+		ImGui::TextUnformatted("Draw ahead: not available in this game.");
+		return;
+	}
+	float share = g_ahead_share.load();
+	if (ImGui::SliderFloat("Draw ahead", &share, 0.0f, 2.0f, "%.2f"))
+		set_ahead(share);
+	ImGui::TextUnformatted("0 = off. 1 = the game draws each frame as far ahead as a frame takes to reach the screen.");
+	ImGui::TextUnformatted("Page Up / Page Down change it by 0.1 in the game. Ctrl+click the slider to type a value (up to 3).");
+}
+
+static void on_init_swapchain(reshade::api::swapchain *swapchain, bool resize)
+{
+	if (g_over_window.load() != nullptr && static_cast<HWND>(swapchain->get_hwnd()) == g_over_window.load())
+		return;
+	reshade::api::device *device = swapchain->get_device();
+	const reshade::api::resource_desc desc = device->get_resource_desc(swapchain->get_current_back_buffer());
+	g_game_window.store(static_cast<HWND>(swapchain->get_hwnd()));
+	say("Frame Warp: swap chain %s: %ux%u, format %u", resize ? "resized" : "made", desc.texture.width, desc.texture.height,
+		static_cast<uint32_t>(desc.texture.format));
+}
+
+static bool on_open_overlay(reshade::api::effect_runtime *, bool open, reshade::api::input_source)
+{
+	// (ReShade draws its menu on the game's frames alone: none of the add-on's own while it is open.)
+	g_menu_open.store(open);
+	return false;
+}
+
+static void on_destroy_swapchain(reshade::api::swapchain *swapchain, bool)
+{
+	if (g_over_window.load() != nullptr && static_cast<HWND>(swapchain->get_hwnd()) == g_over_window.load())
+		return;
+	if (g_fence != nullptr)
+		forget_picture();
+}
+
+// --- The add-on ---------------------------------------------------------------
+
+extern "C" __declspec(dllexport) const char *NAME = "Frame Warp";
+extern "C" __declspec(dllexport) const char *DESCRIPTION =
+	"Warps each frame to where the mouse points when it is presented, with NVIDIA's Reflex 2 Frame Warp runtime. For games that use NVIDIA "
+	"Streamline (DLSS on, frame generation off). F10 switches it on and off.";
+
+// ReShade calls these each time it loads and unloads its add-ons; the
+// module itself stays (the game holds functions of ours).
+extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE reshade_module)
+{
+	if (!reshade::register_addon(addon_module, reshade_module))
+		return false;
+	reshade::register_event<reshade::addon_event::init_swapchain>(on_init_swapchain);
+	reshade::register_event<reshade::addon_event::destroy_swapchain>(on_destroy_swapchain);
+	reshade::register_event<reshade::addon_event::present>(on_present);
+	reshade::register_event<reshade::addon_event::init_command_list>(on_init_command_list);
+	reshade::register_overlay("OSD", draw_counter);
+	reshade::register_overlay(nullptr, draw_settings);
+	bool move = true;
+	if (reshade::get_config_value(nullptr, "FrameWarp", "Movement", move))
+		g_move.store(move);
+	int extra = 0;
+	if (reshade::get_config_value(nullptr, "FrameWarp", "ExtraFps", extra))
+		g_extra_fps.store(std::clamp(extra, 0, 1000));
+	reshade::register_event<reshade::addon_event::reshade_open_overlay>(on_open_overlay);
+	static bool started = false;
+	if (!started)
+	{
+		started = true;
+		if (const HANDLE thread = CreateThread(nullptr, 0, over_thread, nullptr, 0, nullptr))
+			CloseHandle(thread);
+	}
+	if (GetFileAttributesW(beside(L"framewarp-presents.on").c_str()) != INVALID_FILE_ATTRIBUTES)
+	{
+		g_look_wanted = true;
+		reshade::register_event<reshade::addon_event::barrier>(look_barrier);
+		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(look_targets);
+		reshade::register_event<reshade::addon_event::copy_resource>(look_copy);
+		reshade::register_event<reshade::addon_event::copy_texture_region>(look_copy_region);
+		reshade::register_event<reshade::addon_event::reset_command_list>(look_reset);
+		reshade::register_event<reshade::addon_event::execute_command_list>(look_execute);
+		reshade::register_event<reshade::addon_event::finish_present>(look_finished);
+	}
+	redirect_all();
+	hook_frame_camera();
+	start_mouse();
+	return true;
+}
+
+extern "C" __declspec(dllexport) void AddonUninit(HMODULE addon_module, HMODULE reshade_module)
+{
+	reshade::unregister_addon(addon_module, reshade_module);
+}
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
+{
+	if (reason == DLL_PROCESS_ATTACH)
+	{
+		g_module = module;
+		DisableThreadLibraryCalls(module);
+		InitializeCriticalSection(&g_lock);
+		InitializeCriticalSection(&g_trace_lock);
+		InitializeCriticalSection(&g_late_lock);
+		QueryPerformanceFrequency(&g_frequency);
+		QueryPerformanceCounter(&g_started);
+		// Never unloaded: the game's import table and what it asked Streamline for point here.
+		HMODULE pinned = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&DllMain), &pinned);
+		if (GetFileAttributesW(beside(L"framewarp-selftest.on").c_str()) != INVALID_FILE_ATTRIBUTES)
+			g_selftest = 600;
+		if (GetFileAttributesW(beside(L"framewarp-trace.on").c_str()) != INVALID_FILE_ATTRIBUTES)
+		{
+			g_trace = _wfsopen(beside(L"framewarp-trace.csv").c_str(), L"wb", _SH_DENYWR);
+			if (g_trace != nullptr)
+				setvbuf(g_trace, nullptr, _IOFBF, 1 << 20);
+		}
+	}
+	return TRUE;
+}

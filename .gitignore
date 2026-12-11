@@ -1,0 +1,13 @@
+# Files pulled from the game. NVIDIA's binaries are never committed here.
+finals-reflex2/
+*.dll
+
+# Fetched third-party code (ReShade and ImGui headers, NGX SDK headers and import library)
+deps/
+
+# Build output
+build/
+*.addon64
+*.log
+*.csv
+*.bmp
