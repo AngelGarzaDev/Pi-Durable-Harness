@@ -225,7 +225,7 @@ test("the sidebar blinks the solid dot for a chat awaiting the user, even the op
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	const css = readFileSync(join(dir, "app.css"), "utf8");
 	assert.match(css, /\.chat-attention-dot \{[^}]*animation: pdw-pulse/, "attention dot blinks via the pulse keyframes");
-	assert.match(css, /\.chat-attention-dot \{[^}]*background: var\(--accent\)/, "attention dot is a solid filled dot");
+	assert.match(css, /\.chat-attention-dot \{[^}]*background: var\(--attn\)/, "attention dot is a solid filled amber dot");
 	assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the blink");
 	assert.match(html, /id="notifybar"/, "sidebar carries the notification permission bar (QN3)");
 	assert.match(html, /id="notifyallow"/, "the bar has an Allow button that makes the browser request (QN3)");

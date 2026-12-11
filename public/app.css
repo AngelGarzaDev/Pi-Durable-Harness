@@ -33,16 +33,26 @@ button.linkish:hover { color: var(--text); background: none; }
 .muted { color: var(--muted); }
 
 /* sidebar */
-#chats { width: 256px; flex: 0 0 auto; border-right: 1px solid var(--line); padding: 1rem .75rem; overflow-y: auto; background: var(--side); display: flex; flex-direction: column; gap: .4rem; }
-#chats h2 { font-size: .72rem; color: var(--muted); margin: .4rem .5rem .3rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
-#newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
+#chats { width: 272px; flex: 0 0 auto; border-right: 1px solid var(--line); padding: 1rem .75rem; background: var(--side); display: flex; flex-direction: column; gap: .4rem; }
+#brandrow { display: flex; align-items: center; gap: 8px; padding: .15rem .35rem .35rem; }
+#brandname { font-weight: 600; }
+#branddot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--faint); }
+#branddot[data-state="off"] { background: var(--faint); }
+#branddot[data-state="ok"] { background: #4fb477; }
+#branddot[data-state="error"] { background: var(--error-fg); }
+#chatsearch, #newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
 #newmsg { font-size: .8rem; color: var(--muted); }
 #notifybar { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: .5rem .6rem; font-size: .8rem; display: flex; flex-direction: column; gap: .4rem; }
 #notifybar[hidden] { display: none; }
 #notifybar button { padding: .3rem .6rem; font-size: .8rem; }
 #new { width: 100%; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 #new:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
-#chatlist { display: flex; flex-direction: column; gap: 2px; margin-top: .5rem; }
+#chatlist { display: flex; flex-direction: column; gap: 2px; margin-top: .5rem; flex: 1; min-height: 0; overflow-y: auto; }
+.section-head { color: var(--faint); font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: .4rem .5rem .3rem; margin-top: .3rem; }
+#sidefoot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--line); padding: .6rem .15rem 0; }
+#sidefoot #globalbtn { display: inline-flex; align-items: center; gap: .4rem; }
+#sidefoot svg { width: 1rem; height: 1rem; flex: none; }
+#sideversion { color: var(--faint); font-size: .72rem; }
 #chats button.chat { display: flex; align-items: center; gap: .35rem; width: 100%; text-align: left; padding: .45rem .6rem; border: 1px solid transparent; background: none; color: var(--text-dim); overflow: hidden; }
 #chats .chat-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #chats button.chat:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
@@ -201,7 +211,7 @@ body.focus-mode #main { --col: 64rem; }
 #focusexit { position: fixed; top: .55rem; right: .8rem; z-index: 30; display: inline-flex; align-items: center; gap: .45rem; opacity: .55; }
 #focusexit:hover, #focusexit:focus-visible { opacity: 1; }
 #focusexit[hidden] { display: none; }
-.focus-dot { flex: 0 0 auto; display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
+.focus-dot { flex: 0 0 auto; display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; background: var(--attn); animation: pdw-pulse 1.2s ease-in-out infinite; }
 .focus-dot[hidden] { display: none; }
 #top { flex: 0 0 auto; display: flex; align-items: center; gap: .35rem; height: 3.25rem; padding: 0 .9rem 0 1.5rem; border-bottom: 1px solid var(--line); }
 #title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; }
@@ -438,9 +448,9 @@ details.event-pill.pill-fail>summary { color: var(--err); }
    decorative spans with the label in title/aria-label. */
 .chat-working-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 .chat-unread-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); }
-.chat-attention-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
+.chat-attention-dot { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: var(--attn); border: 2px solid var(--attn); animation: pdw-pulse 1.2s ease-in-out infinite; }
 .folder-working-spinner { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; margin-left: .45rem; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
-.folder-attention-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent); animation: pdw-pulse 1.2s ease-in-out infinite; }
+.folder-attention-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: 50%; background: var(--attn); border: 2px solid var(--attn); animation: pdw-pulse 1.2s ease-in-out infinite; }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; transition: border-color .15s, box-shadow .15s; }

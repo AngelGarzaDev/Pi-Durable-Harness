@@ -17,10 +17,11 @@ const between = (open: string, close: string) => {
 	return html.slice(start, end);
 };
 
-test("the header holds the crumb, title, status, model chip, context ring, panel button, Focus and Settings, and nothing else that needs a click", () => {
+test("the header holds the crumb, title, status, model chip, context ring, panel button and Focus, and nothing else that needs a click", () => {
 	const top = between('<div id="top">', '<dialog id="globaldlg"');
-	for (const id of ["crumb", "title", "status", "modelchip", "ctxring", "chatpanelbtn", "focusbtn", "globalbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
-	assert.equal([...top.matchAll(/<button /g)].length, 5, "five buttons: model chip, context ring, chat panel, Focus and Settings");
+	for (const id of ["crumb", "title", "status", "modelchip", "ctxring", "chatpanelbtn", "focusbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
+	assert.ok(!top.includes('id="globalbtn"'), "Settings moved to the sidebar footer (Phase 5), so #globalbtn is no longer in the header");
+	assert.equal([...top.matchAll(/<button /g)].length, 4, "four buttons: model chip, context ring, chat panel and Focus");
 });
 
 test("the chat panel holds the per-chat switches and the instructions box", () => {
