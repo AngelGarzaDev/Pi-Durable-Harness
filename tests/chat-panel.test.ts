@@ -1,0 +1,172 @@
+// Chat panel drawer + header wiring (Phase 4, Card 4B): static pins on the page shell, the drawer
+// CSS, and the app.js wiring for the model chip, context ring, elapsed timer, Usage tab and the
+// branch/delete footer. Behaviour of the pure helpers lives in header-view.test.ts; no DOM execution.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+const segment = (from: string, to: string) => {
+	const start = app.indexOf(from);
+	assert.ok(start >= 0, `${from} is in app.js`);
+	const end = app.indexOf(to, start);
+	assert.ok(end > start, `${from} is followed by ${to}`);
+	return app.slice(start, end);
+};
+
+test("the chat panel is a body-level aside after #main with four tabs and its header/working/footer elements", () => {
+	assert.match(html, /<aside id="chatpanel" hidden aria-label="Chat panel">/, "the drawer starts hidden");
+	assert.ok(html.indexOf('<div id="main">') < html.indexOf('<aside id="chatpanel"'), "the drawer sits after #main, outside the header focus mode hides");
+	for (const tab of ["options", "instructions", "schedules", "usage"]) {
+		assert.ok(html.includes(`data-chattab="${tab}"`), `tab button ${tab} exists`);
+		assert.ok(html.includes(`data-chatpanel="${tab}"`), `tab section ${tab} exists`);
+	}
+	assert.ok(html.includes('<button type="button" role="tab" data-chattab="schedules" aria-selected="false">Schedules<span id="schedcount"></span></button>'), "the Schedules tab carries the count span");
+	assert.ok(!html.includes('<details id="chatsettings"'), "the old settings popover is gone from the shell");
+	assert.ok(!app.includes("chatsettings"), "no client code still references the old popover");
+	for (const id of ["crumb", "modelchip", "ctxring", "ringfill", "ctxpcttext", "chatpanelbtn", "workingelapsed", "usagelist", "branchchat", "deletechat"]) {
+		assert.ok(html.includes(`id="${id}"`), `#${id} is in the shell`);
+	}
+	assert.match(html, /<button type="button" id="modelchip" class="ghost chipbtn" hidden>/, "the model chip starts hidden");
+	assert.ok(html.includes('<button type="button" id="branchchat" disabled>Branch this chat</button>'), "the footer Branch starts disabled");
+	assert.ok(html.includes('<button type="button" id="deletechat" hidden>Delete chat</button>'), "the footer Delete starts hidden");
+	assert.ok(html.includes('<span id="workingelapsed" aria-hidden="true"></span>'), "the elapsed span is aria-hidden inside #working");
+});
+
+test("openChatPanel/closeChatPanel/setChatTab own the drawer: aria-expanded, focus and the active tab", () => {
+	const panel = segment("function setChatTab(name)", "const chatList");
+	assert.ok(panel.includes('const active = tabButtons.some((b) => b.dataset.chattab === name) ? name : "options";'), "an unknown tab falls back to options");
+	assert.ok(panel.includes('b.setAttribute("aria-selected", String(selected));'), "setChatTab syncs aria-selected");
+	assert.ok(panel.includes("for (const s of tabSections) s.hidden = s.dataset.chatpanel !== active;"), "setChatTab shows only the active section");
+	assert.ok(panel.includes('panelBtn.setAttribute("aria-expanded", "true");'), "openChatPanel expands the header button");
+	assert.ok(panel.includes('panelBtn.setAttribute("aria-expanded", "false");'), "closeChatPanel collapses the header button");
+	assert.ok(panel.includes("panelCloseBtn.focus();"), "opening focuses the close button");
+	assert.ok(panel.includes("if (restoreFocus) panelBtn.focus();"), "closing can restore focus to the header button");
+	assert.ok(panel.includes('panelBtn.onclick = () => { if (panelEl.hidden) openChatPanel(); else closeChatPanel(true); };'), "the header button toggles the drawer");
+});
+
+test("app.js imports the header-view helpers and reads the Part B elements once, with pathLength set for the ring", () => {
+	assert.ok(app.includes('import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./header-view.js";'), "the Part B helpers join folderLabelText in one import");
+	for (const [name, id] of [["modelChipEl", "modelchip"], ["ctxRingEl", "ctxring"], ["ringFillEl", "ringfill"], ["ctxPctEl", "ctxpcttext"], ["usageListEl", "usagelist"], ["workingElapsedEl", "workingelapsed"], ["branchBtn", "branchchat"], ["deleteBtn", "deletechat"]] as const) {
+		assert.ok(app.includes(`const ${name} = document.getElementById("${id}");`), `${name} reads #${id}`);
+	}
+	assert.ok(app.includes('ringFillEl.setAttribute("pathLength", "1");'), "the ring fill uses pathLength=1 so the dasharray is a plain fraction");
+	assert.ok(app.includes("let workingSince = null;") && app.includes("let workingTimer = null;"), "the elapsed timer state is module-level");
+	assert.ok(app.includes("let lastBranchEntryId = null;"), "the footer branch target is module-level");
+});
+
+test("the view fan-out drives the model chip, context ring and Usage tab beside the stats", () => {
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
+	const order = ["showThinking(msg.thinking)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
+	assert.ok(order.every((n) => n >= 0), "all five header/stats calls are in the view branch");
+	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage follow showChatStats");
+	const chip = segment("function showModelChip(model, thinking)", "modelChipEl.onclick");
+	assert.ok(chip.includes("const text = modelChipText(model, thinking);"), "the chip text comes from modelChipText");
+	assert.ok(chip.includes("modelChipEl.hidden = text === null;"), "the chip hides when no usable model is known");
+	assert.ok(app.includes('modelChipEl.onclick = () => openChatPanel("options");'), "the chip opens the panel on Options");
+	const ring = segment("function showContextRing(stats)", "ctxRingEl.onclick");
+	assert.ok(ring.includes("const ring = contextRing(stats);"), "the ring comes from contextRing");
+	assert.ok(ring.includes("if (ring.fraction === null) { ctxRingEl.hidden = true; return; }"), "the ring hides without a usable fill");
+	assert.ok(ring.includes("ringFillEl.style.strokeDasharray = `${ring.fraction} 1`;"), "the dasharray is the fraction over pathLength 1");
+	assert.ok(ring.includes('ringFillEl.classList.remove("lvl-attn", "lvl-err");'), "stale ring levels are cleared first");
+	assert.ok(ring.includes('if (ring.level === "attn") ringFillEl.classList.add("lvl-attn");'), "the attn level recolours the ring");
+	assert.ok(ring.includes('else if (ring.level === "err") ringFillEl.classList.add("lvl-err");'), "the err level recolours the ring");
+	assert.ok(ring.includes('ctxRingEl.setAttribute("aria-label", `Context ${ring.pctText} used`);'), "the ring button names its context fill");
+	assert.ok(app.includes('ctxRingEl.onclick = () => openChatPanel("usage");'), "the ring opens the panel on Usage");
+});
+
+test("renderUsage builds textContent-only label/value rows, with the empty line when there are none", () => {
+	const usage = segment("function renderUsage(stats)", "// Question cards");
+	assert.ok(usage.includes("const rows = usageRows(stats);"), "rows come from usageRows");
+	assert.ok(usage.includes('usageListEl.textContent = "";'), "the old rows are cleared first");
+	assert.ok(usage.includes('p.textContent = "No usage yet for this chat.";'), "the empty-usage line is shown");
+	assert.ok(usage.includes('div.className = "usage-row";'), "each row is a usage-row");
+	assert.ok(usage.includes('label.className = "usage-label";') && usage.includes("label.textContent = row.label;"), "the label span is textContent only");
+	assert.ok(usage.includes('value.className = "usage-value";') && usage.includes("value.textContent = row.value;"), "the value span is textContent only");
+	assert.ok(!usage.includes("innerHTML"), "renderUsage never uses innerHTML");
+	assert.match(css, /\.usage-row \{ display: flex; justify-content: space-between/, "usage rows lay label and value apart");
+});
+
+test("showWorking stamps the elapsed timer on the idle->busy edge only and clears it when idle", () => {
+	const working = segment("function showWorking(label)", "// Footer statistics");
+	assert.ok(working.includes('document.body.classList.toggle("busy", !!text);'), "the busy class still rides on the working label");
+	assert.ok(working.includes('busy ? "Queue" : "Send"'), "the Send<->Queue swap is untouched");
+	assert.ok(working.includes("if (busy && workingSince === null) {"), "the stamp is taken only when idle->busy");
+	assert.ok(working.includes("workingSince = Date.now();"), "the stamp is the current time");
+	assert.ok(working.includes('workingElapsedEl.textContent = `· ${formatElapsed(Date.now() - workingSince)}`;'), "the elapsed text is prefixed and formatted");
+	assert.ok(working.includes("workingTimer = setInterval(() => {"), "a 1s interval ticks the elapsed text");
+	assert.ok(working.includes("if (workingSince === null) return;"), "the interval callback guards a cleared stamp");
+	assert.ok(working.includes("} else if (!busy) {"), "going idle takes the other branch");
+	assert.ok(working.includes("workingSince = null;"), "idle clears the stamp");
+	assert.ok(working.includes("if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }"), "idle clears the interval");
+	assert.ok(working.includes('workingElapsedEl.textContent = "";'), "idle clears the elapsed text");
+	assert.ok(!working.includes("workingSince = Date.now()") || working.indexOf("workingSince = Date.now()") < working.indexOf("} else if (!busy) {"), "label changes while busy keep the original stamp");
+});
+
+test("conversation change (the view handler) resets the timer; the open handler leaves timer/branch state alone", () => {
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
+	assert.ok(view.includes("if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }"), "a view for a new conversation resets the elapsed timer");
+	const reset = segment("function resetWorkingTimer()", "function showWorking(label)");
+	assert.ok(reset.includes("workingSince = null;"), "the reset clears the timer stamp");
+	assert.ok(reset.includes("if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }"), "the reset clears the timer interval");
+	assert.ok(reset.includes('workingElapsedEl.textContent = "";'), "the reset clears the elapsed text");
+	const open = segment('} else if (msg.type === "open")', '} else if (msg.type === "chats")');
+	assert.ok(open.includes("openId = msg.conversationId;"), "the handler records the new chat");
+	assert.ok(!open.includes("lastBranchEntryId = null"), "the open handler does not wipe the branch target the initial view just tracked");
+	assert.ok(!open.includes("workingSince = null"), "the open handler does not wipe the timer stamp the initial view just set");
+	assert.ok(open.includes("refreshDeleteChatBtn();"), "the footer Delete visibility re-evaluates on open");
+});
+
+test("the footer Branch tracks the last per-entry-branchable entry and forks to it after the same confirm", () => {
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
+	const guard = '(e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length';
+	assert.ok(view.includes("for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {"), "the view scans entries backwards for the last branchable one");
+	assert.ok(view.includes(`if (${guard}) { lastBranchEntryId = e.id; break; }`), "the footer guard mirrors the per-entry Branch guard exactly");
+	assert.ok(view.includes("branchBtn.disabled = lastBranchEntryId === null;"), "the footer Branch enables only with a target");
+	assert.ok(app.includes(`if (${guard}) {`), "the per-entry Branch button keeps the same guard in render()");
+	const branch = segment("branchBtn.onclick = () => {", "deleteBtn.onclick");
+	assert.ok(branch.includes("if (lastBranchEntryId === null) return;"), "clicking with no target is a no-op");
+	assert.ok(branch.includes('if (!confirm("Start a new chat that copies the history up to this message?")) return;'), "the footer Branch asks the per-entry confirm");
+	assert.ok(branch.includes('ws.send(JSON.stringify({ type: "fork", entryId: lastBranchEntryId }));'), "the footer Branch forks to the tracked entry");
+	assert.ok(app.includes('if (confirm("Start a new chat that copies the history up to this message?")) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));'), "the per-entry Branch confirm and fork message are unchanged");
+});
+
+test("the footer Delete mirrors the sidebar delete and refreshes wherever openId/mainChatId change", () => {
+	const refresh = segment("function refreshDeleteChatBtn()", "branchBtn.onclick");
+	assert.ok(refresh.includes("deleteBtn.hidden = !(openId !== null && mainChatId !== null && openId !== mainChatId);"), "Delete shows only for an open, non-main chat once the main chat is known");
+	const del = segment("deleteBtn.onclick = () => {", "function readSavedLastChat()");
+	assert.ok(del.includes("if (openId === null) return;"), "Delete with no open chat is a no-op");
+	assert.ok(del.includes('if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;'), "the footer Delete asks the sidebar confirm");
+	assert.ok(del.includes('ws.send(JSON.stringify({ type: "delete", conversationId: openId }));'), "the footer Delete sends the sidebar delete for the open chat");
+	assert.ok(app.includes('if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;'), "the sidebar delete confirm is unchanged");
+	const chats = segment('} else if (msg.type === "chats")', '} else if (msg.type === "chats-working")');
+	assert.ok(chats.includes("mainChatId = msg.mainId;"), "the chats handler records the main chat");
+	assert.ok(chats.includes("refreshDeleteChatBtn();"), "the chats handler refreshes the footer Delete");
+});
+
+test("the Schedules tab count rides on showSchedules (Part A)", () => {
+	const schedules = segment("function showSchedules(list)", 'document.getElementById("schedform").onsubmit');
+	assert.ok(schedules.includes('const mine = (Array.isArray(list) ? list : []).filter((s) => String(s.chatId) === String(openId));'), "the count filters schedules to the open chat");
+	assert.ok(schedules.includes('if (schedCountEl) schedCountEl.textContent = mine.length ? ` (${mine.length})` : "";'), "the count span shows (N) or nothing");
+});
+
+test("reviewer fixes: shortcuts are exempt from outside-click, branch/timer reset on view conversation change (not open), rename refreshes the crumb, Delete waits for mainChatId", () => {
+	assert.ok(app.includes("!modelChipEl.contains(e.target) && !ctxRingEl.contains(e.target)"), "chip/ring clicks that open the panel are not re-closed by the outside-click handler");
+	assert.ok(app.includes('if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }'), "elapsed resets on view conversation change");
+	const open = segment('} else if (msg.type === "open")', "titleEl.textContent = msg.title;");
+	assert.ok(!open.includes("lastBranchEntryId = null"), "the open handler does not wipe branch state set by the preceding initial view");
+	assert.ok(app.includes("openId !== null && mainChatId !== null && openId !== mainChatId"), "footer Delete stays hidden until mainChatId is known");
+	const renamed = segment('} else if (msg.type === "folder-renamed")', '} else if (msg.type === "workspace")');
+	assert.ok(renamed.includes("if (msg.folder === openFolder)"), "renaming the open chat's folder refreshes crumb/note");
+});
+
+test("the drawer and ring CSS live in the existing tokens, and focus mode hides the drawer", () => {
+	assert.match(css, /#chatpanel \{ position: fixed; top: 0; right: 0;/, "the drawer is a fixed right-hand panel");
+	assert.match(css, /#chatpanel\[hidden\] \{ display: none; \}/, "the hidden drawer takes no space");
+	assert.match(css, /\.ring-fill\.lvl-attn \{ stroke: var\(--attn\); \}/, "the attn ring level has its colour");
+	assert.match(css, /\.ring-fill\.lvl-err \{ stroke: var\(--err\); \}/, "the err ring level has its colour");
+	assert.match(css, /body\.focus-mode #chatpanel \{ display: none !important; \}/, "focus mode hides the drawer");
+});
