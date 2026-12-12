@@ -11,8 +11,8 @@ localhost. It uses a shared sign-in token. It is not hardened for multiple users
 - The Anthropic API key is read from a file (a Docker secret), never from an environment variable, and it is
   not logged.
 - The app and the runner are separate containers. The runner holds no API key.
-- The runner has internet access by default. To cut it off, remove `egress` from the runner's networks in
-  `compose.yaml`.
+- The runner has no internet access by default: sandboxed bash has no network unless the folder's
+  internet switch is on, in which case traffic goes through the filtered `egress` proxy.
 - The runner requires a bearer token (`secrets/runner_token`). Paths outside `/workspace` are refused, including
   symbolic links that point outside it and dangling symbolic links.
 - The WebSocket upgrade rejects any `Origin` that is not the app's own `Host` (`src/server.ts`). The session
@@ -62,7 +62,7 @@ A review of the security hardening is in [docs/REVIEW-2026-11-22.md](docs/REVIEW
 
 ## Container user
 
-All four containers run as the user ID and group ID of the account that ran `scripts/setup-secrets.sh` (recorded in
+The containers (always-on `app`/`runner`/`egress` plus profile-gated `browser`/`runner-android`/`caddy`) run as the user ID and group ID of the account that ran `scripts/setup-secrets.sh` (recorded in
 `.env`), not a fixed ID. This keeps the secret files mode 600 and owned by you. The runner therefore shares your
 user ID, so a compromised runner has the same file access as you inside the workspace volume and the container.
 Its isolation comes from the container boundary (read-only root, no capabilities, no credentials, internal
