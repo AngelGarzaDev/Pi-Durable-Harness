@@ -20,7 +20,7 @@ import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats,
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
-import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage } from "./steer-view.js";
+import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, restoredComposerValue } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
 import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./header-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
@@ -1620,6 +1620,13 @@ function handleMessage(e) {
 		audioUrlMsg.textContent = msg.message;
 	} else if (msg.type === "error") {
 		setStatus("error: " + msg.message);
+		// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
+		// in the composer above anything typed since, and focus it so the user can resend it at once.
+		if (typeof msg.restoreText === "string" && msg.restoreText) {
+			input.value = restoredComposerValue(input.value, msg.restoreText);
+			growInput();
+			input.focus();
+		}
 		// Unlock problems belong to the unlock bar only; other errors go to the area that caused them.
 		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(msg.message);
 		if (unlockProblem) {

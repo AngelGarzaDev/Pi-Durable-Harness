@@ -73,6 +73,11 @@ export function isReauthed(lastAt: number | undefined, now: number): boolean {
 export class SecretStore {
 	private secrets: Record<string, StoredSecret> = {};
 
+	/** The on-disk store file (`secretsFile(dataDir)`), exposed so callers can back it up (e.g. backupOnce before import) without knowing the data dir. */
+	get path(): string {
+		return secretsFile(this.dataDir);
+	}
+
 	constructor(
 		private readonly dataDir: string,
 		private readonly key: Buffer,

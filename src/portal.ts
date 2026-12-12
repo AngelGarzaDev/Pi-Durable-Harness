@@ -19,6 +19,7 @@ import {
 	writeFileAtomic,
 	type PortalHost,
 } from "./portal-keys.js";
+import { backupOnce } from "./phase3-backup.js";
 import type { SecretStore } from "./secret-store.js";
 import { runSshExec, scanHostKey, type SshExecOptions, type SshExecResult, type SshHostKey } from "./ssh-exec.js";
 
@@ -408,7 +409,10 @@ export class PortalStore {
 	 * skipped) writes DATA_DIR/ssh/imported.json, so later calls are a no-op. When neither source file
 	 * exists, nothing is written and a later call can still import. Existing local hosts win by name and
 	 * the existing secret key is never replaced. Missing/corrupt source files become warnings, never
-	 * throws; a failure to write the marker (or save the merged hosts) does throw.
+	 * throws; a failure to write the marker (or save the merged hosts) does throw. Exception (bug 10):
+	 * a corrupt LOCAL hosts file aborts the whole import (warnings-only summary, no key import, no
+	 * saveHosts, no marker) so the imported-only hosts can never overwrite it; if the file vanished
+	 * between loadHosts and the existsSync check (ENOENT race), the import proceeds as before.
 	 */
 	importLegacy(stateDir: string, legacyDir: string): PortalImportSummary | undefined {
 		const sshDir = join(this.dataDir, "ssh");
@@ -429,6 +433,10 @@ export class PortalStore {
 			existing = this.loadHosts();
 		} catch (error) {
 			warnings.push(`could not read the existing local SSH hosts: ${errorMessage(error)}`);
+			if (existsSync(this.hostsPath())) {
+				warnings.push("legacy import aborted: fix or remove the local SSH hosts file, then restart");
+				return { addedHosts: [], skippedHosts: [], keyImported: false, warnings };
+			}
 		}
 		const takenNames = new Set(existing.map((h) => h.name));
 
@@ -583,7 +591,12 @@ export class PortalStore {
 			}
 		}
 
-		if (added.length > 0) this.saveHosts([...existing, ...added]);
+		// .bak-phase3 backup of the local hosts file before the merged save rewrites it (skipped when
+		// the file did not exist or a backup already exists); see src/phase3-backup.ts.
+		if (added.length > 0) {
+			backupOnce(this.hostsPath());
+			this.saveHosts([...existing, ...added]);
+		}
 		const summary: PortalImportSummary = { addedHosts, skippedHosts, keyImported, warnings };
 		mkdirSync(sshDir, { recursive: true });
 		writeFileAtomic(

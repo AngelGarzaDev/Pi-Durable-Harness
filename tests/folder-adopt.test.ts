@@ -1,13 +1,14 @@
 // Runner-side folder adopt (runner/folder-adopt.ts): the app container has no workspace mount, so at
-// start-up the server asks the runner to move each pdw-chat-<id> folder into chat-<id>. Idempotent,
-// symlinks refused, collisions preserved as <name>.migrated-<id>.
+// start-up the server asks the runner (batched, via the file worker — Card 2B, bugs 11/16) to move
+// each pdw-chat-<id> folder into chat-<id>. Idempotent, symlinks refused, collisions preserved
+// as <name>.migrated-<id>.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { adoptPrivateFolder } from "../runner/folder-adopt.js";
+import { adoptPrivateFolder, adoptPrivateFolders } from "../runner/folder-adopt.js";
 
 function layout() {
 	const root = mkdtempSync(join(tmpdir(), "pdw-folder-adopt-"));
@@ -69,19 +70,73 @@ test("adopt: a symlinked destination is refused", () => {
 	assert.equal(readFileSync(join(root, "pdw-chat-7/hello.txt"), "utf8"), "hello\n");
 });
 
-// Static wiring pin: the app has no workspace mount in deployment, so the migration alone cannot move
-// folders there. The server must ask the runner, and the runner must expose the scoped route.
-test("wiring: server startup posts adopt-private to the runner for each adoptId", () => {
+test("adopt batch: mixed moved/missing/bad/symlink ids, deduped in order, never blocks the rest", () => {
+	const root = layout();
+	put(root, "pdw-chat-7/hello.txt", "seven\n");
+	put(root, "pdw-chat-9/hello.txt", "nine\n");
+	mkdirSync(join(root, "elsewhere"));
+	symlinkSync(join(root, "elsewhere"), join(root, "pdw-chat-11"));
+	const batch = adoptPrivateFolders(root, ["11", "7", "8", "abc", "7", "9", "../7", "abc", "11"]);
+	assert.deepEqual(batch.results, [
+		{ id: "7", moved: true },
+		{ id: "8", moved: false },
+		{ id: "9", moved: true },
+	]);
+	assert.deepEqual(
+		batch.failures.map((f) => [f.id, f.status]),
+		[
+			["11", 400],
+			["abc", 400],
+			["../7", 400],
+		],
+	);
+	assert.match(batch.failures[0].error, /real folder/);
+	assert.equal(readFileSync(join(root, "chat-7/hello.txt"), "utf8"), "seven\n");
+	assert.equal(readFileSync(join(root, "chat-9/hello.txt"), "utf8"), "nine\n");
+	// A repeat batch is an idempotent no-op (next-start retry semantics).
+	assert.deepEqual(adoptPrivateFolders(root, ["7", "9"]), {
+		results: [
+			{ id: "7", moved: false },
+			{ id: "9", moved: false },
+		],
+		failures: [],
+	});
+});
+
+test("adopt batch: non-array ids is one 400 failure, empty array is empty, numeric ids dedupe with strings", () => {
+	const root = layout();
+	put(root, "pdw-chat-7/hello.txt", "seven\n");
+	assert.deepEqual(adoptPrivateFolders(root, "7"), {
+		results: [],
+		failures: [{ id: "7", status: 400, error: "A list of numeric chat ids is required." }],
+	});
+	assert.deepEqual(adoptPrivateFolders(root, []), { results: [], failures: [] });
+	assert.deepEqual(adoptPrivateFolders(root, [7, "7"]), { results: [{ id: "7", moved: true }], failures: [] });
+});
+
+// Static wiring pin, flipped deliberately for Card 2B (bugs 11/16): the app has no workspace mount
+// in deployment, so the migration alone cannot move folders there — but startup must now make ONE
+// batched runner call (via the file worker) for the whole adopt list, instead of one call per id,
+// and the runner process must no longer rename folders itself (no adoptPrivateFolder(ROOT...)).
+test("wiring: server startup posts one batched adopt-private-all to the runner, adopted via the file worker", () => {
 	const repo = join(import.meta.dirname, "..");
 	const server = readFileSync(join(repo, "src/server.ts"), "utf8");
 	const migration = readFileSync(join(repo, "src/folder-migration.ts"), "utf8");
 	const runner = readFileSync(join(repo, "runner/server.ts"), "utf8");
+	const worker = readFileSync(join(repo, "runner/file-worker.ts"), "utf8");
 	assert.match(migration, /adoptIds/);
 	assert.match(server, /folderMigration\.adoptIds/);
-	assert.match(server, /\/v1\/folder\/adopt-private/);
+	assert.match(server, /\/v1\/folder\/adopt-private-all/);
+	assert.match(server, /ids:\s*folderMigration\.adoptIds/);
+	assert.equal(server.match(/adopt-private-all/g)?.length, 1, "exactly one batched adopt fetch in src/server.ts");
+	assert.doesNotMatch(server, /for \(const id of folderMigration\.adoptIds\)/);
+	assert.doesNotMatch(server, /\/v1\/folder\/adopt-private`/);
 	assert.match(server, /AbortSignal\.timeout\(3000\)/);
-	assert.match(runner, /\/v1\/folder\/adopt-private/);
-	assert.match(runner, /adoptPrivateFolder\(ROOT/);
+	assert.match(server, /Array\.isArray\(data\.failures\)/);
+	assert.match(runner, /\/v1\/folder\/adopt-private-all/);
+	assert.match(runner, /folderAdoptAll/);
+	assert.doesNotMatch(runner, /adoptPrivateFolder\(ROOT/);
+	assert.match(worker, /case "folderAdoptAll": return adoptPrivateFolders\(MOUNT, req\.ids\)/);
 });
 
 test("adopt: non-numeric ids are refused", () => {

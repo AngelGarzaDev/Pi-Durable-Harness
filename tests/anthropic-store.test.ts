@@ -153,6 +153,46 @@ test("startup imports secret-file keys absent-only (legacy wins), purges plainte
 	assert.equal(existsSync(credPath), false, "credentials.json stays gone");
 });
 
+// Card 2A: migrate()/importSecretFileKeys() leave .bak-phase3 copies of credentials.json and the
+// secrets store file with their pre-rewrite bytes, and a later rewriting run never overwrites them.
+// (The secret values below are the file's existing dummy keys; the backup bytes are compared as whole
+// files so a leak/print would show in test output only, never in app logs.)
+test("migrate and import leave .bak-phase3 backups of both files and never overwrite them", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-bak-"));
+	const credPath = join(dir, "credentials.json");
+	writeFileSync(credPath, JSON.stringify({ anthropic: { type: "api_key", key: OLD } }), { mode: 0o600 });
+	const secrets = new SecretStore(dir, randomBytes(32));
+	secrets.set(META_SECRET_NAME, "meta-test-preexisting-8888"); // so secrets.json exists before the rewrite
+	const credentials = new LayeredCredentialStore(new FileCredentialStore(credPath), secrets);
+	const credBytesBefore = readFileSync(credPath, "utf8");
+	const secretsBytesBefore = readFileSync(secretsFile(dir), "utf8");
+
+	assert.equal(await credentials.migrate(), true, "the legacy key moves into the store");
+	assert.equal(readFileSync(credPath + ".bak-phase3", "utf8"), credBytesBefore, "credentials.json.bak-phase3 holds the pre-migration bytes");
+	assert.equal(readFileSync(secretsFile(dir) + ".bak-phase3", "utf8"), secretsBytesBefore, "secrets.json.bak-phase3 holds the pre-import bytes");
+
+	// Recreate a purgeable credentials.json and import another provider: both files are rewritten
+	// again, but the .bak-phase3 backups from the first run must be untouched.
+	writeFileSync(credPath, JSON.stringify({ anthropic: { type: "api_key", key: "sk-ant-test-second-9999" } }), { mode: 0o600 });
+	assert.deepEqual(await credentials.importSecretFileKeys({ openai: "sk-openai-test-docker-file-4444" }), ["openai"]);
+	assert.equal(readFileSync(credPath + ".bak-phase3", "utf8"), credBytesBefore, "second import does not overwrite credentials.json.bak-phase3");
+	assert.equal(readFileSync(secretsFile(dir) + ".bak-phase3", "utf8"), secretsBytesBefore, "second import does not overwrite secrets.json.bak-phase3");
+});
+
+test("a migrate with nothing to move or purge creates no .bak-phase3 files", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-bak-none-"));
+	const credPath = join(dir, "credentials.json");
+	writeFileSync(credPath, JSON.stringify({ "voice-whisper": { type: "api_key", key: "non-provider-fake-6666" } }), { mode: 0o600 });
+	const secrets = new SecretStore(dir, randomBytes(32));
+	secrets.set(ANTHROPIC_SECRET_NAME, KEY);
+	const credentials = new LayeredCredentialStore(new FileCredentialStore(credPath), secrets);
+
+	assert.equal(await credentials.migrate(), false);
+	assert.deepEqual(await credentials.importSecretFileKeys({ anthropic: "sk-ant-test-docker-file-7777" }), []);
+	assert.equal(existsSync(credPath + ".bak-phase3"), false, "no rewrite happened, so no credentials backup");
+	assert.equal(existsSync(secretsFile(dir) + ".bak-phase3"), false, "no rewrite happened, so no secrets backup");
+});
+
 test("import never overwrites a stored key, and the purge keeps non-provider entries", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-import2-"));
 	const credPath = join(dir, "credentials.json");

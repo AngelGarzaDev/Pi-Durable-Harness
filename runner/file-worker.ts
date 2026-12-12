@@ -20,6 +20,7 @@ import { hasSymlinkComponent } from "./guard.js";
 import { commitStaged, discardStaged, sweepStaging, sweepUploadTemps, UPLOAD_TMP_MAX_AGE_MS } from "./staging.js";
 import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
+import { adoptPrivateFolders } from "./folder-adopt.js";
 import { repoGitDirOk } from "./git-bundle.js";
 
 const MOUNT = process.env.PDW_WORKER_MOUNT ?? "/workspace";
@@ -121,6 +122,7 @@ async function dispatch(req: any): Promise<any> {
 		case "stageDiscard": return discardStaged(MOUNT, req.path);
 		case "folderDelete": return deleteWorkspaceFolder(MOUNT, req.folder);
 		case "folderRename": return renameWorkspaceFolder(MOUNT, req.folder, req.newFolder);
+		case "folderAdoptAll": return adoptPrivateFolders(MOUNT, req.ids);
 		case "repoOk": return { ok: repoGitDirOk(MOUNT) };
 		case "sweep": {
 			// Staging folders plus orphan .upload-* temps (worker crashed/idled out mid-upload, bug 14). The

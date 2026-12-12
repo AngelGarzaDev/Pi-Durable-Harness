@@ -156,6 +156,40 @@ test("(f) when both pdw and chat dirs exist, entries merge and collisions are pr
 	assert.equal(existsSync(join(workspaceRoot, "pdw-chat-14")), false, "the emptied private folder is removed");
 });
 
+// Card 2A: a run that rewrites leaves a .bak-phase3 copy of each of the four files with the exact
+// original bytes, taken before the first write; a later rewriting run never overwrites them.
+test(".bak-phase3 backups hold the original bytes of all four files and are never overwritten", () => {
+	const { workspaceRoot, dataDir } = layout();
+	put(workspaceRoot, "pdw-chat-21/file.txt", "twenty-one\n");
+	const files = ["chat-folders.json", "workspace-config.json", "secret-grants.json", "settings.json"];
+	writeJson(join(dataDir, "chat-folders.json"), { "21": "pdw-chat-21" });
+	writeJson(join(dataDir, "workspace-config.json"), { "pdw-chat-21": { maxTurns: 3 } });
+	writeJson(join(dataDir, "secret-grants.json"), { "": ["github_repo_token"] });
+	writeJson(join(dataDir, "settings.json"), { modelId: "big", chatInternet: { "21": { on: true } } });
+	const originals = new Map(files.map((f) => [f, readFileSync(join(dataDir, f), "utf8")]));
+
+	migrateFolderlessChats({ workspaceRoot, dataDir });
+
+	for (const f of files) {
+		assert.equal(readFileSync(join(dataDir, f + ".bak-phase3"), "utf8"), originals.get(f), `${f}.bak-phase3 holds the pre-migration bytes`);
+		assert.notEqual(readFileSync(join(dataDir, f), "utf8"), originals.get(f), `${f} itself was rewritten`);
+	}
+
+	// Mutate every original back into a shape a second run rewrites again; the backups must not move.
+	writeJson(join(dataDir, "chat-folders.json"), { "21": "" });
+	writeJson(join(dataDir, "workspace-config.json"), { "": { maxTurns: 9 } });
+	writeJson(join(dataDir, "secret-grants.json"), { "": ["other_token"] });
+	writeJson(join(dataDir, "settings.json"), { modelId: "small", chatInternet: { "21": { on: false } } });
+	const secondRunOriginals = new Map(files.map((f) => [f, readFileSync(join(dataDir, f), "utf8")]));
+
+	migrateFolderlessChats({ workspaceRoot, dataDir });
+
+	for (const f of files) {
+		assert.notEqual(readFileSync(join(dataDir, f), "utf8"), secondRunOriginals.get(f), `${f} was rewritten by the second run`);
+		assert.equal(readFileSync(join(dataDir, f + ".bak-phase3"), "utf8"), originals.get(f), `${f}.bak-phase3 still holds the first run's original bytes`);
+	}
+});
+
 test("a chat named only by push-allow.json is assigned its deterministic folder (no dir to move)", () => {
 	const { workspaceRoot, dataDir } = layout();
 	writeJson(join(dataDir, "push-allow.json"), { "15": true });

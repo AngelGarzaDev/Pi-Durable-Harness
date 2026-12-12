@@ -310,6 +310,83 @@ test("a user follow-up stranded by a failed run drains on a continue", async () 
 	}
 });
 
+// Card 2E (bug 6): Stop must not let the stranded-queue drain restart a run on messages the
+// user queued during the run it just stopped. The server's Stop handler is `active.abort(context)`
+// (src/server.ts, msg.type === "abort"), mirrored here as root.abort(BACKGROUND_CONTEXT). Ordinary
+// user inputs carry no onAbort:"keep" (only delegate reports do, src/delegate/tool.ts), so pi-durable
+// withdraws them on abort: both submissions settle unanswered/aborted, the inbox empties,
+// hasStrandedQueuedMessage stays false (no drain/continue fires), and neither marker reaches the
+// transcript. If queued items SURVIVE the abort instead, this test fails by design — that outcome
+// (bug reproduced) is the evidence for a separate follow-up card, not a semantics change here.
+test("Stop (root.abort) withdraws queued steer+followUp: both settled, queue empty, nothing stranded, markers absent", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-steer-stop-"));
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(askExtension);
+	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	try {
+		const model = faux.getModel();
+		const root = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall(ASK_TOOL, { question: "Which colour?", options: ["Red", "Blue"] }, { id: "c1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Done, noted."),
+		]);
+		const watch = await root.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		try {
+			await root.submit({ type: "input", content: "pick a colour", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const question = await waitFor(() => pendingQuestions(watch.value.docs)[0]);
+			assert.ok(question.taskId, "the run is parked on the ask question");
+
+			const followUpMarker = "ZZSTOP6 queued followup weather";
+			const steerMarker = "ZZSTOP6 queued steer stairs";
+			await root.submit({ type: "input", content: followUpMarker, whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			await root.submit({ type: "input", content: steerMarker, whenBusy: "steer" }, BACKGROUND_CONTEXT);
+			const queued = await waitFor(() => {
+				const q = queuedMessages(watch.value.docs);
+				return q.length === 2 ? q : undefined;
+			});
+			const byText = new Map(queued.map((q) => [q.text, q]));
+			const followUp = byText.get(followUpMarker);
+			const steer = byText.get(steerMarker);
+			assert.ok(followUp && typeof followUp.id === "number", "the queued followUp carries its submission id");
+			assert.ok(steer && typeof steer.id === "number", "the queued steer carries its submission id");
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs), false, "while parked with a live run nothing is stranded");
+
+			// Server Stop verbatim: src/server.ts `await active.abort(context)` for {type:"abort"}.
+			await root.abort(BACKGROUND_CONTEXT);
+
+			// Both queued submissions settle unanswered/aborted (withdrawn), not delivered.
+			const settled = async (id: number) => {
+				const sub = await harness.submission(id as unknown as SubmissionId, BACKGROUND_CONTEXT);
+				const st = (await sub?.status(BACKGROUND_CONTEXT)) as { status?: unknown; reason?: unknown } | undefined;
+				return st?.status === "unanswered" && st?.reason === "aborted" ? st : undefined;
+			};
+			const deadline = Date.now() + 15000;
+			for (;;) {
+				const [fu, st] = await Promise.all([settled(followUp.id as number), settled(steer.id as number)]);
+				if (fu && st) break;
+				if (Date.now() > deadline) throw new Error(`timed out waiting for queued submissions to settle withdrawn (followUp=${JSON.stringify(fu)}, steer=${JSON.stringify(st)})`);
+				await new Promise((r) => setTimeout(r, 50));
+			}
+
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 0 ? true : undefined));
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs), false, "no stranded queued message after Stop, so the server drain never fires");
+			const entries = JSON.stringify(watch.value.entries);
+			assert.equal(entries.split(followUpMarker).length - 1, 0, "the queued followUp never reaches the transcript");
+			assert.equal(entries.split(steerMarker).length - 1, 0, "the queued steer never reaches the transcript");
+		} finally {
+			await watch.stop();
+		}
+	} finally {
+		await harness.close(BACKGROUND_CONTEXT);
+	}
+});
+
 // Card 3C helper: queuedSteerNowText returns the FULL server-side text for a queued submission id —
 // the text the server resubmits as a steer. The browser card preview is truncated to 280 chars
 // (public/steer-view.js), so a lookup returning the preview would silently lose the tail.
@@ -456,4 +533,43 @@ test("server queued-steer-now handler resubmits the full server-side text as a s
 	assert.match(segment, /result !== "aborted"/, "only an aborted withdrawal resubmits; settled/not_found is a no-op");
 	assert.match(segment, /whenBusy: "steer"/, "the resubmit is a steer");
 	assert.doesNotMatch(segment, /queuedPreview/, "the truncated client preview is never resubmitted");
+});
+
+// Card 2D source pins (bug 12): when the steer-now resubmit throws after a successful abort, the
+// handler returns the full server-side text in the error's restoreText so the browser can put it back
+// in the composer; app.js applies it via restoredComposerValue. Only the resubmit is wrapped — the
+// abortSubmission call stays outside the try, so an abort throw keeps the generic error path (the
+// item is still queued and its card remains; restoring then would duplicate it on the next send).
+test("server steer-now catch returns restoreText with the full text, and app.js restores it into #msg", () => {
+	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
+	const start = server.indexOf('msg.type === "queued-steer-now"');
+	assert.ok(start >= 0, "the handler branch exists");
+	const end = server.indexOf('msg.type === "abort"', start);
+	assert.ok(end > start, "the handler branch ends before the abort branch");
+	const segment = server.slice(start, end);
+	const abortAt = segment.indexOf("abortSubmission(msg.id as unknown as SubmissionId, context, active.id)");
+	const tryAt = segment.indexOf("try {", abortAt);
+	const submitAt = segment.indexOf('active.submit({ type: "input", content: text, whenBusy: "steer" }', tryAt);
+	const catchAt = segment.indexOf("catch {", submitAt);
+	assert.ok(abortAt >= 0, "the scoped abortSubmission call is present");
+	assert.ok(tryAt > abortAt, "the try starts after the abort (an abort throw is not caught here)");
+	assert.ok(submitAt > tryAt, "the resubmit is inside the try");
+	assert.ok(catchAt > submitAt, "the catch follows the resubmit");
+	assert.match(segment, /result !== "aborted"/, "settled/not_found stays a silent no-op before the try");
+	assert.match(segment, /Steer now could not be sent — your message has been restored in the composer below\./, "the catch sends the restore message");
+	assert.match(segment, /restoreText: text/, "the catch returns the full server-side text as restoreText");
+	assert.match(segment, /type: "error"/, "the catch sends a plain error message");
+	assert.doesNotMatch(segment, /queuedPreview/, "the truncated client preview is never restored");
+
+	const app = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
+	assert.match(app, /restoredComposerValue/, "app.js imports/uses the merge helper");
+	const errStart = app.indexOf('} else if (msg.type === "error") {');
+	assert.ok(errStart >= 0, "the generic error branch exists");
+	const errEnd = app.indexOf('} else if (msg.type === "chat-instructions")', errStart);
+	assert.ok(errEnd > errStart, "the generic error branch ends before chat-instructions");
+	const errSegment = app.slice(errStart, errEnd);
+	assert.match(errSegment, /typeof msg\.restoreText === "string" && msg\.restoreText/, "only a non-empty string restoreText is applied");
+	assert.match(errSegment, /input\.value = restoredComposerValue\(input\.value, msg\.restoreText\)/, "the restored text is merged into the #msg composer value");
+	assert.match(errSegment, /growInput\(\)/, "the composer is regrown after restoring");
+	assert.match(errSegment, /input\.focus\(\)/, "the composer is focused after restoring");
 });
