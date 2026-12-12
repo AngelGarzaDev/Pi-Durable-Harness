@@ -154,23 +154,41 @@ const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, 
 // no-op on the runner, failures are logged and retried next start, and startup never blocks beyond
 // a few short attempts.
 if (folderMigration.adoptIds.length > 0) {
-	const adoptToken = readRunnerToken(config.runnerTokenFile);
-	for (const id of folderMigration.adoptIds) {
-		for (let attempt = 1; attempt <= 2; attempt++) {
+	// Batched (bug 11): ONE runner call for the whole adopt list, at most 2 attempts in total.
+	// Fail-soft by design: a 200 batch reply logs one line per failed id; a non-200 reply, a
+	// timeout, bad JSON or a missing batch shape logs a single line. Nothing here throws out of
+	// the block — startup continues and the (idempotent, no done-marker) adopt retries next start.
+	try {
+		const adoptToken = readRunnerToken(config.runnerTokenFile);
+		let adopted = false;
+		for (let attempt = 1; attempt <= 2 && !adopted; attempt++) {
 			try {
-				const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private`, {
+				const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private-all`, {
 					method: "POST",
 					headers: { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" },
-					body: JSON.stringify({ id }),
+					body: JSON.stringify({ ids: folderMigration.adoptIds }),
 					signal: AbortSignal.timeout(3000),
 				});
-				const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
-				if (r.ok && data.ok === true) break;
-				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner status ${r.status}); will retry next start`);
+				if (!r.ok) {
+					if (attempt === 2) console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner status ${r.status}); will retry next start`);
+					continue;
+				}
+				const data = (await r.json().catch(() => null)) as { failures?: unknown; ok?: boolean; status?: unknown } | null;
+				if (!data || !Array.isArray(data.failures)) {
+					// The runner maps worker errors to an embedded {ok:false,status:500} over HTTP 200.
+					if (attempt === 2) console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner status ${data?.ok === false ? String(data.status ?? 500) : "invalid reply"}); will retry next start`);
+					continue;
+				}
+				adopted = true;
+				for (const failure of data.failures as { id?: unknown; error?: unknown }[]) {
+					console.log(`folder-adopt: chat ${String(failure?.id)} not adopted (${String(failure?.error ?? "unknown error")}); will retry next start`);
+				}
 			} catch {
-				if (attempt === 2) console.log(`folder-adopt: chat ${id} not adopted (runner unreachable); will retry next start`);
+				if (attempt === 2) console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner unreachable); will retry next start`);
 			}
 		}
+	} catch {
+		console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner unreachable); will retry next start`);
 	}
 }
 let pendingFolderNotice: string | undefined = folderMigration.notice
@@ -1115,9 +1133,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// client card preview, which is truncated to 280 chars and would lose the tail of the message.
 				// Abort-first ordering: the original submission is withdrawn first and the text is resubmitted
 				// only when that withdrawal reports "aborted"; "settled"/"not_found" means it already landed (or
-				// never existed here), and resubmitting then would deliver it twice. The accepted cost is the
-				// reverse race: if the resubmit itself throws after a successful abort, the message is lost —
-				// still better than a duplicate delivery. Unlike the submit handler above, there is deliberately
+				// never existed here), and resubmitting then would deliver it twice. If the resubmit itself
+				// throws after a successful abort, the full server-side text is sent back in the error's
+				// restoreText so the browser restores it in the composer (Card 2D, bug 12) rather than
+				// losing it. Unlike the submit handler above, there is deliberately
 				// no folder-rules refresh or title side effect here: the payload is an existing queued user
 				// message already admitted to this chat, not new user text typed at the composer.
 				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be steered now." });
@@ -1125,7 +1144,11 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (text === null) return;
 				const result = await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
 				if (result !== "aborted") return;
-				watchTurnLimit(active, await active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
+				try {
+					watchTurnLimit(active, await active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
+				} catch {
+					return send({ type: "error", message: "Steer now could not be sent — your message has been restored in the composer below.", restoreText: text });
+				}
 			} else if (msg.type === "abort") {
 				await active.abort(context);
 			} else if (msg.type === "fork") {

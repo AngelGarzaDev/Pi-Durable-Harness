@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, queuedSteerNowMessage, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL } from "../public/steer-view.js";
+import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, queuedSteerNowMessage, restoredComposerValue, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL } from "../public/steer-view.js";
 
 test("queuedLabel distinguishes steer from followUp and rejects unknown kinds", () => {
 	assert.equal(queuedLabel("steer"), QUEUED_STEER_LABEL);
@@ -111,6 +111,33 @@ test("queuedSteerNowMessage builds the queued-steer-now WS message only for a va
 	assert.equal(queuedSteerNowMessage(-1), null);
 	assert.equal(queuedSteerNowMessage(1.5), null);
 	assert.equal(queuedSteerNowMessage(Number.NaN), null);
+});
+
+// Card 2D (bug 12): a failed steer-now resubmit returns the full withdrawn text in the error's
+// restoreText; restoredComposerValue merges it back into the composer above anything typed since,
+// without clobbering the current typing. Garbage in is treated as "" and never throws.
+test("restoredComposerValue merges the restored text above current typing without clobbering it", () => {
+	// Empty (or whitespace-only) composer: the restored text is the whole value.
+	assert.equal(restoredComposerValue("", "restored steer"), "restored steer");
+	assert.equal(restoredComposerValue("   \n  ", "restored steer"), "restored steer");
+	// Non-empty composer: restored text first, then the current typing verbatim.
+	assert.equal(restoredComposerValue("new typing", "restored steer"), "restored steer\n\nnew typing");
+	assert.equal(restoredComposerValue("line one\nline two  ", "restored"), "restored\n\nline one\nline two  ");
+	// Empty restored text leaves the composer unchanged.
+	assert.equal(restoredComposerValue("new typing", ""), "new typing");
+	assert.equal(restoredComposerValue("", ""), "");
+	assert.equal(restoredComposerValue("   ", ""), "   ");
+	// Non-string inputs are treated as "": a non-string current takes the restored text alone, and a
+	// non-string restored text leaves a string current untouched.
+	assert.equal(restoredComposerValue(null, "restored"), "restored");
+	assert.equal(restoredComposerValue(undefined, "restored"), "restored");
+	assert.equal(restoredComposerValue(42, "restored"), "restored");
+	assert.equal(restoredComposerValue({ value: "x" }, "restored"), "restored");
+	assert.equal(restoredComposerValue("typing", null), "typing");
+	assert.equal(restoredComposerValue("typing", undefined), "typing");
+	assert.equal(restoredComposerValue("typing", 42), "typing");
+	assert.equal(restoredComposerValue(null, null), "");
+	assert.equal(restoredComposerValue(undefined, undefined), "");
 });
 
 test("the queued card is rendered from msg.queued, has a container + CSS, and is served (SQ3 statics)", () => {

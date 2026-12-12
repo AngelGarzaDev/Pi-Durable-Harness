@@ -81,6 +81,7 @@ function buildFullFixture() {
 
 test("importLegacy imports the key and the new hosts, skips the local collision, and writes the marker", async () => {
 	const f = buildFullFixture();
+	const hostsBytesBefore = readFileSync(join(f.dataDir, "ssh", "hosts.json"), "utf8");
 	const summary = f.store.importLegacy(f.stateDir, f.legacyDir);
 	assert.ok(summary);
 
@@ -90,6 +91,9 @@ test("importLegacy imports the key and the new hosts, skips the local collision,
 	assert.deepEqual(summary.addedHosts, ["alpha", "beta", "gamma"]);
 	assert.deepEqual(summary.skippedHosts, ["shared"]);
 	assert.ok(summary.warnings.some((w) => w.includes("shared")));
+
+	// Card 2A: the merged save is preceded by a .bak-phase3 copy of the original local hosts file.
+	assert.equal(readFileSync(join(f.dataDir, "ssh", "hosts.json.bak-phase3"), "utf8"), hostsBytesBefore, "hosts.json.bak-phase3 holds the pre-import bytes");
 
 	const local = JSON.parse(readFileSync(join(f.dataDir, "ssh", "hosts.json"), "utf8"));
 	assert.deepEqual(local.hosts.map((h: { name: string }) => h.name), ["shared", "alpha", "beta", "gamma"]);
@@ -188,3 +192,76 @@ test("a bare-array hosts.json is tolerated and the fingerprint derives from know
 	assert.equal(local.hosts[0].fingerprint, fp(bareBody));
 	assert.equal(local.hosts[0].knownHostsLine, `bare.example ssh-ed25519 ${bareBody}`);
 });
+
+// Card 2C (bug 10): a corrupt LOCAL ssh/hosts.json must abort the whole legacy import before any
+// key import, candidate processing, saveHosts, or marker write — otherwise the pre-fix code
+// degraded the unreadable local file to [] and overwrote it with only the imported hosts. Valid
+// legacy SOURCE files keep their warn-and-skip behaviour (covered above); only the local file
+// aborts. After the local file is fixed to valid JSON, a re-call imports merged existing+legacy.
+for (const corrupt of ["{nope", JSON.stringify({ hosts: "x" })]) {
+	test(`corrupt local hosts.json (${corrupt.slice(0, 12)}…) aborts the import, then a fixed file imports merged`, async () => {
+		const root = mkdtempSync(join(tmpdir(), "pdw-portal-import-corrupt-"));
+		const dataDir = join(root, "data");
+		const stateDir = join(root, "state");
+		const legacyDir = join(root, "legacy");
+		mkdirSync(join(dataDir, "ssh"), { recursive: true });
+		mkdirSync(stateDir, { recursive: true });
+		mkdirSync(legacyDir, { recursive: true });
+		const { store, values } = makeStore(dataDir);
+		const localPath = join(dataDir, "ssh", "hosts.json");
+		writeFileSync(localPath, corrupt);
+
+		// Valid legacy source + key that WOULD import (alpha + the fixture PEM) if not aborted.
+		const alphaBody = body(41);
+		writeFileSync(join(stateDir, "hosts.json"), JSON.stringify({
+			version: 1,
+			hosts: [{ name: "alpha", host: "alpha.example", port: 22, user: "alice", fingerprint: fp(alphaBody), knownHostsLine: `alpha.example ssh-ed25519 ${alphaBody}` }],
+		}, null, 2));
+		writeFileSync(join(stateDir, "known_hosts"), `alpha.example ssh-ed25519 ${alphaBody}\n`);
+		writeFileSync(join(stateDir, "id_ed25519"), PEM);
+		writeFileSync(join(stateDir, "id_ed25519.pub"), `${PUB}\n`);
+
+		const aborted = store.importLegacy(stateDir, legacyDir);
+		assert.ok(aborted, "the aborted import still returns a summary");
+		assert.deepEqual(aborted.addedHosts, []);
+		assert.deepEqual(aborted.skippedHosts, []);
+		assert.equal(aborted.keyImported, false);
+		assert.ok(aborted.warnings.some((w) => w.includes("could not read the existing local SSH hosts")), `warnings name the unreadable local file: ${JSON.stringify(aborted.warnings)}`);
+		assert.ok(aborted.warnings.includes("legacy import aborted: fix or remove the local SSH hosts file, then restart"), "warnings carry the abort instruction");
+		assert.deepEqual(readFileSync(localPath), Buffer.from(corrupt, "utf8"), "the corrupt local file is byte-identical (never overwritten by imported-only hosts)");
+		assert.equal(existsSync(join(dataDir, "ssh", "imported.json")), false, "no import marker is written, so a later restart can retry");
+		assert.equal(values.size, 0, "the secret store is still empty: no SSH key was imported");
+		assert.equal(values.get(SSH_PRIVATE_KEY_SECRET), undefined);
+
+		// Fix the local file to valid JSON holding one existing host, then re-call: the import now
+		// succeeds and merges existing + legacy (key imported, marker written).
+		const existingBody = body(42);
+		writeFileSync(localPath, JSON.stringify({
+			version: 1,
+			hosts: [{
+				name: "existing",
+				host: "local.example",
+				port: 22,
+				user: "localuser",
+				strictHostKeyChecking: true,
+				fingerprint: fp(existingBody),
+				knownHostsLine: `local.example ssh-ed25519 ${existingBody}`,
+			}],
+		}, null, 2));
+
+		const merged = store.importLegacy(stateDir, legacyDir);
+		assert.ok(merged);
+		assert.deepEqual(merged.addedHosts, ["alpha"]);
+		assert.deepEqual(merged.skippedHosts, []);
+		assert.equal(merged.keyImported, true);
+		assert.equal(Buffer.from(values.get(SSH_PRIVATE_KEY_SECRET)!, "base64").toString("utf8"), PEM.trim());
+		const local = JSON.parse(readFileSync(localPath, "utf8"));
+		assert.deepEqual(local.hosts.map((h: { name: string }) => h.name), ["existing", "alpha"], "existing local host kept, legacy host merged in");
+		assert.equal(local.hosts[0].host, "local.example");
+		assert.equal(local.hosts[1].fingerprint, fp(alphaBody));
+		assert.ok(existsSync(join(dataDir, "ssh", "imported.json")), "marker written after the successful retry");
+		const status = await store.status();
+		assert.deepEqual(status.hosts.map((h) => h.name), ["existing", "alpha"]);
+		assert.equal(status.error, undefined);
+	});
+}

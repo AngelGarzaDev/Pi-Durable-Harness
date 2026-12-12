@@ -68,3 +68,16 @@ export function queuedSteerNowMessage(id) {
 	if (!Number.isInteger(id) || id <= 0) return null;
 	return { type: "queued-steer-now", id };
 }
+
+// The composer value after a failed steer-now resubmit (Card 2D, bug 12): the server returns the full
+// withdrawn queued text in the error's restoreText, and the browser merges it above whatever the user
+// has typed since — restored first, then the current typing verbatim, so nothing they typed is clobbered.
+// Non-string inputs are treated as "" (the wire and the composer are never trusted to be strings), and
+// an empty restored text leaves the current composer value unchanged.
+export function restoredComposerValue(current, restored) {
+	const cur = typeof current === "string" ? current : "";
+	const res = typeof restored === "string" ? restored : "";
+	if (res === "") return cur;
+	if (cur.trim() !== "") return res + "\n\n" + cur;
+	return res;
+}

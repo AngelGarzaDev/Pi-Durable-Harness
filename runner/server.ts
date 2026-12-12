@@ -13,7 +13,6 @@ import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
 import { STAGE_MAX_AGE_MS, UPLOAD_TMP_MAX_AGE_MS } from "./staging.js";
 import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "./file-worker-client.js";
-import { adoptPrivateFolder } from "./folder-adopt.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
 import { browserViaService } from "./browser-client.js";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -292,11 +291,18 @@ async function handleFolderRename(body: { folder?: unknown; newFolder?: unknown 
 	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
-// Adopts a retired pdw-chat-<id> folder into chat-<id> at app start-up (runner/folder-adopt.ts). Same scope
-// note as delete/rename: the app only calls this for numeric ids the start-up migration assigned chat-<id>.
-function handleFolderAdopt(body: { id?: unknown }) {
-	const result = adoptPrivateFolder(ROOT, body?.id);
-	return result.ok ? { ok: true, moved: result.moved } : { ok: false, status: result.status, error: result.error };
+// Adopts retired pdw-chat-<id> folders into chat-<id> at app start-up, batched in one call
+// (runner/folder-adopt.ts, executed by the file worker — the runner process no longer renames
+// workspace folders itself). Same scope note as delete/rename: the app only calls this for numeric
+// ids the start-up migration assigned chat-<id>. Mirrors handleFolderDelete: a worker error kind
+// (e.g. sandbox unavailable) surfaces as a 500, otherwise the plain batch object passes through.
+async function handleFolderAdoptAll(body: { ids?: unknown }) {
+	if (!Array.isArray(body?.ids) || !body.ids.every((id) => typeof id === "string")) {
+		return { ok: false, status: 400, error: "A list of numeric chat id strings is required." };
+	}
+	const result = await workerCall("folderAdoptAll", { ids: body.ids }, wholeBind());
+	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
+	return result;
 }
 function send(res: ServerResponse, status: number, body: unknown) {
 	res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
@@ -548,7 +554,7 @@ async function route(url: URL, req: IncomingMessage, res: ServerResponse): Promi
 		if (url.pathname === "/v1/stage/discard") return send(res, 200, stageReply(await handleStageDiscard(await readBody(req))));
 		if (url.pathname === "/v1/folder/delete") return send(res, 200, await handleFolderDelete(await readBody(req)));
 		if (url.pathname === "/v1/folder/rename") return send(res, 200, await handleFolderRename(await readBody(req)));
-		if (url.pathname === "/v1/folder/adopt-private") return send(res, 200, handleFolderAdopt(await readBody(req)));
+		if (url.pathname === "/v1/folder/adopt-private-all") return send(res, 200, await handleFolderAdoptAll(await readBody(req)));
 		if (url.pathname === "/v1/git/bundle") return await handleGitBundle(await readBody(req), res);
 		if (url.pathname === "/v1/call") return send(res, 200, await handleCall(await readBody(req)));
 		if (url.pathname === "/v1/reader/open") return send(res, 200, await handleOpenReader(await readBody(req)));

@@ -140,6 +140,33 @@ curl -s http://127.0.0.1:8787/healthz      # prints: ok
   the host in the panel (the name must match the app's host list).
 - Clearing a folder's defaults (saving an empty set) returns it to the global default, which is all servers on.
 
+## Restoring a .bak-phase3 backup
+
+Before the Phase 3 startup migration or the secret import rewrites a data file, the app copies the
+original once to `<file>.bak-phase3` next to it (never overwriting an existing `.bak-phase3`). Files
+that can carry one: `chat-folders.json`, `workspace-config.json`, `secret-grants.json` and
+`settings.json` in the data dir; `credentials.json` and `secrets.json` in the data dir; and
+`ssh/hosts.json` in the data dir. No backup is taken for a file a given run does not rewrite, so an
+absent `.bak-phase3` can also mean "nothing was rewritten" (or an aborted import) rather than "the file
+did not exist". Restoring `credentials.json.bak-phase3` puts the plaintext keys back, and the next
+startup migration/purge will move and purge them again — restore it only to recover access, then delete it.
+
+To restore from these backups:
+
+1. Stop the stack (`docker compose down` in the deployment directory — the app must not be running
+   while you copy files back).
+2. For each `<file>.bak-phase3` you want to undo, copy it back over `<file>` in the `app-data`
+   volume (for example `cp <file>.bak-phase3 <file>` in the data dir; `ssh/hosts.json.bak-phase3`
+   likewise inside `ssh/`). Restore only the files whose post-migration contents you want to undo;
+   the backups are independent.
+3. Restart the stack (`docker compose up -d`) and check `/healthz` and the affected settings.
+4. Delete the `.bak-phase3` files afterwards — especially `credentials.json.bak-phase3`, which holds
+   the plaintext provider keys from before the startup purge until you delete it. Treat it like any
+   other plaintext key file; do not leave it sitting in the data dir.
+
+Workspace folder renames/moves made by the migration (for example `pdw-chat-<id>` becoming
+`chat-<id>`) are NOT undone by this: restoring the JSON backups does not move folders back.
+
 ## Earlier versions
 
 No upgrade notes exist before this file. Older installs: read the git history of `compose.yaml` for the secret list.

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import { backupOnce } from "./phase3-backup.js";
 import { ANTHROPIC_SECRET_NAME, META_SECRET_NAME, OPENAI_SECRET_NAME, type SecretStore } from "./secret-store.js";
 
 // Providers with a browser-entered key. The secret-store name is where the key lives when the store is on.
@@ -19,7 +20,7 @@ export class FileCredentialStore implements CredentialStore {
 	private map = new Map<string, Credential>();
 	private chains = new Map<string, Promise<unknown>>();
 
-	constructor(private readonly path: string) {
+	constructor(readonly path: string) {
 		if (existsSync(path)) {
 			const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, Credential>;
 			for (const [id, cred] of Object.entries(raw)) this.map.set(id, cred);
@@ -118,6 +119,19 @@ export class LayeredCredentialStore implements CredentialStore {
 		return queued;
 	}
 
+	// True when credentials.json holds any provider entry the startup purge would remove.
+	private async hasFileProviderEntries(): Promise<boolean> {
+		for (const id of PROVIDER_IDS) if ((await this.file.read(id)) !== undefined) return true;
+		return false;
+	}
+
+	// .bak-phase3 copies of both files this startup step may rewrite, taken once before the first
+	// secrets.set/purge of a run that will rewrite (src/phase3-backup.ts). Never logs file contents.
+	private backupBeforeRewrite(): void {
+		backupOnce(this.file.path);
+		backupOnce(this.secrets.path);
+	}
+
 	// Removes provider plaintext left in credentials.json (startup only, after migrate()/import).
 	// Logs the entry count only, never a value.
 	private purgeFileProviders(): number {
@@ -161,12 +175,20 @@ export class LayeredCredentialStore implements CredentialStore {
 	// store has no key for that provider yet, then purges every provider entry from the file (moved keys,
 	// duplicates of a stored key, and non-api_key leftovers alike). Returns true when a key was moved.
 	async migrate(): Promise<boolean> {
-		let moved = false;
+		// Work out first whether this run will rewrite either file (a movable legacy key rewrites the
+		// secret store; any provider plaintext entry makes the purge rewrite credentials.json), so the
+		// .bak-phase3 backups land before the first write — and only then.
+		const movable: { id: string; key: string }[] = [];
 		for (const id of PROVIDER_IDS) {
 			if (this.secrets.has(this.secretName(id))) continue;
 			const legacy = await this.file.read(id);
 			if (legacy?.type !== "api_key" || !legacy.key) continue;
-			this.secrets.set(this.secretName(id), legacy.key);
+			movable.push({ id, key: legacy.key });
+		}
+		if (movable.length > 0 || (await this.hasFileProviderEntries())) this.backupBeforeRewrite();
+		let moved = false;
+		for (const { id, key } of movable) {
+			this.secrets.set(this.secretName(id), key);
 			moved = true;
 		}
 		this.purgeFileProviders();
@@ -179,13 +201,13 @@ export class LayeredCredentialStore implements CredentialStore {
 	// are not deleted. Provider plaintext is then purged from credentials.json as in migrate().
 	// Returns the provider ids imported (ids only, no values).
 	async importSecretFileKeys(values: Readonly<Partial<Record<string, string | undefined>>>): Promise<string[]> {
+		// As in migrate(): only back up when this run will rewrite a file (an importable secret-file
+		// key, or provider plaintext for the purge), and do so before the first set/purge.
+		const importable = PROVIDER_IDS.filter((id) => values[id] && !this.secrets.has(this.secretName(id)));
+		if (importable.length > 0 || (await this.hasFileProviderEntries())) this.backupBeforeRewrite();
 		const imported: string[] = [];
-		for (const id of PROVIDER_IDS) {
-			const value = values[id];
-			if (!value) continue;
-			const name = this.secretName(id);
-			if (this.secrets.has(name)) continue;
-			this.secrets.set(name, value);
+		for (const id of importable) {
+			this.secrets.set(this.secretName(id), values[id]!);
 			imported.push(id);
 		}
 		this.purgeFileProviders();

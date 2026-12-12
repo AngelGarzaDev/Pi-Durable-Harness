@@ -21,6 +21,7 @@ import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync
 import { join, resolve, sep } from "node:path";
 import { FOLDER_RE, defaultFolderFor, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { loadSchedules } from "./schedule.js";
+import { backupOnce } from "./phase3-backup.js";
 import { grantsFile, loadGrants, migrateRootGrants, saveGrants } from "./secret-grants.js";
 import { readSettingsFile, writeSettingsFile } from "./settings.js";
 import { cleanConfig, loadWorkspaceConfigs, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
@@ -247,16 +248,12 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir }: { workspaceRo
 	// Secret grants: copy a legacy "" root grant to the folders assigned in this run only, then delete "".
 	const grants = loadGrants(dataDir);
 	const hadRootGrant = Object.prototype.hasOwnProperty.call(grants, "");
-	if (hadRootGrant && existsSync(grantsFile(dataDir))) {
-		saveGrants(dataDir, migrateRootGrants(grants, newlyAssignedFolders));
-	}
+	const grantsWillRewrite = hadRootGrant && existsSync(grantsFile(dataDir));
 
 	const notice = foldedOverrides > 0 || assigned.length > 0 || moved.length > 0 || hadRootGrant;
 
-	if (foldersChanged) saveChatFolders(dataDir, finalMap);
-	if (configsChanged) saveWorkspaceConfigs(dataDir, configs);
-
 	// settings.json: remove chatInternet entirely, and set the one-time notice flag (never clear it).
+	// Computed here, before the first write, so one rewrite decision covers every file below.
 	const nextSettings: Record<string, unknown> = { ...settings };
 	let settingsChanged = false;
 	if (hasChatInternet) {
@@ -267,6 +264,21 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir }: { workspaceRo
 		nextSettings.phase3FolderNotice = true;
 		settingsChanged = true;
 	}
+
+	// .bak-phase3 backups (src/phase3-backup.ts, docs/UPGRADING.md): only when this run will rewrite
+	// at least one of the four files, and all four before the first write — never in the generic save*
+	// functions, which routine UI saves also use. A backup error other than exists/missing throws and
+	// aborts the rewrites rather than proceeding unprotected.
+	if (grantsWillRewrite || foldersChanged || configsChanged || settingsChanged) {
+		backupOnce(join(dataDir, "chat-folders.json"));
+		backupOnce(join(dataDir, "workspace-config.json"));
+		backupOnce(grantsFile(dataDir));
+		backupOnce(join(dataDir, "settings.json"));
+	}
+
+	if (grantsWillRewrite) saveGrants(dataDir, migrateRootGrants(grants, newlyAssignedFolders));
+	if (foldersChanged) saveChatFolders(dataDir, finalMap);
+	if (configsChanged) saveWorkspaceConfigs(dataDir, configs);
 	if (settingsChanged) writeSettingsFile(dataDir, nextSettings);
 
 	const adoptIds = sortIds(Object.entries(finalMap).filter(([id, folder]) => /^\d+$/.test(id) && folder === `chat-${id}`).map(([id]) => id));

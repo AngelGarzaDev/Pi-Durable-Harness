@@ -109,6 +109,25 @@ test("worker commits a staged folder", { skip: SKIP_SANDBOX }, async (t) => {
 	assert.equal(readFileSync(join(root, "folder", "thing", "sub", "f.txt"), "utf8"), "staged");
 });
 
+test("worker adopts private folders in one batch (folderAdoptAll)", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	mkdirSync(join(root, "pdw-chat-7"), { recursive: true });
+	writeFileSync(join(root, "pdw-chat-7", "hello.txt"), "seven");
+	mkdirSync(join(root, "pdw-chat-9"), { recursive: true });
+	writeFileSync(join(root, "pdw-chat-9", "hello.txt"), "nine");
+	const r = await callFileWorker(bind, "folderAdoptAll", { ids: ["7", "8", "bad", "7", "9"] });
+	assert.deepEqual(r.results, [
+		{ id: "7", moved: true },
+		{ id: "8", moved: false },
+		{ id: "9", moved: true },
+	], JSON.stringify(r));
+	assert.deepEqual(r.failures.map((f: any) => [f.id, f.status]), [["bad", 400]], JSON.stringify(r));
+	assert.equal(readFileSync(join(root, "chat-7", "hello.txt"), "utf8"), "seven");
+	assert.equal(readFileSync(join(root, "chat-9", "hello.txt"), "utf8"), "nine");
+	assert.equal(existsSync(join(root, "pdw-chat-7")), false);
+	assert.equal(existsSync(join(root, "pdw-chat-9")), false);
+});
+
 test("worker deletes and the client refuses when bwrap is unavailable", { skip: SKIP_SANDBOX }, async (t) => {
 	const { root, bind } = setup(t);
 	mkdirSync(join(root, "gone"), { recursive: true });
