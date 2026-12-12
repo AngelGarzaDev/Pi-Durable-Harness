@@ -22,7 +22,7 @@
 //
 // Six things here are the add-on's own and not NVIDIA's:
 //
-// Drawing ahead (the menu's slider, or Page Up / Page Down; kept in
+// Drawing ahead (shared by all cameras, default 0.70, adjusted with Page Up / Page Down; kept in
 // framewarp-ahead.txt next to the add-on; only in a game whose hand-over of
 // the camera is known: Cyberpunk 2077): the one thing that is changed in the
 // game. The camera the game hands to its renderer is turned on to where the
@@ -72,6 +72,7 @@
 #include <d3dcompiler.h>
 #include <share.h>
 #include <tlhelp32.h>
+#include <xinput.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -84,6 +85,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
@@ -302,13 +304,17 @@ static std::atomic<uint64_t> g_arrived_count{0}, g_game_took{0};
 //   M, report, when it came (us), the counts so far (x, y)
 //   C, when (us), which hand-over, the game's heading, pitch, drawn ahead by (heading, pitch), a frame's time to the
 //      screen (us), the time since the hand-over before (us), the newest report, the newest the game had read,
-//      the share drawn ahead, which axes could be drawn ahead here (1: the heading, 2: the pitch, 3: both)
+//      the share drawn ahead, which axes could be drawn ahead here (1: the heading, 2: the pitch, 3: both), the
+//      speed the stick turned the view at (radians a second: heading, pitch)
 //   W, when (us), frame, which hand-over, the newest report the game had read for it, the newest report, radians a
 //      count (x, y), drawn ahead by (x, y), turned by (x, y), which picture of how many, made by frame generation,
 //      frozen, the mouse known
 //   A, when the card got to the warp (us), which hand-over, the report it was aimed by, turned by (x, y), an extra frame
 //   L, when (us), the turn the game's look code wrote (degrees: heading, pitch), the mouse as it was told it (x, y), the
 //      stick (x, y), the zoom, its step (s), the newest report the game had read, its thread, where it was called from
+//   X, when (us), which pad, its packet's number, the left stick (x, y), the right stick (x, y), the triggers (left,
+//      right), the buttons: an Xbox pad as the game read it (see "The pad, for the record")
+//   P, the same: the pad as the add-on reads it for itself while recording, each time it has changed
 static std::atomic<bool> g_rec{false};
 static std::mutex g_rec_lock;
 static std::string g_rec_text;
@@ -331,6 +337,83 @@ static void rec(const char *format, ...)
 	std::lock_guard<std::mutex> hold(g_rec_lock);
 	g_rec_text.append(line, static_cast<size_t>(length));
 }
+// --- The pad, for the record -----------------------------------------------------
+// Cyberpunk 2077 reads an Xbox pad with XInputGetState (which it imports from xinput9_1_0.dll), and a PlayStation
+// pad's reports for itself. The first passes through the add-on and is written to the record: when the game reads
+// the pad, and what it is told. While recording the add-on also reads the pad for itself, about a thousand times
+// a second, to see how much newer than the game's read the stick is known. Nothing is changed by either: the
+// warp follows the game's look input separately from this recording.
+using XInputGetStateFn = DWORD WINAPI(DWORD, XINPUT_STATE *);
+static XInputGetStateFn *g_xinput_get_state = nullptr;
+static std::atomic<bool> g_pad_thread{false};
+static std::atomic<uint64_t> g_pad_game_reads{0}, g_pad_own_reads{0};
+
+static void rec_pad(char whose, uint64_t now, DWORD user, const XINPUT_STATE &state)
+{
+	rec("%c,%llu,%lu,%lu,%d,%d,%d,%d,%u,%u,%u\n", whose, now, user, state.dwPacketNumber, static_cast<int>(state.Gamepad.sThumbLX),
+		static_cast<int>(state.Gamepad.sThumbLY), static_cast<int>(state.Gamepad.sThumbRX), static_cast<int>(state.Gamepad.sThumbRY),
+		static_cast<unsigned int>(state.Gamepad.bLeftTrigger), static_cast<unsigned int>(state.Gamepad.bRightTrigger),
+		static_cast<unsigned int>(state.Gamepad.wButtons));
+}
+static DWORD WINAPI on_xinput_get_state(DWORD user, XINPUT_STATE *state)
+{
+	const DWORD result = g_xinput_get_state(user, state);
+	if (result == ERROR_SUCCESS && state != nullptr && g_rec.load(std::memory_order_relaxed))
+	{
+		rec_pad('X', now_us(), user, *state);
+		g_pad_game_reads.fetch_add(1, std::memory_order_relaxed);
+	}
+	return result;
+}
+// (A thread of its own, while a record is made.)
+static void pad_thread()
+{
+	XInputGetStateFn *read = g_xinput_get_state;
+	if (read == nullptr)
+	{
+		HMODULE xinput = LoadLibraryW(L"xinput1_4.dll");
+		if (xinput == nullptr)
+			xinput = LoadLibraryW(L"xinput9_1_0.dll");
+		if (xinput != nullptr)
+			read = reinterpret_cast<XInputGetStateFn *>(GetProcAddress(xinput, "XInputGetState"));
+	}
+	const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+	bool there[4] = {}, seen[4] = {};
+	DWORD packet[4] = {};
+	uint64_t looked = 0;
+	while (read != nullptr && g_rec.load(std::memory_order_relaxed))
+	{
+		const uint64_t now = now_us();
+		// (Asking after a pad that is not there takes long: once a second.)
+		const bool look = looked == 0 || now - looked > 1000000;
+		if (look)
+			looked = now;
+		for (DWORD user = 0; user < 4; user++)
+		{
+			if (!there[user] && !look)
+				continue;
+			XINPUT_STATE state = {};
+			there[user] = read(user, &state) == ERROR_SUCCESS;
+			if (there[user] && (!seen[user] || state.dwPacketNumber != packet[user]))
+			{
+				seen[user] = true;
+				packet[user] = state.dwPacketNumber;
+				rec_pad('P', now_us(), user, state);
+				g_pad_own_reads.fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+		LARGE_INTEGER due;
+		due.QuadPart = -10000;
+		if (timer != nullptr && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+			WaitForSingleObject(timer, 5);
+		else
+			Sleep(1);
+	}
+	if (timer != nullptr)
+		CloseHandle(timer);
+	g_pad_thread.store(false);
+}
+
 // (The thread that presents, once a present.)
 static void rec_flush()
 {
@@ -354,7 +437,11 @@ static void rec_flush()
 			std::lock_guard<std::mutex> hold(g_rec_lock);
 			g_rec_text.clear();
 		}
-		say("Frame Warp: recording the mouse and the frames (framewarp-record.csv, three minutes at most)");
+		g_pad_game_reads.store(0);
+		g_pad_own_reads.store(0);
+		if (!g_pad_thread.exchange(true))
+			std::thread(pad_thread).detach();
+		say("Frame Warp: recording the mouse, the pad and the frames (framewarp-record.csv, three minutes at most)");
 	}
 	const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
 	if (newest - g_rec_mouse > ARRIVED - 2)
@@ -376,7 +463,8 @@ static void rec_flush()
 		fclose(g_rec_file);
 		g_rec_file = nullptr;
 		g_rec_began_us.store(0);
-		say("Frame Warp: the recording is done (framewarp-record.csv)");
+		say("Frame Warp: the recording is done (framewarp-record.csv); of an Xbox pad, %llu reads by the game and %llu changes read by the add-on are in it",
+			g_pad_game_reads.load(), g_pad_own_reads.load());
 	}
 }
 // When the newest report came.
@@ -730,8 +818,11 @@ static Placed g_placed;
 // (0 to 60; in the warp from 30).
 static std::atomic<int> g_place_score{0};
 static const int PLACE_ON = 30, PLACE_MOST = 60;
+#include "camera_profiles.h"
+
 struct Frame
 {
+	views::Pose profile = {};
 	uint32_t index = 0xFFFFFFFFu;
 	bool has_camera = false, has_mouse = false;
 	Axes axes = {};
@@ -753,6 +844,8 @@ struct Frame
 	// How far ahead of the game's own camera the frame was drawn (heading and pitch, radians; see "Drawing ahead").
 	double lead[2] = {};
 	bool has_lead = false;
+	// The stick's turn summed up to the camera it was drawn with (see "The stick").
+	double stick[2] = {};
 	// Which of the cameras handed over it was drawn with (counted from 1; 0: not known), and where that one stands.
 	uint64_t handed = 0;
 	double handed_pos[3] = {};
@@ -1650,7 +1743,11 @@ static std::atomic<uint64_t> g_cameras{0};
 // camera to frame + 0x330; the turn is a quaternion (x, y, z, w) at + 0x10
 // of it, the camera's x being its right, y its forward and z its up. That
 // copy is turned; the camera it was copied from is the game's own and is left.
-static std::atomic<float> g_ahead_share{0};
+
+static constexpr float AHEAD_DEFAULT = 0.70f, AHEAD_MOST = 2.f;
+static constexpr const wchar_t *AHEAD_FILE = L"framewarp-ahead.txt";
+static std::atomic<float> g_ahead_share{AHEAD_DEFAULT};
+static std::atomic<bool> g_ahead_editing{false};
 static std::atomic<uint64_t> g_game_delay_us{0}, g_able_us{0};
 // How long it is from the game handing a camera over to the card running the warp of its frame (microseconds,
 // smoothed over the frames; 0: not known yet). What a frame is drawn ahead by.
@@ -1663,8 +1760,11 @@ static SetFrameCamera *g_set_frame_camera = nullptr;
 // Each camera handed over: as it is drawn, and how far that is ahead of the game's own. (Under g_lock.)
 struct Handed
 {
+	views::Pose profile = {};
 	Axes drawn = {};
 	double lead[2] = {};
+	// The stick's turn, summed up to this camera (see "The stick").
+	double stick[2] = {};
 	// The game's own turn (x, y, z, w), before it was drawn ahead.
 	double own[4] = {};
 	// Where it stands in the game's world.
@@ -1797,6 +1897,74 @@ static Looked g_looked;
 // (Taken last, after g_lock where both are held.)
 static std::mutex g_looked_lock;
 
+// --- The stick -----------------------------------------------------------------
+// A pad's stick does not say where the view points but how fast it turns, and that changes slowly: the game's own
+// camera can be carried on from its newest turn. (The add-on's own step. Tried on a record of play with an Xbox
+// pad, 78 seconds at 70 frames a second, 2,600 frames with the stick out, against where the game's camera then
+// was when each frame came to the screen, 22 ms after its hand-over: a frame shown as it is was 2.88 degrees
+// behind sideways on average; drawn ahead by the speed the look code had just turned it at, 0.60; warped to the
+// newest camera handed over, carried on at its speed, 0.19.)
+// So the look code's turn, whenever it is told the stick is out, is summed (radians: heading, pitch), and with
+// each camera handed over the sum that is in it is kept, with when, and the speed it was then turned at. A frame
+// is drawn ahead by that speed over the time to its warp; and the warp turns it by what the sum has grown by
+// since its camera, the newest sum carried on at its speed to now (40 ms at most: the game may have stopped).
+// Nothing of the pad itself is read for this: the game reads it 60 times a second and what it then makes of it
+// (its curve, its run-up, its help with aiming) is all in the look code's turn. So the picture is where the
+// game's camera is now, and not yet where the stick is now: that is at most one of the game's reads newer.
+struct StickAt
+{
+	uint64_t us = 0;
+	double sum[2] = {}, speed[2] = {};
+};
+static StickAt g_stick[32];
+static uint64_t g_stick_count = 0;
+// (Taken last, and alone.)
+static std::mutex g_stick_lock;
+// Since the camera was last handed over: the stick's part of the look code's turn, and its speed at the last run
+// (radians a second). (Under g_looked_lock.)
+static double g_stick_pending[2] = {}, g_stick_speed[2] = {};
+static std::atomic<bool> g_stick_on{true};
+// When the stick last turned the view; and for the log.
+static std::atomic<uint64_t> g_stick_us{0}, g_stick_handed{0}, g_stick_ahead{0}, g_stick_warped{0};
+static const uint64_t STICK_CARRY_US = 40000;
+
+// The stick's turn summed up to `when`.
+static void stick_at(uint64_t when, double out[2])
+{
+	out[0] = out[1] = 0;
+	std::lock_guard<std::mutex> hold(g_stick_lock);
+	if (g_stick_count == 0)
+		return;
+	const StickAt &newest = g_stick[(g_stick_count - 1) % 32];
+	if (when >= newest.us)
+	{
+		const double on = static_cast<double>(std::min(when - newest.us, STICK_CARRY_US)) / 1e6;
+		out[0] = newest.sum[0] + newest.speed[0] * on;
+		out[1] = newest.sum[1] + newest.speed[1] * on;
+		return;
+	}
+	for (uint64_t n = 1; n < 32 && n < g_stick_count; n++)
+	{
+		const StickAt &a = g_stick[(g_stick_count - 1 - n) % 32], &b = g_stick[(g_stick_count - n) % 32];
+		if (when >= a.us || n + 1 == 32 || n + 1 == g_stick_count)
+		{
+			const double part = when > a.us && b.us > a.us ? static_cast<double>(when - a.us) / static_cast<double>(b.us - a.us) : 0.0;
+			out[0] = a.sum[0] + part * (b.sum[0] - a.sum[0]);
+			out[1] = a.sum[1] + part * (b.sum[1] - a.sum[1]);
+			return;
+		}
+	}
+	out[0] = newest.sum[0];
+	out[1] = newest.sum[1];
+}
+// The time the warp aims the stick at: now, or with an input delay (and for a picture frame generation shows
+// earlier) that long ago; never before `floor_us`, the time the picture's own camera is of.
+static uint64_t stick_aim_us(uint64_t now, uint64_t further_us, uint64_t floor_us)
+{
+	const uint64_t delay = static_cast<uint64_t>(std::clamp(g_input_delay_ms.load(std::memory_order_relaxed), 0, INPUT_DELAY_MOST)) * 1000 + further_us;
+	return std::max(now > delay ? now - delay : now, floor_us);
+}
+
 static void *on_look_turn(void *self, float *out, float *step, float *zoom, void *something, void *actions)
 {
 	void *const result = g_look_turn(self, out, step, zoom, something, actions);
@@ -1861,6 +2029,19 @@ static void *on_look_turn(void *self, float *out, float *step, float *zoom, void
 					l.rate_known[i] = true;
 				}
 		}
+		// The stick's part of the turn, and how fast that is (see "The stick").
+		if (sticked)
+		{
+			const double stepped = step != nullptr ? step[0] : 0.0;
+			for (int i = 0; i < 2; i++)
+			{
+				const double part = 0.017453292519943295 * turn[i] - (counts[i] != 0 && l.turns && l.rate_known[i] ? l.rate[i] * counts[i] : 0.0);
+				g_stick_pending[i] += part;
+				g_stick_speed[i] = stepped > 1e-4 ? part / stepped : 0.0;
+			}
+		}
+		else
+			g_stick_speed[0] = g_stick_speed[1] = 0;
 		l.zoom = zoomed;
 		l.took = took;
 		for (int n = 0; n < 4; n++)
@@ -1921,6 +2102,9 @@ static void *on_look_turn(void *self, float *out, float *step, float *zoom, void
 	return result;
 }
 
+static bool divert(uint8_t *, size_t, void *, void **);
+#include "native_cameras.h"
+
 static void *on_set_frame_camera(void *frame, void *camera)
 {
 	void *const result = g_set_frame_camera(frame, camera);
@@ -1938,9 +2122,17 @@ static void *on_set_frame_camera(void *frame, void *camera)
 	static double last_heading = 0, last_pitch = 0;
 	static uint64_t last_us = 0;
 	static bool last_level = false;
-	const double share = g_ahead_share.load(std::memory_order_relaxed), delay = static_cast<double>(g_reach_us.load(std::memory_order_relaxed));
+	auto eye = static_cast<uint8_t *>(frame)+0x330;
+	views::Pose profile = views::resolve(own,eye,now);
+	const auto previous_mode = views::active.exchange(profile.mode);
+	if (previous_mode != profile.mode)
+	{
+		last_level = false;
+		say("Frame Warp: camera %s, Draw Ahead %.2f",views::names[profile.mode],g_ahead_share.load());
+	}
+	const double share = profile.pause() ? 0 : g_ahead_share.load(), delay = static_cast<double>(g_reach_us.load(std::memory_order_relaxed));
 	const double dt = static_cast<double>(now - last_us);
-	double lead[2] = {};
+	double lead[2] = {}, stick_did[2] = {}, stick_speed[2] = {};
 	EnterCriticalSection(&g_lock);
 	g_camera_thread.store(GetCurrentThreadId(), std::memory_order_relaxed);
 	if (g_look_hooked)
@@ -1949,6 +2141,14 @@ static void *on_set_frame_camera(void *frame, void *camera)
 		Looked &l = g_looked;
 		l.handed++;
 		(l.calls == 0 ? l.none : l.calls == 1 ? l.once : l.more)++;
+		// The stick's turn that is in this camera, and the speed it was turned at (only with one run of the look
+		// code before the hand-over, as for the mouse).
+		for (int i = 0; i < 2; i++)
+		{
+			stick_did[i] = l.calls == 1 ? g_stick_pending[i] : 0.0;
+			stick_speed[i] = l.calls == 1 ? g_stick_speed[i] : 0.0;
+			g_stick_pending[i] = 0;
+		}
 		const double did[2] = {wrapped(heading - last_heading), pitch - last_pitch}, radians = 0.017453292519943295;
 		if (level && last_level && last_us != 0)
 		{
@@ -2062,14 +2262,72 @@ static void *on_set_frame_camera(void *frame, void *camera)
 		if (std::fabs(lead[0]) < 1e-6 && std::fabs(lead[1]) < 1e-6)
 			lead[0] = lead[1] = 0;
 	}
-	rec("C,%llu,%llu,%.7f,%.7f,%.7f,%.7f,%.0f,%.0f,%llu,%llu,%.2f,%d\n", now, g_handed_count + 1, heading, pitch, lead[0], lead[1], delay, dt, newest, took, share,
-		level && last_level ? (told[0] ? 1 : 0) + (told[1] ? 2 : 0) : 0);
+	// The stick (see "The stick"): the frame is drawn as far on as the stick turns the view in the time to its warp,
+	// at the speed the look code has just turned it at. By the share the mouse is drawn ahead by (the menu's Draw
+	// ahead). (On the record of play, in a steady fast turn: 0.20 degrees were left to the warp at the whole of
+	// that time, 1.76 at 0.7 of it, 0.61 at 1.1. But the whole way was tried in play on 2026-12-12 and the player
+	// would sooner have a strip at the edge all through a held turn than the jolt when the stick is let go, when
+	// the frames already drawn too far on are turned back: so it is theirs to set, as for the mouse.)
+	double stick_sum[2] = {};
+	{
+		const bool live = stick_speed[0] != 0 || stick_speed[1] != 0;
+		if (live || stick_did[0] != 0 || stick_did[1] != 0)
+		{
+			g_stick_us.store(now, std::memory_order_relaxed);
+			g_stick_handed.fetch_add(1, std::memory_order_relaxed);
+		}
+		if (live && g_stick_on.load(std::memory_order_relaxed) && share > 0 && level && last_level && g_on.load() && !g_gave_up.load() &&
+			now - g_able_us.load(std::memory_order_relaxed) < 250000 && delay >= 1000 && delay <= 100000)
+		{
+			const double ahead_s = std::max(0.0, share * delay - 1000.0 * std::clamp(g_input_delay_ms.load(std::memory_order_relaxed), 0, INPUT_DELAY_MOST)) / 1e6;
+			// (Up to half a radian: a fast spin turns the view further in that time than the mouse's most.)
+			lead[0] = std::clamp(lead[0] + stick_speed[0] * ahead_s, -0.5, 0.5);
+			lead[1] = std::clamp(lead[1] + stick_speed[1] * ahead_s, -0.5, 0.5);
+			lead[1] = std::clamp(pitch + lead[1], -steepest, steepest) - pitch;
+			if (std::fabs(lead[0]) < 1e-6 && std::fabs(lead[1]) < 1e-6)
+				lead[0] = lead[1] = 0;
+			else
+				g_stick_ahead.fetch_add(1, std::memory_order_relaxed);
+		}
+		std::lock_guard<std::mutex> hold(g_stick_lock);
+		const StickAt &last = g_stick[(g_stick_count + 31) % 32];
+		StickAt next;
+		next.us = now;
+		for (int i = 0; i < 2; i++)
+		{
+			next.sum[i] = last.sum[i] + stick_did[i];
+			next.speed[i] = stick_speed[i];
+			stick_sum[i] = next.sum[i];
+		}
+		g_stick[g_stick_count++ % 32] = next;
+	}
+	// Move the render copy and rotate it as a unit. Never change simulation state.
+	if (profile.valid && (lead[0] || lead[1]))
+	{
+		int32_t xyz[3];
+		memcpy(xyz,eye,sizeof(xyz));
+		if (views::translate(profile,own,turned(own,lead[0],lead[1]),xyz))
+			memcpy(eye,xyz,sizeof(xyz));
+		else
+		{
+			profile.valid = false;
+			lead[0] = lead[1] = 0;
+		}
+	}
+	views::usable.store(!profile.pause());
+	if (profile.mode != views::First)
+		rec("V,%llu,%llu,%u,%d,%.6f,%.6f,%.6f,%.2f\n",now,g_handed_count+1,unsigned(profile.mode),int(profile.valid),profile.arm.x,profile.arm.y,profile.arm.z,share);
+	rec("C,%llu,%llu,%.7f,%.7f,%.7f,%.7f,%.0f,%.0f,%llu,%llu,%.2f,%d,%.6f,%.6f\n", now, g_handed_count + 1, heading, pitch, lead[0], lead[1], delay, dt, newest, took, share,
+		level && last_level ? (told[0] ? 1 : 0) + (told[1] ? 2 : 0) : 0, stick_speed[0], stick_speed[1]);
 	Handed &handed = g_handed[g_handed_count++ % 16];
+	handed.profile = profile;
 	handed.drawn = own;
 	memcpy(handed.own, q, sizeof(handed.own));
 	handed.us = now;
 	handed.lead[0] = lead[0];
 	handed.lead[1] = lead[1];
+	handed.stick[0] = stick_sum[0];
+	handed.stick[1] = stick_sum[1];
 	// Where the camera stands: before its turn, three whole numbers of 1/131072 of a metre.
 	int32_t whole[3];
 	memcpy(whole, static_cast<uint8_t *>(frame) + 0x330, sizeof(whole));
@@ -2078,9 +2336,10 @@ static void *on_set_frame_camera(void *frame, void *camera)
 	{
 		std::lock_guard<std::mutex> hold(g_next_lock);
 		double step[3];
-		if (g_next.serial != 0 && stepped(g_next.pos, handed.pos, step))
+		if (profile.mode == views::First && previous_mode == views::First && g_next.serial != 0 && stepped(g_next.pos, handed.pos, step))
 			g_next.stepped_us = now;
-		g_next.serial = g_handed_count;
+		g_next.serial = profile.mode == views::First ? g_handed_count : 0;
+		if (!g_next.serial) g_next.stepped_us = 0;
 		g_next.us = now;
 		memcpy(g_next.pos, handed.pos, sizeof(g_next.pos));
 	}
@@ -2186,7 +2445,7 @@ static void *on_plane_cameras(void *a, void *b, void *frame)
 		const bool led = handed.lead[0] != 0 || handed.lead[1] != 0;
 		if (apart(handed.drawn.fwd, axes.fwd) < 5e-5 && apart(handed.drawn.right, axes.right) < 5e-5)
 		{
-			found = led ? 2 : 1;
+			found = led && handed.profile.mode == views::First ? 2 : 1;
 			memcpy(own_turn, handed.own, sizeof(own_turn));
 		}
 		else if (led)
@@ -2229,10 +2488,6 @@ static void *on_plane_cameras(void *a, void *b, void *frame)
 	return result;
 }
 
-// How far ahead, set from ReShade's menu or the keys: kept in the file, which is read again a few times a second.
-static const float AHEAD_MOST = 3.0f;
-// How far ahead without a file that says: half of the time to the screen.
-static const float AHEAD_DEFAULT = 1.0f;
 // Programs that hook every swap chain of the game to draw on it or to record it take the add-on's own layer for one
 // of the game's: they make a D3D11-on-12 device for it (D3D11On12CreateDevice, on the layer's thread, in its present)
 // and the game then crashes with a breakpoint in dxgi.dll. Seen with RivaTuner Statistics Server (MSI Afterburner's
@@ -2248,20 +2503,35 @@ static const char *layer_breaker()
 // (`settled`: not while the menu's slider is still being dragged; the file and the log once it is let go of.)
 static void set_ahead(float share, bool settled = true)
 {
-	char text[16];
-	snprintf(text, sizeof(text), "%.2f", std::clamp(share, 0.0f, AHEAD_MOST));
-	share = g_set_frame_camera != nullptr ? strtof(text, nullptr) : 0.0f;
+	if (!g_set_frame_camera || !std::isfinite(share)) return;
+	share = std::round(std::clamp(share,0.f,AHEAD_MOST)*100.f)/100.f;
+	g_ahead_editing.store(true);
 	g_ahead_share.store(share);
-	if (!settled)
-		return;
-	if (FILE *file = _wfsopen(beside(L"framewarp-ahead.txt").c_str(), L"wb", _SH_DENYNO))
+	if (!settled) return;
+	bool saved = false;
+	if (FILE *file = _wfsopen(beside(AHEAD_FILE).c_str(), L"wb", _SH_DENYNO))
 	{
-		fputs(text, file);
+		const int written = fprintf(file,"%.2f",share);
+		saved = fclose(file)==0 && written>0;
+	}
+	g_ahead_editing.store(false);
+	say("Frame Warp: Draw Ahead %.2f%s",share,saved ? "" : " (save failed)");
+}
+static void load_ahead()
+{
+	if (!g_set_frame_camera || g_ahead_editing.load()) return;
+	float value = AHEAD_DEFAULT;
+	if (FILE *file = _wfsopen(beside(AHEAD_FILE).c_str(),L"rb",_SH_DENYNO))
+	{
+		if (fscanf(file,"%f",&value)!=1 || !(value >= 0 && value <= AHEAD_MOST))
+			value = AHEAD_DEFAULT;
 		fclose(file);
 	}
-	static std::atomic<float> said{-1.0f};
-	if (said.exchange(share) != share)
-		say("Frame Warp: frames are drawn %.2f of their time to the screen ahead (0: not at all)", share);
+	if (!g_ahead_editing.load()) g_ahead_share.store(value);
+}
+static void step_ahead(float step)
+{
+	set_ahead(std::round((g_ahead_share.load()+step)*10)/10);
 }
 
 // A function of the game's is made to begin with a jump to one of the add-on's: its first `moved` bytes (whole
@@ -2547,8 +2817,10 @@ static uint32_t on_set_constants(const sl::Constants &c, const sl::FrameToken &t
 		}
 	}
 	// Which hand-over this camera is: how far ahead of the game's own it was drawn.
+	frame.profile = {};
 	frame.has_lead = false;
 	frame.lead[0] = frame.lead[1] = 0;
+	frame.stick[0] = frame.stick[1] = 0;
 	frame.handed = 0;
 	// (Of the cameras that point the same way, the one that stands nearest to where Streamline is told this frame's
 	// stands, if that is within 2 millimetres: Streamline's numbers are less fine than the game's own.)
@@ -2561,9 +2833,12 @@ static uint32_t on_set_constants(const sl::Constants &c, const sl::FrameToken &t
 		{
 			if (!frame.has_lead)
 			{
+				frame.profile = handed.profile;
 				frame.has_lead = true;
 				frame.lead[0] = handed.lead[0];
 				frame.lead[1] = handed.lead[1];
+				frame.stick[0] = handed.stick[0];
+				frame.stick[1] = handed.stick[1];
 			}
 			if (!frame.has_pos)
 				break;
@@ -2572,11 +2847,19 @@ static uint32_t on_set_constants(const sl::Constants &c, const sl::FrameToken &t
 			if (off < nearest)
 			{
 				nearest = off;
+				if (frame.profile.mode != views::First || handed.profile.mode != views::First)
+				{
+					frame.profile = handed.profile;
+					memcpy(frame.lead,handed.lead,sizeof(frame.lead));
+					memcpy(frame.stick,handed.stick,sizeof(frame.stick));
+				}
 				frame.handed = g_handed_count - n;
 				memcpy(frame.handed_pos, handed.pos, sizeof(frame.handed_pos));
 			}
 		}
 	}
+	if ((!frame.has_lead || !frame.handed) && (frame.profile.mode != views::First ||
+		(g_handed_count && g_handed[(g_handed_count-1)%16].profile.mode != views::First))) frame.profile = {views::Hold};
 	if (sound && frame.has_lead && frame.has_pos)
 	{
 		if (frame.handed != 0)
@@ -3139,6 +3422,17 @@ static void redirect_all()
 	}
 	say("Frame Warp: the game's calls now pass through the add-on: %s%s%s", found[0] != 0 ? found : "none",
 		missing[0] != 0 ? "; not imported by the game (no warp without them): " : "", missing);
+	// (For the record only: the game's reads of an Xbox pad.)
+	for (const char *dll : {"xinput9_1_0.dll", "xinput1_4.dll", "xinput1_3.dll"})
+	{
+		void *before = g_xinput_get_state == nullptr ? redirect(game, dll, "XInputGetState", nullptr) : nullptr;
+		if (before != nullptr)
+		{
+			g_xinput_get_state = reinterpret_cast<XInputGetStateFn *>(before);
+			redirect(game, dll, "XInputGetState", reinterpret_cast<void *>(&on_xinput_get_state));
+			say("Frame Warp: the game's reads of an Xbox pad pass through the add-on too (%s), for the record", dll);
+		}
+	}
 	if (const HMODULE tweaks = GetModuleHandleW(L"cyber_engine_tweaks.asi"))
 	{
 		void *before = redirect(tweaks, "USER32.dll", "GetRawInputData", nullptr);
@@ -3156,6 +3450,7 @@ static void redirect_all()
 // One warp's own things: there are four, used in turn.
 struct Own
 {
+	views::Pose profile = {};
 	ComPtr<ID3D12CommandAllocator> allocator;
 	uint64_t sent = 0;
 	// The two cameras as NVIDIA's runtime reads them when the card runs the
@@ -3178,6 +3473,11 @@ struct Own
 	// The report the game drew the frame from.
 	uint64_t took = 0;
 	bool again = false, again_mouse = false, moving = false;
+	// The stick: whether it is read again when the card gets to the warp; the sum in the frame's camera; what it
+	// had turned by at the present; and the time the picture's camera is of.
+	bool stick = false;
+	double stick_base[2] = {}, stick_was[2] = {};
+	uint64_t stick_floor_us = 0;
 	uint64_t handed_us = 0, aimed_us = 0;
 	// When the game handed over the camera of the frame (0: not known, or not a frame of the game's own).
 	uint64_t camera_us = 0;
@@ -4301,6 +4601,17 @@ static bool aim_again(Own &own, uint64_t now)
 		return false;
 	double turn[2] = {own.turn[0], own.turn[1]};
 	uint64_t used = 0;
+	// The stick, by now (see "The stick").
+	double sticked[2] = {own.stick_was[0], own.stick_was[1]};
+	if (own.stick)
+	{
+		double at[2];
+		stick_at(stick_aim_us(now, own.earlier_us, own.stick_floor_us), at);
+		sticked[0] = at[0] - own.stick_base[0];
+		sticked[1] = at[1] - own.stick_base[1];
+		turn[0] += sticked[0] - own.stick_was[0];
+		turn[1] += sticked[1] - own.stick_was[1];
+	}
 	if (own.again_mouse)
 	{
 		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
@@ -4308,8 +4619,8 @@ static bool aim_again(Own &own, uint64_t now)
 		const Arrived &latest = g_arrived[used % ARRIVED];
 		const double counts[2] = {static_cast<double>(latest.sum_x - own.base[0]), static_cast<double>(latest.sum_y - own.base[1])};
 		const double steepest = 1.4, pitch = pitch_of(own.axes.fwd), game_pitch = pitch - own.lead[1];
-		turn[0] = own.per_count[0] * counts[0] - own.lead[0];
-		turn[1] = own.per_count[1] * counts[1];
+		turn[0] = own.per_count[0] * counts[0] + sticked[0] - own.lead[0];
+		turn[1] = own.per_count[1] * counts[1] + sticked[1];
 		turn[1] = (std::fabs(game_pitch) < steepest ? std::clamp(game_pitch + turn[1], -steepest, steepest) : game_pitch) - pitch;
 	}
 	const Axes target = turned(own.axes, turn[0], turn[1]);
@@ -4334,6 +4645,7 @@ static bool aim_again(Own &own, uint64_t now)
 		else if (next.serial > own.handed)
 			stepped(own.pos, next.pos, moved);
 	}
+	views::displacement(own.profile,own.rendered,target,moved);
 	world_to_view(own.rendered, rendered);
 	world_to_view_at(target, moved, aimed);
 	Latewarp::buildMatrixBuffer(both, aimed, own.clip_aimed[5] != 0 ? own.clip_aimed : own.view_to_clip, rendered, own.view_to_clip);
@@ -4550,6 +4862,7 @@ static Over g_over;
 // The aim of a warp, for one more warp of the same frame.
 static void copy_aim(Own &to, const Own &from)
 {
+	to.profile = from.profile;
 	to.axes = from.axes;
 	memcpy(to.view_to_clip, from.view_to_clip, sizeof(to.view_to_clip));
 	memcpy(to.per_count, from.per_count, sizeof(to.per_count));
@@ -4567,6 +4880,10 @@ static void copy_aim(Own &to, const Own &from)
 	memcpy(to.lead, from.lead, sizeof(to.lead));
 	to.again = from.again;
 	to.again_mouse = from.again_mouse;
+	to.stick = from.stick;
+	memcpy(to.stick_base, from.stick_base, sizeof(to.stick_base));
+	memcpy(to.stick_was, from.stick_was, sizeof(to.stick_was));
+	to.stick_floor_us = from.stick_floor_us;
 	to.simulated_us = from.simulated_us;
 }
 
@@ -5597,6 +5914,9 @@ static void line(uint64_t presents)
 	g_ahead = Ahead{};
 	const Stood stood = g_stood;
 	g_stood = Stood{};
+	if (const uint64_t stick_handed = g_stick_handed.exchange(0); stick_handed != 0)
+		say("Frame Warp stick: the stick turned the view at %llu hand-overs (%llu of them drawn ahead for it); %llu pictures were warped with it", stick_handed,
+			g_stick_ahead.exchange(0), g_stick_warped.exchange(0));
 	Looked looked;
 	{
 		std::lock_guard<std::mutex> hold(g_looked_lock);
@@ -5757,6 +6077,7 @@ static void line(uint64_t presents)
 				looked.off[1][0] / looked.fits * deg, looked.off[1][1] / looked.fits * deg, looked.off[1][2] / looked.fits * deg,
 				looked.off[1][3] / looked.fits * deg);
 	}
+	views::report();
 	if (ahead.handed != 0 && (ahead.turned != 0 || g_ahead_share.load() > 0))
 		say("Frame Warp ahead: the game handed %llu cameras to its frames; %llu were turned ahead (by %.2f degrees on average, at most %.2f; "
 			"%.2f of the %.1f ms from a camera to its warp), %llu of them on one axis alone, the other not being trusted; of the cameras the game then drew with, %llu were known as handed over and %llu "
@@ -5833,7 +6154,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		if (process == GetCurrentProcessId())
 		{
 			const float step = more && !held_more ? 0.1f : -0.1f;
-			set_ahead(std::round((g_ahead_share.load() + step) * 10) / 10);
+			step_ahead(step);
 			beep(static_cast<DWORD>(600 + 400 * g_ahead_share.load()));
 		}
 	}
@@ -5870,6 +6191,8 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		per_count[i] = g_axis[i].known && g_axis[i].trust >= TRUST_ON ? g_axis[i].per_count : 0.0;
 	const uint64_t camera_us = frame.index == index && frame.handed != 0 && g_handed_count >= frame.handed && g_handed_count - frame.handed < 16 ?
 		g_handed[(frame.handed - 1) % 16].us : 0;
+	const uint64_t before_camera_us = before.handed != 0 && g_handed_count >= before.handed && g_handed_count - before.handed < 16 ?
+		g_handed[(before.handed - 1) % 16].us : 0;
 	g_retired.erase(std::remove_if(g_retired.begin(), g_retired.end(), [&](const auto &old) { return old.first <= presents; }), g_retired.end());
 	LeaveCriticalSection(&g_lock);
 
@@ -5907,6 +6230,10 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		looked = looking;
 	}
 	const Axes from = frozen ? g_frozen.axes : drawn;
+	views::Pose orbit = testing || frozen ? views::Pose{} : frame.profile;
+	if (!testing && !frozen && generated && (orbit.mode != views::First || before.profile.mode != views::First))
+		orbit = views::interpolate(before.profile,orbit,static_cast<double>(g_fg_place+1)/g_fg_size);
+	if (orbit.pause()) return;
 	// (How far back the mouse is looked up at most: see report_to_aim_by.)
 	uint64_t floor = frame.game_took, floor_us = 0;
 	if (generated && before.has_mouse && before.taken && before.game_took <= frame.game_took && before.simulated_us != 0 &&
@@ -5940,7 +6267,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	// the last 150 ms): the next camera may yet come before the card runs the warp.
 	double moved[3] = {};
 	bool walking = false;
-	if (!testing && !generated && g_move.load(std::memory_order_relaxed) && g_set_frame_camera != nullptr && frame.handed != 0 &&
+	if (orbit.mode == views::First && !testing && !generated && g_move.load(std::memory_order_relaxed) && g_set_frame_camera != nullptr && frame.handed != 0 &&
 		g_place_score.load(std::memory_order_relaxed) >= PLACE_ON)
 	{
 		Next next;
@@ -5976,20 +6303,42 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	// A frame drawn ahead of the game's own camera is warped whatever the mouse does: back by what the mouse did not do.
 	const double lead[2] = {testing ? 0.0 : frame.lead[0], testing ? 0.0 : frame.lead[1]};
 	const bool ahead = lead[0] != 0 || lead[1] != 0;
-	if (!testing && counts[0] == 0 && counts[1] == 0 && !lately && !walking && !ahead && !looking)
+	// The stick (see "The stick"): how far it has turned the view since this frame's camera, by now. A frame is
+	// warped for it while the stick is turning the view (it did in the last 150 ms).
+	double sticked[2] = {};
+	uint64_t stick_floor_us = 0;
+	bool stick_read = false, stick = false;
+	if (!testing && g_stick_on.load(std::memory_order_relaxed) && g_look_hooked && frame.has_lead && camera_us != 0 && (!generated || before_camera_us != 0))
+	{
+		// (A picture frame generation made: not before the time its own camera is of.)
+		stick_floor_us = generated ? before_camera_us + (camera_us - std::min(camera_us, before_camera_us)) * (g_fg_place + 1) / g_fg_size : camera_us;
+		double at[2];
+		stick_at(stick_aim_us(now, earlier_us, stick_floor_us), at);
+		sticked[0] = at[0] - frame.stick[0];
+		sticked[1] = at[1] - frame.stick[1];
+		stick_read = true;
+		const uint64_t turned_us = g_stick_us.load(std::memory_order_relaxed);
+		stick = turned_us != 0 && now - std::min(now, turned_us) < 150000;
+		if (stick)
+		{
+			g_osd_trusted.store(true, std::memory_order_relaxed);
+			g_stick_warped.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+	if (!testing && counts[0] == 0 && counts[1] == 0 && !lately && !walking && !ahead && !looking && !stick)
 	{
 		g_stats.still++;
 		g_able_us.store(now, std::memory_order_relaxed);
 		return;
 	}
-	if (!testing && per_count[0] == 0 && per_count[1] == 0 && !walking && !ahead && !looking)
+	if (!testing && per_count[0] == 0 && per_count[1] == 0 && !walking && !ahead && !looking && !stick)
 	{
 		g_stats.untold++;
 		return;
 	}
 	// The pitch stops short of straight up and down, as the game's does.
 	const double steepest = 1.4, pitch = pitch_of(frame.axes.fwd), game_pitch = pitch - lead[1];
-	double turn[2] = {per_count[0] * counts[0] - lead[0], per_count[1] * counts[1]};
+	double turn[2] = {per_count[0] * counts[0] + sticked[0] - lead[0], per_count[1] * counts[1] + sticked[1]};
 	turn[1] = (std::fabs(game_pitch) < steepest ? std::clamp(game_pitch + turn[1], -steepest, steepest) : game_pitch) - pitch;
 	if (testing)
 	{
@@ -6069,6 +6418,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	ID3D12GraphicsCommandList *list = g_list.Get();
 
 	float rendered[16], aimed[16];
+	views::displacement(orbit,from,target,moved);
 	world_to_view(from, rendered);
 	world_to_view_at(target, moved, aimed);
 	// (The projections: the one the picture was drawn with, and for the aimed camera the same seeing `zoom` degrees wider.)
@@ -6100,6 +6450,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	Latewarp::buildMatrixBuffer(both, aimed, clip_aimed, rendered, clip_drawn);
 	EnterCriticalSection(&g_late_lock);
 	memcpy(own.map, both, sizeof(both));
+	own.profile = orbit;
 	own.axes = frame.axes;
 	own.rendered = from;
 	memcpy(own.clip_aimed, clip_aimed, sizeof(own.clip_aimed));
@@ -6115,8 +6466,14 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	own.took = floor;
 	own.floor_us = floor_us;
 	own.again_mouse = have_base && !testing;
-	own.again = !testing && (have_base || walking);
-	own.moving = counts[0] != 0 || counts[1] != 0 || testing || walking || ahead;
+	own.stick = stick_read;
+	own.stick_base[0] = frame.stick[0];
+	own.stick_base[1] = frame.stick[1];
+	own.stick_was[0] = sticked[0];
+	own.stick_was[1] = sticked[1];
+	own.stick_floor_us = stick_floor_us;
+	own.again = !testing && (have_base || walking || stick_read);
+	own.moving = counts[0] != 0 || counts[1] != 0 || testing || walking || ahead || stick;
 	own.lead[0] = lead[0];
 	own.lead[1] = lead[1];
 	own.turn[0] = turn[0];
@@ -6239,7 +6596,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	list->ResourceBarrier(2, barriers);
 	// What the camera holds (the gun, the arms) is left where it is: NVIDIA's mask, filled from the depth.
 	const float gun = g_gun_metres.load(std::memory_order_relaxed);
-	if (!frozen && gun > 0 && frame.view_to_clip[11] == 1 && frame.view_to_clip[14] != 0 &&
+	if (frame.profile.mode == views::First && !frozen && gun > 0 && frame.view_to_clip[11] == 1 && frame.view_to_clip[14] != 0 &&
 		work_out_mask(list, own, depth.Get(), frame.view_to_clip[10] + frame.view_to_clip[14] / gun, frame.depth_inverted))
 	{
 		in.noWarpMask = g_mask.Get();
@@ -6503,6 +6860,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	{
 		g_failures = 0;
 		g_stats.warped++;
+		views::displayed[frame.profile.mode].fetch_add(1,std::memory_order_relaxed);
 		g_able_us.store(now, std::memory_order_relaxed);
 		if (ahead)
 		{
@@ -7396,18 +7754,7 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 			metres = 0;
 		if (g_gun_metres.exchange(metres) != metres)
 			say("Frame Warp: what is nearer than %.3f metres is left out of the warp (framewarp-gun.txt; 0: nothing)", metres);
-		// How far ahead the game's frames are drawn: a share of the time a frame takes to the screen (no file: the default; a file that says 0: not at all).
-		float share = AHEAD_DEFAULT;
-		if (FILE *file = _wfsopen(beside(L"framewarp-ahead.txt").c_str(), L"rb", _SH_DENYNO))
-		{
-			if (fscanf(file, "%f", &share) != 1)
-				share = 0;
-			fclose(file);
-		}
-		if (!(share > 0 && share <= AHEAD_MOST) || g_set_frame_camera == nullptr)
-			share = 0;
-		if (g_ahead_share.exchange(share) != share)
-			say("Frame Warp: frames are drawn %.2f of their time to the screen ahead (framewarp-ahead.txt; 0: not at all)", share);
+		load_ahead();
 	}
 	if ((g_presents.load(std::memory_order_relaxed) & 15) == 0)
 	{
@@ -7560,7 +7907,10 @@ static void draw_counter(reshade::api::effect_runtime *runtime)
 	const bool warping = on && warped_at != 0 && now_us() - warped_at < 1500000;
 	ImGui::Text("Frame Warp %s", g_gave_up.load() ? "FAILED" : !on ? "OFF" : g_osd_trusted.load() ? "ON" : "ON (learning the mouse)");
 	if (g_set_frame_camera != nullptr)
-		ImGui::Text("Draw ahead: %.2f", g_ahead_share.load());
+		{
+		const auto mode = views::active.load();
+		ImGui::Text("Draw ahead: %.2f  %s%s",g_ahead_share.load(),views::names[mode],views::usable.load() ? "" : " (paused)");
+	}
 	if (game <= 0)
 	{
 		ImGui::TextUnformatted("Mouse delay: waiting for the game");
@@ -7602,6 +7952,17 @@ static void draw_settings(reshade::api::effect_runtime *)
 			say("Frame Warp: the camera's movement is %s the warp (menu)", move ? "in" : "left out of");
 		}
 		tip("Walking is in the warp too: the picture is moved to the game's newest camera position.");
+	}
+	if (g_look_hooked)
+	{
+		bool pad = g_stick_on.load();
+		if (ImGui::Checkbox("Controller", &pad))
+		{
+			g_stick_on.store(pad);
+			reshade::set_config_value(nullptr, "FrameWarp", "Controller", pad);
+			say("Frame Warp: a pad's stick is %s (menu)", pad ? "followed" : "not followed");
+		}
+		tip("The warp and draw ahead follow a controller's stick too.");
 	}
 	bool generate = g_fg_test.load() != 0;
 	if (ImGui::Checkbox("Frame generation", &generate))
@@ -7648,14 +8009,17 @@ static void draw_settings(reshade::api::effect_runtime *)
 		say("Frame Warp: input delay %d ms (menu)", delay);
 	}
 	tip("Aims where the mouse pointed this long ago: smaller warps, a later turn.");
-	float share = g_ahead_share.load();
 	if (g_set_frame_camera != nullptr)
 	{
-		if (ImGui::SliderFloat("Draw ahead", &share, 0.0f, 2.0f, "%.2f"))
-			set_ahead(share, false);
+		float value = g_ahead_share.load();
+		if (ImGui::SliderFloat("Draw ahead",&value,0.f,AHEAD_MOST,"%.2f"))
+			set_ahead(value,false);
 		if (ImGui::IsItemDeactivatedAfterEdit())
 			set_ahead(g_ahead_share.load());
-		tip("How far ahead the game draws each frame, guessed from the mouse. 1 = the whole way to the screen, 0 = off. Page Up / Page Down in the game.");
+		tip("Shared by all cameras. Default 0.70. Page Up / Page Down adjust by 0.1. Set to 0 to disable prediction.");
+		if (views::tracking.load())
+			ImGui::Text("Camera: %s%s",views::names[views::active.load()],views::usable.load() ? "" : " (prediction paused)");
+		else ImGui::TextUnformatted("Camera detection unavailable on this build.");
 	}
 	float smear = g_smear.load();
 	if (ImGui::SliderFloat("Edge blur", &smear, 0.0f, 2.0f, smear < 0.05f ? "off" : "%.1f"))
@@ -7696,13 +8060,6 @@ static void draw_settings(reshade::api::effect_runtime *)
 	tip("NVIDIA's warp leaves the old pixel where it has nothing to show. This draws those pixels black instead. Comes on with the two above.");
 	if (g_set_frame_camera != nullptr)
 	{
-		static float last = AHEAD_DEFAULT;
-		bool ahead = share > 0;
-		if (ahead)
-			last = share;
-		if (ImGui::Checkbox("Draw ahead on", &ahead))
-			set_ahead(ahead ? last : 0.0f);
-		tip("Switches draw ahead off and back on at the value it had.");
 		if (g_camera_update != nullptr)
 		{
 			bool gun = g_gun_own.load();
@@ -7732,7 +8089,7 @@ static void draw_settings(reshade::api::effect_runtime *)
 	bool record = g_rec.load();
 	if (ImGui::Checkbox("Record mouse and frames (3 min)", &record))
 		g_rec.store(record);
-	tip("Writes framewarp-record.csv next to the game, to tune draw ahead from. Changes nothing in the game. Unticks itself when done.");
+	tip("Writes framewarp-record.csv next to the game, to tune draw ahead from: the mouse, an Xbox pad and the frames. Changes nothing in the game. Unticks itself when done.");
 	if (const uint64_t began = g_rec_began_us.load())
 	{
 		ImGui::SameLine();
@@ -7802,6 +8159,9 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	bool move = true;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "Movement", move))
 		g_move.store(move);
+	bool pad = true;
+	if (reshade::get_config_value(nullptr, "FrameWarp", "Controller", pad))
+		g_stick_on.store(pad);
 	int extra = 0;
 	int counters = 0;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "HideCounters", counters))
@@ -7885,6 +8245,8 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	reshade::register_event<reshade::addon_event::reset_command_list>(ui_list_reset);
 	redirect_all();
 	hook_frame_camera();
+	load_ahead();
+	views::install();
 	hook_look_turn();
 	hook_plane_cameras();
 	start_mouse();

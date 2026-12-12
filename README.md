@@ -1,6 +1,6 @@
 # Frame Warp for ReShade - NVIDIA Reflex 2 Frame Warp in Cyberpunk 2077
 
-A ReShade add-on that runs NVIDIA's real Frame Warp runtime (`nvngx_latewarp.dll`, the one THE FINALS ships) on the frames of a game that has no Frame Warp of its own. Each frame is turned to where the mouse points at the moment it is shown, so aiming feels as if the game ran with less delay.
+A ReShade add-on for Cyberpunk 2077 that uses NVIDIA's Frame Warp runtime (`nvngx_latewarp.dll` from THE FINALS). It updates the view just before display using recent mouse or controller input. This can make camera turns feel more responsive.
 
 It works in Cyberpunk 2077. It is written so that it can be adapted to other D3D12 games that use NVIDIA Streamline (DLSS), but no other game has been tried.
 
@@ -14,13 +14,15 @@ Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
 
 ## What it does
 
-- **One NVIDIA warp per frame.** Right before a frame is presented, it is warped from the camera it was drawn with to the camera the mouse points at by then. The HUD is left out of the warp, and so is everything nearer than a distance you set (the gun and hands).
-- **Draw ahead** (Cyberpunk 2077 only, 1 by default). The game draws each frame with the camera already turned to where the mouse is expected to point when the frame is shown, so the warp has less to make up and the edges smear less. The guess comes from the mouse itself, and the gun and arms stay where the game put them: see [Draw ahead](#draw-ahead).
+- **Frame Warp.** The add-on updates the camera on eligible frames just before display. The HUD stays separate. The near-depth exclusion applies only in first person.
+- **[Draw ahead](#draw-ahead)** uses one slider for first person, third person on foot and driving. It defaults to **0.70**. Page Up and Page Down change the shared value by 0.10.
+- **Controller support** follows the turn reported by Cyberpunk's look code. The Controller checkbox is on by default.
+- **[Third-person cameras](#third-person-cameras)** are experimental on Cyberpunk 2077 PC 2.51. When the add-on identifies the camera and its pivot, it moves and rotates the view together.
 - **Input delay** (a slider, 0 by default). The warp aims where the mouse pointed a few milliseconds ago instead of where it points now. Turn it up if you would rather have fewer edge artifacts than the fastest turn.
-- **Extra frames** (off by default). The game's newest frame is warped again and again to the newest mouse position and shown between the game's own frames, on a window of the add-on's own over the game. A box at the top of the screen shows the game's own fps and the fps shown.
-- **Frame generation** (a checkbox, off by default, experimental). DLSS Frame Generation runs for real, up to 6x, and every picture it shows is warped to the mouse, the generated ones too. The HUD is laid on after both, so neither touches it. See [Frame generation](#frame-generation).
+- **Extra frames** (off by default). The game's newest frame is warped again and again to the latest view and shown between the game's own frames, on a window of the add-on's own over the game. A box at the top of the screen shows the game's own fps and the fps shown.
+- **Frame generation** (a checkbox, off by default, experimental). DLSS Frame Generation runs for real, up to 6x, and the add-on attempts to warp each picture, the generated ones too. The HUD is laid on after both, so neither touches it. See [Frame generation](#frame-generation).
 - **Edge blur** (a slider, off by default). Smears the strip at the screen's edge that the warp has to make up when you turn. NVIDIA's warp has nothing like it; it is an experiment. See [Fewer artifacts or a faster turn](#fewer-artifacts-or-a-faster-turn).
-- **Movement** (a checkbox, Cyberpunk 2077 only). The warp also moves the picture to where the game's newest camera stands. Nothing is guessed ahead, so it is a small gain.
+- **Movement** optionally follows the latest first-person camera position. Third-person orbit correction works independently of this setting.
 - **A look at the warp itself** (the menu's Advanced part). Freeze one frame and look around in it, zoom out to see its edges, and draw black wherever the warp had nothing to show. See [Looking at the warp itself](#looking-at-the-warp-itself).
 
 There is no guard band: the game is drawn at exactly the screen's size and field of view, and what you see at the edges when you turn fast is the runtime's own behaviour.
@@ -33,7 +35,7 @@ There is no guard band: the game is drawn at exactly the screen's size and field
 | One warp per frame, just before the present, with the newest camera | The way THE FINALS uses it |
 | Working out the newest camera from the mouse | The add-on's (the game does not give its next camera in time) |
 | Whether the mouse is turning the view, and how far a count turns it | The game's own look code, listened to |
-| Draw ahead, and its guess of where the mouse will point | The add-on's |
+| Draw ahead, mouse and controller prediction, and third-person orbit correction | The add-on's |
 | The gun drawn with the game's own camera in a frame drawn ahead | The add-on's (THE FINALS has its gun fixed to the camera it draws ahead with, which comes to the same picture) |
 | Where the HUD is: its cover of each pixel, as one more output of the game's own two HUD shaders | The add-on's change to the game's shaders |
 | Edge blur | The add-on's |
@@ -125,6 +127,8 @@ The shaders are known by their digests, from the game build this was tested with
 
 The [releases page](https://github.com/chasmlol/reflex2-framewarp-reshade/releases) has `FrameWarp.addon64` already built. You still need `nvngx_latewarp.dll` from THE FINALS (step 1) and Microsoft's two files (step 2); skip step 3.
 
+**Updating from v0.4.0?** Close Cyberpunk, replace `FrameWarp.addon64` in `Cyberpunk 2077\bin\x64` and relaunch. Keep the existing runtime and compiler DLLs. The ZIP and standalone add-on contain the same build.
+
 ## 3. Build
 
 ```powershell
@@ -160,25 +164,36 @@ In Cyberpunk's graphics settings:
 
 Then play. **F10** switches the warp on and off (a high beep: on, a low one: off). A small counter drawn by ReShade shows the mouse delay with and without the warp, and the fps. Advanced can hide it and show a big one in its place.
 
-The warp only runs while the mouse turns a first-person camera. In Cyberpunk 2077 the add-on listens to the game's own look code, which says at every frame whether the mouse is turning the view and how far one count turns it (with a weapon's sights up too). Whenever it is not (menus, a pointer on the screen), the frame is shown as the game made it. If that code is not found, after a game update for one, the add-on goes back to measuring it from the camera as it did up to v0.3.0. Only the mouse is followed; a controller is not. In a car the warp runs, but the car's own turning is not in it yet.
+Cyberpunk's look code tells the add-on when you turn the camera and how far it turns. The **Controller** option follows the game's stick input, including its response curve. If the add-on cannot find the look code after a game update, it falls back to measuring mouse movement against camera turns. Controller prediction requires the look code.
 
 Settings are in ReShade's menu (Home), under Add-ons, Frame Warp:
 
 | Setting | What it does |
 |---|---|
 | Frame Warp (F10) | The whole thing on or off |
-| Movement | The warp also follows walking, not only turning |
-| Frame generation | DLSS Frame Generation runs, with every picture warped. Off by default. See below |
+| Movement | Follow changes in first-person camera position |
+| Controller | Follow right-stick turns for Frame Warp and Draw ahead. On by default when the game's look code is available |
+| Frame generation | DLSS Frame Generation runs, with the warp applied to eligible pictures. Off by default. See below |
 | Multiplier | Shown while Frame generation is on: 2x up to what your card and the game's files allow |
 | Extra frames (fps) | Frames a second to show; 0 (the default) is off, all the way right is no limit. Off while Frame generation is on. See below |
 | Input delay (ms) | 0 (the default) aims the warp where the mouse points now. Higher aims it where the mouse pointed that many milliseconds ago: smaller warps and fewer edge artifacts, a later turn. See below |
-| Draw ahead | 0 is off; 1 (the default) draws each frame the whole way ahead to when it is shown. Page Up / Page Down change it by 0.1 in the game |
+| Draw ahead | One value from 0 to 2 for all cameras. Default **0.70**. Set it to 0 to disable prediction. Page Up and Page Down adjust it by 0.10 |
 | Edge blur | 0 (the default) is off. Higher smears the strip the warp makes up at the screen's edge further. See below |
 | Advanced | Folded shut. For seeing what the warp does, not for play. See [Looking at the warp itself](#looking-at-the-warp-itself) |
 
 Hold the mouse over a setting for a line about what it does.
 
 The add-on writes what it is doing to `ReShade.log` in the game's folder, in lines that start with `[Frame Warp]`, every five seconds.
+
+## Third-person cameras
+
+**Experimental on Cyberpunk 2077 PC 2.51** (Steam file version `3.0.5832351`). The add-on follows an existing camera. It does not add a third-person walking mode. A mod that moves the first-person camera may still appear as **First person** in the overlay.
+
+When you turn in third person, the camera travels around the subject. The add-on matches the game's camera output to the view handed to the renderer. It uses the current pivot and camera offset to move the eye as it turns, both when drawing ahead and during the late warp. The character or vehicle stays in the scene without a separate mask.
+
+Check the camera label under **Home → Add-ons → Frame Warp**. If a camera transition or a later camera adjustment makes the match unreliable, prediction can pause. This can happen repeatedly while driving. The `Frame Warp camera` lines in `ReShade.log` show how many camera samples were usable. On an unsupported game build the add-on keeps its first-person path.
+
+The predicted turn does not run a new collision check. Watch for artifacts close to walls, when the camera recentres or when you switch views. Generated pictures use an interpolated camera and real-frame depth. If you see drift or broken edges, compare the same turn with the add-on's Frame generation option off.
 
 ## Fewer artifacts or a faster turn
 
@@ -187,7 +202,7 @@ When you turn, the warp slides the picture sideways, and the strip it uncovers a
 Three things make the warps smaller:
 
 - **A higher base fps.** Each frame is younger when it is shown, so there is less turning to make up.
-- **Draw ahead.** The frame is already drawn most of the way there. 1 is the default; lower leaves more to the warp, higher overshoots more when you stop or reverse. See [Draw ahead](#draw-ahead).
+- **Draw ahead.** Higher values can shrink the strip at the edge during a steady turn. Lower values reduce overshoot when you stop or reverse. Start at **0.70** and adjust in steps of 0.10. See [Draw ahead](#draw-ahead).
 - **Input delay.** At 0 the warp makes up all of the game's delay: at about 110 fps the camera turn on screen was 1 to 2 ms old, against 22 to 28 ms without the warp. Every millisecond you add is a millisecond of turning the warp no longer has to make up, so the strip gets narrower and the turn gets that much later. It never makes the turn later than the game's own picture: past the game's own delay, more changes nothing. Draw ahead shortens itself to match. How much smear a given setting removes has not been measured yet; set it by eye.
 
 The slider only works while the add-on reads the mouse itself, which it does in Cyberpunk 2077.
@@ -196,12 +211,16 @@ The slider only works while the add-on reads the mouse itself, which it does in 
 
 ## Draw ahead
 
+**One setting applies to every camera.** The add-on reads `framewarp-ahead.txt` beside `FrameWarp.addon64` and keeps your saved value on upgrade, including 0. The default for a fresh install is **0.70**. Older per-camera test files are ignored. A value of 1 predicts for the full estimated interval until the warp, before subtracting any Input delay.
+
+With a controller, the add-on uses the game's most recent stick turn rate. Releasing the stick abruptly can cause a correction on frames already drawn ahead. Reduce the slider if that correction is distracting.
+
 When the game sets a frame's camera, the add-on turns that camera to where the mouse is expected to point when the card runs the warp of that frame. Only the camera the frame is drawn with changes; the game's own aim does not. The guess has two parts:
 
 - **The mouse reports that have already come** but that the game had not read when it set the camera. These are known, not guessed. In the recording below they were about 30% of the turn the warp had to make.
 - **The mouse's speed over the last 5 ms**, carried forward for the time from the camera being set to the warp. The add-on measures that time itself (17.6 ms at the median, at about 93 fps, in the recording).
 
-The window and the amount were chosen by replaying a 3-minute recording of play (about 13,400 frames, a 1000 Hz mouse, an RTX 5090) against different ways of guessing, and measuring how much turn each left for the warp to make:
+The following first-person mouse measurements come from replaying a 3-minute recording (about 13,400 frames, a 1000 Hz mouse, an RTX 5090) against different ways of guessing, and measuring how much turn each left for the warp to make:
 
 | Way of guessing | Turn left to the warp |
 |---|---|
@@ -210,13 +229,13 @@ The window and the amount were chosen by replaying a 3-minute recording of play 
 | The same at its best setting | 47% |
 | From the mouse, as above, at 1 | 33% |
 
-Both halves of the recording gave the same best settings. The speed is taken between the mouse's own reports, so a mouse that reports less often gets a steady guess too: with the recording thinned to a report every 8 ms (a 125 Hz mouse), 37% was left. These are figures from replaying one recording of one player; what is left in the game itself has not been measured yet. Guessing from whether the mouse is speeding up or slowing down was tried too and gained about 1%, so it is not in.
+The table shows the result at 1.0. The default of 0.70 trades some of that reduction for less overshoot when you stop turning. The speed is taken between the mouse's own reports, so a mouse that reports less often gets a steady guess too: with the recording thinned to a report every 8 ms (a 125 Hz mouse), 37% was left. These are figures from replaying one recording of one player; what is left in the game itself has not been measured yet. Guessing from whether the mouse is speeding up or slowing down was tried too and gained about 1%, so it is not in.
 
 A frame is not drawn ahead while the camera looks steeply up or down or leans, or while the add-on does not know what the mouse turns. Since v0.4.0 each axis goes on its own: in the recording the game's sway of the camera while walking made the pitch untrusted on a fifth of the frames, and that stopped the drawing ahead sideways too, where nine tenths of the turning is. With the game's look code listened to, neither axis is guessed at any more.
 
 **The gun.** The game places the gun and the arms from its own camera. A frame drawn ahead has a camera turned on from that, so up to v0.3.0 the gun was drawn pushed the other way by as much as the frame was drawn ahead, which changes with every frame: it shook while you turned. Now the game's camera for its weapon plane gets the game's own turn back, and the gun is drawn where the game put it. Advanced has a switch for it, **Gun held still**, on by default.
 
-You can make such a recording yourself: Advanced, **Record mouse and frames**. For up to three minutes it writes `framewarp-record.csv` next to the game: the time and running count of every mouse report, every camera the game hands over and every warp. Nothing is changed by it.
+**Advanced → Record mouse and frames (3 min)** writes a local `framewarp-record.csv` beside the game. It includes mouse reports, camera and warp timing, third-person camera samples, and XInput stick, trigger and button states when available. Review it before sharing.
 
 ## Extra frames
 
@@ -279,7 +298,6 @@ The Advanced part of the menu is for seeing what the warp does, not for play. It
 | Freeze the frame | No new frames are shown. One frame is kept and warped at every present to wherever you look, and to where you walk if Movement is offered. The HUD and the gun freeze with it. Close the menu to look around |
 | Zoom out | 0 to 70 degrees. Only the warp's aimed camera sees wider, so the frame sits inside the screen and its edges show |
 | Black where nothing is warped | NVIDIA's runtime leaves the old pixel where it has nothing to warp, which cannot be told from picture. This draws those pixels black. It comes on with the two above, and can be ticked alone while you play |
-| Draw ahead on | Draw ahead off, and back on at the value it had |
 | Gun held still | The gun and arms are drawn where the game put them while the world is drawn ahead. On by default. Off: the gun shakes as you turn |
 | Hide the small counters | The small counter is not drawn |
 | Big fps and latency | A black box at the top left with the fps and the latency in large figures. The latency is how old the camera turn on screen is: with the warp while it is warping, the game's own when it is not. With Frame generation at work it shows the base fps and the frame generation fps apart; with extra frames, the base fps and the fps shown |
@@ -295,7 +313,7 @@ Nothing here has been tried outside Cyberpunk 2077. What the add-on relies on:
 
 - Direct3D 12 and NVIDIA Streamline (`sl.interposer.dll`), with the game giving Streamline its camera matrices each frame.
 - The game running DLSS (for the depth buffer) and handing Streamline the picture without its HUD (in Cyberpunk: only with frame generation switched on).
-- A first-person camera turned by the raw mouse.
+- A first-person camera turned by the raw mouse for the generic path. The controller and third-person paths rely on Cyberpunk-specific camera code.
 - For draw ahead: one function of the game, found by its bytes (`hook_frame_camera` in `src/framewarp.cpp`). In another game it is not found and draw ahead is simply not offered.
 - The game's look code, its cameras for each rendering plane and its two HUD shaders are found the same way, by their bytes or digests. In another game none is found: the mouse is measured from the camera, the gun is not held still, and the HUD's cover is worked out.
 
@@ -316,6 +334,10 @@ Empty files next to the add-on switch on its own diagnostics; each is described 
 ## Files
 
 - `src\framewarp.cpp`: the add-on.
+- `src\camera_profiles.h` contains pose matching and orbit calculations.
+- `src\native_cameras.h` reads the supported Cyberpunk camera components.
+- `tests\run.bat` runs offline camera and settings checks after a build. It requires Python 3 on PATH and the same C++ tools as the add-on. These checks use simulated poses and inputs.
+
 - `src\latewarp.h/.cpp`: the wrapper around NGX feature 15, from reflex2-warp-lab.
 - `src\hud_rebuild.h`: makes the game's two HUD shaders again with Microsoft's compiler. Holds what they are known by and the change, and nothing of the game's.
 - `tools\hud_rebuild_test.cpp`, `tools\build.bat`: a check of that outside the game, on a shader you took from your own game.
