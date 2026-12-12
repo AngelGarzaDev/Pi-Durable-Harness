@@ -1070,7 +1070,13 @@ static ComPtr<ID3D12Resource> texture(DXGI_FORMAT format, uint64_t width, uint32
 
 static std::atomic<bool> g_on{true}, g_gave_up{false};
 // Whether the camera's going through the world (walking) is in the warp, or its turning alone.
-static std::atomic<bool> g_move{true};
+static std::atomic<bool> g_move{false};
+
+static void load_movement()
+{
+	bool move = false;
+	g_move.store(reshade::get_config_value(nullptr, "FrameWarp", "Movement", move) && move);
+}
 // A check of the whole path without anyone at the mouse: with a file
 // framewarp-selftest.on next to the add-on, the first frames that have a
 // camera and a depth are warped by a sixth of a degree, whatever the mouse does.
@@ -7972,7 +7978,7 @@ static void draw_settings(reshade::api::effect_runtime *)
 		reshade::set_config_value(nullptr, "FrameWarp", "FrameGen", fg);
 		say("Frame Warp: the experiment with frame generation is set to %d (menu)", fg);
 	}
-	tip("DLSS Frame Generation, with every picture it shows warped. Extra frames are off while it is on.");
+	tip("Keep DLSS Frame Generation ON in Cyberpunk. This optional switch enables generated frames under the warp. Extra frames are off while it is on.");
 	if (g_hud_rebuilt.load() == 2)
 		ImGui::TextUnformatted("HUD: dxcompiler.dll and dxil.dll are missing (see the README).");
 	if (generate)
@@ -8129,7 +8135,8 @@ static void on_destroy_swapchain(reshade::api::swapchain *swapchain, bool)
 
 extern "C" __declspec(dllexport) const char *NAME = "Frame Warp";
 extern "C" __declspec(dllexport) const char *DESCRIPTION =
-	"NVIDIA Reflex 2 Frame Warp for games that use Streamline. F10 switches it on and off.";
+	"MAKE SURE DLSS FRAME GENERATION IS ON IN CYBERPUNK'S GRAPHICS SETTINGS.\n"
+	"Enable DLSS too. The Frame generation checkbox below is optional. F10 toggles NVIDIA Reflex 2 Frame Warp.";
 
 // ReShade calls these each time it loads and unloads its add-ons; the
 // module itself stays (the game holds functions of ours).
@@ -8156,9 +8163,7 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	}
 	reshade::register_overlay("OSD", draw_counter);
 	reshade::register_overlay(nullptr, draw_settings);
-	bool move = true;
-	if (reshade::get_config_value(nullptr, "FrameWarp", "Movement", move))
-		g_move.store(move);
+	load_movement();
 	bool pad = true;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "Controller", pad))
 		g_stick_on.store(pad);

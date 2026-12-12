@@ -4,7 +4,34 @@ A ReShade add-on for Cyberpunk 2077 that uses NVIDIA's Frame Warp runtime (`nvng
 
 It works in Cyberpunk 2077. It is written so that it can be adapted to other D3D12 games that use NVIDIA Streamline (DLSS), but no other game has been tried.
 
-**No NVIDIA files and nothing of the game's are in this repository.** The runtime DLL ships with THE FINALS; you get it from your own Steam account as described below. The NGX SDK headers are fetched from NVIDIA's public Streamline repository when you build. Two of the game's shaders are changed, and that is done on your machine from your own game: see [The HUD](#2-the-hud-microsofts-shader-compiler).
+**Turn on DLSS and DLSS Frame Generation in Cyberpunk's graphics settings.** The separate **Frame generation** checkbox in ReShade is optional. **Movement** starts unchecked unless you already saved a preference.
+
+## Install or update
+
+Close Cyberpunk and choose **one** download from the [latest release](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/latest). All three use the same add-on.
+
+| Download | When to use it |
+|---|---|
+| [FrameWarp-Setup.exe](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/latest/download/FrameWarp-Setup.exe) | Optional Windows x64 installer. Finds Cyberpunk, gets the dependencies and installs FrameWarp. |
+| [FrameWarp-v0.5.1.zip](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/download/v0.5.1/FrameWarp-v0.5.1.zip) | Manual installation. Includes the add-on, instructions, licence and optional download scripts. No installer required. |
+| [FrameWarp.addon64](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/latest/download/FrameWarp.addon64) | Already have the dependencies? Replace just this file in `Cyberpunk 2077\bin\x64`. |
+
+### Optional installer
+
+1. Run **FrameWarp-Setup.exe** and check the game folder. If necessary, use **Browse** to select `Cyberpunk2077.exe` in `bin\x64`.
+2. Click **Install FrameWarp**. Setup reuses the tested NVIDIA DLL if present in Cyberpunk or THE FINALS. You can also select your own copy with **Use a local NVIDIA file**.
+3. If prompted, add [THE FINALS](https://store.steampowered.com/app/2073850/) to your Steam library for free. Scan the QR with Steam Guard and approve the DepotDownloader sign-in you just started. Only the NVIDIA runtime is requested from the game. You can cancel or use the manual route instead.
+4. Once setup finishes, start Cyberpunk normally and check the [in-game settings](#5-in-the-game). You never need to launch the game through setup.
+
+The unsigned installer includes FrameWarp and checks GitHub for updates. It downloads ReShade 6.8.0 with full add-on support, Microsoft's x64 compiler files and, if needed, a temporary copy of [DepotDownloader](https://github.com/SteamRE/DepotDownloader). It verifies SHA-256 checksums before installing. It does not include the NVIDIA runtime or ask for your Steam password.
+
+Run setup again to update, repair missing files or uninstall files it manages. It leaves settings, pre-existing dependencies and modified files alone. If setup reports a conflicting DLL, check which mod uses it before moving anything. For an existing compatible ReShade build with a different checksum, use the manual installation.
+
+### Manual installation
+
+Extract the ZIP, install [ReShade with full add-on support](https://reshade.me/) for DirectX 10/11/12, then follow [step 1](#1-get-the-frame-warp-file-from-the-finals) and [step 2](#2-the-hud-microsofts-shader-compiler). Skip the build and [copy the files](#4-install). The scripts are optional. You can also copy the DLLs yourself.
+
+The NVIDIA runtime comes from your own copy of THE FINALS. The NGX SDK headers are fetched from NVIDIA's public Streamline repository when building from source. Two HUD shaders are modified locally from your own game.
 
 Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
 
@@ -22,7 +49,7 @@ Not affiliated with NVIDIA, Embark Studios, CD PROJEKT RED or ReShade.
 - **Extra frames** (off by default). The game's newest frame is warped again and again to the latest view and shown between the game's own frames, on a window of the add-on's own over the game. A box at the top of the screen shows the game's own fps and the fps shown.
 - **Frame generation** (a checkbox, off by default, experimental). DLSS Frame Generation runs for real, up to 6x, and the add-on attempts to warp each picture, the generated ones too. The HUD is laid on after both, so neither touches it. See [Frame generation](#frame-generation).
 - **Edge blur** (a slider, off by default). Smears the strip at the screen's edge that the warp has to make up when you turn. NVIDIA's warp has nothing like it; it is an experiment. See [Fewer artifacts or a faster turn](#fewer-artifacts-or-a-faster-turn).
-- **Movement** optionally follows the latest first-person camera position. Third-person orbit correction works independently of this setting.
+- **Movement** (off by default) follows the latest first-person camera position when enabled. Third-person orbit correction works independently of this setting.
 - **A look at the warp itself** (the menu's Advanced part). Freeze one frame and look around in it, zoom out to see its edges, and draw black wherever the warp had nothing to show. See [Looking at the warp itself](#looking-at-the-warp-itself).
 
 There is no guard band: the game is drawn at exactly the screen's size and field of view, and what you see at the edges when you turn fast is the runtime's own behaviour.
@@ -123,13 +150,7 @@ Without the two files nothing breaks. The add-on then works the HUD's cover out 
 
 The shaders are known by their digests, from the game build this was tested with. After a game update that changes them, nothing is swapped and the add-on falls back the same way.
 
-## Or download it built
-
-The [releases page](https://github.com/chasmlol/reflex2-framewarp-reshade/releases) has `FrameWarp.addon64` already built. You still need `nvngx_latewarp.dll` from THE FINALS (step 1) and Microsoft's two files (step 2); skip step 3.
-
-**Updating from v0.4.0?** Close Cyberpunk, replace `FrameWarp.addon64` in `Cyberpunk 2077\bin\x64` and relaunch. Keep the existing runtime and compiler DLLs. The ZIP and standalone add-on contain the same build.
-
-## 3. Build
+## 3. Build from source (optional)
 
 ```powershell
 .\build.bat
@@ -141,7 +162,7 @@ This fetches ReShade's add-on headers, Dear ImGui and the NGX SDK into `deps\` a
 
 Copy these into `Cyberpunk 2077\bin\x64\`, next to ReShade's `dxgi.dll`:
 
-- `build\FrameWarp.addon64`
+- `FrameWarp.addon64` from the release (or `build\FrameWarp.addon64` if you compiled it)
 - `nvngx_latewarp.dll`
 - `dxcompiler.dll` and `dxil.dll` (step 2; not needed if a Windows SDK is installed)
 
@@ -153,7 +174,7 @@ Optionally make a text file `framewarp-gun.txt` in the same folder holding a dis
 
 Everything nearer than that is left out of the warp, which keeps the gun and hands still. Without the file nothing is left out.
 
-To remove the add-on, delete those files.
+To uninstall manually, remove `FrameWarp.addon64`. Only remove dependencies you added for FrameWarp if no other mods use them.
 
 ## 5. In the game
 
@@ -171,7 +192,7 @@ Settings are in ReShade's menu (Home), under Add-ons, Frame Warp:
 | Setting | What it does |
 |---|---|
 | Frame Warp (F10) | The whole thing on or off |
-| Movement | Follow changes in first-person camera position |
+| Movement | Follow changes in first-person camera position. Off by default. An existing choice in ReShade.ini is preserved. |
 | Controller | Follow right-stick turns for Frame Warp and Draw ahead. On by default when the game's look code is available |
 | Frame generation | DLSS Frame Generation runs, with the warp applied to eligible pictures. Off by default. See below |
 | Multiplier | Shown while Frame generation is on: 2x up to what your card and the game's files allow |
@@ -341,6 +362,7 @@ Empty files next to the add-on switch on its own diagnostics; each is described 
 - `src\latewarp.h/.cpp`: the wrapper around NGX feature 15, from reflex2-warp-lab.
 - `src\hud_rebuild.h`: makes the game's two HUD shaders again with Microsoft's compiler. Holds what they are known by and the change, and nothing of the game's.
 - `tools\hud_rebuild_test.cpp`, `tools\build.bat`: a check of that outside the game, on a shader you took from your own game.
+- [`installer\`](installer/README.md) contains the optional Windows installer and its build and test instructions.
 - `scripts\get-shader-compiler.cmd`: the download of Microsoft's two files.
 - `scripts\get-frame-warp-file.cmd`, `scripts\frame-warp-file.txt`: the download from THE FINALS.
 - `scripts\fetch-deps.bat`: fetches ReShade's headers, ImGui and the NGX SDK into `deps\`.

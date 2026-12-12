@@ -1,5 +1,9 @@
 from pathlib import Path
 s=Path('src/framewarp.cpp').read_text(encoding='utf8')
+# Exercise the real load path without a running ReShade host.
+read_move = 'reshade::get_config_value(nullptr, "FrameWarp", "Movement", move)'
+assert s.count(read_move) == 1
+s = s.replace(read_move, 'test_get_movement(move)')
 s=s.replace('reshade::log::message(reshade::log::level::info, text);','(void)text;')
 start=s.index('static std::wstring beside(')
 end=s.index('\n}',start)+2

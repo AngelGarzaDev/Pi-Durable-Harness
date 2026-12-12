@@ -1,6 +1,13 @@
 #include <cassert>
 #include <cstdio>
 #include <filesystem>
+static int test_movement = -1;
+static bool test_get_movement(bool &value)
+{
+	if (test_movement == -1) return false;
+	value = test_movement != 0;
+	return true;
+}
 #include "test_addon.cpp"
 using namespace views;
 static uintptr_t passthrough(uint8_t *,uint8_t *out){return uintptr_t(out);}
@@ -16,6 +23,16 @@ static void xyz(uint8_t *p, float x,float y,float z)
 }
 int main()
 {
+	assert(!g_move.load());
+	for (int saved : {-1, 1, -1, 1, 0})
+	{
+		test_movement = saved;
+		load_movement();
+		assert(g_move.load() == (saved == 1));
+	}
+	assert(strstr(DESCRIPTION, "DLSS FRAME GENERATION IS ON IN CYBERPUNK"));
+	assert(g_fg_test.load() == 0);
+	puts("PASS Movement defaults off, honours saved choices and resets on missing key; in-game Frame Generation reminder");
 	InitializeCriticalSection(&g_lock);
 	QueryPerformanceFrequency(&g_frequency);
 	QueryPerformanceCounter(&g_started);

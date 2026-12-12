@@ -14,3 +14,7 @@ build/
 *.log
 *.csv
 *.bmp
+installer/bin/
+installer/obj/
+tests/setup/bin/
+tests/setup/obj/

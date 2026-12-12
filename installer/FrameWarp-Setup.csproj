@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>FrameWarp</RootNamespace>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <Product>FrameWarp Setup for Cyberpunk 2077</Product>
+    <Version>0.5.1</Version>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ReleaseAddon)' != ''">
+    <EmbeddedResource Include="$(ReleaseAddon)" LogicalName="FrameWarp.addon64" />
+  </ItemGroup>
+</Project>
