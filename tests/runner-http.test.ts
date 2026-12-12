@@ -2,6 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
+import { Agent, request } from "node:http";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -133,6 +134,39 @@ test("upload declared over 1 GiB is refused with 413 before the body is read", a
 	});
 	assert.equal(status, 413);
 	assert.equal(existsSync(join(workspace, "up", "huge.bin")), false);
+});
+
+test("upload aborted mid-stream leaves no final file and no temp (bug 3)", { skip: SKIP_SANDBOX }, async () => {
+	// Detection: write one chunk, wait until the worker's .upload-* temp exists in the destination dir
+	// (so the upload really began), then destroy the socket mid-body. The server must abort and delete
+	// the temp; the partial file must never be linked into place. Covers both a declared content-length
+	// that never arrives and a chunked body with no content-length to check.
+	async function abortedUpload(folder: string, headers: Record<string, string>) {
+		const dir = join(workspace, folder);
+		mkdirSync(dir, { recursive: true });
+		const temps = () => readdirSync(dir).filter((f) => f.startsWith(".upload-"));
+		// Warm this folder's file worker with a completed upload first: a cold bwrap worker spawn for a
+		// brand-new bind can take >10s under full-suite load on the htpc gate, which would time out the
+		// temp poll below before the upload even begins.
+		const warm = await up(`/workspace/${folder}/warm.bin`, 1, "x");
+		assert.equal(warm.status, 200, "warm-up upload completes");
+		// Fresh non-keep-alive agent: the preceding 1 GiB-declared test leaves a half-dead pooled socket in
+		// the global agent, and a request reusing it hangs before its chunk ever reaches the server.
+		const req = request(`${BASE}/v1/upload`, { agent: new Agent({ keepAlive: false }), method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-upload-path": `/workspace/${folder}/partial.bin`, "x-upload-tries": "1", ...headers } }, (res) => res.resume());
+		req.on("error", () => {}); // destroying our own socket below surfaces here
+		req.flushHeaders();
+		req.write(Buffer.alloc(8192, 9));
+		const deadline = Date.now() + 30_000;
+		while (Date.now() < deadline && temps().length === 0) await new Promise((r) => setTimeout(r, 25));
+		assert.ok(temps().length > 0, "upload temp created before the drop");
+		req.destroy();
+		const goneBy = Date.now() + 30_000;
+		while (Date.now() < goneBy && temps().length > 0) await new Promise((r) => setTimeout(r, 25));
+		assert.deepEqual(temps(), [], "temp removed after abort");
+		assert.equal(existsSync(join(dir, "partial.bin")), false, "partial file never linked into place");
+	}
+	await abortedUpload("aborted-cl", { "content-length": "1000000" });
+	await abortedUpload("aborted-chunked", {});
 });
 
 test("upload takes the next free name when allowed to try more, and never overwrites", async () => {

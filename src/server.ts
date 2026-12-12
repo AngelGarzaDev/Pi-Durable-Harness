@@ -18,7 +18,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { loadConfig, readRunnerToken } from "./config.js";
+import { loadConfig, proxyClientKey, readRunnerToken } from "./config.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
 import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
@@ -510,13 +510,15 @@ const sessionCookie = (value: string, maxAge?: number) =>
 
 function clientKey(req: import("node:http").IncomingMessage): string {
 	// Behind a proxy every client shares the proxy's address, so the login/reauth limits would be one
-	// shared bucket (BUG-21). Only when TRUST_PROXY=1 was set at startup do we believe X-Forwarded-For.
-	if (config.trustProxy) {
-		const xff = req.headers["x-forwarded-for"];
-		const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
-		if (first && /^[0-9a-fA-F:.]+$/.test(first)) return first;
-	}
-	return req.socket.remoteAddress ?? "unknown";
+	// shared bucket (BUG-21). X-Forwarded-For is believed only when TRUST_PROXY=1 AND the direct peer is
+	// in TRUSTED_PROXY_CIDRS (Report 3 bug 5): with the app port published, trusting the header from any
+	// peer let a direct client rotate it and never share a bucket. Otherwise the socket IP is the key.
+	return proxyClientKey({
+		trustProxy: config.trustProxy,
+		trustedProxyCidrs: config.trustedProxyCidrs,
+		forwardedFor: req.headers["x-forwarded-for"],
+		peer: req.socket.remoteAddress,
+	});
 }
 
 // Browser-facing error: the full error goes to the log under a reference id; the client sees only the id.

@@ -40,8 +40,11 @@ what it pulls.
 
 ## Operator notes
 
-- The updater runs **on the host** with the stack's project name and env file, e.g.
-  production: `PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_TAG=stable scripts/update.sh`.
+- The updater runs **on the host** with the stack's project name and env file, and reads
+  `PDW_PROJECT`/`PDW_IMAGE_PREFIX`/`PDW_TAG` from that env file (refusing shell/env-file
+  disagreement), so the env file itself must carry the published prefix/tag — the local-build
+  `deploy/production.env` (`pi-durable-web`/`local`) is refused. Use a dedicated env file for
+  published updates, e.g. `PDW_ENV_FILE=.env.update scripts/update.sh` (see docs/PRODUCTION.md).
   Rehearse with `--dry-run` first; soak `main` on a dev slot before production (docs/UPGRADING.md).
 - Channels: `stable` moves only on `vX.Y.Z` releases; `main` moves on every merge to main
   (preview builds, for dev slots). There is no downgrade/major-jump planner any more — the

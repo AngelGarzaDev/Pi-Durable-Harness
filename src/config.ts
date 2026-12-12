@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { BlockList, isIP } from "node:net";
 
 // All runtime settings come from env vars. The API key is read from a file (Docker secret), never from an env var.
 export interface Config {
@@ -9,9 +10,13 @@ export interface Config {
 	gitSha: string;
 	host: string;
 	port: number;
-	// TRUST_PROXY=1: behind a reverse proxy, use the first X-Forwarded-For entry as the client address for
-	// login/reauth rate limits. Off by default (the proxy would otherwise let clients spoof their address).
+	// TRUST_PROXY=1: behind a reverse proxy, use the last X-Forwarded-For entry as the client address for
+	// login/reauth rate limits — but only when the direct peer is in trustedProxyCidrs (Report 3 bug 5:
+	// trusting X-Forwarded-For from any peer let a direct client mint a fresh login bucket per attempt by
+	// rotating the header). Off by default; with an empty TRUSTED_PROXY_CIDRS list no peer is trusted, so
+	// the socket IP is always the key (fail-safe shared bucket behind the proxy until configured).
 	trustProxy: boolean;
+	trustedProxyCidrs: TrustedProxyCidrs;
 	dataDir: string;
 	apiKeyFile: string;
 	// Optional Docker secrets for the other providers (files may be absent; browser-entered keys then apply).
@@ -36,6 +41,100 @@ function versionToken(value: string | undefined, fallback: string): string {
 	return v !== "" && !/\s/.test(v) ? v : fallback;
 }
 
+// The IPv4 address inside an IPv4-mapped IPv6 address (::ffff:a.b.c.d), or undefined. Socket peer
+// addresses arrive mapped on dual-stack listeners, and Node's BlockList matches an IPv4 address against
+// IPv6 rules too, so mapped peers are checked as IPv4 (same normalisation as runner/egress.ts mappedIPv4;
+// URL collapses the dotted form to hex groups, so handle that too).
+function mappedIPv4(address: string): string | undefined {
+	const dotted = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address);
+	if (dotted) return isIP(dotted[1]!) === 4 ? dotted[1] : undefined;
+	let host: string;
+	try {
+		host = new URL(`http://[${address}]/`).hostname.slice(1, -1);
+	} catch {
+		return undefined;
+	}
+	const m = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(host);
+	if (!m) return undefined;
+	const n = (parseInt(m[1]!, 16) * 65536 + parseInt(m[2]!, 16)) >>> 0;
+	return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
+}
+
+export interface TrustedProxyCidrs {
+	v4: BlockList;
+	v6: BlockList;
+}
+
+// TRUSTED_PROXY_CIDRS: comma-separated IPv4/IPv6 CIDRs or bare IPs (a bare IP is a /32 or /128).
+// Invalid entries are ignored, matching this file's silent-fallback style (versionToken above): a
+// mistyped entry must not widen trust, and an entirely invalid list just fails safe to "trust nobody".
+export function parseTrustedProxyCidrs(value: string | undefined): TrustedProxyCidrs {
+	const trusted: TrustedProxyCidrs = { v4: new BlockList(), v6: new BlockList() };
+	if (!value) return trusted;
+	for (const raw of value.split(",")) {
+		const entry = raw.trim();
+		if (!entry) continue;
+		const slash = entry.lastIndexOf("/");
+		let addr = slash >= 0 ? entry.slice(0, slash) : entry;
+		let prefixText = slash >= 0 ? entry.slice(slash + 1) : undefined;
+		let family = isIP(addr);
+		if (family === 0) continue;
+		let prefix: number;
+		if (prefixText === undefined) {
+			prefix = family === 4 ? 32 : 128;
+		} else {
+			if (!/^\d+$/.test(prefixText)) continue;
+			prefix = Number(prefixText);
+			if (prefix > (family === 4 ? 32 : 128)) continue;
+		}
+		if (family === 6) {
+			const v4 = mappedIPv4(addr);
+			if (v4) {
+				if (prefixText !== undefined && prefix < 96) continue;
+				addr = v4;
+				prefix = family === 6 && prefixText === undefined ? 32 : prefix - 96;
+				family = 4;
+			}
+		}
+		trusted[family === 4 ? "v4" : "v6"].addSubnet(addr, prefix, family === 4 ? "ipv4" : "ipv6");
+	}
+	return trusted;
+}
+
+// True only when the direct socket peer sits inside a configured trusted-proxy range. IPv4-mapped IPv6
+// peers are checked against the IPv4 ranges (see mappedIPv4).
+export function isTrustedProxyPeer(peer: string | undefined, trusted: TrustedProxyCidrs): boolean {
+	if (!peer) return false;
+	const family = isIP(peer);
+	if (family === 6) {
+		const v4 = mappedIPv4(peer);
+		if (v4) return trusted.v4.check(v4, "ipv4");
+		return trusted.v6.check(peer, "ipv6");
+	}
+	return family === 4 ? trusted.v4.check(peer, "ipv4") : false;
+}
+
+// The login/reauth rate-limit key: the LAST X-Forwarded-For entry only when TRUST_PROXY=1 AND the direct
+// peer is a trusted proxy. Last, not first: a reverse proxy APPENDS the address it saw to any client-
+// supplied XFF, so the rightmost entry is the one the trusted proxy itself wrote (a client-supplied first
+// entry would be spoofable through the proxy — Report 3 bug 5 follow-up from review). A proxy that replaces
+// the header sends a single entry, where last == first. Otherwise the socket peer address ("unknown" with
+// no peer). An empty trusted list therefore keeps every client on its socket IP. Pure, so the trust rules
+// are unit-testable without booting the server.
+export function proxyClientKey(input: {
+	trustProxy: boolean;
+	trustedProxyCidrs: TrustedProxyCidrs;
+	forwardedFor: string | string[] | undefined;
+	peer: string | undefined;
+}): string {
+	if (input.trustProxy && isTrustedProxyPeer(input.peer, input.trustedProxyCidrs)) {
+		const entries = (Array.isArray(input.forwardedFor) ? input.forwardedFor.join(",") : input.forwardedFor)?.split(",");
+		const last = entries?.[entries.length - 1]?.trim();
+		if (last && /^[0-9a-fA-F:.]+$/.test(last)) return last;
+	}
+	return input.peer ?? "unknown";
+}
+
 export function loadConfig(env = process.env): Config {
 	return {
 		version: versionToken(env.PDW_VERSION, "dev"),
@@ -43,6 +142,7 @@ export function loadConfig(env = process.env): Config {
 		host: env.HOST ?? "127.0.0.1",
 		port: Number(env.PORT ?? 8787),
 		trustProxy: env.TRUST_PROXY === "1",
+		trustedProxyCidrs: parseTrustedProxyCidrs(env.TRUSTED_PROXY_CIDRS),
 		dataDir: env.DATA_DIR ?? "./data",
 		apiKeyFile: env.ANTHROPIC_API_KEY_FILE ?? "/run/secrets/anthropic_api_key",
 		openaiApiKeyFile: env.OPENAI_API_KEY_FILE ?? "/run/secrets/openai_api_key",

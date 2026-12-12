@@ -11,7 +11,7 @@ import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from ".
 import { startEgressRelay } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
-import { STAGE_MAX_AGE_MS } from "./staging.js";
+import { STAGE_MAX_AGE_MS, UPLOAD_TMP_MAX_AGE_MS } from "./staging.js";
 import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "./file-worker-client.js";
 import { adoptPrivateFolder } from "./folder-adopt.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
@@ -210,8 +210,15 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 		return send(res, typeof begin.status === "number" ? begin.status : 500, begin.body ?? { ok: false, error: "upload failed" });
 	}
 	const uploadId = begin.uploadId;
+	// Expected length from content-length, when the client sent a numeric one (it may be absent for a
+	// chunked body, e.g. the app's streamed fetch). Checked against the received size at the end.
+	const rawLength = Array.isArray(req.headers["content-length"]) ? req.headers["content-length"][0] : req.headers["content-length"];
+	const expectedLength = rawLength !== undefined && rawLength.trim() !== "" && Number.isFinite(Number(rawLength)) ? Number(rawLength) : undefined;
 	let size = 0;
 	let tooLarge = false;
+	// Any stream/worker read error aborts the upload (bug 3): the partial temp is deleted and never
+	// linked into place, whatever the size. Too-large keeps its own 413 path and takes precedence.
+	let aborted = false;
 	try {
 		for await (const chunk of req) {
 			const buf = chunk as Buffer;
@@ -220,18 +227,28 @@ async function handleUpload(req: IncomingMessage, res: ServerResponse) {
 				tooLarge = true;
 				continue;
 			}
-			if (!tooLarge) {
+			if (!tooLarge && !aborted) {
 				const r = await callFileWorker(bind, "uploadChunk", { uploadId, dataB64: buf.toString("base64") });
 				if (r?.tooLarge) tooLarge = true;
+				else if (r?.status !== undefined || r?.ok === false || r?.error !== undefined) aborted = true;
 			}
 		}
 	} catch {
+		aborted = true;
 		tooLarge = size > UPLOAD_MAX_BYTES;
 	}
-	if (tooLarge) {
+	// A client that drops mid-body may end the stream without an iterator error: then the HTTP message is
+	// incomplete (req.complete false) and/or the received size disagrees with content-length.
+	if (!aborted && !tooLarge && (!req.complete || (expectedLength !== undefined && size !== expectedLength))) aborted = true;
+	if (tooLarge || aborted) {
 		// Clean up the temp file in the worker before replying (the old finally-cleanup guarantee, BUG-15).
 		await callFileWorker(bind, "uploadAbort", { uploadId }).catch(() => {});
-		return send(res, 413, { ok: false, error: "file too large" });
+		if (res.destroyed || res.writableEnded) return;
+		try {
+			return send(res, tooLarge ? 413 : 400, { ok: false, error: tooLarge ? "file too large" : "upload aborted" });
+		} catch {
+			return;
+		}
 	}
 	let end: any;
 	try {
@@ -564,7 +581,7 @@ function handleError(error: unknown, req: IncomingMessage, res: ServerResponse) 
 // Remove abandoned staging folders (a tab closed mid-upload) at start and then hourly, via the file
 // worker on the whole-workspace bind (Phase 5: the runner process does not touch workspace files itself).
 function sweepStagingViaWorker() {
-	void callFileWorker(wholeBind(), "sweep", { maxAgeMs: STAGE_MAX_AGE_MS }).catch(() => {});
+	void callFileWorker(wholeBind(), "sweep", { maxAgeMs: STAGE_MAX_AGE_MS, uploadMaxAgeMs: UPLOAD_TMP_MAX_AGE_MS }).catch(() => {});
 }
 sweepStagingViaWorker();
 setInterval(sweepStagingViaWorker, 60 * 60 * 1000).unref();
