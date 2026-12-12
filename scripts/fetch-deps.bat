@@ -19,6 +19,7 @@ if not exist "%DEPS%\reshade\include\reshade.hpp" (
 if not exist "%DEPS%\imgui\imgui.h" (
     echo Fetching Dear ImGui 1.92.5 ...
     git init --quiet "%DEPS%\imgui" || exit /b 1
+    git -C "%DEPS%\imgui" config core.longpaths true || exit /b 1
     git -C "%DEPS%\imgui" fetch --quiet --depth 1 https://github.com/ocornut/imgui.git 3912b3d9a9c1b3f17431aebafd86d2f40ee6e59c || exit /b 1
     git -C "%DEPS%\imgui" -c advice.detachedHead=false checkout --quiet FETCH_HEAD || exit /b 1
 )

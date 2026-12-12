@@ -2,6 +2,9 @@
 finals-reflex2/
 *.dll
 
+# Microsoft's shader compiler, as scripts\get-shader-compiler.cmd leaves it
+dxc/
+
 # Fetched third-party code (ReShade and ImGui headers, NGX SDK headers and import library)
 deps/
 
