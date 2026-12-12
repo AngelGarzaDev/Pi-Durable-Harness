@@ -6,6 +6,7 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
 import { parseGithubRepo } from "./github-read.js";
 import { noGrantMessage } from "./secret-grants.js";
+import { AGENT_BRANCH } from "../shared/git-branch.js";
 
 export const GITHUB_OPEN_TOOL = "github_open";
 export const OPEN_TITLE_LIMIT = 256;
@@ -28,7 +29,7 @@ export function checkOpenInput(input: OpenInput): string | undefined {
 	if (input.title.length > OPEN_TITLE_LIMIT) return `The title is longer than ${OPEN_TITLE_LIMIT} characters.`;
 	if ((input.body ?? "").length > OPEN_BODY_LIMIT) return `The body is longer than ${OPEN_BODY_LIMIT} characters.`;
 	if (input.kind === "pull") {
-		if (!input.head || !/^agent\/[a-z0-9]+(-[a-z0-9]+)+$/.test(input.head)) return "A pull request head must be an agent/<name>-<task> branch.";
+		if (!input.head || !AGENT_BRANCH.test(input.head)) return "A pull request head must be an agent/<name>-<task> branch.";
 		const base = input.base ?? "main";
 		if (base !== "main") return "A pull request base must be main.";
 	}

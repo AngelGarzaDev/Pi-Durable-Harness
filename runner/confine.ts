@@ -1,20 +1,10 @@
-// Per-chat confinement. A chat in folder F may only touch /workspace/F. A folder with the "orchestrator" switch
-// on may touch the whole workspace (its parent and all subdirectories). Pure functions, no I/O except the
-// symlink-aware check delegated to insideRoot.
+// Per-chat confinement enforcement on the runner. The folder-name pattern, the Scope shape and
+// validScope live in shared/confine.ts (one definition for app + runner); the symlink-aware path
+// checks below are runner-only because they delegate to insideRoot (runner/guard.ts).
 import { insideRoot } from "./guard.js";
+import { validScope, type Scope } from "../shared/confine.js";
 
-// `internet` (optional, absent = off) lets a sandboxed command reach the internet through the filtered proxy
-// (runner/egress.ts). It has no effect on an orchestrator, which is not sandboxed.
-export type Scope = { folder: string; orchestrator: boolean; internet?: boolean };
-
-// The folder name is a plain single name (same rule as the app). Anything else is refused.
-const FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-
-export function validScope(scope: unknown): scope is Scope {
-	if (!scope || typeof scope !== "object") return false;
-	const s = scope as Record<string, unknown>;
-	return typeof s.folder === "string" && FOLDER_RE.test(s.folder) && !s.folder.includes("..") && typeof s.orchestrator === "boolean" && (s.internet === undefined || typeof s.internet === "boolean");
-}
+export { validScope, type Scope };
 
 // The host directory a scope may reach: the folder itself, or the workspace root for an orchestrator.
 // `root` is the real (symlink-resolved) workspace directory. Returns undefined when the scope is invalid.

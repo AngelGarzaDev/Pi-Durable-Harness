@@ -120,6 +120,8 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 		// itself over SSH (src/ssh-exec.ts via PortalStore — the key and pinned host keys never leave the app),
 		// allowing the full 64MB bundle cap, far above ssh-exec's 512KB chat cap. `portalStore` is created
 		// below; this closure runs only on a later push, when it exists. Unknown hosts are refused by PortalStore.
+		// login:true is kept for the remote user's PATH; bundleCommandFor emits BUNDLE_START_MARKER before the
+		// base64 and parseBundleResult parses only after the last marker, so profile banner is discarded.
 		remoteBundle: async (host, path, branch) =>
 			fetchRemoteBundle(
 				remoteBundleExec((h, command, timeoutMs, maxOutputBytes) => portalStore.runExec(h, command, timeoutMs, { login: true, maxOutputBytes })),

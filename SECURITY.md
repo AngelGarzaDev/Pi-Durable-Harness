@@ -52,6 +52,8 @@ These are known and not fixed.
   let it do.
 - **Internet access can move data out.** The runner has no credentials, so the token cannot be sent out. A sandboxed
   chat with Internet on can still send its folder's files to any public host on ports 80/443. No domain allowlist is in place.
+- **Wide `EGRESS_ALLOW_CIDRS` ranges can expose the app to agents.** Ranges covering Docker networks (e.g.
+  `172.16.0.0/12`) let agents reach Caddy on 443, which proxies to the app; egress still only allows ports 80/443.
 
 ## Reporting a problem
 

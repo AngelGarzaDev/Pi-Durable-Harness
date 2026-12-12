@@ -9,5 +9,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["runner", "browser", "egress"]
+  "include": ["runner", "browser", "egress", "shared"]
 }

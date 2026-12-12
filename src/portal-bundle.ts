@@ -17,6 +17,12 @@ export const MAX_REMOTE_BUNDLE_OUTPUT_BYTES = 96 * 1024 * 1024;
 export const SSH_HOST_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 // How long the remote bundle command may run, seconds. The app-side MCP call waits a little longer (see harness.ts).
 export const REMOTE_BUNDLE_TIMEOUT_S = 240;
+// Start marker printed by bundleCommandFor immediately before the base64 payload. The bundle exec runs in a
+// login shell (harness.ts keeps login:true for the user's PATH), so anything ~/.bash_profile prints lands on
+// stdout ahead of the payload. parseBundleResult discards everything up to the LAST marker line and parses
+// only what follows it; without the marker it fails closed (see parseBundleResult). The underscores keep the
+// marker outside the base64 alphabet, so a stray copy in banner text cannot pass as payload.
+export const BUNDLE_START_MARKER = "__PDW_REMOTE_BUNDLE_START_7Q9X__";
 
 export type RemoteSource = { host: string; path: string };
 
@@ -50,7 +56,9 @@ export function remotePathArg(path: string): string {
 
 // One remote command: refuse a .git that is a file or symlink (the runner's BUG-03 rule — the bundle must come from
 // this checkout, not a gitdir pointer elsewhere), bundle the branch to a temp file with the runner's neutralised
-// git config, print it base64, and always clean up. The exit code is the git/base64 chain's, captured before rm.
+// git config, print the start marker then the bundle base64, and always clean up. The exit code is the
+// git/marker/base64 chain's, captured before rm. The marker is printed only on the success path, immediately
+// before base64, so profile banner printed by the login shell stays ahead of it and is discarded by the parser.
 export function bundleCommandFor(path: string, branch: string): string {
 	const dir = remotePathArg(path);
 	const gitDir = `${dir}/.git`;
@@ -58,13 +66,15 @@ export function bundleCommandFor(path: string, branch: string): string {
 		"core.fsmonitor=", "core.hooksPath=/dev/null", "core.sshCommand=", "core.gitProxy=",
 		"core.pager=cat", "credential.helper=", "core.askPass=",
 	].map((c) => `-c ${c}`).join(" ");
-	return `tmp=$(mktemp) && test -d ${gitDir} && test ! -L ${gitDir} && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C ${dir} ${neutralised} bundle create "$tmp" ${shellQuote(`refs/heads/${branch}`)} && base64 "$tmp"; rc=$?; rm -f "$tmp"; exit $rc`;
+	return `tmp=$(mktemp) && test -d ${gitDir} && test ! -L ${gitDir} && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C ${dir} ${neutralised} bundle create "$tmp" ${shellQuote(`refs/heads/${branch}`)} && printf '%s\\n' '${BUNDLE_START_MARKER}' && base64 "$tmp"; rc=$?; rm -f "$tmp"; exit $rc`;
 }
 
 // The in-app SSH exec answers (for one host, one command) with stdout/stderr/exit code like the old portal
 // dict; remoteBundleExec below renders that shape as JSON text so parseBundleResult handles both that and a
-// raw stdout reply. Anything that is not clean base64 of a bundle is refused here, and the caller
-// (git-push.ts) still runs git bundle list-heads/verify over the bytes before anything is proposed.
+// raw stdout reply. The payload is taken only from after the LAST BUNDLE_START_MARKER (emitted by
+// bundleCommandFor ahead of the base64), so a chatty login-shell profile banner — even base64-looking lines —
+// before the marker is discarded; banner AFTER the marker still fails the strict base64 check, and a missing
+// marker fails closed. The caller (git-push.ts) still runs git bundle list-heads/verify over the bytes.
 export function parseBundleResult(text: string, isError: boolean, maxBytes: number = MAX_REMOTE_BUNDLE_BYTES): Buffer {
 	const fail = (why: string): never => {
 		throw new Error(why);
@@ -84,8 +94,11 @@ export function parseBundleResult(text: string, isError: boolean, maxBytes: numb
 		if (error instanceof Error && /^(Bundling|SSH exec)/.test(error.message)) throw error;
 		// Not JSON: fall through with the raw text as the payload.
 	}
-	const compact = payload.replace(/\s+/g, "");
-	if (!compact) fail("The remote host returned no bundle. The checkout may have no real .git directory at that path, or the branch may not exist there.");
+	if (!payload.trim()) fail("The remote host returned no bundle. The checkout may have no real .git directory at that path, or the branch may not exist there.");
+	const markerAt = payload.lastIndexOf(BUNDLE_START_MARKER);
+	if (markerAt < 0) fail("The remote host returned no bundle start marker, so its output is not trusted as base64 bundle data (a chatty login shell may have printed ahead of the payload).");
+	const compact = payload.slice(markerAt + BUNDLE_START_MARKER.length).replace(/\s+/g, "");
+	if (!compact) fail("The remote host returned no bundle after the start marker. The checkout may have no real .git directory at that path, or the branch may not exist there.");
 	if (!/^[A-Za-z0-9+/]*={0,2}$/.test(compact) || compact.length % 4 === 1) fail("The remote host returned something that is not base64 bundle data.");
 	const bytes = Buffer.from(compact.padEnd(Math.ceil(compact.length / 4) * 4, "="), "base64");
 	if (bytes.byteLength > maxBytes) fail(`The bundle is ${bytes.byteLength} bytes, over the ${maxBytes}-byte limit for fetching over SSH. Push this branch from the local workspace instead, or split the work.`);
