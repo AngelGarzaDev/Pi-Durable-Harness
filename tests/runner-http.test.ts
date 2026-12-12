@@ -145,14 +145,21 @@ test("upload aborted mid-stream leaves no final file and no temp (bug 3)", { ski
 		const dir = join(workspace, folder);
 		mkdirSync(dir, { recursive: true });
 		const temps = () => readdirSync(dir).filter((f) => f.startsWith(".upload-"));
+		// Warm this folder's file worker with a completed upload first: a cold bwrap worker spawn for a
+		// brand-new bind can take >10s under full-suite load on the htpc gate, which would time out the
+		// temp poll below before the upload even begins.
+		const warm = await up(`/workspace/${folder}/warm.bin`, 1, "x");
+		assert.equal(warm.status, 200, "warm-up upload completes");
 		const req = request(`${BASE}/v1/upload`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-upload-path": `/workspace/${folder}/partial.bin`, "x-upload-tries": "1", ...headers } }, (res) => res.resume());
 		req.on("error", () => {}); // destroying our own socket below surfaces here
+		req.flushHeaders();
 		req.write(Buffer.alloc(8192, 9));
-		const deadline = Date.now() + 10_000;
+		const deadline = Date.now() + 30_000;
 		while (Date.now() < deadline && temps().length === 0) await new Promise((r) => setTimeout(r, 25));
 		assert.ok(temps().length > 0, "upload temp created before the drop");
 		req.destroy();
-		while (Date.now() < deadline && temps().length > 0) await new Promise((r) => setTimeout(r, 25));
+		const goneBy = Date.now() + 30_000;
+		while (Date.now() < goneBy && temps().length > 0) await new Promise((r) => setTimeout(r, 25));
 		assert.deepEqual(temps(), [], "temp removed after abort");
 		assert.equal(existsSync(join(dir, "partial.bin")), false, "partial file never linked into place");
 	}
