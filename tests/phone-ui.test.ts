@@ -75,21 +75,20 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 	]) {
 		assert.ok(tallSelectors.includes(sel), `${sel} has min-height: 44px at <=760px`);
 	}
-	// Folder pin/gear/plus share .folder-plus in app.js, and the pinned-folder
-	// move arrows carry it too — the plus rule must exclude .folder-move.
+	// Folder pin/gear/plus share .folder-plus in app.js.
 	assert.ok(
-		tallSelectors.includes("#chats button.folder-plus:not(.folder-move)"),
-		"folder pin/gear/plus (via .folder-plus) are 44px, with .folder-move excluded",
+		tallSelectors.includes("#chats button.folder-plus"),
+		"folder pin/gear/plus are 44px via .folder-plus",
 	);
 	// 44px exists only inside the last 760px block: the grouped rule + chat-del.
 	assert.equal([...css.matchAll(/min-height:\s*44px/g)].length, 2, "no 44px sizing outside the phone block");
 });
 
 test("the recorded exceptions carry no 44px sizing in the last 760px block", () => {
-	// Strip :not(...) first: the exclusions name .folder-move/.linkish only to
-	// keep them out, so judge what each selector actually targets.
+	// Strip :not(...) first: the exclusion names .linkish only to
+	// keep it out, so judge what each selector actually targets.
 	const targets = tallSelectors.map((s) => s.replace(/:not\([^)]*\)/g, "")).join("\n");
-	for (const exception of [".folder-move", ".entry-actions", ".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
+	for (const exception of [".entry-actions", ".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
 		assert.ok(!targets.includes(exception), `${exception} is not a 44px target`);
 	}
 });
