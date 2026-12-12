@@ -7,8 +7,8 @@ appears as one model. The Extended OpenAI Conversation integration (installed fr
 
 | Environment | Base URL | Notes |
 |---|---|---|
-| Production | `http://<host-ip>:8790/v1` | Local network only, plain HTTP |
-| Development | `http://127.0.0.1:8787/v1` | This host only |
+| Production (canonical) | `http://127.0.0.1:8787/v1` | Canonical production `pi-durable-web` on 8787; this host only as written |
+| Production-shaped stack | `http://<host-ip>:8790/v1` | Production-shaped `pi-durable-prod` on 8790; local network only, plain HTTP |
 
 Plain HTTP means the API key and the conversation cross the network unencrypted. Use the endpoint only on your home
 network.
@@ -16,7 +16,7 @@ network.
 ## Authentication
 
 - Send `Authorization: Bearer <key>`. Cookies are not accepted on this API.
-- Create keys in the web app, under global settings, in the Home Assistant voice keys section. A key is shown once,
+- Create keys in the web app, under Settings → Voice and Home Assistant, in the Home Assistant keys section. A key is shown once,
   so copy it then.
 - Keys are stored as hashes in `api-keys.json`. Revoking a key takes effect on the next request, which then returns 401.
 
@@ -31,7 +31,7 @@ network.
 
 By default a voice chat is chat only: the agent gets no runner tools (`read`, `write`, `edit`, `bash`).
 
-To allow tools, turn on **Voice requests may use this folder's tools** in the folder settings. With this on, a spoken
+To allow tools, turn on **Voice requests (Home Assistant) may use this folder's tools** in Settings → Folders (the folder's voice toggle). With this on, a spoken
 request can change files or run commands in that folder. Turn it on only for folders you are comfortable with.
 
 ## Responses

@@ -14,7 +14,7 @@ Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable) 
 [![Node](https://img.shields.io/badge/Node-%E2%89%A522.19%20(dev)-green)](package.json)
 [![Pi Durable](https://img.shields.io/badge/Pi_Durable-1.9.1-orange)](https://www.npmjs.com/package/@earendil-works/pi-durable)
 
-**Docker · four containers · multi-provider models · MCP tools · folder confinement · no keys in the runner**
+**Docker · always-on app/runner/egress plus profile-gated browser/runner-android/caddy · multi-provider models · MCP tools · folder confinement · no keys in the runner**
 
 ## Features
 
@@ -631,7 +631,7 @@ browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶
 | Service | Location | Holds |
 |---|---|---|
 | `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage (`node:sqlite`), the Home Assistant API, web MCP server definitions. Holds the Anthropic key, app token, runner/master tokens, the SSH key (encrypted secret store) and host pins (`ssh/hosts.json`). |
-| `runner` | `runner/` | Shell and file tools inside `/workspace`, REA, sandboxing, stdio MCP servers (including built-in web search/fetch). Holds the runner and browser tokens only — no API keys. |
+| `runner` | `runner/` | Shell and file tools inside `/workspace`, REA, sandboxing, stdio MCP servers (including built-in web search/fetch, defined in `src/web-search.ts` and run in the runner sandbox). Holds the runner and browser tokens only — no API keys. |
 | `egress` | `egress/` | The filtered egress proxy: only public addresses on ports 80/443 (plus `EGRESS_ALLOW_CIDRS` ranges) for sandboxed bash and the browser. Holds no credentials and no workspace volume. |
 | `browser` | `browser/`, `runner/browser.ts` | Chromium driven by agent-browser, one session per chat. Holds the browser token only; no workspace volume. |
 
@@ -641,7 +641,7 @@ Every chat's bash (and stdio MCP servers) additionally get a bubblewrap sandbox:
 see only their folder bound in, workspace-scope chats see the whole workspace — always at
 `/workspace` or `/workspace/<folder>`, with read-only system paths.
 
-All four containers run as your user ID and group ID (from `.env`, default 1000 — run
+The containers — always-on `app`/`runner`/`egress` plus profile-gated `browser`/`runner-android`/`caddy` — run as your user ID and group ID (from `.env`, default 1000 — run
 `setup-secrets.sh` as yourself so the mode-600 secret files stay readable). Compose runs them
 with a read-only root filesystem, no Linux capabilities and `no-new-privileges`, plus a writable
 tmpfs `/tmp` (the browser also gets `/dev/shm`). The one exception: the runner adds the shipped

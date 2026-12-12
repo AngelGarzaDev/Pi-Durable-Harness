@@ -115,8 +115,9 @@ either way.
 
 Production is the Compose project `pi-durable-web` on port 8787 (per AGENTS.md: the user's live instance,
 the session this chat runs in). The user deploys it by hand; agents never deploy, restart or otherwise touch it.
-There is no separate production copy or runbook to upgrade — earlier `deploy/production` (8790) instructions are
-superseded by this definition.
+There is also a separate production-shaped stack: Compose project `pi-durable-prod` on port 8790, run from the
+same `compose.yaml` with `deploy/production.env` (deploy via `deploy/production/deploy.sh`; see
+[docs/PRODUCTION.md](PRODUCTION.md)). Both stacks are owner-deployed; agents never touch either.
 
 ### 5. Check and start
 
