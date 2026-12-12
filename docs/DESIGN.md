@@ -21,19 +21,20 @@ Non-goals: multi-user accounts, and mobile layout polish.
 
 Each decision is stated with its reason.
 
-- **Model provider: Claude through the Anthropic API.** The app uses pi-ai's `anthropicProvider()`. The default
-  model is `claude-haiku-5-5` (set with `ANTHROPIC_MODEL`).
-- **Credentials: an Anthropic API key read from a Docker secret file.** The key is read once at startup by
-  `readApiKey` in `src/config.ts`, which requires the `sk-ant-` prefix. It is never an environment variable and
-  never logged. A key saved in the browser is stored in `credentials.json` in the data volume (mode 600) and takes
-  precedence over the Docker secret. A Claude Pro/Max OAuth login was considered and not used. Pi's own
-  `~/.pi/agent/auth.json` must not be shared with a second client, because two clients rotating one refresh
-  token can break each other.
+- **Model providers: multi-provider via pi-ai** (Anthropic, OpenAI, Meta and others; `src/harness.ts` registers
+  e.g. `anthropicProvider()`, `openaiProvider()` and `metaProvider()`). The default model is `claude-haiku-5-5`
+  (set with `ANTHROPIC_MODEL`).
+- **Credentials: provider keys live in the encrypted secret store** (`master_key` mandatory; see README).
+  The Anthropic key from a Docker secret file is one credential path: it is read once at startup by
+  `readApiKey` in `src/config.ts` (scoped to the Anthropic path), which requires the `sk-ant-` prefix. It is
+  never an environment variable and never logged. A Claude Pro/Max OAuth login was considered and not used.
+  Pi's own `~/.pi/agent/auth.json` must not be shared with a second client, because two clients rotating one
+  refresh token can break each other.
 - **Tools: `read`, `write`, `edit` and `bash`** from `@earendil-works/pi-durable/tools`. They run only in the
   `runner` container, which mounts only the `workspace` volume. The Docker socket and host paths are not mounted.
-- **Runner internet access is on by default** (`egress` network). The model needs to fetch pages and install
-  packages. Removing `egress` turns it off. The trade-off is listed under Accepted risks in
-  [SECURITY.md](../SECURITY.md).
+- **Runner internet access is OFF by default.** Sandboxed bash has no network unless the folder's internet
+  switch is on, in which case it goes through the `egress` proxy container (see Per-folder confinement).
+  The trade-off is listed under Accepted risks in [SECURITY.md](../SECURITY.md).
 - **Front end: plain HTML and JavaScript in `public/`, with no build step.** This keeps the dependency count low.
   React was considered for a richer UI later and has not been started.
 - **Transport: WebSocket for the live view.** The server pushes the full conversation view on each change. The
@@ -44,8 +45,9 @@ Each decision is stated with its reason.
 - **Network exposure: plain HTTP on all host interfaces by default**, so devices on the LAN can reach it.
   `APP_BIND=127.0.0.1` restricts it to localhost. The app is not meant for the internet.
 - **Production: Compose project `pi-durable-web` on port 8787** (per AGENTS.md: the user's live
-  instance, owner deploys by hand; agents never touch it). Development and test stacks use other
-  projects and ports.
+  instance, owner deploys by hand; agents never touch it). A second, production-shaped stack
+  `pi-durable-prod` on port 8790 (`deploy/production.env`, see [PRODUCTION.md](PRODUCTION.md)) is likewise
+  owner-deployed and never touched by agents. Development and test stacks use other projects and ports.
 - **Pinned versions.** The `@earendil-works/*` family (`pi-durable`, `pi-ai`, `chord`, `pi-mcp`, plus the
   directly-imported `pi-schema`) moves in lockstep — the packages pin each other exactly, so partial bumps
   conflict (1.6.0 → 1.9.0 in PR #149, 1.9.0 → 1.9.1 on `agent/a-pi-deps-extensions-audit`). Pi Durable is
@@ -65,6 +67,9 @@ browser (public/)  --WebSocket / HTTP-->  app container (src/)
                                               |  bearer token
                                               v
                                           runner container (runner/)  -->  /workspace (volume)
+                                              | \
+                                              |  +--> egress container (filtered proxy)  --> web
+                                              |        (browser profile service also proxies via egress)
                                               |
                                           SQLite in DATA_DIR (volume app-data)
 ```
@@ -92,7 +97,7 @@ Requirements:
 2. No process runs as root.
 3. The agent can only touch its workspace directory.
 
-Design: two containers, split by trust.
+Design: `app` + `runner` core, split by trust, plus the `egress` proxy and profile-gated `browser`, `runner-android` and `caddy` services (see `compose.yaml`).
 
 - **`app` container.** Runs the Pi Durable harness, the web UI, sign-in and model calls. Holds the Anthropic key and
   the app token. Has no shell tools and no workspace write access.
@@ -187,7 +192,7 @@ Done:
 - Folder uploads, with all-or-nothing staging (see [README](../README.md#folders-and-uploads)).
 - Keep going: a per-chat loop that continues until the answer ends with `DONE`.
 - Answer review: an optional second model check per chat, with at most one retry.
-- Web search through the `pi-web-access` package, inside the app container.
+- Web search/fetch through the `pi-web-access` package: defined in `src/web-search.ts`, executed in the runner sandbox (not in the app container).
 - REA (`rea-agents@7.0.0`, `src/rea.ts`): static JavaScript/Electron analysis as a runner stdio MCP server named `rea`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool JS allowlist of 274 (CLI-only `analyze`/`capabilities` are not MCP tools and are not listed), 10-min per-call timeout, `HOME=/tmp/rea-home`, no internet. Evidence ids render as a transcript badge.
 - Android (`iksnerd/adb-mcp@0.25.0`, `src/android.ts`): Gradle build/test as a runner stdio MCP server named `android`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool Gradle allowlist of the 81 tools adb-mcp advertises (device/emulator/ADB tools excluded — v1 is build-only), 10-min per-call timeout, `HOME=/tmp/android-home`, `ANDROID_HOME=/usr/lib/android-sdk` (JDK 17 + SDK pinned in the runner image), internet on for Gradle dependency downloads. Trust boundary: a Gradle build runs the project's build scripts and downloads dependencies, so only enable it for projects you trust to build.
 - MCP servers from `DATA_DIR/mcp.json`. Local programs run in the runner. Remote URLs are reached from the app.
@@ -209,9 +214,9 @@ Known gaps:
    group. Podman is installed on the development host. Not yet chosen.
 2. **Notice for the turn limit in the browser.** Planned. See Known gaps.
 
-## Planned: approval-gated git push
+## Approval-gated git push
 
-Status: design only, not built. The app is reachable only on the LAN.
+Status: implemented (`src/git-push.ts`, `src/push-approval.ts`, wired in `src/harness.ts`). The app is reachable only on the LAN.
 
 - The runner gets a `git_push` tool and never sees a credential. It runs `git bundle create` over the requested refs in
   `/workspace`, and sends the bundle to the app over the internal `tools` network.
@@ -253,12 +258,14 @@ Implemented in `src/review.ts`, with `src/keep-going-hook.ts` as the hook point.
 - At most one retry per user message. The retry is not reviewed again. Reviewer tokens count toward cost, and
   `maxTurns` still applies.
 
-## Planned: per-project secret grants (user m01438)
+## Per-project secret grants (user m01438) — implemented
+
+Status: implemented (`src/secret-grants.ts`; re-auth + audit enforced when grants change). The conversation-id question below is resolved: tools get the folder via `api.conversationId` (see "Decided" section).
 - Secrets stay one global list (src/secret-store.ts). "Project" means a chat folder (/workspace/<name>, src/chat-folder.ts).
 - A grant is (folder, secret name). New folders get no grants. Stored in DATA_DIR/secret-grants.json as { [folder]: string[] }.
 - Changing a grant is security-relevant: it needs the same 5-minute app-token re-auth as secret edits, and it is audited (auditSecret, action "grant" / "revoke").
 - The Secrets panel gets a folder picker; the list shows each secret with a checkbox for that folder.
-- Enforcement today: only app-side use exists (git push, github_repo_token). The push tool must check the grant for the chat's folder. Open: tool execute context does not carry the conversation id yet; needs a way to find it (pi-durable context API, or a per-chat tool instance).
+- Enforcement: only app-side use exists (git push, github_repo_token). The push tool checks the grant for the chat's folder, resolved via `api.conversationId` -> chat folder.
 - Decided no (user, 2026-12-05): granted secrets are NOT exposed to bash tool runs. Nothing currently depends on it; the secrets panel grants do not reach bash. Revisit only with a new explicit decision.
 - Previously: exposing granted secrets to bash tool runs (as env vars). Any granted secret would then be readable by the model via its own commands, so this is opt-in only if the user confirms.
 

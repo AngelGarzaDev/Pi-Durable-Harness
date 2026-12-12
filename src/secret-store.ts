@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Encrypted secret store (docs/DESIGN.md, "Plan: approval-gated push and GUI secrets").
+// Encrypted secret store (docs/DESIGN.md, "Approval-gated git push" / "Per-project secret grants").
 // Values are AES-256-GCM encrypted with a 32-byte master key read from a host file. Each value's name is bound in as
 // additional authenticated data, so a ciphertext cannot be moved under another name. The file never holds plaintext
 // and nothing in this module returns a value except `read`, which only server-side code may call.

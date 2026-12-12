@@ -1,17 +1,17 @@
 # Workflow for several agents on one repo
 
-Agents: `agent_a` (this checkout, /var/home/angel/Pi/durable-web, decided by the user 2026-11-28).
+Agents: each agent works in its own checkout (for example `agent_a` in `/workspace/durable-web-a`; the historical `/var/home/angel/Pi/durable-web` checkout path is superseded by the per-agent checkouts).
 Other agents must name themselves in commits and PLAN claims (see below).
 
 ## Autonomy (user m00159)
-Once the user approves a multi-step PLAN, finish every step before pausing. Pause only for failures you cannot fix in three attempts, unexpected issues that need the user, or items under STATE.md "Needs you". Report at the end or when pausing.
+Once the user approves a multi-step PLAN, finish every step before pausing. Pause only for failures you cannot fix in three attempts, unexpected issues that need the user, or items under STATE.md "Known / needs user". Report at the end or when pausing.
 
 ## Rules
 1. One working tree per agent. Do not share a checkout.
 2. Work on a branch `agent/<agent>-<task>` (for example `agent/a-steer-test`). Never commit directly to `main`.
 3. Before starting, claim the PLAN item: change `[ ]` to `[~] <agent> <branch>` in docs/PLAN.md and push that commit.
 4. Keep commits small. Rebase on `origin/main` before pushing (`git fetch && git rebase origin/main`).
-5. Before merging: `npm run typecheck && npm test` must pass on the rebased branch.
+5. Before merging: `npm run typecheck && npm test` must pass on the rebased branch. Recorded exception: in a chat container without `/proc` the pinned typecheck (tsgo) panics locally; there the authoritative verification is a fresh clone in Docker `node:24` (htpc/truenas) — see docs/STATE.md "How to run / test". Local targeted test runs still count as a local gate, never as the authoritative full run.
 6. `main` is protected by the GitHub ruleset `protect-main` (active since 2026-11-28): direct pushes, force-pushes and deletions are refused, and changes need a pull request. Do not try to push to `main`. Steps: (a) rebase on `origin/main`, run `npm run typecheck && npm test`; (b) push `agent/<agent>-<task>`; (c) once the tests pass, open a pull request from that branch into `main` without asking first (user m02057); (d) the agent that opened the PR merges it itself once the tests pass (user m02072). Merge with a merge commit, not a force push. Never open or merge a PR for untested work.
 7. Never force-push `main` or any branch another agent may use. If a push is rejected, fetch, rebase, retest. Do not overwrite.
 8. Deploys (dev and prod) run from `main` only.
@@ -24,7 +24,7 @@ Once the user approves a multi-step PLAN, finish every step before pausing. Paus
 A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The non-fast-forward rejection cost a rebase. Branches keep each agent's unfinished work from landing on `main` by accident.
 
 ## Open
-- Pull requests: the github_open tool is not required. PRs are opened and merged through the GitHub API with the push token. Used for PRs #1-#3, #12 and #13 (docs/NOTES.md). The owner merged its own PRs without a separate approval, so the ruleset allows this.
+- Pull requests (historical, superseded by "Unattended mode" below): early PRs (#1-#3, #12, #13) were opened/merged through the GitHub API with the push token without the github_open tool. Current practice: open via `github_open`, merge own PR after tests pass (see below).
 - Origin of `d74b4d0`: closed. The user decided the author does not matter. The commit is on `main` as a direct push, before the PR history. No action needed.
 - Branch names: this checkout uses `agent/a-portal-mcp` (rule 2 pattern is `agent/<agent>-<task>`; the agent name here is `a`).
 

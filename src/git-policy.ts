@@ -1,4 +1,4 @@
-// Policy for the approval-gated push (docs/DESIGN.md "Planned: approval-gated git push"). Pure functions, so the rules
+// Policy for the approval-gated push (docs/DESIGN.md "Approval-gated git push"). Pure functions, so the rules
 // are tested without git or the network. The push service (src/git-push.ts) applies them to real bundles.
 export const PUSH_BRANCH = "main";
 // Agent branches: agent/<name>-<task>, for review before a merge to main (docs/WORKFLOW.md). The runner has the same rule
