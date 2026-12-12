@@ -17,6 +17,7 @@ import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, sett
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
+import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage } from "./steer-view.js";
@@ -75,6 +76,10 @@ function setStatus(text) {
 	brandDot.title = text;
 }
 const titleEl = document.getElementById("title");
+const BASE_TITLE = document.title.trim() || "Pi Durable";
+let tabOpenWorking;
+let tabOpenEntry;
+let tabOpenConvId = null;
 // Chat panel drawer (Phase 4): a body-level aside after #main, outside #top, so focus mode (which
 // hides #top) never leaves it stranded — entering focus mode closes it instead (applyFocusMode).
 // Defined here, before the focus-mode wiring below, so the on-load applyFocusMode(savedFocusMode,
@@ -1045,12 +1050,47 @@ try {
 	if (savedUnread && typeof savedUnread === "object" && !Array.isArray(savedUnread)) unreadById = savedUnread;
 } catch { unreadById = {}; }
 function saveUnread() { try { localStorage.setItem(unreadKey, JSON.stringify(unreadById)); } catch { /* storage may be blocked; the dot still shows this session */ } }
+// Browser-tab indicator (TAB): the tab title and favicon reflect the global working/attention maps
+// (attention > working > idle), with the open chat's latest view as a replace-not-add overlay so it
+// is never counted twice. BASE_TITLE was captured once at load; the title is only written here.
+let tabIconEl = null;
+let tabIconHref = "";
+function updateTabIndicator() {
+	// The server sends a chat's initial view BEFORE its open message, so the stored overlay is
+	// tagged with its conversation id and only applied while it is still the open chat; before
+	// that, the global maps (derived from the same live doc) carry the tab state.
+	const overlayForOpen = tabOpenConvId !== null && openId !== null && String(tabOpenConvId) === String(openId);
+	const state = tabActivityState({
+		workingById,
+		attentionById,
+		openId,
+		openWorking: overlayForOpen ? tabOpenWorking : undefined,
+		openEntry: overlayForOpen ? tabOpenEntry : undefined,
+	});
+	document.title = tabTitle(state, BASE_TITLE);
+	if (!tabIconEl) {
+		tabIconEl = document.querySelector('link[rel="icon"]');
+		if (!tabIconEl) {
+			tabIconEl = document.createElement("link");
+			tabIconEl.rel = "icon";
+			tabIconEl.type = "image/svg+xml";
+			document.head.appendChild(tabIconEl);
+		}
+	}
+	const href = iconHref(state.kind);
+	if (href !== tabIconHref) {
+		tabIconHref = href;
+		tabIconEl.href = href;
+	}
+}
+updateTabIndicator();
 // Adopt a new working map: any chat that just stopped working and is not open becomes unread.
 function noteWorkingMap(nextById) {
 	const newlyUnread = unreadIdsFromWorkingFlip(workingById, nextById, openId);
 	for (const id of newlyUnread) unreadById[id] = true;
 	if (newlyUnread.length) saveUnread();
 	workingById = nextById ?? {};
+	updateTabIndicator();
 }
 // Adopt a new attention map: notify for newly pending items in background chats (QN1; the open chat
 // is handled by notifyPending on its view stream), then let renderChats show the blinking dots.
@@ -1059,6 +1099,7 @@ function noteAttentionMap(next) {
 	const wasOpenId = attentionOpenId;
 	attentionOpenId = openId;
 	attentionById = next && typeof next === "object" && !Array.isArray(next) ? next : {};
+	updateTabIndicator();
 	const live = liveKeys(lastQuestions, lastPushes);
 	for (const k of attentionLiveKeys(attentionById)) live.add(k);
 	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
@@ -1484,6 +1525,10 @@ function handleMessage(e) {
 		renderQuestions(lastQuestions);
 		lastPushes = msg.pushes ?? [];
 		renderPushes(lastPushes);
+		tabOpenConvId = msg.conversationId;
+		tabOpenWorking = msg.working ?? null;
+		tabOpenEntry = { questions: lastQuestions, pushes: lastPushes };
+		updateTabIndicator();
 		lastQueued = msg.queued ?? [];
 		renderQueued(lastQueued);
 		renderSubagents(msg.subagents ?? []);
@@ -1521,6 +1566,7 @@ function handleMessage(e) {
 		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
+		updateTabIndicator(); // a stored view-before-open overlay now applies to this chat (TAB review fix)
 		// Branch-entry/elapsed state intentionally NOT reset here: the server sends the initial view
 		// before open, and the view handler resets both on conversation change (see resetWorkingTimer).
 		refreshDeleteChatBtn();
