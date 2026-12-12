@@ -185,21 +185,15 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--surface
 #chats .folder-row.dragging { opacity: .45; }
 #chats .folder-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
 #chats .folder-row:active { cursor: grabbing; }
-/* Folder pin button (restored 2026-12-11) and the up/down arrows on pinned folders: monochrome
+/* Folder pin button (restored 2026-12-11): monochrome
    pushpin in currentColor like the gear/+ glyphs; ".on" marks a pinned folder. */
 #chats button.folder-pin svg { width: 1em; height: 1em; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #chats button.folder-pin.on { color: var(--text); background: var(--surface-2); border-color: var(--line); }
-#chats .folder-moves { display: inline-flex; flex-direction: column; flex: 0 0 auto; }
-#chats button.folder-move { width: 1.2rem; height: .95rem; padding: 0; font-size: .55rem; line-height: 1; border: 0; background: none; color: var(--muted); }
-#chats button.folder-move:hover:not(:disabled) { color: var(--text); }
-#chats button.folder-move:disabled { opacity: .25; }
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
-#chats .grant-badge { flex: 0 0 auto; font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: auto; }
-/* margin-left:auto pushes the GitHub badge to the folder button's right edge;
-   the folder name (flex: 0 1 auto above) and the activity dot after it keep
-   their places at the left */
+#chats .grant-badge { flex: 0 0 auto; font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
+/* margin-left:.3rem sits the GitHub badge right after the folder name/activity dot, not at the button's right edge */
 #chats button.chat.child { padding-left: 1.5rem; font-size: .9rem; color: var(--muted); }
 #chats .chat-row { display: flex; align-items: center; gap: .1rem; }
 /* the title sizes to its text, so the × sits right after the text, not at the row edge */
@@ -297,7 +291,7 @@ body.focus-mode #main { --col: 64rem; }
 html:not(.voice-on) #chatpanel .voicectl { display: none; }
 #instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
 #instrform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-#instrtext { width: 100%; min-height: 4.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#instrtext { width: 100%; min-height: 12rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 #instrtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 #instrform .row { display: flex; align-items: center; gap: .5rem; }
 #instrform button { padding: .3rem .7rem; font-size: .85rem; }
@@ -563,7 +557,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #actions { margin-bottom: calc(.7rem + env(safe-area-inset-bottom)); }
   #top .ghost, #chatsbtn, #chatsclose, #chatsearch, #newfolder, #new, #notifybar button,
   #chats button.chat, #chats button.folder, #chats button.chat-more,
-  #chats button.folder-pin, #chats button.folder-gear, #chats button.folder-plus:not(.folder-move),
+  #chats button.folder-pin, #chats button.folder-gear, #chats button.folder-plus,
   #sidefoot #globalbtn, #f button, .chips .chip, #dock button, .settings-nav button:not(.linkish),
   .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
   .run-summary, details.tool > summary, details.event-pill > summary { min-height: 44px; }
