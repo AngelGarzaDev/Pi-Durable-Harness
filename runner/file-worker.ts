@@ -17,7 +17,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ExecutionError, FileError, type BinaryReader, type Result } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { hasSymlinkComponent } from "./guard.js";
-import { commitStaged, discardStaged, sweepStaging } from "./staging.js";
+import { commitStaged, discardStaged, sweepStaging, sweepUploadTemps, UPLOAD_TMP_MAX_AGE_MS } from "./staging.js";
 import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
 import { repoGitDirOk } from "./git-bundle.js";
@@ -122,7 +122,12 @@ async function dispatch(req: any): Promise<any> {
 		case "folderDelete": return deleteWorkspaceFolder(MOUNT, req.folder);
 		case "folderRename": return renameWorkspaceFolder(MOUNT, req.folder, req.newFolder);
 		case "repoOk": return { ok: repoGitDirOk(MOUNT) };
-		case "sweep": return { removed: sweepStaging(MOUNT, Date.now(), req.maxAgeMs) };
+		case "sweep": {
+			// Staging folders plus orphan .upload-* temps (worker crashed/idled out mid-upload, bug 14). The
+			// upload threshold defaults to UPLOAD_TMP_MAX_AGE_MS; the runner passes it explicitly.
+			const now = Date.now();
+			return { removed: sweepStaging(MOUNT, now, req.maxAgeMs) + sweepUploadTemps(MOUNT, now, req.uploadMaxAgeMs ?? UPLOAD_TMP_MAX_AGE_MS) };
+		}
 		case "uploadBegin": {
 			const path = String(req.path);
 			const dir = dirname(path);

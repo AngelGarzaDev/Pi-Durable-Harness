@@ -25,11 +25,15 @@ Deploying a committed change (refuses a dirty tree, health-checks after):
 deploy/production/deploy.sh
 ```
 
-Updating published images:
+Updating published images: the updater reads `PDW_PROJECT`/`PDW_IMAGE_PREFIX`/`PDW_TAG` from its env
+file (the same file compose interpolates from) and refuses when the shell disagrees, so the env file
+itself must carry the published values — `deploy/production.env` pins the local build
+(`PDW_IMAGE_PREFIX=pi-durable-web`, `PDW_TAG=local`) and will be refused. Point the updater at an env
+file carrying the published prefix/tag for this project (for example a dedicated `.env.update`):
 
 ```sh
-PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_TAG=stable scripts/update.sh --dry-run
-PDW_PROJECT=pi-durable-prod PDW_ENV_FILE=deploy/production.env PDW_TAG=stable scripts/update.sh
+PDW_ENV_FILE=.env.update scripts/update.sh --dry-run
+PDW_ENV_FILE=.env.update scripts/update.sh
 ```
 
 Notes:
@@ -57,5 +61,9 @@ Notes:
 - Set `TRUST_PROXY=1` and `SECURE_COOKIES=1` in the same env file, so the app keys its login rate
   limits on Caddy's `X-Forwarded-For` and marks the session cookie `Secure`. Leave both off when
   the profile is not in use.
+- With the https profile, `APP_BIND=127.0.0.1` is required — the app port (8787) must not be published
+  to the LAN, or a client can reach the app directly, bypassing Caddy. Also set
+  `TRUSTED_PROXY_CIDRS` to Caddy's edge-network IP/CIDR: `X-Forwarded-For` is trusted only from those
+  peers (empty = socket-IP bucket for everyone, never a spoofable per-header bucket).
 - Start with `--profile https` (or `COMPOSE_PROFILES=https` in the env file). Ports follow
   `APP_BIND` (`PDW_HTTP_PORT`/`PDW_HTTPS_PORT` override 80/443).

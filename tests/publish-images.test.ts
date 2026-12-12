@@ -74,6 +74,16 @@ test("Phase 6 one compose: every service image is PDW_IMAGE_PREFIX/<svc>:PDW_TAG
 	assert.match(compose, /profiles: \[https\]/, "caddy is behind the https profile");
 });
 
+test("Report 3 bugs 4+5: caddy receives PDW_DOMAIN and the app receives TRUSTED_PROXY_CIDRS", () => {
+	const caddyAt = compose.indexOf("\n  caddy:");
+	assert.ok(caddyAt > 0, "caddy service exists");
+	const caddy = compose.slice(caddyAt);
+	assert.match(caddy, /environment:\s+PDW_DOMAIN: "\$\{PDW_DOMAIN:-[}]"/, "Caddyfile's {$PDW_DOMAIN} comes from the caddy service environment (bug 4)");
+	assert.match(compose, /TRUSTED_PROXY_CIDRS: "\$\{TRUSTED_PROXY_CIDRS:-[}]"/, "app environment passes TRUSTED_PROXY_CIDRS through (bug 5)");
+	assert.match(compose, /APP_BIND=127\.0\.0\.1 is required/, "the https comment states the loopback bind requirement");
+	assert.match(compose, /TRUSTED_PROXY_CIDRS must list Caddy's edge-network IP/, "the https comment states the trusted-proxy requirement");
+});
+
 test("Phase 6: channel override compose files are gone; env examples carry the channel/project", () => {
 	for (const gone of ["compose.registry.yaml", "compose.main.yaml", "compose.stable.yaml", "deploy/production/compose.yaml", "deploy/dockhand/compose.yaml"]) {
 		assert.equal(existsSync(join(repoRoot, gone)), false, `${gone} merged into compose.yaml`);

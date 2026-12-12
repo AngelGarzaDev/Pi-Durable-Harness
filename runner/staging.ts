@@ -1,6 +1,6 @@
 // Staged folder uploads: files land in <workspace>/.staging/<id>/ and only move into place when the whole folder
 // has arrived (commitStaged). Pure filesystem checks, kept free of server code so they can be unit tested.
-import { mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { insideRoot, hasSymlinkComponent } from "./guard.js";
 
@@ -8,6 +8,12 @@ export const STAGING_DIR = ".staging";
 export const STAGE_ID_RE = /^[a-f0-9]{32}$/;
 export const STAGE_TRIES = 50;
 export const STAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Orphan single-file upload temps (.upload-* in the destination dir, runner/file-worker.ts) are swept
+// after a day (the staging horizon): an active upload refreshes its temp's mtime on every chunk, and a
+// worker that idles out is stopped within minutes, so a day-old temp has no live writer. The long horizon
+// keeps a paused>1h upload on a still-busy worker bind from losing its temp mid-stream (reviewer L2).
+export const UPLOAD_TMP_PREFIX = ".upload-";
+export const UPLOAD_TMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export type StageResult = { ok: true; name: string; path: string } | { ok: false; status: number; error: string };
 
@@ -107,5 +113,37 @@ export function sweepStaging(root: string, now: number = Date.now(), maxAge: num
 			}
 		}
 	}
+	return removed;
+}
+
+// Removes orphan .upload-* temps (see UPLOAD_TMP_MAX_AGE_MS) anywhere under root: a single-file upload's
+// temp sits in its destination dir, which may be nested below a chat folder. Symlinked dirs are never
+// followed and .staging dirs are left to sweepStaging above. Returns how many were removed.
+export function sweepUploadTemps(root: string, now: number = Date.now(), maxAge: number = UPLOAD_TMP_MAX_AGE_MS): number {
+	let removed = 0;
+	const walk = (dir: string): void => {
+		let entries;
+		try {
+			entries = readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				if (entry.name !== STAGING_DIR) walk(full);
+			} else if (entry.name.startsWith(UPLOAD_TMP_PREFIX) && (entry.isFile() || entry.isSymbolicLink())) {
+				try {
+					if (now - lstatSync(full).mtimeMs > maxAge) {
+						rmSync(full, { force: true });
+						removed++;
+					}
+				} catch {
+					// vanished meanwhile
+				}
+			}
+		}
+	};
+	walk(root);
 	return removed;
 }

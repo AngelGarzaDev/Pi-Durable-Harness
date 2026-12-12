@@ -67,6 +67,7 @@ services:
       RUNNER_TOKEN_FILE: /run/secrets/runner_token
       MASTER_KEY_FILE: /run/secrets/master_key
       TRUST_PROXY: "${TRUST_PROXY:-0}"
+      TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-}"
       SECURE_COOKIES: "${SECURE_COOKIES:-0}"
       AUDIO_URL: ${AUDIO_URL:-}
     secrets: [anthropic_api_key, app_token, runner_token, master_key]
@@ -158,10 +159,15 @@ services:
   # PDW_DOMAIN (deploy/Caddyfile). Off by default; enable with --profile https, set PDW_DOMAIN to a
   # public hostname that resolves to this host, and set TRUST_PROXY=1 + SECURE_COOKIES=1 in the env
   # file so the app keys its login rate limits on Caddy's X-Forwarded-For and marks the cookie Secure.
+  # With https, APP_BIND=127.0.0.1 is required: publishing the app port (8787) would let a client reach
+  # the app directly and bypass Caddy. TRUSTED_PROXY_CIDRS must list Caddy's edge-network IP (or CIDR)
+  # for per-client limits; empty, X-Forwarded-For is ignored and everyone shares the socket-IP bucket.
   caddy:
     profiles: [https]
     image: caddy:2-alpine
     restart: unless-stopped
+    environment:
+      PDW_DOMAIN: "${PDW_DOMAIN:-}"
     ports:
       - "${APP_BIND:-0.0.0.0}:${PDW_HTTP_PORT:-80}:80"
       - "${APP_BIND:-0.0.0.0}:${PDW_HTTPS_PORT:-443}:443"

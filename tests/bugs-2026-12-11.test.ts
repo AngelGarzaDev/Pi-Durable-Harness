@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { apiKeysFile, loadApiKeys } from "../src/api-keys.ts";
+import { loadConfig, proxyClientKey } from "../src/config.ts";
 import { SecretStore, secretsFile } from "../src/secret-store.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
@@ -74,10 +75,43 @@ test("BUG-20: forking a folderless chat shares the parent's chat-<id> folder ins
 	assert.doesNotMatch(server, /copyFolderOnRunner\(/, "no folder copy on the runner: the same files are already there");
 });
 
-test("BUG-21: TRUST_PROXY=1 makes the rate limiter key on X-Forwarded-For", () => {
+// BUG-21 pin amended deliberately (Report 3 bug 5): the old behaviour trusted X-Forwarded-For from ANY
+// peer whenever TRUST_PROXY=1, so with the app port published a direct client could rotate the header
+// and mint a fresh login bucket per attempt. XFF is now believed only from TRUSTED_PROXY_CIDRS peers.
+test("BUG-21 (amended, Report 3 bug 5): TRUST_PROXY=1 keys the limiter on XFF only from trusted-proxy peers", () => {
 	assert.match(config, /env\.TRUST_PROXY === "1"/);
-	assert.match(server, /config\.trustProxy/);
+	assert.match(config, /env\.TRUSTED_PROXY_CIDRS/);
+	assert.match(server, /config\.trustedProxyCidrs/);
+	assert.match(server, /proxyClientKey/);
 	assert.match(server, /x-forwarded-for/);
+
+	const keyFor = (env: Record<string, string>, forwardedFor: string | undefined, peer: string | undefined) => {
+		const cfg = loadConfig(env);
+		return proxyClientKey({ trustProxy: cfg.trustProxy, trustedProxyCidrs: cfg.trustedProxyCidrs, forwardedFor, peer });
+	};
+	const trusted = { TRUST_PROXY: "1", TRUSTED_PROXY_CIDRS: "172.18.0.0/16" };
+
+	// Trusted peer (Caddy on the edge network) + XFF -> the LAST entry is the key: Caddy appends the
+	// address it saw, so a client-supplied first entry is spoofable through the proxy (review M1).
+	assert.equal(keyFor(trusted, "203.0.113.9, 172.18.0.2", "172.18.0.2"), "172.18.0.2");
+	assert.equal(keyFor(trusted, "spoofed-by-client, 203.0.113.9", "172.18.0.2"), "203.0.113.9");
+	// Bare-IP entry, and an IPv4-mapped IPv6 socket peer, match the IPv4 range/entry too.
+	assert.equal(keyFor({ TRUST_PROXY: "1", TRUSTED_PROXY_CIDRS: "172.18.0.2" }, "203.0.113.9", "::ffff:172.18.0.2"), "203.0.113.9");
+	// IPv6 CIDR peer.
+	assert.equal(keyFor({ TRUST_PROXY: "1", TRUSTED_PROXY_CIDRS: "fd00::/8" }, "203.0.113.9", "fd00::5"), "203.0.113.9");
+	// Untrusted peer + spoofed rotating XFF -> always the socket IP, i.e. one shared bucket.
+	const spoofA = keyFor(trusted, "198.51.100.1", "192.0.2.10");
+	const spoofB = keyFor(trusted, "198.51.100.2", "192.0.2.10");
+	assert.equal(spoofA, "192.0.2.10");
+	assert.equal(spoofB, spoofA, "rotating XFF from an untrusted peer cannot mint a fresh bucket");
+	// TRUST_PROXY=1 with an empty CIDR list -> socket IP (fail-safe shared bucket behind the proxy).
+	assert.equal(keyFor({ TRUST_PROXY: "1" }, "203.0.113.9", "172.18.0.2"), "172.18.0.2");
+	assert.equal(keyFor({ TRUST_PROXY: "1", TRUSTED_PROXY_CIDRS: "" }, "203.0.113.9", "172.18.0.2"), "172.18.0.2");
+	// Trust off keeps the old socket-IP behaviour even for a listed peer.
+	assert.equal(keyFor({ TRUSTED_PROXY_CIDRS: "172.18.0.0/16" }, "203.0.113.9", "172.18.0.2"), "172.18.0.2");
+	// Invalid entries are ignored (never widen trust); a valid entry alongside them still works.
+	assert.equal(keyFor({ TRUST_PROXY: "1", TRUSTED_PROXY_CIDRS: "garbage,999.0.0.0/8,172.18.0.0/99" }, "203.0.113.9", "172.18.0.2"), "172.18.0.2");
+	assert.equal(keyFor({ TRUST_PROXY: "1", TRUSTED_PROXY_CIDRS: "garbage,172.18.0.0/16" }, "203.0.113.9", "172.18.0.2"), "203.0.113.9");
 });
 
 test("BUG-14: a corrupt api-keys file loads as no keys instead of throwing per request", () => {

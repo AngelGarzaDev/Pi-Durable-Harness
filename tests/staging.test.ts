@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, symlinkSync, utimesSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commitStaged, discardStaged, sweepStaging } from "../runner/staging.ts";
+import { commitStaged, discardStaged, sweepStaging, sweepUploadTemps, UPLOAD_TMP_MAX_AGE_MS } from "../runner/staging.ts";
 
 const ID_A = "a".repeat(32);
 const ID_B = "b".repeat(32);
@@ -90,6 +90,45 @@ test("discardStaged removes the whole id folder and is safe to repeat", () => {
 	assert.ok(discardStaged(root, join(root, "proj", ".staging", ID_A)).ok);
 	assert.equal(discardStaged(root, join(root, "proj")).ok, false);
 	assert.equal(discardStaged(root, join(root, "proj", ".staging", "short")).ok, false);
+});
+
+test("sweepUploadTemps removes only old .upload-* temps, anywhere under the workspace (bug 14)", () => {
+	const root = workspace();
+	const now = Date.now();
+	const old = new Date(now - UPLOAD_TMP_MAX_AGE_MS - 60_000);
+	const put = (rel: string, when: Date) => {
+		const full = join(root, rel);
+		mkdirSync(join(full, ".."), { recursive: true });
+		writeFileSync(full, "partial");
+		utimesSync(full, when, when);
+		return full;
+	};
+	// Old temps at the root and nested in a destination dir go; a fresh temp (a live upload) stays.
+	put(".upload-oldroot", old);
+	put(join("proj", "inbox", ".upload-oldnested"), old);
+	put(join("proj", ".upload-fresh"), new Date(now));
+	// Not temps: an old ordinary file and an old .upload-* directory are left alone.
+	put(join("proj", "keep.txt"), old);
+	const tempDir = join(root, "proj", ".upload-dir");
+	mkdirSync(tempDir, { recursive: true });
+	utimesSync(tempDir, old, old);
+	// .staging is owned by sweepStaging, not the upload sweep.
+	put(join("proj", ".staging", ID_A, ".upload-stage"), old);
+	// A symlinked dir is never followed into.
+	const outside = workspace();
+	const outsideTemp = join(outside, ".upload-outside");
+	writeFileSync(outsideTemp, "partial");
+	utimesSync(outsideTemp, old, old);
+	symlinkSync(outside, join(root, "dirlink"));
+	assert.equal(sweepUploadTemps(root, now), 2);
+	assert.equal(existsSync(join(root, ".upload-oldroot")), false);
+	assert.equal(existsSync(join(root, "proj", "inbox", ".upload-oldnested")), false);
+	assert.equal(existsSync(join(root, "proj", ".upload-fresh")), true, "fresh temp kept");
+	assert.equal(existsSync(join(root, "proj", "keep.txt")), true);
+	assert.equal(existsSync(tempDir), true);
+	assert.equal(existsSync(join(root, "proj", ".staging", ID_A, ".upload-stage")), true, "staging untouched");
+	assert.equal(existsSync(outsideTemp), true, "nothing removed through a symlink");
+	assert.equal(sweepUploadTemps(join(root, "missing"), now), 0);
 });
 
 test("sweepStaging removes only old staging folders", () => {
