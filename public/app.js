@@ -1318,10 +1318,10 @@ function renderChats(chats, granted, pinned) {
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
 				plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
-				// Pin: same place and look as the other row buttons. Pinned rows also get up/down arrows to reorder the pins.
-				// (Restored 2026-12-11 at the user's request: the buttons were removed for drag-only reorder on
-				// 2026-12-05, but dragging is mouse-only and undiscoverable — the pin button and arrows work by
-				// touch and keyboard too. Drag stays, as a shortcut for the same pinned list.)
+				// Pin: same place and look as the other row buttons. (Pin restored 2026-12-11 at the
+				// user's request; the up/down arrows were removed again 2026-12-12 at the user's
+				// request — dragging reorders the pinned list, and the server still accepts the
+				// old move message for compatibility with already-open old pages.)
 				const pin = document.createElement("button");
 				pin.type = "button";
 				pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
@@ -1342,23 +1342,6 @@ function renderChats(chats, granted, pinned) {
 				pin.setAttribute("aria-pressed", String(isPinned));
 				pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
 				row.append(h, pin, gear, plus);
-				if (isPinned) {
-					const mk = (label, dir, disabled) => {
-						const b = document.createElement("button");
-						b.type = "button";
-						b.className = "folder-plus folder-move";
-						b.textContent = label;
-						b.disabled = disabled;
-						b.title = (dir < 0 ? "Move up" : "Move down") + " in the pinned list";
-						b.setAttribute("aria-label", b.title + " (" + group.folder + ")");
-						b.onclick = () => ws.send(JSON.stringify({ type: "folder-move", folder: group.folder, dir }));
-						return b;
-					};
-					const moves = document.createElement("span");
-					moves.className = "folder-moves";
-					moves.append(mk("\u25B2", -1, pinIndex === 0), mk("\u25BC", 1, pinIndex === lastPinned.length - 1));
-					row.append(moves);
-				}
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 				row.draggable = true;
 				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";

@@ -1,9 +1,11 @@
-// The sidebar shows a pin button per folder (plus up/down arrows on pinned folders) and still
-// supports drag reorder; the server accepts folder-pin, folder-move and folder-order.
+// The sidebar shows a pin button per folder and still supports drag reorder; the server accepts
+// folder-pin, folder-move and folder-order. The up/down arrows were removed again on 2026-12-12
+// at the user's request (dragging reorders the pinned list); the server keeps folder-move for
+// already-open old pages.
 // History: the pin/move buttons were removed on 2026-12-05 in favour of drag-only reorder
 // (e83937e). The user reported the pin button missing on 2026-12-11 — dragging is mouse-only
-// and undiscoverable — so the buttons are restored and drag now preserves pin membership
-// instead of pinning every folder. These asserts flip the 2026-12-05 removal pins deliberately.
+// and undiscoverable — so the pin was restored (without the arrows in 2026-12-12) and drag now
+// preserves pin membership instead of pinning every folder. These asserts flip the earlier pins deliberately.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -13,14 +15,12 @@ const root = join(import.meta.dirname, "..");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
 const server = readFileSync(join(root, "src/server.ts"), "utf8");
 
-test("app.js renders a pin button per folder and arrows only for pinned folders", () => {
+test("app.js renders a pin button per folder and no up/down move arrows", () => {
 	assert.match(js, /pin\.className = "folder-plus folder-pin"/);
 	assert.match(js, /type: "folder-pin", folder: group\.folder, pinned: !isPinned/);
 	assert.match(js, /pin\.setAttribute\("aria-pressed", String\(isPinned\)\)/);
 	assert.match(js, /row\.append\(h, pin, gear, plus\)/);
-	assert.match(js, /type: "folder-move", folder: group\.folder, dir/);
-	assert.match(js, /pinIndex === 0/, "the up arrow is disabled for the first pinned folder");
-	assert.match(js, /pinIndex === lastPinned\.length - 1/, "the down arrow is disabled for the last pinned folder");
+	assert.doesNotMatch(js, /folder-move|folder-moves|\u25B2|\u25BC/);
 });
 
 test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colour pin emoji", () => {
@@ -29,7 +29,7 @@ test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colou
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	assert.match(css, /#chats button\.folder-pin svg \{[^}]*stroke: currentColor/);
 	assert.match(css, /#chats button\.folder-pin\.on \{/);
-	assert.match(css, /#chats button\.folder-move:disabled \{ opacity: \.25; \}/);
+	assert.doesNotMatch(css, /folder-move|folder-moves/);
 });
 
 test("app.js still makes folder rows draggable, and a drop keeps pin membership", () => {
