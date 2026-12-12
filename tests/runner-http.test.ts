@@ -2,7 +2,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process";
-import { request } from "node:http";
+import { Agent, request } from "node:http";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -150,7 +150,9 @@ test("upload aborted mid-stream leaves no final file and no temp (bug 3)", { ski
 		// temp poll below before the upload even begins.
 		const warm = await up(`/workspace/${folder}/warm.bin`, 1, "x");
 		assert.equal(warm.status, 200, "warm-up upload completes");
-		const req = request(`${BASE}/v1/upload`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-upload-path": `/workspace/${folder}/partial.bin`, "x-upload-tries": "1", ...headers } }, (res) => res.resume());
+		// Fresh non-keep-alive agent: the preceding 1 GiB-declared test leaves a half-dead pooled socket in
+		// the global agent, and a request reusing it hangs before its chunk ever reaches the server.
+		const req = request(`${BASE}/v1/upload`, { agent: new Agent({ keepAlive: false }), method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "x-upload-path": `/workspace/${folder}/partial.bin`, "x-upload-tries": "1", ...headers } }, (res) => res.resume());
 		req.on("error", () => {}); // destroying our own socket below surfaces here
 		req.flushHeaders();
 		req.write(Buffer.alloc(8192, 9));
