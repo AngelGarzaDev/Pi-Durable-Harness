@@ -297,7 +297,7 @@ body.focus-mode #main { --col: 64rem; }
 html:not(.voice-on) #chatpanel .voicectl { display: none; }
 #instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
 #instrform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-#instrtext { width: 100%; min-height: 4.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+#instrtext { width: 100%; min-height: 12rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
 #instrtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 #instrform .row { display: flex; align-items: center; gap: .5rem; }
 #instrform button { padding: .3rem .7rem; font-size: .85rem; }
