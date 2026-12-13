@@ -8,7 +8,17 @@ static bool test_get_movement(bool &value)
 	value = test_movement != 0;
 	return true;
 }
+static int saved_timing = -1;
+static bool test_get_timing(int &value)
+{
+	if (saved_timing == -1) return false;
+	value = saved_timing;
+	return true;
+}
 #include "test_addon.cpp"
+#include "hud.h"
+#include "base_cap_tests.h"
+#include "spaced_2x_tests.h"
 using namespace views;
 static uintptr_t passthrough(uint8_t *,uint8_t *out){return uintptr_t(out);}
 static void *copy_camera(void *frame,void *cam)
@@ -21,7 +31,7 @@ static void xyz(uint8_t *p, float x,float y,float z)
 	float three[]={x,y,z};
 	memcpy(p,three,12);
 }
-int main()
+int main(int argc, char **argv)
 {
 	assert(!g_move.load());
 	for (int saved : {-1, 1, -1, 1, 0})
@@ -37,6 +47,11 @@ int main()
 	QueryPerformanceFrequency(&g_frequency);
 	QueryPerformanceCounter(&g_started);
 	g_started.QuadPart-=g_frequency.QuadPart;
+	cap_tests::run();
+	test_spaced_2x();
+	test_turn_latency();
+	if (argc == 2 && strcmp(argv[1], "--bench") == 0)
+		cap_tests::bench();
 	g_set_frame_camera=copy_camera;
 	// The test build redirects beside() into its own fresh settings directory.
 	const auto distance_file = beside(VIEWMODEL_FILE);
@@ -219,4 +234,5 @@ int main()
 		assert(fabs(out-pivot[i])<.00001);
 	}
 	puts("PASS late matrix update preserves off-centre anchor");
+	test_hud();
 }

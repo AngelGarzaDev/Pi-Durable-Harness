@@ -20,7 +20,10 @@
 // only in a game whose hand-over of the camera is known). A pixel the warp
 // cannot fill is NVIDIA's to fill. There is no guard band.
 //
-// Six things here are the add-on's own and not NVIDIA's:
+// The add-on's own features include:
+//
+// Base FPS cap (off unless ticked): pace the game's frame starts, after
+// Reflex has had its turn. Never sleep in the warp or a generated present.
 //
 // Drawing ahead (shared by all cameras, default 0.70, adjusted with Page Up / Page Down; kept in
 // framewarp-ahead.txt next to the add-on; only in a game whose hand-over of
@@ -94,6 +97,9 @@
 #include <vector>
 
 #include "latewarp.h"
+#include "base_cap.h"
+#include "pc_latency.h"
+#include "spaced_2x.h"
 #pragma comment(lib, "gdi32.lib")
 
 using Microsoft::WRL::ComPtr;
@@ -187,7 +193,7 @@ namespace sl
 	const uint32_t FEATURE_DLSS = 0, FEATURE_DLSS_RR = 1001;
 	const uint32_t BUFFER_DEPTH = 0, BUFFER_HUDLESS = 2, BUFFER_UI = 23;
 	const uint32_t VALID_UNTIL_PRESENT = 1;
-	const uint32_t FEATURE_DLSS_G = 1000;
+	const uint32_t FEATURE_DLSS_G = 1000, FEATURE_REFLEX = 3;
 	const uint32_t MARKER_SIMULATION_START = 0, MARKER_PRESENT_START = 4;
 }
 
@@ -1070,6 +1076,8 @@ static ComPtr<ID3D12Resource> texture(DXGI_FORMAT format, uint64_t width, uint32
 }
 
 static std::atomic<bool> g_on{true}, g_gave_up{false};
+static base_cap::Limiter g_cap;
+static int g_cap_choice = 8000; // Menu preference, retained when the cap is off.
 // Whether the camera's going through the world (walking) is in the warp, or its turning alone.
 static std::atomic<bool> g_move{false};
 
@@ -1304,6 +1312,23 @@ static std::atomic<uint32_t> g_hud_swapped[2];
 static std::atomic<uint64_t> g_hud_pipes[2][4];
 static std::atomic<uint32_t> g_hud_pipes_made[2];
 static std::atomic<uint32_t> g_back_width{0}, g_back_height{0};
+static std::atomic<DXGI_FORMAT> g_hud_format{DXGI_FORMAT_UNKNOWN};
+
+// Destination of the last pass. The intermediate scene and HUD can have a
+// different storage format. scRGB output needs a different compositor.
+static DXGI_FORMAT hud_format(DXGI_FORMAT back)
+{
+	switch (back)
+	{
+	case DXGI_FORMAT_R8G8B8A8_UNORM:
+	case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+		return DXGI_FORMAT_R8G8B8A8_UNORM;
+	case DXGI_FORMAT_R10G10B10A2_UNORM:
+		return DXGI_FORMAT_R10G10B10A2_UNORM;
+	default:
+		return DXGI_FORMAT_UNKNOWN;
+	}
+}
 static std::atomic<uint64_t> g_ui_copied{0}, g_ui_none{0}, g_ui_unsure{0};
 // Pictures frame generation made that were given the game's cover (of its frame before), and a worked-out one.
 static std::atomic<uint64_t> g_ui_made_own{0}, g_ui_made_worked{0};
@@ -1375,14 +1400,25 @@ static void hud_pipeline_made(reshade::api::device *, reshade::api::pipeline_lay
 	}
 }
 
+// Cyberpunk 2.51 can hand Streamline FP16 surfaces (DXGI format 10) even
+// when the swap chain is HDR10 PQ (24). The HUD-free copy is PQ. The other
+// copy is still linear, so only its alpha can be used with the back buffer.
+static bool hud_surface(DXGI_FORMAT output, DXGI_FORMAT surface)
+{
+	if (output == DXGI_FORMAT_R8G8B8A8_UNORM)
+		return surface == DXGI_FORMAT_R8G8B8A8_TYPELESS;
+	return output == DXGI_FORMAT_R10G10B10A2_UNORM &&
+		(readable(surface) == DXGI_FORMAT_R16G16B16A16_FLOAT || readable(surface) == DXGI_FORMAT_R10G10B10A2_UNORM);
+}
+
 struct UiSeen
 {
 	// On the list this thread is filling: the pipeline bound, and which of the two it is (1, 2; 0: neither).
 	uint64_t pipeline = 0, checked = 0;
 	uint32_t which = 0;
-	// The last pictures the size of the screen (8 bits a channel, as the game's two are) that were moved to where a
-	// compute shader may write them, and which of the two shaders have run since.
-	uint64_t written[4] = {};
+	// The last screen-sized outputs moved to compute write, and the shaders run since.
+	struct Target { uint64_t handle; DXGI_FORMAT format; };
+	Target written[4] = {};
 	uint32_t next = 0, ran = 0;
 };
 static thread_local UiSeen t_ui;
@@ -1406,19 +1442,31 @@ static bool ui_draw_indirect(reshade::api::command_list *, reshade::api::indirec
 	s.ran |= s.which;
 	return false;
 }
-static void ui_barrier(reshade::api::command_list *, uint32_t count, const reshade::api::resource *resources, const reshade::api::resource_usage *,
+static void ui_barrier(reshade::api::command_list *, uint32_t count, const reshade::api::resource *resources, const reshade::api::resource_usage *before,
 	const reshade::api::resource_usage *after)
 {
+	UiSeen &s = t_ui;
 	for (uint32_t i = 0; i < count; i++)
 	{
-		if (after[i] != reshade::api::resource_usage::unordered_access || resources[i].handle == 0)
+		if (resources[i].handle == 0)
 			continue;
+		if (after[i] != reshade::api::resource_usage::unordered_access)
+		{
+			// Discard older FP16 passes before the HUD dispatches. After them
+			// the scene itself leaves UAV state just before Streamline tags it.
+			if (s.ran == 0 && before && before[i] == reshade::api::resource_usage::unordered_access)
+				for (auto &candidate : s.written)
+					if (candidate.handle == resources[i].handle)
+						candidate = {};
+			continue;
+		}
 		const D3D12_RESOURCE_DESC desc = reinterpret_cast<ID3D12Resource *>(resources[i].handle)->GetDesc();
-		if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || desc.Format != DXGI_FORMAT_R8G8B8A8_TYPELESS || desc.SampleDesc.Count != 1 ||
+		if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || desc.SampleDesc.Count != 1 || desc.DepthOrArraySize != 1 || desc.MipLevels != 1 ||
 			desc.Width != g_back_width.load(std::memory_order_relaxed) || desc.Height != g_back_height.load(std::memory_order_relaxed))
 			continue;
-		UiSeen &s = t_ui;
-		s.written[s.next++ & 3] = resources[i].handle;
+		if (!hud_surface(g_hud_format.load(std::memory_order_relaxed), desc.Format))
+			continue;
+		s.written[s.next++ & 3] = {resources[i].handle, desc.Format};
 		s.ran = 0;
 	}
 }
@@ -1433,7 +1481,7 @@ static ID3D12Resource *ui_layer_handed(ID3D12GraphicsCommandList *list, ID3D12Re
 {
 	UiSeen &s = t_ui;
 	const uint32_t ran = s.ran;
-	uint64_t written[4];
+	UiSeen::Target written[4];
 	memcpy(written, s.written, sizeof(written));
 	s.ran = 0;
 	memset(s.written, 0, sizeof(s.written));
@@ -1444,11 +1492,16 @@ static ID3D12Resource *ui_layer_handed(ID3D12GraphicsCommandList *list, ID3D12Re
 		g_ui_none.fetch_add(1, std::memory_order_relaxed);
 		return nullptr;
 	}
+	const DXGI_FORMAT format = scene->GetDesc().Format;
+	const DXGI_FORMAT output = g_hud_format.load(std::memory_order_relaxed);
 	bool with_scene = false;
 	uint64_t shown = 0;
 	int others = 0;
-	for (const uint64_t one : written)
+	for (const auto &candidate : written)
 	{
+		if (candidate.format != format)
+			continue;
+		const uint64_t one = candidate.handle;
 		if (one == reinterpret_cast<uint64_t>(scene))
 			with_scene = true;
 		else if (one != 0 && one != shown)
@@ -1457,8 +1510,16 @@ static ID3D12Resource *ui_layer_handed(ID3D12GraphicsCommandList *list, ID3D12Re
 			others++;
 		}
 	}
-	if (!with_scene || others != 1)
+	if (!with_scene || others != 1 || !hud_surface(output, format))
 	{
+		static uint64_t last_miss = 0;
+		const uint64_t now = now_us();
+		if (now - last_miss > 5000000)
+		{
+			last_miss = now;
+			say("Frame Warp: HUD pair missing: output %u, scene %u, matched %d, alternatives %d, target formats %u/%u/%u/%u",
+				output, format, with_scene, others, written[0].format, written[1].format, written[2].format, written[3].format);
+		}
 		g_ui_unsure.fetch_add(1, std::memory_order_relaxed);
 		return nullptr;
 	}
@@ -1466,6 +1527,12 @@ static ID3D12Resource *ui_layer_handed(ID3D12GraphicsCommandList *list, ID3D12Re
 	g_ui.fresh = g_ui.copied = copy_layer(g_ui, reinterpret_cast<ID3D12Resource *>(shown), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, list);
 	if (g_ui.copied)
 	{
+		static DXGI_FORMAT last_format = DXGI_FORMAT_UNKNOWN;
+		if (last_format != format)
+		{
+			last_format = format;
+			say("Frame Warp: captured the game's HUD coverage, texture format %u, copy format %u, output %u", format, readable(format), output);
+		}
 		g_ui.tagged++;
 		g_ui_native.store(true, std::memory_order_relaxed);
 		g_ui_copied.fetch_add(1, std::memory_order_relaxed);
@@ -1721,6 +1788,8 @@ using SetTag = uint32_t(const sl::ViewportHandle &, const sl::ResourceTag *, uin
 using EvaluateFeature = uint32_t(uint32_t, const sl::FrameToken &, const sl::BaseStructure **, uint32_t, void *);
 using GetFeatureFunction = uint32_t(uint32_t, const char *, void *&);
 using SetMarker = uint32_t(uint32_t, const sl::FrameToken &);
+using ReflexSleep = uint32_t(const sl::FrameToken &);
+static std::atomic<ReflexSleep *> g_reflex_sleep{nullptr};
 using GetRawInputDataFn = UINT WINAPI(HRAWINPUT, UINT, LPVOID, PUINT, UINT);
 
 static SetConstants *g_set_constants = nullptr;
@@ -2950,8 +3019,10 @@ static uint32_t on_set_tag(const sl::ViewportHandle &viewport, const sl::Resourc
 				layer.fresh = layer.copied = copy_layer(layer, native, one.resource->state, static_cast<ID3D12GraphicsCommandList *>(list));
 				if (layer.copied)
 					layer.tagged++;
-				// (Both copied: the game shows the frame without its HUD, and the HUD is laid on at the present.)
-				if (layer.copied && with_hud != nullptr && g_bare_wanted.load(std::memory_order_relaxed))
+				// SDR only. In HDR the two outputs have different transfer functions.
+				// Leave both in place for the game's own colour transform and DLSS-G.
+				if (layer.copied && with_hud != nullptr && g_bare_wanted.load(std::memory_order_relaxed) &&
+					readable(native->GetDesc().Format) == DXGI_FORMAT_R8G8B8A8_UNORM)
 					ui_show_bare(static_cast<ID3D12GraphicsCommandList *>(list), with_hud, native, one.resource->state);
 			}
 			else if (native != nullptr && one.lifecycle == sl::VALID_UNTIL_PRESENT)
@@ -2994,11 +3065,21 @@ static uint32_t on_evaluate_feature(uint32_t feature, const sl::FrameToken &toke
 	return g_evaluate_feature(feature, token, inputs, count, list);
 }
 
+static uint32_t on_reflex_sleep(const sl::FrameToken &token)
+{
+	// Credit any time Reflex already waited. Leave its queue management,
+	// settings and return value intact, including when the cap is disabled.
+	const uint32_t result = g_reflex_sleep.load()(token);
+	g_cap.pace(static_cast<uint32_t>(token), true, g_frequency.QuadPart);
+	return result;
+}
+
 static void marked(uint32_t marker, const sl::FrameToken &token)
 {
 	const uint32_t index = static_cast<uint32_t>(token);
 	if (marker == sl::MARKER_SIMULATION_START)
 	{
+		g_cap.pace(index, false, g_frequency.QuadPart);
 		const uint64_t now = now_us();
 		EnterCriticalSection(&g_lock);
 		Frame &frame = frame_for(index);
@@ -3071,7 +3152,7 @@ static uint32_t g_fg_size = 1, g_fg_place = 0;
 // then changes from frame to frame.
 static uint32_t g_fg_steady = 0;
 // The time from one of the game's frames to the next, as they are presented (microseconds, smoothed). The pictures
-// of a frame are presented within a millisecond of each other and the card shows them evenly apart: in experiment 3
+// of a frame usually arrive together and the card shows them evenly apart: in experiment 3
 // each picture frame generation made is aimed where the mouse pointed as long ago as it is shown before the game's
 // own, so that the aims are as far apart as the pictures.
 static uint64_t g_fg_frame_us = 0;
@@ -3081,6 +3162,17 @@ static std::atomic<uint32_t> g_fg_sizes[8];
 static const int FG_MULT_MOST = 6;
 static std::atomic<int> g_fg_mult{0};
 static std::atomic<uint32_t> g_fg_most{0};
+static std::atomic<bool> g_spaced{false};
+// Actual number of generated pictures requested after the card's limit and
+// Streamline fallback. Only one interpolated picture uses the 2x pair tracker.
+static std::atomic<uint32_t> g_fg_requested{0};
+static std::atomic<unsigned> g_swapchain_generation{0};
+
+static void load_fg_timing()
+{
+	int timing = 0;
+	g_spaced.store(reshade::get_config_value(nullptr, "FrameWarp", "FrameGenTiming", timing) && timing == 1);
+}
 
 // How much earlier than now the mouse is read for this present's picture (experiment 3).
 static uint64_t fg_earlier_us()
@@ -3135,7 +3227,11 @@ static uint32_t on_dlssg_set_options(const sl::ViewportHandle &viewport, const s
 			say("Frame Warp: experiment %d: the game's DLSS frame generation (mode %u, %u frames between two of its own) is passed on to Streamline "
 				"asking for %u (%ux): frames are generated", test, asked, own, want, want + 1);
 		if (want == own)
-			return g_dlssg_set_options(viewport, options);
+		{
+			const uint32_t result = g_dlssg_set_options(viewport, options);
+			g_fg_requested.store(result == 0 ? own : 0);
+			return result;
+		}
 		*count = want;
 		uint32_t result = g_dlssg_set_options(viewport, options);
 		*count = own;
@@ -3144,9 +3240,12 @@ static uint32_t on_dlssg_set_options(const sl::ViewportHandle &viewport, const s
 			say("Frame Warp: Streamline refused %u frames between two of the game's (result %u); the game's own %u is asked for instead", want, result, own);
 			refused.store(want);
 			result = g_dlssg_set_options(viewport, options);
+			want = own;
 		}
+		g_fg_requested.store(result == 0 ? want : 0);
 		return result;
 	}
+	g_fg_requested.store(0);
 	if (passed.exchange(0) > 0)
 		say("Frame Warp: the experiment with frame generation is over: passed on to Streamline as off again");
 	if (asked == 0)
@@ -3235,6 +3334,13 @@ static uint32_t on_get_feature_function(uint32_t feature, const char *name, void
 	}
 	if (result != 0 || name == nullptr || function == nullptr)
 		return result;
+	if (feature == sl::FEATURE_REFLEX && strcmp(name, "slReflexSleep") == 0)
+	{
+		if (function != reinterpret_cast<void *>(&on_reflex_sleep))
+			g_reflex_sleep.store(reinterpret_cast<ReflexSleep *>(function));
+		function = reinterpret_cast<void *>(&on_reflex_sleep);
+		return result;
+	}
 	if (feature == sl::FEATURE_DLSS_G && strcmp(name, "slDLSSGGetState") == 0)
 	{
 		if (function != reinterpret_cast<void *>(&on_dlssg_get_state))
@@ -3551,7 +3657,18 @@ static std::atomic<uint64_t> g_sent_simulated_us[64], g_sent_gate[64];
 // card about to run a warp (it waits at the gate), 2 a warp done. And whose.
 static std::atomic<uint8_t> g_sent_kind[64], g_sent_slot[64];
 static std::atomic<float> g_osd_game_ms{0}, g_osd_warp_ms{0};
-static std::atomic<uint64_t> g_osd_warp_at_us{0};
+// Indexed by the final fence signal for a picture. The GPU gate may replace
+// the initial mouse selection right up until it releases the warp.
+static std::atomic<uint64_t> g_completed_us[64]{}, g_warp_report[64]{};
+static std::atomic<pc_latency::Reading> g_latency{};
+static std::atomic<uint64_t> g_latency_at{0};
+static std::atomic<bool> g_latency_reset{true};
+
+static pc_latency::Reading latency_now()
+{
+	const uint64_t stamp = g_latency_at.load();
+	return stamp && now_us() - stamp < 1500000 ? g_latency.load() : pc_latency::Reading{};
+}
 static std::atomic<bool> g_osd_trusted{false};
 // The frame being presented: without its HUD, and the HUD (null: the game did not hand them over).
 static ComPtr<ID3D12Resource> g_present_hudless, g_present_ui;
@@ -3645,6 +3762,21 @@ static const char SWAP_SOURCE[] =
 	"	float3 off = max(made[id.xy].rgb - (with.rgb - without), 0.0);\n"
 	"	under[id.xy] = float4(lerp(off, without, saturate(with.a * 16.0)), 1.0);\n"
 	"}\n";
+// HDR10: DLSS-G presents a complete picture, without a separate interpolated
+// HUD-free texture. Supply the game's clean PQ scene under the UI and keep
+// interpolated scenery elsewhere. This is the input to the warp, not its
+// output. Latewarp gets the full fractional alpha separately on every frame.
+static const char PQ_SCENE_SOURCE[] =
+	"Texture2D<float4> made : register(t0);\n"
+	"Texture2D<float4> scene : register(t1);\n"
+	"Texture2D<float4> layer : register(t2);\n"
+	"RWTexture2D<float4> under : register(u0);\n"
+	"[numthreads(8, 8, 1)]\n"
+	"void main(uint3 id : SV_DispatchThreadID)\n"
+	"{\n"
+	"	float3 rgb = layer[id.xy].a > 0.0 ? scene[id.xy].rgb : made[id.xy].rgb;\n"
+	"	under[id.xy] = float4(rgb, 1.0);\n"
+	"}\n";
 // The HUD laid on a picture that has none in it (see "The HUD, laid on last").
 static const char LAST_SOURCE[] =
 	"Texture2D<float4> picture : register(t0);\n"
@@ -3714,6 +3846,8 @@ static std::atomic<float> g_smear{0.0f};
 static std::atomic<uint64_t> g_smears{0};
 static ComPtr<ID3D12RootSignature> g_cover_signature, g_mask_signature, g_apart_signature, g_unhud_signature, g_swap_signature, g_last_signature;
 static ComPtr<ID3D12PipelineState> g_cover_pipeline, g_mask_pipeline, g_apart_pipeline, g_unhud_pipeline, g_swap_pipeline, g_last_pipeline;
+static ComPtr<ID3D12RootSignature> g_pq_scene_signature;
+static ComPtr<ID3D12PipelineState> g_pq_scene_pipeline;
 // (A look at that step without frame generation: framewarp-swap-test.on next to the add-on.)
 static std::atomic<bool> g_swap_test{false};
 // What the HUD added to the game's last frame that was warped, and its cover; the frame's number; and the picture
@@ -3796,6 +3930,7 @@ static bool pass_objects()
 		!one_pass(APART_SOURCE, sizeof(APART_SOURCE) - 1, "apart", 2, false, g_apart_signature, g_apart_pipeline) ||
 		!one_pass(UNHUD_SOURCE, sizeof(UNHUD_SOURCE) - 1, "unhud", 2, false, g_unhud_signature, g_unhud_pipeline) ||
 		!one_pass(SWAP_SOURCE, sizeof(SWAP_SOURCE) - 1, "swap", 3, false, g_swap_signature, g_swap_pipeline) ||
+		!one_pass(PQ_SCENE_SOURCE, sizeof(PQ_SCENE_SOURCE) - 1, "PQ scene", 3, false, g_pq_scene_signature, g_pq_scene_pipeline) ||
 		!one_pass(LAST_SOURCE, sizeof(LAST_SOURCE) - 1, "last", 3, false, g_last_signature, g_last_pipeline))
 		return false;
 	for (Own &own : g_own)
@@ -4621,7 +4756,7 @@ static uint64_t report_to_aim_by(uint64_t newest, uint64_t floor, uint64_t now, 
 }
 
 // The warp's cameras once more, with the mouse as it is now (or as it was the input delay ago). (Under g_late_lock.)
-static bool aim_again(Own &own, uint64_t now)
+static bool aim_again(Own &own, uint64_t now, uint64_t *selected = nullptr)
 {
 	if (!own.again || own.map == nullptr)
 		return false;
@@ -4677,6 +4812,8 @@ static bool aim_again(Own &own, uint64_t now)
 	Latewarp::buildMatrixBuffer(both, aimed, own.clip_aimed[5] != 0 ? own.clip_aimed : own.view_to_clip, rendered, own.view_to_clip);
 	memcpy(own.map, both, sizeof(both));
 	own.aimed_us = now;
+	if (selected && own.again_mouse)
+		*selected = used;
 	rec("A,%llu,%llu,%llu,%.7f,%.7f,%d\n", now, own.handed, used, turn[0], turn[1], own.extra ? 1 : 0);
 	if (own.extra)
 		return true;
@@ -4725,8 +4862,11 @@ static DWORD WINAPI watch_the_card(void *)
 				EnterCriticalSection(&g_late_lock);
 				if (g_gate != nullptr && g_gate->GetCompletedValue() < gate)
 				{
-					if (aim_again(own, done))
+					uint64_t selected = 0;
+					if (aim_again(own, done, &selected))
 					{
+						if (selected && g_sent_kind[(seen + 1) % 64].load() == 2)
+							g_warp_report[(seen + 1) % 64].store(selected, std::memory_order_release);
 						g_late_count++;
 						g_late_sum_us += done - own.handed_us;
 					}
@@ -4742,6 +4882,8 @@ static DWORD WINAPI watch_the_card(void *)
 				LeaveCriticalSection(&g_late_lock);
 				continue;
 			}
+			if (timed)
+				g_completed_us[seen % 64].store(done, std::memory_order_release);
 			if (kind == 2 && timed)
 			{
 				EnterCriticalSection(&g_late_lock);
@@ -4777,7 +4919,6 @@ static DWORD WINAPI watch_the_card(void *)
 				if (warp_count >= 3)
 				{
 					g_osd_warp_ms = static_cast<float>(warp_sum / 1e3 / warp_count);
-					g_osd_warp_at_us = done;
 				}
 				since = done;
 				game_sum = game_count = warp_sum = warp_count = 0;
@@ -5067,7 +5208,7 @@ static bool over_objects()
 
 // The game's frames a second and the frames a second shown, written on the layer (ReShade's own counter is drawn on the
 // game's frames, which are under it). (The buffer is the big counter's size; the small one is written in a corner of it.)
-static const UINT LABEL_WIDTH = 768, LABEL_HEIGHT = 288, LABEL_SMALL_WIDTH = 256, LABEL_SMALL_HEIGHT = 48;
+static const UINT LABEL_WIDTH = 768, LABEL_HEIGHT = 320, LABEL_SMALL_WIDTH = 320, LABEL_SMALL_HEIGHT = 92;
 
 // The big counter (the menu's Advanced part). Its words and digits are painted once, by GDI, into one picture. What
 // it shows is then put together out of pieces of that picture: by ReShade on the game's own frames, and copied piece
@@ -5082,17 +5223,27 @@ enum
 	NAME_BASE,
 	NAME_GEN,
 	NAME_SHOWN,
-	NAME_LATENCY,
+	NAME_PC,
+	NAME_GPU,
 	NAMES
 };
-static const UINT ATLAS_WIDTH = 512, ATLAS_HEIGHT = 384;
+static const UINT ATLAS_WIDTH = 640, ATLAS_HEIGHT = 448;
 static const int BIG_PAD_X = 32, BIG_PAD_Y = 18, BIG_GAP = 44, BIG_UNIT_GAP = 11;
+static const int BIG_HEADER = 32;
+
+// The setting is part of the age of the selected mouse report. Display it
+// separately so it stays visible at idle without adding it to latency twice.
+static int overlay_delay()
+{
+	return g_on.load() && !g_gave_up.load() ? std::clamp(g_input_delay_ms.load(), 0, INPUT_DELAY_MOST) : -1;
+}
 struct Big
 {
 	bool ready = false;
 	// (Red, green, blue and all of alpha, a byte each.)
 	std::vector<uint32_t> pixels;
-	Piece digit[10], dash, names[NAMES], ms;
+	Piece digit[10], dash, point, names[NAMES], ms;
+	Piece status[2], delay, inactive, small_ms, small_digit[10];
 	// A digit's width, a row's height, the whole width; where the letters stand in a piece.
 	int cell = 0, row = 0, width = 0, value_ascent = 0, name_ascent = 0;
 };
@@ -5116,7 +5267,9 @@ static bool big_ready()
 			DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
 		const HFONT name = CreateFontW(-26, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
 			DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
-		if (bitmap != nullptr && memory != nullptr && value != nullptr && name != nullptr)
+		const HFONT header = CreateFontW(-19, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+			DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+		if (bitmap != nullptr && memory != nullptr && value != nullptr && name != nullptr && header != nullptr)
 		{
 			const HGDIOBJ bitmap_before = SelectObject(dc, bitmap);
 			memset(memory, 0, ATLAS_WIDTH * ATLAS_HEIGHT * 4);
@@ -5137,14 +5290,15 @@ static bool big_ready()
 			}
 			cell += 2;
 			int x = 2, y = 2;
-			for (int i = 0; i <= 10; i++)
+			for (int i = 0; i <= 11; i++)
 			{
-				const wchar_t c = i < 10 ? static_cast<wchar_t>(L'0' + i) : L'-';
+				const wchar_t c = i < 10 ? static_cast<wchar_t>(L'0' + i) : i == 10 ? L'-' : L'.';
 				SIZE size = {};
 				GetTextExtentPoint32W(dc, &c, 1, &size);
-				TextOutW(dc, x + (cell - static_cast<int>(size.cx)) / 2, y, &c, 1);
-				(i < 10 ? g_big.digit[i] : g_big.dash) = {x, y, cell, value_height};
-				x += cell + 2;
+				const int width = i == 11 ? static_cast<int>(size.cx) : cell;
+				TextOutW(dc, x + (width - static_cast<int>(size.cx)) / 2, y, &c, 1);
+				(i < 10 ? g_big.digit[i] : i == 10 ? g_big.dash : g_big.point) = {x, y, width, value_height};
+				x += width + 2;
 			}
 			// The words, one under the other: grey, smaller, a little apart.
 			SelectObject(dc, name);
@@ -5152,7 +5306,7 @@ static bool big_ready()
 			g_big.name_ascent = metrics.tmAscent;
 			SetTextColor(dc, RGB(150, 158, 172));
 			SetTextCharacterExtra(dc, 1);
-			static const wchar_t *const WORDS[NAMES + 1] = {L"FPS", L"BASE FPS", L"FRAME GEN FPS", L"SHOWN FPS", L"LATENCY", L"ms"};
+			static const wchar_t *const WORDS[NAMES + 1] = {L"FPS", L"BASE FPS", L"FRAME GEN FPS", L"SHOWN FPS", L"TURN LATENCY", L"TURN TO GPU", L"ms"};
 			y += value_height + 4;
 			int widest = 0;
 			for (int i = 0; i <= NAMES; i++)
@@ -5166,6 +5320,34 @@ static bool big_ready()
 					widest = std::max(widest, static_cast<int>(size.cx) + 2);
 				y += metrics.tmHeight + 2;
 			}
+			SelectObject(dc, header);
+			GetTextMetricsW(dc, &metrics);
+			int left = 2;
+			const auto part = [&](const wchar_t *word) {
+				const int length = static_cast<int>(wcslen(word));
+				SIZE size = {};
+				GetTextExtentPoint32W(dc, word, length, &size);
+				TextOutW(dc, left, y, word, length);
+				const Piece piece{left, y, static_cast<int>(size.cx), static_cast<int>(metrics.tmHeight)};
+				left += piece.w + 4;
+				return piece;
+			};
+			SetTextColor(dc, RGB(102, 230, 174));
+			g_big.status[1] = part(L"FRAME WARP ON");
+			SetTextColor(dc, RGB(255, 178, 115));
+			g_big.status[0] = part(L"FRAME WARP OFF");
+			y += metrics.tmHeight + 2;
+			left = 2;
+			SetTextColor(dc, RGB(178, 188, 204));
+			g_big.delay = part(L"INPUT DELAY");
+			g_big.inactive = part(L"DELAY INACTIVE");
+			g_big.small_ms = part(L"ms");
+			for (int i = 0; i < 10; ++i)
+			{
+				const wchar_t digit[] = {static_cast<wchar_t>(L'0' + i), 0};
+				g_big.small_digit[i] = part(digit);
+			}
+			y += metrics.tmHeight + 2;
 			GdiFlush();
 			g_big.cell = cell;
 			g_big.row = value_height - 4;
@@ -5175,7 +5357,7 @@ static bool big_ready()
 			for (UINT i = 0; i < ATLAS_WIDTH * ATLAS_HEIGHT; i++)
 				g_big.pixels[i] = ((bits[i] >> 16) & 255) | (bits[i] & 0xFF00) | ((bits[i] & 255) << 16) | 0xFF000000u;
 			g_big.ready = x <= static_cast<int>(ATLAS_WIDTH) && y <= static_cast<int>(ATLAS_HEIGHT) && g_big.width <= static_cast<int>(LABEL_WIDTH) &&
-				BIG_PAD_Y * 2 + 3 * g_big.row + 4 <= static_cast<int>(LABEL_HEIGHT);
+				left <= static_cast<int>(ATLAS_WIDTH) && BIG_PAD_Y * 2 + BIG_HEADER + 3 * g_big.row + 4 <= static_cast<int>(LABEL_HEIGHT);
 			SelectObject(dc, font_before);
 			SelectObject(dc, bitmap_before);
 		}
@@ -5183,6 +5365,8 @@ static bool big_ready()
 			DeleteObject(value);
 		if (name != nullptr)
 			DeleteObject(name);
+		if (header != nullptr)
+			DeleteObject(header);
 		if (bitmap != nullptr)
 			DeleteObject(bitmap);
 		if (dc != nullptr)
@@ -5194,7 +5378,7 @@ static bool big_ready()
 }
 
 // What the big counter says: the frames a second (the game's own and the pictures shown apart, where frame generation
-// or the extra frames make more of them), and the mouse's delay as it is now, one number. How many rows.
+// or the extra frames make more of them), and latency in tenths of a millisecond.
 struct BigRow
 {
 	int name = 0, value = -1;
@@ -5219,25 +5403,41 @@ static int big_rows(BigRow rows[3])
 	}
 	else
 		rows[count++] = {NAME_FPS, presents, false};
-	const float delay = g_osd_game_ms.load(), warp = g_osd_warp_ms.load();
-	const uint64_t warped_at = g_osd_warp_at_us.load();
-	const bool warping = on && warped_at != 0 && now_us() - warped_at < 1500000;
-	rows[count++] = {NAME_LATENCY, delay > 0 ? whole(warping ? warp : delay) : -1, true};
+	const auto latency = latency_now();
+	rows[count++] = {latency.us && !latency.flip ? NAME_GPU : NAME_PC, latency.us ? static_cast<int>((latency.us + 50) / 100) : -1, true};
 	return count;
 }
 static int big_height(int count)
 {
-	return BIG_PAD_Y * 2 + count * g_big.row + 4;
+	return BIG_PAD_Y * 2 + BIG_HEADER + count * g_big.row + 4;
 }
 // Each piece and where its top left corner goes: the word on the left, the number's digits up to a line on the right,
 // "ms" after that line.
 template <class Put>
-static void big_compose(const BigRow *rows, int count, Put &&put)
+static void big_compose(const BigRow *rows, int count, int delay, Put &&put)
 {
+	put(g_big.status[delay >= 0], BIG_PAD_X, BIG_PAD_Y);
+	int end = g_big.width - BIG_PAD_X;
+	const auto header_right = [&](const Piece &piece) {
+		end -= piece.w;
+		put(piece, end, BIG_PAD_Y);
+	};
+	if (delay < 0)
+		header_right(g_big.inactive);
+	else
+	{
+		header_right(g_big.small_ms);
+		end -= 4;
+		header_right(g_big.small_digit[delay % 10]);
+		if (delay >= 10)
+			header_right(g_big.small_digit[delay / 10]);
+		end -= 8;
+		header_right(g_big.delay);
+	}
 	const int right = g_big.width - BIG_PAD_X - g_big.ms.w - BIG_UNIT_GAP;
 	for (int i = 0; i < count; i++)
 	{
-		const int y = BIG_PAD_Y + i * g_big.row, word_y = y + g_big.value_ascent - g_big.name_ascent;
+		const int y = BIG_PAD_Y + BIG_HEADER + i * g_big.row, word_y = y + g_big.value_ascent - g_big.name_ascent;
 		put(g_big.names[rows[i].name], BIG_PAD_X, word_y);
 		if (rows[i].value < 0)
 		{
@@ -5247,6 +5447,14 @@ static void big_compose(const BigRow *rows, int count, Put &&put)
 		else
 		{
 			int value = std::min(rows[i].value, 9999), x = right;
+			if (rows[i].unit)
+			{
+				x -= g_big.cell;
+				put(g_big.digit[value % 10], x, y);
+				value /= 10;
+				x -= g_big.point.w;
+				put(g_big.point, x, y);
+			}
 			do
 			{
 				x -= g_big.cell;
@@ -5311,16 +5519,17 @@ static void label_write(Screen &screen, int base, int shown)
 		return ten ? (red * 720 / 255) | ((green * 720 / 255) << 10) | ((blue * 720 / 255) << 20) | 0xC0000000u : red | (green << 8) | (blue << 16) | 0xFF000000u;
 	};
 	wchar_t all[160];
+	const int delay = overlay_delay();
 	if (g_osd_big.load(std::memory_order_relaxed) && big_ready())
 	{
 		BigRow rows[3];
 		const int count = big_rows(rows);
-		swprintf_s(all, L"B|%d|%d:%d|%d:%d|%d:%d", count, rows[0].name, rows[0].value, rows[1].name, rows[1].value, rows[2].name, rows[2].value);
+		swprintf_s(all, L"B|%d|%d|%d:%d|%d:%d|%d:%d", delay, count, rows[0].name, rows[0].value, rows[1].name, rows[1].value, rows[2].name, rows[2].value);
 		if (wcscmp(all, screen.label_text) == 0)
 			return;
 		static std::vector<uint32_t> canvas(LABEL_WIDTH * LABEL_HEIGHT);
 		std::fill(canvas.begin(), canvas.end(), 0xFF000000u);
-		big_compose(rows, count, [](const Piece &piece, int x, int y) {
+		big_compose(rows, count, delay, [](const Piece &piece, int x, int y) {
 			const int wide = std::min(piece.w, static_cast<int>(LABEL_WIDTH) - x);
 			for (int row = 0; row < piece.h && x >= 0 && wide > 0; row++)
 				if (y + row >= 0 && y + row < static_cast<int>(LABEL_HEIGHT))
@@ -5335,7 +5544,8 @@ static void label_write(Screen &screen, int base, int shown)
 		return;
 	}
 	const bool hidden = g_osd_hide.load(std::memory_order_relaxed);
-	swprintf_s(all, L"S|%d|%d|%d", hidden ? 1 : 0, base, shown);
+	const auto latency = latency_now();
+	swprintf_s(all, L"S|%d|%d|%d|%d|%u|%d", delay, hidden ? 1 : 0, base, shown, (latency.us + 50) / 100, latency.flip ? 1 : 0);
 	if (wcscmp(all, screen.label_text) == 0)
 		return;
 	static HDC dc = nullptr;
@@ -5379,6 +5589,11 @@ static void label_write(Screen &screen, int base, int shown)
 	TextOutW(dc, 10, 3, text, length);
 	length = swprintf_s(text, L"Shown fps  %4d", shown);
 	TextOutW(dc, 10, 25, text, length);
+	length = latency.us ? swprintf_s(text, L"%s ~%.1f ms", latency.flip ? L"Turn latency" : L"Turn to GPU", latency.us / 1000.0)
+		: swprintf_s(text, L"Turn latency --");
+	TextOutW(dc, 10, 47, text, length);
+	length = delay < 0 ? swprintf_s(text, L"Warp OFF  Delay inactive") : swprintf_s(text, L"Warp ON   Input delay %d ms", delay);
+	TextOutW(dc, 10, 69, text, length);
 	GdiFlush();
 	for (UINT y = 0; y < LABEL_SMALL_HEIGHT; y++)
 		for (UINT x = 0; x < LABEL_SMALL_WIDTH; x++)
@@ -5926,6 +6141,18 @@ static void line(uint64_t presents)
 	if (now - g_last_line_us < 5000000)
 		return;
 	const double seconds = (now - g_last_line_us) / 1e6;
+	if (const auto latency = latency_now(); latency.us)
+		say("Frame Warp turn latency: %.2f ms mouse movement to %s (warp %s)", latency.us / 1000.0, latency.flip ? "DXGI refresh" : "GPU completion", g_on.load() ? "on" : "off");
+	if (const int cap = g_cap.target.load())
+	{
+		const int measured = g_cap.measured.load();
+		if (measured > 0)
+			say("Frame Warp base cap: %.2f FPS via %s, %.2f base FPS, %.3f ms average added wait, %u late arrivals in the last sample",
+				cap / 100.0, g_cap.via_reflex.load() ? "Reflex sleep" : "simulation start", measured / 100.0,
+				g_cap.mean_wait_us.load() / 1000.0, g_cap.late.load());
+		else
+			say("Frame Warp base cap: %.2f FPS requested, waiting for frame start samples", cap / 100.0);
+	}
 	Axis axis[2];
 	Checks checks[2];
 	EnterCriticalSection(&g_lock);
@@ -5979,8 +6206,8 @@ static void line(uint64_t presents)
 			"%.3f) and %llu times up and down (%llu missed, off by %.4f, at most %.3f); the camera built from the measures was %.4f degrees "
 			"from the game's next on average (at most %.3f, %llu frames); %llu depth copies; the card had each warp finished %.1f ms after it was "
 			"aimed (at most %.1f, %llu timed), with %.2f earlier warps still unfinished when it was handed over; the mouse was the add-on's own "
-			"for %llu presents (%.1f reports newer than the game had read; %llu reports passed on to the game, %llu kept back, %s); on screen: "
-			"%.1f ms as the game made it, %.1f ms warped; aimed again when the card got to the warp for %llu of them, %.1f ms after the "
+			"for %llu presents (%.1f reports newer than the game had read; %llu reports passed on to the game, %llu kept back, %s); GPU completion: "
+			"%.1f ms from simulation, %.1f ms from late aim; aimed again when the card got to the warp for %llu of them, %.1f ms after the "
 			"hand-over (%llu gates opened late); the HUD was left out of the warp for %llu (%llu copies of the game's layers)",
 			g_gave_up.load() ? "gave up" : (g_on.load() ? "on" : "off"), (presents - g_last_presents) / seconds, s.warped,
 			s.warped != 0 ? s.angle_sum / s.warped * deg : 0.0, s.angle_most * deg, s.warped != 0 ? s.age_sum_ms / s.warped : 0.0, s.still, s.untold,
@@ -6016,9 +6243,10 @@ static void line(uint64_t presents)
 			sizes[1], sizes[2], sizes[3], sizes[4], sizes[5], sizes[6], sizes[7], g_fg_mult.load(), g_fg_most.load() + 1, g_fg.unhud.exchange(0), g_fg.unsure.exchange(0));
 		say("Frame Warp frame generation: experiment %d, a frame %.2f ms (the game asks for mode %u); %llu presents were the first of one of the game's frames "
 			"(thread %u) and %llu were the same frame again (thread %u), %.2f ms after the first on average (at most %.2f); warped: %llu "
-			"pictures that frame generation made and %llu of the game's own",
+			"pictures that frame generation made and %llu of the game's own; timing %s",
 			g_fg_test.load(), g_fg_frame_us / 1000.0, g_dlssg_asked.load(), first, g_fg.first_thread.load(), again, g_fg.again_thread.load(),
-			again != 0 ? gap_sum / again / 1000.0 : 0.0, gap_most / 1000.0, g_fg.warped.exchange(0), g_fg.warped_real.exchange(0));
+			again != 0 ? gap_sum / again / 1000.0 : 0.0, gap_most / 1000.0, g_fg.warped.exchange(0), g_fg.warped_real.exchange(0),
+			g_spaced.load() ? "Spaced" : "Original");
 	}
 	if (stood.found + stood.lost != 0)
 		say("Frame Warp place: of the cameras the game drew with, %llu were found among those handed over by where they stand (%.2f mm from "
@@ -6149,7 +6377,38 @@ static void beep(DWORD pitch)
 		reinterpret_cast<LPVOID>(static_cast<uintptr_t>(pitch)), 0, nullptr));
 }
 
-static void warp_at_present(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain)
+// A marker can change one present early or late. Use a neighbouring camera only
+// when it was actually recorded, belongs to this view and is not across a cut.
+static int spaced_camera(const spaced_2x::Picture &picture, const Frame &before, const Frame &frame,
+	const Frame &after, double original_part, Axes &drawn, views::Pose &orbit)
+{
+	const auto available = [&](int step) {
+		if (step == spaced_2x::unknown || step == 1 || (step + 1) * 0.5 == original_part) return true;
+		const Frame &other = step == 2 ? after : before;
+		return other.has_camera && other.index == (step == 2 ? frame.index + 1 : frame.index - 1) &&
+			other.profile.mode == frame.profile.mode && (!frame.profile.orbit() || views::compatible(frame.profile, other.profile)) &&
+			between(other.axes.fwd, frame.axes.fwd) < 0.6;
+	};
+	const int step = available(picture.step) ? picture.step : picture.fallback;
+	if (!available(step) || step == spaced_2x::unknown || (step + 1) * 0.5 == original_part)
+		return spaced_2x::unknown;
+	if (step == -1 || step == 1)
+	{
+		const Frame &source = step == -1 ? before : frame;
+		drawn = source.axes;
+		orbit = source.profile;
+	}
+	else
+	{
+		const Frame &a = step == 2 ? frame : before;
+		const Frame &b = step == 2 ? after : frame;
+		drawn = partway(a.axes, b.axes, 0.5);
+		orbit = frame.profile.mode == views::First ? frame.profile : views::interpolate(a.profile, b.profile, 0.5);
+	}
+	return step;
+}
+
+static void warp_at_present(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain, const spaced_2x::Picture &timing)
 {
 	const uint64_t presents = g_presents.fetch_add(1, std::memory_order_relaxed) + 1;
 	line(presents);
@@ -6165,6 +6424,8 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		{
 			const bool on = !g_on.load();
 			g_on.store(on);
+			g_latency_reset.store(true);
+			g_latency_at.store(0);
 			beep(on ? 1200 : 500);
 			say("Frame Warp switched %s (F10)", on ? "on" : "off");
 		}
@@ -6202,15 +6463,18 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	g_device = reinterpret_cast<ID3D12Device *>(device->get_native());
 
 	// The frame being presented: its camera, its depth, and how far the mouse has gone since it was simulated.
-	const uint32_t index = g_presenting.load(std::memory_order_relaxed);
+	const bool spaced = timing.active && fg == 3 && g_spaced.load() && !g_freeze.load();
+	const uint32_t index = spaced ? timing.marker : g_presenting.load(std::memory_order_relaxed);
 	const uint64_t now = now_us();
 	const int64_t mouse[2] = {g_mouse_x.load(std::memory_order_relaxed), g_mouse_y.load(std::memory_order_relaxed)};
-	Frame frame, before;
+	Frame frame, before, after;
 	ComPtr<ID3D12Resource> depth;
 	double per_count[2] = {};
 	EnterCriticalSection(&g_lock);
 	frame = g_frames[index & 63];
 	before = g_frames[(index - 1) & 63];
+	if (spaced && (timing.step == 2 || timing.fallback == 2))
+		after = g_frames[(index + 1) & 63];
 	if (frame.index == index && frame.depth >= 0)
 		depth = g_depth[frame.depth];
 	for (int i = 0; i < 2; i++)
@@ -6233,8 +6497,10 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		g_selftest--;
 	// (The experiment with frame generation: 2 and 3, this is a picture it made, on the way from the frame before to this one.)
 	const bool generated = fg >= 2 && !testing && g_fg_size > 1 && g_fg_place + 1 < g_fg_size && before.index == index - 1 && before.has_camera;
-	const uint64_t earlier_us = generated ? fg_earlier_us() : 0;
-	const Axes drawn = generated ? partway(before.axes, frame.axes, static_cast<double>(g_fg_place + 1) / g_fg_size) : frame.axes;
+	// Spaced callbacks already sample at separate times. Preserve the user's Input delay.
+	const uint64_t earlier_us = generated && !spaced ? fg_earlier_us() : 0;
+	const double original_part = generated ? static_cast<double>(g_fg_place + 1) / g_fg_size : 1.0;
+	Axes drawn = generated ? partway(before.axes, frame.axes, original_part) : frame.axes;
 	// A look at the warp itself (the menu's Advanced part): a frozen frame is warped in place of the game's, and the
 	// aimed camera may see wider than the one the picture was drawn with. Black is switched on with either, and off
 	// again after, unless it was set by hand.
@@ -6255,10 +6521,12 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 			g_black.store(false);
 		looked = looking;
 	}
-	const Axes from = frozen ? g_frozen.axes : drawn;
 	views::Pose orbit = testing || frozen ? views::Pose{} : frame.profile;
 	if (!testing && !frozen && generated && (orbit.mode != views::First || before.profile.mode != views::First))
-		orbit = views::interpolate(before.profile,orbit,static_cast<double>(g_fg_place+1)/g_fg_size);
+		orbit = views::interpolate(before.profile,orbit,original_part);
+	if (spaced && timing.step != spaced_2x::unknown)
+		spaced_camera(timing, before, frame, after, original_part, drawn, orbit);
+	const Axes from = frozen ? g_frozen.axes : drawn;
 	if (orbit.pause()) return;
 	// (How far back the mouse is looked up at most: see report_to_aim_by.)
 	uint64_t floor = frame.game_took, floor_us = 0;
@@ -6273,12 +6541,14 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	double counts[2] = {static_cast<double>(mouse[0] - frame.mouse[0]), static_cast<double>(mouse[1] - frame.mouse[1])};
 	int64_t base[2] = {};
 	bool have_base = false;
+	uint64_t selected_report = 0;
 	if (frame.taken && g_taken.load(std::memory_order_relaxed))
 	{
 		const uint64_t newest = g_arrived_count.load(std::memory_order_acquire);
 		if (newest >= frame.game_took && newest - floor < ARRIVED - 2)
 		{
-			const Arrived &then = g_arrived[frame.game_took % ARRIVED], &latest = g_arrived[report_to_aim_by(newest, floor, now, earlier_us, floor_us) % ARRIVED];
+			selected_report = report_to_aim_by(newest, floor, now, earlier_us, floor_us);
+			const Arrived &then = g_arrived[frame.game_took % ARRIVED], &latest = g_arrived[selected_report % ARRIVED];
 			counts[0] = static_cast<double>(latest.sum_x - then.sum_x);
 			counts[1] = static_cast<double>(latest.sum_y - then.sum_y);
 			base[0] = then.sum_x;
@@ -6575,7 +6845,8 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 			list->ResourceBarrier(as_it_is ? 1 : 2, from);
 		}
 	}
-	bool hud = have[0];
+	const bool pq = written == DXGI_FORMAT_R10G10B10A2_UNORM;
+	bool hud = have[0] && (!pq || hud_surface(written, scene->GetDesc().Format));
 	const bool worked_out = hud && !have[1];
 	if (worked_out && !cover_objects(desc.Width, desc.Height))
 		hud = false;
@@ -6599,8 +6870,13 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		const D3D12_RESOURCE_DESC its = one->GetDesc();
 		return its.Width == desc.Width && its.Height == desc.Height;
 	};
-	const bool swap = !hud && !bare && (fg >= 2 || swap_test) && native_layer && g_game_cover.load(std::memory_order_relaxed) && fits(near_scene.Get()) &&
-		fits(near_layer.Get()) && fg_hud_objects(written, desc.Width, desc.Height);
+	// With staggered 2x even an apparent real picture can have an adjacent
+	// frame's token. Keep the actual presented colour outside the native HUD.
+	const bool current_picture = spaced && hud && pq && !worked_out && !frozen;
+	const bool swap = (!hud || current_picture) && !bare && (fg >= 2 || swap_test) && native_layer && g_game_cover.load(std::memory_order_relaxed) && fits(near_scene.Get()) &&
+		fits(near_layer.Get()) && (!pq || (hud_surface(written, near_scene->GetDesc().Format) &&
+			near_scene->GetDesc().Format == near_layer->GetDesc().Format)) && fg_hud_objects(written, desc.Width, desc.Height);
+	if (current_picture && swap) hud = false;
 	// (Else, a picture frame generation made: the HUD of the game's frame before it, or of one not long before, is taken off it.)
 	const bool unhud = !hud && !swap && !bare && (generated || beyond || unsure) && fg_hud_objects(written, desc.Width, desc.Height) && index - g_fg_apart_of - 1 < 4;
 	const bool left = hud || swap || unhud || bare;
@@ -6651,14 +6927,17 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	}
 	else if (swap)
 	{
-		three_into_one(list, own.views.Get(), 24, g_swap_signature.Get(), g_swap_pipeline.Get(), g_colour.Get(), near_scene.Get(), near_layer.Get(), g_fg_scene.Get(),
-			in.width, in.height);
+		three_into_one(list, own.views.Get(), 24, pq ? g_pq_scene_signature.Get() : g_swap_signature.Get(),
+			pq ? g_pq_scene_pipeline.Get() : g_swap_pipeline.Get(), g_colour.Get(), near_scene.Get(), near_layer.Get(), g_fg_scene.Get(), in.width, in.height);
 		in.backbuffer = g_colour.Get();
 		in.colour = g_fg_scene.Get();
 		in.uiColorAlpha = near_layer.Get();
-		g_ui_made_own.fetch_add(1, std::memory_order_relaxed);
 		g_stats.hud++;
-		g_fg.unhud++;
+		if (!current_picture)
+		{
+			g_ui_made_own.fetch_add(1, std::memory_order_relaxed);
+			g_fg.unhud++;
+		}
 	}
 	else if (unhud)
 	{
@@ -6669,6 +6948,13 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 		(g_fg_layer != nullptr ? g_ui_made_own : g_ui_made_worked).fetch_add(1, std::memory_order_relaxed);
 		g_stats.hud++;
 		g_fg.unhud++;
+	}
+	if (pq && (hud || swap) && !worked_out)
+	{
+		static bool said = false;
+		if (!said)
+			say("Frame Warp: HDR10 PQ game picture and HUD-free scene, fractional HUD alpha passed to Latewarp");
+		said = true;
 	}
 	// A look at the warp itself. Frozen: the kept pictures are warped in place of this frame's; or, at the present
 	// the frame is frozen at, this frame's pictures are kept.
@@ -6834,6 +7120,7 @@ static void warp_at_present(reshade::api::command_queue *queue, reshade::api::sw
 	g_sent_at_us[g_sent % 64] = now;
 	g_sent_simulated_us[g_sent % 64] = frame.simulated_us;
 	g_sent_kind[g_sent % 64] = evaluated ? 2 : 0;
+	g_warp_report[g_sent % 64].store(ran && !testing ? selected_report : 0, std::memory_order_release);
 	g_sent_slot[g_sent % 64] = slot;
 	g_signalled = true;
 	native_queue->Signal(g_fence.Get(), g_sent);
@@ -6989,13 +7276,9 @@ static void hud_last(reshade::api::command_queue *queue, reshade::api::swapchain
 	if (back == nullptr || native_queue == nullptr)
 		return;
 	const D3D12_RESOURCE_DESC desc = back->GetDesc();
-	DXGI_FORMAT written = DXGI_FORMAT_UNKNOWN;
-	if (desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB)
-		written = DXGI_FORMAT_R8G8B8A8_UNORM;
-	else if (desc.Format == DXGI_FORMAT_R10G10B10A2_UNORM)
-		written = desc.Format;
+	const DXGI_FORMAT written = hud_format(desc.Format);
 	const int fg = g_dlssg_asked.load() != 0 ? g_fg_test.load(std::memory_order_relaxed) : 0;
-	const bool asked = g_on.load() && !g_gave_up.load() && !g_bare_off.load(std::memory_order_relaxed) && written != DXGI_FORMAT_UNKNOWN &&
+	const bool asked = g_on.load() && !g_gave_up.load() && !g_bare_off.load(std::memory_order_relaxed) && written == DXGI_FORMAT_R8G8B8A8_UNORM &&
 		g_ui_native.load(std::memory_order_relaxed) && (fg >= 2 || g_bare_test.load(std::memory_order_relaxed));
 	const uint32_t index = g_presenting.load(std::memory_order_relaxed);
 	ComPtr<ID3D12Resource> layer, scene;
@@ -7654,6 +7937,83 @@ static void on_present(reshade::api::command_queue *queue, reshade::api::swapcha
 		shot_write();
 }
 
+// ReShade runs before Present. Match the preceding picture to its DXGI ID
+// and fence, including intervening pictures made by frame generation.
+static void track_latency(reshade::api::swapchain *swapchain, bool first, uint64_t game_report)
+{
+	static pc_latency::Tracker tracker;
+	static uint64_t last_sent = 0;
+	static UINT last_id = 0;
+	if (swapchain->get_device()->get_api() != reshade::api::device_api::d3d12)
+		return;
+	if ((!g_osd_big.load() && g_osd_hide.load()) || g_over_showing.load() || !g_taken.load())
+	{
+		g_latency_reset.store(true);
+		g_latency_at.store(0);
+		return;
+	}
+	if (g_latency_reset.exchange(false))
+	{
+		tracker.reset(g_arrived_count.load(std::memory_order_acquire), now_us());
+		last_id = 0;
+		last_sent = g_sent;
+		g_latency_at.store(0);
+	}
+	auto *chain = reinterpret_cast<IDXGISwapChain *>(swapchain->get_native());
+	UINT id = 0;
+	if (!chain || FAILED(chain->GetLastPresentCount(&id)) || id == last_id)
+		id = 0;
+	if (id)
+		last_id = id;
+	DXGI_FRAME_STATISTICS stats = {};
+	uint64_t flip = 0;
+	if (chain && chain->GetFrameStatistics(&stats) == S_OK && stats.PresentRefreshCount == stats.SyncRefreshCount &&
+		stats.SyncQPCTime.QuadPart > g_started.QuadPart)
+		flip = static_cast<uint64_t>((stats.SyncQPCTime.QuadPart - g_started.QuadPart) * 1000000 / g_frequency.QuadPart);
+	const uint64_t now = now_us(), newest = g_arrived_count.load(std::memory_order_acquire);
+	tracker.present(first, game_report, g_sent > last_sent ? g_sent : 0, id, now);
+	last_sent = g_sent;
+	tracker.observe(stats.PresentCount, flip, now,
+		[](uint64_t signal) { return g_warp_report[signal % 64].load(std::memory_order_acquire); },
+		[](uint64_t signal) { return g_completed_us[signal % 64].load(std::memory_order_acquire); },
+		[newest](uint64_t report) -> uint64_t {
+			if (newest - report >= ARRIVED - 2)
+				return 0;
+			const auto &one = g_arrived[report % ARRIVED], &prev = g_arrived[(report - 1) % ARRIVED];
+			return one.sum_x != prev.sum_x || one.sum_y != prev.sum_y ? one.us : 0;
+		});
+	if (now - tracker.since >= 500000)
+	{
+		const auto reading = tracker.sample(now);
+		if (reading.us)
+		{
+			g_latency.store(reading);
+			g_latency_at.store(now);
+		}
+	}
+}
+
+static spaced_2x::Picture observe_spaced(uint32_t index, uint64_t at)
+{
+	static spaced_2x::Tracker cadence;
+	static unsigned generation = 0;
+	const auto count = g_fg_requested.load(std::memory_order_relaxed);
+	const bool active = g_spaced.load() && g_fg_test.load() == 3 && g_dlssg_asked.load() != 0 &&
+		count != 0 && g_on.load() && !g_gave_up.load() && !g_selftest && !g_freeze.load();
+	if (!active || count != 1)
+	{
+		if (cadence.seen) cadence = {};
+		return {active, index};
+	}
+	const unsigned current = g_swapchain_generation.load();
+	if (current != generation)
+	{
+		cadence = {};
+		generation = current;
+	}
+	return cadence.observe(index, at);
+}
+
 static void on_present_inner(reshade::api::command_queue *queue, reshade::api::swapchain *swapchain)
 {
 	// (Not the add-on's own layer.)
@@ -7663,11 +8023,13 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 	// When the game began to simulate the frame being presented (once a frame).
 	static uint32_t last = 0xFFFFFFFFu;
 	const uint32_t index = g_presenting.load(std::memory_order_relaxed);
+	spaced_2x::Picture picture;
 	g_signalled = false;
 	g_present_simulated_us = 0;
 	{
 		static uint64_t first_us = 0;
 		const uint64_t at = now_us();
+		picture = observe_spaced(index, at);
 		g_present_again = index == last;
 		if (!g_present_again)
 		{
@@ -7694,14 +8056,19 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 				g_fg.gap_most_us = gap;
 		}
 	}
+	uint64_t game_report = 0;
 	if (index != last)
 	{
 		EnterCriticalSection(&g_lock);
 		const Frame &frame = g_frames[index & 63];
 		if (frame.index == index && frame.has_mouse)
+		{
 			g_present_simulated_us = frame.simulated_us;
+			game_report = frame.taken ? frame.game_took : 0;
+		}
 		LeaveCriticalSection(&g_lock);
 	}
+	track_latency(swapchain, index != last, game_report);
 	last = index;
 
 	// The frame's layers, if the game tagged them since the last present.
@@ -7815,7 +8182,7 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 	}
 	open_stale_gates(now_us());
 	g_taken_now = false;
-	warp_at_present(queue, swapchain);
+	warp_at_present(queue, swapchain, picture);
 	// (A frame that was not warped is shown on the add-on's own layer as it is.)
 	if (!g_taken_now && g_extra_fps.load(std::memory_order_relaxed) > 0 && g_on.load() && !g_gave_up.load())
 		take_plain(queue, swapchain);
@@ -7833,6 +8200,7 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 	g_sent_at_us[g_sent % 64] = now_us();
 	g_sent_simulated_us[g_sent % 64] = g_present_simulated_us;
 	g_sent_kind[g_sent % 64] = 0;
+	g_warp_report[g_sent % 64].store(0, std::memory_order_release);
 	native_queue->Signal(g_fence.Get(), g_sent);
 	g_sent_known = g_sent;
 	if (g_sent_event != nullptr)
@@ -7894,7 +8262,7 @@ static void draw_big(reshade::api::effect_runtime *runtime)
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 	if (ImGui::Begin("##framewarp-big", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |
 			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove))
-		big_compose(rows, count, [](const Piece &piece, int x, int y) {
+		big_compose(rows, count, overlay_delay(), [](const Piece &piece, int x, int y) {
 			ImGui::SetCursorPos(ImVec2(static_cast<float>(x), static_cast<float>(y)));
 			ImGui::Image(ImTextureRef(static_cast<ImTextureID>(g_big_view.handle)), ImVec2(static_cast<float>(piece.w), static_cast<float>(piece.h)),
 				ImVec2(static_cast<float>(piece.x) / ATLAS_WIDTH, static_cast<float>(piece.y) / ATLAS_HEIGHT),
@@ -7916,32 +8284,24 @@ static void draw_counter(reshade::api::effect_runtime *runtime)
 		draw_big(runtime);
 	if (g_osd_hide.load())
 		return;
-	ImGui::Text("Base fps: %.0f", g_fps_base.load());
+	const bool generating = g_fg_test.load() != 0 && g_dlssg_asked.load() != 0;
+	ImGui::Text("Base fps: %.0f", generating ? g_fps_game.load() : g_fps_base.load());
 	ImGui::Text("Shown fps: %.0f", g_fps_shown.load());
-	const float game = g_osd_game_ms.load(), warp = g_osd_warp_ms.load();
-	const uint64_t warped_at = g_osd_warp_at_us.load();
-	const bool warping = on && warped_at != 0 && now_us() - warped_at < 1500000;
 	ImGui::Text("Frame Warp %s", g_gave_up.load() ? "FAILED" : !on ? "OFF" : g_osd_trusted.load() ? "ON" : "ON (learning the mouse)");
+	if (on)
+		ImGui::Text("Input delay: %d ms", g_input_delay_ms.load());
+	else
+		ImGui::TextUnformatted("Input delay: inactive");
 	if (g_set_frame_camera != nullptr)
 		{
 		const auto mode = views::active.load();
 		ImGui::Text("Draw ahead: %.2f  %s%s",g_ahead_share.load(),views::names[mode],views::usable.load() ? "" : " (paused)");
 	}
-	if (game <= 0)
-	{
-		ImGui::TextUnformatted("Mouse delay: waiting for the game");
-		return;
-	}
-	if (warping)
-	{
-		ImGui::Text("Mouse delay: %.0f ms", warp);
-		ImGui::Text("Without warp: %.0f ms", game);
-	}
+	const auto latency = latency_now();
+	if (latency.us)
+		ImGui::Text("%s: %.1f ms", latency.flip ? "Turn latency (est.)" : "Turn to GPU (est.)", latency.us / 1000.0);
 	else
-	{
-		ImGui::Text("Mouse delay: %.0f ms", game);
-		ImGui::TextUnformatted(on ? "(not warping: mouse still)" : "(warp off)");
-	}
+		ImGui::TextUnformatted("Turn latency: --");
 }
 
 // The add-on's own settings, in ReShade's menu (Add-ons, under Frame Warp).
@@ -7956,6 +8316,8 @@ static void draw_settings(reshade::api::effect_runtime *)
 	if (ImGui::Checkbox("Frame Warp (F10)", &on))
 	{
 		g_on.store(on);
+		g_latency_reset.store(true);
+		g_latency_at.store(0);
 		say("Frame Warp switched %s (menu)", on ? "on" : "off");
 	}
 	if (g_set_frame_camera != nullptr)
@@ -7980,11 +8342,39 @@ static void draw_settings(reshade::api::effect_runtime *)
 		}
 		tip("The warp and draw ahead follow a controller's stick too.");
 	}
+	bool cap = g_cap.target.load() != 0;
+	if (ImGui::Checkbox("Base FPS cap", &cap))
+	{
+		g_cap.target.store(cap ? g_cap_choice : 0);
+		reshade::set_config_value(nullptr, "FrameWarp", "BaseFpsCap", cap);
+	}
+	tip("Limits real frames before frame generation. Turn off other FPS caps. F10 only toggles the warp.");
+	if (cap)
+	{
+		float fps = g_cap_choice / 100.0f;
+		if (ImGui::InputFloat("Base FPS", &fps, 1.f, 10.f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue))
+		{
+			if (const int choice = base_cap::rate(std::clamp(fps, 10.f, 500.f)))
+			{
+				g_cap_choice = choice;
+				g_cap.target.store(choice);
+				reshade::set_config_value(nullptr, "FrameWarp", "BaseFpsLimit", choice / 100.0f);
+			}
+		}
+		tip("10 to 500 FPS. Press Enter to apply. At 4x, 80 base FPS allows up to 320 displayed FPS.");
+		const int measured = g_cap.measured.load();
+		if (measured > 0)
+			ImGui::Text("Measured %.2f base FPS, %.2f ms added wait", measured / 100.0, g_cap.mean_wait_us.load() / 1000.0);
+		else
+			ImGui::TextUnformatted("Waiting for frame start samples...");
+	}
 	bool generate = g_fg_test.load() != 0;
 	if (ImGui::Checkbox("Frame generation", &generate))
 	{
 		const int fg = generate ? 3 : 0;
 		g_fg_test.store(fg);
+		g_latency_reset.store(true);
+		g_latency_at.store(0);
 		reshade::set_config_value(nullptr, "FrameWarp", "FrameGen", fg);
 		say("Frame Warp: the experiment with frame generation is set to %d (menu)", fg);
 	}
@@ -7999,10 +8389,23 @@ static void draw_settings(reshade::api::effect_runtime *)
 		{
 			mult = std::clamp(mult, 2, most);
 			g_fg_mult.store(mult);
+			g_latency_reset.store(true);
+			g_latency_at.store(0);
 			reshade::set_config_value(nullptr, "FrameWarp", "FrameGenMult", mult);
 			say("Frame Warp: frame generation is asked for %d pictures to a frame (menu; 0: what the game asks)", mult);
 		}
 		tip("How many pictures are shown for each frame the game draws.");
+		int timing = g_spaced.load() ? 1 : 0;
+		if (ImGui::Combo("Frame generation timing", &timing, "Original\0Spaced\0"))
+		{
+			g_spaced.store(timing == 1);
+			reshade::set_config_value(nullptr, "FrameWarp", "FrameGenTiming", timing);
+			g_latency_reset.store(true);
+			g_latency_at.store(0);
+		}
+		tip("Original (default) spaces input samples for frames delivered together.\n"
+			"Spaced reads input as each picture arrives. Try it for judder or outlines\n"
+			"when turning, especially at 2x. Switch back if it feels less smooth.");
 	}
 	int extra = g_extra_fps.load();
 	// (The same slider under either name: what comes after ## is not shown.)
@@ -8021,10 +8424,14 @@ static void draw_settings(reshade::api::effect_runtime *)
 	{
 		delay = std::clamp(delay, 0, INPUT_DELAY_MOST);
 		g_input_delay_ms.store(delay);
+		g_latency_reset.store(true);
+		g_latency_at.store(0);
 		reshade::set_config_value(nullptr, "FrameWarp", "InputDelay", delay);
 		say("Frame Warp: input delay %d ms (menu)", delay);
 	}
-	tip("Aims where the mouse pointed this long ago: smaller warps, a later turn.");
+	tip("Turn latency includes the applied delay. The slider has no effect while Frame Warp is off.");
+	if (!on || g_gave_up.load())
+		ImGui::TextUnformatted("Input delay is inactive while Frame Warp is off.");
 	if (g_set_frame_camera != nullptr)
 	{
 		float value = g_ahead_share.load();
@@ -8101,7 +8508,7 @@ static void draw_settings(reshade::api::effect_runtime *)
 		g_osd_big.store(big);
 		reshade::set_config_value(nullptr, "FrameWarp", "BigCounter", big ? 1 : 0);
 	}
-	tip("A big black box in the top left corner: fps and latency. Base and generated fps apart while frame generation runs.");
+	tip("Move the mouse to measure turn latency. Tracks the input used by each warp or the game. Turn to GPU excludes presentation delay. Mouse hardware and monitor response are excluded.");
 	bool record = g_rec.load();
 	if (ImGui::Checkbox("Record mouse and frames (3 min)", &record))
 		g_rec.store(record);
@@ -8120,8 +8527,17 @@ static void on_init_swapchain(reshade::api::swapchain *swapchain, bool resize)
 	reshade::api::device *device = swapchain->get_device();
 	const reshade::api::resource_desc desc = device->get_resource_desc(swapchain->get_current_back_buffer());
 	g_game_window.store(static_cast<HWND>(swapchain->get_hwnd()));
+	++g_swapchain_generation;
+	g_latency_reset.store(true);
+	g_latency_at.store(0);
 	g_back_width.store(desc.texture.width);
 	g_back_height.store(desc.texture.height);
+	const DXGI_FORMAT format = hud_format(static_cast<DXGI_FORMAT>(desc.texture.format));
+	if (g_hud_format.exchange(format) != format)
+	{
+		g_bare_wanted.store(false);
+		g_ui_native.store(false);
+	}
 	say("Frame Warp: swap chain %s: %ux%u, format %u", resize ? "resized" : "made", desc.texture.width, desc.texture.height,
 		static_cast<uint32_t>(desc.texture.format));
 }
@@ -8174,6 +8590,13 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	reshade::register_overlay("OSD", draw_counter);
 	reshade::register_overlay(nullptr, draw_settings);
 	load_movement();
+	float limit = 80.f;
+	reshade::get_config_value(nullptr, "FrameWarp", "BaseFpsLimit", limit);
+	bool cap = false;
+	reshade::get_config_value(nullptr, "FrameWarp", "BaseFpsCap", cap);
+	const int choice = base_cap::rate(limit);
+	g_cap_choice = choice ? choice : 8000;
+	g_cap.target.store(cap ? choice : 0);
 	bool pad = true;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "Controller", pad))
 		g_stick_on.store(pad);
@@ -8197,6 +8620,7 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	int mult = 0;
 	if (reshade::get_config_value(nullptr, "FrameWarp", "FrameGenMult", mult))
 		g_fg_mult.store(mult >= 2 && mult <= FG_MULT_MOST ? mult : 0);
+	load_fg_timing();
 	reshade::register_event<reshade::addon_event::reshade_open_overlay>(on_open_overlay);
 	static bool started = false;
 	if (!started)
@@ -8271,6 +8695,7 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 
 extern "C" __declspec(dllexport) void AddonUninit(HMODULE addon_module, HMODULE reshade_module)
 {
+	g_cap.target.store(0);
 	reshade::unregister_addon(addon_module, reshade_module);
 }
 

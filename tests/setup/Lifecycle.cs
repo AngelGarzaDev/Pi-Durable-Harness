@@ -24,7 +24,7 @@ internal static class Lifecycle
             if (s.Step == 0 || s.Code != null) throw new Exception("Unexpected runtime acquisition or Steam sign-in");
         });
         var current = Packages.Baseline;
-        var old = new Release("v0.5.1","167c118580db7e58cc8e1730b0cf93987ab804b747335df49adb464bcde479ff");
+        var old = new Release("v0.5.2","37437486f7da1be261f12a0e78ea23dcdd82c236d696beed1cf187f8dbc5be20");
         try
         {
             Require(Locations.Bin(root) == null, "reject non-game folder");
@@ -38,7 +38,8 @@ internal static class Lifecycle
             var runtime = FileAt(Locations.Runtime);
             var ini = FileAt("ReShade.ini");
             File.WriteAllText(settings,"0.53");
-            File.WriteAllText(ini,"[GENERAL]");
+            const string config = "[GENERAL]\n[FrameWarp]\nMovement=0\nFrameGen=3\nFrameGenMult=2\nFrameGenTiming=1\nBaseFpsCap=0\nBaseFpsLimit=59.94\nInputDelay=5\nHideCounters=1\nBigCounter=1\n";
+            File.WriteAllText(ini,config);
             var shade = FileAt("dxgi.dll");
             File.WriteAllText(shade,"existing mod");
             try { Plan().Check(current); throw new Exception("missed conflict"); }
@@ -57,7 +58,7 @@ internal static class Lifecycle
             var stamp = File.GetLastWriteTimeUtc(runtime);
             using (File.Open(runtime, FileMode.Open, FileAccess.Read, FileShare.Read))
                 await installed.Install(current,null,reuse,default);
-            Require(Plan().Current(current) && File.ReadAllText(settings)=="0.53" && !File.Exists(distance) &&
+            Require(Plan().Current(current) && File.ReadAllText(settings)=="0.53" && File.ReadAllText(ini)==config && !File.Exists(distance) &&
                 File.GetLastWriteTimeUtc(runtime) == stamp, $"managed {old.Tag} to {current.Tag} without Steam or overwriting the runtime");
             var stale = Plan();
             File.AppendAllText(FileAt(Setup.Manifest), " ");
@@ -80,19 +81,23 @@ internal static class Lifecycle
                 }
             }
             Plan().Remove();
-            Require(Directory.GetFiles(bin).Length==3 && File.ReadAllText(settings)=="0.53" && File.ReadAllText(ini)=="[GENERAL]"
+            Require(Directory.GetFiles(bin).Length==3 && File.ReadAllText(settings)=="0.53" && File.ReadAllText(ini)==config
                 && Packages.Hash(FileAt(Locations.Game))==gameHash,"clean uninstall preserving settings and game");
             File.Copy(source,runtime);
             File.WriteAllText(distance,"0");
             await Packages.Addon(bin,old,default);
             var manual = Plan();
             Require(!manual.Managed && manual.HasRuntime && manual.Current(old),"manual installation detected");
+            string[] independent = ["renodx-cp2077.addon64", "renodx-dlss5.addon64", "00-FrameWarp-NGX-Compat.addon64"];
+            foreach (var name in independent) File.WriteAllText(FileAt(name), name);
             await manual.Install(current,null,reuse,default);
             Require(Plan().Current(current) && File.ReadAllText(distance) == "0" && Plan().HasRuntime,
                 "manual update without Steam preserves explicit viewmodel opt-out");
             File.WriteAllText(FileAt("dxil.dll"),"changed");
             File.WriteAllText(FileAt("other.addon64"),"another mod");
             var kept = Plan().Remove();
+            Require(independent.All(name => File.ReadAllText(FileAt(name)) == name) && File.ReadAllText(ini) == config,
+                "manual update and uninstall preserve RenoDX, optional startup helper and counter settings");
             Require(kept.Contains("dxil.dll") && kept.Contains("dxgi.dll") && kept.Contains("dxcompiler.dll") && File.Exists(shade) && File.ReadAllText(FileAt("dxil.dll"))=="changed"
                 && File.Exists(FileAt(Locations.Runtime)),"preserve modified, shared and pre-existing files");
             File.Delete(FileAt("dxil.dll")); // Clear the simulated conflict before testing unknown builds.

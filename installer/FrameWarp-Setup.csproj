@@ -13,7 +13,7 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
     <Product>FrameWarp Setup for Cyberpunk 2077</Product>
-    <Version>0.5.2</Version>
+    <Version>0.6.0</Version>
   </PropertyGroup>
   <ItemGroup Condition="'$(ReleaseAddon)' != ''">
     <EmbeddedResource Include="$(ReleaseAddon)" LogicalName="FrameWarp.addon64" />

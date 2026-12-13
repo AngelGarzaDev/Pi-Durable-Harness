@@ -20,7 +20,7 @@ For a visual check, pass a full path to a test game folder as the sole argument 
 ## Packaging a release
 
 1. Build and test the C++ add-on. Use the SHA-256 of the **exact file to publish** for `Packages.Baseline`, keep the previous release hash in `Setup.Legacy`, and update the project version and README links. Local rebuilds can have different hashes.
-2. Bundle this same add-on into the installer. For v0.5.2 the release build uses the following commands.
+2. Bundle this same add-on into the installer. For v0.6.0 the release build uses the following commands.
 
 ```powershell
 $addon = (Resolve-Path build/FrameWarp.addon64).Path
@@ -29,7 +29,7 @@ dotnet build tests/setup -c Release "-p:ReleaseAddon=$addon" -warnaserror
 dotnet run -c Release --no-build --project tests/setup -- --lifecycle
 ```
 
-3. Publish the standalone add-on, manual ZIP and setup EXE together. The ZIP contains the add-on, README, licence, the two download scripts and their file filter. Keep game files, dependency archives, developer builds and test data out of all three downloads.
+3. Publish the standalone add-on, manual ZIP and setup EXE together. The ZIP contains the add-on, README, licence, linked guides, the two download scripts and their file filter. Publish the optional `00-FrameWarp-NGX-Compat.addon64` helper separately. Leave it out of the installer and ZIP. Keep game files, third-party add-ons, dependency archives and test data out of the release.
 4. Compare the published digests and test a download from the release. Setup checks the embedded add-on against its pinned SHA-256 and uses GitHub's asset digest for newer stable versions. A missing or malformed release falls back to the pinned version. The bundled build can upgrade known older releases without a network connection when all dependencies are already verified. It refuses to overwrite an unrecognised or potentially newer add-on.
 
 ## File handling

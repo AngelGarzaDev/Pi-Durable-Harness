@@ -23,6 +23,12 @@ call "%VSDIR%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 
 cd /d "%~dp0"
 if not exist build mkdir build
+if /i "%~1"=="--ngx-compat" (
+    rem Separate opt-in workaround for the RenoDX DLSS 5 startup crash.
+    cl /nologo /std:c++20 /O2 /LD /MD /EHsc /W3 /permissive- /I deps\reshade\include src\ngx_compat.cpp /Fo:build\ /Fe:build\00-FrameWarp-NGX-Compat.addon64 /link /NOLOGO /IMPLIB:build\ngx_compat.lib || exit /b 1
+    echo Built %~dp0build\00-FrameWarp-NGX-Compat.addon64
+    exit /b 0
+)
 set "NGX=deps\Streamline\external\ngx-sdk"
 cl /nologo /std:c++20 /O2 /EHsc /MD /LD /W3 /permissive- /D_CRT_SECURE_NO_WARNINGS /I deps\reshade\include /I "%NGX%\include" /I deps\imgui src\framewarp.cpp src\latewarp.cpp /Fo:build\ /Fe:build\FrameWarp.addon64 /link /NOLOGO /IMPLIB:build\framewarp.lib "%NGX%\lib\Windows_x86_64\nvsdk_ngx_d.lib" d3d12.lib d3dcompiler.lib dxgi.lib dxguid.lib user32.lib advapi32.lib version.lib || exit /b 1
 echo.
