@@ -1,6 +1,6 @@
 # PLAN
 
-## Token-metrics footer abbreviation [~] agent_a agent/a-token-metrics-abbrev
+## Token-metrics footer abbreviation [x] agent_a agent/a-token-metrics-abbrev — MERGED PR #353 (merge 55e4ad4, head 1bec297)
 User: "The token metrics at the very bottom, abbriate the text". Display-only: shorten the visible #chatstats literals; tooltip, semantics and colouring unchanged. This supersedes the Phase 3 D5 decision (docs/PLAN.md GUI Phase 3 entry: "plain-words stats segments") for the visible footer ONLY, per the owner's explicit request — the tooltip (public/chat-stats-view.js title lines) and the Usage panel rows (public/header-view.js usageRows) stay plain words and remain the legend. Do NOT revive Pi glyphs ↑↓ R W CH. Mapping decided by agent_a (cheap, reversible; owner request is the authority — planner proposed, agent_a accepted verbatim): `in`/`out`/`$…` unchanged · `cached`→`cache-r` · `cache stored`→`cache-w` · `Cache hit N%`→`hit N%` · `tokens/s`→`tok/s` · `Context`→`ctx` · ` of N`→`/N`. Full-house example after: `1.2k in 300 out 450 cache-r 120 cache-w hit 24.9% $0.420 42 tok/s ctx 6.2%/200k`.
 **Depends:** none (off origin/main eba684e). No server/payload/CSS/wiring change; public/app.js showChatStats and public/index.html #chatstats untouched.
 **Needs:** nothing outstanding — owner request recorded above; semantics frozen (cumulative totals, cumulative cache-hit %, ctx % vs contextLimit, latest-response tok/s, colour level on the %-only segment).
