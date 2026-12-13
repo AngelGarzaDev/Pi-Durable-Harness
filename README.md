@@ -139,15 +139,16 @@ To stop the stack, run `docker compose down`. That keeps your data: chats and se
   and one left behind by a failed run is delivered automatically (a continue) when the chat is
   next seen idle.
 - **Fork** ("branch from here") creates a new chat from an earlier message, leaving the original unchanged.
-- **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go — ↑ input
-  tokens, ↓ output, R cache-read, W cache-written, CH cumulative cache-hit %, $ cost, the last
-  completed response's tok/s when the provider reported its duration, and ctx %
-  of the chat's context limit, with the limit itself right after it (e.g. `ctx 62.0% of 200k`).
+- **Chat stats:** the right-hand side of the row under the composer shows that chat's billed usage as you go, in
+  abbreviated labels — `N in` input tokens, `N out` output, `N cache-r` cache-read, `N cache-w` cache-written,
+  `hit N%` cumulative cache-hit %, `$` cost, the last completed response's `N tok/s` when the provider reported
+  its duration, and `ctx N%` of the chat's context limit, with the limit itself right after it
+  (e.g. `ctx 62.0%/200k`). Hover spells these out in full, with exact numbers including the model window.
   The percentage is anchored on the newest response's provider-reported usage (plus an estimate for
   anything after it), and it takes the billion-context nudge colours: amber once it reaches the gentle nudge
   level, red at the emergency level — the same thresholds, measured the same way, that trigger the model's
   compress nudges, so a nudge fires at the percentage the footer shows and retuning those levels retunes
-  the colours. Hover for exact numbers, including the model window.
+  the colours.
 - **Abort** stops the current run.
 - **Ask the user:** the model can park on a question with clickable options (or type your own).
   The question card survives reloads and chat switches, and times out after 24 hours. In the
