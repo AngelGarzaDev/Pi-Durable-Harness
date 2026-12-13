@@ -13,14 +13,14 @@ dotnet run -c Release --project tests/setup -- --qr
 dotnet run -c Release --project tests/setup -- --lifecycle
 ```
 
-The default build downloads the pinned add-on or a newer verified stable release from GitHub. The first test checks package downloads and hashes. The QR test starts DepotDownloader, checks three corner patterns and cancels before sign-in. The lifecycle test needs a detectable Cyberpunk install, the game closed, and a verified copy of `nvngx_latewarp.dll` beside the game or at the path in `FRAMEWARP_TEST_RUNTIME`. It copies only the executable to a temporary folder, exercises setup there and removes that folder. It never runs the game.
+The default build downloads the pinned add-on or a newer verified stable release from GitHub. The first test checks package downloads and hashes. The QR test starts DepotDownloader, checks three corner patterns and cancels before sign-in. The lifecycle test needs a detectable Cyberpunk install and a verified copy of `nvngx_latewarp.dll` beside the game or at the path in `FRAMEWARP_TEST_RUNTIME`. It copies only the executable to a temporary folder and simulates the running and closed game states there. It checks that both manual and managed upgrades skip runtime acquisition, then removes the test folder.
 
 For a visual check, pass a full path to a test game folder as the sole argument to `FrameWarp-Setup.exe`. The folder must contain the original Cyberpunk executable. This only selects a target. Installation still requires a click.
 
 ## Packaging a release
 
 1. Build and test the C++ add-on. Use the SHA-256 of the **exact file to publish** for `Packages.Baseline`, keep the previous release hash in `Setup.Legacy`, and update the project version and README links. Local rebuilds can have different hashes.
-2. Bundle this same add-on into the installer. For v0.5.1 the release build uses the following commands.
+2. Bundle this same add-on into the installer. For v0.5.2 the release build uses the following commands.
 
 ```powershell
 $addon = (Resolve-Path build/FrameWarp.addon64).Path
@@ -30,7 +30,7 @@ dotnet run -c Release --no-build --project tests/setup -- --lifecycle
 ```
 
 3. Publish the standalone add-on, manual ZIP and setup EXE together. The ZIP contains the add-on, README, licence, the two download scripts and their file filter. Keep game files, dependency archives, developer builds and test data out of all three downloads.
-4. Compare the published digests and test a download from the release. Setup checks the embedded add-on against its pinned SHA-256 and uses GitHub's asset digest for newer stable versions. A missing or malformed release falls back to the pinned version. If the update check fails, setup blocks replacement of a different installed add-on.
+4. Compare the published digests and test a download from the release. Setup checks the embedded add-on against its pinned SHA-256 and uses GitHub's asset digest for newer stable versions. A missing or malformed release falls back to the pinned version. The bundled build can upgrade known older releases without a network connection when all dependencies are already verified. It refuses to overwrite an unrecognised or potentially newer add-on.
 
 ## File handling
 

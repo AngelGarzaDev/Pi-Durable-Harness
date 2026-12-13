@@ -77,6 +77,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -3586,7 +3587,7 @@ static const char COVER_SOURCE[] =
 // is left where it is.) The game hands over no such mask. What the camera
 // holds is drawn nearer than the rest of the world, so the mask is filled
 // from the frame's depth: everything nearer than a distance that is set per
-// game, in metres, in framewarp-gun.txt next to the add-on (none: no mask).
+// game, in metres, in framewarp-gun.txt next to the add-on (default 0.75, 0 disables).
 static const char MASK_SOURCE[] =
 	"Texture2D<float> depth : register(t0);\n"
 	"RWTexture2D<float> mask : register(u0);\n"
@@ -3727,7 +3728,26 @@ static ComPtr<ID3D12Resource> g_cover, g_mask;
 static ComPtr<ID3D12Resource> g_colour_before[2], g_cover_before[2], g_mask_before[2];
 static uint64_t g_mask_like[2] = {};
 static bool g_passes_tried = false, g_passes = false;
-static std::atomic<float> g_gun_metres{0};
+static constexpr float DEFAULT_VIEWMODEL_METRES = 0.75f;
+static constexpr const wchar_t *VIEWMODEL_FILE = L"framewarp-gun.txt";
+static std::atomic<float> g_gun_metres{DEFAULT_VIEWMODEL_METRES};
+
+static void load_viewmodel_distance(bool startup = false)
+{
+	const auto path = beside(VIEWMODEL_FILE);
+	float metres = DEFAULT_VIEWMODEL_METRES;
+	if (FILE *file = _wfsopen(path.c_str(), L"rb", _SH_DENYNO))
+	{
+		// Keep the previous behaviour for explicit zero and invalid overrides.
+		if (fscanf(file, "%f", &metres) != 1 || !(metres > 0 && metres < 100))
+			metres = 0;
+		fclose(file);
+	}
+	else if (errno != ENOENT)
+		return; // A temporarily locked file is not a request to reset the distance.
+	if (g_gun_metres.exchange(metres) != metres || startup)
+		say("Frame Warp: what is nearer than %.3f metres is left out of the warp (framewarp-gun.txt; 0: nothing)", metres);
+}
 
 // A compute pass that reads `reads` textures and writes one (and takes two numbers, if `numbers`).
 static bool one_pass(const char *source, size_t size, const char *name, uint32_t reads, bool numbers, ComPtr<ID3D12RootSignature> &signature,
@@ -7749,17 +7769,7 @@ static void on_present_inner(reshade::api::command_queue *queue, reshade::api::s
 		const bool game_cover = GetFileAttributesW(beside(L"framewarp-gamecover.off").c_str()) == INVALID_FILE_ATTRIBUTES;
 		if (g_game_cover.exchange(game_cover) != game_cover)
 			say("Frame Warp: the HUD's cover is %s", game_cover ? "the game's own again" : "worked out (framewarp-gamecover.off)");
-		float metres = 0;
-		if (FILE *file = _wfsopen(beside(L"framewarp-gun.txt").c_str(), L"rb", _SH_DENYNO))
-		{
-			if (fscanf(file, "%f", &metres) != 1)
-				metres = 0;
-			fclose(file);
-		}
-		if (!(metres > 0 && metres < 100))
-			metres = 0;
-		if (g_gun_metres.exchange(metres) != metres)
-			say("Frame Warp: what is nearer than %.3f metres is left out of the warp (framewarp-gun.txt; 0: nothing)", metres);
+		load_viewmodel_distance();
 		load_ahead();
 	}
 	if ((g_presents.load(std::memory_order_relaxed) & 15) == 0)
@@ -8250,6 +8260,7 @@ extern "C" __declspec(dllexport) bool AddonInit(HMODULE addon_module, HMODULE re
 	reshade::register_event<reshade::addon_event::reset_command_list>(ui_list_reset);
 	redirect_all();
 	hook_frame_camera();
+	load_viewmodel_distance(true);
 	load_ahead();
 	views::install();
 	hook_look_turn();

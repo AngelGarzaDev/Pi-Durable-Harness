@@ -10,10 +10,12 @@ It works in Cyberpunk 2077. It is written so that it can be adapted to other D3D
 
 Close Cyberpunk and choose **one** download from the [latest release](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/latest). All three use the same add-on.
 
+**Updating to v0.5.2?** Leave your existing files in place. Run the latest setup and choose **Update FrameWarp**, or replace just `FrameWarp.addon64`. If setup verifies the NVIDIA runtime in `bin\x64`, it skips Steam sign-in and downloads nothing from THE FINALS. The first-person viewmodel fix works without creating a settings file.
+
 | Download | When to use it |
 |---|---|
 | [FrameWarp-Setup.exe](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/latest/download/FrameWarp-Setup.exe) | Optional Windows x64 installer. Finds Cyberpunk, gets the dependencies and installs FrameWarp. |
-| [FrameWarp-v0.5.1.zip](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/download/v0.5.1/FrameWarp-v0.5.1.zip) | Manual installation. Includes the add-on, instructions, licence and optional download scripts. No installer required. |
+| [FrameWarp-v0.5.2.zip](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/download/v0.5.2/FrameWarp-v0.5.2.zip) | Manual installation. Includes the add-on, instructions, licence and optional download scripts. No installer required. |
 | [FrameWarp.addon64](https://github.com/chasmlol/reflex2-framewarp-reshade/releases/latest/download/FrameWarp.addon64) | Already have the dependencies? Replace just this file in `Cyberpunk 2077\bin\x64`. |
 
 ### Optional installer
@@ -166,13 +168,9 @@ Copy these into `Cyberpunk 2077\bin\x64\`, next to ReShade's `dxgi.dll`:
 - `nvngx_latewarp.dll`
 - `dxcompiler.dll` and `dxil.dll` (step 2; not needed if a Windows SDK is installed)
 
-Optionally make a text file `framewarp-gun.txt` in the same folder holding a distance in metres, for example:
+**First-person viewmodels.** Since v0.5.2, FrameWarp excludes pixels closer than **0.75 metres** from the late warp by default. This reduces jitter on hands and held items when you turn. Nearby scenery inside that distance is also excluded. Third-person views are unaffected.
 
-```
-0.75
-```
-
-Everything nearer than that is left out of the warp, which keeps the gun and hands still. Without the file nothing is left out.
+To override the distance, put a number in metres in `framewarp-gun.txt` next to the add-on. Use `0` to disable the exclusion. Existing overrides are preserved. Remove the file to restore the default. The add-on checks for changes during play.
 
 To uninstall manually, remove `FrameWarp.addon64`. Only remove dependencies you added for FrameWarp if no other mods use them.
 

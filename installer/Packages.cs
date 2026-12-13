@@ -17,7 +17,7 @@ internal static class Packages
     internal const string ShadeHash = "0cee63f9c9f13f3ac909c5b4903f4dbb4b719a7ab3b4f13b0deaf83c814b94f7";
     internal const string DxcHash = "518cca724267f5d89e1ab5610b70cdcb29311ed65bb9f20ce956f451e7245238";
     internal const string DxilHash = "5f85c590a2580c261c8969d1667b8ffeb9bd4bb4e983e067ec880ae4e7039b85";
-    internal static readonly Release Baseline = new("v0.5.1", "167c118580db7e58cc8e1730b0cf93987ab804b747335df49adb464bcde479ff");
+    internal static readonly Release Baseline = new("v0.5.2", "37437486f7da1be261f12a0e78ea23dcdd82c236d696beed1cf187f8dbc5be20");
     const string Repo = "chasmlol/reflex2-framewarp-reshade";
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(4) };
     static Packages() => Http.DefaultRequestHeaders.UserAgent.ParseAdd("FrameWarp-Setup/" + Baseline.Tag[1..]);

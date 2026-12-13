@@ -13,7 +13,7 @@ public partial class MainWindow : Window
     Setup? plan;
     Release release = Packages.Baseline;
     CancellationTokenSource? job;
-    bool offline, done, quit;
+    bool offline, done, quit, checkedLocal;
     TextBlock[] rows => [Runtime, Shade, Dxc, Mod];
 
     public MainWindow()
@@ -39,7 +39,6 @@ public partial class MainWindow : Window
             catch { offline = true; }
             var path = Environment.GetCommandLineArgs().Skip(1).FirstOrDefault();
             bin = path != null ? Locations.Bin(path) : Locations.DetectGame();
-            local = Locations.DetectRuntime();
             Refresh();
         }
         catch (Exception err) { Error(err); }
@@ -52,12 +51,12 @@ public partial class MainWindow : Window
         Go.IsEnabled = false;
         Go.Content = "Install FrameWarp";
         Remove.Visibility = Store.Visibility = Visibility.Collapsed;
+        Local.Visibility = Visibility.Collapsed;
         Bar.Value = 0;
         Status.Foreground = Foreground;
         Folder.Text = bin ?? "Select Cyberpunk2077.exe";
         Folder.ToolTip = bin;
         Addon.Text = "FrameWarp for ReShade  ·  " + release.Tag;
-        Local.Content = local == null ? "Use a local NVIDIA file…" : "Use Steam instead";
         Hint.Text = "Single-player only. Close Cyberpunk before installing.";
         foreach (var row in rows) row.Text = "—";
         plan = null;
@@ -65,6 +64,13 @@ public partial class MainWindow : Window
         try
         {
             plan = new Setup(bin);
+            if (!plan.HasRuntime && !checkedLocal)
+            {
+                checkedLocal = true;
+                local = Locations.DetectRuntime();
+            }
+            Local.Visibility = plan.HasRuntime ? Visibility.Collapsed : Visibility.Visible;
+            Local.Content = local == null ? "Use a local NVIDIA file…" : "Use Steam instead";
             var steam = !plan.HasRuntime && local == null;
             Runtime.Text = plan.HasRuntime ? "Verified" : steam ? "Steam QR" : "Local file";
             Shade.Text = plan.HasShade ? "Verified" : "Download";
@@ -75,13 +81,14 @@ public partial class MainWindow : Window
                 Hint.Text = "Add the free game THE FINALS to your Steam library. Setup uses DepotDownloader to fetch only the NVIDIA DLL after you scan a QR code. No full game download.";
                 Store.Visibility = Visibility.Visible;
             }
-            else Hint.Text = "Setup reuses verified files. Your ReShade presets and FrameWarp settings stay in place. For single-player use only.";
+            else Hint.Text = plan.HasRuntime
+                ? "NVIDIA runtime verified. No Steam sign-in or THE FINALS download needed. Your settings stay in place."
+                : "Setup will verify your local NVIDIA file. Your ReShade presets and FrameWarp settings stay in place.";
             Remove.Visibility = plan.Managed ? Visibility.Visible : Visibility.Collapsed;
             plan.Check(release);
             Go.Content = plan.Current(release) ? "Verify & repair" : plan.HasAddon ? "Update FrameWarp" : "Install FrameWarp";
             Status.Text = offline ? $"Couldn’t check for updates. Using the pinned {release.Tag} release." :
                 steam ? "Close Cyberpunk and have Steam Guard ready on your phone." : "Close Cyberpunk before continuing.";
-            if (offline && plan.HasAddon && !plan.Current(release)) throw new IOException("Reconnect to GitHub to check the latest version before updating.");
             Go.IsEnabled = true;
         }
         catch (Exception err) { Error(err); }

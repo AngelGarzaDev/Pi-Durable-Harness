@@ -39,6 +39,36 @@ int main()
 	g_started.QuadPart-=g_frequency.QuadPart;
 	g_set_frame_camera=copy_camera;
 	// The test build redirects beside() into its own fresh settings directory.
+	const auto distance_file = beside(VIEWMODEL_FILE);
+	assert(!std::filesystem::exists(distance_file) && g_gun_metres.load() == .75f);
+	load_viewmodel_distance(true);
+	load_viewmodel_distance();
+	assert(g_gun_metres.load() == .75f && !std::filesystem::exists(distance_file));
+	const auto set_distance = [&](const char *value, float expected) {
+		FILE *file = _wfopen(distance_file.c_str(), L"wb");
+		assert(file);
+		fputs(value, file);
+		fclose(file);
+		load_viewmodel_distance(true);
+		assert(g_gun_metres.load() == expected);
+		load_viewmodel_distance();
+		assert(g_gun_metres.load() == expected);
+	};
+	set_distance("0", 0.f);
+	set_distance("1.25\n", 1.25f);
+	set_distance("invalid", 0.f);
+	set_distance("-1", 0.f);
+	set_distance("100", 0.f);
+	set_distance("0.53", .53f);
+	FILE *locked_file = _wfsopen(distance_file.c_str(), L"rb", _SH_DENYRW);
+	assert(locked_file);
+	load_viewmodel_distance();
+	assert(g_gun_metres.load() == .53f);
+	fclose(locked_file);
+	assert(std::filesystem::remove(distance_file));
+	load_viewmodel_distance();
+	assert(g_gun_metres.load() == .75f);
+	puts("PASS first-person viewmodel default, custom distance, opt-out, invalid, locked and removed overrides");
 	assert(!std::filesystem::exists(beside(AHEAD_FILE)));
 	assert(g_ahead_share.load()==.70f);
 	for (auto path : {L"framewarp-ahead-driving.txt", L"framewarp-ahead-third.txt"})
