@@ -62,6 +62,8 @@ test("security headers forbid framing and sniffing and restrict scripts to the o
 	assert.equal(SECURITY_HEADERS["x-frame-options"], "DENY");
 	assert.equal(SECURITY_HEADERS["x-content-type-options"], "nosniff");
 	assert.match(SECURITY_HEADERS["content-security-policy"], /default-src 'self'/);
+	// Read aloud plays blob: WAV URLs; without media-src blob: the media load is rejected by URL safety check (NotSupportedError).
+	assert.match(SECURITY_HEADERS["content-security-policy"], /media-src 'self' blob:/);
 	assert.doesNotMatch(SECURITY_HEADERS["content-security-policy"], /script-src[^;]*unsafe/);
 });
 

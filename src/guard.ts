@@ -58,7 +58,7 @@ export class LoginLimiter {
 
 // Headers sent with every response. The page uses no inline scripts or styles from other origins.
 export const SECURITY_HEADERS: Record<string, string> = {
-	"content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+	"content-security-policy": "default-src 'self'; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 	"x-content-type-options": "nosniff",
 	"x-frame-options": "DENY",
 	"referrer-policy": "no-referrer",
