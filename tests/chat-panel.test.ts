@@ -190,18 +190,21 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	const git = group("Git", "This browser");
 	assert.ok(git.includes('id="pushallow"'), "#pushallow in Git");
 	const browser = group("This browser");
-	for (const id of ["readaloud", "notify"]) assert.ok(browser.includes(`id="${id}"`), `#${id} in This browser`);
-	// Every control id exactly once in the whole shell (list derived from the pre-Card-4A HTML).
-	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "pushallowlabel", "pushallow", "readaloud", "notify"]) {
+	// FLIP (conversation mode): #readaloud left This browser with the checkbox — auto-read now rides on
+	// #convo in the composer bar, so notify is the only browser switch left and the counts below drop 10→9.
+	for (const id of ["notify"]) assert.ok(browser.includes(`id="${id}"`), `#${id} in This browser`);
+	assert.ok(!browser.includes('id="readaloud"'), "#readaloud is gone from This browser (conversation mode replaced it)");
+	// Every control id exactly once in the whole shell (list derived from the pre-Card-4A HTML, minus #readaloud).
+	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "pushallowlabel", "pushallow", "notify"]) {
 		assert.equal([...html.matchAll(new RegExp(`id="${id}"`, "g"))].length, 1, `#${id} appears exactly once`);
 	}
 	// One visible help line per switch, text verbatim from that switch's title tooltip.
 	const labels = [...opts.matchAll(/<label class="opt[^"]*"[^>]*title="([^"]*)"[^>]*>([\s\S]*?)<\/label>/g)];
-	assert.equal(labels.length, 10, "all ten switch rows carry a title tooltip");
+	assert.equal(labels.length, 9, "all nine switch rows carry a title tooltip");
 	for (const [, title, inner] of labels) {
 		assert.ok(inner.includes(`<span class="opt-help">${title}</span>`), `help span repeats the tooltip verbatim: ${title.slice(0, 40)}...`);
 	}
-	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 10, "exactly one opt-help span per switch");
+	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 9, "exactly one opt-help span per switch");
 	// Tags on the push-allow (Git/folder) row: Folder always, Needs app token initially visible (locked).
 	const pushRow = opts.slice(opts.indexOf('id="pushallowlabel"'), opts.indexOf('id="pushallow"'));
 	assert.ok(pushRow.includes('<span class="tag">Folder</span>'), "the Folder tag chip is on the push-allow row");
