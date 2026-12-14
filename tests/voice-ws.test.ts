@@ -15,6 +15,9 @@ const seen: { path: string; body: Buffer; type: string }[] = [];
 let fake: Server;
 let fakeUrl = "";
 let fakeStatus = 200;
+let fakeStatusBody = "{}";
+// Minimal valid WAV stub: "RIFF" at 0-3 and "WAVE" at 8-11, as src/voice.ts speak() now requires.
+const fakeWav = "RIFF0000WAVEfmt ";
 
 const fakeBase = (): Promise<void> => new Promise((resolve) => {
 	fake = createServer((req, res) => {
@@ -23,9 +26,9 @@ const fakeBase = (): Promise<void> => new Promise((resolve) => {
 		req.on("end", () => {
 			const body = Buffer.concat(chunks);
 			seen.push({ path: req.url ?? "", body, type: String(req.headers["content-type"] ?? "") });
-			if (fakeStatus !== 200) { res.writeHead(fakeStatus).end("{}"); return; }
+			if (fakeStatus !== 200) { res.writeHead(fakeStatus).end(fakeStatusBody); return; }
 			if (req.url === "/v1/audio/transcriptions") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "  hello there  " }));
-			else if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from("RIFFtest-wav"));
+			else if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from(fakeWav));
 			else res.writeHead(404).end("{}");
 		});
 	});
@@ -117,7 +120,7 @@ test("voice-tts returns the WAV from the speech server as base64", async () => {
 	on.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
 	const r = await waitFor(on.messages, "voice-audio");
 	assert.equal(r.mime, "audio/wav");
-	assert.equal(Buffer.from(r.audio, "base64").toString(), "RIFFtest-wav");
+	assert.equal(Buffer.from(r.audio, "base64").toString(), fakeWav);
 	const call = seen.find((s) => s.path === "/v1/audio/speech");
 	assert.equal(JSON.parse(call!.body.toString()).input, "Hello.");
 });
@@ -130,6 +133,19 @@ test("a failing speech server gives a clear message", async () => {
 		assert.equal(r.message, "The speech server answered 500.");
 	} finally {
 		fakeStatus = 200;
+	}
+});
+
+test("a failing speech server with JSON detail surfaces that detail", async () => {
+	fakeStatus = 500;
+	fakeStatusBody = JSON.stringify({ error: { message: "model exploded" } });
+	try {
+		on.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
+		const r = await waitFor(on.messages, "error");
+		assert.equal(r.message, "The speech server answered 500: model exploded");
+	} finally {
+		fakeStatus = 200;
+		fakeStatusBody = "{}";
 	}
 });
 

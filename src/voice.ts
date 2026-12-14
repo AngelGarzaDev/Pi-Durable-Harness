@@ -14,6 +14,29 @@ export interface VoiceOptions {
 // Limits: browser clips are short; a reply is read aloud only up to this length.
 export const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 export const MAX_SPEECH_CHARS = 4000;
+// 4000 chars is about 225s of audio at RTF 1.0, so 360s leaves margin for a slower generation.
+export const DEFAULT_TIMEOUT_MS = 360_000;
+// STT clips are short, so transcription gets its own shorter timeout; TTS keeps this.timeoutMs above.
+export const STT_TIMEOUT_MS = 120_000;
+
+// A TimeoutError from fetch or from reading the body gets its own message instead of a generic failure.
+function rethrowTimeout(e: unknown): void {
+	if (e && typeof e === "object" && (e as { name?: unknown }).name === "TimeoutError") {
+		throw new VoiceError("The speech server took too long to respond.");
+	}
+}
+
+// Upstream error text becomes a user-facing message: no markup, control chars or runaway length.
+function sanitizeErrorDetail(text: string): string {
+	return text
+		.replace(/<[^>]*>/g, " ")
+		.replace(/[\u0000-\u001f\u007f]/g, " ")
+		.replace(/[<>]/g, "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 200)
+		.trimEnd();
+}
 
 export class VoiceClient {
 	private readonly base: string;
@@ -22,7 +45,7 @@ export class VoiceClient {
 
 	constructor(private readonly opts: VoiceOptions) {
 		this.base = opts.baseUrl.replace(/\/+$/, "");
-		this.timeoutMs = opts.timeoutMs ?? 120_000;
+		this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 		this.doFetch = opts.fetchImpl ?? fetch;
 	}
 
@@ -39,8 +62,14 @@ export class VoiceClient {
 		form.append("model", this.opts.sttModel);
 		form.append("language", language);
 		form.append("file", new Blob([new Uint8Array(audio)], { type: mime || "application/octet-stream" }), "clip");
-		const res = await this.call("/v1/audio/transcriptions", { method: "POST", body: form });
-		const body = (await res.json()) as { text?: unknown };
+		const res = await this.call("/v1/audio/transcriptions", { method: "POST", body: form }, STT_TIMEOUT_MS);
+		let body: { text?: unknown };
+		try {
+			body = (await res.json()) as { text?: unknown };
+		} catch (e) {
+			rethrowTimeout(e);
+			throw e;
+		}
 		if (typeof body.text !== "string") throw new VoiceError("Speech server returned no text.");
 		return body.text.trim();
 	}
@@ -56,8 +85,17 @@ export class VoiceClient {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ model: this.opts.ttsModel, input, language: "en", seed: 1, options: {} }),
 		});
-		const wav = Buffer.from(await res.arrayBuffer());
+		let wav: Buffer;
+		try {
+			wav = Buffer.from(await res.arrayBuffer());
+		} catch (e) {
+			rethrowTimeout(e);
+			throw e;
+		}
 		if (wav.length === 0) throw new VoiceError("Speech server returned no audio.");
+		if (wav.length < 12 || wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") {
+			throw new VoiceError("The speech server returned something that is not audio.");
+		}
 		return wav;
 	}
 
@@ -65,15 +103,42 @@ export class VoiceClient {
 		if (!this.available) throw new VoiceError("Voice is not set up (AUDIO_URL is empty).");
 	}
 
-	private async call(path: string, init: RequestInit): Promise<Response> {
-		const signal = AbortSignal.timeout(this.timeoutMs);
+	private async call(path: string, init: RequestInit, timeoutMs = this.timeoutMs): Promise<Response> {
+		const signal = AbortSignal.timeout(timeoutMs);
 		let res: Response;
 		try {
 			res = await this.doFetch(this.base + path, { ...init, signal });
-		} catch {
+		} catch (e) {
+			rethrowTimeout(e);
 			throw new VoiceError("The speech server could not be reached.");
 		}
-		if (!res.ok) throw new VoiceError(`The speech server answered ${res.status}.`);
+		if (!res.ok) {
+			let raw = "";
+			try {
+				raw = (await res.text()).slice(0, 8192);
+			} catch {
+				raw = "";
+			}
+			let detail: unknown = "";
+			try {
+				const parsed: unknown = JSON.parse(raw);
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+					const body = parsed as { error?: unknown; message?: unknown; detail?: unknown };
+					const errorMessage =
+						body.error && typeof body.error === "object" && !Array.isArray(body.error)
+							? (body.error as { message?: unknown }).message
+							: undefined;
+					const candidates: unknown[] = [typeof body.error === "string" ? body.error : undefined, errorMessage, body.message, body.detail];
+					detail = candidates.find((c): c is string => typeof c === "string" && c !== "") ?? "";
+				}
+			} catch {
+				// Not JSON: the raw (bounded) body text below is the detail.
+				detail = raw;
+			}
+			const clean = typeof detail === "string" ? sanitizeErrorDetail(detail) : "";
+			if (clean) throw new VoiceError(`The speech server answered ${res.status}: ${clean}`);
+			throw new VoiceError(`The speech server answered ${res.status}.`);
+		}
 		return res;
 	}
 }

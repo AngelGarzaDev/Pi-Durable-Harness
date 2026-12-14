@@ -51,7 +51,7 @@ import { PORTAL_SERVER } from "./mcp.js";
 import { REA_SERVER } from "./rea.js";
 import { ANDROID_SERVER } from "./android.js";
 import { PortalStore } from "./portal.js";
-import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
+import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS } from "./voice.js";
 import { checkAudioUrl, loadAudioUrl, saveAudioUrl } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
@@ -254,7 +254,7 @@ function audioUrlNow(): string {
 	return loadAudioUrl(config.dataDir) ?? config.audioUrl;
 }
 function makeVoice(): VoiceClient {
-	return new VoiceClient({ baseUrl: audioUrlNow(), sttModel: config.audioSttModel, ttsModel: config.audioTtsModel });
+	return new VoiceClient({ baseUrl: audioUrlNow(), sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
 }
 let voice = makeVoice();
 const portalStore = new PortalStore(config.dataDir, secretStore);

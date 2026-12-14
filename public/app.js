@@ -56,6 +56,22 @@ function connect() {
 		if (openId !== null) ws.send(JSON.stringify({ type: "open", conversationId: openId }));
 	};
 	ws.onclose = () => {
+		// The TTS watchdog state below is declared later in the file; this only runs on a socket
+		// event, after the whole script has been evaluated, so those bindings are initialised by then.
+		ttsGen++;
+		if (ttsTimer) clearTimeout(ttsTimer);
+		ttsTimer = null;
+		if (ttsPending) {
+			voiceBusy = false;
+			ttsPending = false;
+			setVoiceMsg("Connection lost while reading. Click Read aloud to try again.");
+		}
+		if (!ttsPending && voiceBusy) {
+			voiceBusy = false;
+			setVoiceMsg("");
+		}
+		ttsLate = false;
+		pendingText = null;
 		setStatus("disconnected, reconnecting…");
 		setTimeout(connect, retryMs);
 		retryMs = Math.min(retryMs * 2, 15000);
@@ -1761,21 +1777,47 @@ function handleMessage(e) {
 		voiceOn(msg.available);
 		if (audioSaving) {
 			audioSaving = false;
+			if (msg.available) cachedSpeech = null;
 			audioUrlMsg.textContent = msg.available ? "Saved. Voice is on." : "Saved. Voice is off.";
 		}
 	} else if (msg.type === "voice-text") {
-		voiceBusy = false;
+		if (!ttsPending) voiceBusy = false;
 		setVoiceMsg("");
 		input.value = msg.text;
 		growInput();
 		input.focus();
 	} else if (msg.type === "voice-audio") {
-		voiceBusy = false;
-		setVoiceMsg("");
-		playWav(msg.audio);
+		const late = ttsLate && !ttsPending;
+		const wasPending = ttsPending;
+		const text = wasPending ? pendingText : null;
+		finishVoiceWait();
+		if (late && pendingText) {
+			const lateText = pendingText;
+			try {
+				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
+				cachedSpeech = { text: lateText, bytes };
+				setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+			} catch {
+				setVoiceMsg("The speech server returned audio this browser could not play.");
+			}
+			pendingText = null;
+			ttsLate = false;
+		} else {
+			pendingText = null;
+			ttsLate = false;
+			setVoiceMsg("");
+			playWav(msg.audio, text);
+		}
 	} else if (msg.type === "error" && voiceBusy) {
-		voiceBusy = false;
+		finishVoiceWait();
+		pendingText = null;
+		ttsLate = false;
 		setVoiceMsg(msg.message);
+	} else if (msg.type === "error" && ttsLate && !ttsPending) {
+		// The watchdog already told the user it took too long; a late error for that request is
+		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
+		ttsLate = false;
+		pendingText = null;
 	} else if (msg.type === "error" && audioSaving) {
 		audioSaving = false;
 		audioUrlMsg.textContent = msg.message;
@@ -1957,10 +1999,27 @@ const readAloud = document.getElementById("readaloud");
 const audioMsg = document.getElementById("audiomsg");
 const MIC_MAX_MS = 60000;
 let voiceBusy = false;
+// Read-aloud watchdog: the server timeout is DEFAULT_TIMEOUT_MS (360s) in src/voice.ts, so this
+// client wait must stay above it (SPEAK_TIMEOUT_MS must stay above DEFAULT_TIMEOUT_MS).
+const SPEAK_TIMEOUT_MS = 390_000;
+let ttsTimer = null;
+let ttsGen = 0;
+let ttsPending = false;
+let pendingText = null;
+let ttsLate = false; // the watchdog fired but audio (or an error) for pendingText may still arrive
+function finishVoiceWait(gen) {
+	if (gen !== undefined && gen !== ttsGen) return;
+	if (ttsTimer) clearTimeout(ttsTimer);
+	ttsTimer = null;
+	ttsPending = false;
+	voiceBusy = false;
+}
 let micStop = null;
 let autoRead = { baseline: undefined };
 let audioEl = null;
 let audioUrl = null;
+let playSeq = 0;
+let cachedSpeech = null; // { text, bytes } of the last played clip, kept as raw bytes for instant replay
 let replyEl = null; // one element for all replies; unlocked by a click, then given each reply's src in playWav
 let silentUrl = null;
 // A 0.1 s silent 16 kHz mono WAV, so the unlock play() has a real source.
@@ -2072,6 +2131,7 @@ if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; i
 function voiceOn(available) {
 	document.documentElement.classList.toggle("voice-on", available === true);
 	micBtn.hidden = available !== true;
+	if (!available) cachedSpeech = null;
 }
 function setVoiceMsg(text) {
 	audioMsg.textContent = text;
@@ -2086,19 +2146,45 @@ function stopSpeech() {
 	if (audioUrl) URL.revokeObjectURL(audioUrl);
 	audioUrl = null;
 }
-function playWav(b64) {
+function playBytes(bytes, text, gen) {
+	if (gen === undefined) gen = ++playSeq;
 	stopSpeech();
-	const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-	audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+	try {
+		audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+	} catch {
+		setVoiceMsg("The speech server returned audio this browser could not play.");
+		return;
+	}
+	if (text) cachedSpeech = { text, bytes };
 	if (!replyEl) replyEl = new Audio();
 	audioEl = replyEl;
 	audioEl.muted = false;
 	audioEl.src = audioUrl;
-	audioEl.onended = stopSpeech;
-	audioEl.play().catch((e) => {
-		// AbortError = interrupted by a newer reply or stop; only a real autoplay block gets the message.
-		if (e && e.name === "NotAllowedError") setVoiceMsg("Playback was blocked. Click Read aloud on this reply to play it.");
+	let reported = false;
+	const report = (msg) => {
+		if (reported || gen !== playSeq) return;
+		reported = true;
+		setVoiceMsg(msg);
+	};
+	audioEl.onended = () => { if (gen === playSeq) stopSpeech(); };
+	audioEl.onerror = () => report("Playback failed. Click Read aloud to try again.");
+	const p = audioEl.play();
+	if (p) p.then(undefined, (e) => {
+		if (e && e.name === "NotAllowedError") report("Playback was blocked. Click Read aloud on this reply to play it.");
+		else report(`Playback failed (${(e && e.name) || "error"}). Click Read aloud to try again.`);
 	});
+}
+function playWav(b64, text) {
+	const gen = ++playSeq;
+	stopSpeech();
+	let bytes;
+	try {
+		bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+	} catch {
+		setVoiceMsg("The speech server returned audio this browser could not play.");
+		return;
+	}
+	playBytes(bytes, text, gen);
 }
 function copyButton(text) {
 	const b = document.createElement("button");
@@ -2129,12 +2215,53 @@ function speakButton(text) {
 	};
 	return b;
 }
-function speakText(text) {
+function speakText(text, auto = false) {
 	const clean = cleanForSpeech(text);
 	if (!clean) return;
+	if (cachedSpeech && cachedSpeech.text === clean) {
+		playBytes(cachedSpeech.bytes, clean);
+		return;
+	}
+	if (ttsPending) {
+		if (!auto) setVoiceMsg("Still reading the previous reply…");
+		return;
+	}
+	if (ttsLate && pendingText) {
+		if (!auto) setVoiceMsg("The previous reply is still finishing. Click Read aloud again in a moment.");
+		return;
+	}
+	if (!ws || ws.readyState !== WebSocket.OPEN) {
+		setVoiceMsg("Not connected. Click Read aloud to try again.");
+		return;
+	}
+	try {
+		ws.send(JSON.stringify({ type: "voice-tts", text: clean }));
+	} catch {
+		ttsGen++;
+		if (ttsTimer) clearTimeout(ttsTimer);
+		ttsTimer = null;
+		voiceBusy = false;
+		ttsPending = false;
+		pendingText = null;
+		ttsLate = false;
+		setVoiceMsg("The speech request could not be sent. Click Read aloud to try again.");
+		return;
+	}
 	voiceBusy = true;
+	ttsPending = true;
+	pendingText = clean;
+	ttsLate = false;
 	setVoiceMsg("Reading…");
-	ws.send(JSON.stringify({ type: "voice-tts", text: clean }));
+	const gen = ++ttsGen;
+	if (ttsTimer) clearTimeout(ttsTimer);
+	ttsTimer = setTimeout(() => {
+		if (gen !== ttsGen) return;
+		ttsTimer = null;
+		voiceBusy = false;
+		ttsPending = false;
+		ttsLate = true;
+		setVoiceMsg("Reading… took too long. Click Read aloud to try again.");
+	}, SPEAK_TIMEOUT_MS);
 }
 // The newest reply is the last transcript item when it is assistant text (not a tool step).
 function maybeReadAloud(entries) {
@@ -2143,7 +2270,7 @@ function maybeReadAloud(entries) {
 	const text = last && last.cls === "assistant" ? last.text : null;
 	const step = autoReadStep(autoRead, text);
 	autoRead = step.state;
-	if (step.speak && readAloud.checked && document.documentElement.classList.contains("voice-on")) speakText(text);
+	if (step.speak && readAloud.checked && document.documentElement.classList.contains("voice-on")) speakText(text, true);
 }
 // Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
 async function clipToWavBase64(blob) {
@@ -2160,7 +2287,11 @@ async function clipToWavBase64(blob) {
 	return bytesToBase64(new Uint8Array(wav));
 }
 micBtn.onclick = async () => {
-	if (micStop) return micStop();
+	if (micStop) return micStop(); // stopping a recording always works, even while TTS is pending
+	if (ttsPending || ttsLate) {
+		setVoiceMsg("Still reading the previous reply…");
+		return;
+	}
 	if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") return setVoiceMsg("This browser cannot record audio.");
 	let stream;
 	try {
