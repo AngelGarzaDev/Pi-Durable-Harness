@@ -1933,8 +1933,46 @@ let micStop = null;
 let autoRead = { baseline: undefined };
 let audioEl = null;
 let audioUrl = null;
+let replyEl = null; // one element for all replies; unlocked by a click, then given each reply's src in playWav
+let silentUrl = null;
+// A 0.1 s silent 16 kHz mono WAV, so the unlock play() has a real source.
+function silentWavUrl() {
+	const n = 1600;
+	const buf = new ArrayBuffer(44 + n * 2);
+	const v = new DataView(buf);
+	const put = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+	put(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); put(8, "WAVE"); put(12, "fmt ");
+	v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+	v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+	put(36, "data"); v.setUint32(40, n * 2, true);
+	return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+function unlockAudio() {
+	try {
+		if (replyEl && !replyEl.paused) return; // never interrupt a reply that is playing
+		if (!replyEl) replyEl = new Audio();
+		if (!silentUrl) silentUrl = silentWavUrl();
+		replyEl.muted = true;
+		replyEl.src = silentUrl; // always the silent clip here, never a reply URL
+		const p = replyEl.play();
+		// Only touch the element while it still holds the silent clip: a reply may have replaced it meanwhile.
+		const done = () => {
+			if (replyEl.src !== silentUrl) return;
+			replyEl.pause();
+			replyEl.currentTime = 0;
+			replyEl.muted = false;
+		};
+		if (p && typeof p.then === "function") p.then(done, done);
+		else done();
+	} catch {
+		// Unlock is best effort; playWav reports a real autoplay block.
+	}
+}
 readAloud.checked = localStorage.getItem("pdw.readaloud") === "1";
-readAloud.onchange = () => localStorage.setItem("pdw.readaloud", readAloud.checked ? "1" : "0");
+readAloud.onchange = () => {
+	unlockAudio();
+	localStorage.setItem("pdw.readaloud", readAloud.checked ? "1" : "0");
+};
 
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
@@ -2017,7 +2055,6 @@ function bytesToBase64(bytes) {
 }
 function stopSpeech() {
 	if (audioEl) audioEl.pause();
-	audioEl = null;
 	if (audioUrl) URL.revokeObjectURL(audioUrl);
 	audioUrl = null;
 }
@@ -2025,9 +2062,15 @@ function playWav(b64) {
 	stopSpeech();
 	const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 	audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-	audioEl = new Audio(audioUrl);
+	if (!replyEl) replyEl = new Audio();
+	audioEl = replyEl;
+	audioEl.muted = false;
+	audioEl.src = audioUrl;
 	audioEl.onended = stopSpeech;
-	audioEl.play().catch(() => setVoiceMsg("The browser blocked playback. Press Read aloud again."));
+	audioEl.play().catch((e) => {
+		// AbortError = interrupted by a newer reply or stop; only a real autoplay block gets the message.
+		if (e && e.name === "NotAllowedError") setVoiceMsg("Playback was blocked. Click Read aloud on this reply to play it.");
+	});
 }
 function copyButton(text) {
 	const b = document.createElement("button");
@@ -2052,7 +2095,10 @@ function speakButton(text) {
 	b.className = "speakbtn";
 	b.textContent = "Read aloud";
 	b.title = "Reads this reply aloud with the local speech server.";
-	b.onclick = () => speakText(text);
+	b.onclick = () => {
+		unlockAudio();
+		speakText(text);
+	};
 	return b;
 }
 function speakText(text) {
