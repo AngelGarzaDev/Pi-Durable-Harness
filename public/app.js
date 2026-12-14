@@ -1955,12 +1955,14 @@ function unlockAudio() {
 		replyEl.muted = true;
 		replyEl.src = silentUrl; // always the silent clip here, never a reply URL
 		const p = replyEl.play();
+		// Only touch the element while it still holds the silent clip: a reply may have replaced it meanwhile.
 		const done = () => {
+			if (replyEl.src !== silentUrl) return;
 			replyEl.pause();
 			replyEl.currentTime = 0;
 			replyEl.muted = false;
 		};
-		if (p && typeof p.then === "function") p.then(done, () => { replyEl.muted = false; });
+		if (p && typeof p.then === "function") p.then(done, done);
 		else done();
 	} catch {
 		// Unlock is best effort; playWav reports a real autoplay block.
