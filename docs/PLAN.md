@@ -3,6 +3,25 @@
 ## Remove the composer hint text “Enter to send · Shift+Enter for a new line” [x] agent_c agent/c-remove-enter-hint — MERGED PR #365 (merge 8cf2fbd, head d172118)
 Owner (2026-12-14): "Remove this text from the GUI: Enter to send · Shift+Enter for a new line". Facts (orientation researcher + oracle + planner delegates, verified on disk by agent_c): the text is the idle content of `span#composerhint` (`public/index.html:322`, in `#actions` before `#audiomsg`/`#chatstats`); `showWorking` in `public/app.js:349-350` rewrites the same element while busy to "Enter queues · Steer joins after the current step"; keydown Enter-send logic (`public/app.js:1867-1871`) is independent of the hint; `#actions #chatstats{margin-left:auto}` (`public/app.css:551`) keeps the stats right-aligned without it; the phone rule `#actions .hint{display:none}` (`public/app.css:592`) becomes dead. Scope decision (agent_c, recorded in NOTES): remove the whole `#composerhint` element — the busy variant lives in the same element and would otherwise leave a sometimes-empty hint span; the Send button `title` (`public/index.html:318`, `public/app.js:347`) still explains Enter/Shift+Enter on hover. Rejected alternative: keep the element and blank only the idle text. **Card 1 — remove element, writer, dead CSS; flip test pins.** Depends on: nothing. Build: `public/index.html` delete the `#composerhint` span (`#audiomsg`/`#chatstats` untouched); `public/app.js` delete the `composerHint` writer in `showWorking` and trim the "and the hint says Enter queues" clause from the `:311` comment (Send<->Queue label/title swap and keydown logic untouched); `public/app.css` delete the dead phone `#actions .hint` rule and fix the `:549` row comment (settings-scoped `.hint` rules `:129`/`:193` stay). Tests flipped (reason in place): `tests/composer.test.ts:29` now asserts the exact text is absent from the HTML (keydown/`requestSubmit()` asserts kept); `tests/dock-ui.test.ts` Send<->Queue test retitled, span/busy-string asserts replaced with absence asserts for `composerhint` and the busy string (label/CSS pins kept). Historical mentions left alone: the dated `docs/redesign/` design doc + mockups (already superseded on other rules) and earlier PLAN/STATE history. Acceptance: targeted composer+dock-ui+phone-ui tests green; `node --check public/app.js` clean; grep for `composerhint` and the exact idle/busy strings under `public/` empty; full suite + typecheck per WORKFLOW.md (authoritative htpc node:24 fresh clone where local tsgo panics); reviewer delegate; PR to main, merge commit. Production 8787/8790 untouched; merging deploys nothing. Done: merged PR #365 as 8cf2fbd (head d172118). Verified: reviewer delegate SAFE TO COMMIT; local node --check clean, targeted composer+dock-ui+phone-ui 27/27, full local suite 1276 = 1221 pass / 22 known runner-container-env fails in untouched files / 33 skipped (pinned tsgo panics locally without /proc, known exception); htpc fresh clone at d172118 (node v22.23.4) — npm ci 0, pinned typecheck clean both configs, full suite 1276 = 1275 pass / 0 fail / 1 skipped; GitHub CI test + compose-config success on the PR. This record branch ticks the item. Owner redeploys from main + reloads to pick it up.
 
+## Subagent turn limit 25 -> 50 (all delegate roles) [~] agent_b agent/b-delegate-max-turns-50
+User 2026-12-14: "Let's make one change. Change the turn limit for subagents from 25 to 50."
+Supersedes the maxTurns-25 parts of owner decision m00159 below (PLAN records at the
+delegates-port/DG headings); answer cap (12000) and 10-minute deadline unchanged.
+Depends on: none. Needs: orientation (3 read-only delegates) + planner cards, verified
+by agent_b against src/delegate/roles.ts and tests/delegate-tool.test.ts.
+Build: src/delegate/roles.ts reviewer/researcher/planner/oracle maxTurns 25 -> 50
+(:33,41,49,57); no edit to tool.ts (propagation at :358/:551 uses spec.maxTurns), prompts,
+or description (no turn count quoted). Tests: tests/delegate-tool.test.ts parent fixture
+maxTurns 50 -> 7 (:158) so the child assertion still discriminates role cap from
+inherited parent value; child assertion 25 -> 50 (:192, message kept); add spec.maxTurns
+== 50 assertion in the DELEGATE_ROLE_SPECS loop (:198) to pin all four roles.
+Acceptance: `node --import tsx --test tests/delegate-tool.test.ts` exits 0; no
+`maxTurns: 25` remains in src/ or tests/; reviewer subagent passes on the diff;
+authoritative htpc docker node:24 typecheck + full suite green at PR head before merge.
+Docs: live guidance is workspace-root AGENTS.md only (3 lines, gitignored/local);
+clone README/DESIGN/WORKFLOW state no delegate limit; historical 25 records in this
+file/NOTES/STATE are superseded by new entries, never rewritten.
+
 ## Working detail: click "Working… running <tool>" to see what the agent is doing [x] agent_b agent/b-working-detail (merged PR #361, merge a5db474)
 User 2026-12-14: "When the agent is working (Working… running bash) I want to be able to click on that text to see what it is doing. Like what command it ran."
 
