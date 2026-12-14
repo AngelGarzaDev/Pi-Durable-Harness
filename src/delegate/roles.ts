@@ -30,7 +30,7 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	reviewer: {
 		role: "reviewer",
 		summary: "reads named code and reports bugs, races and risks with file:line",
-		maxTurns: 25,
+		maxTurns: 50,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is code review: read the code the parent names, look for bugs, races, and risks, ` +
 			`and report findings ordered by severity with file:line references. Do not suggest fixes you have not verified in the code.`,
@@ -38,7 +38,7 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	researcher: {
 		role: "researcher",
 		summary: "investigates a question across the codebase and docs and reports what it found and ruled out",
-		maxTurns: 25,
+		maxTurns: 50,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is investigation: answer the parent's question from the codebase and docs, ` +
 			`searching broadly before concluding. Report what you found, what you checked and ruled out, and anything you could not verify.`,
@@ -46,7 +46,7 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	planner: {
 		role: "planner",
 		summary: "reads the code and returns a step-by-step plan with files, tests and risks; does not implement",
-		maxTurns: 25,
+		maxTurns: 50,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is planning: read the relevant code and docs, then return a concrete step-by-step plan ` +
 			`(steps, files touched, tests per step, risks). Do not implement the plan yourself; report it to the parent.`,
@@ -54,7 +54,7 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	oracle: {
 		role: "oracle",
 		summary: "answers a focused question after checking the workspace for facts",
-		maxTurns: 25,
+		maxTurns: 50,
 		prompt:
 			`${SUBAGENT_RULE}\nYour job is advice: answer the parent's question accurately and concisely, checking the workspace ` +
 			`for facts before relying on memory. Say plainly when you do not know.`,
