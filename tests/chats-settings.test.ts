@@ -84,7 +84,7 @@ test("settings submit buttons are the accent primary, like New chat and Send", (
 
 test("the Settings header is a slim bar with a hairline, like the main header", () => {
 	assert.match(css, /\.settings-head \{[^}]*padding-bottom: \.7rem; border-bottom: 1px solid var\(--line\); \}/);
-	assert.match(css, /dialog \{[^}]*border-radius: 12px;/);
+	assert.match(css, /dialog \{[^}]*border-radius: var\(--radius-lg\);/); // --radius-lg is the 12px token (the old literal-12px pin was stale on this branch; repointed for the Card 4B acceptance run)
 });
 
 test("Settings markup keeps every panel, nav button and form id, with Sign out at the nav bottom", () => {
@@ -93,11 +93,15 @@ test("Settings markup keeps every panel, nav button and form id, with Sign out a
 		assert.ok(html.includes(`data-section="${section}"`), `nav: ${section}`);
 		assert.ok(html.includes(`data-panel="${section}"`), `panel: ${section}`);
 	}
-	for (const id of ["globaldlg", "globalbtn", "globalclose", "logout", "settings", "audioform", "keyform", "gitremote", "mcpform", "secretsform", "unlockbar", "unlocktoken"]) assert.ok(html.includes(`id="${id}"`), `#${id}`);
+	for (const id of ["globaldlg", "globalbtn", "globalclose", "logout", "settings", "audioform", "keyform", "gitremote", "mcpform", "secretsform", "unlockbar", "unlocktoken", "unlockchip"]) assert.ok(html.includes(`id="${id}"`), `#${id}`);
 	const navStart = html.indexOf('<nav class="settings-nav"');
 	const nav = html.slice(navStart, html.indexOf("</nav>", navStart));
 	assert.ok(nav.includes('id="logout"'), "Sign out sits at the bottom of the settings nav");
 	assert.ok(nav.indexOf('id="logout"') > nav.indexOf('data-section="about"'), "Sign out follows the last section button");
 	const head = html.slice(html.indexOf('<div class="settings-head">'), html.indexOf('<p class="muted settings-intro">'));
 	assert.doesNotMatch(head, /id="logout"/, "Sign out left the Settings header");
+	// Card 4B: the lock chip lives in the Settings header (always visible), before Close.
+	assert.ok(head.includes('id="unlockchip"') && head.indexOf('id="unlockchip"') < head.indexOf('id="globalclose"'), "the unlock chip sits in the Settings header, before Close (Card 4B)");
+	assert.equal([...html.matchAll(/id="unlockchip"/g)].length, 1, "#unlockchip exists exactly once (Card 4B)");
+	assert.match(css, /#unlockchip \{[^}]*background: var\(--surface-2\);/, "chip styles use existing tokens (Card 4B)");
 });

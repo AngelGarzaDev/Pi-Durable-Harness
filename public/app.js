@@ -1633,6 +1633,7 @@ function handleMessage(e) {
 			unlockMsg.textContent = msg.message;
 			if (msg.reauth) {
 				unlockBar.hidden = false;
+				unlockChip.setAttribute("aria-expanded", "true");
 				// The window closed (or was never open): show the lock, and say so where the user is looking.
 				setUnlockLeft(0);
 				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.");
@@ -2286,8 +2287,14 @@ const unlockState = document.getElementById("unlockstate");
 const unlockForm = document.getElementById("unlockform");
 const unlockTokenInput = document.getElementById("unlocktoken");
 const unlockMsg = document.getElementById("unlockmsg");
+const unlockChip = document.getElementById("unlockchip");
 let unlockUntil = 0; // page clock, ms; 0 means locked
 let unlockWasOpen = false;
+// Card 4B: the header chip toggles the expanded unlock form; applyUnlock below drives its text/countdown (existing timer).
+unlockChip.onclick = () => {
+	unlockBar.hidden = !unlockBar.hidden;
+	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
+};
 const isUnlocked = () => unlockUntil > Date.now();
 function fmtLeft(ms) {
 	const s = Math.max(0, Math.ceil(ms / 1000));
@@ -2305,6 +2312,10 @@ function applyUnlock() {
 	unlockBar.classList.toggle("open", open);
 	unlockForm.hidden = open;
 	unlockState.textContent = open ? `Unlocked. ${fmtLeft(unlockUntil - Date.now())} left.` : "Locked. Enter your app token to change keys, servers, hosts or secrets.";
+	if (unlockChip) {
+		unlockChip.textContent = open ? `Unlocked ${fmtLeft(unlockUntil - Date.now())}` : "Locked";
+		unlockChip.classList.toggle("open", open);
+	}
 	// Row buttons outside the fieldsets depend on the unlock too: refresh them when it opens or closes.
 	if (open !== unlockWasOpen && ws?.readyState === 1) {
 		ws.send(JSON.stringify({ type: "mcp-list" }));
@@ -2333,6 +2344,7 @@ function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
 	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
 	unlockBar.hidden = !gatedSettingsSections.has(name);
+	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
 }
 for (const b of settingsNav) b.onclick = () => showSettingsSection(b.dataset.section);
 
@@ -2405,6 +2417,28 @@ const wsRenameMsg = document.getElementById("wsrenamemsg");
 const wsRenameHint = document.getElementById("wsrenamehint");
 const wsNewName = document.getElementById("wsnewname");
 let wsMcpNames = [];
+// Card 4B: sticky dirty tracking for the folder forms. Snapshot = JSON of [field name, value, checked]
+// for inputs/selects/textareas in #wscfgform/#wsagentsform, taken at fill time (showWorkspace /
+// showWorkspaceAgents re-snapshot, which clears dirty). One delegated listener on #wsfolderbody
+// recomputes dirty -> #wsfooter.dirty + #wsdiscard; Discard reloads from the server (no new message).
+const wsFooter = document.getElementById("wsfooter");
+const wsDiscard = document.getElementById("wsdiscard");
+let wsFormSnapshot = null;
+function wsFormValues() {
+	return JSON.stringify([...document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea")].map((el) => [el.name || el.id, el.value, el.checked]));
+}
+function updateWsDirty() {
+	const dirty = wsFormSnapshot !== null && wsFormValues() !== wsFormSnapshot;
+	wsFooter.classList.toggle("dirty", dirty);
+	wsDiscard.hidden = !dirty;
+}
+function snapshotWsForms() {
+	wsFormSnapshot = wsFormValues();
+	updateWsDirty();
+}
+wsFolderBody.addEventListener("input", updateWsDirty);
+wsFolderBody.addEventListener("change", updateWsDirty);
+wsDiscard.onclick = () => { if (wsFolder) loadWorkspace(wsFolder); };
 function loadWorkspace(folder) {
 	wsFolder = folder;
 	wsTitle.textContent = "Workspace /workspace/" + folder;
@@ -2484,6 +2518,7 @@ function showWorkspace(msg) {
 	if (wsDeleteMsg) wsDeleteMsg.textContent = "";
 	if (wsRenameMsg) wsRenameMsg.textContent = "";
 	if (wsRenameHint) wsRenameHint.textContent = `Renames /workspace/${msg.folder}. Its files, ${msg.chats} chat(s) and settings move with it, so everything keeps working under the new name. You can rename it back any time.`;
+	snapshotWsForms();
 }
 document.getElementById("wsdelete").onclick = () => {
 	if (!wsFolder) return;
@@ -2506,6 +2541,7 @@ function showWorkspaceAgents(msg) {
 	wsAgents.value = msg.found ? msg.text : "";
 	updateAgentsCount();
 	wsAgentsMsg.textContent = msg.found ? "" : "No AGENTS.md in this folder yet.";
+	snapshotWsForms();
 }
 document.getElementById("wsclose").onclick = () => globalDlg.close();
 document.getElementById("wssaveall").onclick = () => {

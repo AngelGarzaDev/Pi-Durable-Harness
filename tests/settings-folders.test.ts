@@ -57,3 +57,30 @@ test('"Use global" wording: selects and inherited-value placeholders (D8)', () =
 test("the Folders panel is gated: the unlock bar shows there (pushes change + folder delete need the token)", () => {
 	assert.match(js, /gatedSettingsSections = new Set\(\["voice", "ai", "git", "machines", "mcp", "secrets", "folders"\]\)/);
 });
+
+test("Card 4B: the lock chip toggles #unlockbar and its text follows applyUnlock", () => {
+	assert.equal([...html.matchAll(/id="unlockchip"/g)].length, 1, "#unlockchip exists exactly once, in the Settings header");
+	assert.match(html, /<button id="unlockchip" type="button" aria-expanded="false">Locked<\/button>/);
+	for (const id of ["unlockbar", "unlockform", "unlocktoken", "unlockmsg"]) assert.match(html, new RegExp(`id="${id}"`), `#${id} kept verbatim (the bar is the expanded form)`);
+	assert.match(js, /const unlockChip = document\.getElementById\("unlockchip"\);/);
+	assert.match(js, /unlockChip\.onclick = \(\) => \{\s*unlockBar\.hidden = !unlockBar\.hidden;\s*unlockChip\.setAttribute\("aria-expanded", String\(!unlockBar\.hidden\)\);/, "chip click toggles the bar and syncs aria-expanded");
+	assert.match(js, /unlockChip\.textContent = open \? `Unlocked \$\{fmtLeft\(unlockUntil - Date\.now\(\)\)\}` : "Locked";/, "Locked when locked; Unlocked m:ss while unlocked, from the existing applyUnlock interval");
+	assert.match(js, /setInterval\(\(\) => \{\s*if \(!unlockUntil\) return;/, "the existing one-second unlock timer is reused, not duplicated");
+	assert.match(js, /unlockBar\.hidden = !gatedSettingsSections\.has\(name\)/, "bar visibility stays gated in showSettingsSection (chip always visible)");
+	assert.match(css, /#unlockchip \{[^}]*var\(--surface-2\)/, "chip styled from existing tokens");
+});
+
+test("Card 4B: folder forms snapshot on fill, dirty shows Discard, Discard reloads via loadWorkspace", () => {
+	assert.match(html, /<button id="wsdiscard" type="button" hidden>Discard<\/button>/, "#wsdiscard exists, hidden until dirty");
+	const footer = html.slice(html.indexOf('<div id="wsfooter">'), html.indexOf('id="wssaveall"'));
+	assert.ok(footer.indexOf('id="wsdiscard"') >= 0 && footer.indexOf('id="wsdiscard"') >= 0 && html.indexOf('id="wsdiscard"') < html.indexOf('id="wssaveall"'), "#wsdiscard sits in #wsfooter before Save");
+	assert.match(js, /function wsFormValues\(\) \{\s*return JSON\.stringify\(\[\.\.\.document\.querySelectorAll\("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"\)\]\.map\(\(el\) => \[el\.name \|\| el\.id, el\.value, el\.checked\]\)\);/, "snapshot = JSON of [field name, value, checked] over inputs/selects/textareas");
+	const fillSlice = (from: string, to: string) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
+	assert.ok(fillSlice("function showWorkspace(msg)", 'document.getElementById("wsdelete")').includes("snapshotWsForms();"), "showWorkspace re-snapshots (clears dirty)");
+	assert.ok(fillSlice("function showWorkspaceAgents(msg)", 'document.getElementById("wsclose")').includes("snapshotWsForms();"), "showWorkspaceAgents re-snapshots (clears dirty)");
+	assert.match(js, /wsFolderBody\.addEventListener\("input", updateWsDirty\);\s*wsFolderBody\.addEventListener\("change", updateWsDirty\);/, "one delegated input+change listener on #wsfolderbody");
+	assert.match(js, /wsFooter\.classList\.toggle\("dirty", dirty\);\s*wsDiscard\.hidden = !dirty;/, "dirty toggles #wsfooter.dirty and #wsdiscard");
+	assert.match(js, /wsDiscard\.onclick = \(\) => \{ if \(wsFolder\) loadWorkspace\(wsFolder\); \};/, "Discard reloads via loadWorkspace(wsFolder); no new message type");
+	assert.match(css, /#wsfooter\.dirty \{ border-top-color: var\(--accent\); \}/, "dirty footer emphasis uses existing tokens");
+	assert.match(css, /#wsfooter\.dirty #wssaveall \{[^}]*font-weight: 700;/, "Save is emphasised while dirty");
+});

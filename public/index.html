@@ -34,7 +34,7 @@
   <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
   <div class="settings-head">
     <h2 id="globaldlg-title">Settings</h2>
-    <span class="settings-head-actions"><button type="button" id="globalclose">Close</button></span>
+    <span class="settings-head-actions"><button id="unlockchip" type="button" aria-expanded="false">Locked</button> <button type="button" id="globalclose">Close</button></span>
   </div>
   <p class="muted settings-intro">These apply to every chat.</p>
   <section id="unlockbar" class="unlockbar" aria-live="polite" hidden>
@@ -262,7 +262,7 @@
           </section>
           <div id="wsfooter">
             <span class="muted">Save applies the settings and AGENTS.md above. Uploads start as soon as you choose a file.</span>
-            <span class="wsfoot-buttons"><button type="button" id="wssaveall">Save</button> <button type="button" id="wsclose">Close</button></span>
+            <span class="wsfoot-buttons"><button id="wsdiscard" type="button" hidden>Discard</button> <button type="button" id="wssaveall">Save</button> <button type="button" id="wsclose">Close</button></span>
           </div>
         </div>
       </section>
