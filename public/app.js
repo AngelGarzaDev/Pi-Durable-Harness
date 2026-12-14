@@ -2299,6 +2299,8 @@ function setUnlockLeft(leftMs) {
 }
 function applyUnlock() {
 	const open = isUnlocked();
+	const pushAllowLockTag = document.getElementById("pushallowlocktag");
+	if (pushAllowLockTag) pushAllowLockTag.hidden = !open;
 	for (const fs of document.querySelectorAll("fieldset[data-gated]")) fs.disabled = !open;
 	unlockBar.classList.toggle("open", open);
 	unlockForm.hidden = open;
