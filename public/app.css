@@ -365,6 +365,11 @@ html:not(.voice-on) #chatpanel .voicectl { display: none; }
 #transcript { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 1.25rem 1.5rem 1rem; display: flex; flex-direction: column; scroll-behavior: smooth; }
 #transcript > * { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; flex: none; }
 #transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: 1.25rem; font-weight: 500; letter-spacing: -.01em; }
+/* child-chat banner (Card 4E): shown only when the open chat is a delegate child */
+#subagentbanner { flex: none; display: flex; align-items: center; gap: .75rem; padding: .45rem 1.5rem; background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+#subagentbanner[hidden] { display: none; }
+#subagentbannertext { flex: 1 1 auto; }
+#subagentparent { flex: none; padding: .2rem .6rem; font-size: .8rem; }
 /* One .entry per transcript entry. Your messages are bubbles on the right; Claude's text sits on the page with no box. */
 .entry { position: relative; display: flex; flex-direction: column; }
 .entry > .user { align-self: flex-end; max-width: 80%; margin-top: .9rem; padding: .6rem .95rem; border-radius: 18px 18px 4px 18px; background: var(--user); color: var(--user-text); white-space: pre-wrap; overflow-wrap: anywhere; }

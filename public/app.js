@@ -439,6 +439,15 @@ const queuedEl = document.getElementById("queued");
 // sidebar but with the subagent indent icon (SUBAGENT_ICON, not the fork ↳). Empty (hidden)
 // whenever no subagent is running.
 const subagentsEl = document.getElementById("subagents");
+// Child-chat banner above the transcript (Card 4E): shown by the open handler when the server
+// reports this chat is a delegate child ({role,parentId} from the spawn), with a way back.
+const subagentBannerEl = document.getElementById("subagentbanner");
+const subagentBannerTextEl = document.getElementById("subagentbannertext");
+let subagentParentId = null;
+document.getElementById("subagentparent").onclick = () => {
+	const msg = openSubagentMessage(subagentParentId);
+	if (msg) ws.send(JSON.stringify(msg));
+};
 // Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
 let lastPushes = [];
@@ -1655,6 +1664,14 @@ function handleMessage(e) {
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
 		titleEl.textContent = msg.title;
+		if (msg.subagent && msg.subagent.parentId) {
+			subagentParentId = msg.subagent.parentId;
+			subagentBannerTextEl.textContent = `Subagent chat — ${msg.subagent.role}`;
+			subagentBannerEl.hidden = false;
+		} else {
+			subagentParentId = null;
+			subagentBannerEl.hidden = true;
+		}
 		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = "";

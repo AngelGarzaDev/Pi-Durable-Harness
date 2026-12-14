@@ -36,6 +36,7 @@ import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { effectivePushAllowed, foldersToMigrate, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
+import { loadSubagentParents, recordSubagentParent, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
 import { FOLDER_RE, WORKSPACE_ROOT, checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { migrateFolderlessChats } from "./folder-migration.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
@@ -213,7 +214,11 @@ const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 		console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
 	}
 }
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId) => {
+// Delegate child -> {role,parentId} for the child-chat banner (Card 4E). Loaded before openHarness
+// (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
+// resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
+const subagentParents: SubagentParents = loadSubagentParents(config.dataDir);
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
 		// parent's files are), so the child works where the parent works.
@@ -222,6 +227,8 @@ const { harness, root, models, settings: initialSettings, reviews, thinking, kee
 			chatFolders[childId] = eff;
 			saveChatFolders(config.dataDir, chatFolders);
 		}
+		recordSubagentParent(subagentParents, childId, parentId, agent);
+		saveSubagentParents(config.dataDir, subagentParents);
 	});
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
@@ -1092,7 +1099,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		drainStrandedQueued(watch.value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
-		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id) });
+		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id), subagent: subagentParents[String(conv.id)] ?? null });
 		// The start-up folder-migration notice goes out once, with the first open reply.
 		pendingFolderNotice = undefined;
 	};

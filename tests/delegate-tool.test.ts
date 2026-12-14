@@ -34,7 +34,7 @@ const extraExtension = defineExtension({
 	],
 });
 
-async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string) => void; extraTools?: boolean; keepGoing?: boolean } = {}) {
+async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string, agent: string) => void; extraTools?: boolean; keepGoing?: boolean } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-delegate-"));
 	const faux = fauxProvider();
 	const models = createModels();
@@ -102,7 +102,8 @@ test("delegate: child answer returns to the parent; child inherits write/edit to
 
 test("delegate: with keep-going installed (as in the app), the child report reaches the parent instead of a bare DONE", async () => {
 	const childIds: string[] = [];
-	const h = await setup({ keepGoing: true, onChildCreated: (childId) => childIds.push(childId) });
+	const childAgents: string[] = [];
+	const h = await setup({ keepGoing: true, onChildCreated: (childId, _parentId, agent) => { childIds.push(childId); childAgents.push(agent); } });
 	const parentAgent = (await h.conv.agent(BACKGROUND_CONTEXT)) as unknown as { extensions: { name: string }[] };
 	assert.ok(parentAgent.extensions.map((e) => e.name).includes("keep-going"), "setup sanity: the parent really has keep-going installed");
 	h.faux.setResponses([
@@ -119,6 +120,7 @@ test("delegate: with keep-going installed (as in the app), the child report reac
 	const childNames = childAgent.extensions.map((e) => e.name);
 	assert.equal(childNames.includes("delegate"), false, "child cannot create subagents");
 	assert.equal(childNames.includes("keep-going"), false, "child is not keep-going continued after its report (its id has no settings entry, so the default-on hook would otherwise fire)");
+	assert.deepEqual(childAgents, ["researcher"], "Card 4E: foreground onChildCreated carries the spawn spec's role for the child-chat banner");
 });
 
 test("delegate: child inherits the parent's extension tools, and ones the parent removed stay removed", async () => {
@@ -537,8 +539,8 @@ test("delegate phase 2 (PR2): a background delegate's child is recorded under it
 	// chatFolders[childId] = effectiveFolderOf(parentId), so the child lands in the parent's folder.
 	// Foreground spawns pinned this already; the background (anchor-task) spawn path must fire the
 	// same callback with the parent id, or the child would fall back to its own unfiled folder.
-	const pairs: [string, string][] = [];
-	const h = await setup({ onChildCreated: (childId, parentId) => pairs.push([childId, parentId]) });
+	const pairs: [string, string, string][] = [];
+	const h = await setup({ onChildCreated: (childId, parentId, agent) => pairs.push([childId, parentId, agent]) });
 	const parentId = String((h.conv as unknown as { id: unknown }).id);
 	const router = async (ctx: unknown) => {
 		const s = JSON.stringify(ctx);
@@ -554,6 +556,7 @@ test("delegate phase 2 (PR2): a background delegate's child is recorded under it
 	assert.equal(pairs.length, 1, "exactly one child was created and recorded");
 	assert.equal(pairs[0]![1], parentId, "the recorded parent is the delegating chat, so the server files the child in the parent's folder");
 	assert.notEqual(pairs[0]![0], parentId, "the child is its own conversation");
+	assert.equal(pairs[0]![2], "researcher", "Card 4E: background onChildCreated carries the spawn agent for the child-chat banner");
 });
 
 test("delegate phase 2: delegate_wait blocks for a background run and returns its answer", async () => {

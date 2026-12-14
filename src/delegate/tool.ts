@@ -35,8 +35,8 @@ export const DELEGATE_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 const SETTLED_KEY = "answered";
 
 export interface DelegateToolOptions {
-	/** Register a new child conversation id with its parent's folder (D4; harness/server own the maps). */
-	onChildCreated?: (childId: string, parentId: string) => void;
+	/** Register a new child conversation id with its parent's folder (D4; harness/server own the maps). `agent` is the spawn spec's role. */
+	onChildCreated?: (childId: string, parentId: string, agent: string) => void;
 	/** Hard deadline per delegate run. Default 10 minutes (owner decision). Tests inject small values. */
 	timeoutMs?: number;
 	/**
@@ -333,7 +333,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					childId = created.id as number | string;
 					return undefined;
 				}, context);
-				options.onChildCreated?.(String(childId), String(runtime.conversationId));
+				options.onChildCreated?.(String(childId), String(runtime.conversationId), input.agent);
 				const request = { type: "input", content: input.task, requestId: `delegate-bg:${input.runId}`, notify: { taskId: runtime.taskId, key: SETTLED_KEY } } as const;
 				await (await runtime.conversation(childId as never, context))!.submit(request, context);
 				await runtime.commit(() => ({ status: "sleeping" as const, signals: [SubmissionSettled.key(SETTLED_KEY), DelegateCancelledSignal.key(input.runId)], until: input.deadline, checkpoint: { phase: "wait" as const, childId, cancelled: false } }), context);
@@ -519,7 +519,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 				limiter.release(fgKey);
 				throw error;
 			}
-			options.onChildCreated?.(String(childId), parentId);
+			options.onChildCreated?.(String(childId), parentId, spec.role);
 			// UI visibility: the spawn-time details ride the live tool slot while the child runs (the server
 			// turns sleeping slots into the running-subagents strip) and become the result details when the
 			// result omits its own; the result paths above set explicit details anyway. Task text is capped:
