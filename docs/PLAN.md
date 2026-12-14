@@ -1,5 +1,109 @@
 # PLAN
 
+## Working detail: click "Working… running <tool>" to see what the agent is doing [~] agent_b agent/b-working-detail
+User 2026-12-14: "When the agent is working (Working… running bash) I want to be able to click on that text to see what it is doing. Like what command it ran."
+
+Facts (checked by agent_b: planner P1 child 22113, researcher R3 child 22120, fact-check A and B, reviewer 22569; NOTES 2026-12-14). Paths are under the clone Pi-Durable-Harness/. pi-durable paths are under node_modules/@earendil-works/pi-durable/dist/ and pi-ai paths under node_modules/@earendil-works/pi-ai/dist/.
+- The running/waiting text is built only from the active slot's name and status (src/working.ts:37-40). workingLabel gates tools on run (:33; live.js:109-112 deletes run, generation and tools together). The first slot whose status is pending, running, sleeping or waiting (:34-36) is the active tool. The label then needs a non-empty string name (:37) and gives "Working… running NAME" (or "waiting on NAME" for sleeping and waiting). Otherwise it falls to the phase labels (:42-49). The other label parts read run, generation, run.yield/afterRun and compactions.
+- Live tool slots carry NO arguments (harness/live.d.ts:24-31; status union :13; callId :10). Nested slots have arguments (:37-48) but sit in nestedTools (:170-173) with callIds "<parentCallId>/<key>" (:33-35). The label never reads them.
+- A model turn's tool calls are created in one commit (harness/generation.js:938-956). appendAssistant stores the assistant message (:940). Each toolCall block gets a slot with callId = call.id (:948, :953). live.tools is set to the slots (:956). The afterResponse hook runs before calls are derived (:643-644) and startToolRound gets the same message (:646). So the stored entry and the slot callIds cannot diverge.
+- Lookup: tool.js:330-345 (readCall, not exported) reads the assistant entry, model[0], and the toolCall block whose id equals the callId. generation.js:337-340 does the same for model calls. The library uses this lookup, so it is the supported path. view.d.ts:9 says only "entry ID order".
+- The block holds the arguments the model REQUESTED. Arguments that ran can differ: run-time repair is tool.js:68-71 and 99-105 (the executed copy is committed at :104). So the UI must not say "ran with".
+- argumentsError is produced by pi-ai, not pi-durable (pi-ai dist/utils/json-parse.js:86-105: a parse failure gives arguments {} and argumentsError = the message + "\n\nReceived arguments:\n" + the raw JSON; type in pi-ai dist/types.d.ts:303). Not verified whether it survives into the stored message (generation.js:940). Invalid arguments may finish the slot at once (tool.js:68-71). The rule is kept; it may rarely fire.
+- Status "running" is committed at tool.js:258.
+- view.entries is a window in entry-id order, oldest first (view.js:243-248). Default min 50 and max 2 × min (view.js:11-14). When over max it keeps the newest min (:32-37). An assistant entry leaves the window after 50 or more later entries. Then the detail is null and the button is disabled. This bound is accepted.
+- Versions: node_modules has pi-durable 1.9.0 and pi-ai 1.9.0 (node_modules/@earendil-works/pi-durable/package.json:3). package.json pins ^1.9.1 (:21) and the lock pins 1.9.1 (:521-522). Do not upgrade; record only.
+- Browser: public/index.html:288 #working (hidden, role=status, aria-live=polite) holds span.spinner, span#workingtext and span#workingelapsed; :289 is #dock. public/app.js: import from working-view.js at :19; resetWorkingTimer :314-318; showWorking :319-348 (text write :347; busy rule !!workingText(label) at :321 and :326); top-level addEventListener pattern (:1584 is an input listener); view branch from :1606, with the chat-switch line :1607 pinned verbatim (tests/chat-panel.test.ts:111 and :158) and showWorking(msg.working) at :1610.
+- Server: src/server.ts:10 imports workingLabel. PUBLIC_FILES :518 lists working-view.js. The view sends are :1094 (inside if (call.kind === "value"), uses call.value) and :1099 (uses watch.value). Both carry working: workingLabel(...).
+- CSS: public/app.css :7 --line; :8 --accent, --muted; :11 --code-bg; :14 --radius-sm; :241 #main --col; :281 global [hidden]; :456 shared width list (pinned by tests/dock-ui.test.ts:30); :486-488 #working, .spinner, #workingelapsed. The last 760px block is :552-600 (tests/phone-ui.test.ts:38 uses lastIndexOf), with the width list at :584.
+- Not verified: view window sizes beyond the defaults; whether toolCall ids repeat across turns (the newest match is used, which should be the call in progress); the lock 1.9.1 shape. None is needed for v1.
+
+Decisions (agent_b, 2026-12-14; cheap and reversible):
+- D1 One predicate: the server computes workingDetail beside working at both view sends (src/server.ts:1094, :1099). The browser only renders text. package.json has no jsdom or happy-dom, so there is no DOM test harness; the predicate is tested in node. Cost: up to 4,000 code points per view message (up to 4 UTF-8 bytes each, so about 16 KB before JSON escaping), only while a tool runs.
+- D2 Cap 4,000 code points (the planner said 1,000; agent commands are often long heredocs and the panel scrolls). The server cuts with Array.from (no split emoji) and sets truncated: true. The client appends "\n… (truncated)".
+- D3 A block named "bash" with a string arguments.command shows that command. A blank command gives no detail. Any other tool shows JSON.stringify(arguments ?? {}, null, 2). A non-empty argumentsError replaces the text with "(arguments could not be read: MSG)" and wins over the bash and JSON rules. The text is what the model asked for (see Facts).
+- D4 #workingtext becomes a button (type="button", aria-expanded, aria-controls="workingdetail"), disabled unless a detail exists. <pre id="workingdetail" hidden tabindex="0"> sits between #working and #dock, outside the role=status region, so the text is not read out on every change.
+- D5 showWorkingDetail(detail, busy) runs after showWorking on every view. The panel stays open while the run continues; a new active tool shows its own detail. It closes when busy is false (run idle) and in resetWorkingTimer (chat switch, :1607).
+- D6 v1 excludes live tool output and nested (subagent) calls. ask_user shows its JSON question. A tail of live output is a follow-up item.
+- D7 Version quirk: installed pi-durable 1.9.0 vs locked 1.9.1. Record only; do not upgrade.
+- D8 No caption in v1. The owner should know the panel shows the arguments the model asked for, which can differ from what ran after repair.
+- D9 Writers run one at a time in this checkout. Reviewers are read-only.
+
+C1 Server helper (src/working.ts; new tests/working-detail.test.ts)
+Depends on: none. Needs: D1–D3, D6 and Facts.
+Build:
+(a) activeTool(doc): null when doc.run is absent. Otherwise the FIRST slot in doc.tools whose status is pending, running, sleeping or waiting (status only, no name test; :33-36). workingLabel uses activeTool and keeps its own name test (:37) and all label strings. So a bad first name still falls to the phase labels and never to a later slot.
+(b) On the tools element type (:9) add callId?: unknown. Helper parameter types: docs: Record<string, unknown> | undefined; entries: readonly unknown[] | undefined. The existing helpers (:13, :30) take docs only; do not change them.
+(c) Export type WorkingDetail = {callId: string; name: string; status: string; text: string; truncated: boolean} and export workingToolDetail(docs, entries): WorkingDetail | null:
+ 1. tool = activeTool(live doc); null if none. Its name must pass the same non-empty string test as :37, else null. callId must be a non-empty string, else null.
+ 2. Scan entries from index length-1 down to 0 (entries are oldest first). Skip non-objects. Use only kind === "pi.assistant" entries whose model[0] is an object with role === "assistant" and an array content (tool.js:339-341). In each, the first block with type === "toolCall" and id === callId is the match. The first match in this newest-first scan wins. No match in any entry gives null.
+ 3. Text: if argumentsError is a non-empty string, text = "(arguments could not be read: " + argumentsError + ")". Else if the block name is "bash" and arguments.command is a string, text = that command; a blank text (after trim) gives null. Else text = JSON.stringify(arguments ?? {}, null, 2).
+ 4. Cap: if Array.from(text) has more than 4,000 code points, keep the first 4,000 and set truncated true.
+ 5. Return {callId, name: tool.name, status: tool.status, text, truncated}.
+Acceptance: tests/working-detail.test.ts with fresh inline fixtures (no files, no network). Cover at least:
+ 1. two active slots: the detail names the first active slot's tool, which matches the label, in both orders;
+ 2. two bash blocks with different commands: the detail shows the command of the active callId;
+ 3. no matching toolCall in any entry gives null, and workingLabel still gives the running label;
+ 4. a first active slot with a non-string or empty name and a later valid active slot: detail null, and workingLabel gives the phase label, not the later tool;
+ 5. over 4,000 code points (emoji-heavy): truncated true, exactly 4,000 code points, no split surrogate;
+ 6. non-bash block: pretty JSON with 2-space indent;
+ 7. bash command "<img src=x onerror=alert(1)>" comes back raw;
+ 8. doc.run absent (tools present), no active slot, idle, or blank command: null;
+ 9. argumentsError set on a bash block: "(arguments could not be read: MSG)";
+ 10. a newer assistant entry with another id, and a non-assistant entry, are skipped; the matching older assistant entry is found;
+ 11. callId not a string: null.
+ tests/working.test.ts passes unchanged.
+
+C2 Server wiring (src/server.ts)
+Depends on: C1. Needs: the two send sites.
+Build: import workingToolDetail beside workingLabel (:10). At the watch-revision send inside if (call.kind === "value") (:1094) add workingDetail: workingToolDetail(call.value.docs, call.value.entries). At the send after the watch starts (:1099) add workingDetail: workingToolDetail(watch.value.docs, watch.value.entries). Keep working: workingLabel(...) at both sends. PUBLIC_FILES (:518) unchanged.
+Acceptance: static checks in tests/working-detail.test.ts (read src/server.ts as text): both sends contain "workingDetail: workingToolDetail(" and "working: workingLabel("; PUBLIC_FILES still lists working-view.js. No test pins the server send lines.
+
+C3 Pure client helper (public/working-view.js; new tests/working-detail-ui.test.ts)
+Depends on: none.
+Build: export workingDetailText(detail): null unless detail is a non-null object whose text is a string with trim().length > 0 (the repo's helpers trim at working-view.js:13, :22, :101). Otherwise return the text, plus "\n… (truncated)" when truncated === true. No document or window in the file.
+Acceptance: tests/working-detail-ui.test.ts: null, undefined, a non-object, a non-string text and whitespace-only text give null; plain text comes back unchanged; truncated true appends "\n… (truncated)"; the file contains neither "document" nor "window". working-view.js is already in PUBLIC_FILES.
+
+C4 Markup (public/index.html:288-289)
+Depends on: C3.
+Build: keep the #working div, its attributes and the spinner. Replace span#workingtext with <button type="button" id="workingtext" aria-expanded="false" aria-controls="workingdetail" disabled></button>. Keep span#workingelapsed byte-identical (tests/chat-panel.test.ts:36). Add <pre id="workingdetail" hidden tabindex="0"></pre> after #working closes and before <div id="dock" ...> (:289). The pre gets no role and no aria-live.
+Acceptance: static checks: order workingelapsed < workingdetail < dock; the pre follows #working's closing tag; the button has type, aria-controls and aria-expanded; tests/working-view.test.ts:21-26 and tests/dock-ui.test.ts:21-23 pass unchanged.
+
+C5 Behaviour (public/app.js)
+Depends on: C3, C4.
+Build:
+(a) Add workingDetailText to the import from working-view.js (:19).
+(b) Module state: lastWorkingDetail = null, lastWorkingBusy = false, workingDetailOpen = false.
+(c) showWorkingDetail(detail, busy): store both values; if busy is false set workingDetailOpen = false; then call renderWorkingDetail().
+(d) renderWorkingDetail(): text = workingDetailText(lastWorkingDetail); enabled = lastWorkingBusy && text !== null; button.disabled = !enabled; open = enabled && workingDetailOpen; button.setAttribute("aria-expanded", String(open)); pre.hidden = !open; set pre.textContent = text ?? "" only when it changed.
+(e) Click listener on #workingtext, attached ONCE at module top level (pattern :1584): if the button is disabled, return; otherwise toggle workingDetailOpen and call renderWorkingDetail(). Not inside handleMessage.
+(f) resetWorkingTimer (:314-318): add workingDetailOpen = false. Do NOT edit the line at :1607 (pinned verbatim by tests/chat-panel.test.ts:111 and :158).
+(g) In the view branch, right after showWorking(msg.working) (:1610), add showWorkingDetail(msg.workingDetail, !!workingText(msg.working)). Use workingText, not Boolean(msg.working): showWorking's busy rule is !!workingText(label) (:321, :326).
+(h) Leave :347 and the showWorking body intact. No innerHTML and no insertAdjacentHTML; textContent only.
+Acceptance: static checks: app.js imports workingDetailText; showWorkingDetail(msg.workingDetail, !!workingText(msg.working)) follows showWorking(msg.working) in the view branch; the :1607 line is byte-identical; the click listener is at top level; no innerHTML; tests/chat-panel.test.ts:95-105 and tests/working-view.test.ts:28-30 pass unchanged.
+
+C6 Styles (public/app.css; additions only)
+Depends on: C4.
+Build:
+(a) Base rules inserted directly after the #workingelapsed rule (:488): a reset for #workingtext (background none, border 0, padding 0, font inherit, color inherit, text-align left, cursor default); for #workingtext:not(:disabled) cursor pointer and a dotted underline; a :focus-visible outline in var(--accent) on #workingtext and #workingdetail; #workingdetail with width calc(100% - 3rem), max-width var(--col), margin auto (as :456), background var(--code-bg), 1px solid var(--line), border-radius var(--radius-sm), padding, white-space pre-wrap, overflow-wrap anywhere, max-height 12rem, overflow auto. [hidden] (:281) is !important, so it still hides #workingdetail if a display rule is added.
+(b) ONE rule inside the existing 760px block (:552-600), after the width list at :584: #workingdetail { width: calc(100% - 1.5rem); }. Do NOT add a new @media block at the end of the file: tests/phone-ui.test.ts:38 takes the last 760px block with lastIndexOf.
+(c) Only existing tokens (--accent, --code-bg, --line, --radius-sm, --col); no hex or rgb() outside :root (tests/css-tokens.test.ts).
+Acceptance: git diff shows additions only (no existing line changed); the count of "@media (max-width: 760px)" is unchanged; the selector list pinned at tests/dock-ui.test.ts:30 is untouched (do not add #workingdetail to it); tests/css-tokens.test.ts and tests/phone-ui.test.ts pass unchanged. If a phone-ui pin breaks, do NOT edit the pin: report it and stop this card.
+
+C7 Gates and integration (agent_b, not a writer)
+Depends on: C1–C6.
+Build and acceptance:
+(1) Targeted tests with pass counts: tests/working-detail.test.ts, tests/working-detail-ui.test.ts, tests/working.test.ts, tests/working-view.test.ts, tests/chat-panel.test.ts, tests/dock-ui.test.ts, tests/tab-view.test.ts, tests/working-sidebar.test.ts, tests/css-tokens.test.ts, tests/phone-ui.test.ts.
+(2) Full local npm test shows only the 22 known container-env failures (baseline: 1256 tests, 1201 pass, 22 fail, 33 skipped; log outside the clone). No new failure.
+(3) node --check public/app.js and public/working-view.js.
+(4) A reviewer reads the whole diff (read-only); confirmed findings are fixed.
+(5) Commit as agent_b, saying which parts a subagent wrote.
+(6) htpc fresh-clone gate at the pushed sha (node 24: npm ci; pinned typecheck for both configs; full suite as piagent). Never touch production on ports 8787 or 8790.
+(7) git_push after user approval in chat; github_open PR (base main, head agent/b-working-detail); github_merge at the checked sha; a docs PR ticks this item. The owner redeploys from main; no live browser check is possible here.
+
+Pins that must keep passing unchanged (read-only): tests/working-view.test.ts:21-30 and :98-324; tests/chat-panel.test.ts:36, :89, :95-105, :111, :158; tests/phone-ui.test.ts:38-140; tests/dock-ui.test.ts:19-26, :30, :59-65, :90; tests/tab-view.test.ts:245, :263, :303, :304-313; tests/sidebar-ui.test.ts:140-146; tests/chats-settings.test.ts:67-72; tests/composer.test.ts:60-68; tests/main-area.test.ts:62-64; tests/working.test.ts (label strings); tests/css-tokens.test.ts. tests/working-sidebar.test.ts:73 is a server tracker assertion, not a client pin.
+Must not change: label strings (src/working.ts:38-51); working: workingLabel(...) at both sends; PUBLIC_FILES order (src/server.ts:518); app.css :281, :456, :486-488 and :584 (insertions only, as above); ids working, workingtext, workingelapsed, transcript, questions and dock; showWorking(msg.working) and workingText(label); the :1607 line in app.js.
+
 ## Reports 2026-12-12 PR4: Report 2 GUI gaps + child-chat banner [x] MERGED PR #356 (merge 7341ddf) agent_a agent/a-reports-gui
 User 2026-12-12: "Complete all tasks". Fact-checked vs code (researcher, file:line in NOTES): almost every Report 2 row still stands; token display/phone pill composer already done (excluded); kept departures unchanged (aside#chatpanel, model-time run duration, visible folder pin). Cards from planner delegate, cheap-first, sequential (server.ts/app.js contention):
 **Card 4A — chat-panel regroup/help/tags + CSS tokens + AGENTS.md count in heading.** Depends: none. Build: public/index.html regroup panel switches into Answers / Context & agents / Git / This browser (keep every control id exactly once; current groups index:342,367,371), visible `<span class="opt-help">` under each switch (text from existing title= tooltips index:343-375), `Folder` tag on push-allow row + `Needs app token` tag shown only while locked (toggle in applyUnlock app.js:2298); move #wsagentscount into the `Rules — AGENTS.md` h3 (index:242-245, keep substring "Rules — AGENTS.md in this folder"). public/app.css: .opt flex-wrap + .opt-help basis 100%, tag styles; tokens — add radius/colour vars to :root (app.css:6-17), replace literal hex/rgba outside :root and 8px-radius literals, documented exceptions (accent alphas/scrims) stay. Tests: extend tests/chat-panel.test.ts (4 headings in order, ids once, help spans, tags), flip tests/workspace-dialog.test.ts:53 pin deliberately, new grep guard: no literal hex/rgba outside :root except allow-listed comment. Acceptance: targeted chat-panel+workspace-dialog+settings-gui+phone-ui+sidebar-ui green, node --check public/app.js.

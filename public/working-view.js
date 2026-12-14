@@ -13,6 +13,13 @@ export function workingText(label) {
 	return typeof label === "string" && label.trim() ? label : null;
 }
 
+// The detail text for the active tool, or null when there is no usable detail to show.
+export function workingDetailText(detail) {
+	if (!detail || typeof detail !== "object") return null;
+	if (typeof detail.text !== "string" || !detail.text.trim()) return null;
+	return detail.truncated === true ? detail.text + "\n… (truncated)" : detail.text;
+}
+
 // The working label for one chat id from a server working map ({id: label} from `chats-working`, or the
 // map built by workingByIdFromChats). Ids arrive as JSON object keys (strings); a Map with numeric keys
 // is accepted too. Anything unusable is null (idle).

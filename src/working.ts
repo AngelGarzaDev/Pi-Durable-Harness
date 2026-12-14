@@ -6,13 +6,24 @@
 type LiveDoc = {
 	run?: { afterRun?: unknown; yield?: unknown } | null;
 	generation?: { retry?: unknown; deferred?: unknown; message?: unknown } | null;
-	tools?: Array<{ name?: unknown; status?: unknown }> | null;
+	tools?: Array<{ name?: unknown; status?: unknown; callId?: unknown }> | null;
 	compactions?: unknown[] | null;
 };
 
 function live(docs: Record<string, unknown> | undefined): LiveDoc | undefined {
 	const doc = docs?.["pi.live"];
 	return doc && typeof doc === "object" ? (doc as LiveDoc) : undefined;
+}
+
+/**
+ * The tool slot the label and the detail describe: null without a run, else the first slot whose status is active
+ * (pending, running, sleeping or waiting). Status only; the caller applies its own name test.
+ */
+function activeTool(doc: LiveDoc): NonNullable<LiveDoc["tools"]>[number] | null {
+	if (!doc.run) return null;
+	return (Array.isArray(doc.tools) ? doc.tools : []).find(
+		(t) => ["pending", "running", "sleeping", "waiting"].includes(String(t?.status)),
+	) ?? null;
 }
 
 /** True while a run (or a live compaction) is in progress. */
@@ -31,9 +42,7 @@ export function workingLabel(docs: Record<string, unknown> | undefined): string 
 	const doc = live(docs);
 	if (!doc) return null;
 	if (doc.run) {
-		const active = (Array.isArray(doc.tools) ? doc.tools : []).find(
-			(t) => ["pending", "running", "sleeping", "waiting"].includes(String(t?.status)),
-		);
+		const active = activeTool(doc);
 		if (active && typeof active.name === "string" && active.name) {
 			return active.status === "sleeping" || active.status === "waiting"
 				? `Working… waiting on ${active.name}`
@@ -59,4 +68,74 @@ export function workingLabel(docs: Record<string, unknown> | undefined): string 
  */
 export function workingLabelFromLive(live: unknown): string | null {
 	return workingLabel({ "pi.live": live });
+}
+
+/** Longest working detail text, in code points, before the cut (the cut sets truncated). */
+const DETAIL_MAX_CODE_POINTS = 4000;
+
+/** The tool call in progress, with the command or arguments the model asked for in it (not necessarily what ran). */
+export type WorkingDetail = { callId: string; name: string; status: string; text: string; truncated: boolean };
+
+type ToolCallBlock = { type?: unknown; id?: unknown; name?: unknown; arguments?: unknown; argumentsError?: unknown };
+
+/**
+ * The first toolCall block with this id in the newest assistant entry that has one. Entries are oldest first, so the
+ * scan runs from the end. Only pi.assistant entries whose message has role "assistant" and an array content count.
+ */
+function findToolCall(entries: readonly unknown[] | undefined, callId: string): ToolCallBlock | null {
+	if (!Array.isArray(entries)) return null;
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry: unknown = entries[i];
+		if (!entry || typeof entry !== "object") continue;
+		const { kind, model } = entry as { kind?: unknown; model?: unknown };
+		if (kind !== "pi.assistant" || !Array.isArray(model)) continue;
+		const message: unknown = model[0];
+		if (!message || typeof message !== "object") continue;
+		const { role, content } = message as { role?: unknown; content?: unknown };
+		if (role !== "assistant" || !Array.isArray(content)) continue;
+		for (const block of content) {
+			if (!block || typeof block !== "object") continue;
+			const candidate = block as ToolCallBlock;
+			if (candidate.type === "toolCall" && candidate.id === callId) return candidate;
+		}
+	}
+	return null;
+}
+
+/**
+ * The detail for the active tool: the bash command, or the JSON arguments, that the model asked for. Null when no
+ * tool is active, its name or callId is not a non-empty string, no assistant entry holds the call, or a bash command
+ * is blank. An argumentsError replaces the text.
+ */
+export function workingToolDetail(
+	docs: Record<string, unknown> | undefined,
+	entries: readonly unknown[] | undefined,
+): WorkingDetail | null {
+	const doc = live(docs);
+	if (!doc) return null;
+	const tool = activeTool(doc);
+	if (!tool) return null;
+	const name = tool.name;
+	if (typeof name !== "string" || !name) return null;
+	const callId = tool.callId;
+	if (typeof callId !== "string" || !callId) return null;
+	const block = findToolCall(entries, callId);
+	if (!block) return null;
+
+	const args = block.arguments;
+	const command = args && typeof args === "object" ? (args as { command?: unknown }).command : undefined;
+	let text: string;
+	if (typeof block.argumentsError === "string" && block.argumentsError) {
+		text = `(arguments could not be read: ${block.argumentsError})`;
+	} else if (block.name === "bash" && typeof command === "string") {
+		if (!command.trim()) return null;
+		text = command;
+	} else {
+		text = JSON.stringify(args ?? {}, null, 2);
+	}
+
+	const points = Array.from(text);
+	const truncated = points.length > DETAIL_MAX_CODE_POINTS;
+	if (truncated) text = points.slice(0, DETAIL_MAX_CODE_POINTS).join("");
+	return { callId, name, status: String(tool.status), text, truncated };
 }
