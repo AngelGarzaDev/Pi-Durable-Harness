@@ -17,12 +17,13 @@ test("npm run typecheck runs both the app and runner configs", () => {
 	assert.match(pkg.scripts.typecheck ?? "", /tsconfig\.runner\.json/, "typecheck covers runner/");
 });
 
-test("tsconfig.runner.json includes runner/, browser/ and egress/ and stays strict", () => {
+test("tsconfig.runner.json includes runner/, browser/, egress/ and shared/ and stays strict", () => {
 	const cfg = JSON.parse(readFileSync(join(repoRoot, "tsconfig.runner.json"), "utf8")) as {
 		include?: string[];
 		compilerOptions?: Record<string, unknown>;
 	};
-	assert.deepEqual(cfg.include, ["runner", "browser", "egress"]);
+	// "shared" added by the Reports PR3 shared/ dedupe (runner modules import ../shared/*); pin flipped deliberately.
+	assert.deepEqual(cfg.include, ["runner", "browser", "egress", "shared"]);
 	assert.equal(cfg.compilerOptions?.strict, true);
 	assert.equal(cfg.compilerOptions?.noEmit, true);
 });

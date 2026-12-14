@@ -51,6 +51,11 @@ test("shared/confine.ts and shared/git-branch.ts exist and export the symbols", 
 	assert.equal(PUSH_BRANCH_OK.test("agent/" + "a".repeat(70) + "-task"), false, "regex form carries the 80-char cap too");
 });
 
+test("the in-sandbox file worker bind-mounts shared/ (its import graph leaves runner/)", () => {
+	const client = readFileSync(join(ROOT, "runner", "file-worker-client.ts"), "utf8");
+	assert.match(client, /join\(appRoot, "shared"\)/, "EXTRA_RO must bind shared/ or the worker dies inside bwrap (htpc gate 2026-12-12)");
+});
+
 test("no FOLDER_RE / push-branch regex literal is redefined in src/ or runner/", () => {
 	const offenders: string[] = [];
 	for (const dir of ["src", "runner"]) {
