@@ -1814,3 +1814,4 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 
 ## agent_a (2026-12-14) delegation log
 - researcher (read-only): find read-aloud code path and cause of "browser blocked playback". Outcome: cause is HTMLAudioElement.play() rejected after async WebSocket reply (public/app.js:2024-2031); no speechSynthesis use; proposed unlockAudio-in-click fix. Logged; no code changed.
+- 2026-12-14 agent_a: implementer researcher (unlock + reuse one reply element) -> reviewer x3 (fixes applied: stale reply URL, unlock interrupting a playing reply, Safari per-element gate, AbortError showing blocked message). Full suite 1197 pass / 22 env fails / 33 skipped. Real browser not tested.
