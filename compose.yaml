@@ -70,6 +70,8 @@ services:
       TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-}"
       SECURE_COOKIES: "${SECURE_COOKIES:-0}"
       AUDIO_URL: ${AUDIO_URL:-}
+      AUDIO_TTS_URL: ${AUDIO_TTS_URL:-}
+      AUDIO_STT_URL: ${AUDIO_STT_URL:-}
     secrets: [anthropic_api_key, app_token, runner_token, master_key]
     volumes: ["app-data:/data"]
     # Published on all interfaces by default (LAN access). Set APP_BIND=127.0.0.1 in the env file to keep it on this machine only.

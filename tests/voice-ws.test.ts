@@ -1,5 +1,7 @@
-// Voice over the WebSocket (V2): status, speech to text and text to speech through the real app server, with a fake
-// audio.cpp HTTP server. Also checks that voice is off (and says so) when AUDIO_URL is empty.
+// Voice over the WebSocket (V2): status, speech to text and text to speech through the real app server, with fake
+// audio.cpp HTTP servers. The main app uses separate AUDIO_TTS_URL/AUDIO_STT_URL servers (routing is asserted per
+// service); a legacy AUDIO_URL-only app still serves both from the one address, and with every address empty voice
+// is off (and says so, per service).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -11,35 +13,39 @@ import { WebSocket } from "ws";
 import { freePort } from "./helpers/free-port.ts";
 
 const TOKEN = "w".repeat(40);
-const seen: { path: string; body: Buffer; type: string }[] = [];
-let fake: Server;
-let fakeUrl = "";
-let fakeStatus = 200;
-let fakeStatusBody = "{}";
-// Minimal valid WAV stub: "RIFF" at 0-3 and "WAVE" at 8-11, as src/voice.ts speak() now requires.
-const fakeWav = "RIFF0000WAVEfmt ";
 
-const fakeBase = (): Promise<void> => new Promise((resolve) => {
-	fake = createServer((req, res) => {
+type Fake = { server: Server; url: string; seen: { path: string; body: Buffer; type: string }[]; wav: string; text: string; status: number; statusBody: string };
+
+async function makeFake(wav: string, text: string): Promise<Fake> {
+	const fake: Fake = { server: undefined as unknown as Server, url: "", seen: [], wav, text, status: 200, statusBody: "{}" };
+	fake.server = createServer((req, res) => {
 		const chunks: Buffer[] = [];
 		req.on("data", (c) => chunks.push(c));
 		req.on("end", () => {
-			const body = Buffer.concat(chunks);
-			seen.push({ path: req.url ?? "", body, type: String(req.headers["content-type"] ?? "") });
-			if (fakeStatus !== 200) { res.writeHead(fakeStatus).end(fakeStatusBody); return; }
-			if (req.url === "/v1/audio/transcriptions") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text: "  hello there  " }));
-			else if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from(fakeWav));
+			fake.seen.push({ path: req.url ?? "", body: Buffer.concat(chunks), type: String(req.headers["content-type"] ?? "") });
+			if (fake.status !== 200) { res.writeHead(fake.status).end(fake.statusBody); return; }
+			if (req.url === "/v1/audio/transcriptions") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text }));
+			else if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from(wav));
 			else res.writeHead(404).end("{}");
 		});
 	});
-	fake.listen(0, "127.0.0.1", () => {
-		const addr = fake.address();
-		fakeUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
-		resolve();
+	await new Promise<void>((resolve) => {
+		fake.server.listen(0, "127.0.0.1", () => {
+			const addr = fake.server.address();
+			fake.url = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
+			resolve();
+		});
 	});
-});
+	return fake;
+}
 
-async function startApp(port: number, audioUrl: string): Promise<{ child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] }> {
+let ttsFake: Fake;
+let sttFake: Fake;
+let bothFake: Fake;
+// Minimal valid WAV stub: "RIFF" at 0-3 and "WAVE" at 8-11, as src/voice.ts speak() now requires.
+const fakeWav = "RIFF0000WAVEfmt ";
+
+async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string }): Promise<{ child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] }> {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-voice-ws-"));
 	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dir, "token"), TOKEN + "\n");
@@ -50,7 +56,7 @@ async function startApp(port: number, audioUrl: string): Promise<{ child: ChildP
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: join(dir, "data"),
 			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"), MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
-			AUDIO_URL: audioUrl,
+			AUDIO_URL: audioEnv.audioUrl ?? "", AUDIO_TTS_URL: audioEnv.ttsUrl ?? "", AUDIO_STT_URL: audioEnv.sttUrl ?? "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -82,87 +88,122 @@ async function waitFor(messages: Record<string, any>[], type: string): Promise<R
 	throw new Error("no " + type);
 }
 
-let on: { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] };
-let off: { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] };
+type App = { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] };
+let split: App;
+let legacy: App;
+let off: App;
 
 before(async () => {
-	await fakeBase();
-	on = await startApp(await freePort(), fakeUrl);
-	off = await startApp(await freePort(), "");
+	ttsFake = await makeFake("RIFF0000WAVEtts!", "wrong tts transcription");
+	sttFake = await makeFake("RIFF0000WAVEwrong", "  hello there  ");
+	bothFake = await makeFake(fakeWav, "hello there");
+	split = await startApp(await freePort(), { ttsUrl: ttsFake.url, sttUrl: sttFake.url });
+	legacy = await startApp(await freePort(), { audioUrl: bothFake.url });
+	off = await startApp(await freePort(), {});
 });
 
 after(() => {
-	on?.ws.close(); on?.child.kill(); off?.ws.close(); off?.child.kill(); fake?.close();
+	split?.ws.close(); split?.child.kill(); legacy?.ws.close(); legacy?.child.kill(); off?.ws.close(); off?.child.kill();
+	ttsFake?.server.close(); sttFake?.server.close(); bothFake?.server.close();
 });
 
-test("voice-status reports available when AUDIO_URL is set", async () => {
-	on.ws.send(JSON.stringify({ type: "voice-status" }));
-	const r = await waitFor(on.messages, "voice");
+test("voice-status reports both services available when AUDIO_TTS_URL/AUDIO_STT_URL are set", async () => {
+	split.ws.send(JSON.stringify({ type: "voice-status" }));
+	const r = await waitFor(split.messages, "voice");
 	assert.equal(r.available, true);
+	assert.equal(r.ttsAvailable, true);
+	assert.equal(r.sttAvailable, true);
 	assert.equal(typeof r.maxSpeechChars, "number");
 });
 
-test("voice-stt sends the clip to the speech server and returns trimmed text", async () => {
-	seen.length = 0;
+test("voice-stt sends the clip to the STT server only and returns trimmed text", async () => {
+	ttsFake.seen.length = 0;
+	sttFake.seen.length = 0;
 	const clip = Buffer.from("fake-webm-bytes");
-	on.ws.send(JSON.stringify({ type: "voice-stt", audio: clip.toString("base64"), mime: "audio/webm" }));
-	const r = await waitFor(on.messages, "voice-text");
+	split.ws.send(JSON.stringify({ type: "voice-stt", audio: clip.toString("base64"), mime: "audio/webm" }));
+	const r = await waitFor(split.messages, "voice-text");
 	assert.equal(r.text, "hello there");
-	const call = seen.find((s) => s.path === "/v1/audio/transcriptions");
-	assert.ok(call, "transcription request reached the server");
+	assert.equal(ttsFake.seen.length, 0, "transcription must not reach the TTS server");
+	const call = sttFake.seen.find((s) => s.path === "/v1/audio/transcriptions");
+	assert.ok(call, "transcription request reached the STT server");
 	assert.match(call!.type, /multipart\/form-data/);
 	assert.ok(call!.body.includes(clip), "the clip bytes are in the upload");
 	assert.ok(call!.body.includes("citrinet-asr"), "STT model name is sent");
 });
 
-test("voice-tts returns the WAV from the speech server as base64", async () => {
-	seen.length = 0;
-	on.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
-	const r = await waitFor(on.messages, "voice-audio");
+test("voice-tts returns the WAV from the TTS server only, as base64", async () => {
+	ttsFake.seen.length = 0;
+	sttFake.seen.length = 0;
+	split.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
+	const r = await waitFor(split.messages, "voice-audio");
 	assert.equal(r.mime, "audio/wav");
-	assert.equal(Buffer.from(r.audio, "base64").toString(), fakeWav);
-	const call = seen.find((s) => s.path === "/v1/audio/speech");
+	assert.equal(Buffer.from(r.audio, "base64").toString(), ttsFake.wav);
+	assert.equal(sttFake.seen.length, 0, "speech must not reach the STT server");
+	const call = ttsFake.seen.find((s) => s.path === "/v1/audio/speech");
+	assert.ok(call, "speech request reached the TTS server");
 	assert.equal(JSON.parse(call!.body.toString()).input, "Hello.");
 });
 
 test("a failing speech server gives a clear message", async () => {
-	fakeStatus = 500;
+	ttsFake.status = 500;
+	ttsFake.statusBody = "{}";
 	try {
-		on.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-		const r = await waitFor(on.messages, "error");
+		split.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
+		const r = await waitFor(split.messages, "error");
 		assert.equal(r.message, "The speech server answered 500.");
 	} finally {
-		fakeStatus = 200;
+		ttsFake.status = 200;
 	}
 });
 
 test("a failing speech server with JSON detail surfaces that detail", async () => {
-	fakeStatus = 500;
-	fakeStatusBody = JSON.stringify({ error: { message: "model exploded" } });
+	ttsFake.status = 500;
+	ttsFake.statusBody = JSON.stringify({ error: { message: "model exploded" } });
 	try {
-		on.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-		const r = await waitFor(on.messages, "error");
+		split.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
+		const r = await waitFor(split.messages, "error");
 		assert.equal(r.message, "The speech server answered 500: model exploded");
 	} finally {
-		fakeStatus = 200;
-		fakeStatusBody = "{}";
+		ttsFake.status = 200;
+		ttsFake.statusBody = "{}";
 	}
 });
 
 test("oversized or missing audio is refused before any request", async () => {
-	seen.length = 0;
-	on.ws.send(JSON.stringify({ type: "voice-stt", audio: "A".repeat(14.5 * 1024 * 1024) }));
-	const r = await waitFor(on.messages, "error");
+	ttsFake.seen.length = 0;
+	sttFake.seen.length = 0;
+	split.ws.send(JSON.stringify({ type: "voice-stt", audio: "A".repeat(14.5 * 1024 * 1024) }));
+	const r = await waitFor(split.messages, "error");
 	assert.equal(r.message, "The recording is too large.");
-	on.ws.send(JSON.stringify({ type: "voice-stt", audio: 42 }));
-	const bad = await waitFor(on.messages, "error");
+	split.ws.send(JSON.stringify({ type: "voice-stt", audio: 42 }));
+	const bad = await waitFor(split.messages, "error");
 	assert.equal(bad.message, "No recording was sent.");
-	assert.equal(seen.length, 0);
+	assert.equal(ttsFake.seen.length, 0);
+	assert.equal(sttFake.seen.length, 0);
 });
 
-test("with AUDIO_URL empty, voice is off and says so", async () => {
+test("a legacy AUDIO_URL-only app still serves both services from the one address", async () => {
+	legacy.ws.send(JSON.stringify({ type: "voice-status" }));
+	const v = await waitFor(legacy.messages, "voice");
+	assert.equal(v.available, true);
+	assert.equal(v.ttsAvailable, true);
+	assert.equal(v.sttAvailable, true);
+	bothFake.seen.length = 0;
+	legacy.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
+	assert.equal(Buffer.from((await waitFor(legacy.messages, "voice-audio")).audio, "base64").toString(), fakeWav);
+	legacy.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(legacy.messages, "voice-text")).text, "hello there");
+	assert.deepEqual(bothFake.seen.map((s) => s.path), ["/v1/audio/speech", "/v1/audio/transcriptions"]);
+});
+
+test("with every voice address empty, voice is off and each service says so", async () => {
 	off.ws.send(JSON.stringify({ type: "voice-status" }));
-	assert.equal((await waitFor(off.messages, "voice")).available, false);
+	const v = await waitFor(off.messages, "voice");
+	assert.equal(v.available, false);
+	assert.equal(v.ttsAvailable, false);
+	assert.equal(v.sttAvailable, false);
 	off.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-	assert.equal((await waitFor(off.messages, "error")).message, "Voice is not set up (AUDIO_URL is empty).");
+	assert.equal((await waitFor(off.messages, "error")).message, "Text-to-speech is not set up (the TTS voice server address is empty).");
+	off.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(off.messages, "error")).message, "Speech-to-text is not set up (the STT voice server address is empty).");
 });

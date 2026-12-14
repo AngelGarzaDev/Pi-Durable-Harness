@@ -314,8 +314,8 @@ body.focus-mode #main { --col: 64rem; }
 .usage-label { color: var(--muted); }
 .usage-value { font-weight: 600; text-align: right; }
 /* checkboxes in the panel are drawn as switches (shared rule with the Settings forms, above) */
-/* the id selector above would beat the general "voice is off" rule, so the hidden state is repeated here */
-html:not(.voice-on) #chatpanel .voicectl { display: none; }
+/* the id selector above would beat the general "tts is off" rule, so the hidden state is repeated here */
+html:not(.tts-on) #chatpanel .voicectl { display: none; }
 #instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
 #instrform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 #instrtext { width: 100%; min-height: 12rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
@@ -544,7 +544,8 @@ body.busy #sendlabel { display: inline; }
 #f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: var(--radius-sm); border-color: transparent; background: none; text-align: left; white-space: nowrap; }
 #f .attachmenu button:hover { background: var(--ghost-hover); }
 #f .voicebtn.recording { background: var(--recording-bg); color: var(--recording-fg); border-color: transparent; }
-html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
+html:not(.voice-on) #audiomsg, html:not(.tts-on) .speakbtn { display: none; }
+html:not(.stt-on) #mic { display: none; }
 .speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: .75rem; background: transparent; border-color: transparent; color: var(--muted); }
 /* the row under the box: voice status on the left, token metrics (#chatstats) on the right */
 #actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: var(--faint); font-size: .75rem; }

@@ -1,14 +1,58 @@
 import { readSettingsFile, writeSettingsFile } from "./settings.js";
 
-// The audio.cpp address is a GUI setting (settings.json key "audioUrl"). AUDIO_URL in the environment is only the
-// default for an install that has never saved one. An empty saved value turns voice off, even if AUDIO_URL is set.
-export function loadAudioUrl(dataDir: string): string | undefined {
-	const v = readSettingsFile(dataDir).audioUrl;
-	return typeof v === "string" ? v : undefined;
+// The audio.cpp addresses are GUI settings (settings.json keys "ttsUrl"/"sttUrl", with the legacy single
+// key "audioUrl" from before the split). The environment (AUDIO_TTS_URL, AUDIO_STT_URL, and the legacy
+// AUDIO_URL) only supplies defaults for services that have never been saved. An empty saved value for a
+// service turns that service off, even when the environment sets an address for it.
+export interface SavedAudioUrls {
+	tts?: string;
+	stt?: string;
+	legacy?: string;
 }
 
-export function saveAudioUrl(dataDir: string, url: string): void {
-	writeSettingsFile(dataDir, { ...readSettingsFile(dataDir), audioUrl: url });
+export interface AudioUrlEnv {
+	ttsUrl: string;
+	sttUrl: string;
+	legacyUrl: string;
+}
+
+export interface ResolvedAudioUrls {
+	ttsUrl: string;
+	sttUrl: string;
+}
+
+function savedString(value: unknown): string | undefined {
+	return typeof value === "string" ? value : undefined;
+}
+
+export function loadSavedAudioUrls(dataDir: string): SavedAudioUrls {
+	const saved = readSettingsFile(dataDir);
+	return {
+		tts: savedString(saved.ttsUrl),
+		stt: savedString(saved.sttUrl),
+		legacy: savedString(saved.audioUrl),
+	};
+}
+
+// Per service: a saved per-service value (including "" = off) wins, then a non-empty per-service env
+// value (an empty env value counts as unset), then the saved legacy value, then the legacy env value.
+function resolveOne(savedPerService: string | undefined, envPerService: string, savedLegacy: string | undefined, envLegacy: string): string {
+	if (savedPerService !== undefined) return savedPerService;
+	if (envPerService !== "") return envPerService;
+	if (savedLegacy !== undefined) return savedLegacy;
+	return envLegacy;
+}
+
+export function resolveAudioUrls(saved: SavedAudioUrls, env: AudioUrlEnv): ResolvedAudioUrls {
+	return {
+		ttsUrl: resolveOne(saved.tts, env.ttsUrl, saved.legacy, env.legacyUrl),
+		sttUrl: resolveOne(saved.stt, env.sttUrl, saved.legacy, env.legacyUrl),
+	};
+}
+
+export function saveAudioUrls(dataDir: string, ttsUrl: string, sttUrl: string): void {
+	const { audioUrl: _legacyAudioUrl, ...rest } = readSettingsFile(dataDir);
+	writeSettingsFile(dataDir, { ...rest, ttsUrl, sttUrl });
 }
 
 // Empty = voice off. Otherwise a plain http or https base URL with no user name, password, query or fragment.
