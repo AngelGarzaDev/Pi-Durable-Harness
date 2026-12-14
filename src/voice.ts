@@ -1,10 +1,12 @@
-// Voice via an audio.cpp server (speech to text and text to speech). Only the app container calls it; the runner never
-// sees audio. Nothing is written to disk. Empty baseUrl = voice is off and every call throws VoiceError.
+// Voice via audio.cpp servers (speech to text and text to speech, possibly two different servers). Only the app
+// container calls them; the runner never sees audio. Nothing is written to disk. An empty base for a service
+// means that service is off and its calls throw VoiceError.
 
 export class VoiceError extends Error {}
 
 export interface VoiceOptions {
-	baseUrl: string;
+	ttsBaseUrl: string;
+	sttBaseUrl: string;
 	sttModel: string;
 	ttsModel: string;
 	timeoutMs?: number;
@@ -39,30 +41,40 @@ function sanitizeErrorDetail(text: string): string {
 }
 
 export class VoiceClient {
-	private readonly base: string;
+	private readonly ttsBase: string;
+	private readonly sttBase: string;
 	private readonly timeoutMs: number;
 	private readonly doFetch: typeof fetch;
 
 	constructor(private readonly opts: VoiceOptions) {
-		this.base = opts.baseUrl.replace(/\/+$/, "");
+		this.ttsBase = opts.ttsBaseUrl.replace(/\/+$/, "");
+		this.sttBase = opts.sttBaseUrl.replace(/\/+$/, "");
 		this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 		this.doFetch = opts.fetchImpl ?? fetch;
 	}
 
+	get ttsAvailable(): boolean {
+		return this.ttsBase !== "";
+	}
+
+	get sttAvailable(): boolean {
+		return this.sttBase !== "";
+	}
+
 	get available(): boolean {
-		return this.base !== "";
+		return this.ttsAvailable || this.sttAvailable;
 	}
 
 	// Returns the recognised text. mime is the browser clip type (for example audio/webm); the server takes the file as-is.
 	async transcribe(audio: Buffer, mime: string, language = "en"): Promise<string> {
-		this.requireOn();
+		this.requireSttOn();
 		if (audio.length === 0) throw new VoiceError("The recording is empty.");
 		if (audio.length > MAX_AUDIO_BYTES) throw new VoiceError("The recording is too large.");
 		const form = new FormData();
 		form.append("model", this.opts.sttModel);
 		form.append("language", language);
 		form.append("file", new Blob([new Uint8Array(audio)], { type: mime || "application/octet-stream" }), "clip");
-		const res = await this.call("/v1/audio/transcriptions", { method: "POST", body: form }, STT_TIMEOUT_MS);
+		const res = await this.call(this.sttBase, "/v1/audio/transcriptions", { method: "POST", body: form }, STT_TIMEOUT_MS);
 		let body: { text?: unknown };
 		try {
 			body = (await res.json()) as { text?: unknown };
@@ -76,11 +88,11 @@ export class VoiceClient {
 
 	// Returns a WAV file (24 kHz mono from chatterbox-turbo).
 	async speak(text: string): Promise<Buffer> {
-		this.requireOn();
+		this.requireTtsOn();
 		const input = text.trim();
 		if (!input) throw new VoiceError("Nothing to read.");
 		if (input.length > MAX_SPEECH_CHARS) throw new VoiceError("That reply is too long to read aloud.");
-		const res = await this.call("/v1/audio/speech", {
+		const res = await this.call(this.ttsBase, "/v1/audio/speech", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ model: this.opts.ttsModel, input, language: "en", seed: 1, options: {} }),
@@ -99,15 +111,19 @@ export class VoiceClient {
 		return wav;
 	}
 
-	private requireOn(): void {
-		if (!this.available) throw new VoiceError("Voice is not set up (AUDIO_URL is empty).");
+	private requireTtsOn(): void {
+		if (!this.ttsAvailable) throw new VoiceError("Text-to-speech is not set up (the TTS voice server address is empty).");
 	}
 
-	private async call(path: string, init: RequestInit, timeoutMs = this.timeoutMs): Promise<Response> {
+	private requireSttOn(): void {
+		if (!this.sttAvailable) throw new VoiceError("Speech-to-text is not set up (the STT voice server address is empty).");
+	}
+
+	private async call(base: string, path: string, init: RequestInit, timeoutMs = this.timeoutMs): Promise<Response> {
 		const signal = AbortSignal.timeout(timeoutMs);
 		let res: Response;
 		try {
-			res = await this.doFetch(this.base + path, { ...init, signal });
+			res = await this.doFetch(base + path, { ...init, signal });
 		} catch (e) {
 			rethrowTimeout(e);
 			throw new VoiceError("The speech server could not be reached.");

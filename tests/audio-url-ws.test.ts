@@ -1,5 +1,7 @@
-// Voice server address set from the GUI (WS "audio-url"): saving a good address turns voice on at once, an empty
-// address turns it off even when AUDIO_URL is set, and a bad address is refused. Uses the real app and a fake audio.cpp.
+// Voice server addresses set from the GUI (WS "audio-url"): saving good addresses turns each service on at once
+// (TTS and STT may be different servers), clearing one turns only that one off, a bad address in either field is
+// refused without changing anything, and a legacy AUDIO_URL-only install still serves both services. Uses the real
+// app and fake audio.cpp servers.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
@@ -11,13 +13,34 @@ import { WebSocket } from "ws";
 import { freePort } from "./helpers/free-port.ts";
 
 const TOKEN = "u".repeat(40);
-let fake: Server;
-let fakeUrl = "";
+
+type Fake = { server: Server; url: string; seen: { path: string; body: Buffer }[]; wav: string; text: string };
+
+async function makeFake(wav: string, text: string): Promise<Fake> {
+	const seen: Fake["seen"] = [];
+	const server = createServer((req, res) => {
+		const chunks: Buffer[] = [];
+		req.on("data", (c) => chunks.push(c));
+		req.on("end", () => {
+			seen.push({ path: req.url ?? "", body: Buffer.concat(chunks) });
+			if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from(wav));
+			else if (req.url === "/v1/audio/transcriptions") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text }));
+			else res.writeHead(404).end("{}");
+		});
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+	const addr = server.address();
+	return { server, url: `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`, seen, wav, text };
+}
+
+let ttsFake: Fake;
+let sttFake: Fake;
+let bothFake: Fake;
 
 type App = { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] };
 let app: App;
 
-async function startApp(port: number, audioUrl: string): Promise<App> {
+async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string }): Promise<App> {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-audio-url-"));
 	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dir, "token"), TOKEN + "\n");
@@ -28,7 +51,7 @@ async function startApp(port: number, audioUrl: string): Promise<App> {
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: join(dir, "data"),
 			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"), MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
-			AUDIO_URL: audioUrl,
+			AUDIO_URL: audioEnv.audioUrl ?? "", AUDIO_TTS_URL: audioEnv.ttsUrl ?? "", AUDIO_STT_URL: audioEnv.sttUrl ?? "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -63,51 +86,128 @@ async function waitFor(messages: Record<string, any>[], type: string): Promise<R
 }
 
 before(async () => {
-	fake = createServer((req, res) => {
-		req.resume();
-		req.on("end", () => {
-			if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from("RIFF0000WAVEfmt "));
-			else res.writeHead(404).end("{}");
-		});
-	});
-	await new Promise<void>((resolve) => fake.listen(0, "127.0.0.1", () => resolve()));
-	const addr = fake.address();
-	fakeUrl = `http://127.0.0.1:${typeof addr === "object" && addr ? addr.port : 0}`;
-	// The env default is off (empty). The GUI turns it on.
-	app = await startApp(await freePort(), "");
+	ttsFake = await makeFake("RIFF0000WAVEtts!", "wrong tts transcription");
+	sttFake = await makeFake("RIFF0000WAVEwrong", "hello from stt");
+	bothFake = await makeFake("RIFF0000WAVEboth", "hello from both");
+	// All env defaults are off. The GUI turns each service on.
+	app = await startApp(await freePort(), {});
 });
 
-after(() => { app?.ws.close(); app?.child.kill(); fake?.close(); });
+after(() => { app?.ws.close(); app?.child.kill(); ttsFake?.server.close(); sttFake?.server.close(); bothFake?.server.close(); });
 
-test("settings carry the voice address; default is empty when AUDIO_URL is empty", async () => {
+test("settings carry both voice addresses; both default to empty when no env address is set", async () => {
 	const s = await waitFor(app.messages, "settings");
-	assert.equal(s.audioUrl, "");
+	assert.equal(s.ttsUrl, "");
+	assert.equal(s.sttUrl, "");
+	assert.equal("audioUrl" in s, false, "the legacy single address is no longer sent");
 });
 
-test("saving a good address from the GUI turns voice on and the settings reply shows it", async () => {
-	app.ws.send(JSON.stringify({ type: "audio-url", url: fakeUrl + "/" }));
+test("saving good addresses from the GUI turns both services on and the settings reply shows both", async () => {
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url + "/", sttUrl: sttFake.url }));
 	const s = await waitFor(app.messages, "settings");
-	assert.equal(s.audioUrl, fakeUrl);
+	assert.equal(s.ttsUrl, ttsFake.url);
+	assert.equal(s.sttUrl, sttFake.url);
+	assert.equal("audioUrl" in s, false);
 	const v = await waitFor(app.messages, "voice");
 	assert.equal(v.available, true);
+	assert.equal(v.ttsAvailable, true);
+	assert.equal(v.sttAvailable, true);
+});
+
+test("voice-tts reaches the TTS server only", async () => {
+	ttsFake.seen.length = 0;
+	sttFake.seen.length = 0;
 	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
 	const a = await waitFor(app.messages, "voice-audio");
-	assert.equal(Buffer.from(a.audio, "base64").toString(), "RIFF0000WAVEfmt ");
+	assert.equal(Buffer.from(a.audio, "base64").toString(), ttsFake.wav);
+	assert.deepEqual(ttsFake.seen.map((x) => x.path), ["/v1/audio/speech"]);
+	assert.equal(sttFake.seen.length, 0);
 });
 
-test("a bad address is refused and voice stays as it was", async () => {
-	app.ws.send(JSON.stringify({ type: "audio-url", url: "ftp://nope:21" }));
-	const e = await waitFor(app.messages, "error");
-	assert.match(e.message, /must be http or https/);
+test("voice-stt reaches the STT server only", async () => {
+	ttsFake.seen.length = 0;
+	sttFake.seen.length = 0;
+	const clip = Buffer.from("fake-webm-bytes");
+	app.ws.send(JSON.stringify({ type: "voice-stt", audio: clip.toString("base64"), mime: "audio/webm" }));
+	const r = await waitFor(app.messages, "voice-text");
+	assert.equal(r.text, sttFake.text);
+	assert.deepEqual(sttFake.seen.map((x) => x.path), ["/v1/audio/transcriptions"]);
+	assert.ok(sttFake.seen[0]!.body.includes(clip), "the clip bytes are in the upload");
+	assert.equal(ttsFake.seen.length, 0);
+});
+
+test("one bad field is refused and the previously effective addresses are unchanged", async () => {
+	// The TTS field here is a different valid address: if it were saved before STT was validated,
+	// TTS would be rerouted to the STT server, so the routing checks below catch a partial save.
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: sttFake.url, sttUrl: "ftp://nope:21" }));
+	assert.match((await waitFor(app.messages, "error")).message, /must be http or https/);
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: "ftp://nope:21", sttUrl: ttsFake.url }));
+	assert.match((await waitFor(app.messages, "error")).message, /must be http or https/);
 	app.ws.send(JSON.stringify({ type: "voice-status" }));
-	assert.equal((await waitFor(app.messages, "voice")).available, true);
+	const v = await waitFor(app.messages, "voice");
+	assert.equal(v.available, true);
+	assert.equal(v.ttsAvailable, true);
+	assert.equal(v.sttAvailable, true);
+	ttsFake.seen.length = 0;
+	sttFake.seen.length = 0;
+	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
+	assert.equal(Buffer.from((await waitFor(app.messages, "voice-audio")).audio, "base64").toString(), ttsFake.wav);
+	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(app.messages, "voice-text")).text, sttFake.text);
+	assert.deepEqual(ttsFake.seen.map((x) => x.path), ["/v1/audio/speech"], "TTS still goes to the original TTS server");
+	assert.deepEqual(sttFake.seen.map((x) => x.path), ["/v1/audio/transcriptions"], "STT still goes to the original STT server");
 });
 
-test("clearing the address turns voice off, even though the env default is set elsewhere", async () => {
-	app.ws.send(JSON.stringify({ type: "audio-url", url: "" }));
-	await waitFor(app.messages, "settings");
+test("clearing one address leaves the other service working with correct flags", async () => {
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: "", sttUrl: sttFake.url }));
+	const s = await waitFor(app.messages, "settings");
+	assert.equal(s.ttsUrl, "");
+	assert.equal(s.sttUrl, sttFake.url);
+	const v = await waitFor(app.messages, "voice");
+	assert.equal(v.available, true);
+	assert.equal(v.ttsAvailable, false);
+	assert.equal(v.sttAvailable, true);
+	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(app.messages, "voice-text")).text, sttFake.text);
+	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
+	assert.equal((await waitFor(app.messages, "error")).message, "Text-to-speech is not set up (the TTS voice server address is empty).");
+});
+
+test("a legacy AUDIO_URL-only app still serves both services from the one address", async () => {
+	const legacy = await startApp(await freePort(), { audioUrl: bothFake.url });
+	try {
+		const s = await waitFor(legacy.messages, "settings");
+		assert.equal(s.ttsUrl, bothFake.url);
+		assert.equal(s.sttUrl, bothFake.url);
+		assert.equal("audioUrl" in s, false);
+		legacy.ws.send(JSON.stringify({ type: "voice-status" }));
+		const v = await waitFor(legacy.messages, "voice");
+		assert.equal(v.available, true);
+		assert.equal(v.ttsAvailable, true);
+		assert.equal(v.sttAvailable, true);
+		bothFake.seen.length = 0;
+		legacy.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
+		assert.equal(Buffer.from((await waitFor(legacy.messages, "voice-audio")).audio, "base64").toString(), bothFake.wav);
+		legacy.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+		assert.equal((await waitFor(legacy.messages, "voice-text")).text, bothFake.text);
+		assert.deepEqual(bothFake.seen.map((x) => x.path), ["/v1/audio/speech", "/v1/audio/transcriptions"]);
+	} finally {
+		legacy.ws.close();
+		legacy.child.kill();
+	}
+});
+
+test("clearing both addresses turns voice off with the per-service errors", async () => {
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: "", sttUrl: "" }));
+	const s = await waitFor(app.messages, "settings");
+	assert.equal(s.ttsUrl, "");
+	assert.equal(s.sttUrl, "");
 	const v = await waitFor(app.messages, "voice");
 	assert.equal(v.available, false);
+	assert.equal(v.ttsAvailable, false);
+	assert.equal(v.sttAvailable, false);
 	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-	assert.equal((await waitFor(app.messages, "error")).message, "Voice is not set up (AUDIO_URL is empty).");
+	assert.equal((await waitFor(app.messages, "error")).message, "Text-to-speech is not set up (the TTS voice server address is empty).");
+	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(app.messages, "error")).message, "Speech-to-text is not set up (the STT voice server address is empty).");
 });

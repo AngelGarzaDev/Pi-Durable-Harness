@@ -52,7 +52,7 @@ import { REA_SERVER } from "./rea.js";
 import { ANDROID_SERVER } from "./android.js";
 import { PortalStore } from "./portal.js";
 import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS } from "./voice.js";
-import { checkAudioUrl, loadAudioUrl, saveAudioUrl } from "./audio-settings.js";
+import { checkAudioUrl, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
 import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord, type ScheduleTiming } from "./schedule.js";
@@ -67,7 +67,7 @@ type ClientMessage =
 	| { type: "voice-status" }
 	| { type: "voice-stt"; audio: string; mime?: string }
 	| { type: "voice-tts"; text: string }
-	| { type: "audio-url"; url: string }
+	| { type: "audio-url"; ttsUrl: string; sttUrl: string }
 	| { type: "abort" }
 	| { type: "fork"; entryId: number }
 	| { type: "delete"; conversationId: number | string }
@@ -248,15 +248,20 @@ function providerOfMsg(v: unknown): string | undefined {
 let settings: ChatSettings = initialSettings;
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
 mcp.onChange = () => void applyToAll(settings).catch(() => {});
-// Voice is off unless an audio server address is set (GUI setting, or AUDIO_URL as the default). Audio is handled here,
-// never by the runner, and is not stored. The client is rebuilt when the GUI setting changes.
-function audioUrlNow(): string {
-	return loadAudioUrl(config.dataDir) ?? config.audioUrl;
+// Voice is off unless audio server addresses are set (GUI settings, or the AUDIO_TTS_URL/AUDIO_STT_URL/AUDIO_URL
+// env defaults). Audio is handled here, never by the runner, and is not stored. The client is rebuilt when the
+// GUI settings change.
+function audioUrlsNow() {
+	return resolveAudioUrls(loadSavedAudioUrls(config.dataDir), { ttsUrl: config.audioTtsUrl, sttUrl: config.audioSttUrl, legacyUrl: config.audioUrl });
 }
 function makeVoice(): VoiceClient {
-	return new VoiceClient({ baseUrl: audioUrlNow(), sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
+	const urls = audioUrlsNow();
+	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
 }
 let voice = makeVoice();
+function voiceMessage() {
+	return { type: "voice", available: voice.available, ttsAvailable: voice.ttsAvailable, sttAvailable: voice.sttAvailable, maxSpeechChars: MAX_SPEECH_CHARS };
+}
 const portalStore = new PortalStore(config.dataDir, secretStore);
 // One-time import from the old portal volumes when mounted read-only at those paths during the upgrade
 // release; no-op otherwise (already imported, or neither source file is present).
@@ -657,7 +662,8 @@ const server = createServer(async (req, res) => {
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload() {
 	const info = modelInfo(models, settings.modelId, providerOf(settings));
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, audioUrl: audioUrlNow(), version: config.version, gitSha: config.gitSha };
+	const urls = audioUrlsNow();
+	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, version: config.version, gitSha: config.gitSha };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -1733,16 +1739,19 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (problem) return send({ type: "error", message: problem });
 				send(mcpReply());
 			} else if (msg.type === "audio-url") {
-				// The voice server address. Saved with the other settings; the voice client is rebuilt at once.
+				// The voice server addresses. Both are validated before either is saved, so a bad address
+				// changes nothing; the voice client is rebuilt at once after a good save.
 				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the voice server address"));
-				const checked = checkAudioUrl(msg.url);
-				if (!checked.ok) return send({ type: "error", message: checked.error });
-				saveAudioUrl(config.dataDir, checked.url);
+				const checkedTts = checkAudioUrl(msg.ttsUrl);
+				if (!checkedTts.ok) return send({ type: "error", message: checkedTts.error });
+				const checkedStt = checkAudioUrl(msg.sttUrl);
+				if (!checkedStt.ok) return send({ type: "error", message: checkedStt.error });
+				saveAudioUrls(config.dataDir, checkedTts.url, checkedStt.url);
 				voice = makeVoice();
 				send(settingsPayload());
-				send({ type: "voice", available: voice.available, maxSpeechChars: MAX_SPEECH_CHARS });
+				send(voiceMessage());
 			} else if (msg.type === "voice-status") {
-				send({ type: "voice", available: voice.available, maxSpeechChars: MAX_SPEECH_CHARS });
+				send(voiceMessage());
 			} else if (msg.type === "voice-stt") {
 				// Base64 grows the clip by a third, so a string longer than this cannot be under the byte limit.
 				if (typeof msg.audio !== "string" || !msg.audio) return send({ type: "error", message: "No recording was sent." });

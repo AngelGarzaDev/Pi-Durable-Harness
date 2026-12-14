@@ -26,7 +26,7 @@ async function startApp(): Promise<App> {
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: join(dir, "data"),
 			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"), MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
-			AUDIO_URL: "",
+			AUDIO_URL: "", AUDIO_TTS_URL: "", AUDIO_STT_URL: "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -76,7 +76,7 @@ const GATED: object[] = [
 	{ type: "portal-scan", host: "127.0.0.1", port: 22 },
 	{ type: "mcp-add", name: "gate", config: { url: "https://example.com/mcp" } },
 	{ type: "mcp-remove", name: "gate" },
-	{ type: "audio-url", url: "http://127.0.0.1:8085" },
+	{ type: "audio-url", ttsUrl: "http://127.0.0.1:8085", sttUrl: "http://127.0.0.1:8086" },
 ];
 
 let app: App;

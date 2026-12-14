@@ -29,8 +29,11 @@ export interface Config {
 	masterKeyFile: string;
 	// Repository the git_push tool pushes main to. Empty = pushing is off (the tool says so).
 	gitRemoteUrl: string;
-	// audio.cpp server for voice (speech to text, text to speech). Empty audioUrl = voice is off.
+	// audio.cpp servers for voice (speech to text, text to speech). AUDIO_URL is the legacy single
+	// address for both services; AUDIO_TTS_URL/AUDIO_STT_URL set each service separately. Empty = off.
 	audioUrl: string;
+	audioTtsUrl: string;
+	audioSttUrl: string;
 	audioSttModel: string;
 	audioTtsModel: string;
 }
@@ -154,6 +157,8 @@ export function loadConfig(env = process.env): Config {
 		masterKeyFile: env.MASTER_KEY_FILE ?? "/run/secrets/master_key",
 		gitRemoteUrl: env.GIT_REMOTE_URL ?? "",
 		audioUrl: env.AUDIO_URL ?? "",
+		audioTtsUrl: env.AUDIO_TTS_URL ?? "",
+		audioSttUrl: env.AUDIO_STT_URL ?? "",
 		audioSttModel: env.AUDIO_STT_MODEL ?? "citrinet-asr",
 		audioTtsModel: env.AUDIO_TTS_MODEL ?? "chatterbox-turbo",
 	};
