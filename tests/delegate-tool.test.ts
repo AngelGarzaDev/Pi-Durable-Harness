@@ -16,7 +16,7 @@ import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/delegate/extension.ts";
 import { KeepGoingSettings, keepGoingExtension } from "../src/keep-going-hook.ts";
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, delegateLimitText, runningSubagents } from "../src/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../src/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -557,6 +557,73 @@ test("delegate phase 2 (PR2): a background delegate's child is recorded under it
 	assert.equal(pairs[0]![1], parentId, "the recorded parent is the delegating chat, so the server files the child in the parent's folder");
 	assert.notEqual(pairs[0]![0], parentId, "the child is its own conversation");
 	assert.equal(pairs[0]![2], "researcher", "Card 4E: background onChildCreated carries the spawn agent for the child-chat banner");
+});
+
+test("delegate phase 2 (Card 4F): cancelling a parked foreground delegate wakes the parent as cancelled and frees the slot", async () => {
+	const h = await setup({ maxSubagents: 1 });
+	const slowChild = async (_ctx: unknown) => {
+		await new Promise((r) => setTimeout(r, 900));
+		return fauxAssistantMessage("LATE-CHILD-ANSWER");
+	};
+	h.faux.setResponses([
+		h.delegate("researcher", "slow task to cancel", "t1"),
+		slowChild,
+		h.delegate("oracle", "second task after cancel", "t2"),
+		h.say("SECOND-CHILD-ANSWER"),
+		h.say("PARENT-DONE"),
+	]);
+	const sending = h.send("delegate a slow task");
+	// Poll the parent's live docs for the parked foreground slot, then signal it exactly as the
+	// server's delegate-cancel handler does (src/server.ts).
+	let row: { taskId: unknown; conversationId: unknown } | undefined;
+	for (let i = 0; i < 60 && !row; i++) {
+		const watch = await h.conv.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		row = runningSubagents(watch.value.docs)[0] as { taskId: unknown; conversationId: unknown } | undefined;
+		watch.stop?.();
+		if (!row) await new Promise((r) => setTimeout(r, 50));
+	}
+	assert.ok(row, "the foreground delegate appears as a running subagent slot");
+	const delivered = await h.harness.signal(row!.taskId as never, DelegateCancelledSignal, foregroundCancelKey(row!.taskId as string), { runId: foregroundCancelKey(row!.taskId as string) }, BACKGROUND_CONTEXT);
+	assert.ok(delivered === "delivered" || delivered === "duplicate", `the cancel signal is delivered to the parked tool (got ${String(delivered)})`);
+	await sending;
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("was cancelled"), "the parent sees the cancelled delegate result; tail: " + t.slice(-1500));
+	assert.ok(t.includes("SECOND-CHILD-ANSWER"), "with max 1, the follow-up spawn is admitted only because cancel freed the slot");
+	assert.equal(t.includes("Maximum subagents running (1) reached"), false, "no over-cap refusal after the cancel");
+});
+
+test("delegate phase 2 (Card 4F): requestDelegateCancel by child id cancels a background run; unknown id is not_found", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	const parentId = String((h.conv as unknown as { id: unknown }).id);
+	const adapter = { conversationId: parentId, commit: (change: never, ctx: unknown) => h.conv.commit(change, ctx as never) };
+	assert.deepEqual(await requestDelegateCancel(adapter as never, BACKGROUND_CONTEXT, { conversationId: "999999" }), { outcome: "not_found" }, "an unknown child id finds no anchor");
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) { await new Promise((r) => setTimeout(r, 600)); return fauxAssistantMessage("BG-LATE-ANSWER"); }
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage("PARENT-CONTINUED");
+		return fauxAssistantMessage([fauxToolCall("delegate", { agent: "researcher", task: "bg cancel check", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router, router, router]);
+	const sending = h.send("delegate in the background");
+	for (let i = 0; i < 60 && childIds.length === 0; i++) await new Promise((r) => setTimeout(r, 50));
+	assert.equal(childIds.length, 1, "the background child was spawned");
+	const outcome = await requestDelegateCancel(adapter as never, BACKGROUND_CONTEXT, { conversationId: childIds[0] });
+	assert.equal(outcome.outcome, "cancelling", "the anchor was signalled");
+	await sending;
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("cancelled"), "the background report says cancelled; tail: " + t.slice(-1500));
+	assert.equal(t.includes("BG-LATE-ANSWER"), false, "the aborted child's late answer never reaches the parent");
+});
+
+test("delegate phase 2 (Card 4F): bundle counts() reports running/max from the limiter and the live max getter", () => {
+	let max = 2;
+	const bundle = createDelegateTools({ maxSubagents: () => max });
+	assert.deepEqual(bundle.counts(), { running: 0, max: 2 });
+	max = 5;
+	assert.deepEqual(bundle.counts(), { running: 0, max: 5 }, "max follows the settings getter");
 });
 
 test("delegate phase 2: delegate_wait blocks for a background run and returns its answer", async () => {

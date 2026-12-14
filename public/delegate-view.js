@@ -79,3 +79,20 @@ export function openSubagentMessage(conversationId) {
 	if (typeof conversationId === "string" && /^\d+$/.test(conversationId)) return { type: "open", conversationId: Number(conversationId) };
 	return null;
 }
+
+// The WS message that cancels a running subagent by its child chat id, or null when the id cannot
+// name a chat (the line then shows no Cancel button at all). Same validation as openSubagentMessage.
+export function cancelSubagentMessage(conversationId) {
+	if (typeof conversationId === "number" && Number.isInteger(conversationId) && conversationId > 0) return { type: "delegate-cancel", conversationId: Number(conversationId) };
+	if (typeof conversationId === "string" && /^\d+$/.test(conversationId)) return { type: "delegate-cancel", conversationId: Number(conversationId) };
+	return null;
+}
+
+// The "N of M subagents running" line for the running-subagents strip, from the server's
+// delegateCounts {running, max}; null when either count is not a non-negative integer.
+export function subagentCountsText(counts) {
+	const running = counts?.running;
+	const max = counts?.max;
+	if (!Number.isInteger(running) || running < 0 || !Number.isInteger(max) || max < 0) return null;
+	return `${running} of ${max} subagents running`;
+}

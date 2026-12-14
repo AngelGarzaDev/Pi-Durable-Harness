@@ -13,7 +13,7 @@ import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
-import { runningSubagents } from "./delegate/tool.js";
+import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,6 +109,7 @@ type ClientMessage =
 	| { type: "thinking"; level?: string | null }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
 	| { type: "answer"; taskId: number; key: string; text: string }
+	| { type: "delegate-cancel"; conversationId: number }
 	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
 	// Allow always for pushes (src/push-allowlist.ts). Changing or removing one needs the app token again, like secrets.
 	| { type: "push-allow-set"; on: boolean }
@@ -218,7 +219,7 @@ const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 // (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
 // resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
 const subagentParents: SubagentParents = loadSubagentParents(config.dataDir);
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
 		// parent's files are), so the child works where the parent works.
@@ -1090,12 +1091,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			// A callback from a watch this socket has since left (fast open/new/fork) must not paint over the current chat (BUG-10).
 			if (String(active.id) !== String(conv.id)) return;
 			const eff = settingsFor(conv.id);
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), stats: statsFor(call.value) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 			drainStrandedQueued(call.kind === "value" ? call.value.docs : undefined);
 		});
 		const eff = settingsFor(conv.id);
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), stats: statsFor(watch.value) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) });
 		drainStrandedQueued(watch.value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
@@ -1542,6 +1543,17 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const result = await harness.signal(msg.taskId as unknown as TaskId, AnswerSignal, msg.key, { text: checked.text }, context);
 				if (result === "delivered") send({ type: "answer-result", ok: true, taskId: msg.taskId, key: msg.key });
 				else send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The question was already answered or has closed." });
+			} else if (msg.type === "delegate-cancel") {
+				// Cancel a running subagent shown in the open chat: a foreground parked delegate is
+				// signalled on its tool task; otherwise fall back to the background anchor by child id.
+				if (!Number.isInteger(msg.conversationId) || msg.conversationId <= 0) return send({ type: "delegate-cancel-result", ok: false, conversationId: msg.conversationId });
+				const row = runningSubagents(watch?.value.docs).find((s) => Number(s.conversationId) === msg.conversationId);
+				if (row) {
+					const result = await harness.signal(row.taskId as unknown as TaskId, DelegateCancelledSignal, foregroundCancelKey(row.taskId), { runId: foregroundCancelKey(row.taskId) }, context);
+					return send({ type: "delegate-cancel-result", ok: result === "delivered" || result === "duplicate", conversationId: msg.conversationId });
+				}
+				const outcome = await requestDelegateCancel({ conversationId: active.id, commit: (change, ctx) => active.commit(change, ctx) }, context, { conversationId: msg.conversationId });
+				send({ type: "delegate-cancel-result", ok: outcome.outcome === "cancelling", conversationId: msg.conversationId });
 			} else if (msg.type === "push-decide") {
 				// Only a push that is waiting for approval in this chat can be decided. The app pushes; the runner never does.
 				const open = pendingPushes(watch?.value.docs);

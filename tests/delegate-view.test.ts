@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_TASK_PREVIEW_MAX, SUBAGENT_ICON } from "../public/delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_TASK_PREVIEW_MAX, SUBAGENT_ICON } from "../public/delegate-view.js";
 
 test("delegateCallInfo reads object and JSON-string arguments, rejects anything else", () => {
 	assert.deepEqual(delegateCallInfo({ agent: "researcher", task: "find the bug" }), { agent: "researcher", task: "find the bug" });
@@ -84,6 +84,40 @@ test("openSubagentMessage builds the WS open only for a real conversation id", (
 	assert.equal(openSubagentMessage(1.5), null);
 	assert.equal(openSubagentMessage("chat-17"), null);
 	assert.equal(openSubagentMessage(""), null);
+});
+
+test("Card 4F: cancelSubagentMessage builds the WS delegate-cancel only for a real conversation id", () => {
+	assert.deepEqual(cancelSubagentMessage(17), { type: "delegate-cancel", conversationId: 17 });
+	assert.deepEqual(cancelSubagentMessage("17"), { type: "delegate-cancel", conversationId: 17 });
+	assert.equal(cancelSubagentMessage(0), null);
+	assert.equal(cancelSubagentMessage(-1), null);
+	assert.equal(cancelSubagentMessage(1.5), null);
+	assert.equal(cancelSubagentMessage("chat-17"), null);
+	assert.equal(cancelSubagentMessage(null), null);
+	assert.equal(cancelSubagentMessage(undefined), null);
+});
+
+test("Card 4F: subagentCountsText renders valid counts and rejects anything else", () => {
+	assert.equal(subagentCountsText({ running: 1, max: 3 }), "1 of 3 subagents running");
+	assert.equal(subagentCountsText({ running: 0, max: 0 }), "0 of 0 subagents running");
+	assert.equal(subagentCountsText(null), null);
+	assert.equal(subagentCountsText(undefined), null);
+	assert.equal(subagentCountsText({ running: -1, max: 3 }), null);
+	assert.equal(subagentCountsText({ running: 1.5, max: 3 }), null);
+	assert.equal(subagentCountsText({ running: 1 }), null);
+	assert.equal(subagentCountsText({ running: "1", max: 3 }), null);
+});
+
+test("Card 4F: the Cancel button and delegateCounts are wired end to end (statics)", () => {
+	const root = join(import.meta.dirname, "..");
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	assert.match(app, /cancelSubagentMessage\(s\.conversationId\)/, "strip rows build their cancel message from the child id");
+	assert.match(app, /renderSubagents\(msg\.subagents \?\? \[\], msg\.delegateCounts\)/, "the view handler passes delegateCounts to the strip");
+	assert.match(app, /subagentCountsText\(counts\)/, "the counts line uses the pure helper");
+	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
+	assert.match(server, /type: "delegate-cancel"/, "the server accepts delegate-cancel");
+	assert.match(server, /delegateCounts: delegateCounts\(\)/, "every view payload carries delegateCounts");
+	assert.match(server, /DelegateCancelledSignal, foregroundCancelKey\(row\.taskId\)/, "foreground rows are signalled on their tool task");
 });
 
 test("subagent visibility is wired end to end (statics)", () => {

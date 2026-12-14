@@ -10,7 +10,7 @@ import { toolSummary, extractEvidenceId } from "./tool-view.js";
 import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./run-view.js";
 import { pillFor } from "./event-view.js";
 import { createBlockCache, blockSignature } from "./block-cache.js";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./sidebar-view.js";
@@ -547,10 +547,19 @@ function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 // One indented line per running subagent (indent icon + role/task text, from delegate-view.js)
 // with an Open button inline on the same line. Rebuilt from every view, like the queued cards;
 // hidden when none are running.
-function renderSubagents(list) {
+function renderSubagents(list, counts) {
 	subagentsEl.textContent = "";
 	const rows = (Array.isArray(list) ? list : []).filter((s) => s && typeof s === "object");
 	subagentsEl.hidden = rows.length === 0;
+	// Card 4F: app-wide slot usage line, only when this chat has rows (counts are process-global).
+	const countsText = rows.length > 0 ? subagentCountsText(counts) : null;
+	if (countsText) {
+		const countsLine = document.createElement("div");
+		countsLine.className = "subagent-line subagent-counts";
+		countsLine.textContent = countsText;
+		countsLine.title = "Delegate slots are app-wide, across all chats.";
+		subagentsEl.appendChild(countsLine);
+	}
 	for (const s of rows) {
 		const line = document.createElement("div");
 		line.className = "subagent-line";
@@ -572,6 +581,16 @@ function renderSubagents(list) {
 			open.title = `Open the subagent's chat (chat ${s.conversationId}). Reopen this chat from the sidebar.`;
 			open.onclick = () => ws.send(JSON.stringify(msg));
 			line.appendChild(open);
+		}
+		const cancelMsg = cancelSubagentMessage(s.conversationId);
+		if (cancelMsg) {
+			const cancel = document.createElement("button");
+			cancel.type = "button";
+			cancel.className = "subagent-cancel";
+			cancel.textContent = "Cancel";
+			cancel.title = `Cancel this subagent (chat ${s.conversationId}).`;
+			cancel.onclick = () => { ws.send(JSON.stringify(cancelMsg)); cancel.disabled = true; cancel.textContent = "Cancelling…"; };
+			line.appendChild(cancel);
 		}
 		subagentsEl.appendChild(line);
 	}
@@ -1618,7 +1637,7 @@ function handleMessage(e) {
 		updateTabIndicator();
 		lastQueued = msg.queued ?? [];
 		renderQueued(lastQueued);
-		renderSubagents(msg.subagents ?? []);
+		renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 		renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? []);
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
