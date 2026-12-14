@@ -51,9 +51,8 @@ export function resolveAudioUrls(saved: SavedAudioUrls, env: AudioUrlEnv): Resol
 }
 
 export function saveAudioUrls(dataDir: string, ttsUrl: string, sttUrl: string): void {
-	const next = { ...readSettingsFile(dataDir), ttsUrl, sttUrl };
-	delete next.audioUrl;
-	writeSettingsFile(dataDir, next);
+	const { audioUrl: _legacyAudioUrl, ...rest } = readSettingsFile(dataDir);
+	writeSettingsFile(dataDir, { ...rest, ttsUrl, sttUrl });
 }
 
 // Empty = voice off. Otherwise a plain http or https base URL with no user name, password, query or fragment.
