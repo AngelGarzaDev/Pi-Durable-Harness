@@ -16,7 +16,7 @@ import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./working-view.js";
+import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
@@ -311,9 +311,13 @@ function showNotice(text) {
 // the form submit queues a follow-up, so the button reads Queue and the hint says Enter queues.
 let workingSince = null;
 let workingTimer = null;
+let lastWorkingDetail = null;
+let lastWorkingBusy = false;
+let workingDetailOpen = false;
 function resetWorkingTimer() {
 	workingSince = null;
 	if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }
+	workingDetailOpen = false;
 	workingElapsedEl.textContent = "";
 }
 function showWorking(label) {
@@ -345,6 +349,24 @@ function showWorking(label) {
 	const composerHint = document.getElementById("composerhint");
 	if (composerHint) composerHint.textContent = busy ? "Enter queues · Steer joins after the current step" : "Enter to send · Shift+Enter for a new line";
 	if (text) document.getElementById("workingtext").textContent = text;
+}
+function renderWorkingDetail() {
+	const button = document.getElementById("workingtext");
+	const pre = document.getElementById("workingdetail");
+	const text = workingDetailText(lastWorkingDetail);
+	const enabled = lastWorkingBusy && text !== null;
+	const open = enabled && workingDetailOpen;
+	button.disabled = !enabled;
+	pre.hidden = !open;
+	button.setAttribute("aria-expanded", String(open));
+	const next = text ?? "";
+	if (pre.textContent !== next) pre.textContent = next;
+}
+function showWorkingDetail(detail, busy) {
+	lastWorkingDetail = detail;
+	lastWorkingBusy = busy;
+	if (!busy) workingDetailOpen = false;
+	renderWorkingDetail();
 }
 
 // Footer statistics under the composer (cost, tokens, cache hit rate, context fill), from the server's
@@ -1601,6 +1623,13 @@ chatSearch.addEventListener("keydown", (e) => {
 	}
 });
 
+document.getElementById("workingtext").addEventListener("click", () => {
+	const button = document.getElementById("workingtext");
+	if (button.disabled) return;
+	workingDetailOpen = !workingDetailOpen;
+	renderWorkingDetail();
+});
+
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
 	if (msg.type === "view") {
@@ -1608,6 +1637,7 @@ function handleMessage(e) {
 		render(msg.view.entries, msg.conversationId);
 		showNotice(msg.notice);
 		showWorking(msg.working);
+		showWorkingDetail(msg.workingDetail, !!workingText(msg.working));
 		showReview(msg.review);
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);

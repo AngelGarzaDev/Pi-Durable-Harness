@@ -486,6 +486,11 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 #working { margin-top: .4rem; display: flex; align-items: center; gap: .55rem; color: var(--muted); font-size: .85rem; }
 #working .spinner { flex: 0 0 auto; width: .85rem; height: .85rem; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 #workingelapsed { color: var(--muted); font-family: 'JetBrains Mono', ui-monospace, monospace; margin-left: .4rem; }
+#workingtext { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; }
+#workingtext:not(:disabled) { cursor: pointer; text-decoration: underline dotted; }
+#workingtext:disabled { cursor: default; }
+#workingtext:focus-visible, #workingdetail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#workingdetail { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; margin-top: .4rem; background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .5rem .75rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
 @keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-spinner { animation: none; } }
@@ -582,6 +587,7 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #top .ghost span { display: none; }
   #transcript { min-height: 0; padding: 1rem .9rem; }
   #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
+  #workingdetail { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   #actions .hint { display: none; }
   .keyrow input { width: 100%; }
