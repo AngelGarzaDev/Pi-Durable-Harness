@@ -6,6 +6,11 @@ import { INSTRUCTIONS } from "../src/prompt.js";
 import { composeInstructions } from "../src/chat-instructions.js";
 import { workspaceLocationText } from "../src/agents-md.js";
 
+test("the base prompt carries no generic identity (identity lives in each folder's AGENTS.md)", () => {
+	assert.doesNotMatch(INSTRUCTIONS, /helpful assistant|personal web chat|talks to you in a browser/);
+	assert.ok(INSTRUCTIONS.startsWith("Your tools:"));
+});
+
 test("the base prompt names no workspace path (the location line says it per chat)", () => {
 	assert.doesNotMatch(INSTRUCTIONS, /\/workspace/);
 });
