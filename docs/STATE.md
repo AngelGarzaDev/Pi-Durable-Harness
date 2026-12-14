@@ -1,5 +1,8 @@
 # STATE
 
+## agent_a (2026-12-16) — Read aloud reliability MERGED PR #364 (merge a34b21e)
+TTS server confirmed healthy throughout (models loaded; app-shaped speech 200 WAV; RTF ~0.45 so long replies take 30–100s). Fixes merged: client watchdog 390s + readyState/onclose resets (no more forever "Reading…"), in-flight guard against reply/cache misattribution, playback errors surfaced + one-clip replay cache, mic Stop always works; server TTS timeout 360s (STT stays 120s), sanitized upstream error detail, TimeoutError message, RIFF/WAVE validation. Verified: reviewer SAFE (3 rounds, cache-poison HIGH fixed), targeted 42/42, full local 1292=1237pass/22 known container-env fails/33skip, CI test+compose-config success on 469d331 (incl. origin/main PR #365 merge). Owner: redeploy TrueNAS production from main + reload; then Read aloud on a <~1000-char reply should play within ~30s. Follow-up in PLAN Card 4: chunked TTS/IDs/queue. Production 8787/8790 untouched by agents.
+
 ## agent_a (2026-12-16) — Read aloud reliability fix IN FLIGHT on agent/a-readaloud-reliability (Cards 1-3 in PLAN)
 DONE on disk, reviewer SAFE TO COMMIT (3 rounds: cache-poison HIGH + STT interleave fixed; mic-Stop guard reorder fixed by orchestrator). Verified by agent_a: targeted 42/42; full suite 1292 = 1237 pass / 22 known container-env fails / 33 skipped; local typecheck panics (tsgo /proc, known) — CI/htpc gate on PR. Next: commit, push agent/a-readaloud-reliability, PR into main, merge on green CI, closeout docs. User clarified the failing instance is TrueNAS production (8787, URL correct); its deployed build vintage is indeterminate unauthenticated (401) — owner redeploy from main needed after merge regardless.
 
