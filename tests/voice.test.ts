@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
-import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "../src/voice.ts";
+import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS, STT_TIMEOUT_MS } from "../src/voice.ts";
 
 const wavStub = Buffer.from("RIFF0000WAVEfmt ", "ascii");
 
@@ -29,6 +29,21 @@ function fakeServer(handler: (req: IncomingMessage, body: Buffer) => { status?: 
 }
 
 const opts = (base: string, extra: object = {}) => ({ baseUrl: base, sttModel: "citrinet-asr", ttsModel: "chatterbox-turbo", ...extra });
+
+test("default timeout is 360s, sized for a full-length reply at RTF 1.0 plus margin", () => {
+	assert.equal(DEFAULT_TIMEOUT_MS, 360_000);
+});
+
+test("STT timeout is 120s (clips are short), separate from the TTS timeout", () => {
+	assert.equal(STT_TIMEOUT_MS, 120_000);
+	assert.ok(STT_TIMEOUT_MS < DEFAULT_TIMEOUT_MS);
+});
+
+function timeoutError(): Error {
+	const e = new Error("timed out");
+	e.name = "TimeoutError";
+	return e;
+}
 
 test("empty AUDIO_URL: voice is off and every call says so", async () => {
 	const v = new VoiceClient(opts(""));
@@ -85,6 +100,113 @@ test("server errors and empty results give clear messages", async () => {
 	} finally {
 		await Promise.all([bad.close(), empty.close(), noAudio.close()]);
 	}
+});
+
+test("500 JSON error carries the upstream detail, preferring error.message over message and detail", async () => {
+	const srv = await fakeServer(() => ({ status: 500, body: JSON.stringify({ error: { message: "model exploded" }, message: "outer", detail: "inner" }) }));
+	const byMessage = await fakeServer(() => ({ status: 502, body: JSON.stringify({ message: "gateway gone", detail: "inner" }) }));
+	const byDetail = await fakeServer(() => ({ status: 503, body: JSON.stringify({ detail: "still busy" }) }));
+	try {
+		await assert.rejects(new VoiceClient(opts(srv.base)).speak("x"), /answered 500: model exploded/);
+		await assert.rejects(new VoiceClient(opts(byMessage.base)).speak("x"), /answered 502: gateway gone/);
+		await assert.rejects(new VoiceClient(opts(byDetail.base)).speak("x"), /answered 503: still busy/);
+	} finally {
+		await Promise.all([srv.close(), byMessage.close(), byDetail.close()]);
+	}
+});
+
+test("500 long HTML body detail is truncated, de-marked-up and stripped of control chars", async () => {
+	const body = "<html><body>oops\u0001\u0002 " + "x".repeat(500) + "</body></html>";
+	const srv = await fakeServer(() => ({ status: 500, type: "text/html", body }));
+	try {
+		let message = "";
+		await assert.rejects(new VoiceClient(opts(srv.base)).speak("x"), (e: unknown) => {
+			message = (e as Error).message;
+			return e instanceof VoiceError;
+		});
+		const detail = message.replace("The speech server answered 500: ", "");
+		assert.ok(detail.length <= 200, `detail truncated to 200 chars (got ${detail.length})`);
+		assert.match(detail, /^oops x+$/);
+		assert.doesNotMatch(message, /</, "no markup brackets reach the user");
+		assert.doesNotMatch(message, /[\u0000-\u001f\u007f]/, "no control chars reach the user");
+	} finally {
+		await srv.close();
+	}
+});
+
+test("500 with an empty body keeps the exact old message", async () => {
+	const srv = await fakeServer(() => ({ status: 500, body: "" }));
+	try {
+		await assert.rejects(new VoiceClient(opts(srv.base)).speak("x"), (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server answered 500.");
+	} finally {
+		await srv.close();
+	}
+});
+
+test("a 200 that is not RIFF/WAVE audio is refused, whatever the content type says", async () => {
+	const json = await fakeServer(() => ({ type: "audio/wav", body: JSON.stringify({ not: "audio" }) }));
+	const short = await fakeServer(() => ({ type: "audio/wav", body: Buffer.from("RIFF") }));
+	const wrongMagic = await fakeServer(() => ({ type: "audio/wav", body: Buffer.from("RIFF0000XXXXfmt ", "ascii") }));
+	try {
+		await assert.rejects(new VoiceClient(opts(json.base)).speak("x"), /returned something that is not audio/);
+		await assert.rejects(new VoiceClient(opts(short.base)).speak("x"), /returned something that is not audio/);
+		await assert.rejects(new VoiceClient(opts(wrongMagic.base)).speak("x"), /returned something that is not audio/);
+	} finally {
+		await Promise.all([json.close(), short.close(), wrongMagic.close()]);
+	}
+});
+
+test("a timeout abort gets its own message, not the unreachable one", async () => {
+	const fetchImpl = (async () => {
+		const e = new Error("timed out");
+		e.name = "TimeoutError";
+		throw e;
+	}) as typeof fetch;
+	const v = new VoiceClient(opts("http://example.invalid/", { fetchImpl }));
+	await assert.rejects(v.speak("x"), (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server took too long to respond.");
+});
+
+test("500 JSON error as a string is used, an empty error.message falls back, and an array body keeps the exact generic message", async () => {
+	const byString = await fakeServer(() => ({ status: 500, body: JSON.stringify({ error: "string detail" }) }));
+	const byFallback = await fakeServer(() => ({ status: 500, body: JSON.stringify({ error: { message: "" }, message: "fallback" }) }));
+	const byArray = await fakeServer(() => ({ status: 500, body: JSON.stringify(["string detail"]) }));
+	try {
+		await assert.rejects(new VoiceClient(opts(byString.base)).speak("x"), /answered 500: string detail/);
+		await assert.rejects(new VoiceClient(opts(byFallback.base)).speak("x"), /answered 500: fallback/);
+		await assert.rejects(new VoiceClient(opts(byArray.base)).speak("x"), (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server answered 500.");
+	} finally {
+		await Promise.all([byString.close(), byFallback.close(), byArray.close()]);
+	}
+});
+
+test("a transcribe timeout abort gets the took-too-long message even with a large client timeout", async () => {
+	const fetchImpl = (async () => {
+		throw timeoutError();
+	}) as typeof fetch;
+	const v = new VoiceClient(opts("http://example.invalid/", { fetchImpl, timeoutMs: 360_000 }));
+	await assert.rejects(v.transcribe(Buffer.from("a"), "audio/webm"), (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server took too long to respond.");
+});
+
+test("a timeout while reading the success body gets the took-too-long message (speak and transcribe)", async () => {
+	const speakFetch = (async () =>
+		({
+			ok: true,
+			status: 200,
+			arrayBuffer: async () => {
+				throw timeoutError();
+			},
+		}) as unknown as Response) as typeof fetch;
+	const transcribeFetch = (async () =>
+		({
+			ok: true,
+			status: 200,
+			json: async () => {
+				throw timeoutError();
+			},
+		}) as unknown as Response) as typeof fetch;
+	const exact = (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server took too long to respond.";
+	await assert.rejects(new VoiceClient(opts("http://example.invalid/", { fetchImpl: speakFetch })).speak("x"), exact);
+	await assert.rejects(new VoiceClient(opts("http://example.invalid/", { fetchImpl: transcribeFetch })).transcribe(Buffer.from("a"), "audio/webm"), exact);
 });
 
 test("unreachable server gives one clear message", async () => {

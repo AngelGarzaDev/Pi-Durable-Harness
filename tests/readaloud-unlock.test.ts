@@ -1,6 +1,6 @@
-// Read aloud autoplay fix (public/app.js): one reply element, unlocked by the click that turns Read aloud on
-// or presses Read aloud, and a playback message only for a real autoplay block. Static checks of the source,
-// in the style of tests/chat-stats.test.ts.
+// Read aloud reliability (public/app.js): one reply element, unlocked by the click that turns Read aloud on
+// or presses Read aloud; playWav/playBytes guard superseded generations and report playback failures, and
+// speakText caches audio and arms a watchdog. Static checks of the source, in the style of tests/chat-stats.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,14 +31,94 @@ test("the Read aloud button and the checkbox both unlock audio on the click", ()
 	assert.match(src, /b\.onclick = \(\) => \{\s*unlockAudio\(\);\s*speakText\(text\);\s*\};/, "Read aloud button unlocks before speaking");
 });
 
-test("playWav reuses the unlocked element and only NotAllowedError shows the blocked message", () => {
+test("playWav decodes inside try/catch and delegates to playBytes with its generation", () => {
 	const body = fnBody("playWav");
-	assert.match(body, /audioEl = replyEl;/, "reply plays through the unlocked element");
-	assert.match(body, /audioEl\.src = audioUrl;/, "reply sets its own blob URL on that element");
-	assert.match(body, /e\.name === "NotAllowedError"/, "only a real autoplay block gets the message");
-	assert.doesNotMatch(body, /new Audio\(audioUrl\)/, "no new element per reply");
+	assert.match(body, /const gen = \+\+playSeq;/, "playWav starts a new playback generation");
+	assert.match(body, /try \{\s*bytes = Uint8Array\.from\(atob\(b64\), \(c\) => c\.charCodeAt\(0\)\);/, "base64 decoding is inside try");
+	assert.match(body, /catch \{\s*setVoiceMsg\("The speech server returned audio this browser could not play\."\);/, "undecodable audio gets the cannot-play message");
+	assert.match(body, /playBytes\(bytes, text, gen\);/, "playWav delegates to playBytes with the same generation");
 });
 
-test("stopSpeech keeps the shared element", () => {
-	assert.doesNotMatch(fnBody("stopSpeech"), /audioEl = null/);
+test("playBytes reuses the unlocked element, guards superseded generations and reports playback failures", () => {
+	const body = fnBody("playBytes");
+	assert.match(body, /audioEl = replyEl;/, "reply plays through the unlocked element");
+	assert.match(body, /audioEl\.src = audioUrl;/, "reply sets its own blob URL on that element");
+	assert.doesNotMatch(body, /new Audio\(audioUrl\)/, "no new element per reply");
+	assert.match(body, /let reported = false;/, "one reported flag per playBytes call");
+	assert.match(body, /const report = \(msg\) => \{\s*if \(reported \|\| gen !== playSeq\) return;\s*reported = true;\s*setVoiceMsg\(msg\);/, "report sets the message once per generation and ignores superseded generations");
+	assert.match(body, /e\.name === "NotAllowedError"/, "a real autoplay block is recognised");
+	assert.match(body, /report\("Playback was blocked\. Click Read aloud on this reply to play it\."\);/, "exact blocked message for NotAllowedError goes through report");
+	assert.match(body, /report\(`Playback failed \(\$\{\(e && e\.name\) \|\| "error"\}\)\. Click Read aloud to try again\.`\);/, "other play() errors get the generic playback-failure message naming the error, via report");
+	assert.match(body, /audioEl\.onended = \(\) => \{ if \(gen === playSeq\) stopSpeech\(\); \};/, "onended only stops speech for the current generation");
+	assert.match(body, /audioEl\.onerror = \(\) => report\("Playback failed\. Click Read aloud to try again\."\);/, "onerror goes through report so it and a play() rejection cannot both message");
+});
+
+test("speakText checks the cache before sending and arms the watchdog only on a live socket", () => {
+	const body = fnBody("speakText");
+	assert.match(body, /function speakText\(text, auto = false\) \{/, "speakText takes the auto flag, defaulting to false");
+	assert.match(body, /if \(cachedSpeech && cachedSpeech\.text === clean\) \{\s*playBytes\(cachedSpeech\.bytes, clean\);/, "cached speech for the same text plays without a request");
+	const cacheAt = body.indexOf("cachedSpeech.text === clean");
+	const pendingAt = body.indexOf("if (ttsPending) {");
+	const lateAt = body.indexOf("if (ttsLate && pendingText) {");
+	const sendAt = body.indexOf('ws.send(JSON.stringify({ type: "voice-tts", text: clean }))');
+	assert.ok(cacheAt >= 0 && pendingAt > cacheAt && lateAt > pendingAt && sendAt > lateAt, "the cache check, then the pending/late guards, all come before ws.send");
+	assert.match(body, /if \(ttsPending\) \{\s*if \(!auto\) setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return;\s*\}/, "a second speak while one is pending is refused (message only for a manual click)");
+	assert.match(body, /if \(ttsLate && pendingText\) \{\s*if \(!auto\) setVoiceMsg\("The previous reply is still finishing\. Click Read aloud again in a moment\."\);\s*return;\s*\}/, "a late outstanding request is not overwritten either (message only for a manual click)");
+	assert.match(body, /if \(!ws \|\| ws\.readyState !== WebSocket\.OPEN\) \{/, "speakText refuses to send on a socket that is not open");
+	assert.match(body, /catch \{\s*ttsGen\+\+;\s*if \(ttsTimer\) clearTimeout\(ttsTimer\);\s*ttsTimer = null;/, "a failed ws.send supersedes the generation and clears any watchdog timer");
+	assert.match(body, /ttsTimer = setTimeout\(\(\) => \{/, "speakText arms the watchdog timer");
+	assert.match(body, /if \(gen !== ttsGen\) return;/, "the watchdog ignores a superseded request");
+	assert.match(body, /Reading\u2026 took too long\. Click Read aloud to try again\./, "the watchdog fires its took-too-long message");
+	assert.match(body, /\}, SPEAK_TIMEOUT_MS\);/, "the watchdog timer is armed with SPEAK_TIMEOUT_MS");
+	assert.match(src, /const SPEAK_TIMEOUT_MS = 390_000;/, "the watchdog timeout constant is defined");
+	assert.match(fnBody("maybeReadAloud"), /speakText\(text, true\);/, "auto-read passes auto=true so a refused second reply stays quiet");
+});
+
+test("ws.onclose clears the speak watchdog timer", () => {
+	const start = src.indexOf("ws.onclose = () => {");
+	assert.ok(start >= 0, "ws.onclose exists in public/app.js");
+	const next = src.indexOf("ws.onmessage", start);
+	const body = src.slice(start, next < 0 ? undefined : next);
+	assert.match(body, /ttsGen\+\+;/, "onclose supersedes any in-flight speak watchdog");
+	assert.match(body, /if \(ttsTimer\) clearTimeout\(ttsTimer\);/, "onclose clears the watchdog timer");
+	assert.match(body, /ttsTimer = null;/, "onclose nulls the watchdog timer");
+	assert.match(body, /if \(!ttsPending && voiceBusy\) \{\s*voiceBusy = false;\s*setVoiceMsg\(""\);\s*\}/, "onclose also resets an in-flight STT wait that a dead socket will never answer");
+});
+
+test("the voice-text handler does not finish a TTS wait, and the mic refuses to start during one", () => {
+	const vtStart = src.indexOf('msg.type === "voice-text"');
+	assert.ok(vtStart >= 0, "voice-text handler exists");
+	const vtNext = src.indexOf('msg.type === "voice-audio"', vtStart);
+	const vtBody = src.slice(vtStart, vtNext < 0 ? undefined : vtNext);
+	assert.doesNotMatch(vtBody, /finishVoiceWait\(\);/, "voice-text must not retire the TTS watchdog/pending state");
+	assert.match(vtBody, /if \(!ttsPending\) voiceBusy = false;/, "voice-text clears voiceBusy only when no TTS is pending");
+	assert.match(vtBody, /setVoiceMsg\(""\);/, "voice-text still clears the voice message");
+	assert.match(vtBody, /input\.value = msg\.text;/, "voice-text still fills the input");
+	const micStart = src.indexOf("micBtn.onclick = async () => {");
+	assert.ok(micStart >= 0, "mic handler exists");
+	const micNext = src.indexOf("// File uploads", micStart);
+	const micBody = src.slice(micStart, micNext < 0 ? undefined : micNext);
+	const guardAt = micBody.indexOf("if (ttsPending || ttsLate) {");
+	const gumAt = micBody.indexOf("getUserMedia");
+	const stopAt = micBody.indexOf("if (micStop) return micStop();");
+	assert.ok(stopAt >= 0 && guardAt > stopAt, "stopping a recording (micStop) is checked before the TTS guard, so Stop always works");
+	assert.ok(guardAt >= 0 && gumAt > guardAt, "the mic TTS guard comes before getUserMedia");
+	assert.match(micBody, /if \(ttsPending \|\| ttsLate\) \{\s*setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return;\s*\}/, "starting the mic during TTS is refused with the still-reading message");
+});
+
+test("saving a new voice address clears the cached clip, ordinary voice status does not", () => {
+	const start = src.indexOf('msg.type === "voice"');
+	assert.ok(start >= 0, "voice status branch exists");
+	const next = src.indexOf('msg.type === "voice-text"', start);
+	const body = src.slice(start, next < 0 ? undefined : next);
+	assert.match(body, /if \(audioSaving\) \{\s*audioSaving = false;\s*if \(msg\.available\) cachedSpeech = null;/, "cache cleared only when a save completes with voice available");
+	assert.match(fnBody("voiceOn"), /if \(!available\) cachedSpeech = null;/, "voiceOn still clears the cache only when voice turns off");
+});
+
+test("stopSpeech keeps the shared element and does not clear cachedSpeech", () => {
+	const body = fnBody("stopSpeech");
+	assert.doesNotMatch(body, /audioEl = null/);
+	assert.doesNotMatch(body, /cachedSpeech/, "stopSpeech leaves the cached clip for instant replay");
+	assert.match(body, /audioUrl = null;/, "stopSpeech still releases the blob URL");
+	assert.match(fnBody("voiceOn"), /if \(!available\) cachedSpeech = null;/, "voiceOn, not stopSpeech, clears the cache when voice turns off");
 });

@@ -66,7 +66,7 @@ before(async () => {
 	fake = createServer((req, res) => {
 		req.resume();
 		req.on("end", () => {
-			if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from("RIFFgui-wav"));
+			if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from("RIFF0000WAVEfmt "));
 			else res.writeHead(404).end("{}");
 		});
 	});
@@ -92,7 +92,7 @@ test("saving a good address from the GUI turns voice on and the settings reply s
 	assert.equal(v.available, true);
 	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
 	const a = await waitFor(app.messages, "voice-audio");
-	assert.equal(Buffer.from(a.audio, "base64").toString(), "RIFFgui-wav");
+	assert.equal(Buffer.from(a.audio, "base64").toString(), "RIFF0000WAVEfmt ");
 });
 
 test("a bad address is refused and voice stays as it was", async () => {
