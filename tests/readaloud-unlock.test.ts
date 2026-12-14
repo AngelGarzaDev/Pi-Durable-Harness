@@ -72,6 +72,8 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	assert.match(body, /\}, SPEAK_TIMEOUT_MS\);/, "the watchdog timer is armed with SPEAK_TIMEOUT_MS");
 	assert.match(src, /const SPEAK_TIMEOUT_MS = 390_000;/, "the watchdog timeout constant is defined");
 	assert.match(fnBody("maybeReadAloud"), /speakText\(text, true\);/, "auto-read passes auto=true so a refused second reply stays quiet");
+	assert.match(fnBody("maybeReadAloud"), /classList\.contains\("tts-on"\)/, "auto-read requires TTS (tts-on), not merely either voice service (voice-on)");
+	assert.doesNotMatch(fnBody("maybeReadAloud"), /voice-on/, "maybeReadAloud no longer gates on voice-on (TTS-only when STT is on alone)");
 });
 
 test("ws.onclose clears the speak watchdog timer", () => {
@@ -106,13 +108,27 @@ test("the voice-text handler does not finish a TTS wait, and the mic refuses to 
 	assert.match(micBody, /if \(ttsPending \|\| ttsLate\) \{\s*setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return;\s*\}/, "starting the mic during TTS is refused with the still-reading message");
 });
 
+test("voiceOn takes both per-service flags and toggles voice-on/tts-on/stt-on", () => {
+	const body = fnBody("voiceOn");
+	assert.match(body, /function voiceOn\(ttsAvailable, sttAvailable\) \{/,
+		"voiceOn signature is (ttsAvailable, sttAvailable)");
+	assert.match(body, /classList\.toggle\("voice-on", ttsAvailable === true \|\| sttAvailable === true\)/,
+		"voice-on is on when either service is on (the #audiomsg chat-status gating)");
+	assert.match(body, /classList\.toggle\("tts-on", ttsAvailable === true\)/, "tts-on only when TTS is on");
+	assert.match(body, /classList\.toggle\("stt-on", sttAvailable === true\)/, "stt-on only when STT is on");
+	assert.match(body, /micBtn\.hidden = sttAvailable !== true;/, "mic button hidden unless STT is on");
+	assert.match(body, /if \(!ttsAvailable\) cachedSpeech = null;/, "voiceOn clears the cached clip only when TTS turns off");
+});
+
 test("saving a new voice address clears the cached clip, ordinary voice status does not", () => {
 	const start = src.indexOf('msg.type === "voice"');
 	assert.ok(start >= 0, "voice status branch exists");
 	const next = src.indexOf('msg.type === "voice-text"', start);
 	const body = src.slice(start, next < 0 ? undefined : next);
-	assert.match(body, /if \(audioSaving\) \{\s*audioSaving = false;\s*if \(msg\.available\) cachedSpeech = null;/, "cache cleared only when a save completes with voice available");
-	assert.match(fnBody("voiceOn"), /if \(!available\) cachedSpeech = null;/, "voiceOn still clears the cache only when voice turns off");
+	assert.match(body, /voiceOn\(msg\.ttsAvailable, msg\.sttAvailable\);/, "the voice handler passes both per-service flags to voiceOn");
+	assert.match(body, /if \(audioSaving\) \{\s*audioSaving = false;\s*if \(msg\.ttsAvailable\) cachedSpeech = null;/, "cache cleared only when a save completes with TTS available");
+	assert.match(body, /audioUrlMsg\.textContent = `Saved\. Text-to-speech \$\{msg\.ttsAvailable \? "on" : "off"\}, speech-to-text \$\{msg\.sttAvailable \? "on" : "off"\}\.`;/, "the saved message reflects the per-service state");
+	assert.match(fnBody("voiceOn"), /if \(!ttsAvailable\) cachedSpeech = null;/, "voiceOn still clears the cache only when TTS turns off");
 });
 
 test("stopSpeech keeps the shared element and does not clear cachedSpeech", () => {
@@ -120,5 +136,5 @@ test("stopSpeech keeps the shared element and does not clear cachedSpeech", () =
 	assert.doesNotMatch(body, /audioEl = null/);
 	assert.doesNotMatch(body, /cachedSpeech/, "stopSpeech leaves the cached clip for instant replay");
 	assert.match(body, /audioUrl = null;/, "stopSpeech still releases the blob URL");
-	assert.match(fnBody("voiceOn"), /if \(!available\) cachedSpeech = null;/, "voiceOn, not stopSpeech, clears the cache when voice turns off");
+	assert.match(fnBody("voiceOn"), /if \(!ttsAvailable\) cachedSpeech = null;/, "voiceOn, not stopSpeech, clears the cache when TTS turns off");
 });

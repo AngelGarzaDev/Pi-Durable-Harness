@@ -57,11 +57,11 @@ folders older than 24 hours are swept. An existing name is saved with a suffix s
 
 ## Voice
 
-Voice is optional: prompts can be dictated and replies read aloud via an audio.cpp server you run
-yourself (Settings → Voice server; no saved address and empty `AUDIO_URL` turns it off). Only the
-app container calls
-the voice server — nothing is written to disk. Browser clips may be up to **10 MiB**, and a reply
-is read aloud only up to **4,000 characters**.
+Voice is optional: prompts can be dictated (speech-to-text) and replies read aloud (text-to-speech)
+via audio.cpp servers you run yourself (Settings → Voice server, with a separate address for each
+service; empty for a service turns that service off). Only the app container calls the voice
+servers — nothing is written to disk. Browser clips may be up to **10 MiB**, and a reply is read
+aloud only up to **4,000 characters**.
 
 ## Requirements
 
@@ -147,7 +147,9 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | `WORKSPACE_DIR` | `/workspace` | Directory the runner's tools may use. |
 | `BROWSER_URL` / `BROWSER_TOKEN_FILE` | `http://browser:7000` / `/run/secrets/browser_token` | Browser container URL (does not resolve outside Docker) and runner↔browser token. |
 | `GIT_REMOTE_URL` | empty | Repository `git_push` pushes to; empty disables pushing. |
-| `AUDIO_URL` / `AUDIO_STT_MODEL` / `AUDIO_TTS_MODEL` | empty / `citrinet-asr` / `chatterbox-turbo` | Voice server default (until saved in Settings) and model names. |
+| `AUDIO_TTS_URL` | empty | Text-to-speech server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
+| `AUDIO_STT_URL` | empty | Speech-to-text server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
+| `AUDIO_URL` / `AUDIO_STT_MODEL` / `AUDIO_TTS_MODEL` | empty / `citrinet-asr` / `chatterbox-turbo` | Legacy voice server default for both services (a per-service saved value, then `AUDIO_TTS_URL`/`AUDIO_STT_URL`, wins over it) and model names. |
 | `SECURE_COOKIES` / `TRUST_PROXY` | off | Set `1` behind HTTPS / a proxy you control that sets `X-Forwarded-For`. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time IDs containers run as; `setup-secrets.sh` writes your real IDs into `.env`. |
 | `PDW_VERSION` / `GIT_SHA` | `dev` / `unknown` (local build) | Build identity stamped into images, shown in Settings → About. |

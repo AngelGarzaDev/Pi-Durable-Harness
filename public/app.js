@@ -951,7 +951,7 @@ function render(entries, conversationId) {
 		if (!flushedAtEntryStart) flushRun();
 		const entryKey = `entry:${e.id ?? entryIndex}`;
 		const showActions = Boolean((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length);
-		// Read aloud buttons are built for every assistant item; html.voice-on only shows or hides
+		// Read aloud buttons are built for every assistant item; html.tts-on only shows or hides
 		// them in CSS (app.css), so a cached box stays valid when that class toggles.
 		const box = blockCache.get(entryKey, blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
 			// One box per entry, so the branch button can sit under the whole entry and show on hover.
@@ -1774,11 +1774,11 @@ function handleMessage(e) {
 		if (lastChats.length) renderChats();
 	}
 	else if (msg.type === "voice") {
-		voiceOn(msg.available);
+		voiceOn(msg.ttsAvailable, msg.sttAvailable);
 		if (audioSaving) {
 			audioSaving = false;
-			if (msg.available) cachedSpeech = null;
-			audioUrlMsg.textContent = msg.available ? "Saved. Voice is on." : "Saved. Voice is off.";
+			if (msg.ttsAvailable) cachedSpeech = null;
+			audioUrlMsg.textContent = `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`;
 		}
 	} else if (msg.type === "voice-text") {
 		if (!ttsPending) voiceBusy = false;
@@ -2128,10 +2128,12 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 };
 if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
 
-function voiceOn(available) {
-	document.documentElement.classList.toggle("voice-on", available === true);
-	micBtn.hidden = available !== true;
-	if (!available) cachedSpeech = null;
+function voiceOn(ttsAvailable, sttAvailable) {
+	document.documentElement.classList.toggle("voice-on", ttsAvailable === true || sttAvailable === true);
+	document.documentElement.classList.toggle("tts-on", ttsAvailable === true);
+	document.documentElement.classList.toggle("stt-on", sttAvailable === true);
+	micBtn.hidden = sttAvailable !== true;
+	if (!ttsAvailable) cachedSpeech = null;
 }
 function setVoiceMsg(text) {
 	audioMsg.textContent = text;
@@ -2270,7 +2272,7 @@ function maybeReadAloud(entries) {
 	const text = last && last.cls === "assistant" ? last.text : null;
 	const step = autoReadStep(autoRead, text);
 	autoRead = step.state;
-	if (step.speak && readAloud.checked && document.documentElement.classList.contains("voice-on")) speakText(text, true);
+	if (step.speak && readAloud.checked && document.documentElement.classList.contains("tts-on")) speakText(text, true);
 }
 // Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
 async function clipToWavBase64(blob) {
@@ -2923,7 +2925,8 @@ function showSettings(msg) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
 		gitRemoteMsg.textContent = msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.";
 	}
-	if (msg.audioUrl !== undefined && document.activeElement !== audioUrlInput) audioUrlInput.value = msg.audioUrl;
+	if (msg.ttsUrl !== undefined && document.activeElement !== ttsUrlInput) ttsUrlInput.value = msg.ttsUrl;
+	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
 	fillModelSelect(modelSelect, msg.models);
 	fillModelSelect(reviewerSelect, msg.models, "Reviewer: same as chat");
 	// Reviewer names without the window suffix: keep the grouped options, only their text is long. Rebuild short.
@@ -3053,16 +3056,19 @@ gitRemoteForm.onsubmit = (e) => {
 	gitRemoteInput.blur();
 	ws.send(JSON.stringify({ type: "git-remote", url: gitRemoteInput.value }));
 };
-// Voice server address (GUI setting; AUDIO_URL is only the default). The server answers with settings and voice status.
-const audioUrlInput = document.getElementById("audiourl");
+// Voice server addresses (GUI settings; AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL, are only
+// the defaults). The server answers with settings and voice status.
+const ttsUrlInput = document.getElementById("ttsurl");
+const sttUrlInput = document.getElementById("stturl");
 const audioUrlMsg = document.getElementById("audiomsg2");
 let audioSaving = false;
 document.getElementById("audioform").onsubmit = (e) => {
 	e.preventDefault();
 	audioSaving = true;
 	audioUrlMsg.textContent = "Saving…";
-	audioUrlInput.blur();
-	ws.send(JSON.stringify({ type: "audio-url", url: audioUrlInput.value }));
+	ttsUrlInput.blur();
+	sttUrlInput.blur();
+	ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value }));
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();

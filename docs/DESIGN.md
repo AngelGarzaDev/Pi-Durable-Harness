@@ -59,7 +59,7 @@ Each decision is stated with its reason.
 `settings.json` under `DATA_DIR`. Environment variables are only the default for an install that has never saved
 a value, so a saved value (even empty) always wins. The app must not need a restart or a file edit to change them.
 Secrets are the exception: they go through the Secrets panel (see Security model), never into `settings.json`.
-Examples: git remote (`gitRemoteUrl`), voice server (`audioUrl`, `src/audio-settings.ts`). The env-only exceptions
+Examples: git remote (`gitRemoteUrl`), voice servers (`ttsUrl`/`sttUrl`, `src/audio-settings.ts`). The env-only exceptions
 are the ones that must exist before the app starts (listen address, token files, DATA_DIR, runner URL).
 
 ```
@@ -198,7 +198,8 @@ Done:
 - MCP servers from `DATA_DIR/mcp.json`. Local programs run in the runner. Remote URLs are reached from the app.
 - Encrypted secret store with a browser panel (see [README](../README.md#encrypted-secret-store)).
 - OpenAI-compatible API for Home Assistant voice, with API keys created in the web app. Voice tool use is off by default.
-- Voice chat through an audio.cpp server (`AUDIO_URL`): browser mic to transcript in the message box, and read-aloud
+- Voice chat through audio.cpp servers (`AUDIO_TTS_URL`/`AUDIO_STT_URL`, else the legacy `AUDIO_URL` for both;
+  per-service saved values win over the env defaults): browser mic to transcript in the message box, and read-aloud
   of replies. Only the app container talks to the audio server; the runner never sees audio. See
   [README](../README.md#voice).
 

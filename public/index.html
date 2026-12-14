@@ -82,10 +82,11 @@
         <h3>Voice server</h3>
         <form id="audioform" class="settings-form">
           <fieldset data-gated disabled>
-            <label><span class="flabel">Voice server (audio.cpp)</span> <input id="audiourl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
+            <label><span class="flabel">Text-to-speech server (TTS)</span> <input id="ttsurl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
+            <label><span class="flabel">Speech-to-text server (STT)</span> <input id="stturl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
             <div class="row"><button type="submit">Save</button> <span id="audiomsg2" class="muted"></span></div>
           </fieldset>
-          <p class="muted hint">Empty turns voice off. Saved here, it overrides the AUDIO_URL default. Takes effect at once.</p>
+          <p class="muted hint">Each service has its own address. Empty turns that service off. Saved here, it overrides the env defaults (AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL). Takes effect at once.</p>
         </form>
         <h3>Home Assistant keys</h3>
         <p class="muted hint">Home Assistant sends one of these keys with each request to Pi Durable. A key is shown once, when created. Revoking a key stops every Home Assistant install that uses it.</p>
