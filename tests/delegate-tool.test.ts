@@ -155,7 +155,7 @@ test("delegate: child copies the parent's resolved agent (model, thinking, cwd),
 	const childIds: string[] = [];
 	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
 	// Give the parent a distinctive configuration to copy: a thinking level, a cwd, a turn budget.
-	await h.conv.configure({ thinkingLevel: "low", cwd: "/workspace/probe-folder", maxTurns: 50, instructions: "PARENT-INSTRUCTIONS" }, BACKGROUND_CONTEXT);
+	await h.conv.configure({ thinkingLevel: "low", cwd: "/workspace/probe-folder", maxTurns: 7, instructions: "PARENT-INSTRUCTIONS" }, BACKGROUND_CONTEXT);
 	const parentAgent = (await h.conv.agent(BACKGROUND_CONTEXT)) as unknown as {
 		model: unknown;
 		thinkingLevel: unknown;
@@ -189,7 +189,7 @@ test("delegate: child copies the parent's resolved agent (model, thinking, cwd),
 		parentAgent.extensions.map((e) => e.name).filter((name) => name !== "delegate" && name !== "keep-going"),
 		"child extension selection is the parent's minus delegate and keep-going",
 	);
-	assert.equal(childAgent.maxTurns, 25, "child turn budget is the role cap, not the parent's");
+	assert.equal(childAgent.maxTurns, 50, "child turn budget is the role cap, not the parent's");
 	assert.ok(childAgent.instructions.startsWith("You are a subagent"), "child instructions are the role prompt");
 	assert.equal(childAgent.instructions.includes("PARENT-INSTRUCTIONS"), false, "parent instructions are replaced, not carried over");
 });
@@ -199,6 +199,7 @@ test("delegate: role prompts say permissions are inherited except subagent creat
 		assert.ok(spec.prompt.includes("same tools and permissions as the parent chat"), `${spec.role} prompt states inheritance`);
 		assert.ok(spec.prompt.includes("cannot create subagents"), `${spec.role} prompt states the one exception`);
 		assert.equal(spec.prompt.includes("cannot edit"), false, `${spec.role} prompt does not claim read-only`);
+		assert.equal(spec.maxTurns, 50, `${spec.role} turn budget is 50`);
 	}
 });
 
