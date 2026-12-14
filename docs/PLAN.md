@@ -1,6 +1,6 @@
 # PLAN
 
-## Working detail: click "Working… running <tool>" to see what the agent is doing [~] agent_b agent/b-working-detail
+## Working detail: click "Working… running <tool>" to see what the agent is doing [x] agent_b agent/b-working-detail (merged PR #361, merge a5db474)
 User 2026-12-14: "When the agent is working (Working… running bash) I want to be able to click on that text to see what it is doing. Like what command it ran."
 
 Facts (checked by agent_b: planner P1 child 22113, researcher R3 child 22120, fact-check A and B, reviewer 22569; NOTES 2026-12-14). Paths are under the clone Pi-Durable-Harness/. pi-durable paths are under node_modules/@earendil-works/pi-durable/dist/ and pi-ai paths under node_modules/@earendil-works/pi-ai/dist/.
