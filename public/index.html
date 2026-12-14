@@ -61,6 +61,7 @@
       <button type="button" data-section="secrets">Secrets</button>
       <div class="settings-nav-heading">Folders</div>
       <button type="button" data-section="folders">Folders</button>
+      <div id="wsfoldernav"></div>
       <div class="settings-nav-heading">App</div>
       <button type="button" data-section="about">About</button>
       <button type="button" id="logout" class="linkish">Sign out</button>
@@ -209,8 +210,7 @@
         </fieldset>
       </section>
       <section data-panel="folders" class="settings-panel ws-panel" hidden>
-        <label>Folder <select id="wsfolderselect"></select></label>
-        <p id="wsfolderempty" class="muted" hidden>No folder is selected — pick a folder above first. If none are listed, create a chat in a folder (or open one from the sidebar), then pick it here.</p>
+        <p id="wsfolderempty" class="muted" hidden>No folder is selected — pick a folder in the Folders section of Settings first. If none are listed, create a chat in a folder (or open one from the sidebar), then pick it here.</p>
         <div id="wsfolderbody" hidden>
           <div class="ws-head">
             <h2 id="wstitle">Workspace</h2>

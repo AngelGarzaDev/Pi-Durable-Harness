@@ -24,12 +24,15 @@ test("openWorkspace opens Settings at the Folders panel through the guarded open
 	assert.match(js, /function loadWorkspace\(folder\) \{[\s\S]*?wsFolderBody\.hidden = false;/, "loading a folder shows the panel body");
 	assert.match(js, /ws\.send\(JSON\.stringify\(\{ type: "workspace-get", folder \}\)\);/);
 	assert.match(js, /ws\.send\(JSON\.stringify\(\{ type: "workspace-agents-get", folder \}\)\);/);
-	assert.match(js, /wsFolderSelect\.onchange = \(\) => \{/, "the picker loads the chosen folder without reopening anything");
+	assert.match(js, /btn\.onclick = \(\) => \{ wsFolder = folder; showSettingsSection\("folders"\); loadWorkspace\(folder\); \};/, "a per-folder nav button loads its folder without reopening anything (Card 4C)");
+	assert.match(js, /\[\.\.\.document\.querySelectorAll\("\.settings-nav button\[data-folder\]"\)\]\.find\(\(b\) => b\.dataset\.folder === folder\)\?\.focus\(\);/, "openWorkspace focuses the folder's nav button");
+	assert.doesNotMatch(js, /wsfolderselect|wsFolderSelect/, "the #wsfolderselect picker is gone (Card 4C)");
+	assert.doesNotMatch(html, /wsfolderselect/, "no wsfolderselect in index.html either");
 });
 
 test("folder-deleted and folder-renamed stay inside the panel instead of closing a dialog", () => {
-	assert.match(js, /msg\.type === "folder-deleted"\) \{\s*if \(msg\.folder === wsFolder\) \{ wsFolder = null; syncFolderSelect\(\); \}/, "deleting the open folder clears to the empty state in-panel");
-	assert.match(js, /if \(msg\.folder === wsFolder\) \{ wsFolder = msg\.newFolder; syncFolderSelect\(\); loadWorkspace\(msg\.newFolder\); \}/, "renaming the open folder refetches it under the new name");
+	assert.match(js, /msg\.type === "folder-deleted"\) \{\s*if \(msg\.folder === wsFolder\) \{ wsFolder = null; syncFolderNav\(\); \}/, "deleting the open folder clears to the empty state in-panel");
+	assert.match(js, /if \(msg\.folder === wsFolder\) \{ wsFolder = msg\.newFolder; syncFolderNav\(\); loadWorkspace\(msg\.newFolder\); \}/, "renaming the open folder refetches it under the new name");
 	assert.match(js, /if \(globalDlg\.open && wsFolder\) \{/, "folder messages are shown only while Settings is open on a folder");
 	assert.match(js, /document\.getElementById\("wsclose"\)\.onclick = \(\) => globalDlg\.close\(\);/, "Close closes Settings");
 });
@@ -38,11 +41,26 @@ test("the picker state is initialized above renderChats (no TDZ on the init-time
 	const hoist = js.indexOf("let wsFolder = null;");
 	assert.ok(hoist > 0, "wsFolder is declared once");
 	assert.ok(hoist < js.indexOf("function renderChats"), "wsFolder is initialized before renderChats' first synchronous call");
-	assert.ok(js.indexOf("function syncFolderSelect()") < js.indexOf("function renderChats"), "syncFolderSelect is defined above renderChats");
-	assert.match(js, /settingsFolderOptions\(lastGroups\)/, "the picker options derive from the last chats groups");
-	assert.match(js, /\} else if \(wsFolder\) \{[\s\S]*?option\.value = wsFolder;/, "a renamed folder not yet in the rebuilt options shows as a temporary selected option");
-	assert.match(js, /wsFolder = null;\s*wsFolderSelect\.value = "";\s*wsFolderBody\.hidden = true;/, "the empty state clears the select too (reviewer finding: invalid-folder open must not leave a stale selection)");
-	assert.match(js, /lastGroups = groups;/, "renderChats remembers its groups for the picker");
+	assert.ok(js.indexOf("function syncFolderNav()") < js.indexOf("function renderChats"), "syncFolderNav is defined above renderChats");
+	assert.match(js, /settingsFolderOptions\(lastGroups\)/, "the nav folders derive from the last chats groups (exclusions unchanged: \"\" and chat-<digits>)");
+	assert.match(js, /if \(wsFolder && !folders\.includes\(wsFolder\)\) \{[\s\S]*?btn\.dataset\.folder = wsFolder;/, "a renamed folder not yet in the rebuilt folders shows as a temporary nav button");
+	assert.match(js, /if \(folders\.length === 0\) wsFolder = null;[\s\S]*?wsFolderBody\.hidden = true;/, "the empty state hides the body when there are no folders");
+	assert.match(js, /lastGroups = groups;/, "renderChats remembers its groups for the nav");
+});
+
+test("Card 4C: one generated nav button per folder replaces #wsfolderselect", () => {
+	assert.doesNotMatch(html, /wsfolderselect/, "the panel picker select is removed");
+	assert.doesNotMatch(js, /wsfolderselect|wsFolderSelect|syncFolderSelect/, "no picker wiring remains; syncFolderSelect was renamed to syncFolderNav");
+	assert.equal([...html.matchAll(/id="wsfoldernav"/g)].length, 1, "#wsfoldernav exists exactly once, inside the Folders nav group");
+	const nav = html.slice(html.indexOf('<div class="settings-nav-heading">Folders</div>'), html.indexOf('<div class="settings-nav-heading">App</div>'));
+	assert.ok(nav.includes('id="wsfoldernav"'), "the generated per-folder buttons live in the Folders group");
+	assert.ok(nav.indexOf('data-section="folders"') < nav.indexOf('id="wsfoldernav"'), "per-folder buttons follow the generic Folders button");
+	assert.doesNotMatch(html.slice(html.indexOf('<section data-panel="folders"'), html.indexOf('<section class="settings-panel" data-panel="about"')), /wsfolderselect/, "the Folders panel itself has no folder picker");
+	assert.match(js, /const btn = document\.createElement\("button"\);\s*btn\.type = "button";\s*btn\.dataset\.section = "folders";\s*btn\.dataset\.folder = folder;\s*btn\.textContent = folder;/, "buttons are <button data-section=\"folders\" data-folder=\"NAME\">Name</button>");
+	assert.match(js, /btn\.classList\.toggle\("active", foldersShown && folder === wsFolder\);/, "the current folder's button is active");
+	assert.match(js, /name === "folders" && b\.dataset\.folder === wsFolder/, "showSettingsSection syncs the generated buttons' active class");
+	assert.match(js, /assertFolderNav|syncFolderNav\(\);/);
+	assert.match(js, /wsFolderNav\.appendChild\(folderNavButton\(folder, foldersShown\)\)/, "one button per settingsFolderOptions(lastGroups) folder");
 });
 
 test('"Use global" wording: selects and inherited-value placeholders (D8)', () => {

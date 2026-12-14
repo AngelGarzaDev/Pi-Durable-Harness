@@ -85,9 +85,15 @@ body.chats-rail #sidefoot #globalbtn span { display: none; }
 /* the folder name must not grow like a chat title (flex: 1 above), or the collapsed-folder
    activity dot after it is pushed to the button's right edge instead of sitting next to the name */
 #chats button.folder .chat-title { flex: 0 1 auto; }
-#chats .folder-row { display: flex; align-items: center; gap: .2rem; margin-top: .3rem; }
+#chats .folder-row { position: relative; display: flex; align-items: center; gap: .2rem; margin-top: .3rem; }
 #chats .folder-row button.folder { flex: 1; min-width: 0; margin-top: 0; }
 #chats button.folder-plus { flex: 0 0 auto; width: 1.7rem; height: 1.7rem; padding: 0; line-height: 1; font-size: 1.1rem; border: 1px solid transparent; background: none; color: var(--muted); }
+/* Folder-row \u22ef menu (Card 4C): tokens only, no literals. */
+#chats .folder-morewrap { position: relative; flex: 0 0 auto; display: flex; }
+#chats .folder-menu { position: absolute; top: 100%; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 11rem; padding: .3rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+#chats .folder-menu[hidden] { display: none; }
+#chats .folder-menu-item { text-align: left; background: none; border-color: transparent; color: var(--text-dim); font-size: .85rem; padding: .4rem .5rem; white-space: nowrap; }
+#chats .folder-menu-item:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-lg); width: min(48rem, 92vw); max-height: 88vh; }
 /* Settings dialog: full-viewport, unlock bar on top, sections in a left column. Gated areas are
    disabled while locked; the panel area scrolls inside the full-height dialog. */
@@ -112,6 +118,8 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 /* the current section reads like the active chat in the sidebar: accent tint, not just hover */
 .settings-nav button.active { background: rgba(122, 162, 247, .14); border-color: transparent; color: var(--text); font-weight: 600; } /* literal: accent alpha */
 .settings-nav-heading { color: var(--faint); font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: .55rem .7rem .15rem; }
+/* Per-folder Settings nav buttons (Card 4C) live directly in the nav flex column. */
+#wsfoldernav { display: contents; }
 #logout { margin-top: auto; }
 .settings-panels { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto; padding-right: .4rem; }
 .settings-panel { max-width: 35rem; padding-bottom: .25rem; }

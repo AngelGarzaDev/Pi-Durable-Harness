@@ -159,47 +159,66 @@ const chatSearch = document.getElementById("chatsearch");
 const sideVersion = document.getElementById("sideversion");
 const railBtn = document.getElementById("railbtn");
 const railNew = document.getElementById("railnew");
-// Settings Folders picker (Phase 6, Card 6C): these MUST be initialized here, above renderChats'
-// first synchronous call (the init-time applyRail -> renderChats further down runs before the
-// other ws consts), because renderChats rebuilds this picker via syncFolderSelect() on every
-// render, including that first one. syncFolderSelect therefore touches only these declarations
-// (plus lastGroups, set by renderChats next to lastChats) and no later ws const.
+// Settings Folders nav (Card 4C; was a <select> picker): these MUST be initialized here, above
+// renderChats' first synchronous call (the init-time applyRail -> renderChats further down runs
+// before the other ws consts), because renderChats rebuilds the per-folder nav buttons via
+// syncFolderNav() on every render, including that first one. syncFolderNav therefore touches
+// only these declarations (plus lastGroups, set by renderChats next to lastChats) and no later
+// ws const — showSettingsSection/loadWorkspace are referenced only inside click handlers, which
+// run long after those consts exist.
 let wsFolder = null;
-const wsFolderSelect = document.getElementById("wsfolderselect");
+const wsFolderNav = document.getElementById("wsfoldernav");
 const wsFolderBody = document.getElementById("wsfolderbody");
 const wsFolderEmpty = document.getElementById("wsfolderempty");
 let lastGroups = [];
-function syncFolderSelect() {
+function folderNavButton(folder, foldersShown) {
+	const btn = document.createElement("button");
+	btn.type = "button";
+	btn.dataset.section = "folders";
+	btn.dataset.folder = folder;
+	btn.textContent = folder;
+	btn.classList.toggle("active", foldersShown && folder === wsFolder);
+	btn.onclick = () => { wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder); };
+	return btn;
+}
+function syncFolderNav() {
+	if (!wsFolderNav) return;
 	const folders = settingsFolderOptions(lastGroups);
-	wsFolderSelect.textContent = "";
-	for (const folder of folders) {
-		const option = document.createElement("option");
-		option.value = folder;
-		option.textContent = folder;
-		wsFolderSelect.appendChild(option);
+	const foldersShown = document.querySelector('.settings-panel[data-panel="folders"]')?.hidden === false;
+	wsFolderNav.textContent = "";
+	if (folders.length === 0) wsFolder = null;
+	for (const folder of folders) wsFolderNav.appendChild(folderNavButton(folder, foldersShown));
+	if (wsFolder && !folders.includes(wsFolder)) {
+		// wsFolder is set but not yet among the rebuilt folders (a rename whose new name has
+		// not arrived in a chats update yet): show it as a temporary nav button until the next
+		// renderChats rebuilds the nav with the new name.
+		const btn = folderNavButton(wsFolder, foldersShown);
+		btn.dataset.folder = wsFolder;
+		wsFolderNav.appendChild(btn);
 	}
-	if (wsFolder && folders.includes(wsFolder)) {
-		wsFolderSelect.value = wsFolder;
+	if (wsFolder) {
 		wsFolderBody.hidden = false;
 		wsFolderEmpty.hidden = true;
-	} else if (!wsFolder || folders.length === 0) {
-		if (folders.length === 0) wsFolder = null;
-		wsFolderSelect.value = "";
+	} else {
 		wsFolderBody.hidden = true;
 		wsFolderEmpty.hidden = false;
-	} else if (wsFolder) {
-		// wsFolder is set but not yet among the rebuilt options (a rename whose new name has
-		// not arrived in a chats update yet): show it as a temporary selected option until the
-		// next renderChats rebuilds the options with the new name.
-		const option = document.createElement("option");
-		option.value = wsFolder;
-		option.textContent = wsFolder;
-		wsFolderSelect.appendChild(option);
-		wsFolderSelect.value = wsFolder;
-		wsFolderBody.hidden = false;
-		wsFolderEmpty.hidden = true;
 	}
 }
+// Folder-row \u22ef menu (Card 4C): one document click/keydown pair (registered once here, like the
+// chat panel's outside-click/Esc handling further down) closes whichever row menu is open; the
+// menu toggle/item handlers in renderChats open and close their own row's menu.
+function closeOpenFolderMenu(restoreFocus = false) {
+	const menu = document.querySelector(".folder-menu:not([hidden])");
+	if (!menu) return;
+	menu.hidden = true;
+	const btn = menu.closest(".folder-morewrap")?.querySelector(".folder-more");
+	btn?.setAttribute("aria-expanded", "false");
+	if (restoreFocus) btn?.focus();
+}
+document.addEventListener("click", (e) => {
+	if (document.querySelector(".folder-menu:not([hidden])") && !(e.target instanceof Element && e.target.closest(".folder-morewrap"))) closeOpenFolderMenu(false);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOpenFolderMenu(true); });
 let openId = null;
 let mainChatId = null;
 // Footer Delete (Phase 4): hidden for the main chat (the server refuses it too) and before any chat
@@ -1186,9 +1205,9 @@ function renderChats(chats, granted, pinned) {
 		newFolder.appendChild(el);
 	}
 	newFolder.value = pickerOptions.some((o) => o.value === selectedFolder) ? selectedFolder : "";
-	// Rebuild the Settings Folders picker from the same groups (its declarations are hoisted
+	// Rebuild the Settings per-folder nav from the same groups (its declarations are hoisted
 	// above this function's first synchronous call, so this is safe on the init-time render).
-	syncFolderSelect();
+	syncFolderNav();
 	if (railOn && !phoneMq.matches) {
 		// Rail (Phase 5): a flat list of initials buttons in group order — collapse, preview and any
 		// search query are ignored here (the query stays in the hidden search box and applies again on expand).
@@ -1341,7 +1360,53 @@ function renderChats(chats, granted, pinned) {
 				pin.setAttribute("aria-label", pin.title);
 				pin.setAttribute("aria-pressed", String(isPinned));
 				pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
-				row.append(h, pin, gear, plus);
+				// \u22ef menu (Card 4C): the pin/gear/+ buttons above stay visible; this menu repeats
+				// their two actions and adds the rename/delete prompts from the Folders panel.
+				const moreWrap = document.createElement("span");
+				moreWrap.className = "folder-morewrap";
+				const more = document.createElement("button");
+				more.type = "button";
+				more.className = "folder-plus folder-more";
+				more.textContent = "\u22EF";
+				more.title = "Folder actions for " + group.folder;
+				more.setAttribute("aria-label", "Folder actions");
+				more.setAttribute("aria-haspopup", "menu");
+				more.setAttribute("aria-expanded", "false");
+				const folderMenu = document.createElement("div");
+				folderMenu.className = "folder-menu";
+				folderMenu.hidden = true;
+				folderMenu.setAttribute("role", "menu");
+				folderMenu.setAttribute("aria-label", "Folder actions");
+				more.onclick = () => {
+					const opening = folderMenu.hidden;
+					if (opening) closeOpenFolderMenu(false);
+					folderMenu.hidden = !opening;
+					more.setAttribute("aria-expanded", String(opening));
+				};
+				const folderMenuItem = (label, onclick) => {
+					const item = document.createElement("button");
+					item.type = "button";
+					item.className = "folder-menu-item";
+					item.textContent = label;
+					item.setAttribute("role", "menuitem");
+					item.onclick = () => { closeOpenFolderMenu(false); onclick(); };
+					folderMenu.appendChild(item);
+					return item;
+				};
+				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
+				folderMenuItem("New chat", () => ws.send(JSON.stringify({ type: "new", folder: group.folder })));
+				folderMenuItem("Rename folder\u2026", () => {
+					const newFolder = prompt(`Rename /workspace/${group.folder} to what new name?`, group.folder)?.trim();
+					if (!newFolder || newFolder === group.folder) return;
+					ws.send(JSON.stringify({ type: "folder-rename", folder: group.folder, newFolder }));
+				});
+				folderMenuItem("Delete folder\u2026", () => {
+					const typed = prompt(`Type the folder name to delete /workspace/${group.folder} and everything in it. Chats in it will be hidden. This cannot be undone.`);
+					if (typed !== group.folder) return;
+					ws.send(JSON.stringify({ type: "folder-delete", folder: group.folder }));
+				});
+				moreWrap.append(more, folderMenu);
+				row.append(h, pin, gear, plus, moreWrap);
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 				row.draggable = true;
 				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
@@ -1659,11 +1724,11 @@ function handleMessage(e) {
 	} else if (msg.type === "schedules") {
 		showSchedules(msg.schedules);
 	} else if (msg.type === "folder-deleted") {
-		if (msg.folder === wsFolder) { wsFolder = null; syncFolderSelect(); }
+		if (msg.folder === wsFolder) { wsFolder = null; syncFolderNav(); }
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
 		setStatus("connected");
 	} else if (msg.type === "folder-renamed") {
-		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderSelect(); loadWorkspace(msg.newFolder); }
+		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
 		if (msg.folder === openFolder) { openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(openFolder) ?? ""; crumbEl.title = openFolder ? `/workspace/${openFolder}` : ""; folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
 		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
@@ -2342,6 +2407,10 @@ const settingsNav = document.querySelectorAll(".settings-nav button[data-section
 const gatedSettingsSections = new Set(["voice", "ai", "git", "machines", "mcp", "secrets", "folders"]);
 function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
+	// Per-folder nav buttons (Card 4C, generated by syncFolderNav): the current folder's button
+	// is the active one for the Folders section, instead of the generic Folders button.
+	for (const b of document.querySelectorAll(".settings-nav button[data-folder]")) b.classList.toggle("active", name === "folders" && b.dataset.folder === wsFolder);
+	if (name === "folders" && wsFolder) for (const b of settingsNav) if (b.dataset.section === "folders" && !b.dataset.folder) b.classList.remove("active");
 	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
 	unlockBar.hidden = !gatedSettingsSections.has(name);
 	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
@@ -2391,7 +2460,7 @@ document.getElementById("voicehide").onclick = () => {
 document.getElementById("globalclose").onclick = () => globalDlg.close();
 
 // Folder (workspace) settings: the Folders panel inside Settings, one /workspace/<folder> at a
-// time via #wsfolderselect (its picker state is declared near the top of this file; see there).
+// time via the per-folder nav buttons (their state is declared near the top of this file; see there).
 const wsTitle = document.getElementById("wstitle");
 const wsModel = document.getElementById("wsmodel");
 const wsThinking = document.getElementById("wsthinking");
@@ -2458,28 +2527,20 @@ function loadWorkspace(folder) {
 function openWorkspace(folder) {
 	openSettings();
 	showSettingsSection("folders");
-	syncFolderSelect();
+	syncFolderNav();
 	if (settingsFolderOptions(lastGroups).includes(folder)) {
 		wsFolder = folder;
-		wsFolderSelect.value = folder;
 		loadWorkspace(folder);
+		syncFolderNav();
 	} else {
 		wsFolder = null;
-		wsFolderSelect.value = "";
 		wsFolderBody.hidden = true;
 		wsFolderEmpty.hidden = false;
+		syncFolderNav();
 	}
 	document.querySelector(".settings-panels").scrollTop = 0;
-	wsFolderSelect.focus();
+	[...document.querySelectorAll(".settings-nav button[data-folder]")].find((b) => b.dataset.folder === folder)?.focus();
 }
-wsFolderSelect.onchange = () => {
-	wsFolder = wsFolderSelect.value || null;
-	if (wsFolder) loadWorkspace(wsFolder);
-	else {
-		wsFolderBody.hidden = true;
-		wsFolderEmpty.hidden = false;
-	}
-};
 function fillWsModels() {
 	fillModelSelect(wsModel, current?.models ?? [], "Use global");
 }
