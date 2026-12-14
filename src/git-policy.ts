@@ -1,13 +1,9 @@
 // Policy for the approval-gated push (docs/DESIGN.md "Approval-gated git push"). Pure functions, so the rules
 // are tested without git or the network. The push service (src/git-push.ts) applies them to real bundles.
-export const PUSH_BRANCH = "main";
-// Agent branches: agent/<name>-<task>, for review before a merge to main (docs/WORKFLOW.md). The runner has the same rule
-// in runner/git-bundle.ts; tests/git-policy.test.ts checks both.
-export const AGENT_BRANCH = /^agent\/[a-z0-9]+(-[a-z0-9]+)+$/;
-export const MAX_BRANCH_LENGTH = 80;
-export function isPushBranch(name: unknown): boolean {
-	return typeof name === "string" && name.length <= MAX_BRANCH_LENGTH && (name === PUSH_BRANCH || AGENT_BRANCH.test(name));
-}
+// The push-branch rule itself lives in shared/git-branch.ts (one definition for app + runner, with the
+// 80-character cap); it is re-exported here under the names existing callers use.
+import { AGENT_BRANCH, MAX_BRANCH_LENGTH, PUSH_BRANCH, isPushBranch } from "../shared/git-branch.js";
+export { AGENT_BRANCH, MAX_BRANCH_LENGTH, PUSH_BRANCH, isPushBranch };
 export const refFor = (branch: string) => `refs/heads/${branch}`;
 // git's well-known empty tree: diffing against it lists every file of a first push.
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";

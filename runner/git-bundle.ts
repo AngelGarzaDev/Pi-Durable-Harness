@@ -11,8 +11,12 @@ import { join, sep } from "node:path";
 
 export type BundleResult = { ok: true; bytes: Buffer } | { ok: false; status: number; error: string };
 
-// Same rule as src/git-policy.ts isPushBranch: main, or agent/<name>-<task>. Kept here because the runner builds on its own.
-export const PUSH_BRANCH_OK = /^(main|agent\/[a-z0-9]+(-[a-z0-9]+)+)$/;
+// Same rule as src/git-policy.ts isPushBranch: main, or agent/<name>-<task>. Defined once in
+// shared/git-branch.ts; re-exported here under the name runner/server.ts uses. NOTE: the shared rule
+// carries the app's 80-character cap, which the previous runner-local copy lacked — the runner now
+// refuses >80-char agent branches too (behaviour tightening, see shared/git-branch.ts).
+import { PUSH_BRANCH_OK } from "../shared/git-branch.js";
+export { PUSH_BRANCH_OK };
 
 // The bundle is captured on stdout, so cap it: a bundle bigger than this is refused instead of held in memory.
 export const BUNDLE_MAX_BYTES = 256 * 1024 * 1024;

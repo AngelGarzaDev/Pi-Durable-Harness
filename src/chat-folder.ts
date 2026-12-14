@@ -1,10 +1,13 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { FOLDER_RE } from "../shared/confine.js";
 
 // Each chat can work in its own folder directly under the workspace (/workspace/<name>). The folder is chosen when
 // the chat is created; the folder itself can be renamed later (src/folder-rename.ts), which repoints the chat.
 export const WORKSPACE_ROOT = "/workspace";
-export const FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+// The folder-name pattern is defined once in shared/confine.ts (app + runner); re-exported here
+// under the name existing callers use.
+export { FOLDER_RE };
 export type ChatFolders = Record<string, string>;
 
 const UNFILED_FOLDER_RE = /^chat-\d+$/;

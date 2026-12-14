@@ -39,7 +39,8 @@ function isRealFile(path: string): boolean {
 	}
 }
 
-// Read-only binds the worker needs inside the sandbox: its own sources, the installed packages (tsx loader and
+// Read-only binds the worker needs inside the sandbox: its own sources, shared/ (runner modules re-export
+// from ../shared/, so the worker's import graph leaves runnerDir), the installed packages (tsx loader and
 // pi-durable), node's install dir, and the root package.json — without that file in view tsx cannot see
 // `"type": "module"` and falls back to a CJS transform, which then cannot resolve import-only package
 // exports (e.g. @earendil-works/chord/context) and the worker exits on startup. Same-path binds, like the
@@ -52,7 +53,7 @@ function nodeInstallDir(): string {
 	}
 }
 const EXTRA_RO = [
-	...new Set([runnerDir, join(appRoot, "node_modules"), nodeInstallDir()]),
+	...new Set([runnerDir, join(appRoot, "shared"), join(appRoot, "node_modules"), nodeInstallDir()]),
 ].filter((d) => isAbsolute(d) && d !== "/" && isRealDir(d));
 const PACKAGE_JSON = join(appRoot, "package.json");
 if (isRealFile(PACKAGE_JSON)) EXTRA_RO.push(PACKAGE_JSON);

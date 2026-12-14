@@ -5,8 +5,9 @@
 import { lstatSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { insideRoot } from "./guard.js";
+import { FOLDER_RE } from "../shared/confine.js";
 
-export const FOLDER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const FOLDER_NAME_RE = FOLDER_RE;
 
 export type FolderDeleteResult = { ok: true } | { ok: false; status: number; error: string };
 

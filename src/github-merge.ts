@@ -8,6 +8,7 @@ import { obj, str } from "@earendil-works/pi-schema";
 import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
 import { parseGithubRepo } from "./github-read.js";
 import { noGrantMessage } from "./secret-grants.js";
+import { AGENT_BRANCH } from "../shared/git-branch.js";
 
 export const GITHUB_MERGE_TOOL = "github_merge";
 
@@ -21,7 +22,7 @@ export type GithubMergeOptions = {
 export type MergeInput = { number: unknown; sha: unknown };
 export type MergeResult = { output: string; isError: boolean };
 
-const HEAD_PATTERN = /^agent\/[a-z0-9]+(-[a-z0-9]+)+$/;
+const HEAD_PATTERN = AGENT_BRANCH;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 
 // Parses the pull request number. Returns undefined when it is not a positive integer.
