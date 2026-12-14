@@ -194,7 +194,7 @@ test("usageRows cache suffix: hit % when cacheHitRate is non-null, absent when i
 	assert.deepEqual(usageRows({ input: 0, output: 0, cacheRead: 0, cacheWrite: 120, costUsd: 0, contextTokens: null, contextLimit: 0 }), [
 		{ label: "Cache read", value: "0 (0.0% hit)" },
 		{ label: "Cache written", value: "120" },
-	], "cache read 0 with cache written still surfaces the 0.0% hit (footer precedent: Cache hit is an independent part)");
+	], "cache read 0 with cache written still surfaces the 0.0% hit (footer precedent: hit is an independent part)");
 });
 
 test("usageRows has no Context row without a computable contextRing fill", () => {

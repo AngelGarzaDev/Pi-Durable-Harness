@@ -69,10 +69,10 @@ export function folderLabelText(folder) {
 /**
  * Usage-tab rows ([{label, value}]) for a stats payload, in Context/Input/Output/Cache read/Cache
  * written/Cost/Last response order — or [] when there is nothing to show (the caller then shows its
- * empty-usage line). Zero rows are omitted as in chatStatsText ("in", "cached", "$…" parts):
+ * empty-usage line). Zero rows are omitted as in chatStatsText ("in", "cache-r", "$…" parts):
  * a token row needs its value > 0, cost needs costUsd > 0, and there is no context row without a
  * usable context fill — except the Cache read row, which also appears (as "0 (0.0% hit)") when
- * cacheHitRate is non-null despite cacheRead 0, mirroring the footer's independent Cache hit part. Two guards follow chatStatsText's tooltip lines where the row shapes differ
+ * cacheHitRate is non-null despite cacheRead 0, mirroring the footer's independent hit part. Two guards follow chatStatsText's tooltip lines where the row shapes differ
  * from its footer parts: the Context row is gated on contextRing being computable (its stricter
  * finite-number guard, rather than chatStatsText's looser typeof/>0 check, which would admit
  * negative/NaN/Infinity token counts), and the Last response row appears whenever formatTps yields

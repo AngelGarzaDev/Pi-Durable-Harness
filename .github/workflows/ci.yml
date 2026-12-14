@@ -1,0 +1,76 @@
+# Lean CI (Report 1 Phases 1/6): pin the local gate in CI — Node 24 typecheck + full
+# suite, plus `docker compose config` renders for the one-compose-file profiles/envs —
+# so interpolation/profile breakage is caught on the PR, not at deploy time. No docker
+# build or stack-boot here; that integration job is a separate follow-up.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # `typecheck` runs both tsconfigs (package.json); then the full test suite.
+      - name: Typecheck and test
+        run: |
+          npm run typecheck
+          npm test
+
+  compose-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      # Compose may stat secret files while loading the project (it never reads their
+      # contents for `config`), and CI has no real secrets. Create empty placeholders
+      # at both locations compose points at; ephemeral runner files, no credentials.
+      - name: Create placeholder secret files
+        run: |
+          for dir in secrets deploy/production/secrets; do
+            mkdir -p "$dir"
+            for s in anthropic_api_key app_token runner_token master_key browser_token; do
+              : > "$dir/$s"
+            done
+          done
+
+      # `config` exit status is the gate: it catches interpolation/profile errors
+      # without building or starting anything. GH bash already runs -eo pipefail.
+      - name: Render compose configs
+        run: |
+          docker compose config -q
+          docker compose --env-file deploy/production.env -p pi-durable-prod config -q
+          docker compose --profile browser config -q
+          docker compose --profile android config -q
+          docker compose --profile https config -q
+          docker compose --profile browser --profile https config -q
+
+      # Bug-4 regression pin: caddy must receive PDW_DOMAIN. It is unset in CI, so the
+      # rendered value is empty — the key's presence in the https render is the pin.
+      - name: Assert caddy gets PDW_DOMAIN
+        run: docker compose --profile https config | grep -q 'PDW_DOMAIN:'

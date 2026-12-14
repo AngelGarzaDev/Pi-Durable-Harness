@@ -1,9 +1,10 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { FOLDER_RE } from "../shared/confine.js";
 
 // Pinned folders (sidebar). Stored as an ordered list of folder names in DATA_DIR/folder-pins.json; the order is the
 // order shown at the top of the sidebar. Only names that look like folder names are kept; a bad file loads as empty.
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const NAME = FOLDER_RE;
 export const MAX_PINNED = 100;
 
 export function cleanPins(raw: unknown): string[] {

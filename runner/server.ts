@@ -11,6 +11,7 @@ import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from ".
 import { startEgressRelay } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
+import { FOLDER_RE } from "../shared/confine.js";
 import { STAGE_MAX_AGE_MS, UPLOAD_TMP_MAX_AGE_MS } from "./staging.js";
 import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "./file-worker-client.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
@@ -311,7 +312,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 // Approval-gated push: a bundle of a branch (main or agent/<name>-<task>) for the app to check and, after approval, push.
 // folder is the chat folder under the workspace; a real folder is required (no workspace-root repo).
 // Only a plain folder name is accepted, so the repo is always WORKSPACE/<folder>, never a path outside it.
-const FOLDER_OK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const FOLDER_OK = FOLDER_RE;
 async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res: ServerResponse) {
 	if (typeof body?.branch !== "string" || !PUSH_BRANCH_OK.test(body.branch)) {
 		return send(res, 400, { ok: false, error: "Only main or an agent/<name>-<task> branch can be pushed." });

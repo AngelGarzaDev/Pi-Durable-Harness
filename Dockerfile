@@ -23,6 +23,7 @@ ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY tsconfig.json ./
 COPY src ./src
+COPY shared ./shared
 COPY public ./public
 RUN mkdir -p /data && chown ${APP_UID}:${APP_GID} /data
 ENV NODE_ENV=production
@@ -44,6 +45,7 @@ ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 ARG ANDROID_PLATFORM=android-35
 COPY tsconfig.json ./
 COPY runner ./runner
+COPY shared ./shared
 ENV NODE_ENV=production
 # git lets the model clone and commit inside /workspace. Installed as root, before switching to the app user.
 # bubblewrap sandboxes bash for confined chats (runner/sandbox.ts) via a user namespace
@@ -133,6 +135,7 @@ ARG AGENT_BROWSER_VERSION=0.43.0
 ARG CHROME_VERSION=158.0.8127.107
 COPY tsconfig.json ./
 COPY runner ./runner
+COPY shared ./shared
 COPY browser ./browser
 ENV NODE_ENV=production
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip fonts-liberation \
@@ -165,6 +168,7 @@ LABEL org.opencontainers.image.title="pi-durable-web-egress" \
 ENV PDW_VERSION=${PDW_VERSION} GIT_SHA=${GIT_SHA}
 COPY tsconfig.json ./
 COPY runner ./runner
+COPY shared ./shared
 COPY egress ./egress
 ENV NODE_ENV=production
 USER ${APP_UID}:${APP_GID}
