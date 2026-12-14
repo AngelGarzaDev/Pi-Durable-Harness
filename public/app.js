@@ -16,7 +16,7 @@ import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
@@ -1049,6 +1049,9 @@ let workingById = {};
 // QN1: per-chat pending questions/pushes from the server attention map (background chats included).
 // Driven only by chats/chats-working messages; renders the blinking dot and fires notifications.
 let attentionById = {};
+// Card 4D: per-chat last-run failure notices from the server failed map (chats rows / chats-working).
+// Driven only by server messages; renders the red failed dot (precedence below working, above unread).
+let failedById = {};
 // QN2: the chat that was open at the previous attention update. A question that parked while its
 // chat was still open is skipped then (open-chat path), so on the first update after the user
 // switches away it must count as newly appeared for notifications, or it would never fire.
@@ -1110,6 +1113,10 @@ function noteWorkingMap(nextById) {
 	if (newlyUnread.length) saveUnread();
 	workingById = nextById ?? {};
 	updateTabIndicator();
+}
+// Adopt a new failed map (Card 4D): server-pure, like the working/attention maps.
+function noteFailedMap(nextById) {
+	failedById = nextById && typeof nextById === "object" && !Array.isArray(nextById) ? nextById : {};
 }
 // Adopt a new attention map: notify for newly pending items in background chats (QN1; the open chat
 // is handled by notifyPending on its view stream), then let renderChats show the blinking dots.
@@ -1220,7 +1227,7 @@ function renderChats(chats, granted, pinned) {
 				btn.title = pair[0].title;
 				btn.setAttribute("aria-label", pair[0].title);
 				btn.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: pair[0].id })); };
-				// Same marker precedence as a normal row: attention, then working, then unread.
+				// Same marker precedence as a normal row: attention, then working, then failed, then unread.
 				const att = attentionLabelFor(attentionById, pair[0].id);
 				if (att) {
 					const dot = document.createElement("span");
@@ -1236,6 +1243,13 @@ function renderChats(chats, granted, pinned) {
 					dot.title = wl;
 					dot.setAttribute("role", "status");
 					dot.setAttribute("aria-label", wl);
+					btn.appendChild(dot);
+				} else if (failedLabelFor(failedById, pair[0].id)) {
+					const dot = document.createElement("span");
+					dot.className = "chat-failed-dot";
+					dot.title = "Last run failed \u2014 open this chat for details";
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", "Last run failed \u2014 open this chat for details");
 					btn.appendChild(dot);
 				} else if (unreadById[String(pair[0].id)] && pair[0].id !== openId) {
 					const dot = document.createElement("span");
@@ -1470,6 +1484,13 @@ function renderChats(chats, granted, pinned) {
 					dot.setAttribute("role", "status");
 					dot.setAttribute("aria-label", wl);
 					b.append(dot);
+				} else if (failedLabelFor(failedById, c.id)) {
+					const dot = document.createElement("span");
+					dot.className = "chat-failed-dot";
+					dot.title = "Last run failed \u2014 open this chat for details";
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", "Last run failed \u2014 open this chat for details");
+					b.append(dot);
 				} else if (unreadById[String(c.id)] && c.id !== openId) {
 					const dot = document.createElement("span");
 					dot.className = "chat-unread-dot";
@@ -1477,6 +1498,15 @@ function renderChats(chats, granted, pinned) {
 					dot.setAttribute("role", "status");
 					dot.setAttribute("aria-label", "Unread");
 					b.append(dot);
+				}
+				const relTime = formatRelativeTime(c.updatedAt, Date.now());
+				if (relTime) {
+					const time = document.createElement("span");
+					time.className = "chat-time";
+					time.textContent = relTime;
+					const absTime = formatAbsoluteDate(c.updatedAt);
+					if (absTime) time.title = absTime;
+					b.append(time);
 				}
 				b.title = c.title;
 				b.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: c.id })); };
@@ -1644,6 +1674,7 @@ function handleMessage(e) {
 		// for a background chat finds no title yet and falls back to "Pi Durable".
 		if (Array.isArray(msg.chats)) lastChats = msg.chats;
 		noteWorkingMap(workingByIdFromChats(msg.chats));
+		noteFailedMap(failedByIdFromChats(msg.chats));
 		noteAttentionMap(msg.attention ?? {});
 		renderChats(msg.chats, msg.granted, msg.pinned);
 		// First chat list after a load: reopen the last open chat if it is still there.
@@ -1658,6 +1689,7 @@ function handleMessage(e) {
 	} else if (msg.type === "chats-working") {
 		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
 		noteWorkingMap(msg.working ?? {});
+		noteFailedMap(msg.failed ?? {});
 		noteAttentionMap(msg.attention ?? {});
 		if (lastChats.length) renderChats();
 	}

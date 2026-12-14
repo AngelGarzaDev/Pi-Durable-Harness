@@ -92,6 +92,49 @@ export function attentionLabelFor(attentionById, id) {
 	return null;
 }
 
+// Card 4D: a chat's last-run failure notice from a server failed map ({id: message} from
+// `chats-working`, or the map built by failedByIdFromChats). Maps with numeric keys are accepted
+// too. Anything unusable is null (no failed marker).
+export function failedLabelFor(failedById, id) {
+	if (!failedById || id === undefined || id === null) return null;
+	const value = failedById instanceof Map ? (failedById.get(id) ?? failedById.get(String(id))) : failedById[String(id)] ?? failedById[id];
+	return typeof value === "string" && value.trim() ? value : null;
+}
+
+// The failed map implied by a `chats` message: chat id -> failure notice for rows the server marked failed.
+export function failedByIdFromChats(chats) {
+	const out = {};
+	if (!Array.isArray(chats)) return out;
+	for (const c of chats) {
+		if (!c || typeof c !== "object") continue;
+		const failed = failedLabelFor({ [String(c.id)]: c.failed }, c.id);
+		if (failed && c.id !== undefined && c.id !== null) out[String(c.id)] = failed;
+	}
+	return out;
+}
+
+// Card 4D: absolute date for a chat-activity timestamp, as a deterministic UTC ISO date
+// (YYYY-MM-DD), or "" when the timestamp is unusable. Used as the chat-time title.
+export function formatAbsoluteDate(updatedAt) {
+	if (typeof updatedAt !== "number" || !Number.isFinite(updatedAt)) return "";
+	const date = new Date(updatedAt);
+	return Number.isNaN(date.getTime()) ? "" : date.toISOString().slice(0, 10);
+}
+
+// Card 4D: relative sidebar time for a chat-activity timestamp: "just now" (<60s), "Nm" (<60m),
+// "Nh" (<24h), "Nd" (<7d), else the absolute ISO date. Null/invalid timestamps yield "". `now`
+// is injectable so the helper stays pure; a future timestamp reads as "just now".
+export function formatRelativeTime(updatedAt, now) {
+	if (typeof updatedAt !== "number" || !Number.isFinite(updatedAt)) return "";
+	const nowMs = typeof now === "number" && Number.isFinite(now) ? now : Date.now();
+	const diff = nowMs - updatedAt;
+	if (diff < 60_000) return "just now";
+	if (diff < 60 * 60_000) return `${Math.floor(diff / 60_000)}m`;
+	if (diff < 24 * 60 * 60_000) return `${Math.floor(diff / (60 * 60_000))}h`;
+	if (diff < 7 * 24 * 60 * 60_000) return `${Math.floor(diff / (24 * 60 * 60_000))}d`;
+	return formatAbsoluteDate(updatedAt);
+}
+
 // UNREAD1: ids (as strings) that finished working between two working maps — working in `prevById`,
 // idle in `nextById` — excluding the currently open chat. The browser marks those unread (their run
 // ended while the person was looking elsewhere); opening a chat clears it. Odd shapes yield [].

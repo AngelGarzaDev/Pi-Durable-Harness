@@ -12,6 +12,7 @@
 // boolean does not flip (a parked run stays "working"), so background chats can blink and notify.
 import { type ConversationId, type DocumentWatch, type LiveState } from "@earendil-works/pi-durable";
 import { pendingQuestions } from "./ask.js";
+import { failureNotice } from "./notice.js";
 import { pendingPushes } from "./push-approval.js";
 import { workingLabelFromLive } from "./working.js";
 
@@ -45,17 +46,27 @@ function attentionSignature(entry: AttentionEntry): string {
 	return [...entry.questions.map((q) => `q:${q.key}`), ...entry.pushes.map((p) => `p:${p.key}`)].join("\n");
 }
 
-type Entry = { watch: DocumentWatch<LiveState> | undefined; label: string | null; attention: AttentionEntry };
+type Entry = { watch: DocumentWatch<LiveState> | undefined; label: string | null; attention: AttentionEntry; failed: string | undefined };
+
+// The newest run's failure notice for one live doc (Card 4D), via the same failureNotice the open
+// chat's view uses. A working (new) run clears any older failure: pi.live may still carry the old
+// runFailure while the new run is busy, so the label check comes first.
+function failedFromLive(live: unknown, label: string | null): string | undefined {
+	if (label !== null) return undefined;
+	return failureNotice({ "pi.live": live });
+}
 
 export class WorkingTracker {
 	readonly #source: LiveSource;
 	readonly #onFlip: (working: Record<string, string>, attention: AttentionMap) => void;
+	readonly #onIdle: ((id: number) => void) | undefined;
 	#entries = new Map<number, Entry>();
 	#tail: Promise<void> = Promise.resolve();
 
-	constructor(source: LiveSource, onFlip: (working: Record<string, string>, attention: AttentionMap) => void) {
+	constructor(source: LiveSource, onFlip: (working: Record<string, string>, attention: AttentionMap) => void, options?: { onIdle?: (id: number) => void }) {
 		this.#source = source;
 		this.#onFlip = onFlip;
+		this.#onIdle = options?.onIdle;
 	}
 
 	/** The current working label for a chat, or null when idle/untracked. */
@@ -76,6 +87,13 @@ export class WorkingTracker {
 		for (const [id, entry] of this.#entries) {
 			if (entry.attention.questions.length || entry.attention.pushes.length) out[String(id)] = entry.attention;
 		}
+		return out;
+	}
+
+	/** Id -> failure notice for every chat whose last run failed (JSON-ready: keys are strings). */
+	failedMap(): Record<string, string> {
+		const out: Record<string, string> = {};
+		for (const [id, entry] of this.#entries) if (entry.failed) out[String(id)] = entry.failed;
 		return out;
 	}
 
@@ -125,10 +143,12 @@ export class WorkingTracker {
 			} catch {
 				live = undefined;
 			}
-			this.#entries.set(id, { watch: undefined, label: workingLabelFromLive(live), attention: attentionFromLive(live) });
+			const label = workingLabelFromLive(live);
+			this.#entries.set(id, { watch: undefined, label, attention: attentionFromLive(live), failed: failedFromLive(live, label) });
 			return;
 		}
-		const entry: Entry = { watch, label: workingLabelFromLive(watch.value), attention: attentionFromLive(watch.value) };
+		const seededLabel = workingLabelFromLive(watch.value);
+		const entry: Entry = { watch, label: seededLabel, attention: attentionFromLive(watch.value), failed: failedFromLive(watch.value, seededLabel) };
 		this.#entries.set(id, entry);
 		watch.start(async (call) => {
 			if (call.kind !== "value") return;
@@ -141,11 +161,26 @@ export class WorkingTracker {
 	#setState(id: number, entry: Entry, live: unknown): void {
 		const wasWorking = entry.label !== null;
 		const wasAttention = attentionSignature(entry.attention);
+		const wasFailed = entry.failed;
 		entry.label = workingLabelFromLive(live);
 		entry.attention = attentionFromLive(live);
-		// Label-only changes (tool name etc.) are stored silently; broadcast on working flips and on
-		// pending-attention key-set changes (a parked question appears while the run stays working).
-		if ((entry.label !== null) === wasWorking && attentionSignature(entry.attention) === wasAttention) return;
+		entry.failed = failedFromLive(live, entry.label);
+		// Label-only changes (tool name etc.) are stored silently; broadcast on working flips, on
+		// pending-attention key-set changes (a parked question appears while the run stays working),
+		// and on a new failure (message change) even while idle (Card 4D).
+		if (
+			(entry.label !== null) === wasWorking &&
+			attentionSignature(entry.attention) === wasAttention &&
+			entry.failed === wasFailed
+		)
+			return;
+		if (wasWorking && entry.label === null && this.#onIdle) {
+			try {
+				this.#onIdle(id);
+			} catch (error) {
+				console.error("working idle callback failed:", error);
+			}
+		}
 		try {
 			this.#onFlip(this.workingMap(), this.attentionMap());
 		} catch (error) {

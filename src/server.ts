@@ -41,6 +41,7 @@ import { migrateFolderlessChats } from "./folder-migration.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
 import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
+import { loadChatActivity, saveChatActivity, stampChatActivity, type ChatActivity } from "./chat-activity.js";
 import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { planFolderDelete } from "./folder-delete.js";
 import { planFolderRename } from "./folder-rename.js";
@@ -661,30 +662,56 @@ async function allConversations(): Promise<ConversationRecord[]> {
 // granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
 let folderPins: string[] = loadFolderPins(config.dataDir);
 
+// Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
+// the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
+let chatActivity: ChatActivity = loadChatActivity(config.dataDir);
+let activitySaveTimer: ReturnType<typeof setTimeout> | undefined;
+function saveActivity(): void {
+	if (activitySaveTimer) clearTimeout(activitySaveTimer);
+	activitySaveTimer = setTimeout(() => {
+		activitySaveTimer = undefined;
+		try {
+			saveChatActivity(config.dataDir, chatActivity);
+		} catch (error) {
+			console.error("chat activity save failed:", error);
+		}
+	}, 1000);
+	activitySaveTimer.unref?.();
+}
+function stampActivity(id: string | number): void {
+	stampChatActivity(chatActivity, id);
+	saveActivity();
+}
+
 // Working state for every chat (the sidebar indicator), tracked server-side from pi.live in one global
 // tracker shared by all sockets (SWI1 decision in NOTES). chatList() refreshes the watch set; flips are
 // broadcast to every socket as their boolean edge happens, not only when the list is re-sent.
-const workingTracker = new WorkingTracker(
+let workingTracker: WorkingTracker;
+workingTracker = new WorkingTracker(
 	{
 		watchDoc: (id) => harness.watchDoc(LiveDoc, id, context),
 		snapshotLive: (id) => harness.snapshot(LiveDoc, id, context),
 	},
 	(working, attention) => {
-		const payload = JSON.stringify({ type: "chats-working", working, attention });
+		const payload = JSON.stringify({ type: "chats-working", working, attention, failed: workingTracker.failedMap() });
 		for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
 	},
+	{ onIdle: (id) => stampActivity(id) },
 );
 
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
 	// Task-owned delegate children (owner set) stay out of the sidebar but remain openable by id (D7).
 	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)) && r.owner === undefined);
 	await workingTracker.refresh(records.map((r) => r.id));
+	const failedById = workingTracker.failedMap();
 	const chats = records.map((r) => ({
 		id: r.id,
 		title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
 		parentId: r.parent?.conversationId,
 		folder: folderOf(r.id),
 		working: workingTracker.label(r.id),
+		updatedAt: chatActivity[String(r.id)] ?? null,
+		failed: failedById[String(r.id)] ?? null,
 	}));
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
@@ -1108,6 +1135,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					if (refreshed.changed) await applyChat(active, active.id);
 				}
 				watchTurnLimit(active, await active.submit({ type: "input", content: msg.content, whenBusy }, context));
+				stampActivity(active.id);
 				const key = String(active.id);
 				if (!titles[key] || titles[key] === "Chat") {
 					titles[key] = titleFrom(msg.content);
@@ -1154,6 +1182,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "fork") {
 				// Branch: a new chat with the history up to and including entryId, then switch to it.
 				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
+				stampActivity(fork.id);
 				titles[String(fork.id)] = `Branch of ${titles[String(active.id)] ?? "Main chat"}`.slice(0, 80);
 				saveTitles(config.dataDir, titles);
 				if (chatInstructions[String(active.id)] !== undefined) {
@@ -1189,6 +1218,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				}
 				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+				stampActivity(conv.id);
 				titles[String(conv.id)] = "Chat";
 				saveTitles(config.dataDir, titles);
 				if (folder) {
