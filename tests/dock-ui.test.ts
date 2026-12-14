@@ -58,7 +58,8 @@ test("renderDock heads the dock with the waiting count and hides it when all fou
 
 test("the view handler renders the dock after the four strips", () => {
 	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
-	const order = ["renderQuestions(lastQuestions)", "renderPushes(lastPushes)", "renderQueued(lastQueued)", "renderSubagents(msg.subagents ?? [])", "renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? [])"].map((s) => view.indexOf(s));
+	// Card 4F deliberate flip: the strip render now also takes msg.delegateCounts (second arg).
+	const order = ["renderQuestions(lastQuestions)", "renderPushes(lastPushes)", "renderQueued(lastQueued)", "renderSubagents(msg.subagents ?? [], msg.delegateCounts)", "renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? [])"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all four strip renders and renderDock are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "renderDock runs last, after the strips it summarizes");
 });
