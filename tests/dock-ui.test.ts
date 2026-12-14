@@ -84,11 +84,13 @@ test("question options carry 1-3 key prefixes and a guarded digit handler answer
 	assert.ok(keys.includes("button.click()"), "a valid key clicks the matching option button");
 });
 
-test("the composer Send button becomes Queue while busy, with the hint saying Enter queues", () => {
+test("the composer Send button becomes Queue while busy", () => {
 	assert.ok(html.includes('<span id="sendlabel">Send</span>'), "the send button carries its label span");
-	assert.ok(html.includes('<span id="composerhint" class="hint muted">'), "the hint span carries composerhint");
+	// The #composerhint span (idle "Enter to send…" and busy "Enter queues…" texts) was removed
+	// at the owner's request (2026-12-14); the Send<->Queue swap below is unchanged.
+	assert.ok(!html.includes('id="composerhint"'), "the composerhint span is gone");
 	assert.ok(app.includes('busy ? "Queue" : "Send"'), "showWorking swaps the label with body.busy");
-	assert.ok(app.includes('"Enter queues · Steer joins after the current step"'), "the busy hint names queueing");
+	assert.ok(!app.includes('"Enter queues · Steer joins after the current step"') && !app.includes('getElementById("composerhint")'), "no busy hint is written");
 	assert.match(css, /body\.busy #send \{ width: auto/, "busy Queue is a labelled wide button, idle Send stays round");
 	assert.match(css, /#sendlabel \{ display: none; \}/, "the label is hidden on the idle round button");
 });
