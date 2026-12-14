@@ -61,7 +61,10 @@ Voice is optional: prompts can be dictated (speech-to-text) and replies read alo
 via audio.cpp servers you run yourself (Settings → Voice server, with a separate address for each
 service; empty for a service turns that service off). Only the app container calls the voice
 servers — nothing is written to disk. Browser clips may be up to **10 MiB**, and a reply is read
-aloud only up to **4,000 characters**.
+aloud only up to **4,000 characters**. With both services configured, the composer's
+**Conversation** button runs a voice conversation: click it, talk, your words are sent and the
+reply is spoken aloud, then it listens again — click while it speaks to interrupt and talk, click
+again to end. (Per-reply “Read aloud” buttons still work whenever text-to-speech is configured.)
 
 ## Requirements
 

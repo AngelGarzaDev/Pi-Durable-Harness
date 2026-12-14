@@ -38,7 +38,7 @@ test("the box grows with its text", () => {
 });
 
 test("run controls sit in the composer bar", () => {
-	for (const id of ["attach", "steer", "stop", "send"])
+	for (const id of ["attach", "convo", "steer", "stop", "send"])
 		assert.ok(bar.includes(`id="${id}"`), `#${id} is in the bar`);
 	assert.match(bar, /<textarea id="msg"/);
 });
@@ -53,8 +53,11 @@ test("Attach is one button with a Files/Folder menu", () => {
 });
 
 test("per-chat settings live in the chat panel, not under the box", () => {
-	for (const id of ["readaloud", "review", "reviewer", "thinkingchat", "billioncontext", "keepgoing", "keepmax"])
+	// Conversation mode replaced the #readaloud checkbox: #convo is a composer-bar toggle now (see above).
+	for (const id of ["review", "reviewer", "thinkingchat", "billioncontext", "keepgoing", "keepmax"])
 		assert.ok(options.includes(`id="${id}"`), `#${id} is in the chat panel`);
+	assert.ok(!options.includes('id="readaloud"'), "#readaloud is gone from the chat panel (replaced by #convo in the composer bar)");
+	assert.ok(bar.includes('id="convo"'), "#convo exists in the composer bar");
 	assert.ok(!actions.includes('id="review"'), "review left the actions row");
 });
 

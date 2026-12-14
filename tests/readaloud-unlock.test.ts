@@ -1,4 +1,4 @@
-// Read aloud reliability (public/app.js): one reply element, unlocked by the click that turns Read aloud on
+// Read aloud reliability (public/app.js): one reply element, unlocked by the click that starts Conversation
 // or presses Read aloud; playWav/playBytes guard superseded generations and report playback failures, and
 // speakText caches audio and arms a watchdog. Static checks of the source, in the style of tests/chat-stats.test.ts.
 import { test } from "node:test";
@@ -26,8 +26,10 @@ test("unlockAudio plays a silent clip on one element and restores it", () => {
 	assert.match(body, /p\.then\(done, done\)/, "both play() outcomes run done");
 });
 
-test("the Read aloud button and the checkbox both unlock audio on the click", () => {
-	assert.match(src, /readAloud\.onchange = \(\) => \{\s*unlockAudio\(\);/, "checkbox change unlocks");
+test("the Conversation button and the Read aloud button both unlock audio on the click", () => {
+	// FLIP (conversation mode): the checkbox onchange unlock pin is gone with the checkbox; the Conversation
+	// entry click now unlocks first, synchronously, before startListening collects the entry recording.
+	assert.match(src, /convoBtn\.onclick = async \(\) => \{[\s\S]*?unlockAudio\(\);\s*const started = await startListening\(\);/, "Conversation entry unlocks on the click before listening");
 	assert.match(src, /b\.onclick = \(\) => \{\s*unlockAudio\(\);\s*speakText\(text\);\s*\};/, "Read aloud button unlocks before speaking");
 });
 
@@ -45,11 +47,16 @@ test("playBytes reuses the unlocked element, guards superseded generations and r
 	assert.match(body, /audioEl\.src = audioUrl;/, "reply sets its own blob URL on that element");
 	assert.doesNotMatch(body, /new Audio\(audioUrl\)/, "no new element per reply");
 	assert.match(body, /let reported = false;/, "one reported flag per playBytes call");
-	assert.match(body, /const report = \(msg\) => \{\s*if \(reported \|\| gen !== playSeq\) return;\s*reported = true;\s*setVoiceMsg\(msg\);/, "report sets the message once per generation and ignores superseded generations");
+	// FLIP (conversation mode): report also ignores a playback superseded by a Conversation barge-in/exit
+	// (cgen), and a failure report settles its generation and exits Conversation; message wording is unchanged.
+	assert.match(body, /const report = \(msg\) => \{\s*if \(reported \|\| gen !== playSeq \|\| cgen !== convoGen\) return;\s*reported = true;\s*setVoiceMsg\(msg\);/, "report sets the message once per generation and ignores superseded generations");
+	assert.match(body, /setVoiceMsg\(msg\);\s*if \(settleConversation\(\)\) exitConversation\(\);/, "a terminal playback failure settles the generation and exits Conversation");
 	assert.match(body, /e\.name === "NotAllowedError"/, "a real autoplay block is recognised");
 	assert.match(body, /report\("Playback was blocked\. Click Read aloud on this reply to play it\."\);/, "exact blocked message for NotAllowedError goes through report");
 	assert.match(body, /report\(`Playback failed \(\$\{\(e && e\.name\) \|\| "error"\}\)\. Click Read aloud to try again\.`\);/, "other play() errors get the generic playback-failure message naming the error, via report");
-	assert.match(body, /audioEl\.onended = \(\) => \{ if \(gen === playSeq\) stopSpeech\(\); \};/, "onended only stops speech for the current generation");
+	// FLIP (conversation mode): onended still only stops speech for the current (un-superseded) generation,
+	// and now also advances the conversation loop from that settled playback.
+	assert.match(body, /audioEl\.onended = \(\) => \{ if \(gen === playSeq && cgen === convoGen\) \{ stopSpeech\(\); advanceConversation\(\); \} \};/, "onended only stops speech and advances Conversation for the current generation");
 	assert.match(body, /audioEl\.onerror = \(\) => report\("Playback failed\. Click Read aloud to try again\."\);/, "onerror goes through report so it and a play() rejection cannot both message");
 });
 
@@ -62,8 +69,10 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	const lateAt = body.indexOf("if (ttsLate && pendingText) {");
 	const sendAt = body.indexOf('ws.send(JSON.stringify({ type: "voice-tts", text: clean }))');
 	assert.ok(cacheAt >= 0 && pendingAt > cacheAt && lateAt > pendingAt && sendAt > lateAt, "the cache check, then the pending/late guards, all come before ws.send");
-	assert.match(body, /if \(ttsPending\) \{\s*if \(!auto\) setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return;\s*\}/, "a second speak while one is pending is refused (message only for a manual click)");
-	assert.match(body, /if \(ttsLate && pendingText\) \{\s*if \(!auto\) setVoiceMsg\("The previous reply is still finishing\. Click Read aloud again in a moment\."\);\s*return;\s*\}/, "a late outstanding request is not overwritten either (message only for a manual click)");
+	// FLIP (conversation mode): speakText now reports started/refused with true/false (manual callers ignore
+	// it; the auto-read Conversation branch exits on false). The refusal messages themselves are unchanged.
+	assert.match(body, /if \(ttsPending\) \{\s*if \(!auto\) setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return false;\s*\}/, "a second speak while one is pending is refused (message only for a manual click)");
+	assert.match(body, /if \(ttsLate && pendingText\) \{\s*if \(!auto\) setVoiceMsg\("The previous reply is still finishing\. Click Read aloud again in a moment\."\);\s*return false;\s*\}/, "a late outstanding request is not overwritten either (message only for a manual click)");
 	assert.match(body, /if \(!ws \|\| ws\.readyState !== WebSocket\.OPEN\) \{/, "speakText refuses to send on a socket that is not open");
 	assert.match(body, /catch \{\s*ttsGen\+\+;\s*if \(ttsTimer\) clearTimeout\(ttsTimer\);\s*ttsTimer = null;/, "a failed ws.send supersedes the generation and clears any watchdog timer");
 	assert.match(body, /ttsTimer = setTimeout\(\(\) => \{/, "speakText arms the watchdog timer");
@@ -72,6 +81,9 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	assert.match(body, /\}, SPEAK_TIMEOUT_MS\);/, "the watchdog timer is armed with SPEAK_TIMEOUT_MS");
 	assert.match(src, /const SPEAK_TIMEOUT_MS = 390_000;/, "the watchdog timeout constant is defined");
 	assert.match(fnBody("maybeReadAloud"), /speakText\(text, true\);/, "auto-read passes auto=true so a refused second reply stays quiet");
+	// FLIP (conversation mode): the gate is convoOn (Conversation pressed) in place of the removed checkbox;
+	// the tts-on requirement and the no-voice-on pin below are unchanged.
+	assert.match(fnBody("maybeReadAloud"), /step\.speak && convoOn &&/, "auto-read in Conversation mode only while the toggle is on");
 	assert.match(fnBody("maybeReadAloud"), /classList\.contains\("tts-on"\)/, "auto-read requires TTS (tts-on), not merely either voice service (voice-on)");
 	assert.doesNotMatch(fnBody("maybeReadAloud"), /voice-on/, "maybeReadAloud no longer gates on voice-on (TTS-only when STT is on alone)");
 });
@@ -87,7 +99,7 @@ test("ws.onclose clears the speak watchdog timer", () => {
 	assert.match(body, /if \(!ttsPending && voiceBusy\) \{\s*voiceBusy = false;\s*setVoiceMsg\(""\);\s*\}/, "onclose also resets an in-flight STT wait that a dead socket will never answer");
 });
 
-test("the voice-text handler does not finish a TTS wait, and the mic refuses to start during one", () => {
+test("the voice-text handler does not finish a TTS wait, and Conversation refuses to start listening during one", () => {
 	const vtStart = src.indexOf('msg.type === "voice-text"');
 	assert.ok(vtStart >= 0, "voice-text handler exists");
 	const vtNext = src.indexOf('msg.type === "voice-audio"', vtStart);
@@ -96,16 +108,25 @@ test("the voice-text handler does not finish a TTS wait, and the mic refuses to 
 	assert.match(vtBody, /if \(!ttsPending\) voiceBusy = false;/, "voice-text clears voiceBusy only when no TTS is pending");
 	assert.match(vtBody, /setVoiceMsg\(""\);/, "voice-text still clears the voice message");
 	assert.match(vtBody, /input\.value = msg\.text;/, "voice-text still fills the input");
-	const micStart = src.indexOf("micBtn.onclick = async () => {");
-	assert.ok(micStart >= 0, "mic handler exists");
-	const micNext = src.indexOf("// File uploads", micStart);
-	const micBody = src.slice(micStart, micNext < 0 ? undefined : micNext);
-	const guardAt = micBody.indexOf("if (ttsPending || ttsLate) {");
-	const gumAt = micBody.indexOf("getUserMedia");
-	const stopAt = micBody.indexOf("if (micStop) return micStop();");
-	assert.ok(stopAt >= 0 && guardAt > stopAt, "stopping a recording (micStop) is checked before the TTS guard, so Stop always works");
-	assert.ok(guardAt >= 0 && gumAt > guardAt, "the mic TTS guard comes before getUserMedia");
-	assert.match(micBody, /if \(ttsPending \|\| ttsLate\) \{\s*setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return;\s*\}/, "starting the mic during TTS is refused with the still-reading message");
+	// FLIP (conversation mode): the mic handler is now startListening() plus the convoBtn toggle. Stop-first
+	// is pinned on the toggle (its literal first statement); the guards live in startListening, before
+	// getUserMedia, so entry, advance and re-listen all refuse the same way.
+	const listenStart = src.indexOf("async function startListening() {");
+	assert.ok(listenStart >= 0, "startListening exists");
+	const handlerStart = src.indexOf("convoBtn.onclick = async () => {", listenStart);
+	assert.ok(handlerStart > listenStart, "convoBtn handler follows startListening");
+	const listenBody = src.slice(listenStart, handlerStart);
+	const handlerNext = src.indexOf("\nfunction refreshConvoBtn()", handlerStart);
+	const handlerBody = src.slice(handlerStart, handlerNext < 0 ? undefined : handlerNext);
+	assert.ok(handlerBody.trimStart().startsWith("convoBtn.onclick = async () => {\n\tif (micStop) return micStop();"), "stopping a recording (micStop) is the toggle's literal first statement, so Stop always works");
+	const stopAt = handlerBody.indexOf("if (micStop) return micStop();");
+	const listenCallAt = handlerBody.indexOf("startListening()");
+	assert.ok(stopAt >= 0 && listenCallAt > stopAt, "the toggle checks micStop before it ever starts listening");
+	const pausedAt = listenBody.indexOf("if (replyEl && !replyEl.paused) {");
+	const guardAt = listenBody.indexOf("if (ttsPending || ttsLate) {");
+	const gumAt = listenBody.indexOf("getUserMedia");
+	assert.ok(pausedAt >= 0 && guardAt > pausedAt && gumAt > guardAt, "the playback and TTS guards come before getUserMedia");
+	assert.match(listenBody, /if \(ttsPending \|\| ttsLate\) \{\s*setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return false;\s*\}/, "starting to listen during TTS is refused with the still-reading message");
 });
 
 test("voiceOn takes both per-service flags and toggles voice-on/tts-on/stt-on", () => {
@@ -116,7 +137,8 @@ test("voiceOn takes both per-service flags and toggles voice-on/tts-on/stt-on", 
 		"voice-on is on when either service is on (the #audiomsg chat-status gating)");
 	assert.match(body, /classList\.toggle\("tts-on", ttsAvailable === true\)/, "tts-on only when TTS is on");
 	assert.match(body, /classList\.toggle\("stt-on", sttAvailable === true\)/, "stt-on only when STT is on");
-	assert.match(body, /micBtn\.hidden = sttAvailable !== true;/, "mic button hidden unless STT is on");
+	// FLIP (conversation mode): the button is hidden unless BOTH voice services are on (it needs both).
+	assert.match(body, /convoBtn\.hidden = !\(ttsAvailable === true && sttAvailable === true\);/, "Conversation button hidden unless TTS and STT are both on");
 	assert.match(body, /if \(!ttsAvailable\) cachedSpeech = null;/, "voiceOn clears the cached clip only when TTS turns off");
 });
 
