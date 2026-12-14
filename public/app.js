@@ -324,7 +324,7 @@ function showNotice(text) {
 // busy keep counting; cleared on busy->idle and on conversation change (the view handler below —
 // the server sends the initial view BEFORE open, so resetting in the open handler would wipe both).
 // This is also the one place the composer swaps Send <-> Queue with body.busy (Phase 3, D4): while busy,
-// the form submit queues a follow-up, so the button reads Queue and the hint says Enter queues.
+// the form submit queues a follow-up, so the button reads Queue.
 let workingSince = null;
 let workingTimer = null;
 let lastWorkingDetail = null;
@@ -362,8 +362,6 @@ function showWorking(label) {
 		sendBtn.setAttribute("aria-label", busy ? "Queue" : "Send");
 		sendBtn.title = busy ? "Queue a follow-up after the current answer. Enter queues; Shift+Enter starts a new line." : "Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line.";
 	}
-	const composerHint = document.getElementById("composerhint");
-	if (composerHint) composerHint.textContent = busy ? "Enter queues · Steer joins after the current step" : "Enter to send · Shift+Enter for a new line";
 	if (text) document.getElementById("workingtext").textContent = text;
 }
 function renderWorkingDetail() {

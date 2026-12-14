@@ -26,7 +26,10 @@ test("the chat box is a textarea that still refuses autofill", () => {
 test("Enter sends and Shift+Enter starts a new line, respecting IME composition", () => {
 	assert.ok(app.includes('e.key === "Enter" && !e.shiftKey && !e.isComposing'), "keydown sends on plain Enter only");
 	assert.ok(app.includes("requestSubmit()"), "sending reuses the form submit path");
-	assert.ok(html.includes("Shift+Enter for a new line"), "the hint under the box says so");
+	// The visible hint under the box was removed at the owner's request (2026-12-14); the Enter
+	// behaviour pinned above is unchanged (the Send tooltip still states it).
+	assert.ok(!html.includes("Shift+Enter for a new line"), "the hint under the box is gone");
+	assert.ok(!html.includes('id="composerhint"'), "no composerhint element remains");
 });
 
 test("the box grows with its text", () => {

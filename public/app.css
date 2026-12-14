@@ -546,7 +546,7 @@ body.busy #sendlabel { display: inline; }
 #f .voicebtn.recording { background: var(--recording-bg); color: var(--recording-fg); border-color: transparent; }
 html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
 .speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: .75rem; background: transparent; border-color: transparent; color: var(--muted); }
-/* the row under the box: a hint and voice status on the left, token metrics (#chatstats) on the right */
+/* the row under the box: voice status on the left, token metrics (#chatstats) on the right */
 #actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: var(--faint); font-size: .75rem; }
 #actions #chatstats { margin-left: auto; }
 /* ctx % in the chat-stats footer: amber at the gentle nudge level, red at the emergency level.
@@ -589,7 +589,6 @@ html:not(.voice-on) .voicectl, html:not(.voice-on) .speakbtn { display: none; }
   #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
   #workingdetail { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
-  #actions .hint { display: none; }
   .keyrow input { width: 100%; }
   /* Phone chrome (Phase 7 Card 7A, D7/D8/D9/D11): safe-area insets, 44px touch targets,
      a touch-visible chat-delete, and no splitter strip. Desktop CSS outside this block
