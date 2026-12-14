@@ -171,6 +171,50 @@ test("the drawer and ring CSS live in the existing tokens, and focus mode hides 
 	assert.match(css, /body\.focus-mode #chatpanel \{ display: none !important; \}/, "focus mode hides the drawer");
 });
 
+// Card 4A (Reports PR4): the Options switches are regrouped Answers / Context & agents / Git / This browser
+// (was This chat / This folder / This browser), each switch gains a visible opt-help line lifted verbatim
+// from its title tooltip, and the push-allow row gains Folder + Needs-app-token tags. Every pre-existing
+// control id below was derived from the HTML before the regroup and must still appear exactly once.
+test("Card 4A: four group headings in order, every control id exactly once, help spans and tags on the push-allow row", () => {
+	const optsStart = html.indexOf('<div class="opts">');
+	assert.ok(optsStart >= 0, "the options column exists");
+	const opts = html.slice(optsStart, html.indexOf('<section data-chatpanel="instructions"', optsStart));
+	const headings = [...opts.matchAll(/<div class="opt-title">([^<]+)<\/div>/g)].map((m) => m[1].replaceAll("&amp;", "&").trim());
+	assert.deepEqual(headings, ["Answers", "Context & agents", "Git", "This browser"], "the four Card 4A headings in order (old This chat/This folder groups gone from Options)");
+	// Group membership, sliced between headings.
+	const group = (from: string, to?: string) => opts.slice(opts.indexOf(from), to ? opts.indexOf(to) : undefined);
+	const answers = group("Answers", "Context &amp; agents");
+	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax"]) assert.ok(answers.includes(`id="${id}"`), `#${id} in Answers`);
+	const context = group("Context &amp; agents", "Git");
+	for (const id of ["billioncontext", "delegates"]) assert.ok(context.includes(`id="${id}"`), `#${id} in Context & agents`);
+	const git = group("Git", "This browser");
+	assert.ok(git.includes('id="pushallow"'), "#pushallow in Git");
+	const browser = group("This browser");
+	for (const id of ["readaloud", "notify"]) assert.ok(browser.includes(`id="${id}"`), `#${id} in This browser`);
+	// Every control id exactly once in the whole shell (list derived from the pre-Card-4A HTML).
+	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "pushallowlabel", "pushallow", "readaloud", "notify"]) {
+		assert.equal([...html.matchAll(new RegExp(`id="${id}"`, "g"))].length, 1, `#${id} appears exactly once`);
+	}
+	// One visible help line per switch, text verbatim from that switch's title tooltip.
+	const labels = [...opts.matchAll(/<label class="opt[^"]*"[^>]*title="([^"]*)"[^>]*>([\s\S]*?)<\/label>/g)];
+	assert.equal(labels.length, 10, "all ten switch rows carry a title tooltip");
+	for (const [, title, inner] of labels) {
+		assert.ok(inner.includes(`<span class="opt-help">${title}</span>`), `help span repeats the tooltip verbatim: ${title.slice(0, 40)}...`);
+	}
+	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 10, "exactly one opt-help span per switch");
+	// Tags on the push-allow (Git/folder) row: Folder always, Needs app token initially visible (locked).
+	const pushRow = opts.slice(opts.indexOf('id="pushallowlabel"'), opts.indexOf('id="pushallow"'));
+	assert.ok(pushRow.includes('<span class="tag">Folder</span>'), "the Folder tag chip is on the push-allow row");
+	assert.ok(pushRow.includes('<span class="tag tag-locked" id="pushallowlocktag">Needs app token</span>'), "the Needs app token tag starts visible (initial locked state, no hidden attr)");
+	// applyUnlock toggles the lock tag and nothing else in app.js changed for Card 4A.
+	const unlock = segment("function applyUnlock()", "setInterval");
+	assert.ok(unlock.includes('const pushAllowLockTag = document.getElementById("pushallowlocktag");'), "applyUnlock reads the lock tag");
+	assert.ok(unlock.includes("if (pushAllowLockTag) pushAllowLockTag.hidden = !open;"), "the lock tag shows only while locked");
+	assert.match(css, /#chatpanel \.opt \{ display: flex; flex-wrap: wrap;/, ".opt wraps so the help line can take its own row");
+	assert.match(css, /#chatpanel \.opt-help \{ flex-basis: 100%;/, "the help line spans the full row");
+	assert.match(css, /#chatpanel \.tag \{/, "tag chips are styled");
+});
+
 test("opening the chat panel closes the phone chats drawer (Phase 7 Card 7B mutual exclusion)", () => {
 	assert.match(app, /function openChatPanel\(tab = "options"\) \{\s*closeChatsDrawer\(false\);/, "openChatPanel closes the chats drawer first so the two drawers never stack");
 });

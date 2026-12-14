@@ -10,13 +10,13 @@ import { toolSummary, extractEvidenceId } from "./tool-view.js";
 import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./run-view.js";
 import { pillFor } from "./event-view.js";
 import { createBlockCache, blockSignature } from "./block-cache.js";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, SUBAGENT_ICON } from "./delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { followAfterScroll } from "./scroll-follow.js";
-import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "./working-view.js";
+import { workingText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
@@ -159,47 +159,66 @@ const chatSearch = document.getElementById("chatsearch");
 const sideVersion = document.getElementById("sideversion");
 const railBtn = document.getElementById("railbtn");
 const railNew = document.getElementById("railnew");
-// Settings Folders picker (Phase 6, Card 6C): these MUST be initialized here, above renderChats'
-// first synchronous call (the init-time applyRail -> renderChats further down runs before the
-// other ws consts), because renderChats rebuilds this picker via syncFolderSelect() on every
-// render, including that first one. syncFolderSelect therefore touches only these declarations
-// (plus lastGroups, set by renderChats next to lastChats) and no later ws const.
+// Settings Folders nav (Card 4C; was a <select> picker): these MUST be initialized here, above
+// renderChats' first synchronous call (the init-time applyRail -> renderChats further down runs
+// before the other ws consts), because renderChats rebuilds the per-folder nav buttons via
+// syncFolderNav() on every render, including that first one. syncFolderNav therefore touches
+// only these declarations (plus lastGroups, set by renderChats next to lastChats) and no later
+// ws const — showSettingsSection/loadWorkspace are referenced only inside click handlers, which
+// run long after those consts exist.
 let wsFolder = null;
-const wsFolderSelect = document.getElementById("wsfolderselect");
+const wsFolderNav = document.getElementById("wsfoldernav");
 const wsFolderBody = document.getElementById("wsfolderbody");
 const wsFolderEmpty = document.getElementById("wsfolderempty");
 let lastGroups = [];
-function syncFolderSelect() {
+function folderNavButton(folder, foldersShown) {
+	const btn = document.createElement("button");
+	btn.type = "button";
+	btn.dataset.section = "folders";
+	btn.dataset.folder = folder;
+	btn.textContent = folder;
+	btn.classList.toggle("active", foldersShown && folder === wsFolder);
+	btn.onclick = () => { wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder); };
+	return btn;
+}
+function syncFolderNav() {
+	if (!wsFolderNav) return;
 	const folders = settingsFolderOptions(lastGroups);
-	wsFolderSelect.textContent = "";
-	for (const folder of folders) {
-		const option = document.createElement("option");
-		option.value = folder;
-		option.textContent = folder;
-		wsFolderSelect.appendChild(option);
+	const foldersShown = document.querySelector('.settings-panel[data-panel="folders"]')?.hidden === false;
+	wsFolderNav.textContent = "";
+	if (folders.length === 0) wsFolder = null;
+	for (const folder of folders) wsFolderNav.appendChild(folderNavButton(folder, foldersShown));
+	if (wsFolder && !folders.includes(wsFolder)) {
+		// wsFolder is set but not yet among the rebuilt folders (a rename whose new name has
+		// not arrived in a chats update yet): show it as a temporary nav button until the next
+		// renderChats rebuilds the nav with the new name.
+		const btn = folderNavButton(wsFolder, foldersShown);
+		btn.dataset.folder = wsFolder;
+		wsFolderNav.appendChild(btn);
 	}
-	if (wsFolder && folders.includes(wsFolder)) {
-		wsFolderSelect.value = wsFolder;
+	if (wsFolder) {
 		wsFolderBody.hidden = false;
 		wsFolderEmpty.hidden = true;
-	} else if (!wsFolder || folders.length === 0) {
-		if (folders.length === 0) wsFolder = null;
-		wsFolderSelect.value = "";
+	} else {
 		wsFolderBody.hidden = true;
 		wsFolderEmpty.hidden = false;
-	} else if (wsFolder) {
-		// wsFolder is set but not yet among the rebuilt options (a rename whose new name has
-		// not arrived in a chats update yet): show it as a temporary selected option until the
-		// next renderChats rebuilds the options with the new name.
-		const option = document.createElement("option");
-		option.value = wsFolder;
-		option.textContent = wsFolder;
-		wsFolderSelect.appendChild(option);
-		wsFolderSelect.value = wsFolder;
-		wsFolderBody.hidden = false;
-		wsFolderEmpty.hidden = true;
 	}
 }
+// Folder-row \u22ef menu (Card 4C): one document click/keydown pair (registered once here, like the
+// chat panel's outside-click/Esc handling further down) closes whichever row menu is open; the
+// menu toggle/item handlers in renderChats open and close their own row's menu.
+function closeOpenFolderMenu(restoreFocus = false) {
+	const menu = document.querySelector(".folder-menu:not([hidden])");
+	if (!menu) return;
+	menu.hidden = true;
+	const btn = menu.closest(".folder-morewrap")?.querySelector(".folder-more");
+	btn?.setAttribute("aria-expanded", "false");
+	if (restoreFocus) btn?.focus();
+}
+document.addEventListener("click", (e) => {
+	if (document.querySelector(".folder-menu:not([hidden])") && !(e.target instanceof Element && e.target.closest(".folder-morewrap"))) closeOpenFolderMenu(false);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOpenFolderMenu(true); });
 let openId = null;
 let mainChatId = null;
 // Footer Delete (Phase 4): hidden for the main chat (the server refuses it too) and before any chat
@@ -420,6 +439,15 @@ const queuedEl = document.getElementById("queued");
 // sidebar but with the subagent indent icon (SUBAGENT_ICON, not the fork ↳). Empty (hidden)
 // whenever no subagent is running.
 const subagentsEl = document.getElementById("subagents");
+// Child-chat banner above the transcript (Card 4E): shown by the open handler when the server
+// reports this chat is a delegate child ({role,parentId} from the spawn), with a way back.
+const subagentBannerEl = document.getElementById("subagentbanner");
+const subagentBannerTextEl = document.getElementById("subagentbannertext");
+let subagentParentId = null;
+document.getElementById("subagentparent").onclick = () => {
+	const msg = openSubagentMessage(subagentParentId);
+	if (msg) ws.send(JSON.stringify(msg));
+};
 // Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
 let lastPushes = [];
@@ -519,10 +547,19 @@ function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 // One indented line per running subagent (indent icon + role/task text, from delegate-view.js)
 // with an Open button inline on the same line. Rebuilt from every view, like the queued cards;
 // hidden when none are running.
-function renderSubagents(list) {
+function renderSubagents(list, counts) {
 	subagentsEl.textContent = "";
 	const rows = (Array.isArray(list) ? list : []).filter((s) => s && typeof s === "object");
 	subagentsEl.hidden = rows.length === 0;
+	// Card 4F: app-wide slot usage line, only when this chat has rows (counts are process-global).
+	const countsText = rows.length > 0 ? subagentCountsText(counts) : null;
+	if (countsText) {
+		const countsLine = document.createElement("div");
+		countsLine.className = "subagent-line subagent-counts";
+		countsLine.textContent = countsText;
+		countsLine.title = "Delegate slots are app-wide, across all chats.";
+		subagentsEl.appendChild(countsLine);
+	}
 	for (const s of rows) {
 		const line = document.createElement("div");
 		line.className = "subagent-line";
@@ -544,6 +581,16 @@ function renderSubagents(list) {
 			open.title = `Open the subagent's chat (chat ${s.conversationId}). Reopen this chat from the sidebar.`;
 			open.onclick = () => ws.send(JSON.stringify(msg));
 			line.appendChild(open);
+		}
+		const cancelMsg = cancelSubagentMessage(s.conversationId);
+		if (cancelMsg) {
+			const cancel = document.createElement("button");
+			cancel.type = "button";
+			cancel.className = "subagent-cancel";
+			cancel.textContent = "Cancel";
+			cancel.title = `Cancel this subagent (chat ${s.conversationId}).`;
+			cancel.onclick = () => { ws.send(JSON.stringify(cancelMsg)); cancel.disabled = true; cancel.textContent = "Cancelling…"; };
+			line.appendChild(cancel);
 		}
 		subagentsEl.appendChild(line);
 	}
@@ -1030,6 +1077,9 @@ let workingById = {};
 // QN1: per-chat pending questions/pushes from the server attention map (background chats included).
 // Driven only by chats/chats-working messages; renders the blinking dot and fires notifications.
 let attentionById = {};
+// Card 4D: per-chat last-run failure notices from the server failed map (chats rows / chats-working).
+// Driven only by server messages; renders the red failed dot (precedence below working, above unread).
+let failedById = {};
 // QN2: the chat that was open at the previous attention update. A question that parked while its
 // chat was still open is skipped then (open-chat path), so on the first update after the user
 // switches away it must count as newly appeared for notifications, or it would never fire.
@@ -1091,6 +1141,10 @@ function noteWorkingMap(nextById) {
 	if (newlyUnread.length) saveUnread();
 	workingById = nextById ?? {};
 	updateTabIndicator();
+}
+// Adopt a new failed map (Card 4D): server-pure, like the working/attention maps.
+function noteFailedMap(nextById) {
+	failedById = nextById && typeof nextById === "object" && !Array.isArray(nextById) ? nextById : {};
 }
 // Adopt a new attention map: notify for newly pending items in background chats (QN1; the open chat
 // is handled by notifyPending on its view stream), then let renderChats show the blinking dots.
@@ -1186,9 +1240,9 @@ function renderChats(chats, granted, pinned) {
 		newFolder.appendChild(el);
 	}
 	newFolder.value = pickerOptions.some((o) => o.value === selectedFolder) ? selectedFolder : "";
-	// Rebuild the Settings Folders picker from the same groups (its declarations are hoisted
+	// Rebuild the Settings per-folder nav from the same groups (its declarations are hoisted
 	// above this function's first synchronous call, so this is safe on the init-time render).
-	syncFolderSelect();
+	syncFolderNav();
 	if (railOn && !phoneMq.matches) {
 		// Rail (Phase 5): a flat list of initials buttons in group order — collapse, preview and any
 		// search query are ignored here (the query stays in the hidden search box and applies again on expand).
@@ -1201,7 +1255,7 @@ function renderChats(chats, granted, pinned) {
 				btn.title = pair[0].title;
 				btn.setAttribute("aria-label", pair[0].title);
 				btn.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: pair[0].id })); };
-				// Same marker precedence as a normal row: attention, then working, then unread.
+				// Same marker precedence as a normal row: attention, then working, then failed, then unread.
 				const att = attentionLabelFor(attentionById, pair[0].id);
 				if (att) {
 					const dot = document.createElement("span");
@@ -1217,6 +1271,13 @@ function renderChats(chats, granted, pinned) {
 					dot.title = wl;
 					dot.setAttribute("role", "status");
 					dot.setAttribute("aria-label", wl);
+					btn.appendChild(dot);
+				} else if (failedLabelFor(failedById, pair[0].id)) {
+					const dot = document.createElement("span");
+					dot.className = "chat-failed-dot";
+					dot.title = "Last run failed \u2014 open this chat for details";
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", "Last run failed \u2014 open this chat for details");
 					btn.appendChild(dot);
 				} else if (unreadById[String(pair[0].id)] && pair[0].id !== openId) {
 					const dot = document.createElement("span");
@@ -1341,7 +1402,53 @@ function renderChats(chats, granted, pinned) {
 				pin.setAttribute("aria-label", pin.title);
 				pin.setAttribute("aria-pressed", String(isPinned));
 				pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
-				row.append(h, pin, gear, plus);
+				// \u22ef menu (Card 4C): the pin/gear/+ buttons above stay visible; this menu repeats
+				// their two actions and adds the rename/delete prompts from the Folders panel.
+				const moreWrap = document.createElement("span");
+				moreWrap.className = "folder-morewrap";
+				const more = document.createElement("button");
+				more.type = "button";
+				more.className = "folder-plus folder-more";
+				more.textContent = "\u22EF";
+				more.title = "Folder actions for " + group.folder;
+				more.setAttribute("aria-label", "Folder actions");
+				more.setAttribute("aria-haspopup", "menu");
+				more.setAttribute("aria-expanded", "false");
+				const folderMenu = document.createElement("div");
+				folderMenu.className = "folder-menu";
+				folderMenu.hidden = true;
+				folderMenu.setAttribute("role", "menu");
+				folderMenu.setAttribute("aria-label", "Folder actions");
+				more.onclick = () => {
+					const opening = folderMenu.hidden;
+					if (opening) closeOpenFolderMenu(false);
+					folderMenu.hidden = !opening;
+					more.setAttribute("aria-expanded", String(opening));
+				};
+				const folderMenuItem = (label, onclick) => {
+					const item = document.createElement("button");
+					item.type = "button";
+					item.className = "folder-menu-item";
+					item.textContent = label;
+					item.setAttribute("role", "menuitem");
+					item.onclick = () => { closeOpenFolderMenu(false); onclick(); };
+					folderMenu.appendChild(item);
+					return item;
+				};
+				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
+				folderMenuItem("New chat", () => ws.send(JSON.stringify({ type: "new", folder: group.folder })));
+				folderMenuItem("Rename folder\u2026", () => {
+					const newFolder = prompt(`Rename /workspace/${group.folder} to what new name?`, group.folder)?.trim();
+					if (!newFolder || newFolder === group.folder) return;
+					ws.send(JSON.stringify({ type: "folder-rename", folder: group.folder, newFolder }));
+				});
+				folderMenuItem("Delete folder\u2026", () => {
+					const typed = prompt(`Type the folder name to delete /workspace/${group.folder} and everything in it. Chats in it will be hidden. This cannot be undone.`);
+					if (typed !== group.folder) return;
+					ws.send(JSON.stringify({ type: "folder-delete", folder: group.folder }));
+				});
+				moreWrap.append(more, folderMenu);
+				row.append(h, pin, gear, plus, moreWrap);
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 				row.draggable = true;
 				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
@@ -1405,6 +1512,13 @@ function renderChats(chats, granted, pinned) {
 					dot.setAttribute("role", "status");
 					dot.setAttribute("aria-label", wl);
 					b.append(dot);
+				} else if (failedLabelFor(failedById, c.id)) {
+					const dot = document.createElement("span");
+					dot.className = "chat-failed-dot";
+					dot.title = "Last run failed \u2014 open this chat for details";
+					dot.setAttribute("role", "status");
+					dot.setAttribute("aria-label", "Last run failed \u2014 open this chat for details");
+					b.append(dot);
 				} else if (unreadById[String(c.id)] && c.id !== openId) {
 					const dot = document.createElement("span");
 					dot.className = "chat-unread-dot";
@@ -1412,6 +1526,15 @@ function renderChats(chats, granted, pinned) {
 					dot.setAttribute("role", "status");
 					dot.setAttribute("aria-label", "Unread");
 					b.append(dot);
+				}
+				const relTime = formatRelativeTime(c.updatedAt, Date.now());
+				if (relTime) {
+					const time = document.createElement("span");
+					time.className = "chat-time";
+					time.textContent = relTime;
+					const absTime = formatAbsoluteDate(c.updatedAt);
+					if (absTime) time.title = absTime;
+					b.append(time);
 				}
 				b.title = c.title;
 				b.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: c.id })); };
@@ -1514,7 +1637,7 @@ function handleMessage(e) {
 		updateTabIndicator();
 		lastQueued = msg.queued ?? [];
 		renderQueued(lastQueued);
-		renderSubagents(msg.subagents ?? []);
+		renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 		renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? []);
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
@@ -1560,6 +1683,14 @@ function handleMessage(e) {
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
 		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
 		titleEl.textContent = msg.title;
+		if (msg.subagent && msg.subagent.parentId) {
+			subagentParentId = msg.subagent.parentId;
+			subagentBannerTextEl.textContent = `Subagent chat — ${msg.subagent.role}`;
+			subagentBannerEl.hidden = false;
+		} else {
+			subagentParentId = null;
+			subagentBannerEl.hidden = true;
+		}
 		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
 		instrMsg.textContent = "";
@@ -1579,6 +1710,7 @@ function handleMessage(e) {
 		// for a background chat finds no title yet and falls back to "Pi Durable".
 		if (Array.isArray(msg.chats)) lastChats = msg.chats;
 		noteWorkingMap(workingByIdFromChats(msg.chats));
+		noteFailedMap(failedByIdFromChats(msg.chats));
 		noteAttentionMap(msg.attention ?? {});
 		renderChats(msg.chats, msg.granted, msg.pinned);
 		// First chat list after a load: reopen the last open chat if it is still there.
@@ -1593,6 +1725,7 @@ function handleMessage(e) {
 	} else if (msg.type === "chats-working") {
 		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
 		noteWorkingMap(msg.working ?? {});
+		noteFailedMap(msg.failed ?? {});
 		noteAttentionMap(msg.attention ?? {});
 		if (lastChats.length) renderChats();
 	}
@@ -1633,6 +1766,7 @@ function handleMessage(e) {
 			unlockMsg.textContent = msg.message;
 			if (msg.reauth) {
 				unlockBar.hidden = false;
+				unlockChip.setAttribute("aria-expanded", "true");
 				// The window closed (or was never open): show the lock, and say so where the user is looking.
 				setUnlockLeft(0);
 				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.");
@@ -1658,11 +1792,11 @@ function handleMessage(e) {
 	} else if (msg.type === "schedules") {
 		showSchedules(msg.schedules);
 	} else if (msg.type === "folder-deleted") {
-		if (msg.folder === wsFolder) { wsFolder = null; syncFolderSelect(); }
+		if (msg.folder === wsFolder) { wsFolder = null; syncFolderNav(); }
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
 		setStatus("connected");
 	} else if (msg.type === "folder-renamed") {
-		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderSelect(); loadWorkspace(msg.newFolder); }
+		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
 		if (msg.folder === openFolder) { openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(openFolder) ?? ""; crumbEl.title = openFolder ? `/workspace/${openFolder}` : ""; folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
 		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
@@ -2286,8 +2420,14 @@ const unlockState = document.getElementById("unlockstate");
 const unlockForm = document.getElementById("unlockform");
 const unlockTokenInput = document.getElementById("unlocktoken");
 const unlockMsg = document.getElementById("unlockmsg");
+const unlockChip = document.getElementById("unlockchip");
 let unlockUntil = 0; // page clock, ms; 0 means locked
 let unlockWasOpen = false;
+// Card 4B: the header chip toggles the expanded unlock form; applyUnlock below drives its text/countdown (existing timer).
+unlockChip.onclick = () => {
+	unlockBar.hidden = !unlockBar.hidden;
+	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
+};
 const isUnlocked = () => unlockUntil > Date.now();
 function fmtLeft(ms) {
 	const s = Math.max(0, Math.ceil(ms / 1000));
@@ -2299,10 +2439,16 @@ function setUnlockLeft(leftMs) {
 }
 function applyUnlock() {
 	const open = isUnlocked();
+	const pushAllowLockTag = document.getElementById("pushallowlocktag");
+	if (pushAllowLockTag) pushAllowLockTag.hidden = !open;
 	for (const fs of document.querySelectorAll("fieldset[data-gated]")) fs.disabled = !open;
 	unlockBar.classList.toggle("open", open);
 	unlockForm.hidden = open;
 	unlockState.textContent = open ? `Unlocked. ${fmtLeft(unlockUntil - Date.now())} left.` : "Locked. Enter your app token to change keys, servers, hosts or secrets.";
+	if (unlockChip) {
+		unlockChip.textContent = open ? `Unlocked ${fmtLeft(unlockUntil - Date.now())}` : "Locked";
+		unlockChip.classList.toggle("open", open);
+	}
 	// Row buttons outside the fieldsets depend on the unlock too: refresh them when it opens or closes.
 	if (open !== unlockWasOpen && ws?.readyState === 1) {
 		ws.send(JSON.stringify({ type: "mcp-list" }));
@@ -2329,8 +2475,13 @@ const settingsNav = document.querySelectorAll(".settings-nav button[data-section
 const gatedSettingsSections = new Set(["voice", "ai", "git", "machines", "mcp", "secrets", "folders"]);
 function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
+	// Per-folder nav buttons (Card 4C, generated by syncFolderNav): the current folder's button
+	// is the active one for the Folders section, instead of the generic Folders button.
+	for (const b of document.querySelectorAll(".settings-nav button[data-folder]")) b.classList.toggle("active", name === "folders" && b.dataset.folder === wsFolder);
+	if (name === "folders" && wsFolder) for (const b of settingsNav) if (b.dataset.section === "folders" && !b.dataset.folder) b.classList.remove("active");
 	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
 	unlockBar.hidden = !gatedSettingsSections.has(name);
+	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
 }
 for (const b of settingsNav) b.onclick = () => showSettingsSection(b.dataset.section);
 
@@ -2377,7 +2528,7 @@ document.getElementById("voicehide").onclick = () => {
 document.getElementById("globalclose").onclick = () => globalDlg.close();
 
 // Folder (workspace) settings: the Folders panel inside Settings, one /workspace/<folder> at a
-// time via #wsfolderselect (its picker state is declared near the top of this file; see there).
+// time via the per-folder nav buttons (their state is declared near the top of this file; see there).
 const wsTitle = document.getElementById("wstitle");
 const wsModel = document.getElementById("wsmodel");
 const wsThinking = document.getElementById("wsthinking");
@@ -2403,6 +2554,28 @@ const wsRenameMsg = document.getElementById("wsrenamemsg");
 const wsRenameHint = document.getElementById("wsrenamehint");
 const wsNewName = document.getElementById("wsnewname");
 let wsMcpNames = [];
+// Card 4B: sticky dirty tracking for the folder forms. Snapshot = JSON of [field name, value, checked]
+// for inputs/selects/textareas in #wscfgform/#wsagentsform, taken at fill time (showWorkspace /
+// showWorkspaceAgents re-snapshot, which clears dirty). One delegated listener on #wsfolderbody
+// recomputes dirty -> #wsfooter.dirty + #wsdiscard; Discard reloads from the server (no new message).
+const wsFooter = document.getElementById("wsfooter");
+const wsDiscard = document.getElementById("wsdiscard");
+let wsFormSnapshot = null;
+function wsFormValues() {
+	return JSON.stringify([...document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea")].map((el) => [el.name || el.id, el.value, el.checked]));
+}
+function updateWsDirty() {
+	const dirty = wsFormSnapshot !== null && wsFormValues() !== wsFormSnapshot;
+	wsFooter.classList.toggle("dirty", dirty);
+	wsDiscard.hidden = !dirty;
+}
+function snapshotWsForms() {
+	wsFormSnapshot = wsFormValues();
+	updateWsDirty();
+}
+wsFolderBody.addEventListener("input", updateWsDirty);
+wsFolderBody.addEventListener("change", updateWsDirty);
+wsDiscard.onclick = () => { if (wsFolder) loadWorkspace(wsFolder); };
 function loadWorkspace(folder) {
 	wsFolder = folder;
 	wsTitle.textContent = "Workspace /workspace/" + folder;
@@ -2422,28 +2595,20 @@ function loadWorkspace(folder) {
 function openWorkspace(folder) {
 	openSettings();
 	showSettingsSection("folders");
-	syncFolderSelect();
+	syncFolderNav();
 	if (settingsFolderOptions(lastGroups).includes(folder)) {
 		wsFolder = folder;
-		wsFolderSelect.value = folder;
 		loadWorkspace(folder);
+		syncFolderNav();
 	} else {
 		wsFolder = null;
-		wsFolderSelect.value = "";
 		wsFolderBody.hidden = true;
 		wsFolderEmpty.hidden = false;
+		syncFolderNav();
 	}
 	document.querySelector(".settings-panels").scrollTop = 0;
-	wsFolderSelect.focus();
+	[...document.querySelectorAll(".settings-nav button[data-folder]")].find((b) => b.dataset.folder === folder)?.focus();
 }
-wsFolderSelect.onchange = () => {
-	wsFolder = wsFolderSelect.value || null;
-	if (wsFolder) loadWorkspace(wsFolder);
-	else {
-		wsFolderBody.hidden = true;
-		wsFolderEmpty.hidden = false;
-	}
-};
 function fillWsModels() {
 	fillModelSelect(wsModel, current?.models ?? [], "Use global");
 }
@@ -2482,6 +2647,7 @@ function showWorkspace(msg) {
 	if (wsDeleteMsg) wsDeleteMsg.textContent = "";
 	if (wsRenameMsg) wsRenameMsg.textContent = "";
 	if (wsRenameHint) wsRenameHint.textContent = `Renames /workspace/${msg.folder}. Its files, ${msg.chats} chat(s) and settings move with it, so everything keeps working under the new name. You can rename it back any time.`;
+	snapshotWsForms();
 }
 document.getElementById("wsdelete").onclick = () => {
 	if (!wsFolder) return;
@@ -2504,6 +2670,7 @@ function showWorkspaceAgents(msg) {
 	wsAgents.value = msg.found ? msg.text : "";
 	updateAgentsCount();
 	wsAgentsMsg.textContent = msg.found ? "" : "No AGENTS.md in this folder yet.";
+	snapshotWsForms();
 }
 document.getElementById("wsclose").onclick = () => globalDlg.close();
 document.getElementById("wssaveall").onclick = () => {

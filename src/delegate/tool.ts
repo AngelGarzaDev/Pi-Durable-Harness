@@ -29,14 +29,18 @@ export const DELEGATE_REPORTER_TASK = "delegate-reporter";
 export const DELEGATE_WAIT_POLL_MS = 1000;
 /** `delegate_cancel` delivers this to the run's anchor task (early signals are kept until it sleeps). */
 export const DelegateCancelledSignal = defineSignal({ name: "delegate.cancelled", version: 1, schema: obj({ runId: str({ minLength: 1 }) }) });
+/** The signal key (and limiter key) for one parked foreground delegate call, by its tool task id. */
+export function foregroundCancelKey(taskId: number | string): string {
+	return `fg:${taskId}`;
+}
 /** Inline answer cap (owner decision m00159): head plus a pointer to the full child transcript. */
 export const DELEGATE_MAX_ANSWER_CHARS = 12000;
 export const DELEGATE_DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 const SETTLED_KEY = "answered";
 
 export interface DelegateToolOptions {
-	/** Register a new child conversation id with its parent's folder (D4; harness/server own the maps). */
-	onChildCreated?: (childId: string, parentId: string) => void;
+	/** Register a new child conversation id with its parent's folder (D4; harness/server own the maps). `agent` is the spawn spec's role. */
+	onChildCreated?: (childId: string, parentId: string, agent: string) => void;
 	/** Hard deadline per delegate run. Default 10 minutes (owner decision). Tests inject small values. */
 	timeoutMs?: number;
 	/**
@@ -219,6 +223,28 @@ function anchorOutcome(record: TaskRecord<JsonValue, JsonValue, JsonValue>): Del
 }
 
 /** Find a background run's anchor task in this conversation by runId or child conversation id. */
+export type DelegateCancelOutcome =
+	| { outcome: "cancelling"; runId: string; agent: string }
+	| { outcome: "finished"; runId: string; agent: string; status: string; result: DelegateRunResult }
+	| { outcome: "not_found"; runId?: string };
+
+/**
+ * Request cancellation of a background run by runId or child conversation id: find its anchor in
+ * `apiLike`'s conversation and signal it (the anchor aborts the child and reports cancelled).
+ * Shared by the `delegate_cancel` model tool and the server's delegate-cancel handler fallback.
+ */
+export async function requestDelegateCancel(apiLike: DelegateApiLike, context: Context, refs: { runId?: string; conversationId?: string | number }): Promise<DelegateCancelOutcome> {
+	const record = await findAnchor(apiLike, context, refs.runId, refs.conversationId !== undefined ? String(refs.conversationId) : undefined);
+	if (!record) return { outcome: "not_found", ...(refs.runId !== undefined ? { runId: refs.runId } : {}) };
+	const input = record.input as unknown as DelegateAnchorInput;
+	const result = anchorOutcome(record);
+	if (result) return { outcome: "finished", runId: result.runId, agent: result.agent, status: result.status, result };
+	await apiLike.commit(async (tx) => {
+		await tx.signal(record.id, DelegateCancelledSignal, input.runId, { runId: input.runId });
+	}, context);
+	return { outcome: "cancelling", runId: input.runId, agent: input.agent };
+}
+
 async function findAnchor(api: DelegateApiLike, context: Context, runId: string | undefined, childRef: string | undefined): Promise<TaskRecord<JsonValue, JsonValue, JsonValue> | undefined> {
 	const records = await api.commit(async (tx) => (await tx.scanTasks({ kind: DELEGATE_ANCHOR_TASK, conversationId: api.conversationId, order: "descending" }, 100)).items, context);
 	return records.find((record) => {
@@ -333,7 +359,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					childId = created.id as number | string;
 					return undefined;
 				}, context);
-				options.onChildCreated?.(String(childId), String(runtime.conversationId));
+				options.onChildCreated?.(String(childId), String(runtime.conversationId), input.agent);
 				const request = { type: "input", content: input.task, requestId: `delegate-bg:${input.runId}`, notify: { taskId: runtime.taskId, key: SETTLED_KEY } } as const;
 				await (await runtime.conversation(childId as never, context))!.submit(request, context);
 				await runtime.commit(() => ({ status: "sleeping" as const, signals: [SubmissionSettled.key(SETTLED_KEY), DelegateCancelledSignal.key(input.runId)], until: input.deadline, checkpoint: { phase: "wait" as const, childId, cancelled: false } }), context);
@@ -420,7 +446,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 		}),
 		replay: "safe",
 		async execute(args, api, context) {
-			const fgKey = `fg:${api.taskId}`;
+			const fgKey = foregroundCancelKey(api.taskId);
 			const spec = delegateRoleSpec(args.agent);
 			if (!spec)
 				return textResult(
@@ -456,6 +482,17 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 						answerChars: answer.length,
 					}, { agent: spec.role, status: "done", conversationId: childId });
 				}
+				const cancelled = await api.readSignal(DelegateCancelledSignal, foregroundCancelKey(api.taskId), context);
+				if (cancelled?.kind === "value") {
+					void abortChild(api as never, parked.childId, context as never);
+					limiter.release(fgKey);
+					return textResult(
+						`Delegate ${spec.role} was cancelled. Its partial transcript is child chat ${parked.childId}.`,
+						true,
+						{ agent: spec.role, status: "cancelled", conversationId: parked.childId },
+						{ agent: spec.role, status: "cancelled", conversationId: parked.childId },
+					);
+				}
 				if (api.now() >= parked.deadline) {
 					// Fire-and-forget: aborting waits for the child run to settle, and a child stuck in a
 					// model request that ignores abort would otherwise block the timeout result forever.
@@ -469,7 +506,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					);
 				}
 				// Woken without a settlement before the deadline (should not happen): park again.
-				return { kind: "sleep" as const, signals: [SubmissionSettled.key(SETTLED_KEY)], until: parked.deadline, checkpoint: parked };
+				return { kind: "sleep" as const, signals: [SubmissionSettled.key(SETTLED_KEY), DelegateCancelledSignal.key(foregroundCancelKey(api.taskId))], until: parked.deadline, checkpoint: parked };
 			}
 
 			if (args.background) {
@@ -519,7 +556,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 				limiter.release(fgKey);
 				throw error;
 			}
-			options.onChildCreated?.(String(childId), parentId);
+			options.onChildCreated?.(String(childId), parentId, spec.role);
 			// UI visibility: the spawn-time details ride the live tool slot while the child runs (the server
 			// turns sleeping slots into the running-subagents strip) and become the result details when the
 			// result omits its own; the result paths above set explicit details anyway. Task text is capped:
@@ -534,11 +571,11 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 			await (await api.conversation(childId as never, context))!.submit(request, context);
 			const deadline = api.now() + timeoutMs;
 			const checkpoint: ParkCheckpoint = { childId, deadline };
-			return { kind: "sleep" as const, signals: [SubmissionSettled.key(SETTLED_KEY)], until: deadline, checkpoint };
+			return { kind: "sleep" as const, signals: [SubmissionSettled.key(SETTLED_KEY), DelegateCancelledSignal.key(foregroundCancelKey(api.taskId))], until: deadline, checkpoint };
 		},
 		async cancel(_args, api, context) {
 			const parked = api.checkpoint as ParkCheckpoint | undefined;
-			limiter.release(`fg:${api.taskId}`);
+			limiter.release(foregroundCancelKey(api.taskId));
 			if (parked) await abortChild(api as never, parked.childId, context as never);
 		},
 	});
@@ -588,21 +625,16 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 			const { runId, conversationId } = runRef(args);
 			if (runId === undefined && conversationId === undefined)
 				return textResult("delegate_cancel needs runId (from the background delegate result) or conversationId (the child chat id).", true, { status: "invalid" });
-			const record = await findAnchor(api, context, runId, conversationId);
-			if (!record)
+			const outcome = await requestDelegateCancel(api, context, { runId, conversationId });
+			if (outcome.outcome === "not_found")
 				return textResult(`No background delegate run ${runId !== undefined ? `"${runId}" ` : ""}in this chat. Nothing was cancelled.`, true, { status: "not_found", ...(runId !== undefined ? { runId } : {}) });
-			const input = record.input as unknown as DelegateAnchorInput;
-			const result = anchorOutcome(record);
-			if (result)
-				return textResult(`Background delegate ${result.agent} (run ${result.runId}) already finished with status ${result.status}; nothing to cancel.`, result.status !== "done", { agent: result.agent, status: result.status, background: true, runId: result.runId });
-			await api.commit(async (tx) => {
-				await tx.signal(record.id, DelegateCancelledSignal, input.runId, { runId: input.runId });
-			}, context);
-			return textResult(`Cancellation requested for background delegate ${input.agent} (run ${input.runId}). Its anchor will abort the subagent and report it as cancelled; delegate_wait with runId "${input.runId}" returns once that has happened.`, false, { agent: input.agent, status: "cancelling", background: true, runId: input.runId });
+			if (outcome.outcome === "finished")
+				return textResult(`Background delegate ${outcome.agent} (run ${outcome.runId}) already finished with status ${outcome.status}; nothing to cancel.`, outcome.status !== "done", { agent: outcome.agent, status: outcome.status, background: true, runId: outcome.runId });
+			return textResult(`Cancellation requested for background delegate ${outcome.agent} (run ${outcome.runId}). Its anchor will abort the subagent and report it as cancelled; delegate_wait with runId "${outcome.runId}" returns once that has happened.`, false, { agent: outcome.agent, status: "cancelling", background: true, runId: outcome.runId });
 		},
 	});
 
-	return { tools: [delegateTool, waitTool, cancelTool], tasks: [anchorTask, reporterTask], delegateTool, waitTool, cancelTool };
+	return { tools: [delegateTool, waitTool, cancelTool], tasks: [anchorTask, reporterTask], delegateTool, waitTool, cancelTool, counts: () => ({ running: limiter.size, max: maxNow() }) };
 }
 
 /** The foreground/background `delegate` tool on its own (the bundle's tasks/tools are in createDelegateTools). */

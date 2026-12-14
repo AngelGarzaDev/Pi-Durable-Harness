@@ -34,7 +34,7 @@
   <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
   <div class="settings-head">
     <h2 id="globaldlg-title">Settings</h2>
-    <span class="settings-head-actions"><button type="button" id="globalclose">Close</button></span>
+    <span class="settings-head-actions"><button id="unlockchip" type="button" aria-expanded="false">Locked</button> <button type="button" id="globalclose">Close</button></span>
   </div>
   <p class="muted settings-intro">These apply to every chat.</p>
   <section id="unlockbar" class="unlockbar" aria-live="polite" hidden>
@@ -61,6 +61,7 @@
       <button type="button" data-section="secrets">Secrets</button>
       <div class="settings-nav-heading">Folders</div>
       <button type="button" data-section="folders">Folders</button>
+      <div id="wsfoldernav"></div>
       <div class="settings-nav-heading">App</div>
       <button type="button" data-section="about">About</button>
       <button type="button" id="logout" class="linkish">Sign out</button>
@@ -209,8 +210,7 @@
         </fieldset>
       </section>
       <section data-panel="folders" class="settings-panel ws-panel" hidden>
-        <label>Folder <select id="wsfolderselect"></select></label>
-        <p id="wsfolderempty" class="muted" hidden>No folder is selected — pick a folder above first. If none are listed, create a chat in a folder (or open one from the sidebar), then pick it here.</p>
+        <p id="wsfolderempty" class="muted" hidden>No folder is selected — pick a folder in the Folders section of Settings first. If none are listed, create a chat in a folder (or open one from the sidebar), then pick it here.</p>
         <div id="wsfolderbody" hidden>
           <div class="ws-head">
             <h2 id="wstitle">Workspace</h2>
@@ -239,10 +239,9 @@
             <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
           </form>
           <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
-            <h3 id="wsrules-h">Rules — AGENTS.md in this folder</h3>
-            <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count below is only a guide.</p>
+            <h3 id="wsrules-h">Rules — AGENTS.md in this folder <span id="wsagentscount" class="muted" aria-live="polite"></span></h3>
+            <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count in the heading is only a guide.</p>
             <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
-            <div class="row"><span id="wsagentscount" class="muted" aria-live="polite"></span></div>
             <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg"></span></div>
           </form>
           <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
@@ -263,7 +262,7 @@
           </section>
           <div id="wsfooter">
             <span class="muted">Save applies the settings and AGENTS.md above. Uploads start as soon as you choose a file.</span>
-            <span class="wsfoot-buttons"><button type="button" id="wssaveall">Save</button> <button type="button" id="wsclose">Close</button></span>
+            <span class="wsfoot-buttons"><button id="wsdiscard" type="button" hidden>Discard</button> <button type="button" id="wssaveall">Save</button> <button type="button" id="wsclose">Close</button></span>
           </div>
         </div>
       </section>
@@ -282,6 +281,7 @@
     </div>
   </div>
   </dialog>
+  <div id="subagentbanner" hidden><span id="subagentbannertext"></span><button id="subagentparent" type="button">Back to parent chat</button></div>
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
@@ -339,41 +339,52 @@
     <p id="foldernote" class="muted"></p>
     <button type="button" id="openfoldersettings">Folder settings</button>
     <div class="opts">
-      <div class="opt-title">This chat</div>
+      <div class="opt-title">Answers</div>
       <label class="opt" title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
         <span>Review answers</span><input type="checkbox" id="review">
+        <span class="opt-help">A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.</span>
       </label>
       <label class="opt opt-sub" title="Model that checks each answer when review is on. Same as chat uses this chat's model.">
         <span>Reviewer</span><select id="reviewer"></select>
+        <span class="opt-help">Model that checks each answer when review is on. Same as chat uses this chat's model.</span>
       </label>
       <label class="opt" title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
         <span>Thinking</span><select id="thinkingchat"></select>
-      </label>
-      <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
-        <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
-      </label>
-      <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.">
-        <span>Delegates</span><input type="checkbox" id="delegates" checked>
+        <span class="opt-help">How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.</span>
       </label>
       <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
         <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
+        <span class="opt-help">Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.</span>
       </label>
       <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on, including rounds resumed after Max tool rounds. Default 1 round.">
         <span>Extra rounds</span>
         <select id="keepmax">
           <option value="1" selected>1 round</option><option value="3">3 rounds</option><option value="5">5 rounds</option><option value="10">10 rounds</option><option value="20">20 rounds</option>
         </select>
+        <span class="opt-help">Most extra rounds per request when Keep going is on, including rounds resumed after Max tool rounds. Default 1 round.</span>
       </label>
-      <div class="opt-title">This folder</div>
+      <div class="opt-title">Context &amp; agents</div>
+      <label class="opt" title="Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.">
+        <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
+        <span class="opt-help">Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.</span>
+      </label>
+      <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.">
+        <span>Delegates</span><input type="checkbox" id="delegates" checked>
+        <span class="opt-help">Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.</span>
+      </label>
+      <div class="opt-title">Git</div>
       <label class="opt" id="pushallowlabel" title="When on, pushes from all chats in this folder go out without an approval card (main always asks). Each push still shows its result in the transcript. This sets the folder setting, so it applies to the whole folder; turning it on or off needs the app token.">
-        <span>Pushes without asking</span><input type="checkbox" id="pushallow">
+        <span>Pushes without asking <span class="tag">Folder</span> <span class="tag tag-locked" id="pushallowlocktag">Needs app token</span></span><input type="checkbox" id="pushallow">
+        <span class="opt-help">When on, pushes from all chats in this folder go out without an approval card (main always asks). Each push still shows its result in the transcript. This sets the folder setting, so it applies to the whole folder; turning it on or off needs the app token.</span>
       </label>
       <div class="opt-title">This browser</div>
       <label class="opt voicectl" title="Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.">
         <span>Read replies aloud</span><input type="checkbox" id="readaloud">
+        <span class="opt-help">Speaks each new reply aloud with the local speech server. Your choice is kept in this browser.</span>
       </label>
       <label class="opt" title="Shows a browser notification for 1 minute when the agent asks a question, or waits for push approval, while this tab is hidden or unfocused. Your choice is kept in this browser; turning it on asks for the browser's notification permission.">
         <span>Browser notifications</span><input type="checkbox" id="notify">
+        <span class="opt-help">Shows a browser notification for 1 minute when the agent asks a question, or waits for push approval, while this tab is hidden or unfocused. Your choice is kept in this browser; turning it on asks for the browser's notification permission.</span>
       </label>
     </div>
   </section>

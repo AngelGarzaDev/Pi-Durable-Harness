@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "../public/working-view.js";
 import { groupByFolder } from "../public/chat-order.js";
 
 test("workingText shows a server label and hides when idle", () => {
@@ -259,4 +259,72 @@ test("the last silent notification gates are surfaced in the status line (QN7)",
 		app.indexOf("notifySuppressedByDedupeSignature") < app.indexOf("fireNotifications(notificationsFor({", app.indexOf("function noteAttentionMap")),
 		"the suppressed snapshot is taken before firing, so just-fired keys never count as suppressed (QN7)",
 	);
+});
+
+test("formatRelativeTime renders just now / Nm / Nh / Nd / absolute ISO date (Card 4D)", () => {
+	const now = Date.UTC(2026, 11, 14, 12, 0, 0);
+	assert.equal(formatRelativeTime(null, now), "");
+	assert.equal(formatRelativeTime(undefined, now), "");
+	assert.equal(formatRelativeTime("recently", now), "");
+	assert.equal(formatRelativeTime(Number.NaN, now), "");
+	assert.equal(formatRelativeTime(now, now), "just now");
+	assert.equal(formatRelativeTime(now - 59_999, now), "just now");
+	assert.equal(formatRelativeTime(now + 60_000, now), "just now", "a future stamp reads as just now");
+	assert.equal(formatRelativeTime(now - 60_000, now), "1m");
+	assert.equal(formatRelativeTime(now - 59 * 60_000, now), "59m");
+	assert.equal(formatRelativeTime(now - 60 * 60_000, now), "1h");
+	assert.equal(formatRelativeTime(now - 23 * 3_600_000, now), "23h");
+	assert.equal(formatRelativeTime(now - 24 * 3_600_000, now), "1d");
+	assert.equal(formatRelativeTime(now - 6 * 86_400_000, now), "6d");
+	// >=7d: deterministic UTC ISO date (YYYY-MM-DD), pinned here.
+	assert.equal(formatRelativeTime(now - 7 * 86_400_000, now), "2026-12-07");
+	assert.equal(formatRelativeTime(Date.UTC(2025, 0, 2), now), "2025-01-02");
+	assert.equal(formatAbsoluteDate(now), "2026-12-14");
+	assert.equal(formatAbsoluteDate(null), "");
+	assert.equal(formatAbsoluteDate(1e20), "", "an out-of-range stamp has no absolute date");
+});
+
+test("failedLabelFor / failedByIdFromChats read server failed maps and tolerate odd shapes (Card 4D)", () => {
+	assert.equal(failedLabelFor({ "7": "boom" }, 7), "boom");
+	assert.equal(failedLabelFor({ "7": "boom" }, "7"), "boom");
+	assert.equal(failedLabelFor(new Map([[7, "boom"]]), 7), "boom");
+	assert.equal(failedLabelFor({ "7": "" }, 7), null);
+	assert.equal(failedLabelFor({ "7": 42 }, 7), null);
+	assert.equal(failedLabelFor({ "7": "boom" }, 8), null);
+	assert.equal(failedLabelFor(null, 7), null);
+	assert.deepEqual(failedByIdFromChats([
+		{ id: 1, failed: null },
+		{ id: 2, failed: "The model returned an error: boom." },
+		{ id: 3, failed: "" },
+		null,
+	]), { "2": "The model returned an error: boom." });
+	assert.deepEqual(failedByIdFromChats(null), {});
+	assert.deepEqual(failedByIdFromChats("nope"), {});
+});
+
+test("the sidebar shows relative chat time and the red failed dot, below working and above unread (Card 4D)", () => {
+	const dir = join(import.meta.dirname, "..", "public");
+	const app = readFileSync(join(dir, "app.js"), "utf8");
+	assert.match(app, /formatRelativeTime\(c\.updatedAt, Date\.now\(\)\)/, "chat rows render relative time from updatedAt");
+	assert.match(app, /className = "chat-time"/, "the time span carries the chat-time class");
+	assert.match(app, /time\.title = absTime/, "the time span title is the absolute date");
+	assert.match(app, /failedLabelFor\(failedById, c\.id\)/, "chat rows read the failed map");
+	assert.match(app, /chat-failed-dot/, "a failed chat row gets the red dot");
+	assert.match(app, /Last run failed/, "the failed dot is labelled");
+	assert.match(app, /noteFailedMap\(failedByIdFromChats\(msg\.chats\)\)/, "chats messages feed the failed map");
+	assert.match(app, /noteFailedMap\(msg\.failed/, "chats-working flips feed the failed map");
+	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-failed-dot"), "attention takes precedence over failed");
+	assert.ok(app.indexOf("chat-working-dot") < app.indexOf("chat-failed-dot"), "working takes precedence over failed");
+	assert.ok(app.indexOf("chat-failed-dot") < app.indexOf("chat-unread-dot"), "failed takes precedence over unread");
+	// Rail rows use the same marker helper (trivial same-pattern branch).
+	assert.match(app, /failedLabelFor\(failedById, pair\[0\]\.id\)/, "rail rows read the failed map too");
+	const css = readFileSync(join(dir, "app.css"), "utf8");
+	assert.match(css, /\.chat-time \{[^}]*color: var\(--muted\)/, "chat-time is muted");
+	assert.match(css, /\.chat-failed-dot \{[^}]*background: var\(--err\)/, "failed dot is red via --err");
+	assert.match(css, /\.rail-chat \.chat-failed-dot/, "the rail positions the failed dot like the other markers");
+	// Server side: chatList carries updatedAt + failed per row; chats-working adds the failed map.
+	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
+	assert.match(server, /updatedAt: chatActivity\[String\(r\.id\)\] \?\? null/, "chatList rows carry updatedAt");
+	assert.match(server, /failed: failedById\[String\(r\.id\)\] \?\? null/, "chatList rows carry failed");
+	assert.match(server, /type: "chats-working", working, attention, failed: workingTracker\.failedMap\(\)/, "chats-working carries the failed map");
 });

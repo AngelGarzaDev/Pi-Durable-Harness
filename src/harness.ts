@@ -23,7 +23,8 @@ import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "./billion-context/extension.js";
 import { DelegateSettings } from "./delegate/settings.js";
-import { delegateExtension, delegateOffStub } from "./delegate/extension.js";
+import { delegateExtensionFromBundle, delegateOffStub } from "./delegate/extension.js";
+import { createDelegateTools } from "./delegate/tool.js";
 import { askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "./browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
@@ -57,7 +58,7 @@ export const PROVIDERS = [
 
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
-export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false, registerChildFolder?: (childId: string, parentId: string) => void) {
+export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false, registerChildFolder?: (childId: string, parentId: string, agent: string) => void) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// Provider keys live only in the encrypted store: a stored (browser-entered, migrated or imported) key
@@ -152,7 +153,8 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
 	const delegates = new DelegateSettings(config.dataDir);
-	registry.install(delegateExtension({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning() }));
+	const delegateBundle = createDelegateTools({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning() });
+	registry.install(delegateExtensionFromBundle(delegateBundle));
 	const harness = await Harness.open(storage, {
 		models,
 		registry,
@@ -176,7 +178,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	harness.resume(); // continue any run the last process left unfinished
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;

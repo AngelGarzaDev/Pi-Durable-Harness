@@ -82,10 +82,21 @@ test("Sign out sits exactly once, at the bottom of the settings nav rather than 
 	assert.doesNotMatch(head, /id="logout"/, "#logout left the Settings header");
 });
 
-test("the unlock bar starts hidden and is scoped to gated sections in app.js", () => {
-	assert.match(html, /<section id="unlockbar"[^>]*\bhidden>/, "#unlockbar starts hidden");
-	assert.match(js, /gatedSettingsSections = new Set\(\["voice", "ai", "git", "machines", "mcp", "secrets", "folders"\]\)/, "the gated set incl. folders (Card 6C: a pushes-without-asking change and folder delete need the token)");
-	assert.match(js, /unlockBar\.hidden = !gatedSettingsSections\.has\(name\)/, "showSettingsSection hides the bar on ungated sections");
+test("Card 4B: the header chip toggles the unlock bar, which starts hidden and is gated-scoped in app.js", () => {
+	// Card 4B flips the old "bar starts hidden" entry point: #unlockchip in the Settings header is
+	// the always-visible affordance (Locked / Unlocked m:ss via the existing applyUnlock timer),
+	// and #unlockbar (ids kept verbatim) is the expanded form it toggles. It still starts hidden.
+	assert.equal([...html.matchAll(/id="unlockchip"/g)].length, 1, "#unlockchip exists exactly once");
+	assert.match(html, /<button id="unlockchip" type="button" aria-expanded="false">Locked<\/button>/, "the chip starts collapsed, reading Locked");
+	const head = html.slice(html.indexOf('<div class="settings-head">'), html.indexOf('<p class="muted settings-intro">'));
+	assert.ok(head.includes('id="unlockchip"') && head.indexOf('id="unlockchip"') < head.indexOf('id="globalclose"'), "the chip sits in the Settings header, before Close");
+	for (const id of ["unlockbar", "unlockform", "unlocktoken", "unlockmsg"]) assert.match(html, new RegExp(`id="${id}"`), `#${id} is kept verbatim as the expanded form`);
+	assert.match(js, /const unlockChip = document\.getElementById\("unlockchip"\);/, "app.js wires the chip");
+	assert.match(js, /unlockChip\.onclick = \(\) => \{\s*unlockBar\.hidden = !unlockBar\.hidden;\s*unlockChip\.setAttribute\("aria-expanded", String\(!unlockBar\.hidden\)\);/, "the chip toggles the bar and syncs aria-expanded");
+	assert.match(js, /unlockChip\.textContent = open \? `Unlocked \$\{fmtLeft\(unlockUntil - Date\.now\(\)\)\}` : "Locked";/, "chip text: Locked, or Unlocked m:ss from the existing applyUnlock timer (no duplicate timer)");
+	assert.match(html, /<section id="unlockbar"[^>]*\bhidden>/, "#unlockbar starts hidden (collapsed until the chip or a gated section opens it)");
+	assert.match(js, /gatedSettingsSections = new Set\(\["voice", "ai", "git", "machines", "mcp", "secrets", "folders"\]\)/, "the gated set incl. folders (Card 6C: a pushes-without-asking change and folder delete need the token; unchanged by Card 4B)");
+	assert.match(js, /unlockBar\.hidden = !gatedSettingsSections\.has\(name\)/, "showSettingsSection still hides the bar on ungated sections (the chip itself stays visible)");
 	assert.match(js, /if \(msg\.reauth\) \{\s*unlockBar\.hidden = false;/, "a reauth error re-shows the bar");
 	assert.match(js, /settingsNav = document\.querySelectorAll\("\.settings-nav button\[data-section\]"\)/, "nav wiring must skip #logout so it cannot overwrite the Sign out handler");
 });

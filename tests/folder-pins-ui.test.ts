@@ -19,8 +19,19 @@ test("app.js renders a pin button per folder and no up/down move arrows", () => 
 	assert.match(js, /pin\.className = "folder-plus folder-pin"/);
 	assert.match(js, /type: "folder-pin", folder: group\.folder, pinned: !isPinned/);
 	assert.match(js, /pin\.setAttribute\("aria-pressed", String\(isPinned\)\)/);
-	assert.match(js, /row\.append\(h, pin, gear, plus\)/);
+	// Card 4C deliberate flip: row appends the ⋯ wrap after pin/gear/+ (all three stay visible).
+	assert.match(js, /row\.append\(h, pin, gear, plus, moreWrap\)/);
 	assert.doesNotMatch(js, /folder-move|folder-moves|\u25B2|\u25BC/);
+});
+
+test("Card 4C: the folder-row ⋯ menu wires the existing folder actions", () => {
+	assert.match(js, /more\.className = "folder-plus folder-more"/);
+	assert.match(js, /more\.setAttribute\("aria-haspopup", "menu"\)/);
+	assert.match(js, /folderMenuItem\("Folder settings", \(\) => openWorkspace\(group\.folder\)\)/);
+	assert.match(js, /folderMenuItem\("New chat", \(\) => ws\.send\(JSON\.stringify\(\{ type: "new", folder: group\.folder \}\)\)\)/);
+	assert.match(js, /type: "folder-rename", folder: group\.folder, newFolder/);
+	assert.match(js, /type: "folder-delete", folder: group\.folder/);
+	assert.match(js, /closeOpenFolderMenu/);
 });
 
 test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colour pin emoji", () => {

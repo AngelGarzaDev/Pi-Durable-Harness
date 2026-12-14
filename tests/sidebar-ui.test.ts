@@ -76,9 +76,12 @@ test("the sidebar CSS is 272px wide with the chat list as its scrolling child an
 test("the brand dot mirrors the header status dot colours per data-state", () => {
 	assert.match(css, /#branddot \{/, "a #branddot rule exists");
 	assert.match(css, /#branddot\[data-state="off"\] \{ background: var\(--faint\); \}/, "off is the same faint as #status");
-	assert.match(css, /#branddot\[data-state="ok"\] \{ background: #4fb477; \}/, "ok is the same green as #status");
+	// Card 4A deliberate flip: both dots now use var(--status-ok) (was literal #4fb477 in both rules);
+	// the mirroring contract is now "same token", with the token value pinned in :root.
+	assert.match(css, /#branddot\[data-state="ok"\] \{ background: var\(--status-ok\); \}/, "ok is the same green as #status");
 	assert.match(css, /#branddot\[data-state="error"\] \{ background: var\(--error-fg\); \}/, "error is the same red as #status");
-	assert.match(css, /#status\[data-state="ok"\]::before \{ background: #4fb477; \}/, "#status ok green is the token being mirrored");
+	assert.match(css, /#status\[data-state="ok"\]::before \{ background: var\(--status-ok\); \}/, "#status ok green is the token being mirrored");
+	assert.match(css, /--status-ok: #4fb477;/, "the mirrored green unchanged in :root");
 });
 
 test("waiting dots are amber, not accent blue, and still pulse", () => {
@@ -132,7 +135,8 @@ test("rail CSS collapses #chats to 56px, hides the wide-bar controls and splitte
 	assert.match(css, /body\.chats-rail #railnew \{[^}]*display: flex;/, "#railnew shows in rail");
 	assert.match(css, /\.rail-chat \{[^}]*border-radius: 50%;[^}]*background: var\(--surface-2\);/, "rail chats are round initials buttons");
 	assert.match(css, /\.rail-chat\.active \{[^}]*background: var\(--accent\);/, "the open chat's rail button is accented");
-	assert.match(css, /\.rail-chat \.chat-attention-dot, \.rail-chat \.chat-working-dot, \.rail-chat \.chat-unread-dot \{[^}]*position: absolute;/, "marker badges sit on the rail button corner");
+	// Card 4D: .chat-failed-dot joins the rail corner-badge selector list (same absolute positioning).
+	assert.match(css, /\.rail-chat \.chat-attention-dot, \.rail-chat \.chat-working-dot, \.rail-chat \.chat-unread-dot, \.rail-chat \.chat-failed-dot \{[^}]*position: absolute;/, "marker badges sit on the rail button corner");
 	const mobile = css.slice(css.indexOf("@media (max-width: 760px)"));
 	// Card 7B/D2: the mobile rail full-width override is superseded by the chats drawer rule
 	// (its !important width also beats the JS inline 56px width).

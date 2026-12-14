@@ -14,7 +14,9 @@ const js = readFileSync(join(root, "public/app.js"), "utf8");
 const panel = html.slice(html.indexOf('<section data-panel="folders"'), html.indexOf('<section class="settings-panel" data-panel="about"'));
 
 test("the folder settings are grouped into the six labeled sections in order", () => {
-	const headings = [...panel.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1]);
+	// Card 4A deliberate flip: #wsagentscount now lives inside the Rules h3, so that heading's
+	// leading text ends with the space before the count span; trim captures the label itself.
+	const headings = [...panel.matchAll(/<h3[^>]*>(.*?)<\/h3>/gs)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
 	assert.deepEqual(headings, [
 		"Model and limits",
 		"Tools and access",
@@ -31,7 +33,7 @@ test("the folder settings are grouped into the six labeled sections in order", (
 
 test("every control app.js uses for the Folders panel exists exactly once", () => {
 	const ids = [
-		"wsfolderselect", "wsfolderbody", "wsfolderempty", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking",
+		"wsfoldernav", "wsfolderbody", "wsfolderempty", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking", // wsfolderselect removed by Card 4C (per-folder nav buttons in #wsfoldernav)
 		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsscope", "wsinternet", "wspushallow",
 		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsuploadform", "wsupload",
 		"wsuploadmsg", "wsuploaddir", "wsrename", "wsrenamemsg", "wsrenamehint", "wsnewname", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
@@ -50,7 +52,10 @@ test("each control sits in its own section", () => {
 	for (const id of ["wsmcp", "wsvoice", "wsscope", "wsinternet", "wspushallow"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
 	const rules = slice("Rules — AGENTS.md", "Files — upload");
 	assert.match(rules, /id="wsagents"/);
-	assert.match(rules, /id="wsagentscount"/, "the character/word count sits at the bottom of the Rules box");
+	// Card 4A deliberate flip (was: count at the bottom of the Rules box): #wsagentscount moved
+	// into the Rules heading, keeping the exact substring "Rules — AGENTS.md in this folder".
+	assert.match(rules, /Rules — AGENTS\.md in this folder\s*<span id="wsagentscount"/, "the character/word count sits in the Rules heading");
+	assert.ok(rules.includes("Rules — AGENTS.md in this folder"), "the pinned heading substring is intact");
 	assert.doesNotMatch(rules, /maxlength/, "the AGENTS.md textarea has no maxlength (limit removed)");
 	const files = panel.slice(panel.indexOf("Files — upload"));
 	for (const id of ["wsupload", "wsuploaddir"]) assert.match(files, new RegExp(`id="${id}"`), `#${id} in Files`);

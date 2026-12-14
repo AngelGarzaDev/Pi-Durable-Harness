@@ -9,12 +9,16 @@ import { DELEGATE_EXTENSION, createDelegateTools, type DelegateToolOptions } fro
 export { DELEGATE_CANCEL_TOOL_NAME, DELEGATE_EXTENSION, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, delegateOffStub } from "./tool.js";
 export type { DelegateToolOptions } from "./tool.js";
 
-export function delegateExtension(options: DelegateToolOptions = {}) {
-	const bundle = createDelegateTools(options);
+/** Install a pre-built delegate bundle (so the caller keeps its limiter counts, e.g. harness.ts). */
+export function delegateExtensionFromBundle(bundle: ReturnType<typeof createDelegateTools>) {
 	return defineExtension({
 		name: DELEGATE_EXTENSION,
 		tools: bundle.tools,
 		tasks: bundle.tasks,
 		sections: [{ key: "delegation", render: () => DELEGATION_GUIDANCE }],
 	});
+}
+
+export function delegateExtension(options: DelegateToolOptions = {}) {
+	return delegateExtensionFromBundle(createDelegateTools(options));
 }
