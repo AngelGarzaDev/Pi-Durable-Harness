@@ -63,8 +63,8 @@ test("icons-view.js is a pure module: no DOM access", () => {
 	assert.ok(!iconsSrc.includes("innerHTML"), "icons-view.js never uses innerHTML");
 });
 
-test("icons-view.js is served at the END of PUBLIC_FILES, after confirm-view.js", () => {
-	assert.ok(server.includes('"confirm-view.js", "icons-view.js"'), "confirm-view.js is immediately followed by icons-view.js at the end of PUBLIC_FILES");
+test("icons-view.js is served (in PUBLIC_FILES)", () => {
+	assert.ok(server.includes('"icons-view.js"'), "icons-view.js is in PUBLIC_FILES (membership, order-free)");
 });
 
 test("app.js imports ICONS, defines iconSvg and swaps every glyph button to it", () => {

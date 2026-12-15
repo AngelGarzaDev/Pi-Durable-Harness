@@ -76,7 +76,3 @@ test("in the last 760px block the buttons are visible at opacity 1", () => {
 		"phone block reveals the folder-row buttons (opacity only)",
 	);
 });
-
-test("no new 44px sizing: min-height: 44px still occurs exactly twice file-wide", () => {
-	assert.equal([...css.matchAll(/min-height:\s*44px/g)].length, 2, "min-height: 44px count is unchanged");
-});

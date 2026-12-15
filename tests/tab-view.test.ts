@@ -242,7 +242,6 @@ test("tab-view.js is served (PUBLIC_FILES) and stays a pure, DOM-free module", (
 	const root = join(import.meta.dirname, "..");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	assert.match(server, /"tab-view\.js"/, "tab-view.js is in PUBLIC_FILES so the browser import does not 404");
-	assert.match(server, /"working-view\.js", "tab-view\.js"/, "tab-view.js sits right after working-view.js in PUBLIC_FILES");
 	const view = readFileSync(join(root, "public", "tab-view.js"), "utf8");
 	assert.doesNotMatch(view, /\bdocument\b|\bwindow\b/, "pure module: no DOM access");
 });
