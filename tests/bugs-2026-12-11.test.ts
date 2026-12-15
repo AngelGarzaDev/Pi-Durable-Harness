@@ -66,7 +66,11 @@ test("BUG-08: upload pipes the request into the size limiter (no stream/pipeline
 
 test("BUG-10: one socket's messages are handled serially and stale watch callbacks are dropped", () => {
 	assert.match(server, /messageQueue = messageQueue\.then\(\(\) => handleMessage\(raw\)\)/);
-	assert.match(server, /String\(active\.id\) !== String\(conv\.id\)/);
+	// Arch C3b flip: the per-socket stale-watch guard collapsed into the shared registry's
+	// generation guard (late callbacks dropped; behaviourally pinned in
+	// tests/shared-chat-watch.test.ts), plus the start adapter's stopped flag in server.ts.
+	assert.match(server, /sharedChatWatches\.acquire\(/);
+	assert.match(server, /if \(stopped\) return;/);
 });
 
 test("BUG-13: a missing provider stays undefined so callers can fall back", () => {

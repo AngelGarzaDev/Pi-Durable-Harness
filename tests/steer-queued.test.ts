@@ -529,7 +529,9 @@ test("server queued-steer-now handler resubmits the full server-side text as a s
 	const end = server.indexOf('msg.type === "abort"', start);
 	assert.ok(end > start, "the handler branch ends before the abort branch");
 	const segment = server.slice(start, end);
-	assert.match(segment, /queuedSteerNowText\(queuedMessages\(watch\?\.value\.docs\), msg\.id\)/, "the resubmitted text comes from the server-side queued list");
+	// Arch C3b flip: the queued list now comes from the shared watch entry's current docs
+	// (currentDocs()) instead of the removed per-socket watch variable; same server-side list.
+	assert.match(segment, /queuedSteerNowText\(queuedMessages\(currentDocs\(\)\), msg\.id\)/, "the resubmitted text comes from the server-side queued list");
 	assert.match(segment, /abortSubmission\(msg\.id as unknown as SubmissionId, context, active\.id\)/, "the withdrawal is scoped to the open chat");
 	assert.match(segment, /result !== "aborted"/, "only an aborted withdrawal resubmits; settled/not_found is a no-op");
 	assert.match(segment, /whenBusy: "steer"/, "the resubmit is a steer");
