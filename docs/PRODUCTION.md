@@ -57,13 +57,20 @@ Notes:
 
 - Set `PDW_DOMAIN` in the env file to a public hostname that resolves to this host (Caddy obtains
   and renews a Let's Encrypt certificate for it; the default `localhost` name uses Caddy's internal
-  CA instead). Ports 80/443 must be reachable for issuance and renewal.
+  CA instead). Unset or empty, `PDW_DOMAIN` defaults to `localhost`. Ports 80/443 must be reachable
+  for issuance and renewal.
 - Set `TRUST_PROXY=1` and `SECURE_COOKIES=1` in the same env file, so the app keys its login rate
   limits on Caddy's `X-Forwarded-For` and marks the session cookie `Secure`. Leave both off when
   the profile is not in use.
-- With the https profile, `APP_BIND=127.0.0.1` is required — the app port (8787) must not be published
-  to the LAN, or a client can reach the app directly, bypassing Caddy. Also set
-  `TRUSTED_PROXY_CIDRS` to Caddy's edge-network IP/CIDR: `X-Forwarded-For` is trusted only from those
-  peers (empty = socket-IP bucket for everyone, never a spoofable per-header bucket).
-- Start with `--profile https` (or `COMPOSE_PROFILES=https` in the env file). Ports follow
-  `APP_BIND` (`PDW_HTTP_PORT`/`PDW_HTTPS_PORT` override 80/443).
+- With the https profile, `APP_BIND=127.0.0.1` is required for the app port only — the app port
+  (8787) must not be published beyond loopback, or a client can reach the app directly, bypassing
+  Caddy. Caddy's 80/443 follow `PDW_PUBLIC_BIND` instead (default `0.0.0.0`;
+  `PDW_HTTP_PORT`/`PDW_HTTPS_PORT` override the 80/443 ports), independent of `APP_BIND`, so the
+  loopback app bind does not make Caddy loopback-only. Migration note: users who previously pinned
+  Caddy via a specific `APP_BIND` IP must now set `PDW_PUBLIC_BIND` to that IP, or Caddy binds
+  `0.0.0.0`.
+- Set `TRUSTED_PROXY_CIDRS` to Caddy's exact edge-network IP (`/32` preferred): `X-Forwarded-For`
+  is trusted only from those peers (empty = socket-IP bucket for everyone, never a spoofable
+  per-header bucket). Avoid the whole edge subnet — it includes the bridge gateway, so a
+  docker-proxy peer could spoof `X-Forwarded-For` if 8787 were exposed.
+- Start with `--profile https` (or `COMPOSE_PROFILES=https` in the env file).

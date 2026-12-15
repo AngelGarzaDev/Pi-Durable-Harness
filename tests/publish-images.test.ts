@@ -78,7 +78,10 @@ test("Report 3 bugs 4+5: caddy receives PDW_DOMAIN and the app receives TRUSTED_
 	const caddyAt = compose.indexOf("\n  caddy:");
 	assert.ok(caddyAt > 0, "caddy service exists");
 	const caddy = compose.slice(caddyAt);
-	assert.match(caddy, /environment:\s+PDW_DOMAIN: "\$\{PDW_DOMAIN:-[}]"/, "Caddyfile's {$PDW_DOMAIN} comes from the caddy service environment (bug 4)");
+	assert.match(caddy, /environment:\s+PDW_DOMAIN: "\$\{PDW_DOMAIN:-localhost\}"/, "Caddyfile's {$PDW_DOMAIN} comes from the caddy service environment, defaulting to localhost when unset or empty (bugs 4+C)");
+	assert.match(caddy, /"\$\{PDW_PUBLIC_BIND:-0\.0\.0\.0\}:\$\{PDW_HTTP_PORT:-80\}:80"/, "Caddy port 80 follows PDW_PUBLIC_BIND, not APP_BIND (bug B)");
+	assert.match(caddy, /"\$\{PDW_PUBLIC_BIND:-0\.0\.0\.0\}:\$\{PDW_HTTPS_PORT:-443\}:443"/, "Caddy port 443 follows PDW_PUBLIC_BIND, not APP_BIND (bug B)");
+	assert.doesNotMatch(caddy, /APP_BIND/, "the caddy slice must not use APP_BIND (bug B)");
 	assert.match(compose, /TRUSTED_PROXY_CIDRS: "\$\{TRUSTED_PROXY_CIDRS:-[}]"/, "app environment passes TRUSTED_PROXY_CIDRS through (bug 5)");
 	assert.match(compose, /APP_BIND=127\.0\.0\.1 is required/, "the https comment states the loopback bind requirement");
 	assert.match(compose, /TRUSTED_PROXY_CIDRS must list Caddy's edge-network IP/, "the https comment states the trusted-proxy requirement");
