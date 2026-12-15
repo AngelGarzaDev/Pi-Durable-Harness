@@ -1456,7 +1456,7 @@ function renderChats(chats, granted, pinned) {
 	}
 	for (const section of sections) {
 		const sectionHead = document.createElement("div");
-		sectionHead.className = "section-head";
+		sectionHead.className = "section-head overline";
 		sectionHead.textContent = `${section.label} · ${section.count}`;
 		chatList.appendChild(sectionHead);
 		for (const group of section.groups) {
@@ -1521,7 +1521,7 @@ function renderChats(chats, granted, pinned) {
 				plus.className = "folder-plus";
 				const gear = document.createElement("button");
 				gear.type = "button";
-				gear.className = "folder-plus folder-gear";
+				gear.className = "folder-plus";
 				gear.append(iconSvg("gear"));
 				gear.title = "Settings for /workspace/" + group.folder;
 				gear.setAttribute("aria-label", "Settings for " + group.folder);

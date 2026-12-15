@@ -35,7 +35,7 @@ test("Settings nav items are ghost buttons; the active one is the sidebar accent
 
 test("panel titles read as titles; subheads keep the quiet uppercase eyebrow style", () => {
 	assert.match(css, /\.settings-panel h3 \{ font-size: var\(--fs-base\); font-weight: 600; color: var\(--text\);/);
-	assert.match(css, /\.settings-panel h4 \{ font-size: var\(--fs-xs\); font-weight: 600; letter-spacing: \.08em; text-transform: uppercase; color: var\(--muted\);/);
+	assert.match(css, /\.settings-panel h4 \{ margin: 1\.1rem 0 \.4rem; \}/, "PR8-1: h4 keeps only its margin; the eyebrow declarations now come from .overline on the h4 elements");
 });
 
 test("form rows do not hover-highlight, checkboxes are switches in both places, and labels align in two columns", () => {

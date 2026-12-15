@@ -41,10 +41,10 @@ button:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--
 button:focus-visible { outline: none; box-shadow: var(--focus); }
 button:disabled { opacity: .5; cursor: default; }
 button.linkish { background: none; border: 0; color: inherit; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
-button.linkish:hover { color: var(--text); background: none; }
+button.linkish:hover:not(:disabled) { color: var(--text); background: none; }
 /* Shared button parts (PR2-2): .btn mirrors the base button rule above, with no size
    declaration, so element/ID rules that set a size keep winning. Variants mirror their
-   source rules (#new/.settings-form submit, #top .ghost, #wsdelete) the same way. */
+   source rules (#new/.settings-form submit, #top .ghost) the same way. */
 .btn { background: var(--btn); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .4rem .8rem; cursor: pointer; transition: background .15s, border-color .15s, opacity .15s; }
 .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
@@ -72,9 +72,10 @@ button.linkish:hover { color: var(--text); background: none; }
 #notifybar[hidden] { display: none; }
 #notifybar button { padding: .3rem .6rem; font-size: var(--fs-sm); }
 #new { width: 100%; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+#new svg { width: 1rem; height: 1rem; vertical-align: -.15em; }
 #new:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
 #chatlist { display: flex; flex-direction: column; gap: 2px; margin-top: .5rem; flex: 1; min-height: 0; overflow-y: auto; }
-.section-head { color: var(--faint); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: .4rem .5rem .3rem; margin-top: .3rem; }
+.section-head { color: var(--faint); padding: .4rem .5rem .3rem; margin-top: .3rem; }
 #sidefoot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--line); padding: .6rem .15rem 0; }
 #sidefoot #globalbtn { display: inline-flex; align-items: center; gap: .4rem; }
 #sidefoot svg { width: 1rem; height: 1rem; flex: none; }
@@ -145,7 +146,7 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 .settings-panel { max-width: 35rem; padding-bottom: .25rem; }
 .settings-panel h3 { font-size: var(--fs-base); font-weight: 600; color: var(--text); margin: .1rem 0 .35rem; }
 .settings-panel h3:not(:first-child) { margin-top: 1.3rem; padding-top: 1.05rem; border-top: 1px solid var(--line); }
-.settings-panel h4 { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 1.1rem 0 .4rem; }
+.settings-panel h4 { margin: 1.1rem 0 .4rem; }
 .settings-panel .hint { font-size: var(--fs-secondary); line-height: 1.5; margin: 0 0 .8rem; }
 .settings-panel p { line-height: 1.5; }
 .settings-panel a { color: var(--accent); text-underline-offset: 2px; }
@@ -210,7 +211,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); } /* literal: scrim */
 #confirmdlg[data-danger="true"] #confirmok { background: var(--error-bg); color: var(--error-fg); border-color: var(--stop-border); }
 #globaldlg > .settings-head, #globaldlg > .settings-intro { flex: 0 0 auto; }
 dialog h2 { font-size: var(--fs-heading); margin: 0 0 .75rem; }
-#wsdelete { color: var(--err); border-color: var(--delete-border); }
 #wsfooter { position: sticky; bottom: -1rem; margin: 1rem -1rem -1rem; padding: .75rem 1rem; background: var(--surface); border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 #wsfooter .muted { font-size: var(--fs-secondary); }
 /* Card 4B: sticky dirty emphasis on the folder footer (tokens only). */
@@ -233,6 +233,7 @@ dialog h2 { font-size: var(--fs-heading); margin: 0 0 .75rem; }
 .ws-section fieldset legend { font-weight: 600; padding: 0 .25rem; }
 .ws-check, .ws-panel .ws-section > label[title] { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--line); }
 .ws-check input, .ws-panel .ws-section > label[title] input { margin-top: .25rem; }
+.ws-panel .ws-check input.switch{margin-top:.25rem}
 .ws-check .muted { font-size: var(--fs-secondary); }
 .wsmcp-row { display: flex; gap: .4rem; align-items: center; padding: .2rem 0; }
 #aboutpanel ul { padding-left: 1.2rem; }
@@ -265,7 +266,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--surface
 #chats button.chat.chat-main { color: var(--muted); font-size: var(--fs-secondary); } /* the main chat is a quiet fallback, kept out of the way */
 #chats button.chat.active { background: var(--accent-tint); border-color: transparent; color: var(--text); }
 #chats button.chat-more { display: block; width: 100%; text-align: left; padding: .3rem .6rem; border: 0; background: none; color: var(--muted); font-size: var(--fs-sm); }
-#chats button.chat-more:hover { color: var(--text); background: var(--ghost-hover); }
+#chats button.chat-more:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); }
 
 /* resize handle between the chats bar and the main column: drag, or focus and use the arrow keys */
 #chatsplit { flex: 0 0 6px; width: 6px; cursor: col-resize; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 0; position: relative; touch-action: none; }
@@ -351,7 +352,6 @@ body.focus-mode #main { --col: 64rem; }
 .usage-value { font-weight: 600; text-align: right; }
 /* checkboxes in the panel are drawn as switches (shared rule with the Settings forms, above) */
 #instrform { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
-#instrform > label { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 #instrtext { width: 100%; min-height: 12rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 #instrtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 #instrform .row { display: flex; align-items: center; gap: .5rem; }
@@ -359,7 +359,6 @@ body.focus-mode #main { --col: 64rem; }
 #instrmsg { font-size: var(--fs-sm); }
 /* Schedules (PLAN SE1): the form reuses the panel's .opt rows; the list is quiet hairline rows. */
 #schedform { display: flex; flex-direction: column; gap: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
-#schedform > label { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 #schedtext { width: 100%; min-height: 2.5rem; resize: vertical; padding: .45rem .55rem; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 #schedtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 #schedform .row { display: flex; align-items: center; gap: .5rem; }
@@ -495,12 +494,11 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .form-status[data-tone="ok"] { color: var(--ok); }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: var(--fs-sm); line-height: normal; max-height: 14rem; overflow: auto; background: var(--push-bg); padding: .4rem .6rem; border-radius: var(--radius); }
-.question,.card,.card-question,.card-push,.card-queued { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .7rem .9rem; margin: .5rem 0; }
+.question,.card-question,.card-push,.card-queued { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .7rem .9rem; margin: .5rem 0; }
 .question.done { opacity: .55; }
 .queued-card { opacity: .85; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }
 .queued-actions { display: flex; gap: .35rem; margin-top: .45rem; }
-.queued-delete, .queued-steer-now, .queued-deliver-now { padding: .2rem .55rem; font-size: var(--fs-sm); }
 /* Running subagents above the composer: quiet indented lines under the open chat, like forked
    chats indented under their parent in the sidebar (#chats button.chat.child) — no card box.
    The indent icon is » (SUBAGENT_ICON in delegate-view.js), different from the fork ↳. */
@@ -508,8 +506,6 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .subagent-line { display: flex; align-items: flex-start; gap: .45rem; padding-left: 1.5rem; margin: .15rem 0; color: var(--muted); font-size: var(--fs-secondary); }
 .subagent-icon { flex: 0 0 auto; }
 .subagent-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
-.subagent-open { flex: 0 0 auto; padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: var(--fs-sm); }
-.subagent-open:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
 .tool-open-sub { flex: 0 0 auto; padding: .05rem .4rem; font-size: var(--fs-xs); }
 .question-text { font-weight: 600; margin-bottom: .2rem; }
 .question-hint, .question-note { color: var(--question-hint); font-size: .85em; }
@@ -576,7 +572,7 @@ body.busy #sendlabel { display: inline; }
 .attachwrap { position: relative; display: inline-flex; }
 .attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); } /* literal: scrim (shadow) */
 #f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: var(--radius-sm); border-color: transparent; background: none; text-align: left; white-space: nowrap; }
-#f .attachmenu button:hover { background: var(--ghost-hover); }
+#f .attachmenu button:hover:not(:disabled) { background: var(--ghost-hover); }
 #convo[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 #f .voicebtn.recording { background: var(--recording-bg); color: var(--recording-fg); border-color: transparent; }
 html:not(.voice-on) #audiomsg, html:not(.tts-on) .speakbtn { display: none; }
@@ -634,7 +630,7 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   #actions { margin-bottom: calc(.7rem + env(safe-area-inset-bottom)); }
   #top .ghost, #chatsbtn, #chatsclose, #chatsearch, #newfolder, #new, #notifybar button,
   #chats button.chat, #chats button.folder, #chats button.chat-more,
-  #chats button.folder-pin, #chats button.folder-gear, #chats button.folder-plus,
+  #chats button.folder-pin, #chats button.folder-plus,
   #sidefoot #globalbtn, #f button, .chips .chip, #dock button, .settings-nav button:not(.linkish),
   .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
   .settings-form button, .settings-form input:not([type="checkbox"]), .settings-form select,

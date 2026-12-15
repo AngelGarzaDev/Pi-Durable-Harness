@@ -60,7 +60,6 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		"#chats button.folder",
 		"#chats button.chat-more",
 		"#chats button.folder-pin",
-		"#chats button.folder-gear",
 		"#sidefoot #globalbtn",
 		"#f button",
 		".chips .chip",
@@ -131,7 +130,7 @@ test("the chats drawer toggle and close exist once, in the right places (7B mark
 	const btnAt = html.indexOf('id="chatsbtn"');
 	const crumbAt = html.indexOf('id="crumb"');
 	assert.ok(topAt >= 0 && btnAt > topAt && crumbAt > btnAt, "#chatsbtn is the first control in #top, before #crumb");
-	assert.match(html, /<button type="button" id="chatsbtn" class="ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"\/><\/svg><\/button>/);
+	assert.match(html, /<button type="button" id="chatsbtn" class="ghost btn-ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"\/><\/svg><\/button>/);
 	const brand = html.slice(html.indexOf('id="brandrow"'), html.indexOf('id="chatsearch"'));
 	assert.ok(brand.includes('id="chatsclose"'), "#chatsclose sits in the brand row inside #chats");
 });

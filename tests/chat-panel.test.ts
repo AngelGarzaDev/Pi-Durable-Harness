@@ -30,8 +30,8 @@ test("the chat panel is a body-level aside after #main with four tabs and its he
 	for (const id of ["crumb", "modelchip", "ctxring", "ringfill", "ctxpcttext", "chatpanelbtn", "workingelapsed", "usagelist", "branchchat", "deletechat"]) {
 		assert.ok(html.includes(`id="${id}"`), `#${id} is in the shell`);
 	}
-	assert.match(html, /<button type="button" id="modelchip" class="ghost chipbtn" hidden>/, "the model chip starts hidden");
-	assert.ok(html.includes('<button type="button" id="branchchat" disabled>Branch this chat</button>'), "the footer Branch starts disabled");
+	assert.match(html, /<button type="button" id="modelchip" class="ghost chipbtn btn-ghost" hidden>/, "the model chip starts hidden (PR8-1 appends btn-ghost)");
+	assert.ok(html.includes('<button type="button" id="branchchat" class="btn" disabled>Branch this chat</button>'), "the footer Branch starts disabled (PR8-1 appends btn)");
 	assert.ok(html.includes('<button type="button" id="deletechat" class="btn btn-danger" hidden>Delete chat</button>'), "the footer Delete starts hidden");
 	assert.ok(html.includes('<span id="workingelapsed" aria-hidden="true"></span>'), "the elapsed span is aria-hidden inside #working");
 });

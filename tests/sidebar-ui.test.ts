@@ -70,7 +70,7 @@ test("the sidebar CSS is 272px wide with the chat list as its scrolling child an
 	assert.match(css, /#brandname \{[^}]*font-weight: 600;/, "#brandname is semibold");
 	assert.match(css, /#sidefoot \{[^}]*border-top: 1px solid var\(--line\);/, "#sidefoot is ruled off from the list");
 	assert.match(css, /#sideversion \{[^}]*color: var\(--faint\);/, "#sideversion is faint small text");
-	assert.match(css, /\.section-head \{[^}]*color: var\(--faint\);[^}]*font-size: var\(--fs-xs\);/, ".section-head is a muted small heading for the Pinned/Folders sections");
+	assert.match(css, /\.section-head \{ color: var\(--faint\); padding: \.4rem \.5rem \.3rem; margin-top: \.3rem; \}/, "PR8-1: .section-head keeps faint colour + padding/margin; size/weight/tracking/uppercase now come from .overline");
 });
 
 test("the brand dot mirrors the header status dot colours per data-state", () => {
@@ -97,7 +97,7 @@ test("waiting dots are amber, not accent blue, and still pulse", () => {
 test("app.js wires the sidebar: picker options, sections, search, Ctrl+K, brand dot and footer version (part 2)", () => {
 	assert.match(appJs, /from "\.\/sidebar-view\.js"/, "app.js imports the sidebar-view helpers");
 	for (const name of ["sidebarSections", "filterSidebarGroups", "folderOptions", "firstMatchId", "NEW_FOLDER_OPTION"]) assert.ok(appJs.includes(name), `app.js uses ${name}`);
-	assert.ok(appJs.includes('sectionHead.className = "section-head"'), "renderChats emits section heads");
+	assert.ok(appJs.includes('sectionHead.className = "section-head overline"'), "renderChats emits section heads with overline (PR8-1)");
 	assert.ok(appJs.includes('"No chats match"'), "renderChats shows the no-match line while searching");
 	assert.ok(appJs.includes("pickerOptions.some"), "picker rebuild preserves a still-valid selection");
 	assert.ok(appJs.includes("brandDot.dataset.state"), "setStatus mirrors the dot state onto the brand dot");

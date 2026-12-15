@@ -9,7 +9,7 @@
   <div id="brandrow"><span id="branddot" data-state="off"></span><span id="brandname">Pi Durable</span><button type="button" id="railbtn" class="ghost btn-ghost" aria-pressed="false" title="Collapse chats bar to a rail" aria-label="Collapse chats bar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><button type="button" id="chatsclose" class="ghost btn-ghost">Close</button></div>
   <input id="chatsearch" type="search" placeholder="Search chats" aria-label="Search chats">
   <select id="newfolder" aria-label="Folder for new chat"></select>
-  <button type="button" id="new">+ New chat</button>
+  <button type="button" id="new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> New chat</button>
   <div id="newmsg" class="muted form-status" data-tone="info" role="status"></div>
   <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow browser notifications</button><button type="button" id="notifynotnow">Not now</button></div>
   <button type="button" id="railnew" class="ghost btn-ghost" title="Expand the chats bar" aria-label="Expand the chats bar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -21,21 +21,21 @@
 </aside>
 <div id="chatsplit" role="separator" aria-orientation="vertical" aria-label="Resize chats bar" aria-controls="chats" aria-valuemin="192" aria-valuemax="512" aria-valuenow="272" tabindex="0" title="Drag to resize the chats bar. Arrow keys also work."></div>
 <div id="main">
-  <div id="updatebar" hidden>A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload">Reload</button></div>
+  <div id="updatebar" hidden>A newer version of Pi Durable is running. Reload to update. <button type="button" id="updatereload" class="btn">Reload</button></div>
   <div id="top">
-    <button type="button" id="chatsbtn" class="ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <button type="button" id="chatsbtn" class="ghost btn-ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <span id="crumb" class="crumb" title=""></span>
     <h1 id="title">Pi Durable</h1>
     <span id="status" data-state="off" role="status">connecting…</span>
-    <button type="button" id="modelchip" class="ghost chipbtn" hidden></button>
-    <button type="button" id="ctxring" class="ghost ringbtn" hidden aria-label="Context usage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="9"></circle><circle id="ringfill" class="ring-fill" cx="12" cy="12" r="9"></circle></svg><span id="ctxpcttext"></span></button>
-    <button type="button" id="chatpanelbtn" class="ghost" aria-expanded="false" aria-controls="chatpanel">Chat panel</button>
-    <button type="button" id="focusbtn" class="ghost" aria-pressed="false" title="Focus mode: hide the chats bar and this header, leaving just the open chat (Ctrl+. toggles it)">Focus</button>
+    <button type="button" id="modelchip" class="ghost chipbtn btn-ghost" hidden></button>
+    <button type="button" id="ctxring" class="ghost ringbtn btn-ghost" hidden aria-label="Context usage"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="9"></circle><circle id="ringfill" class="ring-fill" cx="12" cy="12" r="9"></circle></svg><span id="ctxpcttext"></span></button>
+    <button type="button" id="chatpanelbtn" class="ghost btn-ghost" aria-expanded="false" aria-controls="chatpanel">Chat panel</button>
+    <button type="button" id="focusbtn" class="ghost btn-ghost" aria-pressed="false" title="Focus mode: hide the chats bar and this header, leaving just the open chat (Ctrl+. toggles it)">Focus</button>
   </div>
   <dialog id="globaldlg" class="settings-dlg" aria-labelledby="globaldlg-title">
   <div class="settings-head">
     <h2 id="globaldlg-title">Settings</h2>
-    <span class="settings-head-actions"><button id="unlockchip" type="button" aria-expanded="false">Locked</button> <button type="button" id="globalclose">Close</button></span>
+    <span class="settings-head-actions"><button id="unlockchip" type="button" aria-expanded="false">Locked</button> <button type="button" id="globalclose" class="btn">Close</button></span>
   </div>
   <p class="muted settings-intro">These apply to every chat.</p>
   <section id="unlockbar" class="unlockbar" aria-live="polite" hidden>
@@ -102,8 +102,8 @@
         <div id="voicenew" hidden class="newkey">
           <p>New key. Copy it into Home Assistant now; it is not shown again.</p>
           <input id="voicekey" readonly size="60" aria-label="New Home Assistant key">
-          <button type="button" id="voicecopy">Copy</button>
-          <button type="button" id="voicehide">Done</button>
+          <button type="button" id="voicecopy" class="btn">Copy</button>
+          <button type="button" id="voicehide" class="btn">Done</button>
         </div>
       </section>
       <section class="settings-panel" data-panel="ai" hidden>
@@ -115,7 +115,7 @@
             <div class="row">
               <input id="keyinput" type="password" autocomplete="off" placeholder="sk-ant-… (stored in this app's data)" aria-label="Provider key">
               <button type="submit">Save key</button>
-              <button type="button" id="keyclear" title="Remove the key entered here. The Docker secret, if any, is used again.">Remove browser key</button>
+              <button type="button" id="keyclear" class="btn" title="Remove the key entered here. The Docker secret, if any, is used again.">Remove browser key</button>
             </div>
             <span id="keymsg" class="muted form-status" data-tone="info" role="status"></span>
           </fieldset>
@@ -142,8 +142,8 @@
           <div id="portalkeybox">
             <p>Public key (install in <code>~/.ssh/authorized_keys</code> on each host): <code id="portalpub"></code></p>
             <p class="muted">Fingerprint: <code id="portalfp"></code></p>
-            <button type="button" id="portalkeygen">Create key</button>
-            <button type="button" id="portalreplace" hidden>Replace key…</button>
+            <button type="button" id="portalkeygen" class="btn">Create key</button>
+            <button type="button" id="portalreplace" class="btn" hidden>Replace key…</button>
           </div>
           <form id="portalscanform" class="settings-form">
             <div class="row">
@@ -164,7 +164,7 @@
             </form>
           </div>
         </fieldset>
-        <h4>Hosts</h4>
+        <h4 class="overline">Hosts</h4>
         <ul id="portalhosts" class="item-list"></ul>
         <p id="portalmsg" class="muted form-status" data-tone="info" role="status"></p>
         <pre id="portaltestout" hidden></pre>
@@ -186,7 +186,7 @@
             </div>
             <div class="row">
               <button type="submit" id="mcpsubmit" title="Local programs run inside the runner, which has no credentials. Remote URLs are reached from the app.">Add server</button>
-              <button type="button" id="mcpcancel" hidden>Cancel edit</button>
+              <button type="button" id="mcpcancel" class="btn" hidden>Cancel edit</button>
               <span id="mcpmsg" class="muted form-status" data-tone="info" role="status"></span>
             </div>
           </form>
@@ -198,7 +198,7 @@
         <fieldset data-gated disabled class="gated-box">
           <ul id="secretslist" class="item-list"></ul>
           <div id="grantsbox" hidden>
-            <h4>Folder access to github_repo_token</h4>
+            <h4 class="overline">Folder access to github_repo_token</h4>
             <p class="muted hint">Off by default. A folder can use the token only when its box is ticked: the git push and GitHub read tools refuse otherwise.</p>
             <ul id="grantlist" class="item-list"></ul>
           </div>
@@ -274,7 +274,7 @@
         <h3>About Pi Durable</h3>
         <p>Pi Durable web is a single-user browser chat for Claude, built on Pi Durable (<code>@earendil-works/pi-durable</code>).</p>
         <p id="appversion" class="muted"></p>
-        <h4>Code attributions</h4>
+        <h4 class="overline">Code attributions</h4>
         <ul id="attributions">
           <li><strong>billion-context</strong> by ranxianglei, MIT License. Source of the context folding tools (compress, decompress, search_context, acp_status). <a href="https://github.com/ranxianglei/billion-context" rel="noopener">github.com/ranxianglei/billion-context</a>. Licence text: <code>THIRD_PARTY/billion-context-LICENSE</code>.</li>
           <li><strong>marked</strong> 18.2.1 by MarkedJS (and Christopher Jeffrey), MIT License. Renders markdown in answers. <a href="https://github.com/markedjs/marked" rel="noopener">github.com/markedjs/marked</a>.</li>
@@ -301,7 +301,7 @@
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden role="status"></div>
   <div id="toast" class="toast" role="status" aria-live="polite" data-tone="info" hidden></div>
-  <button type="button" class="uploadcancel" hidden>Cancel upload</button>
+  <button type="button" class="uploadcancel btn" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><button type="button" id="workingtext" aria-expanded="false" aria-controls="workingdetail" disabled></button><span id="workingelapsed" aria-hidden="true"></span></div>
   <pre id="workingdetail" hidden tabindex="0"></pre>
   <div id="dock" hidden>
@@ -344,7 +344,7 @@
 <aside id="chatpanel" hidden aria-label="Chat panel">
   <div class="chatpanel-head">
     <span class="chatpanel-title">Chat panel</span>
-    <button type="button" id="chatpanelclose" aria-label="Close chat panel">Close</button>
+    <button type="button" id="chatpanelclose" class="btn" aria-label="Close chat panel">Close</button>
   </div>
   <nav class="chatpanel-tabs" aria-label="Chat panel sections" role="tablist">
     <button type="button" role="tab" data-chattab="options" class="active" aria-selected="true" id="chattab-options" aria-controls="chatpanel-options">Options</button>
@@ -354,7 +354,7 @@
   </nav>
   <section data-chatpanel="options" role="tabpanel" id="chatpanel-options" aria-labelledby="chattab-options">
     <p id="foldernote" class="muted"></p>
-    <button type="button" id="openfoldersettings">Folder settings</button>
+    <button type="button" id="openfoldersettings" class="btn">Folder settings</button>
     <div class="opts">
       <div class="opt-title overline">Answers</div>
       <label class="opt" title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
@@ -403,7 +403,7 @@
   </section>
   <section data-chatpanel="instructions" role="tabpanel" hidden id="chatpanel-instructions" aria-labelledby="chattab-instructions">
     <form id="instrform">
-      <label for="instrtext">Instructions for this chat</label>
+      <label class="overline" for="instrtext">Instructions for this chat</label>
       <textarea id="instrtext" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
       <div class="row"><button type="submit" class="btn btn-primary">Save instructions</button> <span id="instrmsg" class="muted form-status" data-tone="info" role="status"></span></div>
     </form>
@@ -411,18 +411,18 @@
   <section data-chatpanel="schedules" role="tabpanel" hidden id="chatpanel-schedules" aria-labelledby="chattab-schedules">
     <div class="opt-title overline">Schedules for this chat</div>
     <form id="schedform" title="Send this prompt to this chat on a schedule. It lands as your message; a busy chat queues it.">
-      <label for="schedtext">Prompt</label>
+      <label class="overline" for="schedtext">Prompt</label>
       <textarea id="schedtext" rows="2" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Prompt to send on each run"></textarea>
-      <label class="opt"><span>Repeats</span>
+      <label class="opt overline"><span>Repeats</span>
         <select id="schedkind">
           <option value="every">Every interval</option>
           <option value="daily">Daily at…</option>
           <option value="weekly">Weekly on…</option>
         </select>
       </label>
-      <label class="opt" id="sched-every-row"><span>Every</span><span><input id="schedminutes" type="number" min="1" step="1" value="60" style="width:4.5rem"> minutes</span></label>
-      <label class="opt sched-when-row" hidden><span>At</span><input id="schedtime" type="time" value="09:00"></label>
-      <label class="opt sched-when-row" hidden><span>Time zone</span><input id="schedtz" type="text" placeholder="Europe/London" autocomplete="off"></label>
+      <label class="opt overline" id="sched-every-row"><span>Every</span><span><input id="schedminutes" type="number" min="1" step="1" value="60" style="width:4.5rem"> minutes</span></label>
+      <label class="opt sched-when-row overline" hidden><span>At</span><input id="schedtime" type="time" value="09:00"></label>
+      <label class="opt sched-when-row overline" hidden><span>Time zone</span><input id="schedtz" type="text" placeholder="Europe/London" autocomplete="off"></label>
       <div class="opt sched-wd-row" hidden><span>Days</span><span class="sched-wd">
         <label><input type="checkbox" class="schedwd" value="1">Mon</label><label><input type="checkbox" class="schedwd" value="2">Tue</label><label><input type="checkbox" class="schedwd" value="3">Wed</label><label><input type="checkbox" class="schedwd" value="4">Thu</label><label><input type="checkbox" class="schedwd" value="5">Fri</label><label><input type="checkbox" class="schedwd" value="6">Sat</label><label><input type="checkbox" class="schedwd" value="7">Sun</label>
       </span></div>
@@ -434,7 +434,7 @@
     <div id="usagelist"></div>
   </section>
   <div class="chatpanel-foot">
-    <button type="button" id="branchchat" disabled>Branch this chat</button>
+    <button type="button" id="branchchat" class="btn" disabled>Branch this chat</button>
     <button type="button" id="deletechat" class="btn btn-danger" hidden>Delete chat</button>
   </div>
 </aside>
