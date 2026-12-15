@@ -140,6 +140,57 @@ curl -s http://127.0.0.1:8787/healthz      # prints: ok
   the host in the panel (the name must match the app's host list).
 - Clearing a folder's defaults (saving an empty set) returns it to the global default, which is all servers on.
 
+## Unreleased: retiring legacy chat-state files (Arch B6)
+
+B3–B5 moved per-chat state (titles, models, folders, and the other chat-state kinds) from JSON
+files and `settings.json` sections into `chat-state.sqlite`. Retirement deletes those legacy sources.
+It is env-gated and inert until you opt in: merged B6 code alone changes nothing at boot.
+
+Prerequisites:
+
+- B5+ is deployed and has actually been used — real restarts, chat deletes and folder renames
+  observed working in the UI, not just a green `/healthz`. Post-migration DB writes are the norm
+  by then; retirement accounts for them, but soak first.
+- Take a volume backup (`app-data`) before you start, as always.
+
+Procedure:
+
+1. Stop the stack.
+2. Set `PDW_RETIRE_CHAT_STATE_LEGACY=1` in the deploy env (compose env / updater env, wherever
+   the app container picks up its environment).
+3. Start the stack. Confirm the log line `chat-state-retire: done` (or `chat-state-retire: resumed` if an earlier attempt crashed after committing — that means retirement finished recovering; still do the spot-checks below) and that `/healthz` answers `ok`. If the log instead shows `chat-state-retire: aborted`, nothing was deleted and the legacy files/keys are intact: read the reasons in the log line, fix the cause (usually a missing backup or migrated meta), and retry with the flag still set.
+4. Spot-check in the UI: chat titles, per-chat models, folder assignments, hidden chats and
+   voice chats all still look right.
+5. Unset the flag at the next deploy. Harmless if left on (a later boot just resumes/finds
+   nothing to do), but unset it so retirement stays a deliberate one-time act.
+
+What it does: verifies every `migrated:<kind>` meta is present, takes `.bak-phase3` backups (once-only,
+never overwriting) of `settings.json`, the 7 legacy files and `reviews.json`, plus a fresh `settings.json.bak-preretire`,
+then strips the 8 per-chat keys from `settings.json` (preserving every global, including `maxSubagents`) and unlinks
+the 7 legacy files plus `reviews.json`. Afterwards manual edits to those legacy files are no longer picked up — folder
+assignment (like all per-chat state) is DB-only.
+
+Rollback (before you delete the backups):
+
+1. Stop the stack.
+2. Delete `chat-state.sqlite` and any `-journal`/`-wal`/`-shm` sidecars.
+3. Restore each `.bak-phase3` over its file — `settings.json.bak-preretire` for `settings.json`, and the
+   `.bak-phase3` for each of `reviews.json`, `chats.json`, `chat-instructions.json`, `hidden-chats.json`,
+   `chat-activity.json`, `subagent-parents.json`, `chat-folders.json` and `voice-chats.json`.
+4. Start the pre-B6 binary. Writes made into `chat-state.sqlite` since migration are lost —
+   that is the rollback cost. Keep the backups until the restored stack is verified, then
+   delete them.
+
+Version truth table:
+
+| Binary | Reads | Legacy files |
+|---|---|---|
+| pre-B3, legacy intact | legacy files (sqlite ignored; post-migration DB writes invisible) | the live state |
+| B3+ | DB | ignored |
+| pre-B3, after retirement | legacy remnants (per-chat state empty/defaults, globals intact; sqlite orphaned) | retired away |
+
+Never downgrade past B3 without restoring the backups first (rollback above).
+
 ## Restoring a .bak-phase3 backup
 
 Before the Phase 3 startup migration or the secret import rewrites a data file, the app copies the

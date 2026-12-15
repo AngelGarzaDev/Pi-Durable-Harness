@@ -84,12 +84,14 @@ test("BUG-14: voice chats load through a guarded loader, not a bare parse at sta
 	assert.match(server, /= loadVoiceChats\(config\.dataDir, backend\)/);
 });
 
-test("Arch B4c ordering: backend opens+migrates before migrateFolderlessChats, chatFolders load before openHarness", () => {
+test("Arch B4c/B6b ordering: backend < migrateFolderlessChats < retire < chatFolders < openHarness", () => {
 	const backendAt = server.indexOf("sharedChatStateBackend(config.dataDir)");
 	const migrateAt = server.indexOf("migrateFolderlessChats(");
+	const retireAt = server.indexOf("retireChatStateLegacy(config.dataDir");
 	const foldersAt = server.indexOf("const chatFolders");
 	const openAt = server.indexOf("await openHarness(");
 	assert.ok(backendAt > 0 && migrateAt > backendAt, "backend is opened+migrated before folder-migration runs (Option B)");
+	assert.ok(retireAt > migrateAt && foldersAt > retireAt, "B6b: retirement runs only after folder-migration consumed raw candidates, before chatFolders load");
 	assert.ok(foldersAt > migrateAt && openAt > foldersAt, "chatFolders load after migration but before openHarness (BUG-19)");
 });
 

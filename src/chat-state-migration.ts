@@ -34,6 +34,16 @@ export const LEGACY_FILES = [
 	"voice-chats.json",
 ] as const;
 
+// Kinds actually migrated by this process on each backend instance (Arch B6b):
+// recorded only after a kind's transaction commits, never for skipped kinds.
+// The B6 retire strict tier keys off this — strict count equality can only
+// hold for a kind this very instance migrated this boot.
+const migratedInProcess = new WeakMap<ChatStateBackend, Set<ChatStateKind>>();
+
+export function wasMigratedInProcess(backend: ChatStateBackend, kind: ChatStateKind): boolean {
+	return migratedInProcess.get(backend)?.has(kind) === true;
+}
+
 export interface ChatStateMigrationSummary {
 	// Rows inserted per kind this run (0 for skipped kinds).
 	migrated: Record<ChatStateKind, number>;
@@ -200,6 +210,14 @@ export function migrateChatState(dataDir: string, backend: ChatStateBackend): Ch
 			backend.setMeta(metaKey, "1");
 			backend.setMeta(`migrated:${kind}:count`, String(effectiveSize));
 		});
+		// Record only after the transaction returns successfully (never inside
+		// the callback, never for skipped kinds above).
+		let kinds = migratedInProcess.get(backend);
+		if (kinds === undefined) {
+			kinds = new Set<ChatStateKind>();
+			migratedInProcess.set(backend, kinds);
+		}
+		kinds.add(kind);
 		migrated[kind] = cleaned.entries.size;
 		dropped[kind] = cleaned.dropped;
 		console.log("chat-state-migration: kind=" + kind + " rows=" + cleaned.entries.size + " dropped=" + cleaned.dropped);

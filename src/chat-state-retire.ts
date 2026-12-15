@@ -1,6 +1,5 @@
-// Arch B6a (docs/PLAN.md B6) — legacy retirement for chat state, UNWIRED.
-// No server/shared caller yet (B6b wires this after migrateFolderlessChats,
-// env-gated). This module verifies the SQLite migration before deleting the
+// Arch B6a/B6b (docs/PLAN.md B6) — legacy retirement for chat state.
+// Wired in src/server.ts after migrateFolderlessChats, env-gated (B6b). This module verifies the SQLite migration before deleting the
 // legacy sources, backs every source up, commits the retired:chatState meta
 // as the commit point, then strips the 8 settings.json section keys and
 // unlinks the legacy files. A later call with the retired meta present resumes
@@ -9,7 +8,7 @@
 import { constants, copyFileSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { CHAT_STATE_KINDS, type ChatStateBackend } from "./chat-state-db.js";
-import { LEGACY_FILES, cleanedForKind } from "./chat-state-migration.js";
+import { LEGACY_FILES, cleanedForKind, wasMigratedInProcess } from "./chat-state-migration.js";
 import { backupOnce } from "./phase3-backup.js";
 import { readSettingsFile, writeSettingsFile } from "./settings.js";
 
@@ -78,13 +77,18 @@ export function retireChatStateLegacy(dataDir: string, backend: ChatStateBackend
 		}
 		if (missingReasons.length > 0) return { status: "aborted", reasons: missingReasons };
 
-		// (d) Verify counts. STRICT tier (migrated:<kind>:count present): the DB
+		// (d) Verify counts. STRICT tier (migrated:<kind>:count present AND this
+		// process migrated this kind on this backend instance this boot): the DB
 		// size must equal the migrated effective count — supersets allowed for
 		// chatFolders/hiddenChats, whose DB rows legitimately grow after
 		// migration (folder assignment, soft-hide tombstones) — and every
 		// effective cleaned legacy entry must be present and JSON-equal in the
-		// DB. ADVISORY tier (no count meta, e.g. migrated before B6a): log and
-		// never abort. Any strict failure aborts before backups/commit.
+		// DB. Strict equality only holds that way: on a later post-soak boot the
+		// DB has legitimately diverged (writes/deletes since migration), so a
+		// new backend instance that did not migrate this boot is ADVISORY tier
+		// (the retire env flag is the operator attestation): log and never abort. ADVISORY also applies to kinds
+		// migrated before B6a (no count meta). Any strict failure aborts before
+		// backups/commit.
 		const settings = readSettingsFile(dataDir);
 		const strictReasons: string[] = [];
 		for (const kind of CHAT_STATE_KINDS) {
@@ -92,7 +96,7 @@ export function retireChatStateLegacy(dataDir: string, backend: ChatStateBackend
 			const eff = new Map<string, unknown>([...cleaned.entries].filter(([, value]) => value !== null));
 			const db = backend.loadKind(kind);
 			const countMeta = backend.getMeta(`migrated:${kind}:count`);
-			if (countMeta === undefined) {
+			if (countMeta === undefined || !wasMigratedInProcess(backend, kind)) {
 				console.log(`chat-state-retire: kind=${kind} db=${db.size} legacy=${eff.size} (advisory)`);
 				continue;
 			}

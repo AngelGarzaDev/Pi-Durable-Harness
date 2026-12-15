@@ -11,7 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHAT_STATE_KINDS, chatStateDbPath, openChatStateBackend, type ChatStateBackend, type ChatStateKind } from "../src/chat-state-db.ts";
-import { migrateChatState } from "../src/chat-state-migration.ts";
+import { migrateChatState, wasMigratedInProcess } from "../src/chat-state-migration.ts";
 import { migrateFolderlessChats } from "../src/folder-migration.ts";
 import { retireChatStateLegacy } from "../src/chat-state-retire.ts";
 
@@ -335,5 +335,44 @@ test("strict tier: a DB row deleted after migration aborts before backups and de
 		}
 	} finally {
 		backend.close();
+	}
+});
+
+test("cross-instance: reopened backend that did not migrate this boot retires advisory, not strict", () => {
+	const { workspaceRoot, dataDir } = layout();
+	writeFixture(dataDir, workspaceRoot);
+
+	// Backend A migrates every kind, then closes. The WeakMap records A (the
+	// variable stays reachable below, so the entry survives the close).
+	const backendA = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		migrateChatState(dataDir, backendA);
+	} finally {
+		backendA.close();
+	}
+
+	// Backend B is a fresh instance on the same DB file in the same process.
+	// It migrated nothing this boot (meta is present, so migrate would skip
+	// anyway — retire is called directly, as a post-soak server boot would).
+	const backendB = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		assert.equal(wasMigratedInProcess(backendA, "titles"), true, "A migrated titles this process");
+		assert.equal(wasMigratedInProcess(backendB, "titles"), false, "B migrated nothing this process");
+		// Tamper via B: delete one seeded titles row, so the strict tier WOULD
+		// abort (db size != migrated:titles:count, entry missing) if it applied.
+		assert.equal(backendB.loadKind("titles").get("1"), "First", "seeded titles row present pre-tamper");
+		backendB.put("titles", "1", null);
+		// Advisory path: retire proceeds, legacy files are gone, done.
+		assert.deepEqual(retireChatStateLegacy(dataDir, backendB, { enabled: true }), { status: "done" });
+		for (const name of [...LEGACY_FILES_7, "reviews.json"]) {
+			assert.equal(existsSync(join(dataDir, name)), false, name + " unlinked by advisory retire");
+		}
+		const settings = readSettings(dataDir);
+		assert.equal("chatModels" in settings, false, "advisory retire still strips settings keys");
+		assert.equal(settings.maxSubagents, 7, "globals preserved by advisory retire");
+		assert.equal(wasMigratedInProcess(backendA, "titles"), true, "A still recorded after B's retire");
+		assert.equal(wasMigratedInProcess(backendB, "titles"), false, "B still recorded nothing after its retire");
+	} finally {
+		backendB.close();
 	}
 });
