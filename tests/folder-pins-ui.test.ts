@@ -73,8 +73,10 @@ test("folder rows show a grab cursor and a drop target style alongside the pin C
 
 test("the server pin/order handlers accept folders chats actually use, including Unfiled chat-<id>", () => {
 	// knownFolders()/chatUsesFolder deliberately excludes unfiled folders as workspace-dialog
-	// targets, so pinning must not gate on it — the handlers derive the used set from chatList.
-	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"\) \{[\s\S]{0,600}chatList\(\)/);
-	assert.match(server, /const used = new Set\(\(await chatList\(\)\)\.chats\.map\(\(c\) => c\.folder\)\)/);
-	assert.match(server, /msg\.type === "folder-order"\) \{[\s\S]{0,600}chatList\(\)/);
+	// targets, so pinning must not gate on it — the handlers derive the used set from the
+	// visible chats. Pin flip (Arch C C1): the used set now comes from the sync chatRows()
+	// helper instead of a first await chatList(), so each handler sends chatList only once.
+	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"\) \{[\s\S]{0,600}chatRows\(\)/);
+	assert.match(server, /const used = new Set\(chatRows\(\)\.map\(\(c\) => c\.folder\)\)/);
+	assert.match(server, /msg\.type === "folder-order"\) \{[\s\S]{0,600}chatRows\(\)/);
 });

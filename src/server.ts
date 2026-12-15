@@ -22,6 +22,7 @@ import { KeepGoingSettings } from "./keep-going-hook.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { ChatStateStore } from "./chat-state.js";
+import { ConversationIndex } from "./conversation-index.js";
 import { closeSharedChatStateBackend, sharedChatStateBackend } from "./chat-state-shared.js";
 import { retireChatStateLegacy } from "./chat-state-retire.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
@@ -257,6 +258,11 @@ const thinking = new ThinkingSettings(config.dataDir, backend);
 const keepGoing = new KeepGoingSettings(config.dataDir, backend);
 const billionContext = new BillionContextSettings(config.dataDir, backend);
 const delegates = new DelegateSettings(config.dataDir, backend);
+// Conversation index (Arch C C1): filled once at the startup-prune site below and kept
+// current at the creation seams, so chatList() never rescans the harness. Declared BEFORE
+// openHarness like the settings above, because the registerChildFolder closure can fire
+// while openHarness resumes chats (TDZ otherwise). Fill replaces its contents wholesale.
+const conversationIndex = new ConversationIndex();
 const { harness, root, models, settings: initialSettings, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
@@ -268,6 +274,11 @@ const { harness, root, models, settings: initialSettings, delegateCounts, contex
 		}
 		recordSubagentParent(subagentParents, childId, parentId, agent);
 		saveSubagentParents(config.dataDir, subagentParents, backend);
+		// Index the delegate child as task-owned (it was created with task ownership, so its
+		// ConversationRecord.owner is set and it has no fork parent; the spawning chat above is
+		// the subagent parent, not a record parent). The startup fill later in this module
+		// replaces this with the scanned record when the closure fires during harness resume.
+		conversationIndex.add({ id: Number(childId), parentId: null, taskOwned: true });
 		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
@@ -498,6 +509,7 @@ async function voiceChatFor(folder: string): Promise<Conversation> {
 		if (conv) return conv;
 	}
 	const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+	conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 	titles[String(conv.id)] = "Voice";
 	saveTitles(config.dataDir, titles, backend);
 	chatFolders[String(conv.id)] = folder;
@@ -724,7 +736,13 @@ let chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
 // no onChildCreated resume race) and fail-open. The keep-set is every known conversation id —
 // hidden and task-owned chats included — so only hard-gone ids drop. Saves only when changed.
 try {
-	const known = new Set((await allConversations()).map((r) => String(r.id)));
+	// Arch C C1: the same scan that builds the prune keep-set also fills the conversation
+	// index (harness records translated by the index: parent.conversationId -> parentId,
+	// owner present -> taskOwned). This is the one startup scan; chatList() reads the index
+	// from here on and the creation seams keep it current, so no per-call scan remains.
+	const scanned = await allConversations();
+	conversationIndex.fillFromRecords(scanned);
+	const known = new Set(scanned.map((r) => String(r.id)));
 	const activityChanged = pruneChatActivity(chatActivity, known);
 	const parentsChanged = pruneSubagentParents(subagentParents, known);
 	if (activityChanged) {
@@ -778,20 +796,49 @@ workingTracker = new WorkingTracker(
 	{ onIdle: (id) => stampActivity(id) },
 );
 
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
-	// Task-owned delegate children (owner set) stay out of the sidebar but remain openable by id (D7).
-	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)) && r.owner === undefined);
-	await workingTracker.refresh(records.map((r) => r.id));
+// Visible-id key of the last workingTracker.refresh() this server issued, plus the id set
+// it covered. WorkingTracker exposes no coverage probe (label() returns null for both a
+// tracked-idle chat and an untracked one), so the server tracks the last-refreshed set
+// itself: chatList() refreshes only when the visible key changes or some visible id was
+// not in the last-refreshed set (the starvation guard — a newly indexed chat can never be
+// skipped just because the key happened to match some earlier state).
+let lastWorkingRefreshKey: string | undefined;
+let lastWorkingRefreshIds = new Set<number>();
+
+// Sidebar rows derived synchronously from the conversation index: identity from the index,
+// title/folder/activity/working/failed from the existing in-memory maps at read time (no
+// index mutation on rename/stamp/submit-title). No scan and no tracker refresh here —
+// chatList() refreshes (gated) before calling this, and the folder-order/pin handlers use
+// it directly for their used-folder set so they send chatList only once.
+function chatRows(): { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[] {
 	const failedById = workingTracker.failedMap();
-	const chats = records.map((r) => ({
-		id: r.id,
-		title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
-		parentId: r.parent?.conversationId,
-		folder: folderOf(r.id),
-		working: workingTracker.label(r.id),
-		updatedAt: chatActivity[String(r.id)] ?? null,
-		failed: failedById[String(r.id)] ?? null,
-	}));
+	// Task-owned delegate children stay out of the sidebar but remain openable by id (D7).
+	return conversationIndex.all()
+		.filter((r) => !hiddenChats.has(String(r.id)) && !r.taskOwned)
+		.map((r) => ({
+			id: r.id,
+			title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
+			parentId: r.parentId ?? undefined,
+			folder: folderOf(r.id),
+			working: workingTracker.label(r.id),
+			updatedAt: chatActivity[String(r.id)] ?? null,
+			failed: failedById[String(r.id)] ?? null,
+		}));
+}
+
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
+	const visibleIds = conversationIndex.all()
+		.filter((r) => !hiddenChats.has(String(r.id)) && !r.taskOwned)
+		.map((r) => r.id);
+	const key = visibleIds.join(",");
+	if (lastWorkingRefreshKey !== key || visibleIds.some((id) => !lastWorkingRefreshIds.has(id))) {
+		await workingTracker.refresh(visibleIds);
+		lastWorkingRefreshKey = key;
+		lastWorkingRefreshIds = new Set(visibleIds);
+	}
+	const chats = chatRows();
+	// Fresh disk read every call, kept deliberately (small, fail-closed): the harness reads
+	// grants from disk on every enforcement check, so caching the badge alone would desync.
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
 	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id, attention: workingTracker.attentionMap() };
@@ -1106,6 +1153,9 @@ function removeSchedulesFor(chatIds: Set<string>): void {
 // in-memory maps, so a removed id cannot resurrect.
 function pruneChatMapsFor(chatIds: Set<string>): void {
 	if (chatIds.size === 0) return;
+	// Arch C C1: tombstone the deleted ids in the conversation index too, so a late add
+	// cannot resurrect them here; both delete handlers (chat + folder) funnel through here.
+	for (const id of chatIds) conversationIndex.tombstone(Number(id));
 	chatState.forget(chatIds);
 	const activityChanged = removeChatActivity(chatActivity, chatIds);
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
@@ -1381,6 +1431,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "fork") {
 				// Branch: a new chat with the history up to and including entryId, then switch to it.
 				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
+				conversationIndex.add({ id: fork.id, parentId: active.id, taskOwned: false });
 				stampActivity(fork.id);
 				titles[String(fork.id)] = `Branch of ${titles[String(active.id)] ?? "Main chat"}`.slice(0, 80);
 				saveTitles(config.dataDir, titles, backend);
@@ -1419,6 +1470,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				}
 				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+				conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 				stampActivity(conv.id);
 				titles[String(conv.id)] = "Chat";
 				saveTitles(config.dataDir, titles, backend);
@@ -1454,12 +1506,22 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				removeSchedulesFor(new Set([id]));
 				pruneChatMapsFor(new Set([String(id)]));
 				if (String(active.id) === id) {
-					const visible = (await allConversations()).map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
+					// Index query with the old scan predicate preserved exactly: every indexed chat
+					// (task-owned children included) except hidden ones, numeric ascending. The
+					// just-deleted chat is already hidden and tombstoned out of the index above.
+					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
 					const next = nextVisibleChat(visible, id);
 					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) await openChat(target);
-					else {
+					if (target) {
+						// The chosen fallback came from the index itself; re-add its own record
+						// (idempotent) rather than guessed defaults, which could clobber its
+						// fork parent or task-owned flag.
+						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
+						if (chosen) conversationIndex.add(chosen);
+						await openChat(target);
+					} else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 						titles[String(conv.id)] = "Chat";
 						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
@@ -1576,7 +1638,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// Drag reorder: save the whole visible folder order (only folders a chat actually uses,
 				// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
 				// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
-				const used = new Set((await chatList()).chats.map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
+				const used = new Set(chatRows().map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
 				folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
 				saveFolderPins(config.dataDir, folderPins);
 				send(await chatList());
@@ -1585,7 +1647,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// folders (pinned by their real name, labelled "Unfiled" in the sidebar), which
 				// chatUsesFolder/knownFolders deliberately excludes as workspace-dialog targets.
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const used = new Set((await chatList()).chats.map((c) => c.folder));
+				const used = new Set(chatRows().map((c) => c.folder));
 				if (!folder || !used.has(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				if (msg.type === "folder-pin") folderPins = pinnedSet(folderPins, folder, msg.pinned === true);
 				else if (folderPins.includes(folder)) folderPins = pinnedMove(folderPins, folder, msg.dir === -1 ? -1 : 1);
@@ -1642,12 +1704,18 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				folderRules.forgetLegacy(folder);
 				auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
 				if (plan.chatIds.includes(String(active.id))) {
-					const visible = (await allConversations()).map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
+					// Same index query/predicate as the chat-delete fallback above (task-owned
+					// included, hidden excluded, ascending); folder chats are hidden+tombstoned already.
+					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
 					const next = nextVisibleChat(visible, String(active.id));
 					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) await openChat(target);
-					else {
+					if (target) {
+						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
+						if (chosen) conversationIndex.add(chosen);
+						await openChat(target);
+					} else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 						titles[String(conv.id)] = "Chat";
 						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
