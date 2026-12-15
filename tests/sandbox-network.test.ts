@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { sandboxArgv, sandboxArgvForDir, bridgeScript, EGRESS_SANDBOX_DIR } from "../runner/sandbox.js";
 import { egressServer, startEgressRelay } from "../runner/egress.js";
 
-const EGRESS = { socketDir: "/tmp/pdw-egress-x", node: "/usr/local/bin/node" };
+const EGRESS = { socketDir: "/tmp/pdw-egress-x", node: process.execPath };
 
 test("every sandboxed command runs in its own network namespace", () => {
 	const argv = sandboxArgvForDir("/ws/alpha", "/bin/sh", ["-c", "true"], "bwrap");
@@ -51,7 +51,7 @@ test("an orchestrator is sandboxed too (Phase 2): whole-workspace bind, internet
 });
 
 test("bridge script: starts the local bridge, waits for it, then runs the command", () => {
-	const s = bridgeScript("/usr/local/bin/node");
+	const s = bridgeScript(process.execPath);
 	assert.match(s, /listen\(3128,"127\.0\.0\.1"\)/);
 	assert.match(s, /\/run\/pdw-egress\/proxy\.sock/);
 	assert.match(s, /exec "\$0" "\$@"$/);

@@ -9,9 +9,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { freePort } from "./helpers/free-port.ts";
 import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
-const PORT = 19500 + Math.floor(Math.random() * 400);
+const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "e".repeat(40);
 let child: ChildProcess;
@@ -35,6 +36,17 @@ function start(): Promise<ChildProcess> {
 		proc.stdout!.on("data", (d) => { out += d; if (out.includes("listening")) resolve(proc); });
 		proc.stderr!.on("data", (d) => { out += d; });
 		proc.on("exit", () => reject(new Error("server exited: " + out)));
+	});
+}
+
+// Waits for a killed child to actually exit (releasing its port/SQLite) before a same-port
+// respawn, instead of a fixed sleep that may be too short on a loaded CI runner. Resolves
+// immediately if the child already exited; fails if it never exits within 10s.
+async function waitForExit(proc: ChildProcess): Promise<void> {
+	if (proc.exitCode !== null || proc.signalCode !== null) return;
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error("server child did not exit within 10s after kill()")), 10_000);
+		proc.once("exit", () => { clearTimeout(timer); resolve(); });
 	});
 }
 
@@ -113,7 +125,7 @@ test("Stop (abort) persists an explicitStops marker row for the open chat in the
 test("the marker is still set after a server restart", async () => {
 	ws.close();
 	child.kill();
-	await new Promise((r) => setTimeout(r, 300));
+	await waitForExit(child);
 	messages = [];
 	child = await start();
 	await connect();
