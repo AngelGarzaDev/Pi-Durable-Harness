@@ -1,6 +1,7 @@
 // MCP servers for the chat. Stdio servers run in the runner (POST /v1/mcp/*); http servers are reached from here.
 // Each server becomes one pi-durable extension named mcp:<server>, with tools named mcp__<server>__<tool>.
-// Exposure: "direct" (default) offers the tools to the model; "hidden" keeps them callable by programs only.
+// Exposure: "direct" (default) offers the tools to the model; "hidden" keeps them callable by programs only;
+// "deferred" offers them only after the model loads them with tool_search (see src/harness.ts).
 import { McpClient, StdioTransport, StreamableHttpTransport, toLlmContent, type McpServerConfig, type Tool } from "@earendil-works/pi-mcp";
 import { defineExtension, defineTool, type Registry } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
@@ -36,7 +37,7 @@ function sshSchema(input: unknown): Record<string, unknown> {
 }
 // Model tool names are limited to 64 characters: mcp__<server>__<tool>.
 const MAX_TOOL_NAME = 64;
-export type ServerStatus = { name: string; kind: "stdio" | "http" | "builtin" | "ssh"; state: ServerState; toolCount: number; error?: string; exposure: "direct" | "hidden"; description?: string };
+export type ServerStatus = { name: string; kind: "stdio" | "http" | "builtin" | "ssh"; state: ServerState; toolCount: number; error?: string; exposure: "direct" | "hidden" | "deferred"; description?: string };
 
 type Live = {
 	entry: McpEntry;
@@ -136,7 +137,7 @@ export class McpManager {
 
 	private async startOne(entry: McpEntry): Promise<void> {
 		await this.stopOne(entry.name);
-		const exposure = entry.config.exposure === "hidden" ? "hidden" : "direct";
+		const exposure = entry.config.exposure === "hidden" ? "hidden" : entry.config.exposure === "deferred" ? "deferred" : "direct";
 		const kind = "command" in entry.config ? "stdio" : "http";
 		const status: ServerStatus = { name: entry.name, kind, state: "connecting", toolCount: 0, exposure, description: entry.config.description };
 		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${entry.name}`, tools: [] }) };
@@ -278,12 +279,13 @@ export class McpManager {
 		return reply.tools ?? [];
 	}
 
-	private toolFor(server: string, tool: Tool, exposure: "direct" | "hidden", live: Live) {
+	private toolFor(server: string, tool: Tool, exposure: "direct" | "hidden" | "deferred", live: Live) {
 		return defineTool({
 			name: `mcp__${server}__${tool.name}`,
 			description: tool.description ?? "",
 			parameters: unsafe<Record<string, unknown>>((tool.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>),
 			callers: exposure === "hidden" ? ["tools"] : ["model"],
+			...(exposure === "deferred" ? { deferred: true as const } : {}),
 			execute: async (args: Record<string, unknown>) => {
 				try {
 					if (live.status.kind === "stdio") {
