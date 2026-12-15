@@ -9,6 +9,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { freePort } from "./helpers/free-port.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+
+// B4c flip: saved-state checks read a fresh backend connection, not chat-folders.json.
+function backendFoldersFresh(dir: string): Record<string, string> {
+	const backend = openChatStateBackend(chatStateDbPath(dir));
+	try {
+		return Object.fromEntries(backend.loadKind("chatFolders")) as Record<string, string>;
+	} finally {
+		backend.close();
+	}
+}
 
 const APP_PORT = await freePort();
 const RUNNER_PORT = await freePort();
@@ -135,9 +146,10 @@ test("a name taken on the runner (but by no chat) is refused and saved state is 
 	const reply = await ask({ type: "folder-rename", folder: "notes", newFolder: "stray" }, "error");
 	assert.match(reply.message, /Could not rename/);
 	assert.equal(existsSync(join(workspace, "notes")), true);
-	const saved = readFileSync(join(dataDir, "chat-folders.json"), "utf8");
-	assert.match(saved, /"notes"/);
-	assert.doesNotMatch(saved, /stray/);
+	// B4c flip: was a chat-folders.json text assert; now fresh backend values.
+	const saved = backendFoldersFresh(dataDir);
+	assert.ok(Object.values(saved).includes("notes"));
+	assert.equal(Object.values(saved).includes("stray"), false);
 });
 
 test("rename without re-auth moves the files, repoints the chats and follows through", { skip: SKIP_SANDBOX }, async () => {
@@ -150,7 +162,8 @@ test("rename without re-auth moves the files, repoints the chats and follows thr
 	const chats = list.chats as { id: number; folder: string }[];
 	assert.ok(chats.some((c) => c.folder === "journal"), "a visible chat now sits in journal");
 	assert.equal(chats.some((c) => c.folder === "notes"), false, "no chat left in notes");
-	const saved = JSON.parse(readFileSync(join(dataDir, "chat-folders.json"), "utf8")) as Record<string, string>;
+	// B4c flip: was a chat-folders.json parse assert; now fresh backend rows.
+	const saved = backendFoldersFresh(dataDir);
 	assert.ok(Object.values(saved).includes("journal"));
 	assert.equal(Object.values(saved).includes("notes"), false);
 	// The other folder and its chat are untouched.

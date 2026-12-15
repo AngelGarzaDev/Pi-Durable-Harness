@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrateFolderlessChats } from "../src/folder-migration.js";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.js";
 
 function layout() {
 	const root = mkdtempSync(join(tmpdir(), "pdw-folder-migration-"));
@@ -32,20 +33,44 @@ function put(workspaceRoot: string, name: string, text: string): void {
 	writeFileSync(path, text);
 }
 
+// B4c flip: call sites pass a shared backend in (open+migrate on first use, before any
+// folder-migration write) and close it in finally; chatFolders now live in that backend.
+function migrate(workspaceRoot: string, dataDir: string) {
+	const backend = sharedChatStateBackend(dataDir);
+	try {
+		return migrateFolderlessChats({ workspaceRoot, dataDir, backend });
+	} finally {
+		closeSharedChatStateBackend(dataDir);
+	}
+}
+
+// B4c flip: read the migrated folder map from the backend kind, not chat-folders.json.
+function backendFolders(dataDir: string): Record<string, string> {
+	const backend = sharedChatStateBackend(dataDir);
+	try {
+		return Object.fromEntries(backend.loadKind("chatFolders")) as Record<string, string>;
+	} finally {
+		closeSharedChatStateBackend(dataDir);
+	}
+}
+
 test("(a) a folderless chat's private folder moves to chat-<id>, map written, contents preserved", () => {
 	const { workspaceRoot, dataDir } = layout();
 	writeJson(join(dataDir, "chat-folders.json"), { "7": "pdw-chat-7" });
+	const legacyBefore = readFileSync(join(dataDir, "chat-folders.json"), "utf8");
 	put(workspaceRoot, "pdw-chat-7/hello.txt", "hello\n");
 	put(workspaceRoot, "pdw-chat-7/sub/nested.txt", "nested\n");
 
-	const result = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const result = migrate(workspaceRoot, dataDir);
 
 	assert.deepEqual(result.assigned, ["7"]);
 	assert.deepEqual(result.moved, ["7"]);
 	assert.deepEqual(result.adoptIds, ["7"], "the runner-adopt list carries newly assigned numeric chats");
 	assert.equal(result.foldedOverrides, 0);
 	assert.equal(result.notice, true);
-	assert.deepEqual(readJson(join(dataDir, "chat-folders.json")), { "7": "chat-7" });
+	// B4c flip: migrated map is in the backend chatFolders kind; legacy file is unchanged.
+	assert.deepEqual(backendFolders(dataDir), { "7": "chat-7" });
+	assert.equal(readFileSync(join(dataDir, "chat-folders.json"), "utf8"), legacyBefore, "legacy chat-folders.json not rewritten");
 	assert.equal(readFileSync(join(workspaceRoot, "chat-7/hello.txt"), "utf8"), "hello\n");
 	assert.equal(readFileSync(join(workspaceRoot, "chat-7/sub/nested.txt"), "utf8"), "nested\n");
 	assert.equal(existsSync(join(workspaceRoot, "pdw-chat-7")), false, "the private folder is gone");
@@ -54,20 +79,24 @@ test("(a) a folderless chat's private folder moves to chat-<id>, map written, co
 test("(b) a second run is idempotent: nothing assigned, moved or folded, files unchanged", () => {
 	const { workspaceRoot, dataDir } = layout();
 	writeJson(join(dataDir, "chat-folders.json"), { "8": "" });
+	const legacyBefore = readFileSync(join(dataDir, "chat-folders.json"), "utf8");
 	put(workspaceRoot, "pdw-chat-8/data.txt", "data\n");
 
-	const first = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const first = migrate(workspaceRoot, dataDir);
 	assert.equal(first.notice, true);
-	const foldersAfterFirst = readFileSync(join(dataDir, "chat-folders.json"), "utf8");
+	// B4c flip: byte-stability is now backend stability (legacy bytes never move either).
+	const foldersAfterFirst = backendFolders(dataDir);
+	assert.deepEqual(foldersAfterFirst, { "8": "chat-8" });
 	const settingsAfterFirst = readFileSync(join(dataDir, "settings.json"), "utf8");
 
-	const second = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const second = migrate(workspaceRoot, dataDir);
 	assert.deepEqual(second.assigned, []);
 	assert.deepEqual(second.moved, []);
 	assert.deepEqual(second.adoptIds, ["8"], "pre-existing chat-<id> mappings stay on the adopt list so a failed adopt retries");
 	assert.equal(second.foldedOverrides, 0);
 	assert.equal(second.notice, false);
-	assert.equal(readFileSync(join(dataDir, "chat-folders.json"), "utf8"), foldersAfterFirst);
+	assert.deepEqual(backendFolders(dataDir), foldersAfterFirst, "backend chatFolders unchanged on second run");
+	assert.equal(readFileSync(join(dataDir, "chat-folders.json"), "utf8"), legacyBefore, "legacy chat-folders.json unchanged");
 	assert.equal(readFileSync(join(dataDir, "settings.json"), "utf8"), settingsAfterFirst, "the one-time flag is left untouched, not flipped back");
 	assert.equal(readJson(join(dataDir, "settings.json")).phase3FolderNotice, true);
 	assert.equal(readFileSync(join(workspaceRoot, "chat-8/data.txt"), "utf8"), "data\n");
@@ -81,7 +110,7 @@ test("(c) chatInternet overrides fold into workspace-config internet; settings k
 	writeJson(join(dataDir, "workspace-config.json"), { "pdw-chat-9": { maxTurns: 3 }, notes: { maxTurns: 5 } });
 	writeJson(join(dataDir, "settings.json"), { modelId: "big", chatInternet: { "9": { on: true }, "10": { on: false } } });
 
-	const result = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const result = migrate(workspaceRoot, dataDir);
 
 	assert.equal(result.foldedOverrides, 2);
 	assert.equal(result.notice, true);
@@ -93,7 +122,9 @@ test("(c) chatInternet overrides fold into workspace-config internet; settings k
 	assert.equal("chatInternet" in settings, false, "chatInternet is removed entirely");
 	assert.equal(settings.phase3FolderNotice, true);
 	assert.equal(settings.modelId, "big", "other settings are preserved");
-	assert.deepEqual(readJson(join(dataDir, "chat-folders.json")), { "9": "chat-9", "10": "notes" });
+	// B4c flip: migrated map from backend; legacy file keeps its original entries.
+	assert.deepEqual(backendFolders(dataDir), { "9": "chat-9", "10": "notes" });
+	assert.deepEqual(readJson(join(dataDir, "chat-folders.json")), { "9": "pdw-chat-9", "10": "notes" }, "legacy chat-folders.json unchanged");
 });
 
 test("(d) a legacy root grant copies only to migrated folders; real-folder chats unchanged; root gone", () => {
@@ -106,7 +137,7 @@ test("(d) a legacy root grant copies only to migrated folders; real-folder chats
 		unrelated: ["keep"],
 	});
 
-	const result = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const result = migrate(workspaceRoot, dataDir);
 
 	assert.deepEqual(result.assigned, ["11"]);
 	const grants = readJson(join(dataDir, "secret-grants.json"));
@@ -116,7 +147,9 @@ test("(d) a legacy root grant copies only to migrated folders; real-folder chats
 		"chat-11": ["github_repo_token"],
 	});
 	assert.equal("" in grants, false, "the root grant entry is deleted");
-	assert.deepEqual(readJson(join(dataDir, "chat-folders.json")), { "11": "chat-11", "12": "notes" }, "the real-folder chat is unchanged");
+	// B4c flip: migrated map from backend; legacy file keeps its original entries.
+	assert.deepEqual(backendFolders(dataDir), { "11": "chat-11", "12": "notes" }, "the real-folder chat is unchanged");
+	assert.deepEqual(readJson(join(dataDir, "chat-folders.json")), { "11": "pdw-chat-11", "12": "notes" }, "legacy chat-folders.json unchanged");
 });
 
 test("(e) a pdw workspace config (orchestrator/browser) moves to chat-<id> as scope/internet", () => {
@@ -125,7 +158,7 @@ test("(e) a pdw workspace config (orchestrator/browser) moves to chat-<id> as sc
 	put(workspaceRoot, "pdw-chat-13/file.txt", "thirteen\n");
 	writeJson(join(dataDir, "workspace-config.json"), { "pdw-chat-13": { orchestrator: true, browser: true, maxTurns: 7 } });
 
-	const result = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const result = migrate(workspaceRoot, dataDir);
 
 	assert.deepEqual(result.assigned, ["13"]);
 	const configs = readJson(join(dataDir, "workspace-config.json"));
@@ -144,7 +177,7 @@ test("(f) when both pdw and chat dirs exist, entries merge and collisions are pr
 	put(workspaceRoot, "chat-14/shared.txt", "from chat\n");
 	put(workspaceRoot, "chat-14/keep-chat.txt", "chat only\n");
 
-	const result = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const result = migrate(workspaceRoot, dataDir);
 
 	assert.deepEqual(result.assigned, ["14"]);
 	assert.deepEqual(result.moved, ["14"]);
@@ -168,12 +201,16 @@ test(".bak-phase3 backups hold the original bytes of all four files and are neve
 	writeJson(join(dataDir, "settings.json"), { modelId: "big", chatInternet: { "21": { on: true } } });
 	const originals = new Map(files.map((f) => [f, readFileSync(join(dataDir, f), "utf8")]));
 
-	migrateFolderlessChats({ workspaceRoot, dataDir });
+	migrate(workspaceRoot, dataDir);
 
 	for (const f of files) {
 		assert.equal(readFileSync(join(dataDir, f + ".bak-phase3"), "utf8"), originals.get(f), `${f}.bak-phase3 holds the pre-migration bytes`);
-		assert.notEqual(readFileSync(join(dataDir, f), "utf8"), originals.get(f), `${f} itself was rewritten`);
+		// B4c flip: chat-folders.json is no longer rewritten by folder-migration (its backup still
+		// holds the original raw bytes); the migrated map lives in the backend chatFolders kind.
+		if (f === "chat-folders.json") assert.equal(readFileSync(join(dataDir, f), "utf8"), originals.get(f), "chat-folders.json itself is unchanged (B4c: backend-only persist)");
+		else assert.notEqual(readFileSync(join(dataDir, f), "utf8"), originals.get(f), `${f} itself was rewritten`);
 	}
+	assert.deepEqual(backendFolders(dataDir), { "21": "chat-21" }, "migrated folder map persisted in backend, not the legacy file");
 
 	// Mutate every original back into a shape a second run rewrites again; the backups must not move.
 	writeJson(join(dataDir, "chat-folders.json"), { "21": "" });
@@ -182,23 +219,28 @@ test(".bak-phase3 backups hold the original bytes of all four files and are neve
 	writeJson(join(dataDir, "settings.json"), { modelId: "small", chatInternet: { "21": { on: false } } });
 	const secondRunOriginals = new Map(files.map((f) => [f, readFileSync(join(dataDir, f), "utf8")]));
 
-	migrateFolderlessChats({ workspaceRoot, dataDir });
+	migrate(workspaceRoot, dataDir);
 
 	for (const f of files) {
-		assert.notEqual(readFileSync(join(dataDir, f), "utf8"), secondRunOriginals.get(f), `${f} was rewritten by the second run`);
+		// B4c flip: chat-folders.json stays at its second-run seeded bytes (DB wins, no rewrite).
+		if (f === "chat-folders.json") assert.equal(readFileSync(join(dataDir, f), "utf8"), secondRunOriginals.get(f), "chat-folders.json unchanged by second run (B4c)");
+		else assert.notEqual(readFileSync(join(dataDir, f), "utf8"), secondRunOriginals.get(f), `${f} was rewritten by the second run`);
 		assert.equal(readFileSync(join(dataDir, f + ".bak-phase3"), "utf8"), originals.get(f), `${f}.bak-phase3 still holds the first run's original bytes`);
 	}
+	assert.deepEqual(backendFolders(dataDir), { "21": "chat-21" }, "backend chatFolders still holds the migrated map after second run");
 });
 
 test("a chat named only by push-allow.json is assigned its deterministic folder (no dir to move)", () => {
 	const { workspaceRoot, dataDir } = layout();
 	writeJson(join(dataDir, "push-allow.json"), { "15": true });
 
-	const result = migrateFolderlessChats({ workspaceRoot, dataDir });
+	const result = migrate(workspaceRoot, dataDir);
 
 	assert.deepEqual(result.assigned, ["15"]);
 	assert.deepEqual(result.moved, []);
 	assert.equal(result.notice, true);
-	assert.deepEqual(readJson(join(dataDir, "chat-folders.json")), { "15": "chat-15" });
+	// B4c flip: migrated map from backend; no legacy chat-folders.json is created.
+	assert.deepEqual(backendFolders(dataDir), { "15": "chat-15" });
+	assert.equal(existsSync(join(dataDir, "chat-folders.json")), false, "legacy chat-folders.json not created");
 	assert.equal(existsSync(join(workspaceRoot, "chat-15")), false, "no folder is fabricated when there was no private folder");
 });

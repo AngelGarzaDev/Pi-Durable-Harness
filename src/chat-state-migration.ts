@@ -15,8 +15,8 @@ import { loadChatInstructionsLegacy } from "./chat-instructions.js";
 import { loadHiddenChatsLegacy } from "./hidden-chats.js";
 import { loadChatActivityLegacy } from "./chat-activity.js";
 import { loadSubagentParentsLegacy } from "./subagent-parents.js";
-import { loadChatFolders } from "./chat-folder.js";
-import { loadVoiceChats } from "./voice-chats.js";
+import { loadChatFoldersLegacy } from "./chat-folder.js";
+import { loadVoiceChatsLegacy } from "./voice-chats.js";
 import { backupOnce } from "./phase3-backup.js";
 import { readSettingsFile } from "./settings.js";
 
@@ -149,11 +149,11 @@ function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: Record<s
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "subagent-parents.json")), entries.size) };
 		}
 		case "chatFolders": {
-			const entries = new Map<string, unknown>(Object.entries(loadChatFolders(dataDir)));
+			const entries = new Map<string, unknown>(Object.entries(loadChatFoldersLegacy(dataDir)));
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "chat-folders.json")), entries.size) };
 		}
 		case "voiceChats": {
-			const entries = new Map<string, unknown>(Object.entries(loadVoiceChats(join(dataDir, "voice-chats.json"))));
+			const entries = new Map<string, unknown>(Object.entries(loadVoiceChatsLegacy(join(dataDir, "voice-chats.json"))));
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "voice-chats.json")), entries.size) };
 		}
 	}
