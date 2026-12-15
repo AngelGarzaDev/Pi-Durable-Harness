@@ -218,7 +218,7 @@
             <h2 id="wstitle">Workspace</h2>
             <p class="muted">Defaults for every chat in this folder. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
           </div>
-          <form id="wscfgform">
+          <form id="wscfgform" class="settings-form">
             <section class="ws-section" aria-labelledby="wsmodel-h">
               <h3 id="wsmodel-h">Model and limits</h3>
               <p class="muted hint">These override the global Settings for chats in this folder only.</p>
@@ -239,15 +239,15 @@
               <label class="ws-check" title="When on, git_push from every chat in this folder sends non-main branches without an approval card (main always asks; the fast-forward check still runs and each result shows in the transcript). Changing it needs the app token unlocked in Settings first: a locked save that changes it is refused."><input type="checkbox" id="wspushallow" class="switch"> <span>Pushes without asking: every chat in this folder may push non-main branches without asking. Off (default): every push shows an approval card.</span></label>
               <label class="ws-check" title="When on, chats in this folder are offered only the codemode funnel (scripts call tools) instead of every tool directly; takes effect on the next request. Off (default): tools are offered directly, as today."><input type="checkbox" id="wscodemode" class="switch"> <span>Codemode: chats in this folder are offered only the codemode funnel (scripts call tools) instead of every tool directly. Off (default): tools are offered directly.</span></label>
             </section>
-            <div class="row"><button type="submit" class="btn btn-primary">Save defaults</button> <span id="wscfgmsg" class="form-status" data-tone="info"></span></div>
+            <div class="row"><span id="wscfgmsg" class="form-status" data-tone="info"></span></div>
           </form>
-          <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
+          <form id="wsagentsform" class="settings-form ws-section" aria-labelledby="wsrules-h">
             <h3 id="wsrules-h">Rules — AGENTS.md in this folder <span id="wsagentscount" class="muted" aria-live="polite"></span></h3>
             <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count in the heading is only a guide.</p>
             <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
-            <div class="row"><button type="submit" class="btn btn-primary">Save AGENTS.md</button> <span id="wsagentsmsg" class="form-status" data-tone="info"></span></div>
+            <div class="row"><span id="wsagentsmsg" class="form-status" data-tone="info"></span></div>
           </form>
-          <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
+          <form id="wsuploadform" class="settings-form ws-section" aria-labelledby="wsfiles-h">
             <h3 id="wsfiles-h">Files — upload to this workspace</h3>
             <p class="muted">Files are saved in the workspace folder. If a name is taken, it is saved as name-2, name-3 and so on. No size limit per file. A folder keeps its structure inside the workspace folder; files that already exist get the -2 names.</p>
             <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg" class="form-status" data-tone="info"></span></div>

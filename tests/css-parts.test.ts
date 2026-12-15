@@ -61,9 +61,9 @@ test(".btn-danger carries the #wsdelete err colours and the err-hover hover", ()
 	assert.match(css, /^#wsdelete \{ color: var\(--err\); border-color: var\(--delete-border\); \}/m, "the #wsdelete ID rule stays unchanged (additive)");
 });
 
-test("btn btn-primary is applied exactly six times, never on the already-primary buttons", () => {
-	assert.equal(count(html, "btn btn-primary"), 6, "exactly six btn btn-primary applications");
-	for (const text of ["Unlock", "Save defaults", "Save AGENTS.md", "Save instructions", "Add schedule"]) {
+test("btn btn-primary is applied exactly four times, never on the already-primary buttons", () => {
+	assert.equal(count(html, "btn btn-primary"), 4, "exactly four btn btn-primary applications");
+	for (const text of ["Unlock", "Save instructions", "Add schedule"]) {
 		assert.ok(html.includes(`<button type="submit" class="btn btn-primary">${text}</button>`), `${text} submit is primary`);
 	}
 	assert.ok(buttonTag("wsrename").includes('class="btn btn-primary"'), "#wsrename is primary");
