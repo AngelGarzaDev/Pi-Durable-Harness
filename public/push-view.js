@@ -8,11 +8,11 @@ export function pushDecisionMessage(push, approve, allowAlways = false) {
 	return { type: "push-decide", taskId: push.taskId, key: push.key, approve: ok, allowAlways: ok && allowAlways === true };
 }
 
-// The three choices on a push card. "Push and stop asking in this folder" is listed second and says what
+// The three choices on a push card. "Push and turn on Pushes without asking" is listed second and says what
 // it covers: it turns on the folder setting, so every chat in this folder inherits it.
 export const PUSH_CHOICES = [
 	["Push", true, false],
-	["Push and stop asking in this folder", true, true],
+	["Push and turn on Pushes without asking", true, true],
 	["Decline", false, false],
 ];
 

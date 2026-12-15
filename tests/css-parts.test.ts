@@ -76,7 +76,7 @@ test("btn btn-danger is applied exactly twice: #wsdelete and #deletechat; #stop 
 	assert.equal(count(html, "btn btn-danger"), 2, "exactly two btn btn-danger applications");
 	assert.ok(buttonTag("wsdelete").includes('class="btn btn-danger"'), "#wsdelete gains the danger class alongside its ID rule");
 	assert.ok(buttonTag("deletechat").includes('class="btn btn-danger"'), "#deletechat gains the danger class");
-	assert.equal(buttonTag("stop"), '<button type="button" id="stop" title="Abort the current answer">', "#stop markup is untouched");
+	assert.equal(buttonTag("stop"), '<button type="button" id="stop" title="Stop the current answer">', "#stop markup is untouched");
 });
 
 test("btn-ghost is appended to the existing ghost class on exactly the four sidebar buttons", () => {

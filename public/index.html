@@ -330,7 +330,7 @@
       <button id="convo" class="voicebtn" type="button" hidden aria-pressed="false" title="Voice conversation: talk, and replies are spoken aloud. Needs both voice servers.">Conversation</button>
       <span class="bar-gap"></span>
       <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
-      <button type="button" id="stop" title="Abort the current answer">Stop</button>
+      <button type="button" id="stop" title="Stop the current answer">Stop</button>
       <button id="send" class="icon" aria-label="Send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span id="sendlabel">Send</span></button>
     </div>
   </form>
@@ -368,9 +368,9 @@
         <span>Thinking</span><select id="thinkingchat"></select>
         <span class="opt-help">How hard the model thinks before answering. Empty means the default from Settings (or this folder). Only this chat.</span>
       </label>
-      <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
+      <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Stop. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
         <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
-        <span class="opt-help">Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.</span>
+        <span class="opt-help">Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Stop. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.</span>
       </label>
       <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on, including rounds resumed after Max tool rounds. Default 1 round.">
         <span>Extra rounds</span>
