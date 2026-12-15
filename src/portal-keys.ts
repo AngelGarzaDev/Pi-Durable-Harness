@@ -2,8 +2,9 @@
 // Pure functions plus small file writers. The app uses them for its local SSH host list and
 // the one-time legacy import. Nothing here talks to the network.
 import { generateKeyPairSync, createHash, randomBytes } from "node:crypto";
-import { mkdirSync, renameSync, writeFileSync, chmodSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { writeFileAtomic as writeFileAtomicShared } from "./json-file.js";
 
 /** Paths in the app's local SSH directory. */
 export const PORTAL_SSH_DIR_IN_CONTAINER = "/ssh";
@@ -199,10 +200,7 @@ export function knownHostsLine(host: string, port: number, key: ScannedKey): str
 
 /** Writes a file atomically (temp file then rename) with the given mode. */
 export function writeFileAtomic(path: string, data: string, mode: number): void {
-	const tmp = `${path}.${process.pid}.tmp`;
-	writeFileSync(tmp, data, { mode });
-	chmodSync(tmp, mode);
-	renameSync(tmp, path);
+	writeFileAtomicShared(path, data, { mode, tmp: `${path}.${process.pid}.tmp` });
 }
 
 export interface PortalFiles {

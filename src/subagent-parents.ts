@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // Delegate children (subagent chats) and the parent chat + role they were spawned with, so the
 // browser can banner a child chat and offer a way back to its parent (Card 4E). The role comes
@@ -37,10 +38,8 @@ export function loadSubagentParents(dataDir: string): SubagentParents {
 }
 
 export function saveSubagentParents(dataDir: string, parents: Readonly<SubagentParents>): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "subagent-parents.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(parents, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, parents, { mkdir: true });
 }
 
 export function recordSubagentParent(parents: SubagentParents, childId: string, parentId: string, role: string): void {

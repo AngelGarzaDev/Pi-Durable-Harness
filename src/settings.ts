@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // Providers the chat can run on. Provider ids match pi-ai's provider ids.
 export const PROVIDER_IDS = ["anthropic", "openai", "meta"] as const;
@@ -113,10 +114,8 @@ export function readSettingsFile(dataDir: string): Record<string, unknown> {
 }
 
 export function writeSettingsFile(dataDir: string, data: Record<string, unknown>): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "settings.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(data, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, data, { mkdir: true });
 }
 
 export function loadSettings(dataDir: string): ChatSettings | undefined {

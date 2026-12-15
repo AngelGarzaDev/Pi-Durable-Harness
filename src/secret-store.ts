@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // Encrypted secret store (docs/DESIGN.md, "Approval-gated git push" / "Per-project secret grants").
 // Values are AES-256-GCM encrypted with a 32-byte master key read from a host file. Each value's name is bound in as
@@ -135,10 +136,8 @@ export class SecretStore {
 
 	private save(next: Record<string, StoredSecret>): void {
 		const path = secretsFile(this.dataDir);
-		const tmp = path + ".tmp";
 		const body: SecretFile = { version: 1, secrets: next };
-		writeFileSync(tmp, JSON.stringify(body, null, 2) + "\n", { mode: 0o600 });
-		renameSync(tmp, path);
+		writeJsonAtomic(path, body, { mode: 0o600, newline: true });
 		this.secrets = next;
 	}
 }
