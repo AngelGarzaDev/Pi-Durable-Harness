@@ -637,7 +637,8 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   .settings-form button, .settings-form input:not([type="checkbox"]), .settings-form select,
   #unlockchip, #wsfooter button, #confirmdlg button, #instrform button, #schedform button,
   .sched-row .sched-actions button, .folder-menu-item, #chatpanel .chatpanel-foot button,
-  .run-summary, details.tool > summary, details.event-pill > summary { min-height: 44px; min-width: 44px; }
+  .run-summary, details.tool > summary, details.event-pill > summary, .entry-actions button { min-height: 44px; min-width: 44px; }
+  .entry-actions{height:auto}
   #chats button.chat-del { opacity: 1; min-width: 44px; min-height: 44px; }
   #chats button.folder-plus:not(.folder-more) { opacity: 1; }
   #chatsplit { display: none; }

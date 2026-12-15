@@ -83,6 +83,7 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		".sched-row .sched-actions button",
 		".folder-menu-item",
 		"#chatpanel .chatpanel-foot button",
+		".entry-actions button",
 	]) {
 		assert.ok(tallSelectors.includes(sel), `${sel} has min-height: 44px at <=760px`);
 	}
@@ -99,7 +100,7 @@ test("the recorded exceptions carry no 44px sizing in the last 760px block", () 
 	// Strip :not(...) first: the exclusion names .linkish only to
 	// keep it out, so judge what each selector actually targets.
 	const targets = tallSelectors.map((s) => s.replace(/:not\([^)]*\)/g, "")).join("\n");
-	for (const exception of [".entry-actions", ".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
+	for (const exception of [".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
 		assert.ok(!targets.includes(exception), `${exception} is not a 44px target`);
 	}
 });
