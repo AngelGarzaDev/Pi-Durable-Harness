@@ -315,7 +315,7 @@ test("source: the confirm dialog markup sits after the settings dialog, CSS disp
 	for (const id of ["confirmtitle", "confirmbody", "confirmrow", "confirmlabel", "confirminput", "confirmcancel", "confirmok"]) {
 		assert.ok(html.includes(`id="${id}"`), `#${id} is in the shell`);
 	}
-	assert.match(html, /<dialog id="confirmdlg" aria-labelledby="confirmtitle">/);
+	assert.match(html, /<dialog id="confirmdlg" aria-labelledby="confirmtitle" aria-describedby="confirmbody">/);
 
 	const rules = [...css.matchAll(/#confirmdlg(\[open\])?\s*\{([^}]*)\}/g)];
 	const unscoped = rules.filter((r) => !r[1] && /\bdisplay\s*:/.test(r[2]));

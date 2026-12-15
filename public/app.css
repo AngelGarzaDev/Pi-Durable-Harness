@@ -437,6 +437,7 @@ details.tool > summary::-webkit-details-marker { display: none; }
 details.tool > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-radius: var(--r-round); background: var(--tool); opacity: .85; }
 details.tool > summary:hover, details.tool[open] > summary { background: var(--surface); color: var(--text); }
 details.tool > summary:focus-visible { outline: none; box-shadow: var(--focus); }
+.run-summary:focus-visible, details.event-pill > summary:focus-visible, a:focus-visible { outline: none; box-shadow: var(--focus); }
 .tool-kind { flex: none; color: var(--muted); }
 details.tool-error .tool-kind { color: var(--error-fg); }
 .tool-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
@@ -596,7 +597,8 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
      here (inline-flex, the #top .ghost display; the last rule beats the base #top #chatsbtn). */
   body { flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
   #chats { display: none; }
-  body.chats-open #chats { display: flex; position: fixed; left: 0; top: 0; height: 100dvh; width: min(320px, 85vw) !important; z-index: 35; border-right: 1px solid var(--line); border-bottom: 0; box-shadow: 0 0 32px rgba(0, 0, 0, .45); padding-bottom: env(safe-area-inset-bottom); } /* literal: scrim (shadow) */
+  body.chats-open #chats { display: flex; position: fixed; left: 0; top: 0; height: 100dvh; width: min(320px, 85vw) !important; z-index: 35; border-right: 1px solid var(--line); border-bottom: 0; box-shadow: 0 0 32px rgba(0, 0, 0, .45); padding-bottom: env(safe-area-inset-bottom); padding-top: env(safe-area-inset-top); } /* literal: scrim (shadow) */
+  #chatpanel, body.chats-open #chatpanel { padding-top: calc(1rem + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
   #chatsbtn { display: inline-flex; }
   #chatsclose { display: inline-flex; }
   #top #chatsbtn { display: inline-flex; }
@@ -618,7 +620,8 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   body.chats-rail #chats #sidefoot { justify-content: space-between; }
   body.chats-rail #railnew { display: none; }
   #main { flex: 1 1 auto; height: auto; min-height: 0; }
-  #top { padding: env(safe-area-inset-top) .5rem 0 .9rem; }
+  #top { padding: env(safe-area-inset-top) .5rem 0 .9rem; height: auto; min-height: calc(3.25rem + env(safe-area-inset-top)); }
+  #top .chipbtn { min-width: 0; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
   #top .ghost span { display: none; }
   #transcript { min-height: 0; padding: 1rem .9rem; }
   #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 1.5rem); }
@@ -634,9 +637,16 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   #chats button.folder-pin, #chats button.folder-gear, #chats button.folder-plus,
   #sidefoot #globalbtn, #f button, .chips .chip, #dock button, .settings-nav button:not(.linkish),
   .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
-  .run-summary, details.tool > summary, details.event-pill > summary { min-height: 44px; }
+  .settings-form button, .settings-form input:not([type="checkbox"]), .settings-form select,
+  #unlockchip, #wsfooter button, #confirmdlg button, #instrform button, #schedform button,
+  .sched-row .sched-actions button, .folder-menu-item, #chatpanel .chatpanel-foot button,
+  .run-summary, details.tool > summary, details.event-pill > summary { min-height: 44px; min-width: 44px; }
   #chats button.chat-del { opacity: 1; min-width: 44px; min-height: 44px; }
   #chats button.folder-plus:not(.folder-more) { opacity: 1; }
   #chatsplit { display: none; }
+  #globaldlg { padding-top: calc(.85rem + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
+  #wsfooter { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
+  #focusexit { top: calc(.55rem + env(safe-area-inset-top)); }
+  .bar-tools { flex-wrap: wrap; }
   .ws-grid { grid-template-columns: 1fr; }
 }
