@@ -101,7 +101,7 @@ test("app.js wires the sidebar: picker options, sections, search, Ctrl+K, brand 
 	assert.ok(appJs.includes('"No chats match"'), "renderChats shows the no-match line while searching");
 	assert.ok(appJs.includes("pickerOptions.some"), "picker rebuild preserves a still-valid selection");
 	assert.ok(appJs.includes("brandDot.dataset.state"), "setStatus mirrors the dot state onto the brand dot");
-	assert.ok(appJs.includes("brandDot.title = text"), "setStatus mirrors the status text onto the brand dot title");
+	assert.ok(appJs.includes("brandDot.title = label"), "setStatus mirrors the status label onto the brand dot title");
 	assert.ok(appJs.includes("sideVersion.textContent = verText"), "showSettings fills the sidebar footer version with the About string");
 	assert.ok(appJs.includes('chatSearch.addEventListener("input"'), "typing in the search box re-renders the list");
 	assert.ok(appJs.includes("firstMatchId(filterSidebarGroups"), "Enter in the search box opens the first match");

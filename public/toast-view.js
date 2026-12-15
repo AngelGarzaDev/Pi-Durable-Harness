@@ -1,0 +1,47 @@
+// Toast messages (PR1-1): a short-lived, bottom-centre pill for transient notifications and
+// errors. Pure-ish helper driven through a tiny element surface (textContent/dataset/hidden),
+// so tests can load this file with a fake root and fake timers — no browser, no jsdom.
+
+export const TOAST_MS = { info: 4000, ok: 4000, warn: 8000, error: 10000 };
+
+const TONES = new Set(Object.keys(TOAST_MS));
+
+/** Normalise a toast message: trimmed text, missing/unknown tone -> "info". Null for a non-string or empty text. */
+export function normalizeMessage(text, tone) {
+	if (typeof text !== "string") return null;
+	const trimmed = text.trim();
+	if (!trimmed) return null;
+	return { text: trimmed, tone: TONES.has(tone) ? tone : "info" };
+}
+
+/** Bind a toast view to `root` (an element with textContent/dataset/hidden). Timers are injectable for tests. */
+export function createToastView(root, timers = { setTimeout, clearTimeout }) {
+	// A toast is best-effort UI: with no root element it must never throw into whatever error path called it.
+	if (!root) return { show() {}, hide() {} };
+	let timer = null;
+	function clearTimer() {
+		if (timer !== null) {
+			timers.clearTimeout(timer);
+			timer = null;
+		}
+	}
+	function hide() {
+		clearTimer();
+		root.hidden = true;
+		root.textContent = "";
+	}
+	function show(text, tone) {
+		const message = normalizeMessage(text, tone);
+		if (!message) return;
+		clearTimer();
+		root.textContent = message.text;
+		root.dataset.tone = message.tone;
+		root.hidden = false;
+		timer = timers.setTimeout(() => {
+			timer = null;
+			root.hidden = true;
+			root.textContent = "";
+		}, TOAST_MS[message.tone]);
+	}
+	return { show, hide };
+}

@@ -20,6 +20,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
+import { createToastView } from "./toast-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
@@ -46,7 +47,7 @@ function connect() {
 	ws = new WebSocket(wsUrl(location));
 	ws.onopen = () => {
 		retryMs = 1000;
-		setStatus("connected");
+		setStatus("ok");
 		ws.send(JSON.stringify({ type: "build-status" }));
 		ws.send(JSON.stringify({ type: "auth-status" }));
 		ws.send(JSON.stringify({ type: "mcp-list" }));
@@ -81,7 +82,7 @@ function connect() {
 		invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
 		deadSpeechChunks = null;
 		exitConversation();
-		setStatus("disconnected, reconnecting…");
+		setStatus("off", "disconnected, reconnecting…");
 		setTimeout(connect, retryMs);
 		retryMs = Math.min(retryMs * 2, 15000);
 	};
@@ -94,11 +95,13 @@ attachCodeSelection(out);
 const status = document.getElementById("status");
 const brandDot = document.getElementById("branddot");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
-function setStatus(text) {
-	status.textContent = text;
-	status.dataset.state = statusState(text);
+const toastView = createToastView(document.getElementById("toast"));
+function toast(text, tone) { toastView.show(text, tone); }
+function setStatus(state, label = state === "ok" ? "connected" : state === "error" ? "error" : "connecting…") {
+	status.textContent = label;
+	status.dataset.state = statusState(state);
 	brandDot.dataset.state = status.dataset.state;
-	brandDot.title = text;
+	brandDot.title = label;
 }
 const titleEl = document.getElementById("title");
 const BASE_TITLE = document.title.trim() || "Pi Durable";
@@ -587,14 +590,14 @@ function fireNotifications(list, chatId) {
 				clearTimeout(dismiss);
 				console.warn("notification error:", event, n.dedupeKey);
 				notifiedKeys.delete(n.dedupeKey);
-				setStatus("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
+				toast("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).", "error");
 			};
 		} catch (err) {
 			// QN4: never swallow this silently — a throwing constructor is exactly the failure that
 			// made live alerts vanish with no trace. The dedupe key is not burned, and the status
 			// line tells the user where to look (site permission / browser / OS notification settings).
 			console.warn("notification failed:", err);
-			setStatus("A browser notification could not be displayed — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
+			toast("A browser notification could not be displayed — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).", "error");
 		}
 	}
 }
@@ -1256,7 +1259,7 @@ function noteAttentionMap(next) {
 			const unsupportedSig = backgroundPendingSignature(attentionById, openId);
 			if (unsupportedSig && unsupportedSig !== unsupportedNotifyStatusSig) {
 				unsupportedNotifyStatusSig = unsupportedSig;
-				setStatus("Browser notifications are not available on this origin — a chat is waiting for you, but alerts cannot show. The Notification API needs a secure context (HTTPS, or localhost/127.0.0.1); open the app from one of those to get alerts.");
+				toast("Browser notifications are not available on this origin — a chat is waiting for you, but alerts cannot show. The Notification API needs a secure context (HTTPS, or localhost/127.0.0.1); open the app from one of those to get alerts.", "warn");
 			}
 			if (!unsupportedSig) unsupportedNotifyStatusSig = "";
 			return;
@@ -1273,7 +1276,7 @@ function noteAttentionMap(next) {
 		if (deniedSig) {
 			if (deniedSig !== deniedNotifyStatusSig) {
 				deniedNotifyStatusSig = deniedSig;
-				setStatus("Browser notifications are blocked for this site — a chat is waiting for you, but alerts cannot show. Allow notifications in your browser's site settings for this origin, then they will work here.");
+				toast("Browser notifications are blocked for this site — a chat is waiting for you, but alerts cannot show. Allow notifications in your browser's site settings for this origin, then they will work here.", "warn");
 			}
 			return;
 		}
@@ -1306,7 +1309,7 @@ function noteAttentionMap(next) {
 	}
 	if (suppressedSig && suppressedSig !== dedupeNotifyStatusSig) {
 		dedupeNotifyStatusSig = suppressedSig;
-		setStatus("A chat is waiting for you, but its notification was already attempted this session, so no new alert was sent — open that chat to answer it. If no alert appeared earlier, your browser/OS may have suppressed it.");
+		toast("A chat is waiting for you, but its notification was already attempted this session, so no new alert was sent — open that chat to answer it. If no alert appeared earlier, your browser/OS may have suppressed it.", "warn");
 	}
 	if (!suppressedSig) dedupeNotifyStatusSig = "";
 }
@@ -1741,20 +1744,20 @@ function handleMessage(e) {
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
 			pushAllowBox.checked = msg.on === true;
-			// The saved state is now showing, so a stale unlock error in the status line is done.
+			// The saved state is now showing. Errors are toasts now (the status line is connection-only), so just mark connected.
 			// (A refusal resends this before its error arrives, so clearing here cannot hide a refusal.)
-			if (status.textContent.startsWith("error:")) setStatus("connected");
+			setStatus("ok");
 		}
 	} else if (msg.type === "push-result") {
 		if (!msg.ok) {
 			decided.delete(msg.key);
-			setStatus(msg.error);
+			toast(msg.error, "error");
 			renderPushes(lastPushes);
 		}
 	} else if (msg.type === "answer-result") {
 		if (!msg.ok) {
 			answered.delete(msg.key);
-			setStatus(msg.error);
+			toast(msg.error, "error");
 			renderQuestions(lastQuestions);
 		}
 	} else if (msg.type === "review") {
@@ -1798,7 +1801,7 @@ function handleMessage(e) {
 		crumbEl.textContent = folderLabelText(openFolder) ?? "";
 		crumbEl.title = openFolder ? `/workspace/${openFolder}` : "";
 		folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
-		setStatus("connected");
+		setStatus("ok");
 		newMsg.textContent = "";
 		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
 		ws.send(JSON.stringify({ type: "list" }));
@@ -1939,7 +1942,7 @@ function handleMessage(e) {
 		audioSaving = false;
 		audioUrlMsg.textContent = msg.message;
 	} else if (msg.type === "error") {
-		setStatus("error: " + msg.message);
+		toast(msg.message, "error");
 		// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
 		// in the composer above anything typed since, and focus it so the user can resend it at once.
 		if (typeof msg.restoreText === "string" && msg.restoreText) {
@@ -1981,14 +1984,14 @@ function handleMessage(e) {
 	} else if (msg.type === "folder-deleted") {
 		if (msg.folder === wsFolder) { wsFolder = null; syncFolderNav(); }
 		newMsg.textContent = "Deleted folder " + msg.folder + ".";
-		setStatus("connected");
+		setStatus("ok");
 	} else if (msg.type === "folder-renamed") {
 		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
 		if (msg.folder === openFolder) { openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(openFolder) ?? ""; crumbEl.title = openFolder ? `/workspace/${openFolder}` : ""; folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
 		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
 		newMsg.textContent = `Renamed folder ${msg.folder} to ${msg.newFolder}.`;
-		setStatus("connected");
+		setStatus("ok");
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
@@ -2290,15 +2293,15 @@ notifyBox.onchange = () => {
 	if (!("Notification" in window)) {
 		notifyBox.checked = false;
 		localStorage.setItem("pdw.notify", "0");
-		setStatus("Browser notifications are not supported in this browser.");
+		toast("Browser notifications are not supported in this browser.", "warn");
 		return;
 	}
 	if (Notification.permission === "default") {
 		Notification.requestPermission().then((p) => {
-			if (p !== "granted") setStatus("Browser notifications stay off until permission is granted.");
+			if (p !== "granted") toast("Browser notifications stay off until permission is granted.", "warn");
 		});
 	} else if (Notification.permission === "denied") {
-		setStatus("Browser notifications are blocked in the browser's site settings.");
+		toast("Browser notifications are blocked in the browser's site settings.", "warn");
 	}
 };
 
@@ -2339,10 +2342,10 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 	if (permission === "default") {
 		try { permission = await Notification.requestPermission(); } catch { return; }
 	}
-	if (permission !== "granted") { setStatus(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted."); return; }
+	if (permission !== "granted") { toast(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted.", "warn"); return; }
 	notifyBox.checked = true;
 	localStorage.setItem("pdw.notify", "1");
-	setStatus("Browser notifications on — we'll alert you when a chat is waiting.");
+	toast("Browser notifications on — we'll alert you when a chat is waiting.", "ok");
 	fireCurrentAttentionNotifications();
 };
 if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
@@ -3919,8 +3922,8 @@ function renderGrants(info) {
 function showSecrets(info) {
 	setUnlockLeft(info.reauthed ? info.reauthLeftMs : 0);
 	unlockMsg.textContent = "";
-	// A successful unlock ends any stale unlock error left in the status line.
-	if (info.reauthed && status.textContent.startsWith("error:")) setStatus("connected");
+	// A successful unlock. Errors are toasts now; the status line just shows connected.
+	if (info.reauthed) setStatus("ok");
 	secretsList.replaceChildren();
 	renderGrants(info);
 	if (!info.available) {
