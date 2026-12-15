@@ -53,7 +53,7 @@ import { REA_SERVER } from "./rea.js";
 import { ANDROID_SERVER } from "./android.js";
 import { PortalStore } from "./portal.js";
 import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS } from "./voice.js";
-import { checkAudioUrl, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls } from "./audio-settings.js";
+import { checkAudioUrl, checkTtsEmotion, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
 import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord, type ScheduleTiming } from "./schedule.js";
@@ -71,7 +71,7 @@ type ClientMessage =
 	| { type: "voice-status" }
 	| { type: "voice-stt"; audio: string; mime?: string }
 	| { type: "voice-tts"; text: string }
-	| { type: "audio-url"; ttsUrl: string; sttUrl: string }
+	| { type: "audio-url"; ttsUrl: string; sttUrl: string; ttsEmotion?: string }
 	| { type: "abort" }
 	| { type: "fork"; entryId: number }
 	| { type: "delete"; conversationId: number | string }
@@ -259,7 +259,7 @@ mcp.onChange = () => void applyToAll(settings).catch(() => {});
 // env defaults). Audio is handled here, never by the runner, and is not stored. The client is rebuilt when the
 // GUI settings change.
 function audioUrlsNow() {
-	return resolveAudioUrls(loadSavedAudioUrls(config.dataDir), { ttsUrl: config.audioTtsUrl, sttUrl: config.audioSttUrl, legacyUrl: config.audioUrl });
+	return resolveAudioUrls(loadSavedAudioUrls(config.dataDir), { ttsUrl: config.audioTtsUrl, sttUrl: config.audioSttUrl, legacyUrl: config.audioUrl, ttsEmotion: config.audioTtsEmotion });
 }
 function makeVoice(): VoiceClient {
 	const urls = audioUrlsNow();
@@ -670,7 +670,7 @@ const server = createServer(async (req, res) => {
 function settingsPayload() {
 	const info = modelInfo(models, settings.modelId, providerOf(settings));
 	const urls = audioUrlsNow();
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, version: config.version, gitSha: config.gitSha };
+	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -1815,14 +1815,22 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (problem) return send({ type: "error", message: problem });
 				send(mcpReply());
 			} else if (msg.type === "audio-url") {
-				// The voice server addresses. Both are validated before either is saved, so a bad address
-				// changes nothing; the voice client is rebuilt at once after a good save.
+				// The voice server addresses (and the optional TTS emotion tag). Everything is validated
+				// before anything is saved, so a bad address or tag changes nothing; a client that sends no
+				// ttsEmotion keeps the saved tag while its addresses are saved. The voice client is rebuilt
+				// at once after a good save.
 				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the voice server address"));
 				const checkedTts = checkAudioUrl(msg.ttsUrl);
 				if (!checkedTts.ok) return send({ type: "error", message: checkedTts.error });
 				const checkedStt = checkAudioUrl(msg.sttUrl);
 				if (!checkedStt.ok) return send({ type: "error", message: checkedStt.error });
-				saveAudioUrls(config.dataDir, checkedTts.url, checkedStt.url);
+				let checkedEmotion: string | undefined;
+				if (msg.ttsEmotion !== undefined) {
+					const checked = checkTtsEmotion(msg.ttsEmotion);
+					if (!checked.ok) return send({ type: "error", message: checked.error });
+					checkedEmotion = checked.emotion;
+				}
+				saveAudioUrls(config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion);
 				voice = makeVoice();
 				send(settingsPayload());
 				send(voiceMessage());

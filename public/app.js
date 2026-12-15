@@ -4,6 +4,7 @@ import { isKeepGoingContinuation } from "./keep-going-view.js";
 import { isTurnLimitContinuation } from "./turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./ask-view.js";
 import { cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS } from "./voice-view.js";
+import { applyEmotionTag, speechCacheKey } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
@@ -74,6 +75,7 @@ function connect() {
 		}
 		ttsLate = false;
 		pendingText = null;
+		pendingSpeechTag = "";
 		retiredTtsGen = null; // a dead socket will never deliver the retired response
 		pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
 		invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
@@ -1849,6 +1851,7 @@ function handleMessage(e) {
 			try {
 				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
 				if (retiredChunks === 1 && lateText) cachedSpeech = { text: lateText, bytes: [bytes] };
+				if (retiredChunks === 1 && lateText) cachedSpeechKey = speechCacheKey(lateText, pendingSpeechTag);
 				if (!convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
 				if (!convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
@@ -1863,12 +1866,14 @@ function handleMessage(e) {
 					const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
 					if (lateChunks === 1) {
 						cachedSpeech = { text: lateText, bytes: [bytes] };
+						cachedSpeechKey = speechCacheKey(lateText, pendingSpeechTag);
 						setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 					}
 				} catch {
 					if (lateChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
 				}
 				pendingText = null;
+				pendingSpeechTag = "";
 				ttsLate = false;
 				deadSpeechChunks = null;
 				if (convoOn) exitConversation(); // late audio is handled above, never played, and ends a conversation
@@ -1886,6 +1891,7 @@ function handleMessage(e) {
 		invalidateSpeechSequence();
 		deadSpeechChunks = null;
 		pendingText = null;
+		pendingSpeechTag = "";
 		ttsLate = false;
 		retiredTtsGen = null;
 		setVoiceMsg(msg.message);
@@ -1895,6 +1901,7 @@ function handleMessage(e) {
 		invalidateSpeechSequence();
 		deadSpeechChunks = null;
 		pendingText = null;
+		pendingSpeechTag = "";
 		ttsLate = false;
 		setVoiceMsg(msg.message);
 		if (convoOn) exitConversation();
@@ -1903,6 +1910,7 @@ function handleMessage(e) {
 		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
 		ttsLate = false;
 		pendingText = null;
+		pendingSpeechTag = "";
 		retiredTtsGen = null;
 		deadSpeechChunks = null;
 		if (convoOn) exitConversation();
@@ -2099,6 +2107,7 @@ let ttsTimer = null;
 let ttsGen = 0;
 let ttsPending = false;
 let pendingText = null;
+let pendingSpeechTag = ""; // emotion snapshot taken when pendingText was sent, so a late single chunk is cached under its own tag
 let ttsLate = false; // the watchdog fired but audio (or an error) for pendingText may still arrive
 let retiredTtsGen = null; // ttsGen snapshot of a retired outstanding voice-tts (see retirePendingSpeech), else null
 let deferredAutoText = null; // an auto-read reply stashed while retired/pending speech is outstanding
@@ -2159,6 +2168,7 @@ function consumeRetiredSpeech() {
 	retiredTtsGen = null;
 	ttsLate = false;
 	pendingText = null;
+	pendingSpeechTag = "";
 	deadSpeechChunks = null;
 	const deferred = deferredAutoText;
 	deferredAutoText = null;
@@ -2186,6 +2196,7 @@ let audioEl = null;
 let audioUrl = null;
 let playSeq = 0;
 let cachedSpeech = null; // { text, bytes: Uint8Array[] } of a complete played sequence (one entry per chunk), kept for instant replay
+let cachedSpeechKey = ""; // speechCacheKey(cachedSpeech.text, its emotion tag); a replay must match on both text and tag
 let replyEl = null; // one element for all replies; unlocked by a click, then given each reply's src in playWav
 let silentUrl = null;
 // A 0.1 s silent 16 kHz mono WAV, so the unlock play() has a real source.
@@ -2384,9 +2395,12 @@ function playBytes(bytes, text, gen, options = {}) {
 	});
 	return true;
 }
-function newSpeechSequenceState(text, chunks, bytes, auto, fromCache) {
+function newSpeechSequenceState(text, chunks, bytes, auto, fromCache, emotion = "") {
 	return {
 		gen: ++speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
+		// Emotion tag snapshotted in speakText: every chunk is sent with this tag inside its text, and the
+		// completed sequence is cached under speechCacheKey(text, emotion), never under another tag.
+		emotion: typeof emotion === "string" ? emotion : "",
 		dead: false, nextToSend: fromCache ? chunks.length : 0, inFlight: -1, nextToPlay: 0, playingIndex: -1, started: false,
 	};
 }
@@ -2400,6 +2414,7 @@ function storeCachedSpeech(state) {
 		if (total > SPEECH_CACHE_MAX_BYTES) return;
 	}
 	cachedSpeech = { text: state.text, bytes: state.bytes.slice() };
+	cachedSpeechKey = speechCacheKey(state.text, state.emotion);
 }
 function failSpeechSequence(state) {
 	// Sequence failure (the caller has set today's message: playBytes has already reported it, and the
@@ -2464,6 +2479,10 @@ function sendSpeechChunk(state, index) {
 	// by send order: at most one voice-tts is outstanding, because WS responses carry no request id.
 	if (!isValidSpeechSequence(state)) return false;
 	if (ttsPending) return false;
+	// Tag this chunk at send time: the tag rides inside the voice-tts text (the WS shape is unchanged) and
+	// the speech server consumes it. Tagging in place records exactly what was sent; each index is sent
+	// once, and applyEmotionTag never stacks a second prefix, so the stored chunk stays single-tagged.
+	state.chunks[index] = applyEmotionTag(state.chunks[index], state.emotion);
 	try {
 		ws.send(JSON.stringify({ type: "voice-tts", text: state.chunks[index] }));
 	} catch {
@@ -2472,6 +2491,7 @@ function sendSpeechChunk(state, index) {
 		ttsTimer = null;
 		ttsPending = false;
 		pendingText = null;
+		pendingSpeechTag = "";
 		ttsLate = false;
 		retiredTtsGen = null;
 		const started = state.started;
@@ -2485,6 +2505,7 @@ function sendSpeechChunk(state, index) {
 	}
 	ttsPending = true;
 	pendingText = state.text;
+	pendingSpeechTag = state.emotion || "";
 	ttsLate = false;
 	retiredTtsGen = null;
 	state.inFlight = index;
@@ -2512,13 +2533,16 @@ function handleSpeechAudio(audio) {
 		// caching only a single chunk exactly as the retired branch does — never play, never exit.
 		const discardedChunks = deadSpeechChunks;
 		const discardedText = pendingText;
+		const discardedTag = pendingSpeechTag;
 		pendingText = null;
+		pendingSpeechTag = "";
 		ttsLate = false;
 		deadSpeechChunks = null;
 		if (discardedChunks === 1 && discardedText) {
 			try {
 				const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
 				cachedSpeech = { text: discardedText, bytes: [bytes] };
+				cachedSpeechKey = speechCacheKey(discardedText, discardedTag);
 				if (!convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
 				if (!convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
@@ -2533,6 +2557,7 @@ function handleSpeechAudio(audio) {
 	} catch {
 		if (state.playGen === null) state.playGen = ++playSeq;
 		pendingText = null;
+		pendingSpeechTag = "";
 		ttsLate = false;
 		setVoiceMsg("The speech server returned audio this browser could not play.");
 		failSpeechSequence(state);
@@ -2540,6 +2565,7 @@ function handleSpeechAudio(audio) {
 	}
 	state.bytes[expected] = bytes;
 	pendingText = expected === state.chunks.length - 1 ? null : state.text;
+	if (expected === state.chunks.length - 1) pendingSpeechTag = "";
 	setVoiceMsg("");
 	if (state.playingIndex < 0 && state.nextToPlay === expected) playSpeechChunk(state, expected);
 	// Otherwise the chunk is buffered ahead of the playing chunk; advanceSpeechPlayback starts it on onended.
@@ -2573,20 +2599,30 @@ function speakButton(text) {
 	};
 	return b;
 }
+// The current TTS emotion tag from the settings payload (the same client-side state that carries ttsUrl/
+// sttUrl), snapshotted at speakText start so a settings change mid-sequence cannot retag later chunks.
+function snapshotTtsEmotion() {
+	return typeof current?.ttsEmotion === "string" ? current.ttsEmotion : "";
+}
 function speakText(text, auto = false) {
 	// One chunk player for manual and auto speech: the cleaned text is split at SPEECH_CHUNK_CHARS and
 	// played as a sequence (a single chunk is the degenerate case and behaves exactly as before).
 	const clean = cleanForSpeech(text);
 	if (!clean) return false;
+	const emotion = snapshotTtsEmotion();
 	const chunks = splitSpeechChunks(clean, SPEECH_CHUNK_CHARS);
 	if (cachedSpeech && cachedSpeech.text === clean && Array.isArray(cachedSpeech.bytes) && cachedSpeech.bytes.length === chunks.length) {
-		// Cache hit: replay the complete sequence through the same player, with zero sends.
-		const cachedBytes = cachedSpeech.bytes.slice();
-		invalidateSpeechSequence();
-		const state = newSpeechSequenceState(clean, chunks, cachedBytes, auto, true);
-		speechSeqState = state;
-		playSpeechChunk(state, 0);
-		return true;
+		if (cachedSpeechKey === speechCacheKey(clean, emotion)) {
+			// Cache hit: replay the complete sequence through the same player, with zero sends.
+			const cachedBytes = cachedSpeech.bytes.slice();
+			invalidateSpeechSequence();
+			const state = newSpeechSequenceState(clean, chunks, cachedBytes, auto, true, emotion);
+			speechSeqState = state;
+			playSpeechChunk(state, 0);
+			return true;
+		}
+		// Same text cached under a different (or no) emotion tag: never replay it as this tag; fall
+		// through and synthesize fresh below.
 	}
 	// At most one outstanding voice-tts at a time (one chunk of one sequence): this invariant is
 	// load-bearing because WS responses carry no request id, so two outstanding requests would be
@@ -2606,7 +2642,7 @@ function speakText(text, auto = false) {
 	}
 	invalidateSpeechSequence(); // supersede any previous playback sequence (its element keeps playing until chunk 0 lands)
 	deadSpeechChunks = null;
-	const state = newSpeechSequenceState(clean, chunks, new Array(chunks.length).fill(null), auto, false);
+	const state = newSpeechSequenceState(clean, chunks, new Array(chunks.length).fill(null), auto, false, emotion);
 	speechSeqState = state;
 	return sendSpeechChunk(state, 0);
 }
@@ -3536,7 +3572,11 @@ document.getElementById("wsagentsform").onsubmit = (e) => {
 };
 let current = null;
 function showSettings(msg) {
+	const previousTtsEmotion = current?.ttsEmotion;
 	current = msg;
+	// A changed Voice style drops the replay cache at once (the speechCacheKey check would refuse a
+	// wrong-emotion replay regardless); an unchanged echo keeps instant replay.
+	if (previousTtsEmotion !== undefined && msg.ttsEmotion !== undefined && previousTtsEmotion !== msg.ttsEmotion) { cachedSpeech = null; cachedSpeechKey = ""; }
 	// About shows the running version (updates are applied host-side with scripts/update.sh).
 	const verEl = document.getElementById("appversion");
 	if (verEl) {
@@ -3551,6 +3591,7 @@ function showSettings(msg) {
 	}
 	if (msg.ttsUrl !== undefined && document.activeElement !== ttsUrlInput) ttsUrlInput.value = msg.ttsUrl;
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
+	if (msg.ttsEmotion !== undefined && ttsEmotionSelect && document.activeElement !== ttsEmotionSelect) ttsEmotionSelect.value = msg.ttsEmotion;
 	fillModelSelect(modelSelect, msg.models);
 	fillModelSelect(reviewerSelect, msg.models, "Reviewer: same as chat");
 	// Reviewer names without the window suffix: keep the grouped options, only their text is long. Rebuild short.
@@ -3684,6 +3725,7 @@ gitRemoteForm.onsubmit = (e) => {
 // the defaults). The server answers with settings and voice status.
 const ttsUrlInput = document.getElementById("ttsurl");
 const sttUrlInput = document.getElementById("stturl");
+const ttsEmotionSelect = document.getElementById("ttsEmotion");
 const audioUrlMsg = document.getElementById("audiomsg2");
 let audioSaving = false;
 document.getElementById("audioform").onsubmit = (e) => {
@@ -3692,7 +3734,8 @@ document.getElementById("audioform").onsubmit = (e) => {
 	audioUrlMsg.textContent = "Saving…";
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
-	ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value }));
+	if (ttsEmotionSelect) ttsEmotionSelect.blur();
+	ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }));
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();

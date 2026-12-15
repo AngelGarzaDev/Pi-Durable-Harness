@@ -131,7 +131,7 @@ test("ws.onclose clears the speak watchdog timer and resets sttPending/retired s
 	assert.match(body, /if \(ttsPending\) \{\s*ttsPending = false;\s*setVoiceMsg\("Connection lost while reading\. Click Read aloud to try again\."\);\s*\}/, "onclose clears a pending TTS wait with the connection-lost message");
 	assert.match(body, /const wasTtsPending = ttsPending;/, "onclose captures whether a TTS wait was outstanding before clearing it, so the two message variants stay exclusive");
 	assert.match(body, /if \(!ttsPending && sttPending\) \{\s*sttPending = false;\s*if \(!wasTtsPending\) setVoiceMsg\(""\);\s*\}/, "onclose also resets an in-flight STT wait that a dead socket will never answer, but only sets the empty message when the lost-while-reading message was not set (both waits outstanding)");
-	assert.match(body, /ttsLate = false;\s*pendingText = null;\s*retiredTtsGen = null;/, "onclose clears late/pending speech and any retired-outstanding marker");
+	assert.match(body, /ttsLate = false;\s*pendingText = null;\s*pendingSpeechTag = "";\s*retiredTtsGen = null;/, "onclose clears late/pending speech (and its emotion tag) and any retired-outstanding marker");
 	assert.match(body, /pendingBlockedPlay = null;/, "onclose also clears any gesture-resume retention (a dead socket leaves no blocked chunk to resume)");
 	assert.doesNotMatch(body, /voiceBusy/, "onclose no longer touches the removed overloaded voiceBusy flag");
 });

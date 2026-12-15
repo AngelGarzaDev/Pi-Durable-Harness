@@ -40,7 +40,7 @@ let bothFake: Fake;
 type App = { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] };
 let app: App;
 
-async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string }): Promise<App> {
+async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string; ttsEmotion?: string }): Promise<App> {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-audio-url-"));
 	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dir, "token"), TOKEN + "\n");
@@ -51,7 +51,7 @@ async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: st
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: join(dir, "data"),
 			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"), MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
-			AUDIO_URL: audioEnv.audioUrl ?? "", AUDIO_TTS_URL: audioEnv.ttsUrl ?? "", AUDIO_STT_URL: audioEnv.sttUrl ?? "",
+			AUDIO_URL: audioEnv.audioUrl ?? "", AUDIO_TTS_URL: audioEnv.ttsUrl ?? "", AUDIO_STT_URL: audioEnv.sttUrl ?? "", AUDIO_TTS_EMOTION: audioEnv.ttsEmotion ?? "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -99,6 +99,7 @@ test("settings carry both voice addresses; both default to empty when no env add
 	const s = await waitFor(app.messages, "settings");
 	assert.equal(s.ttsUrl, "");
 	assert.equal(s.sttUrl, "");
+	assert.equal(s.ttsEmotion, "", "no emotion tag is sent when none is saved or set in the env");
 	assert.equal("audioUrl" in s, false, "the legacy single address is no longer sent");
 });
 
@@ -195,6 +196,57 @@ test("a legacy AUDIO_URL-only app still serves both services from the one addres
 		legacy.ws.close();
 		legacy.child.kill();
 	}
+});
+
+test("an AUDIO_TTS_EMOTION env default is carried in settings until a style is saved", async () => {
+	const emotionApp = await startApp(await freePort(), { ttsEmotion: "angry" });
+	try {
+		const s = await waitFor(emotionApp.messages, "settings");
+		assert.equal(s.ttsEmotion, "angry");
+	} finally {
+		emotionApp.ws.close();
+		emotionApp.child.kill();
+	}
+});
+
+test("saving a valid emotion persists it (settings echoes it) and a URL-only save preserves it", async () => {
+	// The previous tests left TTS cleared and STT on; saving here turns both back on with a tag.
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url, sttUrl: sttFake.url, ttsEmotion: "happy" }));
+	const s = await waitFor(app.messages, "settings");
+	assert.equal(s.ttsUrl, ttsFake.url);
+	assert.equal(s.sttUrl, sttFake.url);
+	assert.equal(s.ttsEmotion, "happy");
+	const v = await waitFor(app.messages, "voice");
+	assert.equal(v.ttsAvailable, true);
+	// An older client saving only the addresses (no ttsEmotion) keeps the saved tag.
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url, sttUrl: sttFake.url }));
+	const s2 = await waitFor(app.messages, "settings");
+	assert.equal(s2.ttsEmotion, "happy", "an absent ttsEmotion preserves the saved emotion");
+	await waitFor(app.messages, "voice");
+});
+
+test("an invalid emotion is refused and neither the addresses nor the saved emotion change", async () => {
+	// The addresses here would reroute TTS to the STT server if saved before the tag was validated.
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: sttFake.url, sttUrl: sttFake.url, ttsEmotion: "bogus" }));
+	assert.match((await waitFor(app.messages, "error")).message, /voice style/);
+	ttsFake.seen.length = 0;
+	sttFake.seen.length = 0;
+	app.ws.send(JSON.stringify({ type: "voice-tts", text: "[happy] Hello." }));
+	assert.equal(Buffer.from((await waitFor(app.messages, "voice-audio")).audio, "base64").toString(), ttsFake.wav, "TTS still goes to the original TTS server: the bad save changed nothing");
+	assert.deepEqual(ttsFake.seen.map((x) => x.path), ["/v1/audio/speech"]);
+	assert.equal(JSON.parse(ttsFake.seen[0]!.body.toString()).input, "[happy] Hello.", "the tag rides inside the speech text, untouched, on the existing voice-tts shape");
+	assert.equal(sttFake.seen.length, 0);
+	// A following URL-only save echoes the still-saved tag (a saved "bogus" would resolve to "").
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url, sttUrl: sttFake.url }));
+	const s = await waitFor(app.messages, "settings");
+	assert.equal(s.ttsEmotion, "happy", "the invalid tag was not saved over the good one");
+	await waitFor(app.messages, "voice");
+	// Saving the empty style turns the tag off explicitly.
+	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url, sttUrl: sttFake.url, ttsEmotion: "" }));
+	const s2 = await waitFor(app.messages, "settings");
+	assert.equal(s2.ttsEmotion, "");
+	assert.equal(s2.ttsUrl, ttsFake.url, "saving the emotion does not wipe the saved addresses");
+	await waitFor(app.messages, "voice");
 });
 
 test("clearing both addresses turns voice off with the per-service errors", async () => {

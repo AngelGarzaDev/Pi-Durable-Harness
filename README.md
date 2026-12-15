@@ -158,6 +158,7 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | `AUDIO_TTS_URL` | empty | Text-to-speech server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
 | `AUDIO_STT_URL` | empty | Speech-to-text server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
 | `AUDIO_URL` / `AUDIO_STT_MODEL` / `AUDIO_TTS_MODEL` | empty / `citrinet-asr` / `chatterbox-turbo` | Legacy voice server default for both services (a per-service saved value, then `AUDIO_TTS_URL`/`AUDIO_STT_URL`, wins over it) and model names. |
+| `AUDIO_TTS_EMOTION` | empty | Default chatterbox-turbo emotion tag (a bare name such as `happy`; empty = no tag), until a Voice style is saved in Settings. |
 | `SECURE_COOKIES` / `TRUST_PROXY` | off | Set `1` behind HTTPS / a proxy you control that sets `X-Forwarded-For`. |
 | `HOST_UID` / `HOST_GID` | `1000` | Compose build-time IDs containers run as; `setup-secrets.sh` writes your real IDs into `.env`. |
 | `PDW_VERSION` / `GIT_SHA` | `dev` / `unknown` (local build) | Build identity stamped into images, shown in Settings → About. |
