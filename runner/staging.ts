@@ -12,8 +12,17 @@ export const STAGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // after a day (the staging horizon): an active upload refreshes its temp's mtime on every chunk, and a
 // worker that idles out is stopped within minutes, so a day-old temp has no live writer. The long horizon
 // keeps a paused>1h upload on a still-busy worker bind from losing its temp mid-stream (reviewer L2).
-export const UPLOAD_TMP_PREFIX = ".upload-";
+// The sole creator (runner/file-worker.ts) names temps `.upload-${randomBytes(8).toString("hex")}`, i.e.
+// exactly 16 lowercase hex chars, so the sweep matches that exact shape only — never a user file that
+// merely starts with `.upload-` (bug D). It is also capped at depth 8 below the root: UPLOAD_MAX_DEPTH=8
+// in src/uploads.ts bounds an upload's relative path (including the file name) to 8 parts, so a legit
+// non-staged temp's parent is at most 8 levels below the root (the folder plus up to 7 subdirs inside it).
+export const UPLOAD_TMP_RE = /^\.upload-[0-9a-f]{16}$/;
+export const UPLOAD_TMP_MAX_DEPTH = 8;
 export const UPLOAD_TMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Dirs the upload sweep never descends into: .staging is owned by sweepStaging above, and .git /
+// node_modules are large trees that can never hold a legit upload temp (bug D).
+const UPLOAD_TMP_SKIP_DIRS = new Set([STAGING_DIR, ".git", "node_modules"]);
 
 export type StageResult = { ok: true; name: string; path: string } | { ok: false; status: number; error: string };
 
@@ -116,12 +125,14 @@ export function sweepStaging(root: string, now: number = Date.now(), maxAge: num
 	return removed;
 }
 
-// Removes orphan .upload-* temps (see UPLOAD_TMP_MAX_AGE_MS) anywhere under root: a single-file upload's
-// temp sits in its destination dir, which may be nested below a chat folder. Symlinked dirs are never
-// followed and .staging dirs are left to sweepStaging above. Returns how many were removed.
+// Removes orphan .upload-<16 hex> temps (see UPLOAD_TMP_MAX_AGE_MS) under root, down to
+// UPLOAD_TMP_MAX_DEPTH: a single-file upload's temp sits in its destination dir, which may be nested
+// below a chat folder. Symlinked dirs are never followed, .staging/.git/node_modules are skipped, and
+// only regular files matching UPLOAD_TMP_RE exactly are removed (symlinks are left alone). Returns how
+// many were removed.
 export function sweepUploadTemps(root: string, now: number = Date.now(), maxAge: number = UPLOAD_TMP_MAX_AGE_MS): number {
 	let removed = 0;
-	const walk = (dir: string): void => {
+	const walk = (dir: string, depth: number): void => {
 		let entries;
 		try {
 			entries = readdirSync(dir, { withFileTypes: true });
@@ -131,8 +142,11 @@ export function sweepUploadTemps(root: string, now: number = Date.now(), maxAge:
 		for (const entry of entries) {
 			const full = join(dir, entry.name);
 			if (entry.isDirectory()) {
-				if (entry.name !== STAGING_DIR) walk(full);
-			} else if (entry.name.startsWith(UPLOAD_TMP_PREFIX) && (entry.isFile() || entry.isSymbolicLink())) {
+				// depth is this dir's depth below the root (root itself is 0), so recursing while
+				// depth < UPLOAD_TMP_MAX_DEPTH still checks files inside a depth-8 directory and
+				// never visits anything at depth 9.
+				if (!UPLOAD_TMP_SKIP_DIRS.has(entry.name) && depth < UPLOAD_TMP_MAX_DEPTH) walk(full, depth + 1);
+			} else if (UPLOAD_TMP_RE.test(entry.name) && entry.isFile()) {
 				try {
 					if (now - lstatSync(full).mtimeMs > maxAge) {
 						rmSync(full, { force: true });
@@ -144,6 +158,6 @@ export function sweepUploadTemps(root: string, now: number = Date.now(), maxAge:
 			}
 		}
 	};
-	walk(root);
+	walk(root, 0);
 	return removed;
 }
