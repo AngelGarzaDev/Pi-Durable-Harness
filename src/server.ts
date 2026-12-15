@@ -16,6 +16,12 @@ import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./
 import { ExplicitStopSettings } from "./explicit-stop.js";
 import { ChatModelSettings, withChatModel } from "./chat-model.js";
 import { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
+import { ReviewSettings } from "./review.js";
+import { ThinkingSettings } from "./thinking.js";
+import { KeepGoingSettings } from "./keep-going-hook.js";
+import { BillionContextSettings } from "./billion-context/settings.js";
+import { DelegateSettings } from "./delegate/settings.js";
+import { ChatStateStore } from "./chat-state.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -232,7 +238,12 @@ const subagentParents: SubagentParents = loadSubagentParents(config.dataDir);
 // Codemode-narrowed markers (Phase 2 guarded restore): declared BEFORE openHarness because the
 // registerChildFolder closure below can run while openHarness resumes chats (TDZ otherwise). Server-only.
 const narrowed = new CodemodeNarrowedSettings(config.dataDir);
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
+const reviews = new ReviewSettings(config.dataDir);
+const thinking = new ThinkingSettings(config.dataDir);
+const keepGoing = new KeepGoingSettings(config.dataDir);
+const billionContext = new BillionContextSettings(config.dataDir);
+const delegates = new DelegateSettings(config.dataDir);
+const { harness, root, models, settings: initialSettings, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
 		// parent's files are), so the child works where the parent works.
@@ -246,13 +257,14 @@ const { harness, root, models, settings: initialSettings, reviews, thinking, kee
 		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
-	});
+	}, { reviews, thinking, keepGoing, billionContext, delegates });
 // Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
 // admission). Server-only — the harness never reads them; re-read from settings.json per call.
 const explicitStops = new ExplicitStopSettings(config.dataDir);
 // Per-chat model overrides (settings.json key "chatModels"). Server-only — the harness never reads them;
 // settingsFor overlays the chat's entry on its folder>global settings before applySettings.
 const chatModels = new ChatModelSettings(config.dataDir);
+const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed);
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
@@ -1079,8 +1091,7 @@ function removeSchedulesFor(chatIds: Set<string>): void {
 // activity save persists this same pruned in-memory map, so a removed id cannot resurrect.
 function pruneChatMapsFor(chatIds: Set<string>): void {
 	if (chatIds.size === 0) return;
-	explicitStops.prune(chatIds);
-	narrowed.prune(chatIds);
+	chatState.forget(chatIds);
 	const activityChanged = removeChatActivity(chatActivity, chatIds);
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
 	if (activityChanged) {

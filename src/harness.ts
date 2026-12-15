@@ -59,9 +59,17 @@ export const PROVIDERS = [
 	{ id: "meta", label: "Meta (Muse)" },
 ] as const;
 
+export interface HarnessSettings {
+	reviews: ReviewSettings;
+	thinking: ThinkingSettings;
+	keepGoing: KeepGoingSettings;
+	billionContext: BillionContextSettings;
+	delegates: DelegateSettings;
+}
+
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
-export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false, registerChildFolder?: (childId: string, parentId: string, agent: string) => void) {
+export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false, registerChildFolder?: (childId: string, parentId: string, agent: string) => void, harnessSettings?: HarnessSettings) {
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// Provider keys live only in the encrypted store: a stored (browser-entered, migrated or imported) key
@@ -104,14 +112,14 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// Answer review: installed for all chats, but it only acts in chats that have it switched on (reviews.json).
 	// Keep-going settings are created first and handed to the review extension: onYield is first-result-wins, so
 	// a review PASS must apply the keep-going decision itself or keep-going would silently never run in those chats.
-	const reviews = new ReviewSettings(config.dataDir);
-	const thinking = new ThinkingSettings(config.dataDir);
+	const reviews = harnessSettings?.reviews ?? new ReviewSettings(config.dataDir);
+	const thinking = harnessSettings?.thinking ?? new ThinkingSettings(config.dataDir);
 	// Keep-going loop: per chat (settings.json "keepGoing"), on by default for 1 extra round.
-	const keepGoing = new KeepGoingSettings(config.dataDir);
+	const keepGoing = harnessSettings?.keepGoing ?? new KeepGoingSettings(config.dataDir);
 	registry.install(reviewExtension(reviews, keepGoing));
 	registry.install(keepGoingExtension(keepGoing));
 	// billion-context folding: installed for all chats, default on; a chat switches it off (settings.json "billionContext").
-	const billionContext = new BillionContextSettings(config.dataDir);
+	const billionContext = harnessSettings?.billionContext ?? new BillionContextSettings(config.dataDir);
 	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).
 	const contextLimits = new Map<number, number>();
 	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id) }));
@@ -163,7 +171,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	const mcpErrors = await mcp.start();
 	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
-	const delegates = new DelegateSettings(config.dataDir);
+	const delegates = harnessSettings?.delegates ?? new DelegateSettings(config.dataDir);
 	const delegateBundle = createDelegateTools({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning() });
 	registry.install(delegateExtensionFromBundle(delegateBundle));
 	const harness = await Harness.open(storage, {
