@@ -283,6 +283,20 @@ function blockText(content) {
 	return (content ?? []).map((b) => (b.type === "text" ? b.text : b.type === "image" ? "[image]" : "")).join("");
 }
 
+// Codemode result details (pi-durable CodemodeToolDetails): `details.calls` lists each nested
+// call the script made as {name, status, error?} in call order. One compact line per call.
+function codemodeCallLines(details) {
+	const calls = details && Array.isArray(details.calls) ? details.calls : [];
+	const lines = [];
+	for (const call of calls) {
+		if (!call || typeof call !== "object" || typeof call.name !== "string" || !call.name) continue;
+		const status = typeof call.status === "string" && call.status ? ` (${call.status})` : "";
+		const error = typeof call.error === "string" && call.error ? ` — ${call.error}` : "";
+		lines.push(`${call.name}${status}${error}`);
+	}
+	return lines;
+}
+
 // Each entry holds zero or more messages. One display item per message part.
 function items(entry) {
 	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry) || isTurnLimitContinuation(entry)) return [];
@@ -303,7 +317,14 @@ function items(entry) {
 			// can offer Open subagent. Details-less results (e.g. unknown role) keep the generic row.
 			const dinfo = msg.toolName === "delegate" ? delegateResultInfo(msg.details, msg.isError, text) : null;
 			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
-			else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+			else if (msg.toolName === "codemode" && codemodeCallLines(msg.details).length > 0) {
+				// Codemode visibility: the closed row summarises the script's nested calls and the
+				// expanded body appends them after the script output (details.calls, in call order).
+				const calls = codemodeCallLines(msg.details);
+				const callsText = `codemode calls:\n${calls.join("\n")}`;
+				const body = text ? `${text}\n\n${callsText}` : callsText;
+				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 		} else {
 			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
 				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
@@ -3408,6 +3429,7 @@ const wsVoice = document.getElementById("wsvoice");
 const wsScope = document.getElementById("wsscope");
 const wsInternet = document.getElementById("wsinternet");
 const wsPushAllow = document.getElementById("wspushallow");
+const wsCodemode = document.getElementById("wscodemode");
 const wsAgents = document.getElementById("wsagents");
 const wsAgentsMsg = document.getElementById("wsagentsmsg");
 const wsAgentsCount = document.getElementById("wsagentscount");
@@ -3495,6 +3517,7 @@ function showWorkspace(msg) {
 	wsScope.value = msg.scope ?? cfg.scope ?? "folder";
 	wsInternet.checked = (msg.internet ?? cfg.internet) === true;
 	wsPushAllow.checked = cfg.pushWithoutAsking === true;
+	wsCodemode.checked = cfg.codemode === true;
 	wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
@@ -3561,6 +3584,7 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		scope: wsScope.value,
 		internet: wsInternet.checked,
 		pushWithoutAsking: wsPushAllow.checked,
+		codemode: wsCodemode.checked,
 	};
 	wsCfgMsg.textContent = "Saving…";
 	ws.send(JSON.stringify({ type: "workspace-config", folder: wsFolder, config }));

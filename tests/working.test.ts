@@ -27,6 +27,25 @@ test("the label names the running tool, and waiting tools", () => {
 	assert.equal(workingLabel(doneThenPending), "Working… running bash");
 });
 
+test("codemode active with a running nested tool names the nested tool; otherwise unchanged", () => {
+	const nested = [{ callId: "c1/c1", parentCallId: "c1", name: "bash", status: "running" }];
+	assert.equal(
+		workingLabel({ "pi.live": { run: {}, tools: [{ name: "codemode", status: "running", callId: "c1" }], nestedTools: nested } }),
+		"Working… running codemode · bash",
+	);
+	// Codemode active without a running nested slot: existing label, byte-identical.
+	assert.equal(workingLabel({ "pi.live": { run: {}, tools: [{ name: "codemode", status: "running", callId: "c1" }] } }), "Working… running codemode");
+	assert.equal(
+		workingLabel({ "pi.live": { run: {}, tools: [{ name: "codemode", status: "running", callId: "c1" }], nestedTools: [{ name: "bash", status: "done" }] } }),
+		"Working… running codemode",
+	);
+	// Non-codemode chats ignore nestedTools entirely.
+	assert.equal(
+		workingLabel({ "pi.live": { run: {}, tools: [{ name: "write", status: "running" }], nestedTools: nested } }),
+		"Working… running write",
+	);
+});
+
 test("generation phases get their own labels", () => {
 	assert.equal(workingLabel({ "pi.live": { run: {}, generation: { retry: { at: 1, error: "x" } } } }), "Working… retrying after an error");
 	assert.equal(workingLabel({ "pi.live": { run: {}, generation: { deferred: { pollAt: 1 } } } }), "Working… waiting for the model");
