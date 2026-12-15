@@ -33,6 +33,12 @@
 //   joiners for that chat (and stopAll) indefinitely. stopAll loops until no live or
 //   stopping entry remains, which also stops an entry created by a join that lands
 //   while shutdown stops are settling.
+// - Coalescing (optional deps.coalesceMs, default 0 = immediate): #onValue still records
+//   lastValue synchronously, so getValue() is always latest, but build->deliver->drain may
+//   be deferred — a leading flush when now-lastFlush >= coalesceMs, otherwise the latest
+//   value is held pending and ONE timer for lastFlush+coalesceMs flushes it (later updates
+//   overwrite pending without resetting the timer). Stop/start-failure drops pending
+//   without flushing.
 export interface SharedWatchHandle<Value> {
 	value: Value;
 	start: () => Promise<void>;
@@ -45,6 +51,14 @@ export interface SharedChatWatchDeps<Value, Subscriber> {
 	deliver: (chatId: string, text: string, subscribers: readonly Subscriber[]) => void;
 	drain: (chatId: string, value: Value) => void | Promise<void>;
 	onError?: (chatId: string, error: unknown) => void;
+	// Arch D1 view coalescing: minimum ms between flushes per chat. Default 0 = today's
+	// immediate build->deliver->drain on every update. now/setTimer/clearTimer are injected
+	// for tests; the real-timer defaults are unref'd so a pending flush never keeps the
+	// process alive.
+	coalesceMs?: number;
+	now?: () => number;
+	setTimer?: (fn: () => void, ms: number) => unknown;
+	clearTimer?: (handle: unknown) => void;
 }
 
 export interface SharedChatEntry<Value> {
@@ -74,6 +88,14 @@ class ChatWatchEntry<Value, Subscriber> implements SharedChatEntry<Value> {
 	stopInvoked = false;
 	hasValue = false;
 	lastValue: Value | undefined = undefined;
+	// Coalescing state (Arch D1): latest held value awaiting the window-end flush, its
+	// armed timer (armed-flag + unknown handle, so clearTimer is never called with
+	// undefined), and when the last flush started (-Infinity so the first update leads).
+	pendingValue: Value | undefined = undefined;
+	hasPending = false;
+	timerHandle: unknown = undefined;
+	timerArmed = false;
+	lastFlushAt = -Infinity;
 
 	constructor(chatId: string) {
 		this.chatId = chatId;
@@ -96,6 +118,10 @@ class ChatWatchEntry<Value, Subscriber> implements SharedChatEntry<Value> {
 
 export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 	readonly #deps: SharedChatWatchDeps<Value, Subscriber>;
+	readonly #coalesceMs: number;
+	readonly #now: () => number;
+	readonly #setTimer: (fn: () => void, ms: number) => unknown;
+	readonly #clearTimer: (handle: unknown) => void;
 	readonly #entries = new Map<string, ChatWatchEntry<Value, Subscriber>>();
 	// Entries deleted from #entries whose stop is still in flight, so an acquire landing
 	// during the stop waits for it (then re-acquires fresh) instead of overlapping watches.
@@ -109,6 +135,19 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 
 	constructor(deps: SharedChatWatchDeps<Value, Subscriber>) {
 		this.#deps = deps;
+		this.#coalesceMs = deps.coalesceMs ?? 0;
+		this.#now = deps.now ?? (() => Date.now());
+		this.#setTimer =
+			deps.setTimer ??
+			((fn, ms) => {
+				const timer = setTimeout(fn, ms);
+				if (typeof timer === "object" && timer !== null && "unref" in timer) {
+					(timer as { unref: () => void }).unref();
+				}
+				return timer;
+			});
+		this.#clearTimer =
+			deps.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
 	}
 
 	/** The live entry for a chat (still starting, started, or between updates), if any. */
@@ -255,6 +294,9 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 	#failStart(chatId: string, entry: ChatWatchEntry<Value, Subscriber>, error: unknown): void {
 		if (entry.readySettled) return;
 		entry.readySettled = true;
+		// Drop any coalesced pending flush defensively (updates normally only arrive after
+		// start succeeds, but a callback can race the failure): never flush a dead entry.
+		this.#dropPending(entry);
 		this.#reportError(chatId, error);
 		if (this.#entries.get(chatId) === entry) this.#entries.delete(chatId);
 		entry.readyReject?.(error);
@@ -271,8 +313,83 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 	#onValue(entry: ChatWatchEntry<Value, Subscriber>, generation: number, value: Value): void {
 		if (entry.stopping || generation !== entry.generation) return;
 		if (this.#entries.get(entry.chatId) !== entry) return;
+		// Always recorded synchronously first, coalescing or not: getValue()/currentDocs()
+		// on a joining socket therefore always see the latest value, pending or not.
 		entry.hasValue = true;
 		entry.lastValue = value;
+		if (this.#coalesceMs <= 0) {
+			// Default path: exactly today's immediate build->deliver->drain.
+			this.#flush(entry, value);
+			return;
+		}
+		const now = this.#now();
+		if (now - entry.lastFlushAt >= this.#coalesceMs) {
+			// Leading flush. Any held pending is superseded by this newest value, so drop
+			// it and its timer before flushing (a lingering timer would re-flush stale).
+			this.#dropPending(entry);
+			this.#flush(entry, value, now);
+			return;
+		}
+		// Inside the window: hold only the latest pending and arm ONE timer for
+		// lastFlush+coalesceMs. Later updates overwrite pending, never resetting it.
+		entry.pendingValue = value;
+		entry.hasPending = true;
+		if (entry.timerArmed) return;
+		const delay = Math.max(0, entry.lastFlushAt + this.#coalesceMs - now);
+		const timerGeneration = generation;
+		try {
+			entry.timerHandle = this.#setTimer(() => this.#onCoalesceTimer(entry, timerGeneration), delay);
+		} catch (error) {
+			// Arming failed: stay disarmed (a later update re-arms) and report, rather
+			// than throwing out of the watch callback.
+			this.#reportError(entry.chatId, error);
+			return;
+		}
+		entry.timerArmed = true;
+	}
+
+	// Window-end timer: recheck currency before flushing, exactly as #onValue does —
+	// a stale timer (stopped, generation-bumped, or no longer the map's entry) drops its
+	// pending silently instead of building for nobody.
+	#onCoalesceTimer(entry: ChatWatchEntry<Value, Subscriber>, generation: number): void {
+		entry.timerArmed = false;
+		entry.timerHandle = undefined;
+		if (
+			entry.stopping ||
+			generation !== entry.generation ||
+			this.#entries.get(entry.chatId) !== entry ||
+			!entry.hasPending
+		) {
+			entry.hasPending = false;
+			entry.pendingValue = undefined;
+			return;
+		}
+		const value = entry.pendingValue as Value;
+		// Pending is cleared before build, so a re-entrant update during build/deliver/
+		// drain starts a fresh pending instead of being clobbered afterwards.
+		entry.hasPending = false;
+		entry.pendingValue = undefined;
+		this.#flush(entry, value, this.#now());
+	}
+
+	// Cancel the armed coalescing timer (if any) and drop held pending. Never flushes.
+	#dropPending(entry: ChatWatchEntry<Value, Subscriber>): void {
+		if (entry.timerArmed) {
+			entry.timerArmed = false;
+			const handle = entry.timerHandle;
+			entry.timerHandle = undefined;
+			if (handle !== undefined) this.#clearTimer(handle);
+		}
+		entry.hasPending = false;
+		entry.pendingValue = undefined;
+	}
+
+	// Today's exact flush sequence (build try/onError, deliver try/onError, drainOnce),
+	// extracted so coalesceMs=0 is the same code path. flushAt is set at flush START when
+	// supplied: a build throw still consumes the slot, preventing error hammering — the
+	// next update inside the window simply re-arms a timer and recovers at window end.
+	#flush(entry: ChatWatchEntry<Value, Subscriber>, value: Value, flushAt?: number): void {
+		if (flushAt !== undefined) entry.lastFlushAt = flushAt;
 		let text: string;
 		try {
 			text = this.#deps.buildText(entry.chatId, value);
@@ -338,6 +455,9 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 	// returned promise never rejects; failures go to onError.
 	#beginStop(entry: ChatWatchEntry<Value, Subscriber>): Promise<void> {
 		if (entry.stopPromise !== undefined) return entry.stopPromise;
+		// Drop (never flush) any coalesced pending: at zero subscribers / shutdown there
+		// is nobody to deliver to, and the timer must not fire a build afterwards.
+		this.#dropPending(entry);
 		if (this.#entries.get(entry.chatId) === entry) this.#entries.delete(entry.chatId);
 		entry.stopping = true;
 		entry.generation += 1;

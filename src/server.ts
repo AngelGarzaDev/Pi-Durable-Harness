@@ -1104,6 +1104,9 @@ async function applyToAll(next: ChatSettings) {
 const reauthLimiter = new LoginLimiter(5, 15 * 60_000);
 // Ping interval for open WebSockets (see the keepalive in the connection handler).
 const WS_PING_MS = Number(process.env.WS_PING_MS ?? 25_000);
+// Arch D1: coalesce shared-view flushes per chat to at most one per 100ms (registry-side;
+// a joiner's own initial build in openChat is exempt and stays immediate).
+const VIEW_COALESCE_MS = 100;
 const wss = new WebSocketServer({
 	server,
 	path: "/ws",
@@ -1161,6 +1164,7 @@ async function drainStrandedQueued(conv: Conversation, docs: Record<string, unkn
 	await conv.submit({ type: "continue" }, context).catch(() => {});
 }
 const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"], WebSocket>({
+	coalesceMs: VIEW_COALESCE_MS,
 	start(chatId, onValue) {
 		// Normally recorded by openChat before acquire; a joiner queued behind a stopping
 		// watch can have that entry evicted by the dying handle's stop (same Conversation
