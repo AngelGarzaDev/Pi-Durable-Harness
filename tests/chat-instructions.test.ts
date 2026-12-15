@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkChatInstructions, composeInstructions, loadChatInstructions, MAX_CHAT_INSTRUCTIONS, saveChatInstructions } from "../src/chat-instructions.js";
 import { INSTRUCTIONS } from "../src/prompt.js";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
 
 test("no extra text sends exactly the base prompt", () => {
 	assert.equal(composeInstructions(undefined), INSTRUCTIONS);
@@ -27,17 +28,41 @@ test("checkChatInstructions refuses non-text and text over the limit", () => {
 	assert.match(checkChatInstructions("x".repeat(MAX_CHAT_INSTRUCTIONS + 1)) ?? "", /longer than 8000/);
 });
 
-test("save and load round-trip; a missing or corrupt file loads as empty", () => {
+test("save and load round-trip through the chat-state backend", () => {
+	// B4a flip: instructions persist as SQLite backend rows now, not in chat-instructions.json, so a garbage
+	// legacy overwrite after saving changes nothing (the corrupt-seed case below keeps the empty-load pin).
 	const dir = mkdtempSync(join(tmpdir(), "pdw-instr-"));
-	assert.deepEqual(loadChatInstructions(dir), {});
-	saveChatInstructions(dir, { "3": "Be brief.", "5": "Use metric units." });
-	assert.deepEqual(loadChatInstructions(dir), { "3": "Be brief.", "5": "Use metric units." });
+	try {
+		const backend = sharedChatStateBackend(dir);
+		assert.deepEqual(loadChatInstructions(dir, backend), {});
+		saveChatInstructions(dir, { "3": "Be brief.", "5": "Use metric units." }, backend);
+		assert.deepEqual(loadChatInstructions(dir, backend), { "3": "Be brief.", "5": "Use metric units." });
+		writeFileSync(join(dir, "chat-instructions.json"), "{not json");
+		assert.deepEqual(loadChatInstructions(dir, backend), { "3": "Be brief.", "5": "Use metric units." }, "garbage legacy file after backend save is ignored");
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
+});
+
+test("a corrupt legacy file seeded before first load migrates as empty", () => {
+	// B4a flip: the corrupt shape moved to its own fresh dir seeded before first load (the backend seals
+	// the kind at first load/migration, so reusing the saved dir above could no longer read it as empty).
+	const dir = mkdtempSync(join(tmpdir(), "pdw-instr-"));
 	writeFileSync(join(dir, "chat-instructions.json"), "{not json");
-	assert.deepEqual(loadChatInstructions(dir), {});
+	try {
+		assert.deepEqual(loadChatInstructions(dir), {});
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
 });
 
 test("load drops entries that are not strings", () => {
+	// Seeded before first load, so migrate-on-first-use keeps this case valid unchanged; only the shared-backend cleanup is added.
 	const dir = mkdtempSync(join(tmpdir(), "pdw-instr-"));
 	writeFileSync(join(dir, "chat-instructions.json"), JSON.stringify({ "1": "ok", "2": 7, "3": null }));
-	assert.deepEqual(loadChatInstructions(dir), { "1": "ok" });
+	try {
+		assert.deepEqual(loadChatInstructions(dir), { "1": "ok" });
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
 });

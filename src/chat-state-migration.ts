@@ -10,9 +10,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHAT_STATE_KINDS, type ChatStateBackend, type ChatStateKind } from "./chat-state-db.js";
-import { loadTitles } from "./chats.js";
-import { loadChatInstructions } from "./chat-instructions.js";
-import { loadHiddenChats } from "./hidden-chats.js";
+import { loadTitlesLegacy } from "./chats.js";
+import { loadChatInstructionsLegacy } from "./chat-instructions.js";
+import { loadHiddenChatsLegacy } from "./hidden-chats.js";
 import { loadChatActivity } from "./chat-activity.js";
 import { loadSubagentParents } from "./subagent-parents.js";
 import { loadChatFolders } from "./chat-folder.js";
@@ -129,15 +129,15 @@ function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: Record<s
 			return { entries, dropped: droppedCount(settings[kind], entries.size) };
 		}
 		case "titles": {
-			const entries = new Map<string, unknown>(Object.entries(loadTitles(dataDir)));
+			const entries = new Map<string, unknown>(Object.entries(loadTitlesLegacy(dataDir)));
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "chats.json")), entries.size) };
 		}
 		case "chatInstructions": {
-			const entries = new Map<string, unknown>(Object.entries(loadChatInstructions(dataDir)));
+			const entries = new Map<string, unknown>(Object.entries(loadChatInstructionsLegacy(dataDir)));
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "chat-instructions.json")), entries.size) };
 		}
 		case "hiddenChats": {
-			const entries = new Map<string, unknown>([...loadHiddenChats(dataDir)].map((chatId) => [chatId, true] as [string, unknown]));
+			const entries = new Map<string, unknown>([...loadHiddenChatsLegacy(dataDir)].map((chatId) => [chatId, true] as [string, unknown]));
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "hidden-chats.json")), entries.size) };
 		}
 		case "chatActivity": {

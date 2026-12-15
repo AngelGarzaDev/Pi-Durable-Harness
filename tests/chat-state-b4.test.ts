@@ -1,0 +1,44 @@
+// Arch B4a acceptance: titles, chatInstructions and hiddenChats persist in the shared
+// chat-state backend (migrated from their legacy JSON files on first use), and garbage
+// written over those legacy files afterwards changes nothing — the public load/save APIs
+// serve the sealed backend values.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadTitles, saveTitles } from "../src/chats.ts";
+import { loadChatInstructions, saveChatInstructions } from "../src/chat-instructions.ts";
+import { loadHiddenChats, saveHiddenChats } from "../src/hidden-chats.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+
+test("legacy titles/instructions/hidden chats migrate verbatim-cleaned, then backend saves survive garbage legacy overwrites", () => {
+	const dir = mkdtempSync(join(tmpdir(), "chat-state-b4-"));
+	writeFileSync(join(dir, "chats.json"), JSON.stringify({ "1": "hello", "2": 42 }));
+	writeFileSync(join(dir, "chat-instructions.json"), JSON.stringify({ "1": "do x", "2": 42 }));
+	writeFileSync(join(dir, "hidden-chats.json"), JSON.stringify(["3", "1", "x"]));
+	try {
+		const backend = sharedChatStateBackend(dir);
+		// Titles migrate verbatim (the non-string value is kept); instructions drop the
+		// non-string entry on load; hidden keeps only the numeric ids.
+		assert.deepEqual(loadTitles(dir, backend), { "1": "hello", "2": 42 }, "titles verbatim after migration");
+		assert.deepEqual(loadChatInstructions(dir, backend), { "1": "do x" }, "instructions string-values-only after migration");
+		assert.deepEqual(new Set(loadHiddenChats(dir, backend)), new Set(["1", "3"]), "hidden numeric ids after migration");
+		assert.deepEqual(backend.loadKind("hiddenChats"), new Map<string, unknown>([["1", true], ["3", true]]), "hiddenChats rows after migration");
+
+		saveTitles(dir, { "1": "hello v2", "3": "third" }, backend);
+		saveChatInstructions(dir, { "1": "do y", "4": "new" }, backend);
+		saveHiddenChats(dir, new Set(["1", "3", "7"]), backend);
+
+		// Overwrite all three legacy files with garbage bytes: the sealed backend must not notice.
+		for (const file of ["chats.json", "chat-instructions.json", "hidden-chats.json"]) {
+			writeFileSync(join(dir, file), Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x00, 0xff]));
+		}
+		assert.deepEqual(loadTitles(dir, backend), { "1": "hello v2", "3": "third" }, "titles unchanged after garbage chats.json");
+		assert.deepEqual(loadChatInstructions(dir, backend), { "1": "do y", "4": "new" }, "instructions unchanged after garbage chat-instructions.json");
+		assert.deepEqual(new Set(loadHiddenChats(dir, backend)), new Set(["1", "3", "7"]), "hidden unchanged after garbage hidden-chats.json");
+		assert.deepEqual(backend.loadKind("hiddenChats"), new Map<string, unknown>([["1", true], ["3", true], ["7", true]]), "hiddenChats rows after saved changes");
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
+});

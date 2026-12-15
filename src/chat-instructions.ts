@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "./json-file.js";
 import { INSTRUCTIONS } from "./prompt.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 
 // Extra instructions per chat, keyed by conversation id. They are added after the base prompt,
 // so the workspace rules in INSTRUCTIONS always stay in force. Pi Durable stores the result per conversation.
 export const MAX_CHAT_INSTRUCTIONS = 8000;
 export type ChatInstructions = Record<string, string>;
 
-export function loadChatInstructions(dataDir: string): ChatInstructions {
+export function loadChatInstructionsLegacy(dataDir: string): ChatInstructions {
 	try {
 		const raw = JSON.parse(readFileSync(join(dataDir, "chat-instructions.json"), "utf8")) as unknown;
 		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
@@ -20,9 +21,14 @@ export function loadChatInstructions(dataDir: string): ChatInstructions {
 	return {};
 }
 
-export function saveChatInstructions(dataDir: string, map: ChatInstructions): void {
-	const path = join(dataDir, "chat-instructions.json");
-	writeJsonAtomic(path, map, { mkdir: true });
+export function loadChatInstructions(dataDir: string, backend?: ChatStateBackend): ChatInstructions {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	return Object.fromEntries([...b.loadKind("chatInstructions")].filter((e): e is [string, string] => typeof e[1] === "string"));
+}
+
+export function saveChatInstructions(dataDir: string, map: ChatInstructions, backend?: ChatStateBackend): void {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	b.replaceKind("chatInstructions", new Map(Object.entries(map)));
 }
 
 // The text sent to the model: the base prompt, then this chat's extra instructions if there are any.

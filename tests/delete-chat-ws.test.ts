@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
 const PORT = 19500 + Math.floor(Math.random() * 400);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -89,6 +90,16 @@ async function askChatsWithout(payload: Record<string, unknown>, absentId: strin
 	throw new Error("no chats list without " + absentId);
 }
 
+function savedHiddenChats(): string[] {
+	// B4a flip: hiddenChats persist as SQLite backend rows now, not in hidden-chats.json, so read them via a test-opened backend.
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return [...backend.loadKind("hiddenChats")].filter(([key, value]) => /^\d+$/.test(key) && value === true).map(([key]) => key);
+	} finally {
+		backend.close();
+	}
+}
+
 test("the sidebar starts with the main chat, and it says which chat is main", async () => {
 	const list = await ask({ type: "list" }, "chats");
 	assert.equal(list.chats.length, 1);
@@ -147,7 +158,7 @@ test("deleting a chat prunes its chat-activity entry but keeps a live chat's (bu
 
 test("hidden chats stay hidden after a restart", async () => {
 	const before = await ask({ type: "list" }, "chats");
-	const hidden = JSON.parse(readFileSync(join(dataDir, "hidden-chats.json"), "utf8")) as string[];
+	const hidden = savedHiddenChats();
 	assert.ok(hidden.length >= 2, "two chats were hidden");
 	ws.close();
 	child.kill();
@@ -165,7 +176,7 @@ test("startup prune drops hard-gone ids but keeps hidden ones; deleting a hidden
 	const mainId = String(before.mainId);
 	const survivor = await ask({ type: "new" }, "open");
 	const survivorId = String(survivor.conversationId);
-	const hiddenId = String((JSON.parse(readFileSync(join(dataDir, "hidden-chats.json"), "utf8")) as string[]).at(-1));
+	const hiddenId = String(savedHiddenChats().sort().at(-1));
 	assert.ok(hiddenId && hiddenId !== survivorId && hiddenId !== mainId, "a previously deleted (soft-hidden) chat id to seed with");
 	// Restart with both per-chat files seeded against ids that are known after the restart
 	// (the hidden parent is still a conversation record; only the bogus id is hard-gone).

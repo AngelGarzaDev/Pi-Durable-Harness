@@ -310,10 +310,10 @@ if (portalImported) {
 	for (const warning of portalImported.warnings) console.log(`portal import warning: ${warning}`);
 }
 // The root chat is configured at startup without its own instructions, so apply them here if it has any.
-const titles: Titles = loadTitles(config.dataDir);
-const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir);
+const titles: Titles = loadTitles(config.dataDir, backend);
+const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, backend);
 // Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
-const hiddenChats = loadHiddenChats(config.dataDir);
+const hiddenChats = loadHiddenChats(config.dataDir, backend);
 // Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
 let schedules: ScheduleRecord[] = loadSchedules(config.dataDir);
 function schedulesPayload() {
@@ -325,7 +325,7 @@ for (const key of Object.keys(chatInstructions)) {
 	const stripped = stripLegacyBlock(chatInstructions[key]!);
 	if (stripped) chatInstructions[key] = stripped;
 	else delete chatInstructions[key];
-	saveChatInstructions(config.dataDir, chatInstructions);
+	saveChatInstructions(config.dataDir, chatInstructions, backend);
 }
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
@@ -491,7 +491,7 @@ async function voiceChatFor(folder: string): Promise<Conversation> {
 	}
 	const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 	titles[String(conv.id)] = "Voice";
-	saveTitles(config.dataDir, titles);
+	saveTitles(config.dataDir, titles, backend);
 	chatFolders[String(conv.id)] = folder;
 	saveChatFolders(config.dataDir, chatFolders);
 	voiceChats[folder] = String(conv.id);
@@ -1260,7 +1260,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const key = String(active.id);
 				if (!titles[key] || titles[key] === "Chat") {
 					titles[key] = titleFrom(msg.content);
-					saveTitles(config.dataDir, titles);
+					saveTitles(config.dataDir, titles, backend);
 				}
 				send(await chatList());
 			} else if (msg.type === "queued-delete") {
@@ -1321,10 +1321,10 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
 				stampActivity(fork.id);
 				titles[String(fork.id)] = `Branch of ${titles[String(active.id)] ?? "Main chat"}`.slice(0, 80);
-				saveTitles(config.dataDir, titles);
+				saveTitles(config.dataDir, titles, backend);
 				if (chatInstructions[String(active.id)] !== undefined) {
 					chatInstructions[String(fork.id)] = chatInstructions[String(active.id)];
-					saveChatInstructions(config.dataDir, chatInstructions);
+					saveChatInstructions(config.dataDir, chatInstructions, backend);
 				}
 				const parentChatModel = chatModels.get(active.id);
 				if (parentChatModel) chatModels.update(fork.id, parentChatModel);
@@ -1359,7 +1359,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 				stampActivity(conv.id);
 				titles[String(conv.id)] = "Chat";
-				saveTitles(config.dataDir, titles);
+				saveTitles(config.dataDir, titles, backend);
 				if (folder) {
 					chatFolders[String(conv.id)] = folder;
 					saveChatFolders(config.dataDir, chatFolders);
@@ -1387,7 +1387,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
 				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
 				hiddenChats.add(id);
-				saveHiddenChats(config.dataDir, hiddenChats);
+				saveHiddenChats(config.dataDir, hiddenChats, backend);
 				// Only the deleted chat's own folder entry goes; delegate children keep the shared real
 				// folder (it still exists and holds their files too).
 				delete chatFolders[id];
@@ -1403,7 +1403,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles);
+						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
 						await openChat(conv);
 					}
@@ -1475,7 +1475,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const key = String(active.id);
 				if (text) chatInstructions[key] = text;
 				else delete chatInstructions[key];
-				saveChatInstructions(config.dataDir, chatInstructions);
+				saveChatInstructions(config.dataDir, chatInstructions, backend);
 				await applyChat(active, active.id);
 				send({ type: "chat-instructions", conversationId: active.id, instructions: text });
 			} else if (msg.type === "workspace-agents-get") {
@@ -1570,7 +1570,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!(await deleteFolderOnRunner(folder))) return send({ type: "error", message: "Could not delete that folder on the runner." });
 				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
 				for (const id of plan.chatIds) { hiddenChats.add(id); delete chatFolders[id]; }
-				saveHiddenChats(config.dataDir, hiddenChats);
+				saveHiddenChats(config.dataDir, hiddenChats, backend);
 				saveChatFolders(config.dataDir, chatFolders);
 				delete workspaceConfigs[folder];
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
@@ -1592,7 +1592,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles);
+						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
 						await openChat(conv);
 					}

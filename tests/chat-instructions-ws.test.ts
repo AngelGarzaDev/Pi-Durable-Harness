@@ -2,12 +2,13 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { writeFileSync } from "node:fs";
 import { freePort } from "./helpers/free-port.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -60,21 +61,27 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 	throw new Error("no " + type);
 }
 
-function savedFile(): Record<string, string> {
-	return JSON.parse(readFileSync(join(dataDir, "chat-instructions.json"), "utf8"));
+function savedInstructions(): Record<string, string> {
+	// B4a flip: chatInstructions persist as SQLite backend rows now, not in chat-instructions.json, so read them via a test-opened backend.
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("chatInstructions")) as Record<string, string>;
+	} finally {
+		backend.close();
+	}
 }
 
 test("saving instructions for the open chat is acknowledged and stored", async () => {
 	const reply = await ask({ type: "chat-instructions", text: "  Answer in French.  " }, "chat-instructions");
 	assert.equal(reply.instructions, "Answer in French.");
-	const values = Object.values(savedFile());
+	const values = Object.values(savedInstructions());
 	assert.deepEqual(values, ["Answer in French."]);
 });
 
 test("text over the limit is refused and nothing is saved", async () => {
 	const reply = await ask({ type: "chat-instructions", text: "x".repeat(8001) }, "error");
 	assert.match(reply.message, /longer than 8000/);
-	assert.deepEqual(Object.values(savedFile()), ["Answer in French."]);
+	assert.deepEqual(Object.values(savedInstructions()), ["Answer in French."]);
 });
 
 test("a new chat starts with no instructions", async () => {
@@ -93,5 +100,5 @@ test("a new chat starts with no instructions", async () => {
 test("clearing the new chat's text leaves the other chat's entry alone", async () => {
 	const reply = await ask({ type: "chat-instructions", text: "   " }, "chat-instructions");
 	assert.equal(reply.instructions, "");
-	assert.deepEqual(Object.values(savedFile()), ["Answer in French."], "the first chat keeps its instructions");
+	assert.deepEqual(Object.values(savedInstructions()), ["Answer in French."], "the first chat keeps its instructions");
 });
