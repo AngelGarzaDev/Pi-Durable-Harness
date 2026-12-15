@@ -300,10 +300,13 @@
   <div id="subagentbanner" hidden><span id="subagentbannertext"></span><button id="subagentparent" type="button">Back to parent chat</button></div>
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden role="status"></div>
-  <div id="toast" class="toast" role="status" aria-live="polite" data-tone="info" hidden></div>
+  <div id="toast" class="toast" aria-hidden="true" data-tone="info" hidden></div>
+  <div id="toastpolite" class="sr-only" role="status"></div>
+  <div id="toastalert" class="sr-only" role="alert"></div>
   <button type="button" class="uploadcancel btn" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><button type="button" id="workingtext" aria-expanded="false" aria-controls="workingdetail" disabled></button><span id="workingelapsed" aria-hidden="true"></span></div>
   <pre id="workingdetail" hidden tabindex="0"></pre>
+  <div id="dockannounce" class="sr-only" role="status" aria-live="polite"></div>
   <div id="dock" hidden>
     <div id="dockhead" class="dock-head" hidden></div>
     <div id="pushes"></div>
@@ -347,7 +350,7 @@
     <button type="button" id="chatpanelclose" class="btn" aria-label="Close chat panel">Close</button>
   </div>
   <nav class="chatpanel-tabs" aria-label="Chat panel sections" role="tablist">
-    <button type="button" role="tab" data-chattab="options" class="active" aria-selected="true" id="chattab-options" aria-controls="chatpanel-options">Options</button>
+    <button type="button" role="tab" data-chattab="options" class="active" aria-selected="true" id="chattab-options" aria-controls="chatpanel-options" tabindex="0">Options</button>
     <button type="button" role="tab" data-chattab="instructions" aria-selected="false" id="chattab-instructions" aria-controls="chatpanel-instructions">Instructions</button>
     <button type="button" role="tab" data-chattab="schedules" aria-selected="false" id="chattab-schedules" aria-controls="chatpanel-schedules">Schedules<span id="schedcount"></span></button>
     <button type="button" role="tab" data-chattab="usage" aria-selected="false" id="chattab-usage" aria-controls="chatpanel-usage">Usage</button>

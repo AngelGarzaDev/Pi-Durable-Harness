@@ -97,7 +97,7 @@ attachCodeSelection(out);
 const status = document.getElementById("status");
 const brandDot = document.getElementById("branddot");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
-const toastView = createToastView(document.getElementById("toast"));
+const toastView = createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") });
 function toast(text, tone) { toastView.show(text, tone); }
 // Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear).
 function formStatus(target, text, tone = "info") {
@@ -155,6 +155,7 @@ function setChatTab(name) {
 		const selected = b.dataset.chattab === active;
 		b.classList.toggle("active", selected);
 		b.setAttribute("aria-selected", String(selected));
+		b.tabIndex = selected ? 0 : -1;
 	}
 	for (const s of tabSections) s.hidden = s.dataset.chatpanel !== active;
 }
@@ -189,7 +190,22 @@ panelBtn.onclick = () => { if (panelEl.hidden) openChatPanel(); else closeChatPa
 panelCloseBtn.onclick = () => closeChatPanel(true);
 chatsBtn.onclick = () => { if (document.body.classList.contains("chats-open")) closeChatsDrawer(true); else openChatsDrawer(); };
 chatsClose.onclick = () => closeChatsDrawer(true);
-for (const b of tabButtons) b.onclick = () => setChatTab(b.dataset.chattab);
+for (const b of tabButtons) {
+	b.onclick = () => setChatTab(b.dataset.chattab);
+	b.addEventListener("keydown", (e) => {
+		const index = tabButtons.indexOf(b);
+		let nextIndex = null;
+		if (e.key === "ArrowRight") nextIndex = (index + 1) % tabButtons.length;
+		else if (e.key === "ArrowLeft") nextIndex = (index - 1 + tabButtons.length) % tabButtons.length;
+		else if (e.key === "Home") nextIndex = 0;
+		else if (e.key === "End") nextIndex = tabButtons.length - 1;
+		else return;
+		e.preventDefault();
+		const target = tabButtons[nextIndex];
+		setChatTab(target.dataset.chattab);
+		target.focus();
+	});
+}
 openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
 const chatList = document.getElementById("chatlist");
 const chatSearch = document.getElementById("chatsearch");
@@ -527,6 +543,8 @@ const questionsEl = document.getElementById("questions");
 const pushesEl = document.getElementById("pushes");
 const dockEl = document.getElementById("dock");
 const dockheadEl = document.getElementById("dockhead");
+const dockAnnounceEl = document.getElementById("dockannounce");
+const announcedDockKeys = new Set();
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
 let lastQueued = [];
 const queuedEl = document.getElementById("queued");
@@ -859,6 +877,23 @@ function renderDock(questions, pushes, queued, subagents) {
 	dockheadEl.textContent = header ?? "";
 	dockheadEl.hidden = header === null;
 	dockEl.hidden = ![questions, pushes, queued, subagents].some((list) => Array.isArray(list) && list.length > 0);
+	// PR8-3: announce only newly pending items through the sr-only live region (never focus here).
+	// Keys are namespaced (`q:`/`p:`) so a question key can never collide with a push key.
+	const pendingQuestions = (Array.isArray(questions) ? questions : []).filter((q) => q && !answered.has(q.key));
+	const pendingPushes = (Array.isArray(pushes) ? pushes : []).filter((p) => p && !decided.has(p.key));
+	const pendingEntries = [
+		...pendingQuestions.map((q) => ({ key: `q:${q.key}`, text: q.question })),
+		...pendingPushes.map((p) => ({ key: `p:${p.key}`, text: pushSummaryLine(p) })),
+	];
+	const pending = new Set(pendingEntries.map((entry) => entry.key));
+	for (const k of [...announcedDockKeys]) if (!pending.has(k)) announcedDockKeys.delete(k);
+	const newly = pendingEntries.filter((entry) => !announcedDockKeys.has(entry.key));
+	if (newly.length > 0) {
+		const N = waitingCount({ questions: pendingQuestions, pushes: pendingPushes });
+		dockAnnounceEl.textContent = "";
+		dockAnnounceEl.textContent = `Waiting for you · ${N}: ${newly[0].text}`;
+		for (const entry of newly) announcedDockKeys.add(entry.key);
+	}
 }
 
 // Auto-scroll: the transcript follows the newest text until the person scrolls up (public/scroll-follow.js).
@@ -1529,7 +1564,7 @@ function renderChats(chats, granted, pinned) {
 				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
-				plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
+				plus.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "new", folder: group.folder })); };
 				// Pin: same place and look as the other row buttons. (Pin restored 2026-12-11 at the
 				// user's request; the up/down arrows were removed again 2026-12-12 at the user's
 				// request — dragging reorders the pinned list, and the server still accepts the
@@ -1560,11 +1595,26 @@ function renderChats(chats, granted, pinned) {
 				folderMenu.hidden = true;
 				folderMenu.setAttribute("role", "menu");
 				folderMenu.setAttribute("aria-label", "Folder actions");
+				folderMenu.addEventListener("keydown", (e) => {
+					if (e.key === "Tab") { closeOpenFolderMenu(false); return; }
+					const items = [...folderMenu.querySelectorAll(".folder-menu-item")];
+					if (!items.length) return;
+					const current = items.indexOf(document.activeElement);
+					let nextIndex = null;
+					if (e.key === "ArrowDown") nextIndex = current < 0 ? 0 : (current + 1) % items.length;
+					else if (e.key === "ArrowUp") nextIndex = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+					else if (e.key === "Home") nextIndex = 0;
+					else if (e.key === "End") nextIndex = items.length - 1;
+					else return;
+					e.preventDefault();
+					items[nextIndex].focus();
+				});
 				more.onclick = () => {
 					const opening = folderMenu.hidden;
 					if (opening) closeOpenFolderMenu(false);
 					folderMenu.hidden = !opening;
 					more.setAttribute("aria-expanded", String(opening));
+					if (opening) folderMenu.querySelector(".folder-menu-item")?.focus();
 				};
 				const folderMenuItem = (label, onclick) => {
 					const item = document.createElement("button");
@@ -1577,7 +1627,7 @@ function renderChats(chats, granted, pinned) {
 					return item;
 				};
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
-				folderMenuItem("New chat", () => ws.send(JSON.stringify({ type: "new", folder: group.folder })));
+				folderMenuItem("New chat", () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "new", folder: group.folder })); });
 				folderMenuItem("Rename folder\u2026", async () => {
 					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;

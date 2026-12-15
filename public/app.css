@@ -480,6 +480,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
 /* Needs-you dock (Phase 3): wraps pushes/questions/queued/subagents under one heading; notice and working stay outside it. */
 #dock { margin-top: .3rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .dock-head { color: var(--muted); font-size: var(--fs-sm); font-weight: 600; margin: .4rem 0 .2rem; }
 #pushes:empty, #dockhead:empty { display: none; }
 #notice, .notice { color: var(--notice-fg); background: var(--notice-bg); border: 1px solid var(--notice-border); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: var(--fs-md); }

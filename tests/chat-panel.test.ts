@@ -25,6 +25,7 @@ test("the chat panel is a body-level aside after #main with four tabs and its he
 		assert.ok(html.includes(`data-chatpanel="${tab}"`), `tab section ${tab} exists`);
 	}
 	assert.ok(html.includes('<button type="button" role="tab" data-chattab="schedules" aria-selected="false" id="chattab-schedules" aria-controls="chatpanel-schedules">Schedules<span id="schedcount"></span></button>'), "the Schedules tab carries the count span");
+	assert.ok(html.includes('id="chattab-options" aria-controls="chatpanel-options" tabindex="0"'), "PR8-3: the initially selected Options tab carries static tabindex=0 after aria-controls");
 	assert.ok(!html.includes('<details id="chatsettings"'), "the old settings popover is gone from the shell");
 	assert.ok(!app.includes("chatsettings"), "no client code still references the old popover");
 	for (const id of ["crumb", "modelchip", "ctxring", "ringfill", "ctxpcttext", "chatpanelbtn", "workingelapsed", "usagelist", "branchchat", "deletechat"]) {

@@ -190,7 +190,7 @@ test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-clo
 	assert.ok(cpEsc >= 0 && cdEsc > cpEsc && ctrlDot > cdEsc, "drawer Esc comes after chatpanel Esc and before Ctrl+.");
 	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
 	assert.match(js, /!chatsEl\.contains\(e\.target\) && e\.target !== chatsBtn && !chatsBtn\.contains\(e\.target\)/, "outside-tap exemptions: #chats, the toggle, and dialogs");
-	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 8, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2)");
+	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 10, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder plus (PR8-3), folder-menu New chat (PR8-3)");
 	assert.match(js, /if \(railOn && !phoneMq\.matches\) \{/);
 	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
 });

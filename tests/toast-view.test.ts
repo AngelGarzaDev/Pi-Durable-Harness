@@ -21,6 +21,26 @@ function fakeToast() {
 	return { root, calls, cleared, view: createToastView(root, timers) };
 }
 
+function fakeToastWithAnnouncers() {
+	const root = { textContent: "", dataset: {} as Record<string, string>, hidden: true };
+	const politeEl = { textContent: "" };
+	const alertEl = { textContent: "" };
+	const calls: { id: number; cb: () => void; ms: number }[] = [];
+	const cleared: number[] = [];
+	let nextId = 0;
+	const timers = {
+		setTimeout(cb: () => void, ms: number) {
+			const id = ++nextId;
+			calls.push({ id, cb, ms });
+			return id;
+		},
+		clearTimeout(id: number) {
+			cleared.push(id);
+		},
+	};
+	return { root, politeEl, alertEl, calls, cleared, view: createToastView(root, timers, { politeEl, alertEl }) };
+}
+
 test("TOAST_MS durations are per tone", () => {
 	assert.deepEqual(TOAST_MS, { info: 4000, ok: 4000, warn: 8000, error: 10000 });
 });
@@ -123,6 +143,61 @@ test("hide clears the timer, hides and clears the text", () => {
 	view.show("bye", "info");
 	view.hide();
 	assert.deepEqual(cleared, [calls[0].id]);
+	assert.equal(root.hidden, true);
+	assert.equal(root.textContent, "");
+});
+
+test("PR8-3 with opts, an error toast routes to alertEl while the pill carries the visible text", () => {
+	const { root, politeEl, alertEl, calls, view } = fakeToastWithAnnouncers();
+	view.show("Boom", "error");
+	assert.equal(alertEl.textContent, "Boom");
+	assert.equal(politeEl.textContent, "");
+	assert.equal(root.textContent, "Boom");
+	assert.equal(root.dataset.tone, "error");
+	assert.equal(root.hidden, false);
+	assert.equal(calls[0].ms, TOAST_MS.error);
+});
+
+test("PR8-3 with opts, ok and info toasts route to politeEl", () => {
+	const { politeEl, alertEl, view } = fakeToastWithAnnouncers();
+	view.show("Saved.", "ok");
+	assert.equal(politeEl.textContent, "Saved.");
+	assert.equal(alertEl.textContent, "");
+	view.show("Heads up", "info");
+	assert.equal(politeEl.textContent, "Heads up");
+	assert.equal(alertEl.textContent, "");
+});
+
+test("PR8-3 with opts, hide clears the pill and BOTH announcers", () => {
+	const { root, politeEl, alertEl, view } = fakeToastWithAnnouncers();
+	view.show("Boom", "error");
+	view.show("Saved.", "ok");
+	assert.equal(alertEl.textContent, "Boom", "stale assertive text is still seated before hide");
+	assert.equal(politeEl.textContent, "Saved.");
+	view.hide();
+	assert.equal(root.hidden, true);
+	assert.equal(root.textContent, "");
+	assert.equal(politeEl.textContent, "");
+	assert.equal(alertEl.textContent, "");
+});
+
+test("PR8-3 with opts, timer expiry clears the pill and both announcers", () => {
+	const { root, politeEl, alertEl, calls, view } = fakeToastWithAnnouncers();
+	view.show("Boom", "error");
+	calls[0].cb();
+	assert.equal(root.hidden, true);
+	assert.equal(root.textContent, "");
+	assert.equal(politeEl.textContent, "");
+	assert.equal(alertEl.textContent, "");
+});
+
+test("PR8-3 without opts, behaviour is unchanged: the root pill itself announces", () => {
+	const { root, view } = fakeToast();
+	view.show("Boom", "error");
+	assert.equal(root.textContent, "Boom");
+	assert.equal(root.dataset.tone, "error");
+	assert.equal(root.hidden, false);
+	view.hide();
 	assert.equal(root.hidden, true);
 	assert.equal(root.textContent, "");
 });
