@@ -13,6 +13,7 @@ import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
 import { ExplicitStopSettings } from "./explicit-stop.js";
+import { ChatModelSettings, withChatModel } from "./chat-model.js";
 import { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
@@ -110,6 +111,8 @@ type ClientMessage =
 	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
 	| { type: "billioncontext"; on?: boolean }
 	| { type: "delegates"; on?: boolean }
+	// Per-chat model override: provider + modelId, or empty/missing modelId to inherit the default (workspace, then global).
+	| { type: "chatmodel"; provider?: string; modelId?: string }
 	// Per-chat thinking override: a level, or null/""/absent to inherit the default (workspace, then global).
 	| { type: "thinking"; level?: string | null }
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
@@ -245,6 +248,9 @@ const { harness, root, models, settings: initialSettings, reviews, thinking, kee
 // Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
 // admission). Server-only — the harness never reads them; re-read from settings.json per call.
 const explicitStops = new ExplicitStopSettings(config.dataDir);
+// Per-chat model overrides (settings.json key "chatModels"). Server-only — the harness never reads them;
+// settingsFor overlays the chat's entry on its folder>global settings before applySettings.
+const chatModels = new ChatModelSettings(config.dataDir);
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
@@ -334,9 +340,17 @@ function effectiveFolderOf(id: unknown): string {
 	return folderOf(id);
 }
 // Settings a chat really runs with: the global ones, overridden by its folder's workspace config (if any).
-function settingsFor(id: unknown, global: ChatSettings = settings): ChatSettings & { warning?: string } {
+function settingsFor(id: unknown, global: ChatSettings = settings, includeChatModel = true): ChatSettings & { warning?: string } {
 	const folder = folderOf(id);
-	return resolveSettings(global, folder ? workspaceConfigs[folder] : undefined, (m, p) => modelInfo(models, m, p));
+	const base = resolveSettings(global, folder ? workspaceConfigs[folder] : undefined, (m, p) => modelInfo(models, m, p));
+	if (!includeChatModel) return base;
+	return withChatModel(base, chatModels.get(Number(id)), (m, p) => modelInfo(models, m, p));
+}
+// The model a chat-view payload reports: the effective model (the chat's own override included), plus the
+// inherited default (folder, then global) it falls back to. Callers pass the already-resolved effective settings.
+function modelPayloadFor(id: unknown, eff: ChatSettings) {
+	const inherited = settingsFor(id, settings, false);
+	return { provider: providerOf(eff), modelId: eff.modelId, default: { provider: providerOf(inherited), modelId: inherited.modelId } };
 }
 // A chat's effective internet state: its folder's Internet switch, else off. There is no per-chat override
 // any more (the start-up migration folded those into the folder switch); `inherited` stays true so the
@@ -988,7 +1002,7 @@ async function workspaceReply(folder: string) {
 	const chats = Object.values(chatFolders).filter((f) => f === folder).length;
 	const cfg = workspaceConfigs[folder] ?? {};
 	const sample = Object.keys(chatFolders).find((id) => chatFolders[id] === folder);
-	const effective = settingsFor(sample ?? "", settings);
+	const effective = settingsFor(sample ?? "", settings, false);
 	return {
 		type: "workspace",
 		folder,
@@ -1168,12 +1182,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			// A callback from a watch this socket has since left (fast open/new/fork) must not paint over the current chat (BUG-10).
 			if (String(active.id) !== String(conv.id)) return;
 			const eff = settingsFor(conv.id);
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 			drainStrandedQueued(call.kind === "value" ? call.value.docs : undefined);
 		});
 		const eff = settingsFor(conv.id);
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) });
 		drainStrandedQueued(watch.value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
@@ -1291,6 +1305,8 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					chatInstructions[String(fork.id)] = chatInstructions[String(active.id)];
 					saveChatInstructions(config.dataDir, chatInstructions);
 				}
+				const parentChatModel = chatModels.get(active.id);
+				if (parentChatModel) chatModels.update(fork.id, parentChatModel);
 				// The fork shares its parent chat's folder (a folderless parent's deterministic chat-<id>
 				// folder included): no folder copy, the same files are already there.
 				chatFolders[String(fork.id)] = folderOf(active.id);
@@ -1614,6 +1630,19 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const on = delegates.update(active.id, msg.on);
 				await applyChat(active, active.id);
 				send({ type: "delegates", conversationId: active.id, on });
+			} else if (msg.type === "chatmodel") {
+				// Per chat. Empty/missing/non-string modelId clears the override (inherit workspace/global);
+				// an unknown provider/model is refused and nothing is saved. Takes effect on the next request.
+				if (typeof msg.modelId !== "string" || msg.modelId === "") {
+					chatModels.update(active.id, null);
+				} else {
+					const modelId = msg.modelId;
+					const provider = providerOfMsg(msg.provider) ?? providerOf(settings);
+					if (provider === "__invalid__" || !modelInfo(models, modelId, provider)) return send({ type: "error", message: "Unknown model." });
+					chatModels.update(active.id, { provider, modelId });
+				}
+				await applyChat(active, active.id);
+				send({ type: "chatmodel", conversationId: active.id, model: modelPayloadFor(active.id, settingsFor(active.id)) });
 			} else if (msg.type === "thinking") {
 				// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
 				const raw = msg.level;
