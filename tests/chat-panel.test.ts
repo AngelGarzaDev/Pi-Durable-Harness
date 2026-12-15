@@ -24,7 +24,7 @@ test("the chat panel is a body-level aside after #main with four tabs and its he
 		assert.ok(html.includes(`data-chattab="${tab}"`), `tab button ${tab} exists`);
 		assert.ok(html.includes(`data-chatpanel="${tab}"`), `tab section ${tab} exists`);
 	}
-	assert.ok(html.includes('<button type="button" role="tab" data-chattab="schedules" aria-selected="false">Schedules<span id="schedcount"></span></button>'), "the Schedules tab carries the count span");
+	assert.ok(html.includes('<button type="button" role="tab" data-chattab="schedules" aria-selected="false" id="chattab-schedules" aria-controls="chatpanel-schedules">Schedules<span id="schedcount"></span></button>'), "the Schedules tab carries the count span");
 	assert.ok(!html.includes('<details id="chatsettings"'), "the old settings popover is gone from the shell");
 	assert.ok(!app.includes("chatsettings"), "no client code still references the old popover");
 	for (const id of ["crumb", "modelchip", "ctxring", "ringfill", "ctxpcttext", "chatpanelbtn", "workingelapsed", "usagelist", "branchchat", "deletechat"]) {
@@ -74,7 +74,7 @@ test("the view fan-out drives the model chip, context ring and Usage tab beside 
 	assert.ok(ring.includes('ringFillEl.classList.remove("lvl-attn", "lvl-err");'), "stale ring levels are cleared first");
 	assert.ok(ring.includes('if (ring.level === "attn") ringFillEl.classList.add("lvl-attn");'), "the attn level recolours the ring");
 	assert.ok(ring.includes('else if (ring.level === "err") ringFillEl.classList.add("lvl-err");'), "the err level recolours the ring");
-	assert.ok(ring.includes('ctxRingEl.setAttribute("aria-label", `Context ${ring.pctText} used`);'), "the ring button names its context fill");
+	assert.ok(ring.includes('ctxRingEl.setAttribute("aria-label", `Context ${ring.pctText} used${ring.level === "attn" ? ", getting low" : ring.level === "err" ? ", very low" : ""}`);'), "the ring button names its context fill");
 	assert.ok(app.includes('ctxRingEl.onclick = () => openChatPanel("usage");'), "the ring opens the panel on Usage");
 });
 

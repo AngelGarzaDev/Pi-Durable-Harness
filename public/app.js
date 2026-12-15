@@ -486,7 +486,7 @@ function showContextRing(stats) {
 	ringFillEl.classList.remove("lvl-attn", "lvl-err");
 	if (ring.level === "attn") ringFillEl.classList.add("lvl-attn");
 	else if (ring.level === "err") ringFillEl.classList.add("lvl-err");
-	ctxRingEl.setAttribute("aria-label", `Context ${ring.pctText} used`);
+	ctxRingEl.setAttribute("aria-label", `Context ${ring.pctText} used${ring.level === "attn" ? ", getting low" : ring.level === "err" ? ", very low" : ""}`);
 }
 ctxRingEl.onclick = () => openChatPanel("usage");
 
@@ -794,6 +794,7 @@ function renderQuestions(questions) {
 		input.type = "text";
 		input.maxLength = 2000;
 		input.placeholder = "Your own answer";
+		input.setAttribute("aria-label", "Your own answer");
 		const send = document.createElement("button");
 		send.className = "btn btn-primary";
 		send.textContent = "Send answer";
@@ -1411,30 +1412,30 @@ function renderChats(chats, granted, pinned) {
 					const dot = document.createElement("span");
 					dot.className = "chat-attention-dot";
 					dot.title = att;
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", att);
+					dot.setAttribute("aria-hidden", "true");
+					btn.setAttribute("aria-label", pair[0].title + ", " + att);
 					btn.appendChild(dot);
 				} else if (workingLabelFor(workingById, pair[0].id)) {
 					const wl = workingLabelFor(workingById, pair[0].id);
 					const dot = document.createElement("span");
 					dot.className = "chat-working-dot";
 					dot.title = wl;
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", wl);
+					dot.setAttribute("aria-hidden", "true");
+					btn.setAttribute("aria-label", pair[0].title + ", " + wl);
 					btn.appendChild(dot);
 				} else if (failedLabelFor(failedById, pair[0].id)) {
 					const dot = document.createElement("span");
 					dot.className = "chat-failed-dot";
 					dot.title = "Last run failed \u2014 open this chat for details";
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", "Last run failed \u2014 open this chat for details");
+					dot.setAttribute("aria-hidden", "true");
+					btn.setAttribute("aria-label", pair[0].title + ", " + "Last run failed \u2014 open this chat for details");
 					btn.appendChild(dot);
 				} else if (unreadById[String(pair[0].id)] && pair[0].id !== openId) {
 					const dot = document.createElement("span");
 					dot.className = "chat-unread-dot";
 					dot.title = "Unread";
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", "Unread");
+					dot.setAttribute("aria-hidden", "true");
+					btn.setAttribute("aria-label", pair[0].title + ", Unread");
 					btn.appendChild(dot);
 				}
 				chatList.appendChild(btn);
@@ -1489,16 +1490,16 @@ function renderChats(chats, granted, pinned) {
 					dot.className = "folder-attention-dot";
 					const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(attentionById, c.id)).join("; ");
 					dot.title = label;
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", label);
+					dot.setAttribute("aria-hidden", "true");
+					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
 					h.append(dot);
 				} else if (isCollapsed && activityState === "working") {
 					const dot = document.createElement("span");
 					dot.className = "folder-working-spinner";
 					const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id)).join("; ");
 					dot.title = label;
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", label);
+					dot.setAttribute("aria-hidden", "true");
+					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
 					h.append(dot);
 				}
 				if (lastGranted.includes(group.folder)) {
@@ -1551,7 +1552,7 @@ function renderChats(chats, granted, pinned) {
 				more.className = "folder-plus folder-more";
 				more.append(iconSvg("more"));
 				more.title = "Folder actions for " + group.folder;
-				more.setAttribute("aria-label", "Folder actions");
+				more.setAttribute("aria-label", "Folder actions for " + group.folder);
 				more.setAttribute("aria-haspopup", "menu");
 				more.setAttribute("aria-expanded", "false");
 				const folderMenu = document.createElement("div");
@@ -1642,30 +1643,30 @@ function renderChats(chats, granted, pinned) {
 					const dot = document.createElement("span");
 					dot.className = "chat-attention-dot";
 					dot.title = att;
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", att);
+					dot.setAttribute("aria-hidden", "true");
+					b.setAttribute("aria-label", c.title + ", " + att);
 					b.append(dot);
 				} else if (workingLabelFor(workingById, c.id)) {
 					const wl = workingLabelFor(workingById, c.id);
 					const dot = document.createElement("span");
 					dot.className = "chat-working-dot";
 					dot.title = wl;
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", wl);
+					dot.setAttribute("aria-hidden", "true");
+					b.setAttribute("aria-label", c.title + ", " + wl);
 					b.append(dot);
 				} else if (failedLabelFor(failedById, c.id)) {
 					const dot = document.createElement("span");
 					dot.className = "chat-failed-dot";
 					dot.title = "Last run failed \u2014 open this chat for details";
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", "Last run failed \u2014 open this chat for details");
+					dot.setAttribute("aria-hidden", "true");
+					b.setAttribute("aria-label", c.title + ", " + "Last run failed \u2014 open this chat for details");
 					b.append(dot);
 				} else if (unreadById[String(c.id)] && c.id !== openId) {
 					const dot = document.createElement("span");
 					dot.className = "chat-unread-dot";
 					dot.title = "Unread";
-					dot.setAttribute("role", "status");
-					dot.setAttribute("aria-label", "Unread");
+					dot.setAttribute("aria-hidden", "true");
+					b.setAttribute("aria-label", c.title + ", Unread");
 					b.append(dot);
 				}
 				const relTime = formatRelativeTime(c.updatedAt, Date.now());
@@ -3136,7 +3137,7 @@ document.getElementById("attach").onclick = () => {
 	document.getElementById("attach").setAttribute("aria-expanded", String(!attachMenu.hidden));
 };
 document.addEventListener("click", (e) => { if (!attachMenu.hidden && !e.target.closest(".attachwrap")) closeAttachMenu(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !attachMenu.hidden) closeAttachMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !attachMenu.hidden) { closeAttachMenu(); document.getElementById("attach").focus(); } });
 document.getElementById("attachfiles").onclick = () => { closeAttachMenu(); document.getElementById("attachfile").click(); };
 document.getElementById("attachfolder").onclick = () => { closeAttachMenu(); document.getElementById("attachdirpick").click(); };
 document.getElementById("attachfile").onchange = async (e) => {
@@ -3334,6 +3335,7 @@ function openSettings() {
 		globalDlg.showModal();
 		ws.send(JSON.stringify({ type: "api-keys-get" }));
 	}
+	document.getElementById("globalclose")?.focus();
 }
 document.getElementById("globalbtn").onclick = () => openSettings();
 

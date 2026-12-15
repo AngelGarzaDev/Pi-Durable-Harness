@@ -437,6 +437,7 @@ details.tool > summary::-webkit-details-marker { display: none; }
 details.tool > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-radius: var(--r-round); background: var(--tool); opacity: .85; }
 details.tool > summary:hover, details.tool[open] > summary { background: var(--surface); color: var(--text); }
 details.tool > summary:focus-visible { outline: none; box-shadow: var(--focus); }
+.run-summary:focus-visible, details.event-pill > summary:focus-visible, a:focus-visible { outline: none; box-shadow: var(--focus); }
 .tool-kind { flex: none; color: var(--muted); }
 details.tool-error .tool-kind { color: var(--error-fg); }
 .tool-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
