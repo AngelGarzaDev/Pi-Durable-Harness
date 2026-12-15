@@ -1,17 +1,27 @@
-import { isProviderId, maxContextLimit, readSettingsFile, writeSettingsFile, type ChatSettings, type ModelInfo } from "./settings.js";
+import { isProviderId, maxContextLimit, type ChatSettings, type ModelInfo } from "./settings.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 
-// Per-chat model override, stored under the "chatModels" key of settings.json (see settings.ts), like thinking.ts.
+// Per-chat model override, stored in the chat-state backend under the "chatModels" kind
+// (migrated from the settings.json section by chat-state-migration.ts), like thinking.ts.
 // No entry means: inherit the resolved default (workspace folder, then global Settings). The effective context
 // limit is clamped to what the chat's model allows when the override is applied (withChatModel below).
 export type ChatModel = { provider: string; modelId: string };
 type ChatModelsFile = Record<string, ChatModel>;
 
 export class ChatModelSettings {
-	constructor(private readonly dataDir: string) {}
+	constructor(
+		private readonly dataDir: string,
+		private backend?: ChatStateBackend,
+	) {}
+
+	private resolveBackend(): ChatStateBackend {
+		this.backend ??= sharedChatStateBackend(this.dataDir);
+		return this.backend;
+	}
 
 	private all(): ChatModelsFile {
-		const raw = readSettingsFile(this.dataDir).chatModels;
-		return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as ChatModelsFile) : {};
+		return Object.fromEntries(this.resolveBackend().loadKind("chatModels")) as ChatModelsFile;
 	}
 
 	// The chat's own override, or undefined when it inherits the default. A stored entry is only trusted when its
@@ -26,11 +36,8 @@ export class ChatModelSettings {
 
 	// entry null clears the override, back to inheriting the default.
 	update(conversationId: number, entry: ChatModel | null): void {
-		const data = readSettingsFile(this.dataDir);
-		const map = this.all();
-		if (entry) map[String(conversationId)] = entry;
-		else delete map[String(conversationId)];
-		writeSettingsFile(this.dataDir, { ...data, chatModels: map });
+		if (entry) this.resolveBackend().put("chatModels", String(conversationId), entry);
+		else this.resolveBackend().put("chatModels", String(conversationId), null);
 	}
 }
 

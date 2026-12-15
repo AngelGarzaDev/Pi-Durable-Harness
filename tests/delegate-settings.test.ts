@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DelegateSettings } from "../src/delegate/settings.ts";
+import { closeSharedChatStateBackend } from "../src/chat-state-shared.ts";
 
 test("delegates are on for every chat by default (no entry = on)", () => {
 	const d = new DelegateSettings(mkdtempSync(join(tmpdir(), "delegates-")));
@@ -40,7 +41,10 @@ test("the delegates switch keeps other settings.json keys", () => {
 	new DelegateSettings(dir).update(3, false);
 	const saved = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
 	assert.deepEqual(saved.keepGoing, { "3": { on: true } });
-	assert.deepEqual(saved.delegates, { "3": { on: false } });
+	// B3a flip: delegates persist as per-key SQLite backend rows now, not in settings.json, so assert via a reopened backend.
+	closeSharedChatStateBackend(dir);
+	assert.equal(new DelegateSettings(dir).isOn(3), false, "the delegates entry persisted in the backend");
+	closeSharedChatStateBackend(dir);
 });
 
 test("maxRunning reads the global Max subagents setting, defaulting when absent or invalid", () => {

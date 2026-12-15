@@ -1,23 +1,29 @@
 // Per-chat switch for the billion-context port (folding). On by default for every chat (user decision, 2026-12-05);
-// a chat turns it off with { on: false }. Stored in settings.json under "billionContext", keyed by conversation id.
-import { readSettingsFile, writeSettingsFile } from "../settings.js";
+// a chat turns it off with { on: false }. Stored in the chat-state backend under "billionContext", keyed by conversation id.
+import type { ChatStateBackend } from "../chat-state-db.js";
+import { sharedChatStateBackend } from "../chat-state-shared.js";
 
 type BillionContextFile = Record<string, { on?: boolean }>;
 
 export class BillionContextSettings {
-	constructor(private readonly dataDir: string) {}
+	constructor(
+		private readonly dataDir: string,
+		private backend?: ChatStateBackend,
+	) {}
+
+	private resolveBackend(): ChatStateBackend {
+		this.backend ??= sharedChatStateBackend(this.dataDir);
+		return this.backend;
+	}
+
 	private all(): BillionContextFile {
-		const raw = readSettingsFile(this.dataDir).billionContext;
-		return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as BillionContextFile) : {};
+		return Object.fromEntries(this.resolveBackend().loadKind("billionContext")) as BillionContextFile;
 	}
 	isOn(conversationId: number): boolean {
 		return this.all()[String(conversationId)]?.on !== false;
 	}
 	update(conversationId: number, on: boolean): boolean {
-		const data = readSettingsFile(this.dataDir);
-		const map = this.all();
-		map[String(conversationId)] = { on };
-		writeSettingsFile(this.dataDir, { ...data, billionContext: map });
+		this.resolveBackend().put("billionContext", String(conversationId), { on });
 		return on;
 	}
 }

@@ -1,16 +1,26 @@
 // Per-chat switch for billion-context delegates (D3). ON by default (owner decision 2026-12-11,
 // reversing the original off-by-default opt-in): a chat with no entry gets delegates, and only an
-// explicit { on: false } turns it off for that chat. Stored in settings.json under "delegates",
+// explicit { on: false } turns it off for that chat. Stored in the chat-state backend under "delegates",
 // keyed by conversation id, clone of BillionContextSettings.
-import { maxSubagentsOf, readSettingsFile, writeSettingsFile } from "../settings.js";
+import { maxSubagentsOf, readSettingsFile } from "../settings.js";
+import type { ChatStateBackend } from "../chat-state-db.js";
+import { sharedChatStateBackend } from "../chat-state-shared.js";
 
 type DelegatesFile = Record<string, { on?: boolean }>;
 
 export class DelegateSettings {
-	constructor(private readonly dataDir: string) {}
+	constructor(
+		private readonly dataDir: string,
+		private backend?: ChatStateBackend,
+	) {}
+
+	private resolveBackend(): ChatStateBackend {
+		this.backend ??= sharedChatStateBackend(this.dataDir);
+		return this.backend;
+	}
+
 	private all(): DelegatesFile {
-		const raw = readSettingsFile(this.dataDir).delegates;
-		return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as DelegatesFile) : {};
+		return Object.fromEntries(this.resolveBackend().loadKind("delegates")) as DelegatesFile;
 	}
 	isOn(conversationId: number): boolean {
 		return this.all()[String(conversationId)]?.on !== false;
@@ -23,10 +33,7 @@ export class DelegateSettings {
 		return maxSubagentsOf(readSettingsFile(this.dataDir) as { maxSubagents?: unknown });
 	}
 	update(conversationId: number, on: boolean): boolean {
-		const data = readSettingsFile(this.dataDir);
-		const map = this.all();
-		map[String(conversationId)] = { on };
-		writeSettingsFile(this.dataDir, { ...data, delegates: map });
+		this.resolveBackend().put("delegates", String(conversationId), { on });
 		return on;
 	}
 }

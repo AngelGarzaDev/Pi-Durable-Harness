@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChatModelSettings, withChatModel, type ChatModel } from "../src/chat-model.ts";
+import { closeSharedChatStateBackend } from "../src/chat-state-shared.ts";
 import { readSettingsFile, writeSettingsFile, type ChatSettings, type ModelInfo } from "../src/settings.ts";
 
 function tempDir(prefix: string): string {
@@ -31,9 +32,12 @@ test("store: clearing deletes the chat's key and leaves other chats alone", () =
 	store.update(1, null);
 	assert.equal(store.get(1), undefined);
 	assert.deepEqual(store.get(2), { provider: "meta", modelId: "muse-ember-1.0" });
-	const raw = readSettingsFile(dir).chatModels as Record<string, unknown>;
-	assert.equal("1" in raw, false, "the cleared chat's key is deleted from settings.json");
-	assert.deepEqual(raw["2"], { provider: "meta", modelId: "muse-ember-1.0" });
+	// B3a flip: chatModels persist as per-key SQLite backend rows now, not in settings.json, so assert via a reopened backend.
+	closeSharedChatStateBackend(dir);
+	const reopened = new ChatModelSettings(dir);
+	assert.equal(reopened.get(1), undefined, "the cleared chat's row is deleted from the backend");
+	assert.deepEqual(reopened.get(2), { provider: "meta", modelId: "muse-ember-1.0" });
+	closeSharedChatStateBackend(dir);
 });
 
 test("store: garbage entries read as no override", () => {

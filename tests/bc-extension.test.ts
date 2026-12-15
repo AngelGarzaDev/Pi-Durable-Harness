@@ -9,6 +9,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { BillionContextSettings } from "../src/billion-context/settings.ts";
+import { closeSharedChatStateBackend } from "../src/chat-state-shared.ts";
 import { BILLION_CONTEXT_EXTENSION, billionContextExtension, billionContextOffStub } from "../src/billion-context/extension.ts";
 
 test("billion-context is on for every chat by default", () => {
@@ -33,7 +34,10 @@ test("the switch keeps other settings.json keys", () => {
 	new BillionContextSettings(dir).update(3, false);
 	const saved = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
 	assert.deepEqual(saved.keepGoing, { "3": { on: true } });
-	assert.deepEqual(saved.billionContext, { "3": { on: false } });
+	// B3a flip: billionContext persists as per-key SQLite backend rows now, not in settings.json, so assert via a reopened backend.
+	closeSharedChatStateBackend(dir);
+	assert.equal(new BillionContextSettings(dir).isOn(3), false, "the billionContext entry persisted in the backend");
+	closeSharedChatStateBackend(dir);
 });
 
 test("the extension installs under its name and the off-stub has the same name (so removal targets it)", () => {

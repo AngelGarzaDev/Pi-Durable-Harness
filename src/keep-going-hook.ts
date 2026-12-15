@@ -1,7 +1,8 @@
-// Keep-going loop, wired into a run. Per chat, on by default for 1 extra round (settings.json key "keepGoing";
+// Keep-going loop, wired into a run. Per chat, on by default for 1 extra round (chat-state backend kind "keepGoing";
 // a missing entry means on/1, an explicit on:false stays off). The decision itself is
 // in keep-going.ts; this file stores the per-chat switch, reads the transcript, and records why a run stopped.
-import { readSettingsFile, writeSettingsFile } from "./settings.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { defineExtension, defineTask, GenerationTask, hook, hookTask, type Cursor, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
 import { answerText, textOf } from "./review.js";
@@ -13,10 +14,18 @@ export type ChatKeepGoing = { on: boolean; maxContinues?: number };
 type KeepGoingFile = Record<string, ChatKeepGoing>;
 
 export class KeepGoingSettings {
-	constructor(private readonly dataDir: string) {}
+	constructor(
+		private readonly dataDir: string,
+		private backend?: ChatStateBackend,
+	) {}
+
+	private resolveBackend(): ChatStateBackend {
+		this.backend ??= sharedChatStateBackend(this.dataDir);
+		return this.backend;
+	}
+
 	private all(): KeepGoingFile {
-		const raw = readSettingsFile(this.dataDir).keepGoing;
-		return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as KeepGoingFile) : {};
+		return Object.fromEntries(this.resolveBackend().loadKind("keepGoing")) as KeepGoingFile;
 	}
 	get(conversationId: number): ChatKeepGoing {
 		const entry = this.all()[String(conversationId)];
@@ -30,13 +39,10 @@ export class KeepGoingSettings {
 		return this.get(conversationId).on;
 	}
 	update(conversationId: number, patch: { on?: boolean; maxContinues?: number | null }): ChatKeepGoing {
-		const data = readSettingsFile(this.dataDir);
-		const keepGoing = this.all();
 		const current = this.get(conversationId);
 		const next: ChatKeepGoing = { on: patch.on ?? current.on, maxContinues: current.maxContinues };
 		if (patch.maxContinues !== undefined) next.maxContinues = patch.maxContinues ?? DEFAULT_MAX_CONTINUES;
-		keepGoing[String(conversationId)] = next;
-		writeSettingsFile(this.dataDir, { ...data, keepGoing });
+		this.resolveBackend().put("keepGoing", String(conversationId), next);
 		return next;
 	}
 }

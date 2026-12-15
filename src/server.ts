@@ -22,6 +22,7 @@ import { KeepGoingSettings } from "./keep-going-hook.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { ChatStateStore } from "./chat-state.js";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "./chat-state-shared.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -235,14 +236,18 @@ const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 // (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
 // resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
 const subagentParents: SubagentParents = loadSubagentParents(config.dataDir);
+// Arch B3b: open (and migrate) the shared chat-state backend before any settings class is
+// constructed — migrateChatState must run before any DB write (load-bearing), and a corrupt
+// DB throws here so startup fails loud instead of serving garbage per-chat state.
+const backend = sharedChatStateBackend(config.dataDir);
 // Codemode-narrowed markers (Phase 2 guarded restore): declared BEFORE openHarness because the
 // registerChildFolder closure below can run while openHarness resumes chats (TDZ otherwise). Server-only.
-const narrowed = new CodemodeNarrowedSettings(config.dataDir);
-const reviews = new ReviewSettings(config.dataDir);
-const thinking = new ThinkingSettings(config.dataDir);
-const keepGoing = new KeepGoingSettings(config.dataDir);
-const billionContext = new BillionContextSettings(config.dataDir);
-const delegates = new DelegateSettings(config.dataDir);
+const narrowed = new CodemodeNarrowedSettings(config.dataDir, backend);
+const reviews = new ReviewSettings(config.dataDir, backend);
+const thinking = new ThinkingSettings(config.dataDir, backend);
+const keepGoing = new KeepGoingSettings(config.dataDir, backend);
+const billionContext = new BillionContextSettings(config.dataDir, backend);
+const delegates = new DelegateSettings(config.dataDir, backend);
 const { harness, root, models, settings: initialSettings, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
@@ -259,11 +264,11 @@ const { harness, root, models, settings: initialSettings, delegateCounts, contex
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
 	}, { reviews, thinking, keepGoing, billionContext, delegates });
 // Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
-// admission). Server-only — the harness never reads them; re-read from settings.json per call.
-const explicitStops = new ExplicitStopSettings(config.dataDir);
-// Per-chat model overrides (settings.json key "chatModels"). Server-only — the harness never reads them;
+// admission). Server-only — the harness never reads them; backed by the shared chat-state backend.
+const explicitStops = new ExplicitStopSettings(config.dataDir, backend);
+// Per-chat model overrides (chat-state backend kind "chatModels"). Server-only — the harness never reads them;
 // settingsFor overlays the chat's entry on its folder>global settings before applySettings.
-const chatModels = new ChatModelSettings(config.dataDir);
+const chatModels = new ChatModelSettings(config.dataDir, backend);
 const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed);
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
@@ -2001,6 +2006,11 @@ const shutdown = async () => {
 		await harness.close(context);
 	} catch (error) {
 		console.error("harness close failed:", error);
+	}
+	try {
+		closeSharedChatStateBackend(config.dataDir);
+	} catch (error) {
+		console.error("chat-state backend close failed:", error);
 	}
 	process.exit(0);
 };
