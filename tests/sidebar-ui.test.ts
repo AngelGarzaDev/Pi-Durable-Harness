@@ -107,7 +107,9 @@ test("app.js wires the sidebar: picker options, sections, search, Ctrl+K, brand 
 	assert.ok(appJs.includes("firstMatchId(filterSidebarGroups"), "Enter in the search box opens the first match");
 	assert.match(appJs, /e\.key\.toLowerCase\(\) === "k"/, "Ctrl+K focuses the search box");
 	assert.ok(appJs.includes("chatSearch.focus()") && appJs.includes("chatSearch.select()"), "Ctrl+K focuses and selects the search box");
-	assert.ok(appJs.includes('prompt("Folder name for the new chat")'), "the + New folder… sentinel prompts for a name");
+	// PR1-3 flip: the + New folder sentinel asks via the styled dialog, not a native prompt.
+	assert.ok(appJs.includes('await confirmAction({ title: "New folder", body: "Create a folder and start the new chat in it.", confirmLabel: "Create folder", inputLabel: "Folder name for the new chat" })'), "the + New folder… sentinel asks for a name via the styled dialog");
+	assert.doesNotMatch(appJs, /\bprompt\(/, "no native prompt remains in app.js");
 });
 
 // Card 5C: the 56px collapsible rail — #railbtn in the brand row, #railnew (expand-only) before the

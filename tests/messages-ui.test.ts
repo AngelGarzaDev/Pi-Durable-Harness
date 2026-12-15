@@ -3,7 +3,7 @@
 // into every form (the toast is the sink; only the unlock and audio-save branches keep a formStatus write).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
@@ -48,6 +48,18 @@ test("the generic error handler no longer sprays its message into every form", (
 	assert.ok(js.includes('toast(msg.message, "error")'), "the generic error still toasts");
 	assert.ok(js.includes('formStatus(unlockMsg, msg.message, "error")'), "unlock problems still land on the unlock span");
 	assert.ok(js.includes('formStatus(audioUrlMsg, msg.message, "error")'), "a failed audio save still lands on audiomsg2");
+});
+
+// PR1-3: the styled confirm dialog replaces every native dialog; no browser module may call one.
+test("no public/*.js file calls a native confirm or prompt dialog", () => {
+	// Scope: top-level public/*.js only (vendor/ bundles are third-party and out of scope).
+	const dir = join(root, "public");
+	for (const name of readdirSync(dir).filter((n) => n.endsWith(".js")).sort()) {
+		const lines = readFileSync(join(dir, name), "utf8").split("\n");
+		lines.forEach((line, i) => {
+			assert.doesNotMatch(line, /\bconfirm\(|\bprompt\(/, `${name}:${i + 1}: native dialog call: ${line.trim()}`);
+		});
+	}
 });
 
 test("app.js writes the 17 spans only through formStatus", () => {

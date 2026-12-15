@@ -21,6 +21,7 @@ import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, 
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { createToastView, normalizeMessage } from "./toast-view.js";
+import { createConfirmAction } from "./confirm-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
@@ -261,15 +262,17 @@ let mainChatId = null;
 function refreshDeleteChatBtn() {
 	deleteBtn.hidden = !(openId !== null && mainChatId !== null && openId !== mainChatId);
 }
-branchBtn.onclick = () => {
+branchBtn.onclick = async () => {
 	if (lastBranchEntryId === null) return;
-	if (!confirm("Start a new chat that copies the history up to this message?")) return;
-	ws.send(JSON.stringify({ type: "fork", entryId: lastBranchEntryId }));
+	const entryId = lastBranchEntryId;
+	if (!(await confirmAction({ title: "Branch this chat?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" }))) return;
+	ws.send(JSON.stringify({ type: "fork", entryId }));
 };
-deleteBtn.onclick = () => {
+deleteBtn.onclick = async () => {
 	if (openId === null) return;
-	if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
-	ws.send(JSON.stringify({ type: "delete", conversationId: openId }));
+	const id = openId;
+	if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;
+	ws.send(JSON.stringify({ type: "delete", conversationId: id }));
 };
 // Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
 // saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
@@ -352,6 +355,17 @@ function items(entry) {
 }
 
 // Branch button on user and Claude messages: forks the chat up to and including that entry.
+// Styled confirm dialog (PR1-3): one modal for every former native dialog; wired once here.
+const confirmAction = createConfirmAction({
+	dialog: document.getElementById("confirmdlg"),
+	title: document.getElementById("confirmtitle"),
+	body: document.getElementById("confirmbody"),
+	inputRow: document.getElementById("confirmrow"),
+	inputLabel: document.getElementById("confirmlabel"),
+	input: document.getElementById("confirminput"),
+	ok: document.getElementById("confirmok"),
+	cancel: document.getElementById("confirmcancel"),
+});
 // Notice above the transcript when the newest run ended without an answer (for example the turn limit).
 function showNotice(text) {
 	const el = document.getElementById("notice");
@@ -1070,8 +1084,8 @@ function render(entries, conversationId) {
 				b.className = "branch";
 				b.textContent = "Branch from here";
 				b.title = "Start a new chat with the history up to this message";
-				b.onclick = () => {
-					if (confirm("Start a new chat that copies the history up to this message?")) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
+				b.onclick = async () => {
+					if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
 				};
 				actions.append(...copyButtons, ...speakButtons, b);
 				box.appendChild(actions);
@@ -1538,14 +1552,15 @@ function renderChats(chats, granted, pinned) {
 				};
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
 				folderMenuItem("New chat", () => ws.send(JSON.stringify({ type: "new", folder: group.folder })));
-				folderMenuItem("Rename folder\u2026", () => {
-					const newFolder = prompt(`Rename /workspace/${group.folder} to what new name?`, group.folder)?.trim();
+				folderMenuItem("Rename folder\u2026", async () => {
+					const typed = await confirmAction({ title: "Rename folder", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
+					if (typed === null) return;
+					const newFolder = typed.trim();
 					if (!newFolder || newFolder === group.folder) return;
 					ws.send(JSON.stringify({ type: "folder-rename", folder: group.folder, newFolder }));
 				});
-				folderMenuItem("Delete folder\u2026", () => {
-					const typed = prompt(`Type the folder name to delete /workspace/${group.folder} and everything in it. Chats in it will be hidden. This cannot be undone.`);
-					if (typed !== group.folder) return;
+				folderMenuItem("Delete folder\u2026", async () => {
+					if (!(await confirmAction({ title: `Delete folder "${group.folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: group.folder, inputLabel: `Type ${group.folder} to confirm` }))) return;
 					ws.send(JSON.stringify({ type: "folder-delete", folder: group.folder }));
 				});
 				moreWrap.append(more, folderMenu);
@@ -1648,9 +1663,9 @@ function renderChats(chats, granted, pinned) {
 					del.textContent = "\u00d7";
 					del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
 					del.setAttribute("aria-label", "Delete chat " + c.title);
-					del.onclick = (e) => {
+					del.onclick = async (e) => {
 						e.stopPropagation();
-						if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
+						if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;
 						ws.send(JSON.stringify({ type: "delete", conversationId: c.id }));
 					};
 					row.appendChild(del);
@@ -3160,12 +3175,12 @@ const newMsg = document.getElementById("newmsg");
 let savedRail = false;
 try { savedRail = parseRail(localStorage.getItem(RAIL_KEY)); } catch { savedRail = false; }
 applyRail(savedRail, false);
-document.getElementById("new").onclick = () => {
+document.getElementById("new").onclick = async () => {
 	let folder = newFolder.value;
 	if (folder === NEW_FOLDER_OPTION) {
-		const name = prompt("Folder name for the new chat");
-		if (name === null || !name.trim()) { newFolder.value = ""; return; }
-		folder = name.trim();
+		const typed = await confirmAction({ title: "New folder", body: "Create a folder and start the new chat in it.", confirmLabel: "Create folder", inputLabel: "Folder name for the new chat" });
+		if (typed === null || !typed.trim()) { newFolder.value = ""; return; }
+		folder = typed.trim();
 	}
 	formStatus(newMsg, folder ? "Creating folder…" : "", "info");
 	ws.send(JSON.stringify({ type: "new", folder }));
@@ -3388,8 +3403,8 @@ function showApiKeys(keys) {
 		const revoke = document.createElement("button");
 		revoke.type = "button";
 		revoke.textContent = "Revoke";
-		revoke.onclick = () => {
-			if (!confirm("Revoke the key \"" + k.label + "\"? Home Assistant stops working with it.")) return;
+		revoke.onclick = async () => {
+			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
 			ws.send(JSON.stringify({ type: "api-key-revoke", id: k.id }));
 		};
 		li.append(text, revoke);
@@ -3535,12 +3550,12 @@ function showWorkspace(msg) {
 	if (wsRenameHint) wsRenameHint.textContent = `Renames /workspace/${msg.folder}. Its files, ${msg.chats} chat(s) and settings move with it, so everything keeps working under the new name. You can rename it back any time.`;
 	snapshotWsForms();
 }
-document.getElementById("wsdelete").onclick = () => {
+document.getElementById("wsdelete").onclick = async () => {
 	if (!wsFolder) return;
-	const typed = prompt(`Type the folder name to delete /workspace/${wsFolder} and everything in it. Chats in it will be hidden. This cannot be undone.`);
-	if (typed !== wsFolder) return;
+	const folder = wsFolder;
+	if (!(await confirmAction({ title: `Delete folder "${folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: folder, inputLabel: `Type ${folder} to confirm` }))) return;
 	formStatus(wsDeleteMsg, "Deleting…", "info");
-	ws.send(JSON.stringify({ type: "folder-delete", folder: wsFolder }));
+	ws.send(JSON.stringify({ type: "folder-delete", folder }));
 };
 document.getElementById("wsrename").onclick = () => {
 	if (!wsFolder) return;
@@ -3793,9 +3808,10 @@ document.getElementById("keyform").onsubmit = (e) => {
 	ws.send(JSON.stringify({ type: "auth-set", key, provider: keyProvider }));
 	keyInput.value = "";
 };
-keyClear.onclick = () => {
-	if (!confirm("Remove the key entered in the browser? The Docker secret is used again if there is one.")) return;
-	ws.send(JSON.stringify({ type: "auth-clear", provider: keyProvider }));
+keyClear.onclick = async () => {
+	const provider = keyProvider;
+	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
+	ws.send(JSON.stringify({ type: "auth-clear", provider }));
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
@@ -3809,9 +3825,9 @@ const portalAdd = document.getElementById("portaladd");
 const portalTestOut = document.getElementById("portaltestout");
 let portalScan = null;
 function portalSend(payload) { ws.send(JSON.stringify(payload)); }
-document.getElementById("portalkeygen").onclick = () => {
+document.getElementById("portalkeygen").onclick = async () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
-	if (replacing && !confirm("Replace the key? Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.")) return;
+	if (replacing && !(await confirmAction({ title: "Replace SSH key?", body: "Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.", confirmLabel: "Replace key", danger: true }))) return;
 	formStatus(portalMsg, "Creating key…", "info");
 	portalSend({ type: "portal-keygen", replace: replacing });
 };
@@ -3860,8 +3876,8 @@ function showPortal(info) {
 		remove.type = "button";
 		remove.textContent = "Remove";
 		remove.disabled = !info.reauthed;
-		remove.onclick = () => {
-			if (!confirm(`Remove host "${h.name}"?`)) return;
+		remove.onclick = async () => {
+			if (!(await confirmAction({ title: `Remove host "${h.name}"?`, body: "The host and its saved SSH settings are removed from this app.", confirmLabel: "Remove host", danger: true }))) return;
 			portalSend({ type: "portal-host-remove", name: h.name });
 		};
 		li.append(test, " ", remove);
@@ -3932,8 +3948,8 @@ function showSecrets(info) {
 		del.type = "button";
 		del.textContent = "Remove";
 		del.disabled = !info.reauthed;
-		del.onclick = () => {
-			if (!confirm(`Remove the secret "${s.name}"?`)) return;
+		del.onclick = async () => {
+			if (!(await confirmAction({ title: `Remove secret "${s.name}"?`, body: "The secret is deleted from the encrypted secret store.", confirmLabel: "Remove secret", danger: true }))) return;
 			ws.send(JSON.stringify({ type: "secrets-remove", name: s.name }));
 		};
 		li.append(" ", del);
@@ -4009,8 +4025,8 @@ function showMcp(info) {
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.textContent = "Remove";
-		remove.onclick = () => {
-			if (confirm(`Remove MCP server "${s.name}"?`)) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
+		remove.onclick = async () => {
+			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
 		};
 		edit.disabled = remove.disabled = !isUnlocked();
 		const buttons = managed ? [reconnect] : [edit, reconnect, remove];

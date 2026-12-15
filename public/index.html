@@ -284,6 +284,18 @@
     </div>
   </div>
   </dialog>
+  <dialog id="confirmdlg" aria-labelledby="confirmtitle">
+    <h3 id="confirmtitle"></h3>
+    <p id="confirmbody"></p>
+    <div id="confirmrow" hidden>
+      <label id="confirmlabel" for="confirminput"></label>
+      <input id="confirminput" type="text">
+    </div>
+    <div class="confirm-actions">
+      <button id="confirmcancel" type="button">Cancel</button>
+      <button id="confirmok" type="button">OK</button>
+    </div>
+  </dialog>
   <div id="subagentbanner" hidden><span id="subagentbannertext"></span><button id="subagentparent" type="button">Back to parent chat</button></div>
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden></div>
