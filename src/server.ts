@@ -12,6 +12,7 @@ import { chatStats, type StatsEntry } from "./chat-stats.js";
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
+import { ExplicitStopSettings } from "./explicit-stop.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -63,6 +64,9 @@ type ClientMessage =
 	| { type: "queued-delete"; id: number }
 	// Steer one queued message now: withdraw it and resubmit its full server-side text as a steer (Card 3C).
 	| { type: "queued-steer-now"; id: number }
+	// Deliver a delegate report held behind an explicit Stop (bug E): chat-scoped, deliberately no id
+	// (reports carry none); the whole held inbox is delivered via a continue.
+	| { type: "queued-deliver-now" }
 	// Voice (audio.cpp). audio is base64 of the browser clip; text is the reply to read aloud.
 	| { type: "voice-status" }
 	| { type: "voice-stt"; audio: string; mime?: string }
@@ -231,6 +235,9 @@ const { harness, root, models, settings: initialSettings, reviews, thinking, kee
 		recordSubagentParent(subagentParents, childId, parentId, agent);
 		saveSubagentParents(config.dataDir, subagentParents);
 	});
+// Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
+// admission). Server-only — the harness never reads them; re-read from settings.json per call.
+const explicitStops = new ExplicitStopSettings(config.dataDir);
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
@@ -1054,6 +1061,7 @@ function removeSchedulesFor(chatIds: Set<string>): void {
 // activity save persists this same pruned in-memory map, so a removed id cannot resurrect.
 function pruneChatMapsFor(chatIds: Set<string>): void {
 	if (chatIds.size === 0) return;
+	explicitStops.prune(chatIds);
 	const activityChanged = removeChatActivity(chatActivity, chatIds);
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
 	if (activityChanged) {
@@ -1077,6 +1085,7 @@ async function submitSchedulePrompt(rec: ScheduleRecord, requestId: string): Pro
 		const conv = await harness.conversation(rec.chatId as unknown as ConversationId, context);
 		if (!conv) return "error: Chat not found.";
 		watchTurnLimit(conv, await conv.submit({ type: "input", content: rec.content, whenBusy: "followUp", requestId }, context));
+		explicitStops.clear(rec.chatId);
 		return "submitted";
 	} catch (error) {
 		return `error: ${publicError(error)}`;
@@ -1136,7 +1145,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		// resubmitting on every view while one is landing.
 		let drainInFlight = false;
 		const drainStrandedQueued = (docs: Record<string, unknown> | undefined) => {
-			if (drainInFlight || !hasStrandedQueuedMessage(docs)) return;
+			if (drainInFlight || !hasStrandedQueuedMessage(docs, explicitStops.isStopped(conv.id))) return;
 			drainInFlight = true;
 			void conv.submit({ type: "continue" }, context).catch(() => {}).finally(() => { drainInFlight = false; });
 		};
@@ -1145,12 +1154,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			// A callback from a watch this socket has since left (fast open/new/fork) must not paint over the current chat (BUG-10).
 			if (String(active.id) !== String(conv.id)) return;
 			const eff = settingsFor(conv.id);
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) });
+			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) });
 			else send({ type: "error", message: publicError(call) });
 			drainStrandedQueued(call.kind === "value" ? call.value.docs : undefined);
 		});
 		const eff = settingsFor(conv.id);
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) });
+		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: { provider: providerOf(eff), modelId: eff.modelId }, questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) });
 		drainStrandedQueued(watch.value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
@@ -1197,6 +1206,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					if (refreshed.changed) await applyChat(active, active.id);
 				}
 				watchTurnLimit(active, await active.submit({ type: "input", content: msg.content, whenBusy }, context));
+				explicitStops.clear(active.id);
 				stampActivity(active.id);
 				const key = String(active.id);
 				if (!titles[key] || titles[key] === "Chat") {
@@ -1236,10 +1246,26 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (result !== "aborted") return;
 				try {
 					watchTurnLimit(active, await active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
+					explicitStops.clear(active.id);
 				} catch {
 					return send({ type: "error", message: "Steer now could not be sent — your message has been restored in the composer below.", restoreText: text });
 				}
+			} else if (msg.type === "queued-deliver-now") {
+				// Deliver a delegate report held behind an explicit Stop (bug E). Chat-scoped like
+				// queued-delete: only the chat open on this socket, and only a still-held delegate
+				// report re-checked server-side — a stale click (already cleared/delivered, or nothing
+				// held) is a quiet no-op. The marker is cleared BEFORE the submit; a busy-reject race
+				// is harmless (the next user submit clears anyway, and repeat clicks fail the re-check).
+				// Whole-inbox delivery via a continue, exactly like the stranded drain.
+				if (!(explicitStops.isStopped(active.id) && queuedMessages(watch?.value.docs).some((q) => q.delegateReport))) return;
+				explicitStops.clear(active.id);
+				try {
+					watchTurnLimit(active, await active.submit({ type: "continue" }, context));
+				} catch {
+					// Busy-reject race: a run already started; it will place the held items itself.
+				}
 			} else if (msg.type === "abort") {
+				explicitStops.set(active.id);
 				await active.abort(context);
 			} else if (msg.type === "fork") {
 				// Branch: a new chat with the history up to and including entryId, then switch to it.
