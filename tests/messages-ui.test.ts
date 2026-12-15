@@ -1,0 +1,59 @@
+// Per-form status spans (UI PR1-2): the 17 form-owned message elements carry .form-status + data-tone="info",
+// tone colours come from the existing :root tokens, and the generic error handler no longer sprays one message
+// into every form (the toast is the sink; only the unlock and audio-save branches keep a formStatus write).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "..");
+const html = readFileSync(join(root, "public/index.html"), "utf8");
+const css = readFileSync(join(root, "public/app.css"), "utf8");
+const js = readFileSync(join(root, "public/app.js"), "utf8");
+
+const IDS = [
+	"newmsg", "unlockmsg", "settings-msg", "audiomsg2", "voicemsg", "keymsg", "gitremotemsg",
+	"portalmsg", "mcpmsg", "secretsmsg", "wscfgmsg", "wsagentsmsg", "wsuploadmsg",
+	"wsrenamemsg", "wsdeletemsg", "instrmsg", "schedmsg",
+];
+
+test("each of the 17 per-form status ids appears exactly once with the form-status class and data-tone", () => {
+	for (const id of IDS) {
+		const n = [...html.matchAll(new RegExp(`id="${id}"`, "g"))].length;
+		assert.equal(n, 1, `#${id} should appear once, found ${n}`);
+		const tag = html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
+		assert.match(tag, /class="[^"]*\bform-status\b/, `#${id} carries the form-status class`);
+		assert.match(tag, /data-tone="info"/, `#${id} starts at data-tone="info"`);
+	}
+});
+
+test("the form-status tone colours come from the existing :root tokens", () => {
+	assert.match(css, /\.form-status\[data-tone="error"\] \{ color: var\(--error-fg\); \}/);
+	assert.match(css, /\.form-status\[data-tone="warn"\] \{ color: var\(--notice-fg\); \}/);
+	assert.match(css, /\.form-status\[data-tone="ok"\] \{ color: var\(--ok\); \}/);
+});
+
+test("no per-id colour rule can outrank the form-status tone colours (specificity trap)", () => {
+	// An ID selector (1,0,0) beats .form-status[data-tone] (0,2,0): the muted default must come from the .muted class.
+	for (const id of ["newmsg", "settings-msg", "instrmsg", "schedmsg", "keymsg"]) {
+		assert.doesNotMatch(css, new RegExp(`#${id}\\s*\\{[^}]*\\bcolor\\s*:`), `#${id} must not carry its own color:`);
+	}
+});
+
+test("the generic error handler no longer sprays its message into every form", () => {
+	for (const v of ["newMsg", "settingsMsg", "keyMsg", "mcpMsg", "portalMsg", "secretsMsg", "instrMsg", "wsCfgMsg", "wsAgentsMsg", "wsDeleteMsg", "wsRenameMsg"]) {
+		assert.ok(!js.includes(`${v}.textContent = msg.message`), `no spray write to ${v}`);
+	}
+	// The toast stays the sink, and the two origin-known branches keep their form write.
+	assert.ok(js.includes('toast(msg.message, "error")'), "the generic error still toasts");
+	assert.ok(js.includes('formStatus(unlockMsg, msg.message, "error")'), "unlock problems still land on the unlock span");
+	assert.ok(js.includes('formStatus(audioUrlMsg, msg.message, "error")'), "a failed audio save still lands on audiomsg2");
+});
+
+test("app.js writes the 17 spans only through formStatus", () => {
+	const vars = ["newMsg", "unlockMsg", "settingsMsg", "audioUrlMsg", "voiceMsg", "keyMsg", "gitRemoteMsg", "portalMsg", "mcpMsg", "secretsMsg", "wsCfgMsg", "wsAgentsMsg", "wsUploadMsg", "wsRenameMsg", "wsDeleteMsg", "instrMsg", "schedMsg"];
+	for (const v of vars) assert.ok(!js.includes(`${v}.textContent`), `no direct textContent write to ${v}`);
+	assert.match(js, /function formStatus\(target, text, tone = "info"\)/);
+	assert.ok(js.includes('target?.classList?.contains("form-status")'), "the helper accepts a form-status span directly");
+	assert.ok(js.includes('target?.querySelector?.(".form-status")'), "the helper accepts a form holding one");
+});

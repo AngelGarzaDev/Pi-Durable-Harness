@@ -49,7 +49,7 @@ button.linkish:hover { color: var(--text); background: none; }
 #branddot[data-state="ok"] { background: var(--status-ok); }
 #branddot[data-state="error"] { background: var(--error-fg); }
 #chatsearch, #newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
-#newmsg { font-size: .8rem; color: var(--muted); }
+#newmsg { font-size: .8rem; }
 #notifybar { border: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius-sm); padding: .5rem .6rem; font-size: .8rem; display: flex; flex-direction: column; gap: .4rem; }
 #notifybar[hidden] { display: none; }
 #notifybar button { padding: .3rem .6rem; font-size: .8rem; }
@@ -285,7 +285,6 @@ body.focus-mode #main { --col: 64rem; }
 #updatebar { background:var(--update-bg);color:var(--update-fg);padding:.4rem .75rem;border-radius:4px;margin-bottom:.5rem;display:flex;gap:.75rem;align-items:center; }
 /* (The General form used to be a boxed inline bar, #settings.panel/border/padding; inside the
    Settings panels it is now a plain .settings-form like every other form there.) */
-#settings-msg { color: var(--muted); }
 /* Chat panel (Phase 4): a body-level drawer after #main (outside #top, which focus mode hides),
    toggled hidden by app.js. The options that used to sit in a header popover are a static column
    inside the open tab section now; the drawer itself scrolls. */
@@ -323,7 +322,7 @@ body.focus-mode #main { --col: 64rem; }
 #instrtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 #instrform .row { display: flex; align-items: center; gap: .5rem; }
 #instrform button { padding: .3rem .7rem; font-size: .85rem; }
-#instrmsg { color: var(--muted); font-size: .8rem; }
+#instrmsg { font-size: .8rem; }
 /* Schedules (PLAN SE1): the form reuses the panel's .opt rows; the list is quiet hairline rows. */
 #schedform { display: flex; flex-direction: column; gap: .4rem; padding: .6rem .5rem .3rem; border-top: 1px solid var(--line); }
 #schedform > label { font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -331,7 +330,7 @@ body.focus-mode #main { --col: 64rem; }
 #schedtext:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 #schedform .row { display: flex; align-items: center; gap: .5rem; }
 #schedform button { padding: .3rem .7rem; font-size: .85rem; }
-#schedmsg { color: var(--muted); font-size: .8rem; }
+#schedmsg { font-size: .8rem; }
 .sched-wd { display: flex; flex-wrap: wrap; gap: .35rem .6rem; font-size: .8rem; color: var(--muted); }
 .sched-wd label { display: inline-flex; align-items: center; gap: .25rem; cursor: pointer; }
 #schedlist { display: flex; flex-direction: column; padding: .2rem .5rem .4rem; }
@@ -345,7 +344,6 @@ body.focus-mode #main { --col: 64rem; }
 .settings-head-actions { display: flex; align-items: center; gap: 1rem; }
 .keyrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0 0 .5rem; color: var(--muted); font-size: .85rem; }
 .keyrow input { width: 17rem; }
-#keymsg { color: var(--muted); }
 #mcp { margin: 0 0 .5rem; color: var(--muted); font-size: .85rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: .4rem .7rem; }
 #mcp[open] { padding-bottom: .7rem; }
 #mcp summary { cursor: pointer; padding: .2rem 0; color: var(--muted); }
@@ -465,6 +463,10 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .toast[data-tone="ok"] { border-color: var(--ok-border); background: var(--ok-bg); }
 .toast[data-tone="warn"] { border-color: var(--notice-border); background: var(--notice-bg); color: var(--notice-fg); }
 .toast[data-tone="error"] { border-color: var(--stop-border); background: var(--error-bg); color: var(--error-fg); }
+/* Per-form status tones (PR1-2): colour only, from the existing :root tokens; layout/styling stays with each span's own classes. */
+.form-status[data-tone="error"] { color: var(--error-fg); }
+.form-status[data-tone="warn"] { color: var(--notice-fg); }
+.form-status[data-tone="ok"] { color: var(--ok); }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font: .8rem ui-monospace, monospace; max-height: 14rem; overflow: auto; background: var(--push-bg); padding: .4rem .6rem; border-radius: var(--radius); }
 .question { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .7rem .9rem; margin: .5rem 0; }
