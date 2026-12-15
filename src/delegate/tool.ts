@@ -444,6 +444,8 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 				description: "Start in the background and return immediately with a run id; the answer is posted back into this chat when the subagent finishes (or use delegate_wait). Omit for the usual foreground call that waits for the answer.",
 			})),
 		}),
+		// Phase 2 codemode: parked tools are model-only, so scripts cannot reach them.
+		callers: ["model"],
 		replay: "safe",
 		async execute(args, api, context) {
 			const fgKey = foregroundCancelKey(api.taskId);
@@ -593,6 +595,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 		name: DELEGATE_WAIT_TOOL_NAME,
 		description: "Block until a background delegate run finishes and return its answer (the same capped answer the reporter posts back into this chat). Pass the runId from the background delegate call's result, or the child conversationId. Parks until the run ends or its deadline passes.",
 		parameters: obj(runParams),
+		callers: ["model"],
 		replay: "safe",
 		async execute(args, api, context) {
 			const { runId, conversationId } = runRef(args);
@@ -620,6 +623,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 		name: DELEGATE_CANCEL_TOOL_NAME,
 		description: "Stop a background delegate run: signals its anchor, which aborts the subagent; the run then reports as cancelled (delegate_wait returns once it has ended). Pass the runId from the background delegate call's result, or the child conversationId.",
 		parameters: obj(runParams),
+		callers: ["model"],
 		replay: "safe",
 		async execute(args, api, context) {
 			const { runId, conversationId } = runRef(args);

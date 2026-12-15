@@ -37,6 +37,15 @@ function sshSchema(input: unknown): Record<string, unknown> {
 }
 // Model tool names are limited to 64 characters: mcp__<server>__<tool>.
 const MAX_TOOL_NAME = 64;
+// The codemode namespace for one server's tools (Phase 2): a sanitized server name, so it is a valid
+// script identifier (`api("<name>")` shows the tools, and scripts call them as tools.mcp__<name>__<tool>).
+// Verified against ToolNamespace/Extension.namespace in pi-durable's harness types. The description is the
+// server's configured description where one is available at the site, else a plain `MCP server <name>`.
+function mcpNamespace(name: string, description?: string) {
+	const sanitized = name.replace(/[^A-Za-z0-9_]/g, "_");
+	const nsName = sanitized === "" ? "_" : /^[0-9]/.test(sanitized) ? `_${sanitized}` : sanitized;
+	return { name: nsName, description: description?.trim() ? description : `MCP server ${name}` };
+}
 export type ServerStatus = { name: string; kind: "stdio" | "http" | "builtin" | "ssh"; state: ServerState; toolCount: number; error?: string; exposure: "direct" | "hidden" | "deferred"; description?: string };
 
 type Live = {
@@ -140,12 +149,12 @@ export class McpManager {
 		const exposure = entry.config.exposure === "hidden" ? "hidden" : entry.config.exposure === "deferred" ? "deferred" : "direct";
 		const kind = "command" in entry.config ? "stdio" : "http";
 		const status: ServerStatus = { name: entry.name, kind, state: "connecting", toolCount: 0, exposure, description: entry.config.description };
-		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${entry.name}`, tools: [] }) };
+		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${entry.name}`, namespace: mcpNamespace(entry.name, entry.config.description), tools: [] }) };
 		this.live.set(entry.name, live);
 		try {
 			const tools = kind === "stdio" ? await this.runnerStart(entry) : await this.httpConnect(live, entry.config as McpServerConfig & { url: string });
 			live.tools = tools;
-			live.extension = defineExtension({ name: `mcp:${entry.name}`, tools: tools.map((t) => this.toolFor(entry.name, t, exposure, live)) });
+			live.extension = defineExtension({ name: `mcp:${entry.name}`, namespace: mcpNamespace(entry.name, entry.config.description), tools: tools.map((t) => this.toolFor(entry.name, t, exposure, live)) });
 			this.registry.install(live.extension);
 			status.toolCount = tools.length;
 			status.state = "ready";
@@ -181,7 +190,7 @@ export class McpManager {
 	private async startSsh(host: string): Promise<void> {
 		const name = SSH_PREFIX + host;
 		const status: ServerStatus = { name, kind: "ssh", state: "connecting", toolCount: 0, exposure: "direct", description: `Run commands on ${host} over SSH.` };
-		const live: Live = { entry: { name, config: {} } as McpEntry, status, tools: [], extension: defineExtension({ name: `mcp:${name}`, tools: [] }) };
+		const live: Live = { entry: { name, config: {} } as McpEntry, status, tools: [], extension: defineExtension({ name: `mcp:${name}`, namespace: mcpNamespace(name, status.description), tools: [] }) };
 		this.live.set(name, live);
 		const baseSchema = { type: "object", properties: { host: { type: "string" }, command: { type: "string" } }, required: ["host", "command"] };
 		const inputSchema = sshSchema(baseSchema);
@@ -200,7 +209,8 @@ export class McpManager {
 			name: toolName,
 			description,
 			parameters: unsafe<Record<string, unknown>>(inputSchema),
-			callers: ["model"],
+			// Phase 2 codemode: both-callable, so scripts can reach remote_exec too (still direct for the model).
+			callers: ["model", "tools"],
 			execute: async (args: Record<string, unknown>) => {
 				const command = args.command;
 				if (typeof command !== "string" || command.trim() === "") {
@@ -217,7 +227,7 @@ export class McpManager {
 			},
 		} as any);
 		live.tools = [tool];
-		live.extension = defineExtension({ name: `mcp:${name}`, tools: [def] });
+		live.extension = defineExtension({ name: `mcp:${name}`, namespace: mcpNamespace(name, status.description), tools: [def] });
 		this.registry.install(live.extension);
 		status.toolCount = 1;
 		status.state = "ready";
@@ -231,7 +241,7 @@ export class McpManager {
 		const kind = b.runner ? "stdio" : "builtin";
 		const status: ServerStatus = { name: b.name, kind, state: "connecting", toolCount: 0, exposure: "direct", description: b.description };
 		const entry = { name: b.name, config: { command: b.command, args: b.args, env: b.env, description: b.description, ...(b.timeoutMs ? { timeoutMs: b.timeoutMs } : {}), ...(b.internet ? { internet: true } : {}) } } as McpEntry;
-		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${b.name}`, tools: [] }), timeoutMs: b.timeoutMs };
+		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${b.name}`, namespace: mcpNamespace(b.name, b.description), tools: [] }), timeoutMs: b.timeoutMs };
 		this.live.set(b.name, live);
 		try {
 			let tools: Tool[];
@@ -245,7 +255,7 @@ export class McpManager {
 			}
 			if (b.allowedTools) tools = tools.filter((t) => b.allowedTools!.has(t.name));
 			live.tools = tools;
-			live.extension = defineExtension({ name: `mcp:${b.name}`, tools: tools.map((t) => this.toolFor(b.name, t, "direct", live)) });
+			live.extension = defineExtension({ name: `mcp:${b.name}`, namespace: mcpNamespace(b.name, b.description), tools: tools.map((t) => this.toolFor(b.name, t, "direct", live)) });
 			this.registry.install(live.extension);
 			status.toolCount = tools.length;
 			status.state = "ready";
@@ -284,7 +294,10 @@ export class McpManager {
 			name: `mcp__${server}__${tool.name}`,
 			description: tool.description ?? "",
 			parameters: unsafe<Record<string, unknown>>((tool.inputSchema ?? { type: "object", properties: {} }) as Record<string, unknown>),
-			callers: exposure === "hidden" ? ["tools"] : ["model"],
+			// Phase 2 codemode: direct and deferred tools are both-callable (model directly, scripts via
+			// codemode; a deferred tool's model offering still waits until it is loaded, per `deferred`
+			// below). Hidden stays tools-only. Builtins come through here as "direct", so they inherit this.
+			callers: exposure === "hidden" ? ["tools"] : ["model", "tools"],
 			...(exposure === "deferred" ? { deferred: true as const } : {}),
 			execute: async (args: Record<string, unknown>) => {
 				try {

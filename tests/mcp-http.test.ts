@@ -84,7 +84,9 @@ test("deferred exposure installs tools deferred for the model and still callable
 		const defTool = tools.find((x) => x.tool.name === "mcp__defsrv__shout")!.tool as any;
 		assert.ok(defTool, "deferred tool installed");
 		assert.equal(defTool.deferred, true);
-		assert.deepEqual(defTool.callers, ["model"]);
+		// Phase 2 (codemode): deferred tools are both-callable — scripts may call them even before the
+		// model loads them (`deferred:true` still gates the direct model offering). Hidden stays tools-only.
+		assert.deepEqual(defTool.callers, ["model", "tools"]);
 		const hidTool = tools.find((x) => x.tool.name === "mcp__hidsrv__shout")!.tool as any;
 		assert.ok(hidTool, "hidden tool installed");
 		assert.deepEqual(hidTool.callers, ["tools"]);

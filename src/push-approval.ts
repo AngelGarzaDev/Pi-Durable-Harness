@@ -58,6 +58,9 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			"bundles the branch there and the same approval card applies — the token never leaves the app and the remote host needs no GitHub " +
 			"credential. The commits must already be made in that checkout; uncommitted changes are not included.",
 		parameters: PushParameters,
+		// Phase 2 codemode: parked tools are model-only, so scripts cannot reach them (a nested parked
+		// approval would be invisible to the top-level push cards).
+		callers: ["model"],
 		replay: "safe",
 		async execute(args, api, context) {
 			if (!granted(String(api.conversationId))) return { output: [{ type: "text" as const, text: noGrantMessage(GITHUB_TOKEN_SECRET) }], isError: true };

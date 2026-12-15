@@ -13,6 +13,7 @@ import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
 import { ExplicitStopSettings } from "./explicit-stop.js";
+import { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -223,7 +224,10 @@ const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 // (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
 // resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
 const subagentParents: SubagentParents = loadSubagentParents(config.dataDir);
-const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
+// Codemode-narrowed markers (Phase 2 guarded restore): declared BEFORE openHarness because the
+// registerChildFolder closure below can run while openHarness resumes chats (TDZ otherwise). Server-only.
+const narrowed = new CodemodeNarrowedSettings(config.dataDir);
+const { harness, root, models, settings: initialSettings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
 		// parent's files are), so the child works where the parent works.
@@ -234,6 +238,9 @@ const { harness, root, models, settings: initialSettings, reviews, thinking, kee
 		}
 		recordSubagentParent(subagentParents, childId, parentId, agent);
 		saveSubagentParents(config.dataDir, subagentParents);
+		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
+		// agent, modelTools array included, so the guarded restore must fire for it as well).
+		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
 	});
 // Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
 // admission). Server-only — the harness never reads them; re-read from settings.json per call.
@@ -401,6 +408,11 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		browser: internetOn(folder) && !voiceNoTools,
 		rea: reaOn,
 		android: androidOn,
+		codemode: workspaceConfigs[folder]?.codemode === true && !voiceNoTools,
+		codemodeFunnel,
+		codemodeWasNarrowed: narrowed.isNarrowed(String(id)),
+		onCodemodeNarrowed: () => narrowed.set(String(id)),
+		onCodemodeRestored: () => narrowed.clear(String(id)),
 	});
 }
 // REA is on only when the folder explicitly lists it in enabledMcp (opt-in, off for legacy folders).
@@ -985,6 +997,7 @@ async function workspaceReply(folder: string) {
 		effective: { provider: providerOf(effective), modelId: effective.modelId, contextLimit: effective.contextLimit, maxTurns: effective.maxTurns },
 		warning: effective.warning ?? null,
 		voiceTools: cfg.voiceTools === true,
+		codemode: cfg.codemode === true,
 		scope: cfg.scope ?? "folder",
 		internet: cfg.internet === true,
 		// The portal's own entry only holds the connection; switches are on its ssh-<host> entries.
@@ -1062,6 +1075,7 @@ function removeSchedulesFor(chatIds: Set<string>): void {
 function pruneChatMapsFor(chatIds: Set<string>): void {
 	if (chatIds.size === 0) return;
 	explicitStops.prune(chatIds);
+	narrowed.prune(chatIds);
 	const activityChanged = removeChatActivity(chatActivity, chatIds);
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
 	if (activityChanged) {
@@ -1933,6 +1947,11 @@ const shutdown = async () => {
 	server.close();
 	await workingTracker.stopAll().catch(() => {});
 	await mcp.stopAll().catch(() => {});
+	try {
+		await codemodeSandbox.close();
+	} catch (error) {
+		console.error("codemode sandbox close failed:", error);
+	}
 	try {
 		await harness.close(context);
 	} catch (error) {

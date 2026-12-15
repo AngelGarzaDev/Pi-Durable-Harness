@@ -35,6 +35,9 @@ export const askTool = defineTool<typeof AskParameters, AskDetails, AskCheckpoin
 		"Ask the user a question and wait for the answer. Use it when you need a decision or a fact only the user knows. " +
 		"Optional options are shown as buttons; the user can also type their own answer. Do not guess while waiting.",
 	parameters: AskParameters,
+	// Phase 2 codemode: parked tools are model-only, so scripts cannot reach them (a nested parked
+	// slot would be invisible to the top-level question cards in pendingQuestions below).
+	callers: ["model"],
 	replay: "safe",
 	async execute(args, api, context) {
 		// Memoized, so a rerun after a crash reuses the same key and the browser's answer still matches.
