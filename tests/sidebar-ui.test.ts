@@ -156,7 +156,8 @@ test("app.js wires the rail: applyRail persistence, initials buttons, splitter g
 	assert.ok(appJs.includes("function applyRail(on, save)"), "applyRail exists");
 	assert.ok(appJs.includes('document.body.classList.toggle("chats-rail", on)'), "applyRail toggles body.chats-rail");
 	assert.ok(appJs.includes('railBtn.setAttribute("aria-pressed", String(on))'), "applyRail mirrors aria-pressed");
-	assert.ok(appJs.includes('railBtn.textContent = on ? "»" : "«"'), "applyRail swaps the toggle glyph");
+	assert.ok(appJs.includes('railBtn.setAttribute("aria-label", on ? "Expand chats bar" : "Collapse chats bar")'), "applyRail swaps the toggle aria-label");
+	assert.ok(!appJs.includes('railBtn.textContent = on ? "»" : "«"'), "applyRail no longer swaps the toggle glyph text");
 	assert.ok(appJs.includes('railBtn.title = on ? "Expand chats bar" : "Collapse chats bar to a rail"'), "applyRail swaps the toggle title");
 	assert.ok(appJs.includes('splitEl.setAttribute("aria-valuenow", String(RAIL_WIDTH))'), "railing sets the splitter aria value to the rail width");
 	assert.ok(appJs.includes('localStorage.setItem(RAIL_KEY, on ? "1" : "0")'), "the rail choice persists under RAIL_KEY");

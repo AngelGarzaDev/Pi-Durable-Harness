@@ -22,6 +22,7 @@ import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { createToastView, normalizeMessage } from "./toast-view.js";
 import { createConfirmAction } from "./confirm-view.js";
+import { ICONS } from "./icons-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
@@ -551,7 +552,7 @@ function renderPushes(pushes) {
 	for (const p of pushes ?? []) {
 		if (decided.has(p.key)) continue;
 		const card = document.createElement("div");
-		card.className = "question push-card";
+		card.className = "question push-card card-push";
 		const head = document.createElement("div");
 		head.className = "question-text";
 		head.textContent = pushSummaryLine(p);
@@ -572,6 +573,7 @@ function renderPushes(pushes) {
 			if (allowAlways && p.branch === "main") continue; // main always asks: no Allow always choice
 			const b = document.createElement("button");
 			b.type = "button";
+			b.className = approve ? "btn btn-primary" : "btn btn-danger";
 			b.textContent = label;
 			if (allowAlways) b.title = "Later pushes from chats in this folder to branches other than main are sent without a card. Main always asks. Change it in Chat options (Pushes without asking) or the folder's workspace settings.";
 			b.onclick = () => {
@@ -671,7 +673,7 @@ function renderSubagents(list, counts) {
 		if (msg) {
 			const open = document.createElement("button");
 			open.type = "button";
-			open.className = "subagent-open";
+			open.className = "btn-ghost btn-sm";
 			open.textContent = "Open subagent";
 			open.title = `Open the subagent's chat (chat ${s.conversationId}). Reopen this chat from the sidebar.`;
 			open.onclick = () => ws.send(JSON.stringify(msg));
@@ -681,7 +683,7 @@ function renderSubagents(list, counts) {
 		if (cancelMsg) {
 			const cancel = document.createElement("button");
 			cancel.type = "button";
-			cancel.className = "subagent-cancel";
+			cancel.className = "btn btn-sm btn-danger";
 			cancel.textContent = "Cancel";
 			cancel.title = `Cancel this subagent (chat ${s.conversationId}).`;
 			cancel.onclick = () => { ws.send(JSON.stringify(cancelMsg)); cancel.disabled = true; cancel.textContent = "Cancelling…"; };
@@ -694,7 +696,7 @@ function renderQueued(queued) {
 	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
 	for (const card of queuedCards(queued)) {
 		const box = document.createElement("div");
-		box.className = "question queued-card";
+		box.className = "question queued-card card-queued";
 		const head = document.createElement("div");
 		head.className = "question-hint";
 		head.textContent = card.label;
@@ -723,7 +725,7 @@ function renderQueued(queued) {
 			if (deliverMsg) {
 				const deliverBtn = document.createElement("button");
 				deliverBtn.type = "button";
-				deliverBtn.className = "queued-deliver-now";
+				deliverBtn.className = "btn btn-sm queued-deliver-now btn-primary";
 				deliverBtn.textContent = "Deliver now";
 				deliverBtn.title = "Deliver the held subagent response and start a new run";
 				deliverBtn.setAttribute("aria-label", "Deliver the held subagent response and start a new run");
@@ -737,7 +739,7 @@ function renderQueued(queued) {
 			if (steerNowMsg) {
 				const steerBtn = document.createElement("button");
 				steerBtn.type = "button";
-				steerBtn.className = "queued-steer-now";
+				steerBtn.className = "btn btn-sm queued-steer-now";
 				steerBtn.textContent = "Steer now";
 				steerBtn.title = "Steer this queued message into the current answer, after the current step";
 				steerBtn.setAttribute("aria-label", "Steer this queued message into the current answer, after the current step");
@@ -752,7 +754,7 @@ function renderQueued(queued) {
 			if (msg) {
 				const delBtn = document.createElement("button");
 				delBtn.type = "button";
-				delBtn.className = "queued-delete";
+				delBtn.className = "btn btn-sm queued-delete btn-danger";
 				delBtn.textContent = "Delete";
 				delBtn.title = "Delete this queued message — it will not be sent";
 				delBtn.setAttribute("aria-label", "Delete this queued message — it will not be sent");
@@ -777,7 +779,7 @@ function renderQuestions(questions) {
 	liveQuestions = [];
 	for (const q of questions ?? []) {
 		const card = document.createElement("div");
-		card.className = "question";
+		card.className = "question card-question";
 		const text = document.createElement("div");
 		text.className = "question-text";
 		text.textContent = q.question;
@@ -793,6 +795,7 @@ function renderQuestions(questions) {
 		input.maxLength = 2000;
 		input.placeholder = "Your own answer";
 		const send = document.createElement("button");
+		send.className = "btn btn-primary";
 		send.textContent = "Send answer";
 		const note = document.createElement("div");
 		note.className = "question-note";
@@ -810,7 +813,7 @@ function renderQuestions(questions) {
 		let optionIndex = 0;
 		for (const option of q.options ?? []) {
 			const b = document.createElement("button");
-			b.className = "option";
+			b.className = "btn option";
 			b.textContent = (keyPrefixes[optionIndex] ?? "") + option;
 			optionIndex++;
 			b.onclick = () => sendAnswer(option);
@@ -1138,7 +1141,7 @@ function applyRail(on, save) {
 	railOn = on;
 	document.body.classList.toggle("chats-rail", on);
 	railBtn.setAttribute("aria-pressed", String(on));
-	railBtn.textContent = on ? "»" : "«";
+	railBtn.setAttribute("aria-label", on ? "Expand chats bar" : "Collapse chats bar");
 	railBtn.title = on ? "Expand chats bar" : "Collapse chats bar to a rail";
 	if (on) {
 		chatsEl.style.width = RAIL_WIDTH + "px";
@@ -1336,6 +1339,38 @@ function noteAttentionMap(next) {
 }
 // Chats without a real folder sit in server folders named chat-<digits>; label those groups "Unfiled" in the sidebar (display only).
 const folderLabel = (name) => /^chat-\d+$/.test(name) ? "Unfiled" : name;
+function iconSvg(name) {
+	const entry = ICONS[name];
+	const svgNs = "http://www.w3.org/2000/svg";
+	const svg = document.createElementNS(svgNs, "svg");
+	svg.setAttribute("viewBox", "0 0 24 24");
+	svg.setAttribute("width", "1em");
+	svg.setAttribute("height", "1em");
+	svg.setAttribute("aria-hidden", "true");
+	svg.setAttribute("focusable", "false");
+	if (entry.filled) {
+		svg.setAttribute("fill", "currentColor");
+	} else {
+		svg.setAttribute("fill", "none");
+		svg.setAttribute("stroke", "currentColor");
+		svg.setAttribute("stroke-width", "2");
+		svg.setAttribute("stroke-linecap", "round");
+		svg.setAttribute("stroke-linejoin", "round");
+	}
+	for (const d of entry.paths) {
+		const path = document.createElementNS(svgNs, "path");
+		path.setAttribute("d", d);
+		svg.append(path);
+	}
+	for (const c of entry.circles) {
+		const circle = document.createElementNS(svgNs, "circle");
+		circle.setAttribute("cx", String(c.cx));
+		circle.setAttribute("cy", String(c.cy));
+		circle.setAttribute("r", String(c.r));
+		svg.append(circle);
+	}
+	return svg;
+}
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
@@ -1486,11 +1521,11 @@ function renderChats(chats, granted, pinned) {
 				const gear = document.createElement("button");
 				gear.type = "button";
 				gear.className = "folder-plus folder-gear";
-				gear.textContent = "\u2699";
+				gear.append(iconSvg("gear"));
 				gear.title = "Settings for /workspace/" + group.folder;
 				gear.setAttribute("aria-label", "Settings for " + group.folder);
 				gear.onclick = () => openWorkspace(group.folder);
-				plus.textContent = "+";
+				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
 				plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
@@ -1502,17 +1537,7 @@ function renderChats(chats, granted, pinned) {
 				pin.type = "button";
 				pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
 				// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
-				const svgNs = "http://www.w3.org/2000/svg";
-				const svg = document.createElementNS(svgNs, "svg");
-				svg.setAttribute("viewBox", "0 0 24 24");
-				svg.setAttribute("aria-hidden", "true");
-				svg.setAttribute("focusable", "false");
-				for (const d of ["M8 3h8l-1.5 6 2.5 3H7l2.5-3z", "M12 12v9"]) {
-					const path = document.createElementNS(svgNs, "path");
-					path.setAttribute("d", d);
-					svg.append(path);
-				}
-				pin.append(svg);
+				pin.append(iconSvg("pin"));
 				pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
 				pin.setAttribute("aria-label", pin.title);
 				pin.setAttribute("aria-pressed", String(isPinned));
@@ -1524,7 +1549,7 @@ function renderChats(chats, granted, pinned) {
 				const more = document.createElement("button");
 				more.type = "button";
 				more.className = "folder-plus folder-more";
-				more.textContent = "\u22EF";
+				more.append(iconSvg("more"));
 				more.title = "Folder actions for " + group.folder;
 				more.setAttribute("aria-label", "Folder actions");
 				more.setAttribute("aria-haspopup", "menu");
@@ -1660,7 +1685,7 @@ function renderChats(chats, granted, pinned) {
 					const del = document.createElement("button");
 					del.type = "button";
 					del.className = "chat-del";
-					del.textContent = "\u00d7";
+					del.append(iconSvg("close"));
 					del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
 					del.setAttribute("aria-label", "Delete chat " + c.title);
 					del.onclick = async (e) => {

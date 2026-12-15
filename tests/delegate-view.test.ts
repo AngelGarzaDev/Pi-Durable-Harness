@@ -145,3 +145,11 @@ test("subagent visibility is wired end to end (statics)", () => {
 	assert.match(server, /subagents: runningSubagents\(/, "the server sends running subagents on every view");
 	assert.match(server, /"delegate-view\.js"/, "delegate-view.js is in PUBLIC_FILES so the browser import does not 404");
 });
+
+test("PR3-1: subagent Open/Cancel buttons use the shared btn parts (statics)", () => {
+	const root = join(import.meta.dirname, "..");
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	const strip = app.slice(app.indexOf("function renderSubagents("), app.indexOf("function renderQueued("));
+	assert.ok(strip.includes('open.className = "btn-ghost btn-sm"'), "Open carries btn-ghost btn-sm (legacy subagent-open dropped)");
+	assert.ok(strip.includes('cancel.className = "btn btn-sm btn-danger"'), "Cancel carries btn btn-sm btn-danger");
+});
