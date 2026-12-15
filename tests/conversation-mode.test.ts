@@ -116,7 +116,9 @@ test("maybeReadAloud auto-reads only while Conversation is on (convoOn), defers 
 	assert.match(maybe, /\}\s*else\s*\{\s*exitConversation\("Conversation stopped: the reply could not be read aloud\."\);/, "any other refusal (ws closed, send failure) still exits Conversation");
 	const consume = fnBody("consumeRetiredSpeech");
 	assert.match(consume, /retiredTtsGen\s*=\s*null;[\s\S]*?ttsLate\s*=\s*false;[\s\S]*?pendingText\s*=\s*null;/, "consuming a retired response clears the retired/late state");
-	assert.match(consume, /if\s*\(deferred && convoOn && convoPhase\s*===\s*"thinking"\)\s*\{\s*convoPhase\s*=\s*"speak-waiting";[\s\S]*?speakText\(deferred, true\)/, "a deferred reply replays (speak-waiting + speakText) when the retired response is consumed while still thinking");
+	// FLIP (thinking-strand recovery, Card 4): the replay now clears the grace timer and any recorded
+	// pendingAutoText before leaving thinking, so the grace cannot also fire for the deferred reply.
+	assert.match(consume, /if\s*\(deferred && convoOn && convoPhase\s*===\s*"thinking"\)\s*\{\s*clearConvoThinkingGrace\(\);[^\n]*\n\s*pendingAutoText\s*=\s*null;\s*convoPhase\s*=\s*"speak-waiting";[\s\S]*?speakText\(deferred, true\)/, "a deferred reply replays (grace cleared, speak-waiting + speakText) when the retired response is consumed while still thinking");
 	const voice = fnBody("voiceOn");
 	assert.match(voice, /convoBtn\.hidden\s*=\s*!\s*\(ttsAvailable\s*===\s*true\s*&&\s*sttAvailable\s*===\s*true\);/, "convoBtn.hidden uses the both-services predicate");
 });
@@ -139,8 +141,11 @@ test("settle/advance/exit wiring: onended advances, failures and the watchdog ex
 	const settle = fnBody("settleConversation");
 	assert.match(settle, /if\s*\(convoSettledSeq\s*===\s*playSeq\)\s*return false;/, "settleConversation settles each playSeq generation exactly once");
 	const advance = fnBody("advanceConversation");
-	assert.match(advance, /if\s*\(!convoOn\s*\|\|\s*\(convoPhase\s*!==\s*"speaking"\s*&&\s*convoPhase\s*!==\s*"speak-waiting"\)\)\s*return;/, "advance only runs from a speaking phase while Conversation is on");
-	assert.match(advance, /if\s*\(!settleConversation\(\)\)\s*return;/, "advance goes through settleConversation");
+	// FLIP (thinking-strand recovery, Card 4): advanceConversation now also admits the thinking phase
+	// for the grace timer's nothing-to-speak recovery, and skips settleConversation for that entry
+	// only (there is no playback generation to settle); speaking/speak-waiting entries still settle.
+	assert.match(advance, /if\s*\(!convoOn\s*\|\|\s*\(convoPhase\s*!==\s*"speaking"\s*&&\s*convoPhase\s*!==\s*"speak-waiting"\s*&&\s*convoPhase\s*!==\s*"thinking"\)\)\s*return;/, "advance only runs from a speaking/speak-waiting phase (plus the grace timer's thinking recovery) while Conversation is on");
+	assert.match(advance, /if\s*\(convoPhase\s*!==\s*"thinking"\s*&&\s*!settleConversation\(\)\)\s*return;/, "advance goes through settleConversation for playback entries; the thinking recovery entry (no playback generation) skips it");
 	assert.match(advance, /convoPhase\s*=\s*"listening";[\s\S]*?startListening\(\)\.then\(\(started\)\s*=>\s*\{[^}]*exitConversation\(\);/, "advance listens again and exits if that fails");
 	// FLIP (chunked player, Card 3): the watchdog moved from speakText to sendSpeechChunk, re-armed
 	// per chunk send (previous timer cleared first); expiry semantics are unchanged.
@@ -332,4 +337,59 @@ test("MediaRecorder mime selection via isTypeSupported and decode retried once b
 	const clip = segment("async function clipToWavBase64(blob) {", "async function startListening() {");
 	assert.equal([...clip.matchAll(/new AudioContext\(\)/g)].length, 1, "each clip attempt creates a fresh AudioContext, so the retry decodes on a new context");
 	assert.match(clip, /decoded = await ctx\.decodeAudioData\(await blob\.arrayBuffer\(\)\);/, "the decode itself is unchanged");
+});
+
+// Card 4 (thinking strand): maybeReadAloud records pendingAutoText while thinking REGARDLESS of
+// step.speak (identical replies, first-reply-in-chat after the baseline reset on open, and
+// tool-ending replies with text=null no longer strand phase="thinking" forever). A 3s grace timer
+// armed on entering thinking and on the busy->idle edge re-arms while the agent stays busy (no
+// absolute timeout) and, once idle, speaks the recorded text via the normal speakText entry (with
+// the existing deferredAutoText stash on a pending/retired refusal) or re-listens with a message.
+test("Card 4 thinking strand: pendingAutoText regardless of step.speak, grace arm/clear/re-arm-while-busy, idle speak-or-relisten recovery", () => {
+	assert.match(src, /const CONVO_THINKING_GRACE_MS = 3000;/, "the thinking grace constant is 3000ms");
+	const maybe = fnBody("maybeReadAloud");
+	const recordAt = maybe.indexOf('if (text && convoOn && convoPhase === "thinking") pendingAutoText = text;');
+	const gateAt = maybe.indexOf('if (step.speak && convoOn');
+	assert.ok(recordAt >= 0 && gateAt > recordAt, "pendingAutoText is recorded BEFORE the step.speak gate, so a reply autoReadStep declines to speak is still recorded");
+	assert.doesNotMatch(maybe.slice(recordAt, recordAt + 90), /step\.speak/, "the pendingAutoText recording does not key on step.speak");
+	assert.match(maybe, /else if \(convoOn && convoPhase === "thinking"\) pendingAutoText = null;/, "a tool-ending reply (text null) clears any recorded text: there is nothing to speak");
+	const clearAt = maybe.indexOf("clearConvoThinkingGrace();", gateAt);
+	const pendNullAt = maybe.indexOf("pendingAutoText = null;", gateAt);
+	const waitingAt = maybe.indexOf('convoPhase = "speak-waiting";', gateAt);
+	assert.ok(gateAt >= 0 && clearAt > gateAt && pendNullAt > clearAt && waitingAt > pendNullAt, "the normal speak path clears the grace and pendingAutoText as it transitions to speak-waiting (no double-speak)");
+	// Arm sites: entering thinking (voice-text branch) and the busy->idle edge (showWorking).
+	const vt = segment('msg.type === "voice-text"', 'msg.type === "voice-audio"');
+	assert.match(vt, /convoPhase\s*=\s*"thinking";[\s\S]*?armConvoThinkingGrace\(\);[\s\S]*?send\("followUp"\);/, "entering thinking arms the grace before the followUp is sent");
+	const working = fnBody("showWorking");
+	const wasBusyAt = working.indexOf('const wasBusy = document.body.classList.contains("busy");');
+	const toggleAt = working.indexOf('document.body.classList.toggle("busy", !!text);');
+	assert.ok(wasBusyAt >= 0 && toggleAt > wasBusyAt, "showWorking captures the previous busy state before toggling body.busy, so the busy->idle EDGE is detectable");
+	assert.match(working, /else if \(!busy\) \{[\s\S]*?if \(wasBusy\) armConvoThinkingGrace\(\);/, "the busy->idle edge arms the grace");
+	// Arm/fire mechanics.
+	const arm = fnBody("armConvoThinkingGrace");
+	assert.match(arm, /clearConvoThinkingGrace\(\);\s*if \(!convoOn \|\| convoPhase !== "thinking"\) return;/, "arming supersedes any existing grace timer and self-guards to the thinking phase");
+	assert.match(arm, /const gen = convoGen;/, "the grace captures convoGen");
+	assert.match(arm, /setTimeout\(\(\) => \{[\s\S]*?if \(gen !== convoGen\) return;/, "the grace fire is gen-guarded");
+	assert.match(arm, /if \(!convoOn \|\| convoPhase !== "thinking"\) \{ pendingAutoText = null; return; \}/, "a fire after Conversation ended or the phase moved on clears pendingAutoText and exits quietly");
+	assert.match(arm, /if \(document\.body\.classList\.contains\("busy"\)\) \{ armConvoThinkingGrace\(\); return; \}/, "still busy at fire time re-arms another grace interval instead of firing");
+	const busyArmAt = arm.indexOf('if (document.body.classList.contains("busy"))');
+	const pendingAt = arm.indexOf("const pending = pendingAutoText;");
+	assert.doesNotMatch(arm.slice(busyArmAt, pendingAt), /speakText|advanceConversation/, "while busy the grace never speaks partial text or re-listens mid-run");
+	assert.match(arm, /if \(deferredAutoText\) \{ armConvoThinkingGrace\(\); return; \}/, "while a deferred retired-response replay owns the reply, the grace keeps waiting for consumeRetiredSpeech");
+	assert.doesNotMatch(arm, /Date\.now/, "there is no absolute thinking deadline: only the busy re-arm loop and the phase exit end the grace");
+	assert.match(arm, /\}, CONVO_THINKING_GRACE_MS\);/, "the grace timer uses CONVO_THINKING_GRACE_MS");
+	// Idle fire: recorded text speaks via the normal entry; nothing recorded re-listens via advance.
+	assert.match(arm, /const pending = pendingAutoText;\s*pendingAutoText = null;\s*if \(!pending\) \{[\s\S]*?setVoiceMsg\("No spoken reply this time \u2014 listening again\."\);[\s\S]*?advanceConversation\(\);/, "idle with nothing to speak sets the explanatory message and advances (400ms delayed re-listen)");
+	assert.match(arm, /convoPhase = "speak-waiting";[\s\S]*?speakText\(pending, true\);/, "idle with recorded text transitions to speak-waiting and speaks via the normal speakText(text, true) entry");
+	assert.match(arm, /if \(!started\) \{\s*if \(\(ttsPending \|\| retiredTtsGen !== null\) && convoOn\) \{\s*retirePendingSpeech\(\);\s*deferredAutoText = pending;/, "a pending/retired refusal of the grace speak takes the existing deferredAutoText stash semantics (no parallel path)");
+	// Clear sites.
+	const clear = fnBody("clearConvoThinkingGrace");
+	assert.match(clear, /if \(convoThinkingGraceTimer !== null\) clearTimeout\(convoThinkingGraceTimer\);\s*convoThinkingGraceTimer = null;/, "clearConvoThinkingGrace clears and nulls the timer");
+	const exit = fnBody("exitConversation");
+	assert.match(exit, /clearConvoThinkingGrace\(\);\s*pendingAutoText\s*=\s*null;/, "exitConversation clears the grace timer and pendingAutoText");
+	const listen = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const listenClearAt = listen.indexOf("clearConvoThinkingGrace();");
+	const micGuardAt = listen.indexOf("if (micStop || convoStarting) return false;");
+	assert.ok(listenClearAt >= 0 && micGuardAt > listenClearAt, "startListening entry is a central grace clear point (before its guards)");
+	assert.match(listen, /clearConvoThinkingGrace\(\);[^\n]*\n\s*pendingAutoText = null;/, "startListening also drops recorded pending text so it can never be spoken over a later turn");
 });

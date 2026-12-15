@@ -75,6 +75,7 @@ function connect() {
 		ttsLate = false;
 		pendingText = null;
 		retiredTtsGen = null; // a dead socket will never deliver the retired response
+		pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
 		invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
 		deadSpeechChunks = null;
 		exitConversation();
@@ -349,6 +350,7 @@ function showWorking(label) {
 	const el = document.getElementById("working");
 	const text = workingText(label);
 	el.hidden = !text;
+	const wasBusy = document.body.classList.contains("busy"); // busy->idle edge detection for the thinking grace (below)
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
 	const busy = !!text;
@@ -363,6 +365,7 @@ function showWorking(label) {
 		workingSince = null;
 		if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }
 		workingElapsedEl.textContent = "";
+		if (wasBusy) armConvoThinkingGrace(); // busy->idle edge: (re)arm the thinking-strand grace (self-guarded to the thinking phase)
 	}
 	const sendBtn = document.getElementById("send");
 	const sendLabel = document.getElementById("sendlabel");
@@ -1803,6 +1806,7 @@ function handleMessage(e) {
 				growInput();
 				convoPhase = "thinking";
 				refreshConvoBtn();
+				armConvoThinkingGrace(); // entering thinking arms the strand-recovery grace
 				send("followUp");
 			}
 		} else {
@@ -2063,6 +2067,7 @@ const convoBtn = document.getElementById("convo");
 const audioMsg = document.getElementById("audiomsg");
 const MIC_MAX_MS = 60000;
 const CONVO_ADVANCE_DELAY_MS = 400; // echo tail: wait this long after playback ends before re-listening
+const CONVO_THINKING_GRACE_MS = 3000; // thinking-strand recovery grace (re-armed while busy; no absolute thinking timeout)
 let sttPending = false; // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
 // Read-aloud watchdog: the server timeout is DEFAULT_TIMEOUT_MS (360s) in src/voice.ts, so this
 // client wait must stay above it (SPEAK_TIMEOUT_MS must stay above DEFAULT_TIMEOUT_MS).
@@ -2085,6 +2090,8 @@ let deferredAutoText = null; // an auto-read reply stashed while retired/pending
 let speechSeqGen = 0;
 let speechSeqState = null;
 let deadSpeechChunks = null;
+let pendingBlockedPlay = null; // conversation chunk retained after a NotAllowedError block, replayed on the next gesture
+let gestureResumeArmed = false; // the capture-phase gesture-resume listeners are registered exactly once
 function finishVoiceWait(gen) {
 	// TTS wait only: clears the watchdog timer and ttsPending. It must never touch sttPending, so a
 	// retired/abandoned TTS response can never clear a new turn's STT wait.
@@ -2098,6 +2105,7 @@ function invalidateSpeechSequence() {
 	// chunk is sent and no buffered chunk plays afterward. The chunk count is kept in deadSpeechChunks
 	// for the retired/late/discard handling of a chunk that may still be in flight.
 	speechSeqGen++;
+	pendingBlockedPlay = null; // superseding/invalidating ends any gesture-resume retention for the old sequence
 	if (!speechSeqState) return;
 	// While a retired outstanding chunk is still awaited, its snapshot count must survive: an unrelated
 	// invalidation (e.g. a cache replay) must not overwrite it, or a partial multi-chunk chunk could be
@@ -2135,6 +2143,8 @@ function consumeRetiredSpeech() {
 	const deferred = deferredAutoText;
 	deferredAutoText = null;
 	if (deferred && convoOn && convoPhase === "thinking") {
+		clearConvoThinkingGrace(); // leaving thinking: the grace recovery must not also fire for this reply
+		pendingAutoText = null;
 		convoPhase = "speak-waiting";
 		refreshConvoBtn();
 		const started = speakText(deferred, true);
@@ -2148,6 +2158,8 @@ let convoGen = 0; // bumped on every exit/barge-in: continuations captured with 
 let convoStarting = false; // a getUserMedia call inside startListening is in flight
 let discardNextClip = false; // the next rec.onstop belongs to a recording Conversation was exited during
 let convoAdvanceTimer = null; // pending echo-tail delay before advanceConversation re-listens; cancelled on exit
+let pendingAutoText = null; // thinking-phase reply text recorded for grace recovery when autoReadStep does not speak it
+let convoThinkingGraceTimer = null; // thinking-strand grace timer (gen-guarded; re-armed while the agent stays busy)
 let convoSettledSeq = -1; // playSeq generation already settled (advanced or exited) exactly once
 let autoRead = { baseline: undefined };
 let audioEl = null;
@@ -2189,6 +2201,32 @@ function unlockAudio() {
 		// Unlock is best effort; playWav reports a real autoplay block.
 	}
 }
+// Gesture-resume for an autoplay-blocked conversation chunk: unlockAudio seeds the shared element
+// from the Conversation click, but after a long think+generation the first play() can still reject
+// NotAllowedError. That chunk is retained (pendingBlockedPlay) instead of settling/exiting; the next
+// genuine gesture unlocks the element and replays the retained chunk through playSpeechChunk, whose
+// onended continues the sequence normally. The listeners are capture-phase and passive (never
+// preventDefault), registered exactly once here, and no-op unless a blocked chunk is waiting.
+function resumeBlockedPlayOnGesture() {
+	if (!pendingBlockedPlay || !convoOn) return;
+	if (replyEl && !replyEl.paused) return; // never interrupt audio that is already playing (unlockAudio guards the same way)
+	const blocked = pendingBlockedPlay;
+	const state = blocked.state;
+	if (!isValidSpeechSequence(state) || state.gen !== blocked.seqGen || state.playGen !== blocked.playGen || blocked.cgen !== convoGen) {
+		pendingBlockedPlay = null; // the blocked sequence was superseded/invalidated: a late gesture is a no-op
+		return;
+	}
+	pendingBlockedPlay = null;
+	state.gestureResumed = true; // one gesture-resume per sequence: a second block of the replayed chunk fails terminally
+	unlockAudio();
+	playSpeechChunk(state, blocked.index);
+}
+function armGestureResumeListeners() {
+	if (gestureResumeArmed) return;
+	gestureResumeArmed = true;
+	for (const type of ["pointerdown", "keydown", "touchend"]) document.addEventListener(type, resumeBlockedPlayOnGesture, { capture: true, passive: true });
+}
+armGestureResumeListeners();
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
 const notifyBox = document.getElementById("notify");
@@ -2313,14 +2351,21 @@ function playBytes(bytes, text, gen, options = {}) {
 	const p = audioEl.play();
 	if (convoOn && convoPhase === "speak-waiting" && gen === playSeq && cgen === convoGen) { convoPhase = "speaking"; refreshConvoBtn(); }
 	if (p) p.then(undefined, (e) => {
-		if (e && e.name === "NotAllowedError") report("Playback was blocked. Click Read aloud on this reply to play it.");
+		if (e && e.name === "NotAllowedError") {
+			// Conversation (auto) sequences get one gesture-resume: retain the blocked chunk and wait
+			// for a tap instead of reporting/settling/exiting. Manual playback (onBlocked declines)
+			// keeps today's exact blocked message and failure path below.
+			const retained = !reported && gen === playSeq && cgen === convoGen && options.onBlocked ? options.onBlocked() : false;
+			if (retained) { reported = true; return; }
+			report("Playback was blocked. Click Read aloud on this reply to play it.");
+		}
 		else report(`Playback failed (${(e && e.name) || "error"}). Click Read aloud to try again.`);
 	});
 	return true;
 }
 function newSpeechSequenceState(text, chunks, bytes, auto, fromCache) {
 	return {
-		gen: ++speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache,
+		gen: ++speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
 		dead: false, nextToSend: fromCache ? chunks.length : 0, inFlight: -1, nextToPlay: 0, playingIndex: -1, started: false,
 	};
 }
@@ -2361,6 +2406,17 @@ function advanceSpeechPlayback(state, finishedIndex) {
 	state.nextToPlay = finishedIndex + 1;
 	if (state.bytes[state.nextToPlay]) playSpeechChunk(state, state.nextToPlay);
 }
+function retainBlockedPlay(state, index) {
+	// Retain an autoplay-blocked conversation chunk for gesture-resume (see resumeBlockedPlayOnGesture):
+	// the bytes stay in the sequence state (a buffered next chunk stays buffered) and the phase stays
+	// "speaking" — no settle, no exit, no failure. Declines (returns false) for manual sequences, an
+	// invalidated sequence, or a sequence that already consumed its one gesture-resume, so playBytes
+	// falls through to today's blocked report and failSpeechSequence.
+	if (!state.auto || state.gestureResumed || !isValidSpeechSequence(state)) return false;
+	pendingBlockedPlay = { state, seqGen: state.gen, index, playGen: state.playGen, cgen: convoGen };
+	setVoiceMsg("Playback blocked by the browser — tap anywhere to continue.");
+	return true;
+}
 function playSpeechChunk(state, index) {
 	if (!isValidSpeechSequence(state)) return;
 	const bytes = state.bytes[index];
@@ -2372,6 +2428,7 @@ function playSpeechChunk(state, index) {
 	const ok = playBytes(bytes, state.text, state.playGen, {
 		onEnded: () => advanceSpeechPlayback(state, index),
 		onFailure: () => failSpeechSequence(state),
+		onBlocked: () => retainBlockedPlay(state, index),
 	});
 	if (!ok) return;
 	if (index === state.chunks.length - 1) storeCachedSpeech(state);
@@ -2539,9 +2596,18 @@ function maybeReadAloud(entries) {
 	const text = last && last.cls === "assistant" ? last.text : null;
 	const step = autoReadStep(autoRead, text);
 	autoRead = step.state;
+	// Thinking-strand recovery: record the reply text for the grace timer whenever Conversation is
+	// thinking, REGARDLESS of step.speak. autoReadStep consumes the baseline before the phase gate
+	// above it, so identical replies, the first reply in a chat (baseline reset on open) and
+	// tool-ending replies (text null) would otherwise strand phase="thinking" forever. A null text
+	// (the run ended in a tool item) clears any earlier recorded text: there is nothing to speak.
+	if (text && convoOn && convoPhase === "thinking") pendingAutoText = text;
+	else if (convoOn && convoPhase === "thinking") pendingAutoText = null;
 	// Only a reply to a conversation turn (phase "thinking") is spoken: a reply to an earlier message
 	// finishing while we are listening must never play over the live microphone.
 	if (step.speak && convoOn && convoPhase === "thinking" && document.documentElement.classList.contains("tts-on")) {
+		clearConvoThinkingGrace(); // leaving thinking for speak-waiting: the grace must not fire for this reply
+		pendingAutoText = null; // the normal path speaks this text now (the speak-waiting transition is the guard against double-speak)
 		convoPhase = "speak-waiting";
 		refreshConvoBtn();
 		const started = speakText(text, true);
@@ -2581,6 +2647,8 @@ async function clipToWavBase64(blob) {
 	return bytesToBase64(new Uint8Array(wav));
 }
 async function startListening() {
+	clearConvoThinkingGrace(); // central clear point: listening supersedes any thinking-strand grace
+	pendingAutoText = null; // a recorded thinking reply must never be spoken over a later turn
 	const gen = convoGen;
 	if (micStop || convoStarting) return false;
 	if (sttPending) {
@@ -2780,6 +2848,9 @@ function exitConversation(msg) {
 	convoGen++;
 	if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);
 	convoAdvanceTimer = null;
+	clearConvoThinkingGrace();
+	pendingAutoText = null;
+	pendingBlockedPlay = null;
 	convoOn = false;
 	convoPhase = "off";
 	deferredAutoText = null;
@@ -2799,9 +2870,56 @@ function settleConversation() {
 	convoSettledSeq = playSeq;
 	return true;
 }
+function clearConvoThinkingGrace() {
+	if (convoThinkingGraceTimer !== null) clearTimeout(convoThinkingGraceTimer);
+	convoThinkingGraceTimer = null;
+}
+function armConvoThinkingGrace() {
+	// Arm the thinking-strand recovery grace, superseding any existing grace timer. Armed on entering
+	// thinking and on the busy->idle edge. At fire time: leave quietly if Conversation ended or the
+	// phase moved on; if the agent is still busy, re-arm another grace interval (long tool runs
+	// legitimately stay busy — there is NO absolute thinking timeout, and partial text is never spoken
+	// nor is listening reopened mid-run); if idle and a deferred retired-response replay owns the
+	// reply, keep waiting for consumeRetiredSpeech; if idle with recorded text, speak it through the
+	// normal speakText entry (pending/retired refusals take the existing deferredAutoText stash);
+	// if idle with nothing to speak, re-listen via advanceConversation's delayed path.
+	clearConvoThinkingGrace();
+	if (!convoOn || convoPhase !== "thinking") return;
+	const gen = convoGen;
+	convoThinkingGraceTimer = setTimeout(() => {
+		convoThinkingGraceTimer = null;
+		if (gen !== convoGen) return;
+		if (!convoOn || convoPhase !== "thinking") { pendingAutoText = null; return; }
+		if (document.body.classList.contains("busy")) { armConvoThinkingGrace(); return; }
+		if (deferredAutoText) { armConvoThinkingGrace(); return; }
+		const pending = pendingAutoText;
+		pendingAutoText = null;
+		if (!pending) {
+			setVoiceMsg("No spoken reply this time — listening again.");
+			advanceConversation();
+			return;
+		}
+		convoPhase = "speak-waiting";
+		refreshConvoBtn();
+		const started = speakText(pending, true);
+		if (!started) {
+			if ((ttsPending || retiredTtsGen !== null) && convoOn) {
+				retirePendingSpeech();
+				deferredAutoText = pending;
+				convoPhase = "thinking";
+				refreshConvoBtn();
+			} else {
+				exitConversation("Conversation stopped: the reply could not be read aloud.");
+			}
+		}
+	}, CONVO_THINKING_GRACE_MS);
+}
 function advanceConversation() {
-	if (!convoOn || (convoPhase !== "speaking" && convoPhase !== "speak-waiting")) return;
-	if (!settleConversation()) return;
+	// The thinking phase is admitted only for the grace timer's nothing-to-speak recovery: it has no
+	// playback generation to settle (playSeq unchanged since the last turn already settled), so the
+	// settle exactly-once guard below is skipped for that entry alone; speaking entries still settle.
+	if (!convoOn || (convoPhase !== "speaking" && convoPhase !== "speak-waiting" && convoPhase !== "thinking")) return;
+	if (convoPhase !== "thinking" && !settleConversation()) return;
 	convoPhase = "listening";
 	refreshConvoBtn();
 	// Echo tail: delay the re-listen so the reply's tail in the room is not picked up as the next

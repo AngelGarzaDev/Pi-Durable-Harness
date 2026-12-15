@@ -132,6 +132,7 @@ test("ws.onclose clears the speak watchdog timer and resets sttPending/retired s
 	assert.match(body, /const wasTtsPending = ttsPending;/, "onclose captures whether a TTS wait was outstanding before clearing it, so the two message variants stay exclusive");
 	assert.match(body, /if \(!ttsPending && sttPending\) \{\s*sttPending = false;\s*if \(!wasTtsPending\) setVoiceMsg\(""\);\s*\}/, "onclose also resets an in-flight STT wait that a dead socket will never answer, but only sets the empty message when the lost-while-reading message was not set (both waits outstanding)");
 	assert.match(body, /ttsLate = false;\s*pendingText = null;\s*retiredTtsGen = null;/, "onclose clears late/pending speech and any retired-outstanding marker");
+	assert.match(body, /pendingBlockedPlay = null;/, "onclose also clears any gesture-resume retention (a dead socket leaves no blocked chunk to resume)");
 	assert.doesNotMatch(body, /voiceBusy/, "onclose no longer touches the removed overloaded voiceBusy flag");
 });
 
@@ -219,4 +220,64 @@ test("stopSpeech keeps the shared element and does not clear cachedSpeech", () =
 	assert.match(pauseBody, /audioUrl = null;/, "pauseSpeechElement (via stopSpeech) still releases the blob URL");
 	assert.doesNotMatch(pauseBody, /cachedSpeech/, "pauseSpeechElement does not clear the cached clip");
 	assert.match(fnBody("voiceOn"), /if \(!ttsAvailable\) \{ stopSpeech\(\); cachedSpeech = null; \}/, "voiceOn, not stopSpeech, clears the cache when TTS turns off");
+});
+
+// Card 4 (gesture-resume): capture-phase pointerdown/keydown/touchend listeners are registered
+// exactly once near unlockAudio (passive, never preventDefault), and the handler no-ops unless a
+// blocked conversation chunk is waiting on a still-valid sequence; it then unlocks and replays the
+// retained chunk through the normal playSpeechChunk path.
+test("Card 4 gesture-resume listeners: registered once near unlockAudio, capture+passive, handler guards and replay order", () => {
+	assert.match(src, /let gestureResumeArmed = false;/, "the gesture-resume armed flag exists");
+	assert.match(src, /let pendingBlockedPlay = null;/, "the blocked-play retention exists");
+	const arm = fnBody("armGestureResumeListeners");
+	assert.match(arm, /if \(gestureResumeArmed\) return;\s*gestureResumeArmed = true;/, "registration is guarded by the armed flag");
+	assert.match(arm, /for \(const type of \["pointerdown", "keydown", "touchend"\]\) document\.addEventListener\(type, resumeBlockedPlayOnGesture, \{ capture: true, passive: true \}\);/, "pointerdown/keydown/touchend are registered capture-phase and passive");
+	assert.equal([...src.matchAll(/addEventListener\(type, resumeBlockedPlayOnGesture/g)].length, 1, "the gesture listener is registered in exactly one place");
+	const unlockAt = src.indexOf("function unlockAudio()");
+	const armCallAt = src.indexOf("armGestureResumeListeners();", unlockAt);
+	const notifyAt = src.indexOf("const notifyBox = document.getElementById");
+	assert.ok(unlockAt >= 0 && armCallAt > unlockAt && notifyAt > armCallAt, "the registration call sits immediately by unlockAudio (before the notification code that follows it)");
+	const handler = fnBody("resumeBlockedPlayOnGesture");
+	assert.doesNotMatch(handler + arm, /preventDefault/, "the gesture path never prevents default");
+	assert.match(handler, /if \(!pendingBlockedPlay \|\| !convoOn\) return;/, "the handler no-ops unless a blocked chunk is retained and Conversation is on");
+	assert.match(handler, /if \(replyEl && !replyEl\.paused\) return;/, "the handler no-ops while the reply element is playing (unlockAudio already guards the same way)");
+	assert.match(handler, /if \(!isValidSpeechSequence\(state\) \|\| state\.gen !== blocked\.seqGen \|\| state\.playGen !== blocked\.playGen/, "the handler re-checks the blocked sequence is still valid (sequence gen and play generation)");
+	assert.match(handler, /pendingBlockedPlay = null;\s*state\.gestureResumed = true;/, "the handler consumes the retention and marks the sequence gesture-resumed before replaying");
+	const unlockCallAt = handler.indexOf("unlockAudio();");
+	const replayAt = handler.indexOf("playSpeechChunk(state, blocked.index);");
+	assert.ok(unlockCallAt >= 0 && replayAt > unlockCallAt, "the handler unlocks audio before replaying the retained chunk through playSpeechChunk");
+});
+
+// Card 4 (gesture-resume): a NotAllowedError on a CONVERSATION (auto) sequence retains the blocked
+// chunk (phase stays speaking, no settle/exit) with a tap-anywhere message; the resumed chunk's
+// onended continues the sequence via advanceSpeechPlayback. A second block terminally fails the
+// sequence. Manual playback keeps today's exact blocked message and failure path.
+test("Card 4 blocked conversation play: retain with tap-anywhere message (no exit on first block), resume continues the sequence, second block is terminal, manual block unchanged", () => {
+	const body = fnBody("playBytes");
+	const onBlockedAt = body.indexOf("options.onBlocked()");
+	const blockedReportAt = body.indexOf('report("Playback was blocked. Click Read aloud on this reply to play it.");');
+	assert.ok(onBlockedAt >= 0 && blockedReportAt > onBlockedAt, "the NotAllowedError path first offers the block to onBlocked retention, then falls through to today's blocked report");
+	const retainedSlice = body.slice(body.indexOf('e.name === "NotAllowedError"'), blockedReportAt);
+	assert.match(retainedSlice, /if \(retained\) \{ reported = true; return; \}/, "a retained block returns without reporting or failing the sequence");
+	assert.doesNotMatch(retainedSlice, /settleConversation|exitConversation|failSpeechSequence/, "the first block of a conversation sequence does NOT settle/exit/fail (retention instead)");
+	const retain = fnBody("retainBlockedPlay");
+	assert.match(retain, /if \(!state\.auto \|\| state\.gestureResumed \|\| !isValidSpeechSequence\(state\)\) return false;/, "retention declines manual sequences, already-gesture-resumed sequences, and invalidated sequences");
+	assert.match(retain, /pendingBlockedPlay = \{ state, seqGen: state\.gen, index, playGen: state\.playGen, cgen: convoGen \};/, "retention stores the sequence state with its sequence/play/conversation generations and the chunk index (bytes stay in player state)");
+	assert.match(retain, /setVoiceMsg\("Playback blocked by the browser \u2014 tap anywhere to continue\."\);/, "retention sets the tap-anywhere continue message");
+	assert.doesNotMatch(retain.slice(retain.indexOf("if (!state.auto")), /convoPhase\s*=|settleConversation|exitConversation|failSpeechSequence/, "retention leaves the phase speaking and never settles/exits/fails (code after the explanatory comment)");
+	assert.match(fnBody("newSpeechSequenceState"), /gestureResumed: false/, "each sequence starts without a gesture-resume consumed");
+	assert.match(fnBody("playSpeechChunk"), /onBlocked: \(\) => retainBlockedPlay\(state, index\),/, "chunk playback offers its blocks to retainBlockedPlay");
+	assert.match(fnBody("playSpeechChunk"), /onEnded: \(\) => advanceSpeechPlayback\(state, index\),/, "the replayed chunk's onended continues the sequence through advanceSpeechPlayback (buffered next chunk stays buffered)");
+	// Second block terminal: a gesture-resumed sequence is declined by retainBlockedPlay, so the
+	// replay's NotAllowedError reaches report below and fails the sequence exactly as today.
+	const handler = fnBody("resumeBlockedPlayOnGesture");
+	assert.match(handler, /state\.gestureResumed = true;/, "replaying sets gestureResumed, so a second block of the resumed chunk is declined and fails terminally via report -> onFailure -> failSpeechSequence");
+	assert.match(body, /report\("Playback was blocked\. Click Read aloud on this reply to play it\."\);/, "manual (and terminally re-blocked) playback keeps today's exact blocked message");
+	assert.match(body, /setVoiceMsg\(msg\);\s*if \(options\.onFailure\) options\.onFailure\(\);\s*else if \(settleConversation\(\)\) exitConversation\(\);/, "a declined block still goes through report's settle/exit failure path unchanged");
+	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if \(settleConversation\(\)\) exitConversation\(\);/, "the terminal second block fails the sequence (settle exactly once, exit) via failSpeechSequence");
+	// Retention clears: invalidation/supersede, exitConversation, and ws.onclose.
+	assert.match(fnBody("invalidateSpeechSequence"), /pendingBlockedPlay = null;/, "invalidateSpeechSequence clears the retention (supersede/stop leave nothing to resume)");
+	assert.match(fnBody("exitConversation"), /pendingBlockedPlay = null;/, "exitConversation clears the retention");
+	const oncloseStart = src.indexOf("ws.onclose = () => {");
+	assert.ok(oncloseStart >= 0 && src.slice(oncloseStart, src.indexOf("ws.onmessage", oncloseStart)).includes("pendingBlockedPlay = null;"), "ws.onclose clears the retention");
 });
