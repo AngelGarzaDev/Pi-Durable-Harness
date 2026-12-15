@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "./json-file.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 
-// Last-activity timestamps for the sidebar (Card 4D). Stored as Record<chatId, epochMs> in
-// DATA_DIR/chat-activity.json, cloned from the folder-pins.ts storage shape: a missing or corrupt
-// file loads as empty, and saves are atomic (tmp + rename). Pure/clock-injectable so tests can pass now.
+// Last-activity timestamps for the sidebar (Card 4D). Stored as Record<chatId, epochMs>, migrated
+// to the chat-state backend kind "chatActivity" (Arch B4b); the legacy DATA_DIR/chat-activity.json
+// is read only by loadChatActivityLegacy (migration). A missing or corrupt source loads as empty.
+// Pure/clock-injectable so tests can pass now.
 
 export type ChatActivity = Record<string, number>;
 
@@ -17,7 +19,7 @@ function cleanActivity(raw: unknown): ChatActivity {
 	return out;
 }
 
-export function loadChatActivity(dataDir: string): ChatActivity {
+export function loadChatActivityLegacy(dataDir: string): ChatActivity {
 	try {
 		return cleanActivity(JSON.parse(readFileSync(join(dataDir, "chat-activity.json"), "utf8")));
 	} catch {
@@ -25,9 +27,14 @@ export function loadChatActivity(dataDir: string): ChatActivity {
 	}
 }
 
-export function saveChatActivity(dataDir: string, map: ChatActivity): void {
-	const path = join(dataDir, "chat-activity.json");
-	writeJsonAtomic(path, cleanActivity(map), { mkdir: true });
+export function loadChatActivity(dataDir: string, backend?: ChatStateBackend): ChatActivity {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	return cleanActivity(Object.fromEntries(b.loadKind("chatActivity")));
+}
+
+export function saveChatActivity(dataDir: string, map: ChatActivity, backend?: ChatStateBackend): void {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	b.replaceKind("chatActivity", new Map(Object.entries(cleanActivity(map))));
 }
 
 export function stampChatActivity(map: ChatActivity, id: string | number, now: number = Date.now()): ChatActivity {

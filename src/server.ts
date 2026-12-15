@@ -258,7 +258,7 @@ const { harness, root, models, settings: initialSettings, delegateCounts, contex
 			saveChatFolders(config.dataDir, chatFolders);
 		}
 		recordSubagentParent(subagentParents, childId, parentId, agent);
-		saveSubagentParents(config.dataDir, subagentParents);
+		saveSubagentParents(config.dataDir, subagentParents, backend);
 		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
@@ -711,7 +711,7 @@ let folderPins: string[] = loadFolderPins(config.dataDir);
 
 // Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
 // the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
-let chatActivity: ChatActivity = loadChatActivity(config.dataDir);
+let chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
 // Bug H: one startup prune of both per-chat maps, anchored here (after openHarness ran above, so
 // no onChildCreated resume race) and fail-open. The keep-set is every known conversation id —
 // hidden and task-owned chats included — so only hard-gone ids drop. Saves only when changed.
@@ -721,14 +721,14 @@ try {
 	const parentsChanged = pruneSubagentParents(subagentParents, known);
 	if (activityChanged) {
 		try {
-			saveChatActivity(config.dataDir, chatActivity);
+			saveChatActivity(config.dataDir, chatActivity, backend);
 		} catch (error) {
 			console.error("chat activity prune save failed:", error);
 		}
 	}
 	if (parentsChanged) {
 		try {
-			saveSubagentParents(config.dataDir, subagentParents);
+			saveSubagentParents(config.dataDir, subagentParents, backend);
 		} catch (error) {
 			console.error("subagent parents prune save failed:", error);
 		}
@@ -742,7 +742,7 @@ function saveActivity(): void {
 	activitySaveTimer = setTimeout(() => {
 		activitySaveTimer = undefined;
 		try {
-			saveChatActivity(config.dataDir, chatActivity);
+			saveChatActivity(config.dataDir, chatActivity, backend);
 		} catch (error) {
 			console.error("chat activity save failed:", error);
 		}
@@ -1101,14 +1101,14 @@ function pruneChatMapsFor(chatIds: Set<string>): void {
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
 	if (activityChanged) {
 		try {
-			saveChatActivity(config.dataDir, chatActivity);
+			saveChatActivity(config.dataDir, chatActivity, backend);
 		} catch (error) {
 			console.error("chat activity save failed:", error);
 		}
 	}
 	if (parentsChanged) {
 		try {
-			saveSubagentParents(config.dataDir, subagentParents);
+			saveSubagentParents(config.dataDir, subagentParents, backend);
 		} catch (error) {
 			console.error("subagent parents save failed:", error);
 		}

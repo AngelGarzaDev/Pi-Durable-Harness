@@ -49,7 +49,8 @@ test("BUG-H (2026-12-15): chat delete and folder delete prune both per-chat maps
 	assert.match(server, /removeSubagentParents\(subagentParents, chatIds\)/);
 	// Startup prune: anchored right after the chatActivity load (:681 area), i.e. after openHarness
 	// has run the resume closures, fail-open via its own try/catch log line.
-	const loadAt = server.indexOf("loadChatActivity(config.dataDir)");
+	// B4b flip: the startup load now passes the shared backend explicitly, so pin the new call form.
+	const loadAt = server.indexOf("loadChatActivity(config.dataDir, backend)");
 	const pruneAt = server.indexOf("pruneChatActivity(chatActivity, known)");
 	assert.ok(loadAt > 0 && pruneAt > loadAt && pruneAt - loadAt < 2000, "startup prune sits right after the chatActivity load");
 	assert.ok(server.indexOf("await openHarness(") < loadAt, "the load (and thus the prune) is after openHarness, so no onChildCreated race");

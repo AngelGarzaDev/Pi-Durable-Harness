@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "./json-file.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 
 // Delegate children (subagent chats) and the parent chat + role they were spawned with, so the
 // browser can banner a child chat and offer a way back to its parent (Card 4E). The role comes
@@ -14,32 +15,41 @@ export interface SubagentParentInfo {
 
 export type SubagentParents = Record<string, SubagentParentInfo>;
 
-export function loadSubagentParents(dataDir: string): SubagentParents {
+function cleanSubagentParents(raw: unknown): SubagentParents {
+	if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+		return Object.fromEntries(
+			Object.entries(raw).filter(
+				(e): e is [string, SubagentParentInfo] =>
+					/^\d+$/.test(e[0]) &&
+					typeof e[1] === "object" &&
+					e[1] !== null &&
+					typeof (e[1] as SubagentParentInfo).role === "string" &&
+					(e[1] as SubagentParentInfo).role !== "" &&
+					typeof (e[1] as SubagentParentInfo).parentId === "string" &&
+					/^\d+$/.test((e[1] as SubagentParentInfo).parentId),
+			).map(([childId, info]) => [childId, { role: info.role, parentId: info.parentId }]),
+		);
+	}
+	return {};
+}
+
+export function loadSubagentParentsLegacy(dataDir: string): SubagentParents {
 	try {
-		const raw = JSON.parse(readFileSync(join(dataDir, "subagent-parents.json"), "utf8")) as unknown;
-		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-			return Object.fromEntries(
-				Object.entries(raw).filter(
-					(e): e is [string, SubagentParentInfo] =>
-						/^\d+$/.test(e[0]) &&
-						typeof e[1] === "object" &&
-						e[1] !== null &&
-						typeof (e[1] as SubagentParentInfo).role === "string" &&
-						(e[1] as SubagentParentInfo).role !== "" &&
-						typeof (e[1] as SubagentParentInfo).parentId === "string" &&
-						/^\d+$/.test((e[1] as SubagentParentInfo).parentId),
-				).map(([childId, info]) => [childId, { role: info.role, parentId: info.parentId }]),
-			);
-		}
+		return cleanSubagentParents(JSON.parse(readFileSync(join(dataDir, "subagent-parents.json"), "utf8")) as unknown);
 	} catch {
 		// Nothing saved yet (or the file is damaged).
 	}
 	return {};
 }
 
-export function saveSubagentParents(dataDir: string, parents: Readonly<SubagentParents>): void {
-	const path = join(dataDir, "subagent-parents.json");
-	writeJsonAtomic(path, parents, { mkdir: true });
+export function loadSubagentParents(dataDir: string, backend?: ChatStateBackend): SubagentParents {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	return cleanSubagentParents(Object.fromEntries(b.loadKind("subagentParents")));
+}
+
+export function saveSubagentParents(dataDir: string, parents: Readonly<SubagentParents>, backend?: ChatStateBackend): void {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	b.replaceKind("subagentParents", new Map<string, unknown>(Object.entries(parents)));
 }
 
 export function recordSubagentParent(parents: SubagentParents, childId: string, parentId: string, role: string): void {
