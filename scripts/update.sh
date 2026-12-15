@@ -4,7 +4,8 @@
 # signature by digest against this repo's publish-images workflow identity BEFORE using any of
 # them, stop app+runner, back up the volumes with the now-verified app image, recreate the stack,
 # wait for health checks, and print the previous digests for rollback. If the health wait fails,
-# re-tag the previous digests to :previous and recreate once with PDW_TAG=previous.
+# re-tag per service to :previous and recreate once with PDW_TAG=previous (Card J2: core services
+# must have a true previous digest; a peripheral without one keeps its just-pulled new digest).
 #
 # Usage: scripts/update.sh [--dry-run]
 # Key env: PDW_ENV_FILE (compose env file, default <repo>/.env). PDW_PROJECT / PDW_IMAGE_PREFIX /
@@ -35,7 +36,58 @@ die() { printf '[update] ERROR: %s\n' "$*" >&2; exit 1; }
 run() { if [ "$DRY_RUN" = "1" ]; then log "+ $*"; else "$@"; fi; }
 compose() { docker compose -p "$PROJECT" --env-file "$ENV_FILE" -f "$ROOT/compose.yaml" "$@"; }
 image_ref() { printf '%s/%s:%s' "$PREFIX" "$1" "$TAG"; }
-digest_of() { docker image inspect --format '{{index .RepoDigests 0}}' "$1" 2>/dev/null || true; }
+# Card J1: normalize a repo (the part before @) for comparison. Docker emits the same repository
+# in several equivalent forms — bare <name>, docker.io/<name>, docker.io/library/<name> (official
+# images) and index.docker.io/... — so strip a docker.io/index.docker.io registry prefix, then a
+# leading library/ official-image component, and lowercase. ghcr.io/test/app is untouched.
+normalize_repo() {
+	local r="$1" stripped=1 rest=""
+	r="${r%%@*}"
+	r="$(printf '%s' "$r" | tr '[:upper:]' '[:lower:]')"
+	while [ -n "$r" ] && [ "${#r}" -gt 1 ] && [ "${r: -1}" = "/" ]; do r="${r:0:${#r}-1}"; done
+	while [ "$stripped" = "1" ]; do
+		stripped=0
+		case "$r" in
+		docker.io/*) r="${r#docker.io/}"; stripped=1 ;;
+		index.docker.io/*) r="${r#index.docker.io/}"; stripped=1 ;;
+		esac
+	done
+	case "$r" in
+	library/*)
+		rest="${r#library/}"
+		case "$rest" in */*) ;; *) r="$rest" ;; esac
+		;;
+	esac
+	printf '%s' "$r"
+}
+# Card J1: service-aware digest lookup. $1 is the service name (a full image ref is also accepted
+# for compatibility, with the service taken from its final path component); $2 is the image ref to
+# inspect (default: image_ref for the service). Prints the RepoDigests entry whose repo matches
+# ${PREFIX}/<svc> (docker.io-normalized) — never simply the first RepoDigests entry, which can be a different
+# repository pulled under another name. Prints nothing when no entry matches.
+digest_of() {
+	local svc="$1" ref="${2:-}" expected="" candidate="" normalized_expected="" entries=""
+	case "$svc" in
+	*/*)
+		[ -n "$ref" ] || ref="$svc"
+		svc="${svc%%@*}"
+		svc="${svc##*/}"
+		svc="${svc%%:*}"
+		;;
+	esac
+	[ -n "$ref" ] || ref="$(image_ref "$svc")"
+	expected="${PREFIX%/}/${svc}"
+	normalized_expected="$(normalize_repo "$expected")"
+	entries="$(docker image inspect --format '{{range .RepoDigests}}{{.}}{{"\n"}}{{end}}' "$ref" 2>/dev/null || true)"
+	while IFS= read -r candidate || [ -n "$candidate" ]; do
+		[ -n "$candidate" ] || continue
+		if [ "$(normalize_repo "${candidate%%@*}")" = "$normalized_expected" ]; then
+			printf '%s\n' "$candidate"
+			return 0
+		fi
+	done <<<"$entries"
+	return 0
+}
 
 # --- Card 1A: resolve PDW_PROJECT / PDW_IMAGE_PREFIX / PDW_TAG from the env file compose uses. ---
 # Parse ONLY those whitelisted keys out of ENV_FILE (never source the file: it is operator-edited
@@ -157,7 +209,7 @@ print_prev_digests() {
 declare -A PREV=()
 if [ "$DRY_RUN" != "1" ]; then
 	for svc in "${SERVICES[@]}"; do
-		PREV[$svc]="$(digest_of "$(image_ref "$svc")")"
+		PREV[$svc]="$(digest_of "$svc" "$(image_ref "$svc")")"
 		[ -z "${PREV[$svc]}" ] && PREV[$svc]="none (never pulled)"
 	done
 fi
@@ -165,6 +217,11 @@ fi
 # Pull and verify EVERY service image by digest BEFORE any use of the app image (Card 1A /
 # Report 3 bug 2: the backup tar previously ran the new, unverified app image). The backup below
 # may then use the verified app image — no separate unpinned tool image is needed.
+# Card J2: NEW[] records each service's just-pulled digest. The verify loop below is that capture
+# loop when signatures are required (the digest it verifies is the new digest); when signatures
+# are waived its own loop captures NEW[] so a keeping-new peripheral rollback never depends on
+# cosign being enabled.
+declare -A NEW=()
 for svc in "${SERVICES[@]}"; do
 	run docker pull "$(image_ref "$svc")"
 done
@@ -173,12 +230,17 @@ if [ "${PDW_REQUIRE_SIGNATURES:-1}" != "0" ]; then
 		if [ "$DRY_RUN" = "1" ]; then
 			log "+ cosign verify --certificate-oidc-issuer ${COSIGN_OIDC_ISSUER} --certificate-identity-regexp ${COSIGN_IDENTITY_REGEXP} ${PREFIX}/${svc}@sha256:<digest-after-pull>"
 		else
-			digest="$(digest_of "$(image_ref "$svc")")"
+			digest="$(digest_of "$svc" "$(image_ref "$svc")")"
 			[ -n "$digest" ] || die "no digest recorded for ${svc} after pull"
+			NEW[$svc]="$digest"
 			log "verifying ${digest}"
 			cosign verify --certificate-oidc-issuer "$COSIGN_OIDC_ISSUER" --certificate-identity-regexp "$COSIGN_IDENTITY_REGEXP" "$digest" >/dev/null \
 				|| die "signature verification FAILED for ${svc} (${digest}); refusing to update"
 		fi
+	done
+elif [ "$DRY_RUN" != "1" ]; then
+	for svc in "${SERVICES[@]}"; do
+		NEW[$svc]="$(digest_of "$svc" "$(image_ref "$svc")")"
 	done
 fi
 
@@ -210,35 +272,75 @@ done
 # (re)starts the stack, so the stop-cleanup trap no longer applies.
 STOPPED=0
 if [ "$DRY_RUN" = "1" ]; then
-	log "+ rollback on health failure: docker tag <prev-digest> ${PREFIX}/<svc>:previous; PDW_TAG=previous compose up -d --wait --wait-timeout ${WAIT_S}"
+	log "+ rollback on health failure: docker tag <prev-digest> ${PREFIX}/<svc>:previous (peripherals without a previous digest keep their new digest); PDW_TAG=previous compose up -d --wait --wait-timeout ${WAIT_S}"
 fi
 if run compose up -d --wait --wait-timeout "$WAIT_S"; then
 	print_prev_digests
 	log "done. Backups in ${BACKUP_DIR} (newest ${TS})."
 else
-	# Card 1B / Report 3 bug 9: no leaving the stack on failed new images. Re-tag every recorded
-	# previous digest to <prefix>/<svc>:previous and recreate once with PDW_TAG=previous for
-	# compose (the env file's tag would otherwise win interpolation), then exit nonzero either
-	# way — the update failed even when the rollback itself succeeds.
+	# Card 1B / Report 3 bug 9: no leaving the stack on failed new images. Re-tag recorded digests
+	# to <prefix>/<svc>:previous and recreate once with PDW_TAG=previous for compose (the env
+	# file's tag would otherwise win interpolation), then exit nonzero either way — the update
+	# failed even when the rollback itself succeeds.
+	# Card J2: rollback is per-service, not all-or-nothing. Core services (app + runner, plus
+	# runner-android when enabled — it is only in SERVICES then) MUST have a true previous digest:
+	# if any core service lacks one, no rollback recreate is attempted at all (logged FATAL),
+	# because recreating the core on the failed new images would be worse than stopping. A
+	# missing peripheral (browser/egress, and portal if ever added to SERVICES) instead keeps
+	# its new image: its just-pulled verified digest NEW[svc] is re-tagged to :previous (logged
+	# PARTIAL) so the blanket PDW_TAG=previous recreate still resolves for every service. When
+	# every service has a true previous digest this is exactly the pre-J2 behaviour.
 	log "ERROR: compose up -d --wait failed; rolling back to previous digests..."
-	rollback_ok=1
+	core_missing=""
+	for svc in "${SERVICES[@]}"; do
+		case "$svc" in
+		app | runner | runner-android) ;;
+		*) continue ;;
+		esac
+		case "${PREV[$svc]:-}" in
+		"" | "none (never pulled)") core_missing="${core_missing} ${svc}" ;;
+		esac
+	done
+	if [ -n "$core_missing" ]; then
+		log "FATAL: cannot roll back core service(s)${core_missing}: no true previous digest recorded; no rollback recreate attempted (the stack may be on the failed new images — recover manually with the previous digests below)"
+		print_prev_digests
+		die "update failed: health wait failed; core service(s)${core_missing} have no previous digest, so no rollback recreate was attempted"
+	fi
+	tags_ok=1
+	partial=0
 	for svc in "${SERVICES[@]}"; do
 		prev="${PREV[$svc]:-}"
 		case "$prev" in
 		"" | "none (never pulled)")
-			log "cannot rollback ${svc}: no previous digest recorded"
-			rollback_ok=0
+			# Peripheral only — core services missing a previous digest returned above.
+			new="${NEW[$svc]:-}"
+			if [ -n "$new" ]; then
+				partial=1
+				log "PARTIAL: ${svc} has no previous digest; keeping new image ${new} (re-tagging it to ${PREFIX}/${svc}:previous so the PDW_TAG=previous recreate resolves)"
+				docker tag "$new" "${PREFIX}/${svc}:previous" || tags_ok=0
+			else
+				log "FATAL: cannot roll back ${svc}: no previous digest recorded and no just-pulled digest captured to keep new"
+				tags_ok=0
+			fi
 			;;
 		*)
 			log "re-tagging previous ${prev} -> ${PREFIX}/${svc}:previous"
-			docker tag "$prev" "${PREFIX}/${svc}:previous" || rollback_ok=0
+			docker tag "$prev" "${PREFIX}/${svc}:previous" || tags_ok=0
 			;;
 		esac
 	done
-	if [ "$rollback_ok" = "1" ] && (export PDW_TAG=previous; compose up -d --wait --wait-timeout "$WAIT_S"); then
-		log "rollback succeeded: stack recreated once with PDW_TAG=previous; the update FAILED and this script exits nonzero"
+	if [ "$tags_ok" = "1" ]; then
+		if (export PDW_TAG=previous; compose up -d --wait --wait-timeout "$WAIT_S"); then
+			if [ "$partial" = "1" ]; then
+				log "PARTIAL rollback succeeded: stack recreated once with PDW_TAG=previous (peripherals without a previous digest kept their new images); the update FAILED and this script exits nonzero"
+			else
+				log "rollback succeeded: stack recreated once with PDW_TAG=previous; the update FAILED and this script exits nonzero"
+			fi
+		else
+			log "ERROR: rollback recreate also failed; the stack may be on the failed new images — recover manually with the previous digests below"
+		fi
 	else
-		log "ERROR: rollback recreate also failed; the stack may be on the failed new images — recover manually with the previous digests below"
+		log "ERROR: rollback aborted before the recreate: a :previous re-tag failed or a service had no usable digest; the stack may be on the failed new images — recover manually with the previous digests below"
 	fi
 	print_prev_digests
 	die "update failed: health wait failed; rollback attempted (see log above)"

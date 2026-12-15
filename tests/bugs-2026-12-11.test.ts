@@ -39,6 +39,23 @@ test("BUG-07: deleting a chat or a folder removes its schedules", () => {
 	assert.match(server, /removeSchedulesFor\(new Set\(plan\.chatIds\)\)/);
 });
 
+test("BUG-H (2026-12-15): chat delete and folder delete prune both per-chat maps; startup prunes after the chatActivity load", () => {
+	assert.ok([...server.matchAll(/pruneChatMapsFor\(/g)].length >= 3, "definition + chat delete + folder delete call sites");
+	assert.match(server, /pruneChatMapsFor\(new Set\(\[String\(id\)\]\)\)/);
+	assert.match(server, /pruneChatMapsFor\(new Set\(plan\.chatIds\.map\(\(chatId\) => String\(chatId\)\)\)\)/);
+	assert.match(server, /function pruneChatMapsFor\(chatIds: Set<string>\): void/);
+	assert.match(server, /removeChatActivity\(chatActivity, chatIds\)/);
+	assert.match(server, /removeSubagentParents\(subagentParents, chatIds\)/);
+	// Startup prune: anchored right after the chatActivity load (:681 area), i.e. after openHarness
+	// has run the resume closures, fail-open via its own try/catch log line.
+	const loadAt = server.indexOf("loadChatActivity(config.dataDir)");
+	const pruneAt = server.indexOf("pruneChatActivity(chatActivity, known)");
+	assert.ok(loadAt > 0 && pruneAt > loadAt && pruneAt - loadAt < 2000, "startup prune sits right after the chatActivity load");
+	assert.ok(server.indexOf("await openHarness(") < loadAt, "the load (and thus the prune) is after openHarness, so no onChildCreated race");
+	assert.match(server, /pruneSubagentParents\(subagentParents, known\)/);
+	assert.match(server, /chat map startup prune failed/);
+});
+
 test("BUG-08: upload pipes the request into the size limiter (no stream/pipeline misuse)", () => {
 	assert.match(server, /req\.pipe\(limit\.stream\)/);
 	assert.doesNotMatch(server, /pipeline\(req, limit\.stream/);

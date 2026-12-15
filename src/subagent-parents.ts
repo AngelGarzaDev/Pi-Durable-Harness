@@ -46,3 +46,36 @@ export function saveSubagentParents(dataDir: string, parents: Readonly<SubagentP
 export function recordSubagentParent(parents: SubagentParents, childId: string, parentId: string, role: string): void {
 	parents[childId] = { role, parentId };
 }
+
+// Bug H: drop the given chats' own entries, BY KEY ONLY. This deliberately never cascades to
+// entries whose parentId is one of the removed ids: chat delete is a soft-hide, so a surviving
+// child chat still exists (and stays openable by id) after its parent is hidden, and it keeps
+// its banner/link back to that parent. Returns whether anything changed.
+export function removeSubagentParents(parents: SubagentParents, ids: Iterable<string | number>): boolean {
+	let changed = false;
+	for (const id of ids) {
+		const key = String(id);
+		if (key in parents) {
+			delete parents[key];
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+// Bug H: startup-only prune. Drops entries whose child id is not known OR whose parentId is not
+// known (both sets are every id in allConversations(), hidden and task-owned included): a
+// hard-gone child needs no banner, and a hard-gone parent can no longer be opened from one.
+// Unlike removeSubagentParents this is NOT the delete-time path — deleting a chat must not
+// cascade (see above). Returns whether anything changed.
+export function pruneSubagentParents(parents: SubagentParents, known: Iterable<string | number>): boolean {
+	const keep = new Set([...known].map(String));
+	let changed = false;
+	for (const [childId, info] of Object.entries(parents)) {
+		if (!keep.has(childId) || !keep.has(String(info.parentId))) {
+			delete parents[childId];
+			changed = true;
+		}
+	}
+	return changed;
+}

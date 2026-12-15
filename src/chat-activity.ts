@@ -35,3 +35,31 @@ export function stampChatActivity(map: ChatActivity, id: string | number, now: n
 	map[String(id)] = now;
 	return map;
 }
+
+// Bug H: drop the given chats' activity entries in place (chat delete + folder delete). Returns
+// whether anything changed, so the caller saves only when the map actually shrank.
+export function removeChatActivity(map: ChatActivity, ids: Iterable<string | number>): boolean {
+	let changed = false;
+	for (const id of ids) {
+		const key = String(id);
+		if (key in map) {
+			delete map[key];
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+// Bug H: drop entries for chats that are no longer known at all (one startup pass over every id
+// in allConversations(), hidden and task-owned chats included). Returns whether anything changed.
+export function pruneChatActivity(map: ChatActivity, known: Iterable<string | number>): boolean {
+	const keep = new Set([...known].map(String));
+	let changed = false;
+	for (const key of Object.keys(map)) {
+		if (!keep.has(key)) {
+			delete map[key];
+			changed = true;
+		}
+	}
+	return changed;
+}
