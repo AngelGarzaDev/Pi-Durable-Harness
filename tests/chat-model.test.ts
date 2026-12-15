@@ -132,9 +132,11 @@ test("server: fork copies the chat model beside chatInstructions, before applyCh
 	assert.ok(applied > copy, "the copy lands before applyChat(fork)");
 });
 
-test("server: chatModels is not pruned on delete (like thinking)", () => {
+test("server: prune widens via chatState.forget(chatIds) so chatModels rows are deleted on delete (B5b)", () => {
 	const start = server.indexOf("function pruneChatMapsFor");
 	assert.ok(start >= 0, "pruneChatMapsFor exists");
 	const segment = server.slice(start, server.indexOf("async function submitSchedulePrompt", start));
-	assert.equal(segment.includes("chatModels"), false, segment);
+	// B5b flip: pruneChatMapsFor now delegates to the widened forget(), which deletes
+	// chatModels (and every other kind except the hiddenChats tombstone) via the backend.
+	assert.match(segment, /chatState\.forget\(chatIds\)/, segment);
 });

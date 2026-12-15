@@ -271,7 +271,7 @@ const explicitStops = new ExplicitStopSettings(config.dataDir, backend);
 // Per-chat model overrides (chat-state backend kind "chatModels"). Server-only — the harness never reads them;
 // settingsFor overlays the chat's entry on its folder>global settings before applySettings.
 const chatModels = new ChatModelSettings(config.dataDir, backend);
-const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed);
+const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed, backend);
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
