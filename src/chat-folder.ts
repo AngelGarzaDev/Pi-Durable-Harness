@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 import { FOLDER_RE } from "../shared/confine.js";
 
 // Each chat can work in its own folder directly under the workspace (/workspace/<name>). The folder is chosen when
@@ -66,12 +67,10 @@ export function loadChatFolders(dataDir: string): ChatFolders {
 }
 
 export function saveChatFolders(dataDir: string, map: ChatFolders): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "chat-folders.json");
 	// Strip entries for the retired "" folder and private pdw-chat-<digits> folders before writing.
 	const clean = Object.fromEntries(
 		Object.entries(map).filter(([id, folder]) => id !== "" && typeof folder === "string" && folder !== "" && !PRIVATE_FOLDER_RE.test(folder)),
 	);
-	writeFileSync(`${path}.tmp`, JSON.stringify(clean, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, clean, { mkdir: true });
 }

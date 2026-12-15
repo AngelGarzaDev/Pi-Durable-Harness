@@ -1,7 +1,8 @@
 // Per-folder grants for secrets. The secret list is global; a folder starts with none.
 // Only the person can change grants (re-auth + audit in server.ts). A missing or unreadable file means no grants (fail closed).
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 export type SecretGrants = Record<string, string[]>;
 
@@ -30,11 +31,7 @@ export function loadGrants(dataDir: string): SecretGrants {
 }
 
 export function saveGrants(dataDir: string, grants: SecretGrants): void {
-	mkdirSync(dataDir, { recursive: true });
-	const file = grantsFile(dataDir);
-	const tmp = `${file}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(grants, null, 2)}\n`, { mode: 0o600 });
-	renameSync(tmp, file);
+	writeJsonAtomic(grantsFile(dataDir), grants, { mode: 0o600, newline: true, mkdir: true });
 }
 
 export function hasGrant(grants: SecretGrants, folder: string, name: string): boolean {

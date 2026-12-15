@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, chmodSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import { writeJsonAtomic } from "./json-file.js";
 import { backupOnce } from "./phase3-backup.js";
 import { ANTHROPIC_SECRET_NAME, META_SECRET_NAME, OPENAI_SECRET_NAME, type SecretStore } from "./secret-store.js";
 
@@ -41,11 +41,7 @@ export class FileCredentialStore implements CredentialStore {
 			rmSync(this.path, { force: true });
 			return;
 		}
-		mkdirSync(dirname(this.path), { recursive: true });
-		const tmp = this.path + ".tmp";
-		writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.map), null, 2) + "\n", { mode: 0o600 });
-		chmodSync(tmp, 0o600);
-		renameSync(tmp, this.path);
+		writeJsonAtomic(this.path, Object.fromEntries(this.map), { mode: 0o600, newline: true, mkdir: true });
 	}
 
 	async read(providerId: string, options?: AuthOperationOptions): Promise<Credential | undefined> {

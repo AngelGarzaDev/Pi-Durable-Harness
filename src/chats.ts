@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // Human titles for chats, keyed by conversation id. Pi Durable has no title field, so the app keeps them here.
 export type Titles = Record<string, string>;
@@ -15,10 +16,8 @@ export function loadTitles(dataDir: string): Titles {
 }
 
 export function saveTitles(dataDir: string, titles: Titles): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "chats.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(titles, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, titles, { mkdir: true });
 }
 
 // First user message becomes the title, cut to 60 characters.

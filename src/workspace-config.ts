@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 import { checkSettings, providerOf, type ChatSettings, type ModelInfo } from "./settings.js";
 
 // Defaults one workspace folder (/workspace/<name>) sets for the chats in it. A missing field inherits the global value.
@@ -96,10 +97,8 @@ export function loadWorkspaceConfigs(dataDir: string): WorkspaceConfigs {
 }
 
 export function saveWorkspaceConfigs(dataDir: string, map: WorkspaceConfigs): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "workspace-config.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(map, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, map, { mkdir: true });
 }
 
 // Checks a config as sent by the browser. Returns the cleaned config, or an error message.

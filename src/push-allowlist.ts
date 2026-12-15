@@ -5,8 +5,9 @@
 // foldersToMigrate), and the effective check still ORs a legacy entry in so nothing slips during migration.
 // Only the person can change either store (WS messages in server.ts, audited, app-token reauth). A missing or
 // unreadable file means off (fail closed).
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // conversation id -> true when pushes from that chat are allowed without a card (legacy per-chat entries).
 export type PushAllowances = Record<string, boolean>;
@@ -30,11 +31,7 @@ export function loadAllowances(dataDir: string): PushAllowances {
 }
 
 export function saveAllowances(dataDir: string, allowances: PushAllowances): void {
-	mkdirSync(dataDir, { recursive: true });
-	const file = allowancesFile(dataDir);
-	const tmp = `${file}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(allowances, null, 2)}\n`, { mode: 0o600 });
-	renameSync(tmp, file);
+	writeJsonAtomic(allowancesFile(dataDir), allowances, { mode: 0o600, newline: true, mkdir: true });
 }
 
 export function isAllowed(allowances: PushAllowances, conversationId: string): boolean {

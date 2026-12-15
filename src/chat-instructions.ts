@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 import { INSTRUCTIONS } from "./prompt.js";
 
 // Extra instructions per chat, keyed by conversation id. They are added after the base prompt,
@@ -20,10 +21,8 @@ export function loadChatInstructions(dataDir: string): ChatInstructions {
 }
 
 export function saveChatInstructions(dataDir: string, map: ChatInstructions): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "chat-instructions.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(map, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, map, { mkdir: true });
 }
 
 // The text sent to the model: the base prompt, then this chat's extra instructions if there are any.

@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 import type { AgentsRead } from "./agents-md.js";
 
 // The rules for a workspace folder are its AGENTS.md file: the one place they live, editable by the person and by the
@@ -29,10 +30,8 @@ export function loadLegacyRules(dataDir: string): LegacyRules {
 }
 
 export function saveLegacyRules(dataDir: string, map: LegacyRules): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "workspace-instructions.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(map, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, map, { mkdir: true });
 }
 
 export class FolderRules {

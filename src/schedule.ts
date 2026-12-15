@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // Scheduled and recurring agent events (PLAN SE1).
 //
@@ -203,10 +204,8 @@ export function loadSchedules(dataDir: string): ScheduleRecord[] {
 }
 
 export function saveSchedules(dataDir: string, records: ScheduleRecord[]): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = schedulesFile(dataDir);
-	writeFileSync(`${path}.tmp`, JSON.stringify(records, null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, records, { mkdir: true });
 }
 
 // Builds a new record, computing its first next run from nowMs.

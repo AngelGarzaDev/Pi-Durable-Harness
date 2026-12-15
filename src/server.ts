@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
-import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { clampMaxContinues } from "./keep-going.js";
@@ -55,6 +55,7 @@ import { REA_SERVER } from "./rea.js";
 import { ANDROID_SERVER } from "./android.js";
 import { PortalStore } from "./portal.js";
 import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS } from "./voice.js";
+import { loadVoiceChats, saveVoiceChats } from "./voice-chats.js";
 import { checkAudioUrl, checkTtsEmotion, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
@@ -439,26 +440,7 @@ function androidEnabledFor(folder: string): boolean {
 }
 // One voice chat per folder, for the OpenAI-compatible API. Stored in DATA_DIR/voice-chats.json (folder -> conversation id).
 const voiceFile = join(config.dataDir, "voice-chats.json");
-// A corrupt voice-chats.json must not crash startup (BUG-14): start empty and log (the next save rewrites it).
-function loadVoiceChats(file: string): Record<string, string> {
-	if (!existsSync(file)) return {};
-	try {
-		const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-		if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("voice-chats.json must hold an object");
-		const out: Record<string, string> = {};
-		for (const [folder, id] of Object.entries(raw)) if (typeof id === "string") out[folder] = id;
-		return out;
-	} catch (error) {
-		console.error("voice-chats.json is corrupt; starting with no voice chats:", error);
-		return {};
-	}
-}
 let voiceChats: Record<string, string> = loadVoiceChats(voiceFile);
-function saveVoiceChats() {
-	const tmp = voiceFile + ".tmp";
-	writeFileSync(tmp, JSON.stringify(voiceChats, null, 2));
-	renameSync(tmp, voiceFile);
-}
 // A folder's voice chat may use tools only when the folder switches voiceTools on (default off).
 function voiceToolsOn(folder: string): boolean {
 	return workspaceConfigs[folder]?.voiceTools === true;
@@ -495,7 +477,7 @@ async function voiceChatFor(folder: string): Promise<Conversation> {
 	chatFolders[String(conv.id)] = folder;
 	saveChatFolders(config.dataDir, chatFolders);
 	voiceChats[folder] = String(conv.id);
-	saveVoiceChats();
+	saveVoiceChats(voiceFile, voiceChats);
 	await applyChat(conv, conv.id);
 	return conv;
 }
@@ -1557,7 +1539,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveFolderPins(config.dataDir, folderPins);
 				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
 				delete voiceChats[folder];
-				saveVoiceChats();
+				saveVoiceChats(voiceFile, voiceChats);
 				removeSchedulesFor(new Set(plan.chatIds));
 				pruneChatMapsFor(new Set(plan.chatIds.map((chatId) => String(chatId))));
 				folderRules.set(folder, "");
@@ -1600,7 +1582,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveFolderPins(config.dataDir, folderPins);
 				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
 				voiceChats = plan.voiceChats;
-				saveVoiceChats();
+				saveVoiceChats(voiceFile, voiceChats);
 				folderRules.renameFolder(folder, newFolder);
 				await applyFolder(newFolder);
 				send({ type: "folder-renamed", folder, newFolder });

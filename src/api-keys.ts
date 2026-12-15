@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // API keys for machine clients (Home Assistant). Only a SHA-256 hash of each key is stored; the key itself is shown once, at creation.
 export interface ApiKeyRecord { id: string; label: string; hash: string; createdAt: string }
@@ -33,10 +34,7 @@ export function loadApiKeys(dataDir: string): ApiKeys {
 
 // Written to a temp file then renamed, with owner-only permissions.
 export function saveApiKeys(dataDir: string, keys: ApiKeys): void {
-	const path = apiKeysFile(dataDir);
-	const tmp = path + ".tmp";
-	writeFileSync(tmp, JSON.stringify(keys, null, 2), { mode: 0o600 });
-	renameSync(tmp, path);
+	writeJsonAtomic(apiKeysFile(dataDir), keys, { mode: 0o600 });
 }
 
 export function checkLabel(label: unknown): string | undefined {

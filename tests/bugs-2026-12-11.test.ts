@@ -15,6 +15,7 @@ import { SecretStore, secretsFile } from "../src/secret-store.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const server = read("../src/server.ts");
+const voiceChatsSrc = read("../src/voice-chats.ts");
 const harness = read("../src/harness.ts");
 const config = read("../src/config.ts");
 const runnerServer = read("../runner/server.ts");
@@ -74,7 +75,8 @@ test("BUG-13: a missing provider stays undefined so callers can fall back", () =
 });
 
 test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {
-	assert.match(server, /function loadVoiceChats\(file: string\)/);
+	// Loader extracted verbatim to src/voice-chats.ts (consistency PR1-2); server.ts still calls it at startup.
+	assert.match(voiceChatsSrc, /export function loadVoiceChats\(file: string\)/);
 	assert.match(server, /= loadVoiceChats\(voiceFile\)/);
 });
 

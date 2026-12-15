@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 import { FOLDER_RE } from "../shared/confine.js";
 
 // Pinned folders (sidebar). Stored as an ordered list of folder names in DATA_DIR/folder-pins.json; the order is the
@@ -26,10 +27,8 @@ export function loadFolderPins(dataDir: string): string[] {
 }
 
 export function saveFolderPins(dataDir: string, pins: string[]): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "folder-pins.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(cleanPins(pins), null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, cleanPins(pins), { mkdir: true });
 }
 
 // Pure list operations, shared with the browser (public/folder-pins.js). Kept here so the server can check a move.

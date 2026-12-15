@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { writeJsonAtomic } from "./json-file.js";
 import { validateMcpServerConfig, type McpServerConfig } from "@earendil-works/pi-mcp";
 
 // MCP servers configured for this app, in DATA_DIR/mcp.json, using Pi's `mcpServers` shape.
@@ -49,10 +49,7 @@ export function readMcpConfig(path: string): { entries: McpEntry[]; errors: stri
 
 // Writes the whole file atomically (tmp file + rename). Caller validates first.
 export function writeMcpConfig(path: string, servers: Record<string, Record<string, unknown>>): void {
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = path + ".tmp";
-	writeFileSync(tmp, JSON.stringify({ mcpServers: servers }, null, 2) + "\n", { mode: 0o600 });
-	renameSync(tmp, path);
+	writeJsonAtomic(path, { mcpServers: servers }, { mode: 0o600, newline: true, mkdir: true });
 }
 
 // Adds or replaces one entry. Duplicate names replace the old entry only when replace is true.

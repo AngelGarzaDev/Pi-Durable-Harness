@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeJsonAtomic } from "./json-file.js";
 
 // Last-activity timestamps for the sidebar (Card 4D). Stored as Record<chatId, epochMs> in
 // DATA_DIR/chat-activity.json, cloned from the folder-pins.ts storage shape: a missing or corrupt
@@ -25,10 +26,8 @@ export function loadChatActivity(dataDir: string): ChatActivity {
 }
 
 export function saveChatActivity(dataDir: string, map: ChatActivity): void {
-	mkdirSync(dataDir, { recursive: true });
 	const path = join(dataDir, "chat-activity.json");
-	writeFileSync(`${path}.tmp`, JSON.stringify(cleanActivity(map), null, 2));
-	renameSync(`${path}.tmp`, path);
+	writeJsonAtomic(path, cleanActivity(map), { mkdir: true });
 }
 
 export function stampChatActivity(map: ChatActivity, id: string | number, now: number = Date.now()): ChatActivity {
