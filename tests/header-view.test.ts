@@ -66,17 +66,17 @@ test("modelChipText shows the per-chat level when present, provider ignored", ()
 	);
 });
 
-test("modelChipText falls back to Global (global), defaulting to off without a global or thinking", () => {
-	assert.equal(modelChipText({ modelId: "claude-x" }, { level: null, global: "medium" }), "claude-x · Global (medium)");
-	assert.equal(modelChipText({ modelId: "claude-x" }, { level: undefined, global: "medium" }), "claude-x · Global (medium)");
-	assert.equal(modelChipText({ modelId: "claude-x" }, { level: "", global: "medium" }), "claude-x · Global (medium)", "empty-string level is no level");
-	assert.equal(modelChipText({ modelId: "claude-x" }, { level: 3, global: "medium" }), "claude-x · Global (medium)", "non-string level is no level");
-	assert.equal(modelChipText({ modelId: "claude-x" }, { level: null }), "claude-x · Global (off)");
-	assert.equal(modelChipText({ modelId: "claude-x" }, { level: null, global: null }), "claude-x · Global (off)");
-	assert.equal(modelChipText({ modelId: "claude-x" }, {}), "claude-x · Global (off)");
-	assert.equal(modelChipText({ modelId: "claude-x" }, null), "claude-x · Global (off)", "missing thinking entirely defaults to off");
-	assert.equal(modelChipText({ modelId: "claude-x" }, undefined), "claude-x · Global (off)");
-	assert.equal(modelChipText({ modelId: "claude-x" }), "claude-x · Global (off)");
+test("modelChipText falls back to Use global (global), defaulting to off without a global or thinking", () => {
+	assert.equal(modelChipText({ modelId: "claude-x" }, { level: null, global: "medium" }), "claude-x · Use global (medium)");
+	assert.equal(modelChipText({ modelId: "claude-x" }, { level: undefined, global: "medium" }), "claude-x · Use global (medium)");
+	assert.equal(modelChipText({ modelId: "claude-x" }, { level: "", global: "medium" }), "claude-x · Use global (medium)", "empty-string level is no level");
+	assert.equal(modelChipText({ modelId: "claude-x" }, { level: 3, global: "medium" }), "claude-x · Use global (medium)", "non-string level is no level");
+	assert.equal(modelChipText({ modelId: "claude-x" }, { level: null }), "claude-x · Use global (off)");
+	assert.equal(modelChipText({ modelId: "claude-x" }, { level: null, global: null }), "claude-x · Use global (off)");
+	assert.equal(modelChipText({ modelId: "claude-x" }, {}), "claude-x · Use global (off)");
+	assert.equal(modelChipText({ modelId: "claude-x" }, null), "claude-x · Use global (off)", "missing thinking entirely defaults to off");
+	assert.equal(modelChipText({ modelId: "claude-x" }, undefined), "claude-x · Use global (off)");
+	assert.equal(modelChipText({ modelId: "claude-x" }), "claude-x · Use global (off)");
 });
 
 test("modelChipText is null without a non-empty string modelId", () => {

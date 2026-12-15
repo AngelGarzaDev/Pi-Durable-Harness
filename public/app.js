@@ -3303,7 +3303,7 @@ const thinkingChat = document.getElementById("thinkingchat");
 function showThinking(th) {
 	if (!thinkingChat) return;
 	const info = current?.models?.find((x) => x.id === current.settings?.modelId && (x.provider ?? "anthropic") === (current.settings?.provider ?? "anthropic"));
-	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Global (${th?.global ?? "off"})`);
+	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use global (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
 thinkingChat.onchange = () => ws.send(JSON.stringify({ type: "thinking", level: thinkingChat.value || null }));
@@ -3503,7 +3503,7 @@ wsFolderBody.addEventListener("change", updateWsDirty);
 wsDiscard.onclick = () => { if (wsFolder) loadWorkspace(wsFolder); };
 function loadWorkspace(folder) {
 	wsFolder = folder;
-	wsTitle.textContent = "Workspace /workspace/" + folder;
+	wsTitle.textContent = "Folder settings /workspace/" + folder;
 	wsAgents.value = "";
 	updateAgentsCount();
 	formStatus(wsAgentsMsg, "Loading…", "info");
