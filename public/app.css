@@ -213,6 +213,9 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--surface
 #chats button.folder-pin svg { width: 1em; height: 1em; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #chats button.folder-pin.on { color: var(--text); background: var(--surface-2); border-color: var(--line); }
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
+#chats button.folder-plus:not(.folder-more) { opacity: 0; transition: opacity .12s; }
+#chats .folder-row:hover button.folder-plus:not(.folder-more), #chats .folder-row:focus-within button.folder-plus:not(.folder-more) { opacity: 1; }
+@media (hover: none) { #chats button.folder-plus:not(.folder-more) { opacity: 1; } }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
 #chats .grant-badge { flex: 0 0 auto; font-size: .7rem; opacity: .75; border: 1px solid currentColor; border-radius: 4px; padding: 0 .25rem; margin-left: .3rem; }
@@ -601,5 +604,6 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
   .run-summary, details.tool > summary, details.event-pill > summary { min-height: 44px; }
   #chats button.chat-del { opacity: 1; min-width: 44px; min-height: 44px; }
+  #chats button.folder-plus:not(.folder-more) { opacity: 1; }
   #chatsplit { display: none; }
 }

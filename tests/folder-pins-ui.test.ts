@@ -19,7 +19,7 @@ test("app.js renders a pin button per folder and no up/down move arrows", () => 
 	assert.match(js, /pin\.className = "folder-plus folder-pin"/);
 	assert.match(js, /type: "folder-pin", folder: group\.folder, pinned: !isPinned/);
 	assert.match(js, /pin\.setAttribute\("aria-pressed", String\(isPinned\)\)/);
-	// Card 4C deliberate flip: row appends the ⋯ wrap after pin/gear/+ (all three stay visible).
+	// Card 4C deliberate flip: row appends the ⋯ wrap after pin/gear/+ (all three are hover/focus-only).
 	assert.match(js, /row\.append\(h, pin, gear, plus, moreWrap\)/);
 	assert.doesNotMatch(js, /folder-move|folder-moves|\u25B2|\u25BC/);
 });
