@@ -17,6 +17,12 @@ export interface QueuedMessage {
 	id?: number;
 	/** A background delegate's reporter post (see below): labelled distinctly in the browser, no Delete. */
 	delegateReport?: boolean;
+	/**
+	 * Held behind an explicit Stop (bug E): present (true) only on a delegate report viewed while its
+	 * chat is explicitly stopped, so the browser can offer "Deliver now" instead of auto-draining it.
+	 * Absent otherwise — in particular when not held, so the unheld shape is unchanged.
+	 */
+	held?: boolean;
 }
 
 /**
@@ -43,7 +49,7 @@ function textFromContent(content: unknown): string | undefined {
 	return text;
 }
 
-export function queuedMessages(docs: Record<string, unknown> | undefined): QueuedMessage[] {
+export function queuedMessages(docs: Record<string, unknown> | undefined, held = false): QueuedMessage[] {
 	const items = (docs?.["pi.inbox"] as { items?: unknown } | undefined)?.items;
 	if (!Array.isArray(items)) return [];
 	const out: QueuedMessage[] = [];
@@ -54,7 +60,10 @@ export function queuedMessages(docs: Record<string, unknown> | undefined): Queue
 		const text = textFromContent(item.content);
 		if (text === undefined || text === "") continue;
 		const queued: QueuedMessage = { text, kind: item.mode };
-		if (text.startsWith(DELEGATE_REPORT_PREFIX)) queued.delegateReport = true;
+		if (text.startsWith(DELEGATE_REPORT_PREFIX)) {
+			queued.delegateReport = true;
+			if (held) queued.held = true;
+		}
 		else if (typeof item.id === "number") queued.id = item.id;
 		out.push(queued);
 	}
@@ -87,7 +96,10 @@ export function queuedSteerNowText(queued: QueuedMessage[], id: number): string 
  * Reports admitted before the reporter steered (follow-ups) strand the same way and drain the
  * same way.
  */
-export function hasStrandedQueuedMessage(docs: Record<string, unknown> | undefined): boolean {
+export function hasStrandedQueuedMessage(docs: Record<string, unknown> | undefined, explicitlyStopped = false): boolean {
+	// Bug E: after an explicit Stop the kept queue is held on purpose, not stranded — the drain must
+	// not restart a run the user just stopped. A failed run (no marker) still drains as before.
+	if (explicitlyStopped) return false;
 	const live = docs?.["pi.live"] as { run?: unknown } | undefined;
 	if (!live || typeof live !== "object" || live.run !== undefined) return false;
 	return queuedMessages(docs).length > 0;

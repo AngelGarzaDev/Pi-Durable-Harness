@@ -73,16 +73,29 @@ test("sidebar groups: no chats gives no groups", () => {
 // Long lists: only the first CHAT_PREVIEW_COUNT chats show until expanded; the open chat always shows.
 const pairs = (n) => Array.from({ length: n }, (_, i) => [{ id: n - i, title: "c" + (n - i) }, false]);
 
+// Owner asked for one fewer preview chat: CHAT_PREVIEW_COUNT is now 4 (was 5).
+test("the preview count is one fewer than before", () => {
+	assert.equal(CHAT_PREVIEW_COUNT, 4);
+});
+
 test("a short list shows everything", () => {
-	const { pairs: vis, hidden } = visibleChatPairs(pairs(5), 1, false);
-	assert.equal(vis.length, 5);
+	// Boundary is now 4 (was 5): a 4-chat list still shows everything.
+	const { pairs: vis, hidden } = visibleChatPairs(pairs(4), 1, false);
+	assert.equal(vis.length, 4);
 	assert.equal(hidden, 0);
+});
+
+test("the first chat past the preview count hides exactly one", () => {
+	// New boundary for the reduced count: 5 chats show the first 4, hiding 1.
+	const { pairs: vis, hidden } = visibleChatPairs(pairs(5), 5, false);
+	assert.deepEqual(vis.map(([c]) => c.id), [5, 4, 3, 2]);
+	assert.equal(hidden, 1);
 });
 
 test("a long list hides the excess until expanded", () => {
 	const { pairs: vis, hidden } = visibleChatPairs(pairs(9), 9, false);
-	assert.deepEqual(vis.map(([c]) => c.id), [9, 8, 7, 6, 5]);
-	assert.equal(hidden, 4);
+	assert.deepEqual(vis.map(([c]) => c.id), [9, 8, 7, 6]);
+	assert.equal(hidden, 5);
 	const all = visibleChatPairs(pairs(9), 9, true);
 	assert.equal(all.pairs.length, 9);
 	assert.equal(all.hidden, 0);
@@ -90,6 +103,6 @@ test("a long list hides the excess until expanded", () => {
 
 test("the open chat stays visible beyond the first few", () => {
 	const { pairs: vis, hidden } = visibleChatPairs(pairs(9), 2, false);
-	assert.deepEqual(vis.map(([c]) => c.id), [9, 8, 7, 6, 5, 2]);
-	assert.equal(hidden, 3);
+	assert.deepEqual(vis.map(([c]) => c.id), [9, 8, 7, 6, 2]);
+	assert.equal(hidden, 4);
 });

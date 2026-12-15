@@ -16,6 +16,9 @@ export const QUEUED_FOLLOWUP_LABEL = "Queued — will run after the current answ
 // card sat here). It carries no Delete button: withdrawing it would lose the subagent's answer,
 // which is also in the child chat.
 export const QUEUED_DELEGATE_REPORT_LABEL = "Subagent response queued — the agent receives it after the current step";
+// A delegate report held behind an explicit Stop (bug E): the run is not coming to receive it after a
+// step — the chat is stopped/idle — so it waits until the user delivers it with Deliver now.
+export const QUEUED_DELEGATE_HELD_LABEL = "Subagent response held — you stopped the run; deliver it when ready";
 export const QUEUED_PREVIEW_MAX = 280;
 
 export function queuedLabel(kind) {
@@ -39,7 +42,8 @@ export function queuedCards(list) {
 	const out = [];
 	for (const item of list) {
 		if (!item || typeof item !== "object") continue;
-		const label = item.delegateReport === true ? QUEUED_DELEGATE_REPORT_LABEL : queuedLabel(item.kind);
+		const held = item.delegateReport === true && item.held === true;
+		const label = item.delegateReport === true ? (held ? QUEUED_DELEGATE_HELD_LABEL : QUEUED_DELEGATE_REPORT_LABEL) : queuedLabel(item.kind);
 		const text = queuedPreview(item.text);
 		if (label === null || text === null) continue;
 		const card = { label, text, kind: item.kind };
@@ -47,6 +51,9 @@ export function queuedCards(list) {
 		// (the server also withholds the id; belt and braces, since the card shape is the only defence
 		// if a stale server build tags a report without dropping the id).
 		if (item.delegateReport !== true && Number.isInteger(item.id) && item.id > 0) card.id = item.id;
+		// Held only for a delegate report the server flagged held; the property stays absent otherwise
+		// (a stray held flag on a user item, or a non-boolean one, is ignored).
+		if (held) card.held = true;
 		out.push(card);
 	}
 	return out;
@@ -67,6 +74,13 @@ export function queuedDeleteMessage(id) {
 export function queuedSteerNowMessage(id) {
 	if (!Number.isInteger(id) || id <= 0) return null;
 	return { type: "queued-steer-now", id };
+}
+
+// The WS message that delivers a held delegate report now, or null unless the card is held. Deliberately
+// chat-scoped with no submission id (reports carry none): the server delivers the whole held inbox of the
+// open chat via a continue, after re-checking it is still held there.
+export function queuedDeliverNowMessage(card) {
+	return card?.held === true ? { type: "queued-deliver-now" } : null;
 }
 
 // The composer value after a failed steer-now resubmit (Card 2D, bug 12): the server returns the full

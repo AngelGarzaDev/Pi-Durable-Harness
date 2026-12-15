@@ -20,7 +20,7 @@ import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, 
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
-import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, restoredComposerValue } from "./steer-view.js";
+import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
 import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./header-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./notify-view.js";
@@ -661,13 +661,32 @@ function renderQueued(queued) {
 		// Steer now beside Delete: it asks the server to steer this queued message after the current step
 		// instead of waiting for the answer (Card 3C resubmits the full server-side text by id). Steer cards
 		// already join after the step and delegate reports carry no id, so neither gets a Steer now button.
+		// A delegate report held behind an explicit Stop (bug E) instead gets Deliver now, first in the
+		// row: it asks the server to deliver the held inbox and start a new run. The flag is per-item in
+		// msg.queued, so no client state is kept here.
 		const msg = queuedDeleteMessage(card.id);
 		const steerNowMsg = card.kind === "followUp" ? queuedSteerNowMessage(card.id) : null;
-		if (msg || steerNowMsg) {
+		const deliverMsg = queuedDeliverNowMessage(card);
+		if (msg || steerNowMsg || deliverMsg) {
 			const row = document.createElement("div");
 			row.className = "queued-actions";
 			let del = null;
 			let steerNow = null;
+			let deliverNow = null;
+			if (deliverMsg) {
+				const deliverBtn = document.createElement("button");
+				deliverBtn.type = "button";
+				deliverBtn.className = "queued-deliver-now";
+				deliverBtn.textContent = "Deliver now";
+				deliverBtn.title = "Deliver the held subagent response and start a new run";
+				deliverBtn.setAttribute("aria-label", "Deliver the held subagent response and start a new run");
+				deliverBtn.onclick = () => {
+					deliverBtn.disabled = true;
+					deliverBtn.textContent = "Delivering…";
+					ws.send(JSON.stringify(deliverMsg));
+				};
+				deliverNow = deliverBtn;
+			}
 			if (steerNowMsg) {
 				const steerBtn = document.createElement("button");
 				steerBtn.type = "button";
@@ -698,6 +717,7 @@ function renderQueued(queued) {
 				};
 				del = delBtn;
 			}
+			if (deliverNow) row.appendChild(deliverNow);
 			if (steerNow) row.appendChild(steerNow);
 			if (del) row.appendChild(del);
 			box.appendChild(row);
@@ -1450,7 +1470,7 @@ function renderChats(chats, granted, pinned) {
 				pin.setAttribute("aria-label", pin.title);
 				pin.setAttribute("aria-pressed", String(isPinned));
 				pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
-				// \u22ef menu (Card 4C): the pin/gear/+ buttons above stay visible; this menu repeats
+				// \u22ef menu (Card 4C): the pin/gear/+ buttons above are hover/focus-only; this menu repeats
 				// their two actions and adds the rename/delete prompts from the Folders panel.
 				const moreWrap = document.createElement("span");
 				moreWrap.className = "folder-morewrap";

@@ -11,7 +11,8 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/ask.ts";
-import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText, type QueuedMessage } from "../src/steer.ts";
+import { DELEGATE_REPORT_PREFIX, hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText, type QueuedMessage } from "../src/steer.ts";
+import { ExplicitStopSettings } from "../src/explicit-stop.ts";
 
 const docs = (inbox: unknown) => ({ "pi.inbox": inbox }) as Record<string, unknown>;
 
@@ -572,4 +573,221 @@ test("server steer-now catch returns restoreText with the full text, and app.js 
 	assert.match(errSegment, /input\.value = restoredComposerValue\(input\.value, msg\.restoreText\)/, "the restored text is merged into the #msg composer value");
 	assert.match(errSegment, /growInput\(\)/, "the composer is regrown after restoring");
 	assert.match(errSegment, /input\.focus\(\)/, "the composer is focused after restoring");
+});
+
+// Bug E predicate matrix: an explicit Stop gates the stranded drain outright. Stranded (no live run +
+// a queued input) drains only when not stopped; a live run or an empty queue is never stranded either way.
+test("hasStrandedQueuedMessage: explicitlyStopped suppresses a stranded queue, live/empty stays false", () => {
+	const report = { id: 41, mode: "steer", content: "[Background subagent researcher finished] Run run-t1.\n\nANSWER" };
+	const mine = { id: 43, mode: "followUp", content: "my own queued follow-up" };
+	const withLive = (live: unknown, items: unknown[]) => ({ "pi.live": live, "pi.inbox": { items } }) as Record<string, unknown>;
+	const strandedReport = withLive({}, [report]);
+	const strandedMine = withLive({}, [mine]);
+	const liveRun = withLive({ run: {} }, [report]);
+	const afterRun = withLive({ run: { afterRun: {} } }, [mine]);
+	const empty = withLive({}, []);
+	const noLiveDoc = docs({ items: [report] });
+	// Stranded x not stopped: drains (the failed-run case this predicate was built for).
+	assert.equal(hasStrandedQueuedMessage(strandedReport), true);
+	assert.equal(hasStrandedQueuedMessage(strandedReport, false), true);
+	assert.equal(hasStrandedQueuedMessage(strandedMine, false), true);
+	// Stranded x stopped: held on purpose, never drained.
+	assert.equal(hasStrandedQueuedMessage(strandedReport, true), false);
+	assert.equal(hasStrandedQueuedMessage(strandedMine, true), false);
+	// Not stranded stays not stranded on both sides of the gate.
+	for (const d of [liveRun, afterRun, empty, noLiveDoc]) {
+		assert.equal(hasStrandedQueuedMessage(d, false), false);
+		assert.equal(hasStrandedQueuedMessage(d, true), false);
+	}
+	assert.equal(hasStrandedQueuedMessage(undefined, true), false);
+	assert.equal(hasStrandedQueuedMessage(docs("junk"), true), false);
+});
+
+// Bug E held flag: only a delegate report viewed while held carries held:true (and still no id);
+// the unheld shape is byte-for-byte the old shape — existing deep-equal pins stay green unmodified.
+test("queuedMessages held=true tags only delegate reports; held=false/absent keeps the old shape", () => {
+	const reportText = "[Background subagent researcher finished] Run run-t1.\n\nANSWER";
+	const d = docs({
+		items: [
+			{ id: 21, mode: "followUp", content: reportText },
+			{ id: 22, mode: "followUp", content: "my own follow-up" },
+			{ id: 23, mode: "steer", content: "[Background subagent oracle timeout] Run run-t2." },
+		],
+	});
+	const unheld = [
+		{ text: reportText, kind: "followUp", delegateReport: true },
+		{ text: "my own follow-up", kind: "followUp", id: 22 },
+		{ text: "[Background subagent oracle timeout] Run run-t2.", kind: "steer", delegateReport: true },
+	];
+	assert.deepEqual(queuedMessages(d), unheld, "default (no held arg) is the old shape, no held key anywhere");
+	assert.deepEqual(queuedMessages(d, false), unheld, "held=false is the old shape");
+	for (const q of queuedMessages(d, false)) assert.equal("held" in q, false, "no held key is added when not held");
+	assert.deepEqual(queuedMessages(d, true), [
+		{ text: reportText, kind: "followUp", delegateReport: true, held: true },
+		{ text: "my own follow-up", kind: "followUp", id: 22 },
+		{ text: "[Background subagent oracle timeout] Run run-t2.", kind: "steer", delegateReport: true, held: true },
+	], "held=true tags delegate reports only; a user message in the same inbox is unchanged");
+	const heldQueue = queuedMessages(d, true);
+	assert.equal(heldQueue[0].id, undefined, "a held report still carries no submission id");
+	assert.equal("id" in heldQueue[0], false);
+	// Held with no delegate report queued: nothing gains the flag.
+	const mineOnly = docs({ items: [{ id: 9, mode: "steer", content: "mine" }] });
+	assert.deepEqual(queuedMessages(mineOnly, true), [{ text: "mine", kind: "steer", id: 9 }]);
+});
+
+// Bug E harness simulation, mirroring the server steps at harness level (ExplicitStopSettings +
+// root.abort + the gated predicate + a simulated Deliver now = clear + continue): a delegate report
+// admitted with onAbort:"keep" (exactly the reporter shape in src/delegate/tool.ts) survives the
+// Stop in pi.inbox, is stranded by the bare predicate but held by the gated one, shows held:true
+// with no id, and a deliver places it exactly once while the parent answers.
+test("Stop keeps a queued delegate report held (not drained); simulated deliver places it exactly once", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-steer-explicit-stop-"));
+	const stopsDir = mkdtempSync(join(tmpdir(), "pdw-explicit-stop-store-"));
+	const explicitStops = new ExplicitStopSettings(stopsDir);
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(askExtension);
+	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	try {
+		const model = faux.getModel();
+		const root = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall(ASK_TOOL, { question: "Which colour?", options: ["Red", "Blue"] }, { id: "c1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Done, noted."),
+		]);
+		const watch = await root.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		try {
+			await root.submit({ type: "input", content: "pick a colour", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const question = await waitFor(() => pendingQuestions(watch.value.docs)[0]);
+			assert.ok(question.taskId, "the run is parked on the ask question");
+
+			// The reporter shape verbatim: a steer with onAbort:"keep" and a requestId, text starting
+			// with DELEGATE_REPORT_PREFIX. Queued behind the parked run it is visible and id-less.
+			const reportText = `${DELEGATE_REPORT_PREFIX}researcher finished] Run run-e1, child chat 7.\n\nZZE1 kept report answer`;
+			await root.submit({ type: "input", content: reportText, whenBusy: "steer", onAbort: "keep", requestId: "delegate-report:run-e1" }, BACKGROUND_CONTEXT);
+			const queuedBefore = await waitFor(() => {
+				const q = queuedMessages(watch.value.docs);
+				return q.length === 1 ? q : undefined;
+			});
+			assert.equal(queuedBefore[0].delegateReport, true);
+			assert.equal(queuedBefore[0].id, undefined, "the kept report carries no submission id");
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs), false, "while parked with a live run nothing is stranded");
+
+			// Server Stop verbatim: set the marker BEFORE root.abort (src/server.ts abort handler).
+			explicitStops.set(root.id);
+			await root.abort(BACKGROUND_CONTEXT);
+
+			// The kept report survives the abort in pi.inbox with no live run: stranded by the bare
+			// predicate, but the gated predicate (as the server drain calls it) holds it.
+			await waitFor(() => (hasStrandedQueuedMessage(watch.value.docs) && queuedMessages(watch.value.docs).length === 1 ? true : undefined));
+			assert.equal(explicitStops.isStopped(root.id), true, "the explicit-stop marker is set");
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs), true, "the bare predicate still sees the stranded report");
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs, true), false, "the gated predicate holds it");
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs, explicitStops.isStopped(root.id)), false, "the server drain gate holds it");
+			const heldQueue = queuedMessages(watch.value.docs, true);
+			assert.equal(heldQueue[0].text, reportText);
+			assert.equal(heldQueue[0].delegateReport, true);
+			assert.equal(heldQueue[0].held, true, "the held view tags the report");
+			assert.equal(heldQueue[0].id, undefined, "the held report still carries no id");
+			assert.equal("held" in queuedMessages(watch.value.docs)[0], false, "the unheld view is unchanged");
+			// Count single-line substrings: JSON.stringify escapes the report's \n\n separator.
+			assert.equal(JSON.stringify(watch.value.entries).split("ZZE1 kept report answer").length - 1, 0, "the held report has not been placed");
+
+			// Simulated Deliver now, server order: clear the marker BEFORE the continue submit.
+			explicitStops.clear(root.id);
+			assert.equal(explicitStops.isStopped(root.id), false);
+			assert.equal(hasStrandedQueuedMessage(watch.value.docs, explicitStops.isStopped(root.id)), true, "with the marker cleared the drain predicate fires again");
+			await root.submit({ type: "continue" }, BACKGROUND_CONTEXT);
+
+			await waitFor(() => (JSON.stringify(watch.value.entries).includes("Done, noted.") ? true : undefined));
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 0 ? true : undefined));
+			const entries = JSON.stringify(watch.value.entries);
+			assert.equal(entries.split("ZZE1 kept report answer").length - 1, 1, "the delivered report is recorded exactly once");
+			assert.equal(entries.split(`${DELEGATE_REPORT_PREFIX}researcher finished] Run run-e1`).length - 1, 1, "the delivered report prefix lands exactly once");
+			assert.equal(entries.split("Done, noted.").length - 1, 1, "the parent answers the delivered report exactly once");
+		} finally {
+			await watch.stop();
+		}
+	} finally {
+		await harness.close(BACKGROUND_CONTEXT);
+	}
+});
+
+// Bug E source pins: the server wiring in src/server.ts only. Segments are the handler branches
+// alone (style of the steer-now pins above), so each shape is pinned where it must live.
+test("server explicit-stop wiring: set-before-abort, clears only after a successful admit, deliver-now segment, gated views, prune", () => {
+	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
+	assert.match(server, /import \{ ExplicitStopSettings \} from "\.\/explicit-stop\.js"/, "the store is imported");
+	assert.match(server, /new ExplicitStopSettings\(config\.dataDir\)/, "the store is instantiated on config.dataDir (server-only)");
+	assert.match(server, /\| \{ type: "queued-deliver-now" \}/, "the WS union carries queued-deliver-now beside queued-steer-now");
+
+	// Abort segment: the marker is set BEFORE the abort is awaited (the store never throws, so the
+	// abort always proceeds — and a view racing the abort already sees the gate up).
+	const abortStart = server.indexOf('msg.type === "abort"');
+	assert.ok(abortStart >= 0, "the abort branch exists");
+	const abortEnd = server.indexOf('msg.type === "fork"', abortStart);
+	const abortSegment = server.slice(abortStart, abortEnd);
+	const setAt = abortSegment.indexOf("explicitStops.set(active.id)");
+	const abortAt = abortSegment.indexOf("await active.abort(context)");
+	assert.ok(setAt >= 0, "the abort branch sets the marker");
+	assert.ok(abortAt > setAt, "the marker is set before active.abort is awaited");
+
+	// User submit segment: the clear follows the successful submit await (a throw never reaches it).
+	const submitStart = server.indexOf('msg.type === "submit"');
+	const submitEnd = server.indexOf('msg.type === "queued-delete"', submitStart);
+	const submitSegment = server.slice(submitStart, submitEnd);
+	const userSubmitAt = submitSegment.indexOf('active.submit({ type: "input", content: msg.content, whenBusy }');
+	const userClearAt = submitSegment.indexOf("explicitStops.clear(active.id)", userSubmitAt);
+	assert.ok(userSubmitAt >= 0, "the user submit call is present");
+	assert.ok(userClearAt > userSubmitAt, "the user-submit clear is after the successful submit");
+
+	// Schedule submit: the clear follows the successful conv.submit inside submitSchedulePrompt.
+	const schedStart = server.indexOf("async function submitSchedulePrompt");
+	const schedEnd = server.indexOf("let scheduleTickRunning", schedStart);
+	const schedSegment = server.slice(schedStart, schedEnd);
+	const schedSubmitAt = schedSegment.indexOf("conv.submit(");
+	const schedClearAt = schedSegment.indexOf("explicitStops.clear(rec.chatId)", schedSubmitAt);
+	assert.ok(schedSubmitAt >= 0 && schedClearAt > schedSubmitAt, "the schedule clear is after the successful schedule submit");
+
+	// Steer-now segment (steer-now .. deliver-now): the clear is inside the try, after the resubmit
+	// await and before the catch — so the restoreText path (a resubmit throw) never clears.
+	const steerStart = server.indexOf('msg.type === "queued-steer-now"');
+	const deliverStart = server.indexOf('msg.type === "queued-deliver-now"', steerStart);
+	assert.ok(steerStart >= 0 && deliverStart > steerStart, "the steer-now branch ends where deliver-now begins");
+	const steerSegment = server.slice(steerStart, deliverStart);
+	const steerSubmitAt = steerSegment.indexOf('active.submit({ type: "input", content: text, whenBusy: "steer" }');
+	const steerCatchAt = steerSegment.indexOf("catch {", steerSubmitAt);
+	const steerClearAt = steerSegment.indexOf("explicitStops.clear(active.id)", steerSubmitAt);
+	assert.ok(steerSubmitAt >= 0, "the steer-now resubmit is present");
+	assert.ok(steerClearAt > steerSubmitAt && steerClearAt < steerCatchAt, "the steer-now clear is after the resubmit and before the catch (restoreText never clears)");
+
+	// Deliver-now segment (deliver-now .. abort): chat-scoped re-check (stopped + a queued delegate
+	// report), clear BEFORE the continue, and no submission id anywhere in the branch.
+	const deliverEnd = server.indexOf('msg.type === "abort"', deliverStart);
+	assert.ok(deliverEnd > deliverStart, "the deliver-now branch ends before the abort branch");
+	const deliverSegment = server.slice(deliverStart, deliverEnd);
+	assert.match(deliverSegment, /explicitStops\.isStopped\(active\.id\)/, "deliver-now re-checks the marker for the open chat");
+	assert.match(deliverSegment, /\.some\(\(q\) => q\.delegateReport\)/, "deliver-now requires a still-queued delegate report");
+	const deliverClearAt = deliverSegment.indexOf("explicitStops.clear(active.id)");
+	const continueAt = deliverSegment.indexOf('{ type: "continue" }');
+	assert.ok(deliverClearAt >= 0 && continueAt > deliverClearAt, "the marker is cleared before the continue submit");
+	assert.doesNotMatch(deliverSegment, /msg\.id/, "deliver-now is chat-scoped: no submission id in the branch");
+
+	// Drain gate and both view sends carry the marker; the literal `queued: queuedMessages(` prefix
+	// (pinned in steer-view) is kept at both sends, exactly once each.
+	assert.match(server, /hasStrandedQueuedMessage\(docs, explicitStops\.isStopped\(conv\.id\)\)/, "the drain is gated on the marker");
+	assert.equal(server.split("queuedMessages(call.value.docs, explicitStops").length - 1, 1, "the watch-callback view send is gated exactly once");
+	assert.equal(server.split("(watch.value.docs, explicitStops").length - 1, 1, "the initial view send is gated exactly once");
+	assert.match(server, /queued: queuedMessages\(/, "the literal view-send prefix is kept");
+
+	// Prune: pruneChatMapsFor drops the markers for deleted chats.
+	const pruneStart = server.indexOf("function pruneChatMapsFor");
+	const pruneEnd = server.indexOf("async function submitSchedulePrompt", pruneStart);
+	assert.ok(pruneStart >= 0 && pruneEnd > pruneStart, "pruneChatMapsFor exists");
+	assert.match(server.slice(pruneStart, pruneEnd), /explicitStops\.prune\(chatIds\)/, "pruneChatMapsFor prunes the markers");
 });

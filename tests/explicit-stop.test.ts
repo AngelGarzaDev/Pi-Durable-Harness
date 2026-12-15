@@ -1,0 +1,105 @@
+// Bug E explicit-stop marker: persisted in settings.json under "explicitStops" (clone of the
+// DelegateSettings store), re-read per call, and set/clear/prune never throw.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ExplicitStopSettings } from "../src/explicit-stop.ts";
+
+const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as Record<string, any>;
+
+test("a set marker persists across a fresh instance; other chats are unaffected", () => {
+	const dir = mkdtempSync(join(tmpdir(), "explicit-stop-"));
+	const stops = new ExplicitStopSettings(dir);
+	assert.equal(stops.isStopped("7"), false, "no entry = not stopped");
+	stops.set("7");
+	assert.equal(stops.isStopped("7"), true);
+	assert.equal(stops.isStopped("8"), false, "an unmentioned chat is not stopped");
+	// Persistence: a fresh instance reading the same settings.json still sees it.
+	assert.equal(new ExplicitStopSettings(dir).isStopped("7"), true);
+	assert.deepEqual(saved(dir).explicitStops, { "7": true });
+});
+
+test("numeric and string ids are the same chat (server passes ConversationId, prune passes strings)", () => {
+	const dir = mkdtempSync(join(tmpdir(), "explicit-stop-"));
+	const stops = new ExplicitStopSettings(dir);
+	stops.set(7);
+	assert.equal(stops.isStopped("7"), true);
+	assert.equal(stops.isStopped(7), true);
+	stops.clear("7");
+	assert.equal(stops.isStopped(7), false);
+});
+
+test("clear removes only that chat's marker and keeps the others", () => {
+	const dir = mkdtempSync(join(tmpdir(), "explicit-stop-"));
+	const stops = new ExplicitStopSettings(dir);
+	stops.set("1");
+	stops.set("2");
+	stops.clear("1");
+	assert.equal(stops.isStopped("1"), false);
+	assert.equal(stops.isStopped("2"), true, "the other chat's marker survives");
+	assert.deepEqual(saved(dir).explicitStops, { "2": true });
+	stops.clear("2");
+	assert.equal(new ExplicitStopSettings(dir).isStopped("2"), false);
+	stops.set("2");
+	assert.equal(stops.isStopped("2"), true, "a cleared chat can be stopped again");
+});
+
+test("set/clear keep other settings.json keys", () => {
+	const dir = mkdtempSync(join(tmpdir(), "explicit-stop-"));
+	writeFileSync(join(dir, "settings.json"), JSON.stringify({ keepGoing: { "3": { on: true } }, modelId: "some-model" }));
+	const stops = new ExplicitStopSettings(dir);
+	stops.set("3");
+	stops.clear("9");
+	stops.set("4");
+	const after = saved(dir);
+	assert.deepEqual(after.keepGoing, { "3": { on: true } }, "unrelated keys are preserved");
+	assert.equal(after.modelId, "some-model");
+	assert.deepEqual(after.explicitStops, { "3": true, "4": true });
+});
+
+test("missing or garbage settings.json reads as not stopped and never throws", () => {
+	const dir = mkdtempSync(join(tmpdir(), "explicit-stop-"));
+	const stops = new ExplicitStopSettings(dir);
+	assert.equal(stops.isStopped("1"), false, "missing file = not stopped");
+	for (const junk of ["not json{", "[]", '"text"', "42", JSON.stringify({ explicitStops: "junk" }), JSON.stringify({ explicitStops: [1] }), JSON.stringify({ explicitStops: { "1": "yes", "2": 1 } })]) {
+		writeFileSync(join(dir, "settings.json"), junk);
+		assert.equal(stops.isStopped("1"), false, `garbage ${junk} = not stopped`);
+		assert.equal(stops.isStopped("2"), false, "only an exact true counts");
+	}
+	// Setting onto a garbage file recovers instead of throwing.
+	writeFileSync(join(dir, "settings.json"), "not json{");
+	assert.doesNotThrow(() => stops.set("5"));
+	assert.equal(stops.isStopped("5"), true);
+	assert.doesNotThrow(() => stops.clear("5"));
+	assert.equal(stops.isStopped("5"), false);
+});
+
+test("prune drops only the given ids", () => {
+	const dir = mkdtempSync(join(tmpdir(), "explicit-stop-"));
+	const stops = new ExplicitStopSettings(dir);
+	stops.set("1");
+	stops.set("2");
+	stops.set("3");
+	stops.prune(new Set(["1", "3"]));
+	assert.equal(stops.isStopped("1"), false);
+	assert.equal(stops.isStopped("2"), true, "an unlisted chat keeps its marker");
+	assert.equal(stops.isStopped("3"), false);
+	assert.deepEqual(saved(dir).explicitStops, { "2": true });
+	stops.prune(new Set());
+	assert.equal(stops.isStopped("2"), true, "pruning an empty set changes nothing");
+});
+
+test("set/clear/prune on an unwritable data dir never throw", () => {
+	const root = mkdtempSync(join(tmpdir(), "explicit-stop-"));
+	const blocker = join(root, "blocker");
+	writeFileSync(blocker, "a regular file, not a directory");
+	// settings.json lives under a regular file: every read misses and every write's mkdir fails.
+	const stops = new ExplicitStopSettings(join(blocker, "data"));
+	assert.equal(stops.isStopped("1"), false);
+	assert.doesNotThrow(() => stops.set("1"), "set swallows the write failure");
+	assert.doesNotThrow(() => stops.clear("1"), "clear swallows the write failure");
+	assert.doesNotThrow(() => stops.prune(new Set(["1"])), "prune swallows the write failure");
+	assert.equal(stops.isStopped("1"), false, "nothing could be persisted");
+});
