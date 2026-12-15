@@ -66,9 +66,11 @@ test("convoBtn.onclick order: micStop stop-first, then speaking barge-in, then c
 // FLIP (conversation dead-end fix, Card 1): playback/TTS no longer refuse listening. startListening
 // now stops speech and retires the outstanding TTS (barge-in at entry too) and proceeds to
 // getUserMedia; the micStop/convoStarting, sttPending, disconnected and media-devices guards stay.
+// FLIP (hands-free mic, Card 2): the primary getUserMedia call is now the constrained one-liner
+// below (bare { audio: true } survives only as the OverconstrainedError fallback, pinned separately).
 test("startListening keeps the mic/STT/socket guards before getUserMedia and retires speech instead of refusing for playback/TTS", () => {
 	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
-	const gumAt = body.indexOf("navigator.mediaDevices.getUserMedia({ audio: true })");
+	const gumAt = body.indexOf("navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })");
 	assert.ok(gumAt >= 0, "startListening calls getUserMedia");
 	for (const guard of [
 		"if (micStop || convoStarting) return false;",
@@ -200,4 +202,109 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	assert.match(ttsErr, /if\s*\(convoOn\)\s*exitConversation\(\);/, "the pending-TTS error branch still exits Conversation");
 	const reset = fnBody("resetWorkingTimer");
 	assert.ok(reset.includes("exitConversation();"), "a conversation change (resetWorkingTimer) exits Conversation");
+});
+
+// Card 2: constrained getUserMedia with a single bare fallback on OverconstrainedError only; other
+// errors keep the refused-message/exit flow. The mediaDevices guard stays in place, but on a
+// non-secure origin its message names the origin and the HTTPS/localhost requirement.
+test("startListening constraints, OverconstrainedError fallback once, other errors unchanged, and the insecure-origin message", () => {
+	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const primary = "navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })";
+	const primaryAt = body.indexOf(primary);
+	assert.ok(primaryAt >= 0, "getUserMedia asks for one channel with echo cancellation, noise suppression and auto gain");
+	assert.match(body, /catch \(e\) \{\s*if \(!e \|\| e\.name !== "OverconstrainedError"\) throw e;\s*stream = await navigator\.mediaDevices\.getUserMedia\(\{ audio: true \}\);/, "only OverconstrainedError falls back (once) to bare { audio: true }; anything else is rethrown");
+	const fallbackAt = body.indexOf("navigator.mediaDevices.getUserMedia({ audio: true })");
+	assert.ok(fallbackAt > primaryAt, "the bare fallback runs only after the constrained attempt");
+	assert.equal([...body.matchAll(/getUserMedia\(\{ audio: true \}\)/g)].length, 1, "the bare fallback appears exactly once");
+	const refusedAt = body.indexOf('setVoiceMsg("Microphone access was refused.");');
+	assert.ok(refusedAt > fallbackAt, "other getUserMedia errors reach the existing refused flow");
+	assert.match(body.slice(refusedAt), /if \(convoOn\) exitConversation\(\);\s*return false;/, "a refused microphone still exits Conversation and returns false");
+	const guardAt = body.indexOf("if (!navigator.mediaDevices?.getUserMedia");
+	assert.ok(guardAt >= 0 && guardAt < primaryAt, "the mediaDevices guard still sits before getUserMedia");
+	assert.match(body, /!window\.isSecureContext[\s\S]*?Recording needs HTTPS or localhost[\s\S]*?window\.location\.origin/, "on a non-secure origin the guard message names the origin and says recording needs HTTPS or localhost");
+	assert.match(body, /: "This browser cannot record audio\."\);/, "in a secure context the guard keeps today's cannot-record message");
+});
+
+// Card 2: hands-free endpointing. The VAD poll starts after rec.start(), computes RMS from a
+// 1024-point AnalyserNode every VAD_POLL_MS, never counts a non-running AudioContext toward an
+// endpoint, endpoints only through the existing micStop(), and cleans up exactly once via stopVad
+// from both micStop and rec.onstop. Manual Stop (the toggle's first statement) and the 60s cap are
+// unchanged.
+test("startListening VAD poll wiring: start after rec.start(), suspended never counts, endpoint via micStop, exactly-once cleanup in both stop paths", () => {
+	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	assert.match(src, /import \{ cleanForSpeech, autoReadStep, encodeWav, vadStep, VAD_POLL_MS \} from "\.\/voice-view\.js";/, "app.js imports the pure vadStep and poll constant");
+	const recStartAt = body.indexOf("rec.start();");
+	const startVadAt = body.indexOf("startVad();");
+	assert.ok(recStartAt >= 0 && startVadAt > recStartAt, "the VAD poll starts after rec.start()");
+	assert.match(body, /vadCtx = new AudioContext\(\);/, "VAD creates its own AudioContext");
+	assert.match(body, /vadCtx\.createMediaStreamSource\(stream\)/, "VAD taps the recording stream");
+	assert.match(body, /vadCtx\.createAnalyser\(\);[\s\S]*?vadAnalyser\.fftSize = 1024;/, "the analyser uses fftSize 1024");
+	assert.match(body, /vadSource\.connect\(vadAnalyser\);/, "the stream source connects into the analyser");
+	assert.match(body, /vadTimer = setInterval\(/, "RMS polling is on an interval");
+	assert.match(body, /\}, VAD_POLL_MS\);/, "the poll interval is VAD_POLL_MS (100ms)");
+	assert.match(body, /vadAnalyser\.getFloatTimeDomainData\(samples\);/, "each tick reads float time-domain samples");
+	assert.match(body, /const rms = Math\.sqrt\(sum \/ samples\.length\);/, "each tick computes RMS over the samples");
+	assert.match(body, /const step = vadStep\(vadState, rms, VAD_POLL_MS\);[\s\S]*?vadState = step\.state;/, "each tick feeds vadStep and keeps its returned state");
+	assert.match(body, /if \(step\.endpoint\) micStop\(\);/, "an endpoint stops through the existing micStop(), exactly like a manual stop");
+	const runningAt = body.indexOf('vadCtx.state !== "running"');
+	const floatAt = body.indexOf("vadAnalyser.getFloatTimeDomainData(samples);");
+	const vadStepAt = body.indexOf("vadStep(vadState, rms, VAD_POLL_MS)");
+	assert.ok(runningAt >= 0 && runningAt < floatAt && floatAt < vadStepAt, "the not-running guard comes before sampling/vadStep, so a suspended context's silence never counts toward an endpoint");
+	assert.match(body, /if \(vadStopped \|\| gen !== convoGen \|\| micStop !== stopThisMic \|\| rec\.state === "inactive"\) return;/, "stale-generation / stale-recorder ticks are no-ops");
+	const stopVad = segment("const stopVad = () => {", "const stopThisMic = () => {");
+	assert.match(stopVad, /if \(vadStopped\) return;\s*vadStopped = true;/, "stopVad cleanup is guarded to run exactly once");
+	assert.match(stopVad, /clearInterval\(vadTimer\)/, "cleanup clears the poll interval");
+	assert.match(stopVad, /vadSource\?\.disconnect\(\)/, "cleanup disconnects the stream source");
+	assert.match(stopVad, /vadAnalyser\?\.disconnect\(\)/, "cleanup disconnects the analyser");
+	assert.match(stopVad, /ctxToClose\.close\(\)/, "cleanup closes the VAD AudioContext");
+	assert.equal([...body.matchAll(/clearInterval\(vadTimer\)/g)].length, 1, "the poll interval is cleared in exactly one place");
+	const stopBody = segment("const stopThisMic = () => {", "micStop = stopThisMic;");
+	assert.ok(stopBody.indexOf("stopVad();") >= 0 && stopBody.indexOf("stopVad();") < stopBody.indexOf("rec.stop()"), "the micStop path cleans up VAD before stopping the recorder");
+	assert.match(stopBody, /clearTimeout\(timer\);[\s\S]*?if \(micStop === stopThisMic\) micStop = null;/, "micStop still clears the 60s timer and self-nulls as the single exit");
+	assert.match(body, /const timer = setTimeout\(\(\) => micStop\?\.\(\), MIC_MAX_MS\);/, "the 60s MIC_MAX_MS cap still sends via micStop");
+	assert.match(body, /rec\.onstop = async \(\) => \{\s*stopVad\(\);/, "the rec.onstop path also cleans up VAD (a no-op after micStop already did)");
+});
+
+// Card 2: advanceConversation waits out a 400ms echo tail before re-listening, via a gen-checked
+// timer that a new schedule supersedes and exitConversation cancels. Barge-in (the speaking click)
+// is not routed through the delay and stays immediate.
+test("advanceConversation echo-tail delay is 400ms, gen-checked, superseding and exit-cancellable; barge-in stays immediate", () => {
+	assert.match(src, /const CONVO_ADVANCE_DELAY_MS = 400;/, "the echo-tail delay constant is 400ms");
+	const advance = fnBody("advanceConversation");
+	const genAt = advance.indexOf("const gen = convoGen;");
+	const clearAt = advance.indexOf("if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);");
+	const setAt = advance.indexOf("convoAdvanceTimer = setTimeout(");
+	const listenAt = advance.indexOf("startListening()", setAt);
+	assert.ok(genAt >= 0 && clearAt > genAt && setAt > clearAt && listenAt > setAt, "advance captures the generation, supersedes any pending schedule, then listens only inside the timer");
+	assert.match(advance, /if \(gen !== convoGen \|\| !convoOn\) return;/, "the delayed re-listen is gen-checked");
+	assert.ok(advance.indexOf("if (gen !== convoGen") < listenAt, "the gen check runs before the delayed startListening()");
+	assert.match(advance, /\}, CONVO_ADVANCE_DELAY_MS\);/, "the delay timer uses CONVO_ADVANCE_DELAY_MS");
+	const exit = fnBody("exitConversation");
+	assert.match(exit, /if \(convoAdvanceTimer !== null\) clearTimeout\(convoAdvanceTimer\);\s*convoAdvanceTimer = null;/, "exitConversation cancels a pending echo-tail re-listen");
+	const handler = segment("convoBtn.onclick = async () => {", "\nfunction refreshConvoBtn()");
+	const barge = handler.slice(handler.indexOf('convoPhase === "speaking"'), handler.indexOf("if (convoOn) { exitConversation(); return; }"));
+	assert.match(barge, /await\s+startListening\(\);/, "barge-in still listens immediately on the speaking click");
+	assert.doesNotMatch(barge, /convoAdvanceTimer|CONVO_ADVANCE_DELAY|setTimeout/, "barge-in is not routed through the echo-tail delay");
+});
+
+// Card 2: the recorder mime is picked from the candidate list via isTypeSupported (default
+// construction when unavailable), the chosen type still flows through rec.mimeType into the blob,
+// and a decode failure is retried once (a fresh AudioContext per clipToWavBase64 call) before the
+// terminal cannot-decode exit.
+test("MediaRecorder mime selection via isTypeSupported and decode retried once before the terminal catch", () => {
+	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	assert.match(body, /const mimeCandidates = \["audio\/webm;codecs=opus", "audio\/webm", "audio\/ogg;codecs=opus", "audio\/mp4"\];/, "mime candidates are tried in opus/webm, webm, opus/ogg, mp4 order");
+	assert.match(body, /typeof MediaRecorder\.isTypeSupported === "function" \? mimeCandidates\.find\(\(m\) => MediaRecorder\.isTypeSupported\(m\)\) : undefined/, "the mime is picked via isTypeSupported when available");
+	assert.match(body, /const rec = mimeType \? new MediaRecorder\(stream, \{ mimeType \}\) : new MediaRecorder\(stream\);/, "without a supported candidate (or isTypeSupported) the recorder uses default construction");
+	assert.match(body, /new Blob\(chunks, \{ type: rec\.mimeType \|\| "audio\/webm" \}\)/, "the recorded blob type still flows from rec.mimeType into the existing decode/send path");
+	const onstop = segment("rec.onstop = async () => {", "rec.start();");
+	const firstAt = onstop.indexOf("audio = await clipToWavBase64(blob);");
+	const retryAt = firstAt >= 0 ? onstop.indexOf("audio = await clipToWavBase64(blob);", firstAt + 1) : -1;
+	const terminalAt = onstop.indexOf("This recording could not be decoded in this browser.");
+	assert.ok(firstAt >= 0 && retryAt > firstAt && terminalAt > retryAt, "decode is retried once before the terminal cannot-decode message");
+	assert.equal([...onstop.matchAll(/await clipToWavBase64\(blob\)/g)].length, 2, "exactly two decode attempts: the first try plus one retry");
+	assert.match(onstop.slice(terminalAt), /if \(convoOn\) exitConversation\(\);/, "a second decode failure still exits Conversation with today's message");
+	const clip = segment("async function clipToWavBase64(blob) {", "async function startListening() {");
+	assert.equal([...clip.matchAll(/new AudioContext\(\)/g)].length, 1, "each clip attempt creates a fresh AudioContext, so the retry decodes on a new context");
+	assert.match(clip, /decoded = await ctx\.decodeAudioData\(await blob\.arrayBuffer\(\)\);/, "the decode itself is unchanged");
 });

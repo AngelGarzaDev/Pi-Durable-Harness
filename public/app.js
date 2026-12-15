@@ -3,7 +3,7 @@ import { isReviewContinuation } from "./review-view.js";
 import { isKeepGoingContinuation } from "./keep-going-view.js";
 import { isTurnLimitContinuation } from "./turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./ask-view.js";
-import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
+import { cleanForSpeech, autoReadStep, encodeWav, vadStep, VAD_POLL_MS } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
@@ -2054,6 +2054,7 @@ applyFocusMode(savedFocusMode, false);
 const convoBtn = document.getElementById("convo");
 const audioMsg = document.getElementById("audiomsg");
 const MIC_MAX_MS = 60000;
+const CONVO_ADVANCE_DELAY_MS = 400; // echo tail: wait this long after playback ends before re-listening
 let sttPending = false; // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
 // Read-aloud watchdog: the server timeout is DEFAULT_TIMEOUT_MS (360s) in src/voice.ts, so this
 // client wait must stay above it (SPEAK_TIMEOUT_MS must stay above DEFAULT_TIMEOUT_MS).
@@ -2107,6 +2108,7 @@ let convoPhase = "off"; // off | listening | transcribing | thinking | speak-wai
 let convoGen = 0; // bumped on every exit/barge-in: continuations captured with an older gen are dead
 let convoStarting = false; // a getUserMedia call inside startListening is in flight
 let discardNextClip = false; // the next rec.onstop belongs to a recording Conversation was exited during
+let convoAdvanceTimer = null; // pending echo-tail delay before advanceConversation re-listens; cancelled on exit
 let convoSettledSeq = -1; // playSeq generation already settled (advanced or exited) exactly once
 let autoRead = { baseline: undefined };
 let audioEl = null;
@@ -2396,8 +2398,12 @@ function maybeReadAloud(entries) {
 // Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
 async function clipToWavBase64(blob) {
 	const ctx = new AudioContext();
-	const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
-	await ctx.close();
+	let decoded;
+	try {
+		decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+	} finally {
+		await ctx.close();
+	}
 	const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
 	const src = off.createBufferSource();
 	src.buffer = decoded;
@@ -2419,7 +2425,9 @@ async function startListening() {
 		return false;
 	}
 	if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-		setVoiceMsg("This browser cannot record audio.");
+		setVoiceMsg(!window.isSecureContext
+			? `Recording needs HTTPS or localhost \u2014 this origin (${window.location.origin}) is not a secure context.`
+			: "This browser cannot record audio.");
 		return false;
 	}
 	// Barge-in at entry too: playing or still-being-read speech never refuses listening. Stop any
@@ -2431,7 +2439,12 @@ async function startListening() {
 	convoStarting = true;
 	let stream;
 	try {
-		stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+		try {
+			stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+		} catch (e) {
+			if (!e || e.name !== "OverconstrainedError") throw e;
+			stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+		}
 	} catch {
 		convoStarting = false;
 		setVoiceMsg("Microphone access was refused.");
@@ -2448,18 +2461,74 @@ async function startListening() {
 	// discardNextClip is deliberately not cleared here: a still-pending onstop from an exited
 	// recording must be the one to consume it (see rec.onstop).
 	const chunks = [];
-	const rec = new MediaRecorder(stream);
+	const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+	const mimeType = typeof MediaRecorder.isTypeSupported === "function" ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) : undefined;
+	const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
 	const timer = setTimeout(() => micStop?.(), MIC_MAX_MS);
 	convoBtn.classList.add("recording");
-	micStop = () => {
+	// Hands-free VAD polls the live stream after rec.start(): RMS from an AnalyserNode feeds vadStep, and an
+	// endpoint stops through this recording's micStop exactly like a manual stop, so micStop self-nulling is
+	// the single exit and a turn can never send twice. VAD cleanup is exactly-once (vadStopped) from both
+	// micStop and rec.onstop; ticks from a stale generation/recorder are no-ops.
+	let vadState = { speechMs: 0, silenceMs: 0, armed: false };
+	let vadCtx = null;
+	let vadSource = null;
+	let vadAnalyser = null;
+	let vadTimer = null;
+	let vadStopped = false;
+	const stopVad = () => {
+		if (vadStopped) return;
+		vadStopped = true;
+		if (vadTimer !== null) clearInterval(vadTimer);
+		vadTimer = null;
+		try { vadSource?.disconnect(); } catch { /* best-effort VAD teardown */ }
+		try { vadAnalyser?.disconnect(); } catch { /* best-effort VAD teardown */ }
+		vadSource = null;
+		vadAnalyser = null;
+		const ctxToClose = vadCtx;
+		vadCtx = null;
+		if (ctxToClose) {
+			const closing = ctxToClose.close();
+			if (closing && typeof closing.catch === "function") closing.catch(() => { /* best-effort VAD teardown */ });
+		}
+	};
+	const stopThisMic = () => {
 		clearTimeout(timer);
-		micStop = null;
+		stopVad();
+		if (micStop === stopThisMic) micStop = null;
 		convoBtn.classList.remove("recording");
 		refreshConvoBtn();
 		if (rec.state !== "inactive") rec.stop();
 	};
+	micStop = stopThisMic;
+	const startVad = () => {
+		try {
+			vadCtx = new AudioContext();
+			vadSource = vadCtx.createMediaStreamSource(stream);
+			vadAnalyser = vadCtx.createAnalyser();
+			vadAnalyser.fftSize = 1024;
+			if (typeof vadAnalyser.getFloatTimeDomainData !== "function") throw new Error("getFloatTimeDomainData unavailable");
+			vadSource.connect(vadAnalyser);
+		} catch {
+			stopVad(); // VAD is best-effort: manual Stop and the 60s cap still end the recording
+			return;
+		}
+		const samples = new Float32Array(vadAnalyser.fftSize);
+		vadTimer = setInterval(() => {
+			if (vadStopped || gen !== convoGen || micStop !== stopThisMic || rec.state === "inactive") return;
+			if (!vadCtx || vadCtx.state !== "running") return; // a suspended context reports silence: never count it toward an endpoint
+			vadAnalyser.getFloatTimeDomainData(samples);
+			let sum = 0;
+			for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+			const rms = Math.sqrt(sum / samples.length);
+			const step = vadStep(vadState, rms, VAD_POLL_MS);
+			vadState = step.state;
+			if (step.endpoint) micStop();
+		}, VAD_POLL_MS);
+	};
 	rec.ondataavailable = (e) => chunks.push(e.data);
 	rec.onstop = async () => {
+		stopVad();
 		for (const t of stream.getTracks()) t.stop();
 		if (discardNextClip) { discardNextClip = false; return; }
 		const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
@@ -2477,7 +2546,12 @@ async function startListening() {
 		refreshConvoBtn();
 		setVoiceMsg("Transcribing…");
 		try {
-			const audio = await clipToWavBase64(blob);
+			let audio;
+			try {
+				audio = await clipToWavBase64(blob);
+			} catch {
+				audio = await clipToWavBase64(blob); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
+			}
 			if (gen !== convoGen) { sttPending = false; return; }
 			ws.send(JSON.stringify({ type: "voice-stt", audio, mime: "audio/wav" }));
 		} catch {
@@ -2487,6 +2561,7 @@ async function startListening() {
 		}
 	};
 	rec.start();
+	startVad();
 	refreshConvoBtn();
 	setVoiceMsg("Listening… click Stop when done.");
 	return true;
@@ -2536,6 +2611,8 @@ function exitConversation(msg) {
 	const wasOn = convoOn;
 	const phase = convoPhase;
 	convoGen++;
+	if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);
+	convoAdvanceTimer = null;
 	convoOn = false;
 	convoPhase = "off";
 	deferredAutoText = null;
@@ -2559,7 +2636,16 @@ function advanceConversation() {
 	if (!settleConversation()) return;
 	convoPhase = "listening";
 	refreshConvoBtn();
-	startListening().then((started) => { if (!started && convoOn) exitConversation(); });
+	// Echo tail: delay the re-listen so the reply's tail in the room is not picked up as the next
+	// turn. Gen-checked (an exit/barge-in supersedes it) and cancelled in exitConversation; a new
+	// schedule supersedes any pending one. Barge-in does not come through here and stays immediate.
+	const gen = convoGen;
+	if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);
+	convoAdvanceTimer = setTimeout(() => {
+		convoAdvanceTimer = null;
+		if (gen !== convoGen || !convoOn) return;
+		startListening().then((started) => { if (!started && convoOn) exitConversation(); });
+	}, CONVO_ADVANCE_DELAY_MS);
 }
 
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.

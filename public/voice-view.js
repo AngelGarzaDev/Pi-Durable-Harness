@@ -20,6 +20,27 @@ export function autoReadStep(state, text) {
 	return { state: { baseline: text }, speak: true };
 }
 
+// Hands-free endpointing step: vadStep(state, rms, dtMs) -> { state, endpoint }, where state is { speechMs, silenceMs, armed }, rms at or above VAD_RMS_THRESHOLD adds dtMs to speechMs and resets silenceMs, speechMs reaching VAD_ARM_MS arms the state, and while armed rms below the threshold adds dtMs to silenceMs, with endpoint once silenceMs reaches VAD_SILENCE_MS (never before armed); the input state is not mutated.
+export const VAD_RMS_THRESHOLD = 0.02;
+export const VAD_ARM_MS = 250;
+export const VAD_SILENCE_MS = 1200;
+export const VAD_POLL_MS = 100;
+export function vadStep(state, rms, dtMs) {
+	const dt = Number.isFinite(dtMs) && dtMs > 0 ? dtMs : 0;
+	const level = Number.isFinite(rms) && rms > 0 ? rms : 0;
+	let speechMs = state?.speechMs ?? 0;
+	let silenceMs = state?.silenceMs ?? 0;
+	const wasArmed = state?.armed === true;
+	if (level >= VAD_RMS_THRESHOLD) {
+		speechMs += dt;
+		silenceMs = 0;
+	} else if (wasArmed) {
+		silenceMs += dt;
+	}
+	const armed = wasArmed || speechMs >= VAD_ARM_MS;
+	return { state: { speechMs, silenceMs, armed }, endpoint: armed && silenceMs >= VAD_SILENCE_MS };
+}
+
 // Mono 16-bit PCM WAV from float samples in [-1, 1]. Returns a Blob of type audio/wav.
 export function encodeWav(samples, rate) {
 	const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
