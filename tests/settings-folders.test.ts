@@ -89,7 +89,7 @@ test("Card 4B: the lock chip toggles #unlockbar and its text follows applyUnlock
 });
 
 test("Card 4B: folder forms snapshot on fill, dirty shows Discard, Discard reloads via loadWorkspace", () => {
-	assert.match(html, /<button id="wsdiscard" type="button" hidden>Discard<\/button>/, "#wsdiscard exists, hidden until dirty");
+	assert.match(html, /<button id="wsdiscard" type="button" class="btn" hidden>Discard<\/button>/, "#wsdiscard exists, hidden until dirty");
 	const footer = html.slice(html.indexOf('<div id="wsfooter">'), html.indexOf('id="wssaveall"'));
 	assert.ok(footer.indexOf('id="wsdiscard"') >= 0 && footer.indexOf('id="wsdiscard"') >= 0 && html.indexOf('id="wsdiscard"') < html.indexOf('id="wssaveall"'), "#wsdiscard sits in #wsfooter before Save");
 	assert.match(js, /function wsFormValues\(\) \{\s*return JSON\.stringify\(\[\.\.\.document\.querySelectorAll\("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"\)\]\.map\(\(el\) => \[el\.name \|\| el\.id, el\.value, el\.checked\]\)\);/, "snapshot = JSON of [field name, value, checked] over inputs/selects/textareas");

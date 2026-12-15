@@ -221,11 +221,14 @@ dialog h2 { font-size: var(--fs-heading); margin: 0 0 .75rem; }
 .ws-panel .ws-head h2 { margin-bottom: .3rem; }
 .ws-panel .ws-head .muted { margin: 0; }
 .ws-section { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .75rem .9rem; margin: 0 0 .75rem; }
-.ws-section > h3 { font-size: var(--fs-title); margin: 0 0 .35rem; }
+.ws-section > h3 { margin: 0 0 .35rem; }
+.ws-panel .ws-section>h3.overline{font-size:var(--fs-xs);color:var(--muted)}
 .ws-section > .hint, .ws-panel .ws-section > .muted { font-size: var(--fs-secondary); margin: 0 0 .6rem; }
 .ws-section .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
 .ws-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .9rem; }
-.ws-grid label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.ws-grid label { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: 0; }
+.ws-panel .ws-grid label>select,.ws-panel .ws-grid label>input:not([type="checkbox"]){width:auto;max-width:none}
+.ws-panel .ws-section label.ws-check{display:flex;padding:.45rem 0;align-items:flex-start}
 .ws-section fieldset { margin: 0 0 .6rem; }
 .ws-section fieldset legend { font-weight: 600; padding: 0 .25rem; }
 .ws-check, .ws-panel .ws-section > label[title] { display: flex; gap: .55rem; align-items: flex-start; padding: .45rem 0; border-top: 1px solid var(--line); }
