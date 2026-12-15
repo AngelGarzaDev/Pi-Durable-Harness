@@ -60,9 +60,9 @@ test("app.js imports the header-view helpers and reads the Part B elements once,
 });
 
 test("the view fan-out drives the model chip, context ring and Usage tab beside the stats", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
-	const order = ["showThinking(msg.thinking)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
-	assert.ok(order.every((n) => n >= 0), "all five header/stats calls are in the view branch");
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
+	const order = ["showThinking(msg.thinking, msg.model)", "showChatModel(msg.model)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
+	assert.ok(order.every((n) => n >= 0), "all six header/stats calls are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage follow showChatStats");
 	const chip = segment("function showModelChip(model, thinking)", "modelChipEl.onclick");
 	assert.ok(chip.includes("const text = modelChipText(model, thinking);"), "the chip text comes from modelChipText");
@@ -108,7 +108,7 @@ test("showWorking stamps the elapsed timer on the idle->busy edge only and clear
 });
 
 test("conversation change (the view handler) resets the timer; the open handler leaves timer/branch state alone", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
 	assert.ok(view.includes("if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }"), "a view for a new conversation resets the elapsed timer");
 	const reset = segment("function resetWorkingTimer()", "function showWorking(label)");
 	assert.ok(reset.includes("workingSince = null;"), "the reset clears the timer stamp");
@@ -122,7 +122,7 @@ test("conversation change (the view handler) resets the timer; the open handler 
 });
 
 test("the footer Branch tracks the last per-entry-branchable entry and forks to it after the styled dialog", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
 	const guard = '(e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length';
 	assert.ok(view.includes("for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {"), "the view scans entries backwards for the last branchable one");
 	assert.ok(view.includes(`if (${guard}) { lastBranchEntryId = e.id; break; }`), "the footer guard mirrors the per-entry Branch guard exactly");
@@ -180,9 +180,10 @@ test("the drawer and ring CSS live in the existing tokens, and focus mode hides 
 
 // Card 4A (Reports PR4): the Options switches are regrouped Answers / Context & agents / Git / This browser
 // (was This chat / This folder / This browser), each switch gains a visible opt-help line lifted verbatim
-// from its title tooltip, and the push-allow row gains Folder + Needs-app-token tags. Every pre-existing
+// from its title tooltip. PR4-3 flip: the Chat-panel push-allow row is deleted (Folder settings is the one
+// home; the Git heading stays), so its tags/counts/id pins drop out. Every remaining pre-existing
 // control id below was derived from the HTML before the regroup and must still appear exactly once.
-test("Card 4A: four group headings in order, every control id exactly once, help spans and tags on the push-allow row", () => {
+test("Card 4A: four group headings in order, every control id exactly once, help spans, and #pushallow absent (PR4-3)", () => {
 	const optsStart = html.indexOf('<div class="opts">');
 	assert.ok(optsStart >= 0, "the options column exists");
 	const opts = html.slice(optsStart, html.indexOf('<section data-chatpanel="instructions"', optsStart));
@@ -191,18 +192,18 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	// Group membership, sliced between headings.
 	const group = (from: string, to?: string) => opts.slice(opts.indexOf(from), to ? opts.indexOf(to) : undefined);
 	const answers = group("Answers", "Context &amp; agents");
-	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax"]) assert.ok(answers.includes(`id="${id}"`), `#${id} in Answers`);
+	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "keepgoing", "keepmax"]) assert.ok(answers.includes(`id="${id}"`), `#${id} in Answers`);
 	const context = group("Context &amp; agents", "Git");
 	for (const id of ["billioncontext", "delegates"]) assert.ok(context.includes(`id="${id}"`), `#${id} in Context & agents`);
 	const git = group("Git", "This browser");
-	assert.ok(git.includes('id="pushallow"'), "#pushallow in Git");
+	assert.ok(!git.includes('id="pushallow"'), "#pushallow is gone from Git (PR4-3: Folder settings only)");
 	const browser = group("This browser");
 	// FLIP (conversation mode): #readaloud left This browser with the checkbox — auto-read now rides on
 	// #convo in the composer bar, so notify is the only browser switch left and the counts below drop 10→9.
 	for (const id of ["notify"]) assert.ok(browser.includes(`id="${id}"`), `#${id} in This browser`);
 	assert.ok(!browser.includes('id="readaloud"'), "#readaloud is gone from This browser (conversation mode replaced it)");
-	// Every control id exactly once in the whole shell (list derived from the pre-Card-4A HTML, minus #readaloud).
-	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "pushallowlabel", "pushallow", "notify"]) {
+	// Every control id exactly once in the whole shell (list derived from the pre-Card-4A HTML, minus #readaloud and, per PR4-3, #pushallow/#pushallowlabel).
+	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "notify"]) {
 		assert.equal([...html.matchAll(new RegExp(`id="${id}"`, "g"))].length, 1, `#${id} appears exactly once`);
 	}
 	// One visible help line per switch, text verbatim from that switch's title tooltip.
@@ -212,14 +213,13 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 		assert.ok(inner.includes(`<span class="opt-help">${title}</span>`), `help span repeats the tooltip verbatim: ${title.slice(0, 40)}...`);
 	}
 	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 9, "exactly one opt-help span per switch");
-	// Tags on the push-allow (Git/folder) row: Folder always, Needs app token initially visible (locked).
-	const pushRow = opts.slice(opts.indexOf('id="pushallowlabel"'), opts.indexOf('id="pushallow"'));
-	assert.ok(pushRow.includes('<span class="tag">Folder</span>'), "the Folder tag chip is on the push-allow row");
-	assert.ok(pushRow.includes('<span class="tag tag-locked" id="pushallowlocktag">Needs app token</span>'), "the Needs app token tag starts visible (initial locked state, no hidden attr)");
-	// applyUnlock toggles the lock tag and nothing else in app.js changed for Card 4A.
+	// PR4-3: the Chat-panel Pushes row is gone (Folder settings #wspushallow is the one home), so no
+	// lock tag remains for applyUnlock to toggle.
+	assert.ok(!html.includes('id="pushallow"'), "#pushallow is absent from index.html");
+	assert.ok(!html.includes("pushallowlocktag"), "the pushallow lock tag is absent from index.html");
+	assert.ok(!app.includes("pushAllowBox"), "pushAllowBox wiring is absent from app.js");
 	const unlock = segment("function applyUnlock()", "setInterval");
-	assert.ok(unlock.includes('const pushAllowLockTag = document.getElementById("pushallowlocktag");'), "applyUnlock reads the lock tag");
-	assert.ok(unlock.includes("if (pushAllowLockTag) pushAllowLockTag.hidden = !open;"), "the lock tag shows only while locked");
+	assert.ok(!unlock.includes("pushAllowLockTag"), "applyUnlock no longer reads a pushallow lock tag");
 	assert.match(css, /#chatpanel \.opt \{ display: flex; flex-wrap: wrap;/, ".opt wraps so the help line can take its own row");
 	assert.match(css, /#chatpanel \.opt-help \{ flex-basis: 100%;/, "the help line spans the full row");
 	assert.match(css, /#chatpanel \.tag \{/, "tag chips are styled");

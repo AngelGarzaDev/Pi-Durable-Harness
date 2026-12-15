@@ -70,6 +70,7 @@ test('"Use global" wording: selects and inherited-value placeholders (D8)', () =
 	assert.ok(js.includes("Use global (${current.settings.maxTurns})"), "max turns placeholder names the inherited value");
 	assert.doesNotMatch(js, /Global default/, "the old Global default wording is gone");
 	assert.equal([...html.matchAll(/placeholder="Use global"/g)].length, 2, "both number inputs carry the static Use global placeholder");
+	assert.ok(html.includes('<label title="Compact at this many tokens. A folder, or a chat\'s own model, may override it for its chats."><span class="flabel">Context limit</span>'), "the global Context limit label names the folder/chat override hierarchy");
 });
 
 test("the Folders panel is gated: the unlock bar shows there (pushes change + folder delete need the token)", () => {

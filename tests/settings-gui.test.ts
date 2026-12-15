@@ -110,7 +110,7 @@ test("PR8-2: settings-list row buttons carry btn classes, destructive ones are d
 		return js.slice(start, end);
 	};
 	assert.ok(segment("function showApiKeys(", "voiceForm.onsubmit").includes('revoke.className = "btn btn-sm btn-danger"'), "Revoke is btn btn-sm btn-danger");
-	assert.ok(segment("function showSecrets(", "// Per-chat").includes('del.className = "btn btn-sm btn-danger"'), "secret Remove is btn btn-sm btn-danger");
+	assert.ok(segment("function showSecrets(", "secretsForm.onsubmit").includes('del.className = "btn btn-sm btn-danger"'), "secret Remove is btn btn-sm btn-danger");
 	const mcp = segment("function showMcp(", 'document.getElementById("mcpform").onsubmit');
 	assert.ok(mcp.includes('edit.className = "btn btn-sm"'), "MCP Edit is neutral btn btn-sm");
 	assert.ok(mcp.includes('reconnect.className = "btn btn-sm"'), "MCP Reconnect is neutral btn btn-sm");

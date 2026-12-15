@@ -307,7 +307,7 @@ test("app.js wires the tab indicator: import, one-time base title, map hooks bef
 	const entryOverlayIdx = app.indexOf("tabOpenEntry = { questions: lastQuestions, pushes: lastPushes };", viewIdx);
 	const viewCallIdx = app.indexOf("updateTabIndicator();", entryOverlayIdx);
 	assert.ok(viewIdx > -1 && lastPushesIdx > viewIdx && overlayIdx > lastPushesIdx && workingOverlayIdx > overlayIdx && entryOverlayIdx > workingOverlayIdx && viewCallIdx > entryOverlayIdx, "both overlays are tagged/set together and applied after lastPushes");
-	assert.ok(viewCallIdx < app.indexOf('else if (msg.type === "push-allow")', viewIdx), "the view-handler update stays inside the view branch");
+	assert.ok(viewCallIdx < app.indexOf('else if (msg.type === "push-result")', viewIdx), "the view-handler update stays inside the view branch");
 	assert.match(body, /const overlayForOpen = tabOpenConvId !== null && openId !== null && String\(tabOpenConvId\) === String\(openId\);/, "overlay applies only while its conversation is the open chat");
 	assert.match(body, /openWorking: overlayForOpen \? tabOpenWorking : undefined,/, "working overlay gated on overlayForOpen");
 	assert.match(body, /openEntry: overlayForOpen \? tabOpenEntry : undefined,/, "entry overlay gated on overlayForOpen");
