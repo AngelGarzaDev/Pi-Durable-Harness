@@ -203,7 +203,7 @@ test("saving a new voice address clears the cached clip, ordinary voice status d
 	// sequence into the just-cleared cache; the clear still happens only on a completed save with TTS on.
 	assert.match(body, /if \(audioSaving\) \{\s*audioSaving = false;\s*if \(msg\.ttsAvailable\) \{ stopSpeech\(\); cachedSpeech = null; \}/, "on a completed save with TTS available, speech is stopped (sequence invalidated) BEFORE the cache is cleared");
 	assert.ok(body.indexOf("stopSpeech();") < body.indexOf("cachedSpeech = null;"), "stopSpeech precedes the cache clear at the save-complete site");
-	assert.match(body, /audioUrlMsg\.textContent = `Saved\. Text-to-speech \$\{msg\.ttsAvailable \? "on" : "off"\}, speech-to-text \$\{msg\.sttAvailable \? "on" : "off"\}\.`;/, "the saved message reflects the per-service state");
+	assert.match(body, /formStatus\(audioUrlMsg, `Saved\. Text-to-speech \$\{msg\.ttsAvailable \? "on" : "off"\}, speech-to-text \$\{msg\.sttAvailable \? "on" : "off"\}\.`, "ok"\);/, "the saved message reflects the per-service state (PR1-2: written via formStatus)");
 	// FLIP (chunked player, Card 3): same voiceOn shape as above (stopSpeech, then clear the cache).
 	assert.match(fnBody("voiceOn"), /if \(!ttsAvailable\) \{ stopSpeech\(\); cachedSpeech = null; \}/, "voiceOn still stops speech and clears the cache only when TTS turns off");
 });

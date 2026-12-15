@@ -9,7 +9,7 @@
   <input id="chatsearch" type="search" placeholder="Search chats" aria-label="Search chats">
   <select id="newfolder" aria-label="Folder for new chat"></select>
   <button type="button" id="new">+ New chat</button>
-  <div id="newmsg" class="muted"></div>
+  <div id="newmsg" class="muted form-status" data-tone="info"></div>
   <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow notifications</button><button type="button" id="notifynotnow">Not now</button></div>
   <button type="button" id="railnew" class="ghost" title="Expand the chats bar" aria-label="Expand the chats bar">+</button>
   <div id="chatlist"></div>
@@ -46,7 +46,7 @@
       <input id="unlocktoken" type="password" autocomplete="off" placeholder="app token" aria-label="App token">
       <button type="submit">Unlock</button>
     </form>
-    <span id="unlockmsg" class="muted" role="status"></span>
+    <span id="unlockmsg" class="muted form-status" data-tone="info" role="status"></span>
   </section>
   <div class="settings-body">
     <nav class="settings-nav" aria-label="Settings sections">
@@ -75,7 +75,7 @@
           <label><span class="flabel">Compact at</span><span class="fctrl"><input id="limit" type="number" step="1000"> <span class="muted">tokens</span></span></label>
           <label title="Tool rounds per round. With Keep going on in a chat, a round that reaches this limit is checked and may continue within that chat's keep-going limit."><span class="flabel">Max tool rounds</span><span class="fctrl"><input id="maxturns" type="number" min="1" step="1"></span></label>
           <label title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes."><span class="flabel">Max subagents</span><span class="fctrl"><input id="maxsubagents" type="number" min="1" max="32" step="1"> <span class="muted" title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes.">running at once, all chats</span></span></label>
-          <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted"></span></div>
+          <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted form-status" data-tone="info"></span></div>
         </form>
       </section>
       <section class="settings-panel" data-panel="voice" hidden>
@@ -85,7 +85,7 @@
             <label><span class="flabel">Text-to-speech server (TTS)</span> <input id="ttsurl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
             <label><span class="flabel">Speech-to-text server (STT)</span> <input id="stturl" placeholder="http://192.168.1.10:8085" size="30" autocomplete="off"></label>
             <label><span class="flabel">Voice style</span><span class="fctrl"><select id="ttsEmotion"><option value="">Off</option><option value="advertisement">[advertisement]</option><option value="angry">[angry]</option><option value="chuckle">[chuckle]</option><option value="clear throat">[clear throat]</option><option value="cough">[cough]</option><option value="crying">[crying]</option><option value="dramatic">[dramatic]</option><option value="fear">[fear]</option><option value="gasp">[gasp]</option><option value="groan">[groan]</option><option value="happy">[happy]</option><option value="laugh">[laugh]</option><option value="narration">[narration]</option><option value="sarcastic">[sarcastic]</option><option value="shush">[shush]</option><option value="sigh">[sigh]</option><option value="sniff">[sniff]</option><option value="surprised">[surprised]</option><option value="whispering">[whispering]</option></select></span></label>
-            <div class="row"><button type="submit">Save</button> <span id="audiomsg2" class="muted"></span></div>
+            <div class="row"><button type="submit">Save</button> <span id="audiomsg2" class="muted form-status" data-tone="info"></span></div>
           </fieldset>
           <p class="muted hint">Each service has its own address. Empty turns that service off. Saved here, it overrides the env defaults (AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL). Takes effect at once.</p>
         </form>
@@ -95,7 +95,7 @@
           <fieldset data-gated disabled>
             <ul id="voicekeys" class="item-list"></ul>
             <label><span class="flabel">New key label</span> <input id="voicelabel" maxlength="60" placeholder="e.g. Home Assistant (kitchen)" size="30" autocomplete="off"></label>
-            <div class="row"><button type="submit">Create key</button> <span id="voicemsg" class="muted"></span></div>
+            <div class="row"><button type="submit">Create key</button> <span id="voicemsg" class="muted form-status" data-tone="info"></span></div>
           </fieldset>
         </form>
         <div id="voicenew" hidden class="newkey">
@@ -116,7 +116,7 @@
               <button type="submit">Save key</button>
               <button type="button" id="keyclear" title="Remove the key entered here. The Docker secret, if any, is used again.">Remove browser key</button>
             </div>
-            <span id="keymsg" class="muted"></span>
+            <span id="keymsg" class="muted form-status" data-tone="info"></span>
           </fieldset>
         </form>
       </section>
@@ -129,7 +129,7 @@
               <input id="gitremoteurl" placeholder="https://github.com/owner/repo.git" size="40" autocomplete="off" aria-label="GitHub repository address">
               <button type="submit">Save remote</button>
             </div>
-            <span id="gitremotemsg" class="muted"></span>
+            <span id="gitremotemsg" class="muted form-status" data-tone="info"></span>
           </fieldset>
         </form>
       </section>
@@ -165,7 +165,7 @@
         </fieldset>
         <h4>Hosts</h4>
         <ul id="portalhosts" class="item-list"></ul>
-        <p id="portalmsg" class="muted"></p>
+        <p id="portalmsg" class="muted form-status" data-tone="info"></p>
         <pre id="portaltestout" hidden></pre>
       </section>
       <section class="settings-panel" data-panel="mcp" hidden>
@@ -186,7 +186,7 @@
             <div class="row">
               <button type="submit" id="mcpsubmit" title="Local programs run inside the runner, which has no credentials. Remote URLs are reached from the app.">Add server</button>
               <button type="button" id="mcpcancel" hidden>Cancel edit</button>
-              <span id="mcpmsg" class="muted"></span>
+              <span id="mcpmsg" class="muted form-status" data-tone="info"></span>
             </div>
           </form>
         </fieldset>
@@ -207,7 +207,7 @@
               <input id="secretvalue" type="password" placeholder="value (stored encrypted, never shown again)" size="30" autocomplete="off" aria-label="Secret value">
               <button type="submit">Save secret</button>
             </div>
-            <span id="secretsmsg" class="muted"></span>
+            <span id="secretsmsg" class="muted form-status" data-tone="info"></span>
           </form>
         </fieldset>
       </section>
@@ -239,29 +239,29 @@
               <label class="ws-check" title="When on, git_push from every chat in this folder sends non-main branches without an approval card (main always asks; the fast-forward check still runs and each result shows in the transcript). Changing it needs the app token unlocked in Settings first: a locked save that changes it is refused."><input type="checkbox" id="wspushallow"> <span>Pushes without asking: every chat in this folder may push non-main branches without asking. Off (default): every push shows an approval card.</span></label>
               <label class="ws-check" title="When on, chats in this folder are offered only the codemode funnel (scripts call tools) instead of every tool directly; takes effect on the next request. Off (default): tools are offered directly, as today."><input type="checkbox" id="wscodemode"> <span>Codemode: chats in this folder are offered only the codemode funnel (scripts call tools) instead of every tool directly. Off (default): tools are offered directly.</span></label>
             </section>
-            <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg"></span></div>
+            <div class="row"><button type="submit">Save defaults</button> <span id="wscfgmsg" class="form-status" data-tone="info"></span></div>
           </form>
           <form id="wsagentsform" class="ws-section" aria-labelledby="wsrules-h">
             <h3 id="wsrules-h">Rules — AGENTS.md in this folder <span id="wsagentscount" class="muted" aria-live="polite"></span></h3>
             <p class="muted">This file is the only place rules for this workspace live. The model reads it before each message, so edits apply from the next message. Chat instructions are added after it. There is no length limit; the count in the heading is only a guide.</p>
             <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet."></textarea>
-            <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg"></span></div>
+            <div class="row"><button type="submit">Save AGENTS.md</button> <span id="wsagentsmsg" class="form-status" data-tone="info"></span></div>
           </form>
           <form id="wsuploadform" class="ws-section" aria-labelledby="wsfiles-h">
             <h3 id="wsfiles-h">Files — upload to this workspace</h3>
             <p class="muted">Files are saved in the workspace folder. If a name is taken, it is saved as name-2, name-3 and so on. No size limit per file. A folder keeps its structure inside the workspace folder; files that already exist get the -2 names.</p>
-            <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg"></span></div>
+            <div class="row"><input type="file" id="wsupload" multiple> <span id="wsuploadmsg" class="form-status" data-tone="info"></span></div>
             <div class="row"><label>Folder <input type="file" id="wsuploaddir" webkitdirectory multiple></label> <button type="button" class="uploadcancel" hidden>Cancel upload</button></div>
           </form>
           <section class="ws-section" aria-labelledby="wsrename-h">
             <h3 id="wsrename-h">Rename this folder</h3>
             <p class="muted" id="wsrenamehint">Renames /workspace/<folder>. Its files, chats and settings move with it, so everything keeps working under the new name. You can rename it back any time.</p>
-            <div class="row"><label>New name <input type="text" id="wsnewname" maxlength="64" autocomplete="off" data-form-type="other" data-lpignore="true"></label> <button type="button" id="wsrename">Rename folder</button> <span id="wsrenamemsg"></span></div>
+            <div class="row"><label>New name <input type="text" id="wsnewname" maxlength="64" autocomplete="off" data-form-type="other" data-lpignore="true"></label> <button type="button" id="wsrename">Rename folder</button> <span id="wsrenamemsg" class="form-status" data-tone="info"></span></div>
           </section>
           <section class="ws-section" aria-labelledby="wsdelete-h">
             <h3 id="wsdelete-h">Delete this folder</h3>
             <p class="muted" id="wsdeletehint">Deletes /workspace/<folder> and everything in it. Chats in this folder are hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.</p>
-            <div class="row"><button type="button" id="wsdelete">Delete this folder…</button> <span id="wsdeletemsg"></span></div>
+            <div class="row"><button type="button" id="wsdelete">Delete this folder…</button> <span id="wsdeletemsg" class="form-status" data-tone="info"></span></div>
           </section>
           <div id="wsfooter">
             <span class="muted">Save applies the settings and AGENTS.md above. Uploads start as soon as you choose a file.</span>
@@ -284,9 +284,22 @@
     </div>
   </div>
   </dialog>
+  <dialog id="confirmdlg" aria-labelledby="confirmtitle">
+    <h3 id="confirmtitle"></h3>
+    <p id="confirmbody"></p>
+    <div id="confirmrow" hidden>
+      <label id="confirmlabel" for="confirminput"></label>
+      <input id="confirminput" type="text">
+    </div>
+    <div class="confirm-actions">
+      <button id="confirmcancel" type="button">Cancel</button>
+      <button id="confirmok" type="button">OK</button>
+    </div>
+  </dialog>
   <div id="subagentbanner" hidden><span id="subagentbannertext"></span><button id="subagentparent" type="button">Back to parent chat</button></div>
   <div id="transcript"></div>
   <div id="notice" class="notice" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" data-tone="info" hidden></div>
   <button type="button" class="uploadcancel" hidden>Cancel upload</button>
   <div id="working" class="working" hidden role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span><button type="button" id="workingtext" aria-expanded="false" aria-controls="workingdetail" disabled></button><span id="workingelapsed" aria-hidden="true"></span></div>
   <pre id="workingdetail" hidden tabindex="0"></pre>
@@ -391,7 +404,7 @@
     <form id="instrform">
       <label for="instrtext">Instructions for this chat</label>
       <textarea id="instrtext" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" maxlength="8000" placeholder="Extra instructions for this chat only (optional). They are added after the base rules and apply from the next request."></textarea>
-      <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg"></span></div>
+      <div class="row"><button type="submit">Save instructions</button> <span id="instrmsg" class="muted form-status" data-tone="info"></span></div>
     </form>
   </section>
   <section data-chatpanel="schedules" role="tabpanel" hidden>
@@ -412,7 +425,7 @@
       <div class="opt sched-wd-row" hidden><span>Days</span><span class="sched-wd">
         <label><input type="checkbox" class="schedwd" value="1">Mon</label><label><input type="checkbox" class="schedwd" value="2">Tue</label><label><input type="checkbox" class="schedwd" value="3">Wed</label><label><input type="checkbox" class="schedwd" value="4">Thu</label><label><input type="checkbox" class="schedwd" value="5">Fri</label><label><input type="checkbox" class="schedwd" value="6">Sat</label><label><input type="checkbox" class="schedwd" value="7">Sun</label>
       </span></div>
-      <div class="row"><button type="submit">Add schedule</button> <span id="schedmsg"></span></div>
+      <div class="row"><button type="submit">Add schedule</button> <span id="schedmsg" class="muted form-status" data-tone="info"></span></div>
     </form>
     <div id="schedlist"></div>
   </section>

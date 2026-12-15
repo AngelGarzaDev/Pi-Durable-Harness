@@ -33,7 +33,7 @@ test("openWorkspace opens Settings at the Folders panel through the guarded open
 test("folder-deleted and folder-renamed stay inside the panel instead of closing a dialog", () => {
 	assert.match(js, /msg\.type === "folder-deleted"\) \{\s*if \(msg\.folder === wsFolder\) \{ wsFolder = null; syncFolderNav\(\); \}/, "deleting the open folder clears to the empty state in-panel");
 	assert.match(js, /if \(msg\.folder === wsFolder\) \{ wsFolder = msg\.newFolder; syncFolderNav\(\); loadWorkspace\(msg\.newFolder\); \}/, "renaming the open folder refetches it under the new name");
-	assert.match(js, /if \(globalDlg\.open && wsFolder\) \{/, "folder messages are shown only while Settings is open on a folder");
+	assert.doesNotMatch(js, /if \(globalDlg\.open && wsFolder\) \{[^}]*wsCfgMsg/, "PR1-2: a generic error carries no owning form, so it no longer sprays into the folder forms (the toast is the sink)");
 	assert.match(js, /document\.getElementById\("wsclose"\)\.onclick = \(\) => globalDlg\.close\(\);/, "Close closes Settings");
 });
 

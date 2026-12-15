@@ -48,7 +48,7 @@ test("Sign out is a real button at the bottom of the Settings nav, not text insi
 });
 
 test("the status text is set through setStatus, which also sets the dot colour", () => {
-	assert.ok(app.includes("status.dataset.state = statusState(text)"), "setStatus sets data-state");
+	assert.ok(app.includes("status.dataset.state = statusState(state)"), "setStatus sets data-state");
 	assert.equal([...app.matchAll(/status\.textContent\s*=/g)].length, 1, "only setStatus writes the status text");
 	assert.match(css, /#status\[data-state="ok"\]::before/);
 });

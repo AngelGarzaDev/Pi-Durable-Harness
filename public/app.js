@@ -20,6 +20,8 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
+import { createToastView, normalizeMessage } from "./toast-view.js";
+import { createConfirmAction } from "./confirm-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
@@ -46,7 +48,7 @@ function connect() {
 	ws = new WebSocket(wsUrl(location));
 	ws.onopen = () => {
 		retryMs = 1000;
-		setStatus("connected");
+		setStatus("ok");
 		ws.send(JSON.stringify({ type: "build-status" }));
 		ws.send(JSON.stringify({ type: "auth-status" }));
 		ws.send(JSON.stringify({ type: "mcp-list" }));
@@ -81,7 +83,7 @@ function connect() {
 		invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
 		deadSpeechChunks = null;
 		exitConversation();
-		setStatus("disconnected, reconnecting…");
+		setStatus("off", "disconnected, reconnecting…");
 		setTimeout(connect, retryMs);
 		retryMs = Math.min(retryMs * 2, 15000);
 	};
@@ -94,11 +96,20 @@ attachCodeSelection(out);
 const status = document.getElementById("status");
 const brandDot = document.getElementById("branddot");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
-function setStatus(text) {
-	status.textContent = text;
-	status.dataset.state = statusState(text);
+const toastView = createToastView(document.getElementById("toast"));
+function toast(text, tone) { toastView.show(text, tone); }
+// Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear).
+function formStatus(target, text, tone = "info") {
+	const el = target?.classList?.contains("form-status") ? target : target?.querySelector?.(".form-status");
+	if (!el) return;
+	el.textContent = text ?? "";
+	el.dataset.tone = normalizeMessage(text, tone)?.tone ?? "info";
+}
+function setStatus(state, label = state === "ok" ? "connected" : state === "error" ? "error" : "connecting…") {
+	status.textContent = label;
+	status.dataset.state = statusState(state);
 	brandDot.dataset.state = status.dataset.state;
-	brandDot.title = text;
+	brandDot.title = label;
 }
 const titleEl = document.getElementById("title");
 const BASE_TITLE = document.title.trim() || "Pi Durable";
@@ -251,15 +262,17 @@ let mainChatId = null;
 function refreshDeleteChatBtn() {
 	deleteBtn.hidden = !(openId !== null && mainChatId !== null && openId !== mainChatId);
 }
-branchBtn.onclick = () => {
+branchBtn.onclick = async () => {
 	if (lastBranchEntryId === null) return;
-	if (!confirm("Start a new chat that copies the history up to this message?")) return;
-	ws.send(JSON.stringify({ type: "fork", entryId: lastBranchEntryId }));
+	const entryId = lastBranchEntryId;
+	if (!(await confirmAction({ title: "Branch this chat?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" }))) return;
+	ws.send(JSON.stringify({ type: "fork", entryId }));
 };
-deleteBtn.onclick = () => {
+deleteBtn.onclick = async () => {
 	if (openId === null) return;
-	if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
-	ws.send(JSON.stringify({ type: "delete", conversationId: openId }));
+	const id = openId;
+	if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;
+	ws.send(JSON.stringify({ type: "delete", conversationId: id }));
 };
 // Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
 // saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
@@ -342,6 +355,17 @@ function items(entry) {
 }
 
 // Branch button on user and Claude messages: forks the chat up to and including that entry.
+// Styled confirm dialog (PR1-3): one modal for every former native dialog; wired once here.
+const confirmAction = createConfirmAction({
+	dialog: document.getElementById("confirmdlg"),
+	title: document.getElementById("confirmtitle"),
+	body: document.getElementById("confirmbody"),
+	inputRow: document.getElementById("confirmrow"),
+	inputLabel: document.getElementById("confirmlabel"),
+	input: document.getElementById("confirminput"),
+	ok: document.getElementById("confirmok"),
+	cancel: document.getElementById("confirmcancel"),
+});
 // Notice above the transcript when the newest run ended without an answer (for example the turn limit).
 function showNotice(text) {
 	const el = document.getElementById("notice");
@@ -587,14 +611,14 @@ function fireNotifications(list, chatId) {
 				clearTimeout(dismiss);
 				console.warn("notification error:", event, n.dedupeKey);
 				notifiedKeys.delete(n.dedupeKey);
-				setStatus("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
+				toast("A browser notification could not be delivered — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).", "error");
 			};
 		} catch (err) {
 			// QN4: never swallow this silently — a throwing constructor is exactly the failure that
 			// made live alerts vanish with no trace. The dedupe key is not burned, and the status
 			// line tells the user where to look (site permission / browser / OS notification settings).
 			console.warn("notification failed:", err);
-			setStatus("A browser notification could not be displayed — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).");
+			toast("A browser notification could not be displayed — check this site's notification permission and your browser/OS notification settings (Focus / Do Not Disturb).", "error");
 		}
 	}
 }
@@ -1060,8 +1084,8 @@ function render(entries, conversationId) {
 				b.className = "branch";
 				b.textContent = "Branch from here";
 				b.title = "Start a new chat with the history up to this message";
-				b.onclick = () => {
-					if (confirm("Start a new chat that copies the history up to this message?")) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
+				b.onclick = async () => {
+					if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
 				};
 				actions.append(...copyButtons, ...speakButtons, b);
 				box.appendChild(actions);
@@ -1256,7 +1280,7 @@ function noteAttentionMap(next) {
 			const unsupportedSig = backgroundPendingSignature(attentionById, openId);
 			if (unsupportedSig && unsupportedSig !== unsupportedNotifyStatusSig) {
 				unsupportedNotifyStatusSig = unsupportedSig;
-				setStatus("Browser notifications are not available on this origin — a chat is waiting for you, but alerts cannot show. The Notification API needs a secure context (HTTPS, or localhost/127.0.0.1); open the app from one of those to get alerts.");
+				toast("Browser notifications are not available on this origin — a chat is waiting for you, but alerts cannot show. The Notification API needs a secure context (HTTPS, or localhost/127.0.0.1); open the app from one of those to get alerts.", "warn");
 			}
 			if (!unsupportedSig) unsupportedNotifyStatusSig = "";
 			return;
@@ -1273,7 +1297,7 @@ function noteAttentionMap(next) {
 		if (deniedSig) {
 			if (deniedSig !== deniedNotifyStatusSig) {
 				deniedNotifyStatusSig = deniedSig;
-				setStatus("Browser notifications are blocked for this site — a chat is waiting for you, but alerts cannot show. Allow notifications in your browser's site settings for this origin, then they will work here.");
+				toast("Browser notifications are blocked for this site — a chat is waiting for you, but alerts cannot show. Allow notifications in your browser's site settings for this origin, then they will work here.", "warn");
 			}
 			return;
 		}
@@ -1306,7 +1330,7 @@ function noteAttentionMap(next) {
 	}
 	if (suppressedSig && suppressedSig !== dedupeNotifyStatusSig) {
 		dedupeNotifyStatusSig = suppressedSig;
-		setStatus("A chat is waiting for you, but its notification was already attempted this session, so no new alert was sent — open that chat to answer it. If no alert appeared earlier, your browser/OS may have suppressed it.");
+		toast("A chat is waiting for you, but its notification was already attempted this session, so no new alert was sent — open that chat to answer it. If no alert appeared earlier, your browser/OS may have suppressed it.", "warn");
 	}
 	if (!suppressedSig) dedupeNotifyStatusSig = "";
 }
@@ -1528,14 +1552,15 @@ function renderChats(chats, granted, pinned) {
 				};
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
 				folderMenuItem("New chat", () => ws.send(JSON.stringify({ type: "new", folder: group.folder })));
-				folderMenuItem("Rename folder\u2026", () => {
-					const newFolder = prompt(`Rename /workspace/${group.folder} to what new name?`, group.folder)?.trim();
+				folderMenuItem("Rename folder\u2026", async () => {
+					const typed = await confirmAction({ title: "Rename folder", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
+					if (typed === null) return;
+					const newFolder = typed.trim();
 					if (!newFolder || newFolder === group.folder) return;
 					ws.send(JSON.stringify({ type: "folder-rename", folder: group.folder, newFolder }));
 				});
-				folderMenuItem("Delete folder\u2026", () => {
-					const typed = prompt(`Type the folder name to delete /workspace/${group.folder} and everything in it. Chats in it will be hidden. This cannot be undone.`);
-					if (typed !== group.folder) return;
+				folderMenuItem("Delete folder\u2026", async () => {
+					if (!(await confirmAction({ title: `Delete folder "${group.folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: group.folder, inputLabel: `Type ${group.folder} to confirm` }))) return;
 					ws.send(JSON.stringify({ type: "folder-delete", folder: group.folder }));
 				});
 				moreWrap.append(more, folderMenu);
@@ -1638,9 +1663,9 @@ function renderChats(chats, granted, pinned) {
 					del.textContent = "\u00d7";
 					del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
 					del.setAttribute("aria-label", "Delete chat " + c.title);
-					del.onclick = (e) => {
+					del.onclick = async (e) => {
 						e.stopPropagation();
-						if (!confirm("Delete this chat? It will be hidden from the sidebar. Its history is kept on the server.")) return;
+						if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;
 						ws.send(JSON.stringify({ type: "delete", conversationId: c.id }));
 					};
 					row.appendChild(del);
@@ -1741,34 +1766,34 @@ function handleMessage(e) {
 	} else if (msg.type === "push-allow") {
 		if (msg.conversationId === openId) {
 			pushAllowBox.checked = msg.on === true;
-			// The saved state is now showing, so a stale unlock error in the status line is done.
+			// The saved state is now showing. Errors are toasts now (the status line is connection-only), so just mark connected.
 			// (A refusal resends this before its error arrives, so clearing here cannot hide a refusal.)
-			if (status.textContent.startsWith("error:")) setStatus("connected");
+			setStatus("ok");
 		}
 	} else if (msg.type === "push-result") {
 		if (!msg.ok) {
 			decided.delete(msg.key);
-			setStatus(msg.error);
+			toast(msg.error, "error");
 			renderPushes(lastPushes);
 		}
 	} else if (msg.type === "answer-result") {
 		if (!msg.ok) {
 			answered.delete(msg.key);
-			setStatus(msg.error);
+			toast(msg.error, "error");
 			renderQuestions(lastQuestions);
 		}
 	} else if (msg.type === "review") {
 		showReview(msg);
-		settingsMsg.textContent = msg.on ? "Review is on for this chat." : "Review is off for this chat.";
+		formStatus(settingsMsg, msg.on ? "Review is on for this chat." : "Review is off for this chat.", "ok");
 	} else if (msg.type === "billioncontext") {
 		showBillionContext(msg.on);
-		settingsMsg.textContent = msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).";
+		formStatus(settingsMsg, msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).", "ok");
 	} else if (msg.type === "thinking") {
 		showThinking(msg);
-		settingsMsg.textContent = msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`;
+		formStatus(settingsMsg, msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`, "ok");
 	} else if (msg.type === "keepgoing") {
 		showKeepGoing(msg);
-		settingsMsg.textContent = msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.";
+		formStatus(settingsMsg, msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.", "ok");
 	} else if (msg.type === "open") {
 		openId = msg.conversationId;
 		updateTabIndicator(); // a stored view-before-open overlay now applies to this chat (TAB review fix)
@@ -1793,13 +1818,13 @@ function handleMessage(e) {
 		}
 		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
-		instrMsg.textContent = "";
+		formStatus(instrMsg, "");
 		openFolder = typeof msg.folder === "string" ? msg.folder : "";
 		crumbEl.textContent = folderLabelText(openFolder) ?? "";
 		crumbEl.title = openFolder ? `/workspace/${openFolder}` : "";
 		folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
-		setStatus("connected");
-		newMsg.textContent = "";
+		setStatus("ok");
+		formStatus(newMsg, "");
 		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
 		ws.send(JSON.stringify({ type: "list" }));
 		ws.send(JSON.stringify({ type: "schedules" }));
@@ -1834,7 +1859,7 @@ function handleMessage(e) {
 		if (audioSaving) {
 			audioSaving = false;
 			if (msg.ttsAvailable) { stopSpeech(); cachedSpeech = null; } // a saved voice address ends any in-flight sequence before the replay cache is dropped, so no later chunk is sent to the new server mid-reply or re-stored as a mixed-voice cache entry
-			audioUrlMsg.textContent = `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`;
+			formStatus(audioUrlMsg, `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`, "ok");
 		}
 	} else if (msg.type === "voice-text") {
 		sttPending = false; // an STT response resolves the STT wait only; it never touches a TTS wait
@@ -1937,9 +1962,9 @@ function handleMessage(e) {
 		if (convoOn) exitConversation();
 	} else if (msg.type === "error" && audioSaving) {
 		audioSaving = false;
-		audioUrlMsg.textContent = msg.message;
+		formStatus(audioUrlMsg, msg.message, "error");
 	} else if (msg.type === "error") {
-		setStatus("error: " + msg.message);
+		toast(msg.message, "error");
 		// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
 		// in the composer above anything typed since, and focus it so the user can resend it at once.
 		if (typeof msg.restoreText === "string" && msg.restoreText) {
@@ -1947,10 +1972,10 @@ function handleMessage(e) {
 			growInput();
 			input.focus();
 		}
-		// Unlock problems belong to the unlock bar only; other errors go to the area that caused them.
+		// Unlock problems belong to the unlock bar only; other errors are shown by the toast above (a generic error carries no owning form).
 		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(msg.message);
 		if (unlockProblem) {
-			unlockMsg.textContent = msg.message;
+			formStatus(unlockMsg, msg.message, "error");
 			if (msg.reauth) {
 				unlockBar.hidden = false;
 				unlockChip.setAttribute("aria-expanded", "true");
@@ -1958,37 +1983,23 @@ function handleMessage(e) {
 				setUnlockLeft(0);
 				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.");
 			}
-		} else {
-			newMsg.textContent = msg.message;
-			settingsMsg.textContent = msg.message;
-			keyMsg.textContent = msg.message;
-			mcpMsg.textContent = msg.message;
-			portalMsg.textContent = msg.message;
-			secretsMsg.textContent = msg.message;
-		}
-		if (!unlockProblem) instrMsg.textContent = msg.message;
-		if (globalDlg.open && wsFolder) {
-			wsCfgMsg.textContent = msg.message;
-			wsAgentsMsg.textContent = msg.message;
-			if (wsDeleteMsg) wsDeleteMsg.textContent = msg.message;
-			if (wsRenameMsg) wsRenameMsg.textContent = msg.message;
 		}
 	} else if (msg.type === "chat-instructions") {
 		instrText.value = msg.instructions ?? "";
-		instrMsg.textContent = msg.instructions ? "Saved. Applies from the next request." : "Cleared for this chat.";
+		formStatus(instrMsg, msg.instructions ? "Saved. Applies from the next request." : "Cleared for this chat.", "ok");
 	} else if (msg.type === "schedules") {
 		showSchedules(msg.schedules);
 	} else if (msg.type === "folder-deleted") {
 		if (msg.folder === wsFolder) { wsFolder = null; syncFolderNav(); }
-		newMsg.textContent = "Deleted folder " + msg.folder + ".";
-		setStatus("connected");
+		formStatus(newMsg, "Deleted folder " + msg.folder + ".", "ok");
+		setStatus("ok");
 	} else if (msg.type === "folder-renamed") {
 		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
 		if (msg.folder === openFolder) { openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(openFolder) ?? ""; crumbEl.title = openFolder ? `/workspace/${openFolder}` : ""; folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
 		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
-		newMsg.textContent = `Renamed folder ${msg.folder} to ${msg.newFolder}.`;
-		setStatus("connected");
+		formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");
+		setStatus("ok");
 	} else if (msg.type === "workspace") showWorkspace(msg);
 	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
 	else if (msg.type === "settings") showSettings(msg);
@@ -2001,17 +2012,17 @@ function handleMessage(e) {
 	else if (msg.type === "portal-test") {
 		portalTestOut.hidden = false;
 		portalTestOut.textContent = `${msg.name}: ${msg.ok ? "ok" : "failed"}\n${msg.output || ""}`;
-		portalMsg.textContent = "";
+		formStatus(portalMsg, "");
 	}
 	else if (msg.type === "api-keys") {
 		showApiKeys(msg.keys);
-		voiceMsg.textContent = "";
+		formStatus(voiceMsg, "");
 	} else if (msg.type === "api-key-created") {
 		voiceKey.value = msg.key;
 		voiceNew.hidden = false;
 		voiceLabel.value = "";
-		voiceMsg.textContent = "Key created.";
-	} else if (msg.type === "api-key-error") voiceMsg.textContent = msg.message;
+		formStatus(voiceMsg, "Key created.", "ok");
+	} else if (msg.type === "api-key-error") formStatus(voiceMsg, msg.message, "error");
 }
 
 const input = document.getElementById("msg");
@@ -2290,15 +2301,15 @@ notifyBox.onchange = () => {
 	if (!("Notification" in window)) {
 		notifyBox.checked = false;
 		localStorage.setItem("pdw.notify", "0");
-		setStatus("Browser notifications are not supported in this browser.");
+		toast("Browser notifications are not supported in this browser.", "warn");
 		return;
 	}
 	if (Notification.permission === "default") {
 		Notification.requestPermission().then((p) => {
-			if (p !== "granted") setStatus("Browser notifications stay off until permission is granted.");
+			if (p !== "granted") toast("Browser notifications stay off until permission is granted.", "warn");
 		});
 	} else if (Notification.permission === "denied") {
-		setStatus("Browser notifications are blocked in the browser's site settings.");
+		toast("Browser notifications are blocked in the browser's site settings.", "warn");
 	}
 };
 
@@ -2339,10 +2350,10 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 	if (permission === "default") {
 		try { permission = await Notification.requestPermission(); } catch { return; }
 	}
-	if (permission !== "granted") { setStatus(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted."); return; }
+	if (permission !== "granted") { toast(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted.", "warn"); return; }
 	notifyBox.checked = true;
 	localStorage.setItem("pdw.notify", "1");
-	setStatus("Browser notifications on — we'll alert you when a chat is waiting.");
+	toast("Browser notifications on — we'll alert you when a chat is waiting.", "ok");
 	fireCurrentAttentionNotifications();
 };
 if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
@@ -3139,21 +3150,21 @@ document.getElementById("wsupload").onchange = async (e) => {
 	const saved = [];
 	const failed = [];
 	for (const file of files) {
-		wsUploadMsg.textContent = "Uploading " + file.name + "…";
+		formStatus(wsUploadMsg, "Uploading " + file.name + "…", "info");
 		const res = await uploadFile(file, "folder=" + encodeURIComponent(wsFolder));
 		if (res.ok) saved.push(res.path);
 		else failed.push(file.name + ": " + res.error);
 	}
-	wsUploadMsg.textContent = failed.length ? failed.join(" ") : "Saved " + saved.length + " file(s).";
+	formStatus(wsUploadMsg, failed.length ? failed.join(" ") : "Saved " + saved.length + " file(s).", failed.length ? "error" : "ok");
 };
 document.getElementById("wsuploaddir").onchange = async (e) => {
 	const files = e.target.files;
 	e.target.value = "";
 	if (!files || !files.length || !wsFolder) return;
 	const res = await uploadFolder(files, "folder=" + encodeURIComponent(wsFolder), (n, total) => {
-		wsUploadMsg.textContent = "Uploading folder: " + n + " of " + total + "…";
+		formStatus(wsUploadMsg, "Uploading folder: " + n + " of " + total + "…", "info");
 	});
-	wsUploadMsg.textContent = res.error || folderSummary(res);
+	formStatus(wsUploadMsg, res.error || folderSummary(res), res.error ? "error" : res.cancelled ? "warn" : "ok");
 };
 const newFolder = document.getElementById("newfolder");
 const newMsg = document.getElementById("newmsg");
@@ -3164,14 +3175,14 @@ const newMsg = document.getElementById("newmsg");
 let savedRail = false;
 try { savedRail = parseRail(localStorage.getItem(RAIL_KEY)); } catch { savedRail = false; }
 applyRail(savedRail, false);
-document.getElementById("new").onclick = () => {
+document.getElementById("new").onclick = async () => {
 	let folder = newFolder.value;
 	if (folder === NEW_FOLDER_OPTION) {
-		const name = prompt("Folder name for the new chat");
-		if (name === null || !name.trim()) { newFolder.value = ""; return; }
-		folder = name.trim();
+		const typed = await confirmAction({ title: "New folder", body: "Create a folder and start the new chat in it.", confirmLabel: "Create folder", inputLabel: "Folder name for the new chat" });
+		if (typed === null || !typed.trim()) { newFolder.value = ""; return; }
+		folder = typed.trim();
 	}
-	newMsg.textContent = folder ? "Creating folder…" : "";
+	formStatus(newMsg, folder ? "Creating folder…" : "", "info");
 	ws.send(JSON.stringify({ type: "new", folder }));
 };
 document.getElementById("logout").onclick = async () => {
@@ -3353,7 +3364,7 @@ unlockForm.onsubmit = (e) => {
 	e.preventDefault();
 	const token = unlockTokenInput.value;
 	unlockTokenInput.value = "";
-	unlockMsg.textContent = "Checking…";
+	formStatus(unlockMsg, "Checking…", "info");
 	ws.send(JSON.stringify({ type: "secrets-reauth", token }));
 };
 
@@ -3392,8 +3403,8 @@ function showApiKeys(keys) {
 		const revoke = document.createElement("button");
 		revoke.type = "button";
 		revoke.textContent = "Revoke";
-		revoke.onclick = () => {
-			if (!confirm("Revoke the key \"" + k.label + "\"? Home Assistant stops working with it.")) return;
+		revoke.onclick = async () => {
+			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
 			ws.send(JSON.stringify({ type: "api-key-revoke", id: k.id }));
 		};
 		li.append(text, revoke);
@@ -3402,12 +3413,12 @@ function showApiKeys(keys) {
 }
 voiceForm.onsubmit = (e) => {
 	e.preventDefault();
-	voiceMsg.textContent = "Creating…";
+	formStatus(voiceMsg, "Creating…", "info");
 	ws.send(JSON.stringify({ type: "api-key-create", label: voiceLabel.value }));
 };
 document.getElementById("voicecopy").onclick = () => {
 	voiceKey.select();
-	navigator.clipboard?.writeText(voiceKey.value).then(() => (voiceMsg.textContent = "Copied."), () => (voiceMsg.textContent = "Select the key and copy it."));
+	navigator.clipboard?.writeText(voiceKey.value).then(() => formStatus(voiceMsg, "Copied.", "ok"), () => formStatus(voiceMsg, "Select the key and copy it.", "warn"));
 };
 document.getElementById("voicehide").onclick = () => {
 	voiceKey.value = "";
@@ -3470,9 +3481,9 @@ function loadWorkspace(folder) {
 	wsTitle.textContent = "Workspace /workspace/" + folder;
 	wsAgents.value = "";
 	updateAgentsCount();
-	wsAgentsMsg.textContent = "Loading…";
-	wsCfgMsg.textContent = "";
-	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	formStatus(wsAgentsMsg, "Loading…", "info");
+	formStatus(wsCfgMsg, "");
+	if (wsRenameMsg) formStatus(wsRenameMsg, "");
 	if (wsNewName) wsNewName.value = "";
 	wsMcp.textContent = "Loading…";
 	fillWsModels();
@@ -3532,34 +3543,34 @@ function showWorkspace(msg) {
 		label.append(box, " " + s.name + " (" + s.state + ")");
 		wsMcp.appendChild(label);
 	}
-	wsCfgMsg.textContent = msg.warning ? msg.warning : "";
+	formStatus(wsCfgMsg, msg.warning ? msg.warning : "", msg.warning ? "warn" : "info");
 	if (wsDeleteHint) wsDeleteHint.textContent = `Deletes /workspace/${msg.folder} and everything in it. ${msg.chats} chat(s) in this folder will be hidden (their history is kept). This cannot be undone. Needs the app token: unlock in Settings first.`;
-	if (wsDeleteMsg) wsDeleteMsg.textContent = "";
-	if (wsRenameMsg) wsRenameMsg.textContent = "";
+	if (wsDeleteMsg) formStatus(wsDeleteMsg, "");
+	if (wsRenameMsg) formStatus(wsRenameMsg, "");
 	if (wsRenameHint) wsRenameHint.textContent = `Renames /workspace/${msg.folder}. Its files, ${msg.chats} chat(s) and settings move with it, so everything keeps working under the new name. You can rename it back any time.`;
 	snapshotWsForms();
 }
-document.getElementById("wsdelete").onclick = () => {
+document.getElementById("wsdelete").onclick = async () => {
 	if (!wsFolder) return;
-	const typed = prompt(`Type the folder name to delete /workspace/${wsFolder} and everything in it. Chats in it will be hidden. This cannot be undone.`);
-	if (typed !== wsFolder) return;
-	wsDeleteMsg.textContent = "Deleting…";
-	ws.send(JSON.stringify({ type: "folder-delete", folder: wsFolder }));
+	const folder = wsFolder;
+	if (!(await confirmAction({ title: `Delete folder "${folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: folder, inputLabel: `Type ${folder} to confirm` }))) return;
+	formStatus(wsDeleteMsg, "Deleting…", "info");
+	ws.send(JSON.stringify({ type: "folder-delete", folder }));
 };
 document.getElementById("wsrename").onclick = () => {
 	if (!wsFolder) return;
 	const newFolder = wsNewName.value.trim();
-	if (wsRenameMsg) wsRenameMsg.textContent = "";
-	if (!newFolder) { if (wsRenameMsg) wsRenameMsg.textContent = "Type the new folder name first."; return; }
-	if (newFolder === wsFolder) { if (wsRenameMsg) wsRenameMsg.textContent = "That is already the folder's name."; return; }
-	if (wsRenameMsg) wsRenameMsg.textContent = "Renaming…";
+	if (wsRenameMsg) formStatus(wsRenameMsg, "");
+	if (!newFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "Type the new folder name first.", "warn"); return; }
+	if (newFolder === wsFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "That is already the folder's name.", "warn"); return; }
+	if (wsRenameMsg) formStatus(wsRenameMsg, "Renaming…", "info");
 	ws.send(JSON.stringify({ type: "folder-rename", folder: wsFolder, newFolder }));
 };
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== wsFolder) return;
 	wsAgents.value = msg.found ? msg.text : "";
 	updateAgentsCount();
-	wsAgentsMsg.textContent = msg.found ? "" : "No AGENTS.md in this folder yet.";
+	formStatus(wsAgentsMsg, msg.found ? "" : "No AGENTS.md in this folder yet.", msg.found ? "info" : "warn");
 	snapshotWsForms();
 }
 document.getElementById("wsclose").onclick = () => globalDlg.close();
@@ -3586,12 +3597,12 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		pushWithoutAsking: wsPushAllow.checked,
 		codemode: wsCodemode.checked,
 	};
-	wsCfgMsg.textContent = "Saving…";
+	formStatus(wsCfgMsg, "Saving…", "info");
 	ws.send(JSON.stringify({ type: "workspace-config", folder: wsFolder, config }));
 };
 document.getElementById("wsagentsform").onsubmit = (e) => {
 	e.preventDefault();
-	wsAgentsMsg.textContent = "Writing…";
+	formStatus(wsAgentsMsg, "Writing…", "info");
 	ws.send(JSON.stringify({ type: "workspace-agents-save", folder: wsFolder, text: wsAgents.value }));
 };
 let current = null;
@@ -3611,7 +3622,7 @@ function showSettings(msg) {
 	}
 	if (msg.gitRemoteUrl !== undefined && document.activeElement !== gitRemoteInput) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
-		gitRemoteMsg.textContent = msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.";
+		formStatus(gitRemoteMsg, msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.", msg.gitRemoteUrl ? "ok" : "warn");
 	}
 	if (msg.ttsUrl !== undefined && document.activeElement !== ttsUrlInput) ttsUrlInput.value = msg.ttsUrl;
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
@@ -3635,7 +3646,7 @@ function showSettings(msg) {
 	limitInput.value = msg.settings.contextLimit;
 	maxTurnsInput.value = msg.settings.maxTurns;
 	maxSubagentsInput.value = msg.settings.maxSubagents ?? 4;
-	settingsMsg.textContent = "Saved.";
+	formStatus(settingsMsg, "Saved.", "ok");
 }
 const thinkingSelect = document.getElementById("thinking");
 modelSelect.onchange = () => {
@@ -3646,16 +3657,16 @@ modelSelect.onchange = () => {
 	const parsed = parseModelValue(modelSelect.value);
 	const m = current?.models.find((x) => x.id === parsed.modelId && (x.provider ?? "anthropic") === parsed.provider);
 	if (m) limitInput.value = m.contextWindow - 16384;
-	settingsMsg.textContent = "Not applied yet.";
+	formStatus(settingsMsg, "Not applied yet.", "warn");
 };
-limitInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
-maxTurnsInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
-maxSubagentsInput.oninput = () => (settingsMsg.textContent = "Not applied yet.");
+limitInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
+maxTurnsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
+maxSubagentsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
 const instrText = document.getElementById("instrtext");
 const instrMsg = document.getElementById("instrmsg");
 document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
-	instrMsg.textContent = "Saving…";
+	formStatus(instrMsg, "Saving…", "info");
 	ws.send(JSON.stringify({ type: "chat-instructions", text: instrText.value }));
 };
 // Schedules for this chat (PLAN SE1). The server broadcasts the full list; this chat's rows are filtered by openId.
@@ -3715,7 +3726,7 @@ function showSchedules(list) {
 document.getElementById("schedform").onsubmit = (e) => {
 	e.preventDefault();
 	const content = schedText.value.trim();
-	if (!content) { schedMsg.textContent = "Write a prompt first."; return; }
+	if (!content) { formStatus(schedMsg, "Write a prompt first.", "warn"); return; }
 	const kind = schedKind.value;
 	let timing;
 	if (kind === "every") {
@@ -3727,13 +3738,13 @@ document.getElementById("schedform").onsubmit = (e) => {
 		if (kind === "daily") timing = { kind: "daily", time, timeZone };
 		else {
 			const weekdays = [...document.querySelectorAll(".schedwd:checked")].map((c) => Number(c.value));
-			if (weekdays.length === 0) { schedMsg.textContent = "Pick at least one day."; return; }
+			if (weekdays.length === 0) { formStatus(schedMsg, "Pick at least one day.", "warn"); return; }
 			timing = { kind: "weekly", time, timeZone, weekdays };
 		}
 	}
-	schedMsg.textContent = "Adding…";
+	formStatus(schedMsg, "Adding…", "info");
 	ws.send(JSON.stringify({ type: "schedule-add", content, timing, chatId: openId }));
-	schedMsg.textContent = "";
+	formStatus(schedMsg, "");
 	schedText.value = "";
 };
 const gitRemoteForm = document.getElementById("gitremote");
@@ -3741,7 +3752,7 @@ const gitRemoteInput = document.getElementById("gitremoteurl");
 const gitRemoteMsg = document.getElementById("gitremotemsg");
 gitRemoteForm.onsubmit = (e) => {
 	e.preventDefault();
-	gitRemoteMsg.textContent = "Saving…";
+	formStatus(gitRemoteMsg, "Saving…", "info");
 	gitRemoteInput.blur();
 	ws.send(JSON.stringify({ type: "git-remote", url: gitRemoteInput.value }));
 };
@@ -3755,7 +3766,7 @@ let audioSaving = false;
 document.getElementById("audioform").onsubmit = (e) => {
 	e.preventDefault();
 	audioSaving = true;
-	audioUrlMsg.textContent = "Saving…";
+	formStatus(audioUrlMsg, "Saving…", "info");
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
 	if (ttsEmotionSelect) ttsEmotionSelect.blur();
@@ -3763,7 +3774,7 @@ document.getElementById("audioform").onsubmit = (e) => {
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
-	settingsMsg.textContent = "Applying…";
+	formStatus(settingsMsg, "Applying…", "info");
 	const parsed = parseModelValue(modelSelect.value);
 	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }));
 };
@@ -3782,7 +3793,7 @@ function showKey(info, providers) {
 	const label = { browser: `entered in browser (${currentInfo.hint ?? ""})`, secret: "Docker secret", none: "none set" }[currentInfo.source] ?? currentInfo.source;
 	keySource.textContent = label;
 	keyClear.disabled = currentInfo.source !== "browser";
-	keyMsg.textContent = "";
+	formStatus(keyMsg, "");
 	const sel = document.getElementById("keyprovider");
 	if (sel) {
 		sel.value = keyProvider;
@@ -3792,14 +3803,15 @@ function showKey(info, providers) {
 document.getElementById("keyform").onsubmit = (e) => {
 	e.preventDefault();
 	const key = keyInput.value.trim();
-	if (!key) return (keyMsg.textContent = "Enter a key first.");
-	keyMsg.textContent = "Saving…";
+	if (!key) return formStatus(keyMsg, "Enter a key first.", "warn");
+	formStatus(keyMsg, "Saving…", "info");
 	ws.send(JSON.stringify({ type: "auth-set", key, provider: keyProvider }));
 	keyInput.value = "";
 };
-keyClear.onclick = () => {
-	if (!confirm("Remove the key entered in the browser? The Docker secret is used again if there is one.")) return;
-	ws.send(JSON.stringify({ type: "auth-clear", provider: keyProvider }));
+keyClear.onclick = async () => {
+	const provider = keyProvider;
+	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
+	ws.send(JSON.stringify({ type: "auth-clear", provider }));
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
@@ -3813,10 +3825,10 @@ const portalAdd = document.getElementById("portaladd");
 const portalTestOut = document.getElementById("portaltestout");
 let portalScan = null;
 function portalSend(payload) { ws.send(JSON.stringify(payload)); }
-document.getElementById("portalkeygen").onclick = () => {
+document.getElementById("portalkeygen").onclick = async () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
-	if (replacing && !confirm("Replace the key? Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.")) return;
-	portalMsg.textContent = "Creating key…";
+	if (replacing && !(await confirmAction({ title: "Replace SSH key?", body: "Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.", confirmLabel: "Replace key", danger: true }))) return;
+	formStatus(portalMsg, "Creating key…", "info");
 	portalSend({ type: "portal-keygen", replace: replacing });
 };
 document.getElementById("portalreplace").onclick = () => document.getElementById("portalkeygen").click();
@@ -3824,7 +3836,7 @@ document.getElementById("portalscanform").onsubmit = (e) => {
 	e.preventDefault();
 	const host = document.getElementById("portalscanhost").value.trim();
 	const port = Number(document.getElementById("portalscanport").value.trim() || "22");
-	portalMsg.textContent = "Scanning…";
+	formStatus(portalMsg, "Scanning…", "info");
 	portalSend({ type: "portal-scan", host, port });
 };
 document.getElementById("portaladdform").onsubmit = (e) => {
@@ -3859,13 +3871,13 @@ function showPortal(info) {
 		const test = document.createElement("button");
 		test.type = "button";
 		test.textContent = "Test";
-		test.onclick = () => { portalMsg.textContent = "Testing…"; portalSend({ type: "portal-test", name: h.name }); };
+		test.onclick = () => { formStatus(portalMsg, "Testing…", "info"); portalSend({ type: "portal-test", name: h.name }); };
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.textContent = "Remove";
 		remove.disabled = !info.reauthed;
-		remove.onclick = () => {
-			if (!confirm(`Remove host "${h.name}"?`)) return;
+		remove.onclick = async () => {
+			if (!(await confirmAction({ title: `Remove host "${h.name}"?`, body: "The host and its saved SSH settings are removed from this app.", confirmLabel: "Remove host", danger: true }))) return;
 			portalSend({ type: "portal-host-remove", name: h.name });
 		};
 		li.append(test, " ", remove);
@@ -3879,8 +3891,8 @@ function showPortal(info) {
 	}
 	document.getElementById("portalscanform").querySelector("button").disabled = !hasKey;
 	document.getElementById("portaladdsubmit").disabled = !info.reauthed;
-	if (!info.reauthed) portalMsg.textContent = "Creating a key, scanning, adding or removing a host needs the app token. Unlock at the top of Settings.";
-	else portalMsg.textContent = "";
+	if (!info.reauthed) formStatus(portalMsg, "Creating a key, scanning, adding or removing a host needs the app token. Unlock at the top of Settings.", "warn");
+	else formStatus(portalMsg, "");
 }
 function showPortalScan(scan) {
 	portalScan = scan;
@@ -3888,7 +3900,7 @@ function showPortalScan(scan) {
 	document.getElementById("portalscanresult").textContent =
 		`Host key of ${scan.host}${scan.port === 22 ? "" : ":" + scan.port} (${scan.keyType}): ${scan.fingerprint}. Compare with the server: run ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on it. Type the fingerprint below only if it matches.`;
 	document.getElementById("portalconfirm").value = "";
-	portalMsg.textContent = "";
+	formStatus(portalMsg, "");
 }
 const secretsMsg = document.getElementById("secretsmsg");
 const secretsNote = document.getElementById("secretsnote");
@@ -3918,9 +3930,9 @@ function renderGrants(info) {
 }
 function showSecrets(info) {
 	setUnlockLeft(info.reauthed ? info.reauthLeftMs : 0);
-	unlockMsg.textContent = "";
-	// A successful unlock ends any stale unlock error left in the status line.
-	if (info.reauthed && status.textContent.startsWith("error:")) setStatus("connected");
+	formStatus(unlockMsg, "");
+	// A successful unlock. Errors are toasts now; the status line just shows connected.
+	if (info.reauthed) setStatus("ok");
 	secretsList.replaceChildren();
 	renderGrants(info);
 	if (!info.available) {
@@ -3936,15 +3948,15 @@ function showSecrets(info) {
 		del.type = "button";
 		del.textContent = "Remove";
 		del.disabled = !info.reauthed;
-		del.onclick = () => {
-			if (!confirm(`Remove the secret "${s.name}"?`)) return;
+		del.onclick = async () => {
+			if (!(await confirmAction({ title: `Remove secret "${s.name}"?`, body: "The secret is deleted from the encrypted secret store.", confirmLabel: "Remove secret", danger: true }))) return;
 			ws.send(JSON.stringify({ type: "secrets-remove", name: s.name }));
 		};
 		li.append(" ", del);
 		secretsList.append(li);
 	}
 	secretsNote.textContent = info.reauthed ? "Unlocked. Changes allowed for a few minutes." : "Names and dates only. Changing a secret needs your app token.";
-	secretsMsg.textContent = "";
+	formStatus(secretsMsg, "");
 }
 // Per-chat "Pushes without asking" checkbox. Changing it needs the app token window, like secret changes.
 const pushAllowBox = document.getElementById("pushallow");
@@ -3957,7 +3969,7 @@ secretsForm.onsubmit = (e) => {
 	const name = document.getElementById("secretname").value.trim();
 	const value = document.getElementById("secretvalue").value;
 	document.getElementById("secretvalue").value = "";
-	secretsMsg.textContent = "Saving…";
+	formStatus(secretsMsg, "Saving…", "info");
 	ws.send(JSON.stringify({ type: "secrets-set", name, value }));
 };
 
@@ -3977,7 +3989,7 @@ function setMcpEditing(name) {
 		document.getElementById("mcpinternet").checked = false;
 	}
 }
-document.getElementById("mcpcancel").onclick = () => { setMcpEditing(null); mcpMsg.textContent = ""; };
+document.getElementById("mcpcancel").onclick = () => { setMcpEditing(null); formStatus(mcpMsg, ""); };
 function editMcp(name) {
 	const cfg = mcpConfigs[name] ?? {};
 	setMcpEditing(name);
@@ -3985,7 +3997,7 @@ function editMcp(name) {
 	document.getElementById("mcptarget").value = cfg.url ?? cfg.command ?? "";
 	document.getElementById("mcpargs").value = Array.isArray(cfg.args) ? cfg.args.join(" ") : "";
 	document.getElementById("mcpinternet").checked = cfg.internet === true;
-	mcpMsg.textContent = "Editing. Headers and env are kept as they are.";
+	formStatus(mcpMsg, "Editing. Headers and env are kept as they are.", "info");
 	document.getElementById("mcptarget").focus();
 }
 function showMcp(info) {
@@ -4013,8 +4025,8 @@ function showMcp(info) {
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.textContent = "Remove";
-		remove.onclick = () => {
-			if (confirm(`Remove MCP server "${s.name}"?`)) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
+		remove.onclick = async () => {
+			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
 		};
 		edit.disabled = remove.disabled = !isUnlocked();
 		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
@@ -4023,14 +4035,14 @@ function showMcp(info) {
 	}
 	if (!info.servers.length) mcpList.textContent = "No servers yet.";
 	mcpErrors.textContent = info.configErrors.length ? "Problems in mcp.json: " + info.configErrors.join("; ") : "";
-	mcpMsg.textContent = "";
+	formStatus(mcpMsg, "");
 }
 document.getElementById("mcpform").onsubmit = (e) => {
 	e.preventDefault();
 	const name = document.getElementById("mcpname").value.trim();
 	const target = document.getElementById("mcptarget").value.trim();
 	const args = document.getElementById("mcpargs").value.trim();
-	if (!name || !target) return (mcpMsg.textContent = "Enter a name and a URL or program.");
+	if (!name || !target) return formStatus(mcpMsg, "Enter a name and a URL or program.", "warn");
 	const isUrl = /^https?:\/\//.test(target);
 	// When editing, keep the other fields (headers, env, flags) and replace only the target and arguments.
 	const base = mcpEditing ? { ...(mcpConfigs[mcpEditing] ?? {}) } : {};
@@ -4040,7 +4052,7 @@ document.getElementById("mcpform").onsubmit = (e) => {
 	const config = isUrl
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
-	mcpMsg.textContent = mcpEditing ? "Saving…" : "Connecting…";
+	formStatus(mcpMsg, mcpEditing ? "Saving…" : "Connecting…", "info");
 	ws.send(JSON.stringify({ type: mcpEditing ? "mcp-update" : "mcp-add", name, config }));
 	if (mcpEditing) setMcpEditing(null);
 	else {
