@@ -70,7 +70,55 @@ jobs:
           docker compose --profile https config -q
           docker compose --profile browser --profile https config -q
 
-      # Bug-4 regression pin: caddy must receive PDW_DOMAIN. It is unset in CI, so the
-      # rendered value is empty — the key's presence in the https render is the pin.
-      - name: Assert caddy gets PDW_DOMAIN
-        run: docker compose --profile https config | grep -q 'PDW_DOMAIN:'
+      # Bugs B/C regression pins (JSON render): (a) APP_BIND=127.0.0.1 with PDW_DOMAIN unset
+      # or empty -> PDW_DOMAIN=localhost, app 8787 on 127.0.0.1, caddy 80/443 wildcard;
+      # (b) PDW_PUBLIC_BIND=192.0.2.10 -> caddy on that host_ip, app still loopback;
+      # (c) PDW_DOMAIN=example.com -> example.com. Wildcard host_ip is normalised as
+      # absent/""/0.0.0.0/:: (compose versions differ on which they render).
+      - name: Assert caddy PDW_DOMAIN and binds (bugs B/C)
+        run: |
+          cat > /tmp/assert_https.py <<'PY'
+          import json, pathlib, sys
+          def env_map(service):
+              env = service.get("environment") or {}
+              if isinstance(env, dict):
+                  return env
+              out = {}
+              if isinstance(env, list):
+                  for item in env:
+                      if isinstance(item, str) and "=" in item:
+                          k, v = item.split("=", 1)
+                          out[k] = v
+                      elif isinstance(item, dict):
+                          out.update(item)
+              return out
+          def ports_by_target(service):
+              return {int(p["target"]): p for p in service.get("ports") or []}
+          def check(path, expected_domain, expected_caddy_host):
+              data = json.loads(pathlib.Path(path).read_text())
+              services = data.get("services") or {}
+              if isinstance(services, list):
+                  services = {s["name"]: s for s in services}
+              domain = env_map(services["caddy"]).get("PDW_DOMAIN")
+              assert domain == expected_domain, f"{path}: PDW_DOMAIN={domain!r}, expected {expected_domain!r}"
+              app_ports = ports_by_target(services["app"])
+              assert app_ports.get(8787, {}).get("host_ip") == "127.0.0.1", f"{path}: app 8787 host_ip={app_ports.get(8787)}, expected 127.0.0.1"
+              caddy_ports = ports_by_target(services["caddy"])
+              assert set(caddy_ports) == {80, 443}, f"{path}: caddy targets={sorted(caddy_ports)}, expected [80, 443]"
+              for target in (80, 443):
+                  host = caddy_ports[target].get("host_ip")
+                  if expected_caddy_host == "wildcard":
+                      assert host in (None, "", "0.0.0.0", "::"), f"{path}: caddy {target} host_ip={host!r}, expected wildcard"
+                  else:
+                      assert host == expected_caddy_host, f"{path}: caddy {target} host_ip={host!r}, expected {expected_caddy_host!r}"
+          check(sys.argv[1], sys.argv[2], sys.argv[3])
+          print(f"ok: {sys.argv[1]} PDW_DOMAIN={sys.argv[2]} caddy={sys.argv[3]}")
+          PY
+          env -u PDW_DOMAIN -u PDW_PUBLIC_BIND APP_BIND=127.0.0.1 docker compose --profile https config --format json > /tmp/https-unset.json
+          python3 /tmp/assert_https.py /tmp/https-unset.json localhost wildcard
+          env -u PDW_PUBLIC_BIND PDW_DOMAIN= APP_BIND=127.0.0.1 docker compose --profile https config --format json > /tmp/https-empty.json
+          python3 /tmp/assert_https.py /tmp/https-empty.json localhost wildcard
+          env -u PDW_DOMAIN APP_BIND=127.0.0.1 PDW_PUBLIC_BIND=192.0.2.10 docker compose --profile https config --format json > /tmp/https-public.json
+          python3 /tmp/assert_https.py /tmp/https-public.json localhost 192.0.2.10
+          env -u PDW_PUBLIC_BIND APP_BIND=127.0.0.1 PDW_DOMAIN=example.com docker compose --profile https config --format json > /tmp/https-domain.json
+          python3 /tmp/assert_https.py /tmp/https-domain.json example.com wildcard

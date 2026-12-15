@@ -125,7 +125,9 @@ add `APP_BIND=127.0.0.1` to `.env` *after* `setup-secrets.sh` has created it (th
 your user/group IDs there, and rewrites `.env` on every run, so re-add `APP_BIND` afterwards) and
 before the first `docker compose up`; the health check and browser address then stay
 `http://127.0.0.1:8787`. If instead you set `APP_BIND` to one specific LAN address,
-use `http://<that-address>:8787` for both the health check and the browser.
+use `http://<that-address>:8787` for both the health check and the browser. `APP_BIND` controls
+the app port only; with the `https` profile, Caddy's 80/443 follow `PDW_PUBLIC_BIND` instead (see
+the table below).
 
 To stop the stack, run `docker compose down` — chats/settings stay in the `app-data` volume and
 workspace files in `workspace`. `docker compose down -v` deletes all of those volumes.
@@ -139,7 +141,9 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | Variable | Default | Meaning |
 |---|---|---|
 | `HOST` / `PORT` | `127.0.0.1` / `8787` | App listen address/port (container sets `HOST=0.0.0.0`). |
-| `APP_BIND` | `0.0.0.0` | Compose only: host address the app port is published on. |
+| `APP_BIND` | `0.0.0.0` | Compose only: host address the app port (8787) is published on (app port only; independent of Caddy's `PDW_PUBLIC_BIND`). |
+| `PDW_PUBLIC_BIND` | `0.0.0.0` | Compose only, `https` profile only: host address Caddy's 80/443 are published on, independent of `APP_BIND`. Users who previously pinned Caddy via a specific `APP_BIND` IP must now set this or Caddy binds `0.0.0.0`. |
+| `PDW_DOMAIN` | `localhost` | Compose only, `https` profile only: public hostname Caddy serves (Let's Encrypt; the `localhost` default uses Caddy's internal CA); unset or empty defaults to `localhost`. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Chats, settings, secrets, API keys, MCP config, session DB. |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Default model for new chats, until one is saved in the browser. |
 | `ANTHROPIC_API_KEY_FILE` | `/run/secrets/anthropic_api_key` | File holding the Anthropic key. |
