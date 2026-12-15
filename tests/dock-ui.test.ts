@@ -70,7 +70,20 @@ test("a queued follow-up card gets Steer now beside Delete, wired to queued-stee
 	assert.ok(queued.includes('steerBtn.textContent = "Steer now"'), "the button reads Steer now");
 	assert.ok(queued.includes('steerBtn.textContent = "Steering…"'), "clicking it confirms with Steering…");
 	assert.ok(queued.includes("ws.send(JSON.stringify(steerNowMsg))"), "clicking it sends the queued-steer-now message");
-	assert.match(css, /\.queued-steer-now \{/, "the Steer now button has card-action styling");
+	// Bug E: the shared card-action selector gained .queued-deliver-now after .queued-steer-now, so the
+	// Steer now pin now matches the extended tail of the same selector list.
+	assert.match(css, /\.queued-steer-now, \.queued-deliver-now \{/, "the Steer now button has card-action styling");
+});
+
+test("a held delegate card gets Deliver now first in the row, wired to queued-deliver-now with no id", () => {
+	const queued = segment("function renderQueued(", "function renderQuestions(");
+	assert.ok(queued.includes("queuedDeliverNowMessage(card)"), "Deliver now is offered only for a held card, via the pure helper");
+	assert.ok(queued.includes('"Deliver now"'), "the button reads Deliver now");
+	assert.ok(queued.includes('"Delivering…"'), "clicking it confirms with Delivering…");
+	assert.ok(queued.includes("ws.send(JSON.stringify(deliverMsg))"), "clicking it sends the queued-deliver-now message");
+	const deliverAppend = queued.indexOf("row.appendChild(deliverNow)");
+	assert.ok(deliverAppend >= 0 && deliverAppend < queued.indexOf("row.appendChild(steerNow)"), "Deliver now is appended first in the actions row");
+	assert.match(css, /\.queued-deliver-now/, "the Deliver now button has card-action styling");
 });
 
 test("question options carry 1-3 key prefixes and a guarded digit handler answers the first unanswered card", () => {
