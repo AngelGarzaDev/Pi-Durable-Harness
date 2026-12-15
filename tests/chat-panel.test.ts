@@ -32,7 +32,7 @@ test("the chat panel is a body-level aside after #main with four tabs and its he
 	}
 	assert.match(html, /<button type="button" id="modelchip" class="ghost chipbtn" hidden>/, "the model chip starts hidden");
 	assert.ok(html.includes('<button type="button" id="branchchat" disabled>Branch this chat</button>'), "the footer Branch starts disabled");
-	assert.ok(html.includes('<button type="button" id="deletechat" hidden>Delete chat</button>'), "the footer Delete starts hidden");
+	assert.ok(html.includes('<button type="button" id="deletechat" class="btn btn-danger" hidden>Delete chat</button>'), "the footer Delete starts hidden");
 	assert.ok(html.includes('<span id="workingelapsed" aria-hidden="true"></span>'), "the elapsed span is aria-hidden inside #working");
 });
 
@@ -185,7 +185,7 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	const optsStart = html.indexOf('<div class="opts">');
 	assert.ok(optsStart >= 0, "the options column exists");
 	const opts = html.slice(optsStart, html.indexOf('<section data-chatpanel="instructions"', optsStart));
-	const headings = [...opts.matchAll(/<div class="opt-title">([^<]+)<\/div>/g)].map((m) => m[1].replaceAll("&amp;", "&").trim());
+	const headings = [...opts.matchAll(/<div class="opt-title overline">([^<]+)<\/div>/g)].map((m) => m[1].replaceAll("&amp;", "&").trim());
 	assert.deepEqual(headings, ["Answers", "Context & agents", "Git", "This browser"], "the four Card 4A headings in order (old This chat/This folder groups gone from Options)");
 	// Group membership, sliced between headings.
 	const group = (from: string, to?: string) => opts.slice(opts.indexOf(from), to ? opts.indexOf(to) : undefined);

@@ -60,7 +60,7 @@ test("the nav is regrouped under General, Access, Folders and App headings", () 
 	const start = html.indexOf('<nav class="settings-nav"');
 	assert.ok(start >= 0, "settings nav exists");
 	const nav = html.slice(start, html.indexOf("</nav>", start));
-	assert.equal([...nav.matchAll(/class="settings-nav-heading"/g)].length, 4, "four group headings");
+	assert.equal([...nav.matchAll(/class="settings-nav-heading overline overline-faint"/g)].length, 4, "four group headings");
 	const at = (needle: string) => nav.indexOf(needle);
 	assert.ok(at(">General<") >= 0 && at(">General<") < at('data-section="general"'), "General heading precedes the general button");
 	assert.ok(at('data-section="general"') < at('data-section="voice"') && at('data-section="voice"') < at(">Access<"), "voice stays in the General group");

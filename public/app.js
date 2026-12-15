@@ -4009,7 +4009,7 @@ function showMcp(info) {
 		const text = document.createElement("span");
 		text.textContent = `${s.name} · ${s.kind} · ${s.toolCount} tool${s.toolCount === 1 ? "" : "s"} · `;
 		const state = document.createElement("span");
-		state.className = "state-" + s.state;
+		state.className = "status-chip state-" + s.state;
 		state.textContent = s.state + (s.error ? `: ${s.error}` : "");
 		if (mcpConfigs[s.name]?.internet === true) text.textContent += "internet on · ";
 		// ssh-<host> entries follow the app's SSH host list, and built-in entries are managed here: neither can be edited or removed here.

@@ -42,6 +42,19 @@ button:focus-visible { outline: none; box-shadow: var(--focus); }
 button:disabled { opacity: .5; cursor: default; }
 button.linkish { background: none; border: 0; color: inherit; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
 button.linkish:hover { color: var(--text); background: none; }
+/* Shared button parts (PR2-2): .btn mirrors the base button rule above, with no size
+   declaration, so element/ID rules that set a size keep winning. Variants mirror their
+   source rules (#new/.settings-form submit, #top .ghost, #wsdelete) the same way. */
+.btn { background: var(--btn); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .4rem .8rem; cursor: pointer; transition: background .15s, border-color .15s, opacity .15s; }
+.btn-primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+.btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
+.btn-ghost { flex: none; display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .6rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; user-select: none; }
+.btn-ghost:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+.btn-danger { background: var(--error-bg); color: var(--err); border-color: var(--delete-border); }
+.btn-danger:hover:not(:disabled) { color: var(--err-hover); }
+.btn-sm { padding: .2rem .55rem; font-size: var(--fs-sm); }
+.overline { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.overline-faint { color: var(--faint); }
 /* secondary text everywhere (hints, status lines, list empties): quieter than body text */
 .muted { color: var(--muted); }
 
@@ -150,11 +163,11 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 .settings-form button[type="submit"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .settings-form button[type="submit"]:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
 /* checkboxes are switches, same as the Chat panel options */
-.settings-form input[type="checkbox"], #chatpanel .opt input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--btn-border); cursor: pointer; transition: background .15s; }
-.settings-form input[type="checkbox"]::after, #chatpanel .opt input[type="checkbox"]::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: var(--r-round); background: var(--switch-knob); transition: transform .15s; }
-.settings-form input[type="checkbox"]:checked, #chatpanel .opt input[type="checkbox"]:checked { background: var(--accent); }
-.settings-form input[type="checkbox"]:checked::after, #chatpanel .opt input[type="checkbox"]:checked::after { transform: translateX(.9rem); }
-.settings-form input[type="checkbox"]:focus-visible, #chatpanel .opt input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
+.settings-form input[type="checkbox"], #chatpanel .opt input[type="checkbox"],input[type="checkbox"].switch { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 2.1rem; height: 1.2rem; margin: 0; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--btn-border); cursor: pointer; transition: background .15s; }
+.settings-form input[type="checkbox"]::after, #chatpanel .opt input[type="checkbox"]::after,input[type="checkbox"].switch::after { content: ""; position: absolute; top: .15rem; left: .15rem; width: .9rem; height: .9rem; border-radius: var(--r-round); background: var(--switch-knob); transition: transform .15s; }
+.settings-form input[type="checkbox"]:checked, #chatpanel .opt input[type="checkbox"]:checked,input[type="checkbox"].switch:checked { background: var(--accent); }
+.settings-form input[type="checkbox"]:checked::after, #chatpanel .opt input[type="checkbox"]:checked::after,input[type="checkbox"].switch:checked::after { transform: translateX(.9rem); }
+.settings-form input[type="checkbox"]:focus-visible, #chatpanel .opt input[type="checkbox"]:focus-visible,input[type="checkbox"].switch:focus-visible { outline: none; box-shadow: var(--focus); }
 .gated-box, fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 fieldset:disabled { opacity: .5; }
 fieldset:disabled button, fieldset:disabled input { cursor: not-allowed; }
@@ -360,6 +373,7 @@ body.focus-mode #main { --col: 64rem; }
 .settings-head-actions { display: flex; align-items: center; gap: 1rem; }
 .keyrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: 0 0 .5rem; color: var(--muted); font-size: var(--fs-secondary); }
 .keyrow input { width: 17rem; }
+.status-chip { font-weight: 600; }
 #mcplist .state-error { color: var(--err); }
 #mcplist .state-ready { color: var(--ready); }
 
@@ -475,7 +489,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .form-status[data-tone="ok"] { color: var(--ok); }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: var(--fs-sm); line-height: normal; max-height: 14rem; overflow: auto; background: var(--push-bg); padding: .4rem .6rem; border-radius: var(--radius); }
-.question { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .7rem .9rem; margin: .5rem 0; }
+.question,.card,.card-question,.card-push,.card-queued { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .7rem .9rem; margin: .5rem 0; }
 .question.done { opacity: .55; }
 .queued-card { opacity: .85; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }

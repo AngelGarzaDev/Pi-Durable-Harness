@@ -52,7 +52,7 @@ test("Card 4C: one generated nav button per folder replaces #wsfolderselect", ()
 	assert.doesNotMatch(html, /wsfolderselect/, "the panel picker select is removed");
 	assert.doesNotMatch(js, /wsfolderselect|wsFolderSelect|syncFolderSelect/, "no picker wiring remains; syncFolderSelect was renamed to syncFolderNav");
 	assert.equal([...html.matchAll(/id="wsfoldernav"/g)].length, 1, "#wsfoldernav exists exactly once, inside the Folders nav group");
-	const nav = html.slice(html.indexOf('<div class="settings-nav-heading">Folders</div>'), html.indexOf('<div class="settings-nav-heading">App</div>'));
+	const nav = html.slice(html.indexOf('<div class="settings-nav-heading overline overline-faint">Folders</div>'), html.indexOf('<div class="settings-nav-heading overline overline-faint">App</div>'));
 	assert.ok(nav.includes('id="wsfoldernav"'), "the generated per-folder buttons live in the Folders group");
 	assert.ok(nav.indexOf('data-section="folders"') < nav.indexOf('id="wsfoldernav"'), "per-folder buttons follow the generic Folders button");
 	assert.doesNotMatch(html.slice(html.indexOf('<section data-panel="folders"'), html.indexOf('<section class="settings-panel" data-panel="about"')), /wsfolderselect/, "the Folders panel itself has no folder picker");
