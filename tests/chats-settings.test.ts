@@ -18,7 +18,7 @@ test("the chats column keeps every control app.js uses", () => {
 
 test("chat rows are ghost buttons; the active chat is an accent tint, not a bordered box", () => {
 	assert.match(css, /#chats button\.chat:hover:not\(:disabled\) \{ background: var\(--ghost-hover\);/);
-	assert.match(css, /#chats button\.chat\.active \{ background: rgba\(122, 162, 247, \.14\); border-color: transparent;/);
+	assert.match(css, /#chats button\.chat\.active \{ background: var\(--accent-tint\); border-color: transparent;/);
 	assert.doesNotMatch(css, /button\.chat\.active \{[^}]*box-shadow: inset 2px 0 0 var\(--accent\)/, "the inset bar is gone");
 });
 
@@ -30,19 +30,19 @@ test("the hairline and ghost-hover tokens are shared from the root, not redefine
 
 test("Settings nav items are ghost buttons; the active one is the sidebar accent tint, distinct from hover", () => {
 	assert.match(css, /\.settings-nav button:hover:not\(:disabled\) \{ background: var\(--ghost-hover\); color: var\(--text\); \}/);
-	assert.match(css, /\.settings-nav button\.active \{ background: rgba\(122, 162, 247, \.14\); border-color: transparent; color: var\(--text\); font-weight: 600; \}/);
+	assert.match(css, /\.settings-nav button\.active \{ background: var\(--accent-tint\); border-color: transparent; color: var\(--text\); font-weight: 600; \}/);
 });
 
 test("panel titles read as titles; subheads keep the quiet uppercase eyebrow style", () => {
-	assert.match(css, /\.settings-panel h3 \{ font-size: 1rem; font-weight: 600; color: var\(--text\);/);
-	assert.match(css, /\.settings-panel h4 \{ font-size: \.72rem; font-weight: 600; letter-spacing: \.08em; text-transform: uppercase; color: var\(--muted\);/);
+	assert.match(css, /\.settings-panel h3 \{ font-size: var\(--fs-base\); font-weight: 600; color: var\(--text\);/);
+	assert.match(css, /\.settings-panel h4 \{ font-size: var\(--fs-xs\); font-weight: 600; letter-spacing: \.08em; text-transform: uppercase; color: var\(--muted\);/);
 });
 
 test("form rows do not hover-highlight, checkboxes are switches in both places, and labels align in two columns", () => {
 	assert.doesNotMatch(css, /\.settings-form label:hover \{/);
 	assert.match(css, /\.settings-form label \{ display: grid; grid-template-columns: minmax\(8\.5rem, 11rem\) minmax\(0, 1fr\);/);
-	assert.match(css, /\.settings-form input\[type="checkbox"\], #chatpanel \.opt input\[type="checkbox"\] \{ appearance: none;/);
-	assert.equal([...css.matchAll(/#chatpanel \.opt input\[type="checkbox"\] \{ appearance: none;/g)].length, 1, "the switch rule exists once, shared");
+	assert.match(css, /\.settings-form input\[type="checkbox"\], #chatpanel \.opt input\[type="checkbox"\],input\[type="checkbox"\]\.switch \{ appearance: none;/);
+	assert.equal([...css.matchAll(/input\[type="checkbox"\]\.switch/g)].length, 5, "PR2-2 flip: the .switch selector is appended to all five grouped switch rules");
 });
 
 test(".muted is actually muted, once, app-wide", () => {
@@ -62,7 +62,7 @@ test("the Settings dialog is full-viewport and scrolls the panel area inside it"
 
 test("nav group headings are small faint eyebrows, Sign out pins to the nav bottom, and the unlock bar honours hidden", () => {
 	assert.match(css, /\.unlockbar\[hidden\] \{ display: none; \}/);
-	assert.match(css, /\.settings-nav-heading \{ color: var\(--faint\); font-size: \.72rem;/);
+	assert.match(css, /\.settings-nav-heading \{ color: var\(--faint\); font-size: var\(--fs-xs\);/);
 	assert.match(css, /#logout \{ margin-top: auto; \}/);
 	const mobileStart = css.indexOf("@media (max-width: 760px)");
 	assert.ok(mobileStart >= 0, "the 760px block exists");

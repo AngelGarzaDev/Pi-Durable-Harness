@@ -1,7 +1,9 @@
-// Card 4A (Reports PR4) CSS token guard: colour/radius literals live in the :root token block.
-// Outside :root a hex/rgba literal is allowed only on a line carrying the allow-list marker
-// comment (/* literal: ... */) — used for the documented exceptions (accent alphas and
-// scrim/backdrop/shadow colours), which stay literal on purpose. No DOM execution.
+// Card 4A (Reports PR4) + PR2-1 CSS token guard: colour/radius/font-size literals live in
+// the :root token block. Outside :root a hex/rgba literal is allowed only on a line carrying
+// the allow-list marker comment (/* literal: ... */) — used for the documented exceptions
+// (scrim/backdrop/shadow colours, the body font size and the code-chip radius), which stay
+// literal on purpose. Accent tints are tokens (--accent-tint* in :root), not literals.
+// No DOM execution.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -14,12 +16,20 @@ const rootEnd = css.indexOf("}", rootStart);
 const rootBlock = css.slice(rootStart, rootEnd + 1);
 const outsideLines = (css.slice(0, rootStart) + css.slice(rootEnd + 1)).split("\n");
 
-test("no hex/rgba literals outside :root except allow-listed accent-alpha/scrim lines", () => {
+test("no hex/rgba literals outside :root except allow-listed scrim lines; accent tints live in :root", () => {
 	const literal = /#[0-9a-fA-F]{3,8}(?![0-9a-fA-F])|\brgba?\(/;
 	const offenders = outsideLines.filter((line) => literal.test(line) && !line.includes("/* literal:"));
 	assert.deepEqual(offenders, [], "every literal colour outside :root carries a /* literal: ... */ allow-list marker");
-	// The documented exceptions really are still there, marked: accent alphas and scrims.
-	assert.ok(outsideLines.some((l) => l.includes("rgba(122, 162, 247, .14)") && l.includes("/* literal: accent alpha */")), "accent alpha stays literal and allow-listed");
+	// PR2-1 flip: the accent alphas are :root tokens now, not allow-listed literals.
+	assert.match(rootBlock, /--accent-tint: rgba\(122,162,247,\.14\);/, "--accent-tint token is the .14 accent alpha");
+	assert.match(rootBlock, /--accent-tint-soft: rgba\(122,162,247,\.05\);/, "--accent-tint-soft token is the .05 accent alpha");
+	assert.match(rootBlock, /--accent-tint-ring: rgba\(122,162,247,\.12\);/, "--accent-tint-ring token is the .12 accent alpha");
+	assert.deepEqual(
+		outsideLines.filter((line) => /rgba\(\s*122\s*,\s*162\s*,\s*247/.test(line)),
+		[],
+		"no accent rgba(122,162,247 ...) literal outside :root",
+	);
+	// The documented scrim exceptions really are still there, marked.
 	assert.ok(outsideLines.some((l) => l.includes("dialog::backdrop") && l.includes("/* literal: scrim */")), "backdrop scrim stays literal and allow-listed");
 });
 
@@ -32,6 +42,42 @@ test("radius literals outside :root use the radius tokens, defined once in :root
 	assert.match(rootBlock, /--radius-sm: 8px;/, "--radius-sm token is 8px");
 	assert.match(rootBlock, /--radius-lg: 12px;/, "--radius-lg token is 12px");
 	assert.match(rootBlock, /--radius: 10px;/, "--radius token is 10px");
+});
+
+test("no numeric font-size/radius/font-shorthand literals outside :root except allow-listed lines", () => {
+	// PR2-1: line-based offenders over outsideLines (the :root token definitions are already
+	// excluded by the slice above, so --fs-*/--r-* definitions never trip these). Each check
+	// is exempt only when the line carries a /* literal: ... */ marker (body size, code chip).
+	const checks: [RegExp, string][] = [
+		[/border-radius:\s*[^;]*\.?\d+(px|rem|%)/, "border-radius"],
+		[/font-size:\s*\.?\d+(rem|px)\b/, "font-size"],
+		[/(?<![\w-])font:\s*\.?\d+(rem|px)\b/, "font shorthand"],
+	];
+	for (const [pattern, label] of checks) {
+		const offenders = outsideLines.filter((line) => pattern.test(line) && !line.includes("/* literal:"));
+		assert.deepEqual(offenders, [], `no unmarked numeric ${label} literal outside :root`);
+	}
+});
+
+test("exactly two em font-sizes remain (.md code and .question-hint)", () => {
+	assert.equal([...css.matchAll(/font-size:\s*\.?\d+em\b/g)].length, 2, "only the two em-relative font-sizes stay literal");
+	assert.match(css, /\.md code \{[^}]*font-size: \.86em;/, ".md code keeps its .86em size");
+	assert.match(css, /\.question-hint[^}]*font-size: \.85em;/, ".question-hint keeps its .85em size");
+});
+
+test("breakpoints: two 760px blocks, no 40rem, #globaldlg in first block, .ws-grid in last block after its base rule", () => {
+	assert.equal([...css.matchAll(/@media \(max-width: 760px\)/g)].length, 2, "exactly two 760px blocks (first stays first for the phone-ui slice)");
+	assert.equal([...css.matchAll(/40rem/g)].length, 0, "the 40rem one-liners are gone");
+	const firstStart = css.indexOf("@media (max-width: 760px)");
+	assert.ok(firstStart >= 0, "the first 760px block exists");
+	const firstEnd = css.indexOf("\n}\n", firstStart);
+	assert.ok(firstEnd > firstStart, "the first 760px block closes");
+	const firstBlock = css.slice(firstStart, firstEnd);
+	assert.match(firstBlock, /#globaldlg \{ padding: \.85rem \.9rem; \}/, "first 760px block carries the #globaldlg padding rule moved from 40rem");
+	const lastStart = css.lastIndexOf("@media (max-width: 760px)");
+	const lastBlock = css.slice(lastStart);
+	assert.match(lastBlock, /\.ws-grid \{ grid-template-columns: 1fr; \}/, "last 760px block carries the .ws-grid rule moved from 40rem");
+	assert.ok(css.indexOf(".ws-grid { display: grid;") < lastStart, "base .ws-grid rule precedes the last 760px block so the media rule wins the cascade");
 });
 
 test("no token is defined as a reference to itself", () => {
