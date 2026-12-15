@@ -271,7 +271,7 @@ const explicitStops = new ExplicitStopSettings(config.dataDir, backend);
 // Per-chat model overrides (chat-state backend kind "chatModels"). Server-only — the harness never reads them;
 // settingsFor overlays the chat's entry on its folder>global settings before applySettings.
 const chatModels = new ChatModelSettings(config.dataDir, backend);
-const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed);
+const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed, backend);
 // Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
@@ -1090,16 +1090,42 @@ function removeSchedulesFor(chatIds: Set<string>): void {
 	saveSchedules(config.dataDir, schedules);
 	broadcastSchedules();
 }
-// Bug H: drop the given chats' entries from both per-chat maps at delete time (chat delete +
+// Bug H: drop the given chats' entries from the per-chat maps at delete time (chat delete +
 // folder delete), key-only: a surviving child keeps the entry that points at a soft-hidden
-// parent (see removeSubagentParents). Saves immediately, only for a map that changed, each in
-// its own try/catch so a save failure can never fail the delete; even then the pending debounced
-// activity save persists this same pruned in-memory map, so a removed id cannot resurrect.
+// parent (see removeSubagentParents). Arch B5a: titles, chatInstructions, chatFolders and
+// voiceChats (by value) go too, so no later whole-map save can resurrect a deleted chat.
+// Saves immediately, only for a map that changed, each in its own try/catch so a save failure
+// can never fail the delete; even then every pending whole-map save persists these same pruned
+// in-memory maps, so a removed id cannot resurrect.
 function pruneChatMapsFor(chatIds: Set<string>): void {
 	if (chatIds.size === 0) return;
 	chatState.forget(chatIds);
 	const activityChanged = removeChatActivity(chatActivity, chatIds);
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
+	let titlesChanged = false;
+	let chatInstructionsChanged = false;
+	let chatFoldersChanged = false;
+	let voiceChatsChanged = false;
+	for (const id of chatIds) {
+		if (id in titles) {
+			delete titles[id];
+			titlesChanged = true;
+		}
+		if (id in chatInstructions) {
+			delete chatInstructions[id];
+			chatInstructionsChanged = true;
+		}
+		if (id in chatFolders) {
+			delete chatFolders[id];
+			chatFoldersChanged = true;
+		}
+	}
+	for (const [folder, voiceId] of Object.entries(voiceChats)) {
+		if (chatIds.has(voiceId)) {
+			delete voiceChats[folder];
+			voiceChatsChanged = true;
+		}
+	}
 	if (activityChanged) {
 		try {
 			saveChatActivity(config.dataDir, chatActivity, backend);
@@ -1112,6 +1138,34 @@ function pruneChatMapsFor(chatIds: Set<string>): void {
 			saveSubagentParents(config.dataDir, subagentParents, backend);
 		} catch (error) {
 			console.error("subagent parents save failed:", error);
+		}
+	}
+	if (titlesChanged) {
+		try {
+			saveTitles(config.dataDir, titles, backend);
+		} catch (error) {
+			console.error("titles save failed:", error);
+		}
+	}
+	if (chatInstructionsChanged) {
+		try {
+			saveChatInstructions(config.dataDir, chatInstructions, backend);
+		} catch (error) {
+			console.error("chat instructions save failed:", error);
+		}
+	}
+	if (chatFoldersChanged) {
+		try {
+			saveChatFolders(config.dataDir, chatFolders, backend);
+		} catch (error) {
+			console.error("chat folders save failed:", error);
+		}
+	}
+	if (voiceChatsChanged) {
+		try {
+			saveVoiceChats(config.dataDir, voiceChats, backend);
+		} catch (error) {
+			console.error("voice chats save failed:", error);
 		}
 	}
 }
@@ -1389,10 +1443,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
 				hiddenChats.add(id);
 				saveHiddenChats(config.dataDir, hiddenChats, backend);
-				// Only the deleted chat's own folder entry goes; delegate children keep the shared real
-				// folder (it still exists and holds their files too).
-				delete chatFolders[id];
-				saveChatFolders(config.dataDir, chatFolders, backend);
 				// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.
 				removeSchedulesFor(new Set([id]));
 				pruneChatMapsFor(new Set([String(id)]));
@@ -1570,9 +1620,8 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				}
 				if (!(await deleteFolderOnRunner(folder))) return send({ type: "error", message: "Could not delete that folder on the runner." });
 				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
-				for (const id of plan.chatIds) { hiddenChats.add(id); delete chatFolders[id]; }
+				for (const id of plan.chatIds) { hiddenChats.add(id); }
 				saveHiddenChats(config.dataDir, hiddenChats, backend);
-				saveChatFolders(config.dataDir, chatFolders, backend);
 				delete workspaceConfigs[folder];
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				folderPins = plan.folderPins;

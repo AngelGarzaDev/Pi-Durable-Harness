@@ -59,7 +59,7 @@ test("replaceKind drops stale keys not in the new map", () => {
 	}
 });
 
-test("deleteChat cascades by chat_id: voiceChats by value, subagentParents parentId retained", () => {
+test("deleteChat cascades by chat_id: voiceChats by value, subagentParents parentId retained, hiddenChats tombstone excluded (B5b)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "chat-state-db-"));
 	const dbPath = chatStateDbPath(dir);
 	let backend = openChatStateBackend(dbPath);
@@ -70,10 +70,13 @@ test("deleteChat cascades by chat_id: voiceChats by value, subagentParents paren
 		backend.put("voiceChats", "folderF", "1");
 		backend.put("voiceChats", "folderG", "2");
 		backend.put("subagentParents", "9", { role: "researcher", parentId: "1" });
+		backend.put("hiddenChats", "1", true);
+		backend.put("hiddenChats", "2", true);
 		backend.loadKind("chatModels");
 		backend.loadKind("titles");
 		backend.loadKind("voiceChats");
 		backend.loadKind("subagentParents");
+		backend.loadKind("hiddenChats");
 		backend.deleteChat(new Set());
 		assert.equal(backend.loadKind("titles").has("1"), true, "empty deleteChat is a no-op");
 		backend.deleteChat(new Set(["1"]));
@@ -81,12 +84,16 @@ test("deleteChat cascades by chat_id: voiceChats by value, subagentParents paren
 		assert.deepEqual(backend.loadKind("titles"), new Map());
 		assert.deepEqual(backend.loadKind("voiceChats"), new Map([["folderG", "2"]]));
 		assert.deepEqual(backend.loadKind("subagentParents"), new Map([["9", { role: "researcher", parentId: "1" }]]));
+		// B5b flip: hiddenChats rows are soft-hide tombstones deleteChat never removes
+		// (excluded in the deleteChat SQL + cache sweep), so "1" survives here.
+		assert.deepEqual(backend.loadKind("hiddenChats"), new Map([["1", true], ["2", true]]));
 		backend.close();
 		backend = openChatStateBackend(dbPath);
 		assert.deepEqual(backend.loadKind("chatModels"), new Map([["2", { provider: "anthropic", modelId: "m2" }]]));
 		assert.deepEqual(backend.loadKind("titles"), new Map());
 		assert.deepEqual(backend.loadKind("voiceChats"), new Map([["folderG", "2"]]));
 		assert.deepEqual(backend.loadKind("subagentParents"), new Map([["9", { role: "researcher", parentId: "1" }]]));
+		assert.deepEqual(backend.loadKind("hiddenChats"), new Map([["1", true], ["2", true]]), "B5b flip: tombstone retained after reopen");
 	} finally {
 		backend.close();
 	}

@@ -1,5 +1,5 @@
-// PR1-4 ChatStateStore facade: fields are the injected instances, and forget() replicates today's
-// prune exactly \u2014 explicitStops + codemodeNarrowed only, soft-hide retention for the other sections.
+// PR1-4 ChatStateStore facade: fields are the injected instances. Arch B5b: forget() widens
+// to backend.deleteChat (every kind except the hiddenChats tombstone) - see the B5b flip below.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -14,18 +14,21 @@ import { BillionContextSettings } from "../src/billion-context/settings.ts";
 import { DelegateSettings } from "../src/delegate/settings.ts";
 import { ExplicitStopSettings } from "../src/explicit-stop.ts";
 import { CodemodeNarrowedSettings } from "../src/codemode-narrowed.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
 
 function makeStore(dir: string) {
-	const chatModels = new ChatModelSettings(dir);
-	const thinking = new ThinkingSettings(dir);
-	const reviews = new ReviewSettings(dir);
-	const keepGoing = new KeepGoingSettings(dir);
-	const billionContext = new BillionContextSettings(dir);
-	const delegates = new DelegateSettings(dir);
-	const explicitStops = new ExplicitStopSettings(dir);
-	const codemodeNarrowed = new CodemodeNarrowedSettings(dir);
-	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed);
-	return { chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed, chatState };
+	// One shared backend instance passed explicitly to all 8 classes AND the store (9th arg).
+	const backend = sharedChatStateBackend(dir);
+	const chatModels = new ChatModelSettings(dir, backend);
+	const thinking = new ThinkingSettings(dir, backend);
+	const reviews = new ReviewSettings(dir, backend);
+	const keepGoing = new KeepGoingSettings(dir, backend);
+	const billionContext = new BillionContextSettings(dir, backend);
+	const delegates = new DelegateSettings(dir, backend);
+	const explicitStops = new ExplicitStopSettings(dir, backend);
+	const codemodeNarrowed = new CodemodeNarrowedSettings(dir, backend);
+	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed, backend);
+	return { chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, codemodeNarrowed, backend, chatState };
 }
 
 function seed(s: ReturnType<typeof makeStore>, ids: number[]): void {
@@ -51,17 +54,55 @@ test("facade fields are exactly the injected instances", () => {
 	assert.equal(s.chatState.codemodeNarrowed, s.codemodeNarrowed);
 });
 
-test("forget removes explicitStops + codemodeNarrowed for 1,2 but retains chatModels/thinking/reviews (soft-hide)", () => {
+test("B5b flip: forget widens to backend.deleteChat - seeded rows for 1 gone from every kind except hiddenChats, 2 retained", () => {
 	const dir = mkdtempSync(join(tmpdir(), "chat-state-"));
 	const s = makeStore(dir);
-	seed(s, [1, 2]);
-	s.chatState.forget(new Set(["1", "2"]));
-	for (const id of [1, 2]) {
-		assert.equal(s.explicitStops.isStopped(String(id)), false, "explicitStops forgotten for " + id);
-		assert.equal(s.codemodeNarrowed.isNarrowed(String(id)), false, "codemodeNarrowed forgotten for " + id);
-		assert.deepEqual(s.chatModels.get(id), { provider: "anthropic", modelId: "claude-haiku-5-5" }, "chatModels retained for " + id);
-		assert.equal(s.thinking.get(id), "high", "thinking retained for " + id);
-		assert.equal(s.reviews.isOn(id), true, "reviews retained for " + id);
+	try {
+		// Seed chats "1" and "2" across all 15 kinds: class APIs where natural, backend.put for the rest.
+		seed(s, [1, 2]); // chatModels, thinking, reviews, explicitStops, codemodeNarrowed
+		for (const id of [1, 2]) {
+			s.keepGoing.update(id, { on: true });
+			s.billionContext.update(id, true);
+			s.delegates.update(id, true);
+		}
+		s.backend.put("titles", "1", "Title 1");
+		s.backend.put("titles", "2", "Title 2");
+		s.backend.put("chatInstructions", "1", "Instructions 1");
+		s.backend.put("chatInstructions", "2", "Instructions 2");
+		s.backend.put("hiddenChats", "1", true);
+		s.backend.put("hiddenChats", "2", true);
+		s.backend.put("chatActivity", "1", 111);
+		s.backend.put("chatActivity", "2", 222);
+		s.backend.put("chatFolders", "1", "folderA");
+		s.backend.put("chatFolders", "2", "folderB");
+		s.backend.put("voiceChats", "folderF", "1");
+		s.backend.put("voiceChats", "folderG", "2");
+		s.backend.put("subagentParents", "1", { role: "researcher", parentId: "9" });
+		s.backend.put("subagentParents", "2", { role: "researcher", parentId: "9" });
+		s.backend.put("subagentParents", "3", { role: "researcher", parentId: "1" });
+		s.chatState.forget(new Set(["1"]));
+		// B5b flip: chatModels/thinking/reviews (and every other direct kind) were retained under
+		// soft-hide before B5b; the widened forget now drops "1" from every kind except hiddenChats.
+		const directKinds = ["chatModels", "thinking", "reviews", "keepGoing", "billionContext", "delegates", "explicitStops", "codemodeNarrowed", "titles", "chatInstructions", "chatActivity", "chatFolders", "subagentParents"] as const;
+		for (const kind of directKinds) {
+			assert.equal(s.backend.loadKind(kind).has("1"), false, "B5b flip: " + kind + " forgets 1");
+			assert.equal(s.backend.loadKind(kind).has("2"), true, kind + " retains 2");
+		}
+		// B5b flip: the hiddenChats tombstone is the sole exception (excluded in deleteChat).
+		assert.deepEqual(s.backend.loadKind("hiddenChats"), new Map([["1", true], ["2", true]]), "B5b flip: hiddenChats tombstones for 1 and 2 retained");
+		// voiceChats by value: folderF held chat 1, folderG holds chat 2.
+		assert.equal(s.backend.loadKind("voiceChats").has("folderF"), false, "voiceChats folderF (chat 1) gone");
+		assert.equal(s.backend.loadKind("voiceChats").get("folderG"), "2", "voiceChats folderG (chat 2) present");
+		// subagentParents by key only: key "1" gone, key "3" (child of 1) survives the parent delete.
+		assert.equal(s.backend.loadKind("subagentParents").has("1"), false, "subagentParents key 1 gone");
+		assert.deepEqual(s.backend.loadKind("subagentParents").get("3"), { role: "researcher", parentId: "1" }, "subagentParents key 3 (child of 1) retained");
+		// Idempotent second forget and empty-set forget are no-ops.
+		assert.doesNotThrow(() => s.chatState.forget(new Set(["1"])), "second forget(1) is idempotent");
+		s.chatState.forget(new Set());
+		assert.equal(s.backend.loadKind("chatModels").has("2"), true, "chatModels retains 2 after repeat/empty forget");
+		assert.deepEqual(s.backend.loadKind("hiddenChats"), new Map([["1", true], ["2", true]]), "hiddenChats still retained after repeat/empty forget");
+	} finally {
+		closeSharedChatStateBackend(dir);
 	}
 });
 

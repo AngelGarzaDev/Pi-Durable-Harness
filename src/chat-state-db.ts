@@ -2,7 +2,8 @@
 // One chat_state row per (kind, key). chat_id mirrors key for every kind except voiceChats,
 // where key is the folder id and chat_id is the chat id held in the value, so deleteChat
 // can cascade across kinds by chat id alone (subagentParents rows keyed by child id survive
-// a parent delete, because their chat_id is the child key, not value.parentId).
+// a parent delete, because their chat_id is the child key, not value.parentId). hiddenChats
+// rows are soft-hide tombstones deleteChat never removes.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -39,6 +40,8 @@ export interface ChatStateBackend {
 	loadKind(kind: ChatStateKind): Map<string, unknown>;
 	put(kind: ChatStateKind, key: string, value: unknown | null): void;
 	replaceKind(kind: ChatStateKind, entries: ReadonlyMap<string, unknown>): void;
+	// Deletes every kind's rows for the chats except hiddenChats: hiddenChats rows are
+	// soft-hide tombstones deleteChat never removes.
 	deleteChat(chatIds: ReadonlySet<string>): void;
 	getMeta(key: string): string | undefined;
 	setMeta(key: string, value: string): void;
@@ -149,11 +152,18 @@ class SqliteChatStateBackend implements ChatStateBackend {
 		this.assertOpen();
 		if (chatIds.size === 0) return;
 		const ids = [...chatIds];
-		const placeholders = ids.map(() => "?").join(", ");
 		this.transaction(() => {
-			this.db.prepare("DELETE FROM chat_state WHERE chat_id IN (" + placeholders + ")").run(...ids);
+			// Chunk at 500 placeholders per statement (SQLite variable limit), all inside
+			// the single transaction wrapping this loop. hiddenChats rows are soft-hide tombstones
+			// deleteChat never removes, so they are excluded here in the SQL itself.
+			for (let offset = 0; offset < ids.length; offset += 500) {
+				const chunk = ids.slice(offset, offset + 500);
+				const placeholders = chunk.map(() => "?").join(", ");
+				this.db.prepare("DELETE FROM chat_state WHERE chat_id IN (" + placeholders + ") AND kind <> 'hiddenChats'").run(...chunk);
+			}
 		});
 		for (const [kind, cache] of this.caches) {
+			if (kind === "hiddenChats") continue;
 			for (const [key, value] of [...cache]) {
 				if (chatIds.has(chatIdFor(kind, key, value))) cache.delete(key);
 			}
