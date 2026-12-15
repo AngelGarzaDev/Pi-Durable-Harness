@@ -23,7 +23,7 @@ import { readSettingsFile } from "./settings.js";
 // Every legacy source, backed up once before anything is migrated. backupOnce copies to
 // <path>.bak-phase3 with COPYFILE_EXCL and returns false when the backup already exists
 // (EEXIST) or the source is absent (ENOENT); both are fine here, not errors.
-const LEGACY_FILES = [
+export const LEGACY_FILES = [
 	"settings.json",
 	"chats.json",
 	"chat-instructions.json",
@@ -95,7 +95,7 @@ interface CleanedKind {
 // Cleaned legacy entries for one kind, from its canonical loader (the existing loaders
 // ARE the cleaning rules — this importer does not invent new ones), plus the dropped
 // count computed as raw entry count minus cleaned entry count where countable.
-function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: Record<string, unknown>): CleanedKind {
+export function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: Record<string, unknown>): CleanedKind {
 	switch (kind) {
 		case "reviews": {
 			// settings is the readSettingsFile(dataDir) snapshot taken by migrateChatState.
@@ -191,10 +191,14 @@ export function migrateChatState(dataDir: string, backend: ChatStateBackend): Ch
 			console.log("chat-state-migration: kind=" + kind + " loader failed, migrating empty: " + String(error));
 			cleaned = { entries: new Map<string, unknown>(), dropped: 0 };
 		}
-		// Rows + meta commit or roll back together.
+		// Rows + meta commit or roll back together. The count meta records the effective
+		// row count (entries with value !== null; a null put deletes instead of inserting)
+		// for Arch B6 retirement verification. Skipped kinds above get no count meta.
+		const effectiveSize = [...cleaned.entries.values()].filter((value) => value !== null).length;
 		backend.transaction(() => {
 			for (const [key, value] of cleaned.entries) backend.put(kind, key, value);
 			backend.setMeta(metaKey, "1");
+			backend.setMeta(`migrated:${kind}:count`, String(effectiveSize));
 		});
 		migrated[kind] = cleaned.entries.size;
 		dropped[kind] = cleaned.dropped;
