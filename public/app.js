@@ -575,7 +575,7 @@ function renderPushes(pushes) {
 			b.type = "button";
 			b.className = approve ? "btn btn-primary" : "btn btn-danger";
 			b.textContent = label;
-			if (allowAlways) b.title = "Later pushes from chats in this folder to branches other than main are sent without a card. Main always asks. Change it in Chat options (Pushes without asking) or the folder's workspace settings.";
+			if (allowAlways) b.title = "Later pushes from chats in this folder to branches other than main are sent without a card. Main always asks. Change it in the Chat panel (Options tab: Pushes without asking) or in Folder settings.";
 			b.onclick = () => {
 				const msg = pushDecisionMessage(p, approve, allowAlways);
 				if (!msg) return;
@@ -1578,7 +1578,7 @@ function renderChats(chats, granted, pinned) {
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
 				folderMenuItem("New chat", () => ws.send(JSON.stringify({ type: "new", folder: group.folder })));
 				folderMenuItem("Rename folder\u2026", async () => {
-					const typed = await confirmAction({ title: "Rename folder", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
+					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;
 					const newFolder = typed.trim();
 					if (!newFolder || newFolder === group.folder) return;
@@ -1812,7 +1812,7 @@ function handleMessage(e) {
 		formStatus(settingsMsg, msg.on ? "Review is on for this chat." : "Review is off for this chat.", "ok");
 	} else if (msg.type === "billioncontext") {
 		showBillionContext(msg.on);
-		formStatus(settingsMsg, msg.on ? "Billion-context folding is on for this chat." : "Billion-context folding is off for this chat (compaction is on).", "ok");
+		formStatus(settingsMsg, msg.on ? "Fold context is on for this chat." : "Fold context is off for this chat (compaction is on).", "ok");
 	} else if (msg.type === "thinking") {
 		showThinking(msg);
 		formStatus(settingsMsg, msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`, "ok");
@@ -3203,7 +3203,7 @@ applyRail(savedRail, false);
 document.getElementById("new").onclick = async () => {
 	let folder = newFolder.value;
 	if (folder === NEW_FOLDER_OPTION) {
-		const typed = await confirmAction({ title: "New folder", body: "Create a folder and start the new chat in it.", confirmLabel: "Create folder", inputLabel: "Folder name for the new chat" });
+		const typed = await confirmAction({ title: "New folder?", body: "Create a folder and start the new chat in it.", confirmLabel: "Create folder", inputLabel: "Folder name for the new chat" });
 		if (typed === null || !typed.trim()) { newFolder.value = ""; return; }
 		folder = typed.trim();
 	}
@@ -3303,7 +3303,7 @@ const thinkingChat = document.getElementById("thinkingchat");
 function showThinking(th) {
 	if (!thinkingChat) return;
 	const info = current?.models?.find((x) => x.id === current.settings?.modelId && (x.provider ?? "anthropic") === (current.settings?.provider ?? "anthropic"));
-	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Global (${th?.global ?? "off"})`);
+	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use global (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
 thinkingChat.onchange = () => ws.send(JSON.stringify({ type: "thinking", level: thinkingChat.value || null }));
@@ -3503,7 +3503,7 @@ wsFolderBody.addEventListener("change", updateWsDirty);
 wsDiscard.onclick = () => { if (wsFolder) loadWorkspace(wsFolder); };
 function loadWorkspace(folder) {
 	wsFolder = folder;
-	wsTitle.textContent = "Workspace /workspace/" + folder;
+	wsTitle.textContent = "Folder settings /workspace/" + folder;
 	wsAgents.value = "";
 	updateAgentsCount();
 	formStatus(wsAgentsMsg, "Loading…", "info");
@@ -3627,7 +3627,7 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 };
 document.getElementById("wsagentsform").onsubmit = (e) => {
 	e.preventDefault();
-	formStatus(wsAgentsMsg, "Writing…", "info");
+	formStatus(wsAgentsMsg, "Saving…", "info");
 	ws.send(JSON.stringify({ type: "workspace-agents-save", folder: wsFolder, text: wsAgents.value }));
 };
 let current = null;
@@ -4058,7 +4058,7 @@ function showMcp(info) {
 		li.append(text, state, ...buttons);
 		mcpList.appendChild(li);
 	}
-	if (!info.servers.length) mcpList.textContent = "No servers yet.";
+	if (!info.servers.length) mcpList.textContent = "No MCP servers configured.";
 	mcpErrors.textContent = info.configErrors.length ? "Problems in mcp.json: " + info.configErrors.join("; ") : "";
 	formStatus(mcpMsg, "");
 }

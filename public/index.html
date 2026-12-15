@@ -10,7 +10,7 @@
   <select id="newfolder" aria-label="Folder for new chat"></select>
   <button type="button" id="new">+ New chat</button>
   <div id="newmsg" class="muted form-status" data-tone="info"></div>
-  <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow notifications</button><button type="button" id="notifynotnow">Not now</button></div>
+  <div id="notifybar" hidden><span>A chat is waiting for you. Allow browser notifications to be alerted here next time.</span><button type="button" id="notifyallow">Allow browser notifications</button><button type="button" id="notifynotnow">Not now</button></div>
   <button type="button" id="railnew" class="ghost btn-ghost" title="Expand the chats bar" aria-label="Expand the chats bar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
   <div id="chatlist"></div>
   <div id="sidefoot">
@@ -72,7 +72,7 @@
         <form id="settings" class="settings-form">
           <label><span class="flabel">Model</span><span class="fctrl"><select id="model"></select> <span id="modelprovider" class="muted"></span></span></label>
           <label><span class="flabel">Thinking</span><span class="fctrl"><select id="thinking"></select></span></label>
-          <label><span class="flabel">Compact at</span><span class="fctrl"><input id="limit" type="number" step="1000"> <span class="muted">tokens</span></span></label>
+          <label><span class="flabel">Context limit</span><span class="fctrl"><input id="limit" type="number" step="1000"> <span class="muted">tokens</span></span></label>
           <label title="Tool rounds per round. With Keep going on in a chat, a round that reaches this limit is checked and may continue within that chat's keep-going limit."><span class="flabel">Max tool rounds</span><span class="fctrl"><input id="maxturns" type="number" min="1" step="1"></span></label>
           <label title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes."><span class="flabel">Max subagents</span><span class="fctrl"><input id="maxsubagents" type="number" min="1" max="32" step="1"> <span class="muted" title="Subagents (delegate children) allowed to run at the same time across all chats. A delegate call beyond this is refused until one finishes.">running at once, all chats</span></span></label>
           <div class="row"><button type="submit">Apply</button> <span id="settings-msg" class="muted form-status" data-tone="info"></span></div>
@@ -180,7 +180,7 @@
               <input id="mcptarget" placeholder="https://… (remote) or program, e.g. node" size="30" autocomplete="off" aria-label="URL or program">
               <input id="mcpargs" placeholder="arguments (program only, space-separated)" size="26" autocomplete="off" aria-label="Arguments">
               <label class="check" title="Local programs only. Off: the program runs in the sandbox with no network. On: it can reach public web addresses on ports 80 and 443 through the runner's filter, and nothing else. Other containers are never reachable.">
-                <input type="checkbox" id="mcpinternet"> Internet access
+                <input type="checkbox" id="mcpinternet"> Internet access for this server
               </label>
             </div>
             <div class="row">
@@ -215,7 +215,7 @@
         <p id="wsfolderempty" class="muted" hidden>No folder is selected — pick a folder in the Folders section of Settings first. If none are listed, create a chat in a folder (or open one from the sidebar), then pick it here.</p>
         <div id="wsfolderbody" hidden>
           <div class="ws-head">
-            <h2 id="wstitle">Workspace</h2>
+            <h2 id="wstitle">Folder settings</h2>
             <p class="muted">Defaults for every chat in this folder. They apply to new and existing chats here from the next request. Empty fields use the global settings.</p>
           </div>
           <form id="wscfgform" class="settings-form">
@@ -226,7 +226,7 @@
                 <label>Model <select id="wsmodel"></select> <span id="wsmodelprovider" class="muted"></span></label>
                 <label>Thinking <select id="wsthinking"></select></label>
                 <label>Context limit <input id="wslimit" type="number" min="20000" step="1000" placeholder="Use global"></label>
-                <label title="Tool rounds per round. With Keep going on, a round that reaches this limit is checked and may continue within the keep-going limit.">Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="Use global"></label>
+                <label title="Tool rounds per round. With Keep going on in a chat, a round that reaches this limit is checked and may continue within that chat's keep-going limit.">Max tool rounds <input id="wsmaxturns" type="number" min="1" max="500" placeholder="Use global"></label>
               </div>
             </section>
             <section class="ws-section" aria-labelledby="wsaccess-h">
@@ -330,7 +330,7 @@
       <button id="convo" class="voicebtn" type="button" hidden aria-pressed="false" title="Voice conversation: talk, and replies are spoken aloud. Needs both voice servers.">Conversation</button>
       <span class="bar-gap"></span>
       <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
-      <button type="button" id="stop" title="Abort the current answer">Stop</button>
+      <button type="button" id="stop" title="Stop the current answer">Stop</button>
       <button id="send" class="icon" aria-label="Send" title="Send. Waits until Claude finishes the current answer. Enter sends; Shift+Enter starts a new line."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span id="sendlabel">Send</span></button>
     </div>
   </form>
@@ -357,20 +357,20 @@
     <div class="opts">
       <div class="opt-title overline">Answers</div>
       <label class="opt" title="A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.">
-        <span>Review answers</span><input type="checkbox" id="review">
+        <span>Review</span><input type="checkbox" id="review">
         <span class="opt-help">A second check on each answer. A reviewer asks this chat's model whether the answer is correct; a FAIL sends it back once. Only this chat.</span>
       </label>
       <label class="opt opt-sub" title="Model that checks each answer when review is on. Same as chat uses this chat's model.">
         <span>Reviewer</span><select id="reviewer"></select>
         <span class="opt-help">Model that checks each answer when review is on. Same as chat uses this chat's model.</span>
       </label>
-      <label class="opt" title="How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.">
+      <label class="opt" title="How hard the model thinks before answering. Empty means the default from Settings (or this folder). Only this chat.">
         <span>Thinking</span><select id="thinkingchat"></select>
-        <span class="opt-help">How hard the model thinks before answering. Empty means the default from Settings (or this workspace). Only this chat.</span>
+        <span class="opt-help">How hard the model thinks before answering. Empty means the default from Settings (or this folder). Only this chat.</span>
       </label>
-      <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
+      <label class="opt" title="Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Stop. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.">
         <span>Keep going</span><input type="checkbox" id="keepgoing" checked>
-        <span class="opt-help">Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Abort. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.</span>
+        <span class="opt-help">Keep working after an answer until the model ends with DONE. On by default (1 extra round); turn it off here if you do not want it. Stops at the limit, when you send a message, or on Stop. Only this chat. Rounds that stop at Max tool rounds share this same limit after a progress check.</span>
       </label>
       <label class="opt opt-sub" title="Most extra rounds per request when Keep going is on, including rounds resumed after Max tool rounds. Default 1 round.">
         <span>Extra rounds</span>

@@ -43,7 +43,7 @@ export function modelChipText(model, thinking) {
 	const level = thinking && typeof thinking === "object" ? thinking.level : null;
 	if (typeof level === "string" && level) return `${modelId} · ${level}`;
 	const globalLevel = thinking && typeof thinking === "object" ? thinking.global : null;
-	return `${modelId} · Global (${globalLevel ?? "off"})`;
+	return `${modelId} · Use global (${globalLevel ?? "off"})`;
 }
 
 /** Elapsed working time: "m:ss" under an hour, "h:mm:ss" at or over it, floored to whole seconds. Anything unusable is "0:00". */
