@@ -133,6 +133,14 @@ test("bad and unknown folders are refused", async () => {
 test("delete with re-auth deletes files, hides chats and drops saved state", { skip: SKIP_SANDBOX }, async () => {
 	const unlocked = await ask({ type: "secrets-reauth", token: TOKEN }, "secrets");
 	assert.equal(unlocked.reauthed, true);
+	// Bug H setup: a live chat outside the folder (its activity stamp must survive), and the notes
+	// chat's id (its activity entry must be pruned by the folder delete).
+	const other = await ask({ type: "new" }, "open");
+	const otherId = String(other.conversationId);
+	const beforeList = await ask({ type: "list" }, "chats");
+	const notesChat = (beforeList.chats as { id: number; folder: string }[]).find((c) => c.folder === "notes");
+	assert.ok(notesChat, "a chat in notes exists before the delete");
+	const notesId = String(notesChat.id);
 	const reply = await ask({ type: "folder-delete", folder: "notes" }, "folder-deleted");
 	assert.equal(reply.folder, "notes");
 	assert.equal(existsSync(join(workspace, "notes")), false, "runner folder gone");
@@ -143,6 +151,12 @@ test("delete with re-auth deletes files, hides chats and drops saved state", { s
 	if (existsSync(chatFoldersPath)) assert.equal(readFileSync(chatFoldersPath, "utf8").includes("notes"), false);
 	const workspaceConfigsPath = join(dataDir, "workspace-configs.json");
 	if (existsSync(workspaceConfigsPath)) assert.equal(readFileSync(workspaceConfigsPath, "utf8").includes("notes"), false);
+	// Bug H: the folder delete prunes the deleted chat's chat-activity entry and keeps a live one's.
+	const activityPath = join(dataDir, "chat-activity.json");
+	assert.equal(existsSync(activityPath), true, "chat-activity.json exists after the folder-delete prune");
+	const activity = JSON.parse(readFileSync(activityPath, "utf8")) as Record<string, unknown>;
+	assert.equal(activity[notesId], undefined, "the deleted folder chat's activity entry is pruned");
+	assert.equal(typeof activity[otherId], "number", "a live chat's activity entry survives the folder delete");
 });
 
 test("a runner failure leaves saved state unchanged", async () => {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadChatActivity, saveChatActivity, stampChatActivity } from "../src/chat-activity.ts";
+import { loadChatActivity, pruneChatActivity, removeChatActivity, saveChatActivity, stampChatActivity } from "../src/chat-activity.ts";
 
 test("chat activity round-trips through DATA_DIR/chat-activity.json (Card 4D)", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-chat-activity-"));
@@ -26,6 +26,27 @@ test("a corrupt or odd-shaped activity file loads as {} / keeps only finite numb
 	assert.deepEqual(loadChatActivity(dir), {});
 	writeFileSync(join(dir, "chat-activity.json"), JSON.stringify({ "1": 42, "2": "later", "3": null, "4": 1.5 }));
 	assert.deepEqual(loadChatActivity(dir), { "1": 42, "4": 1.5 });
+});
+
+test("removeChatActivity drops only the given ids, in place, and reports whether it changed (bug H)", () => {
+	const map: Record<string, number> = { "2": 100, "7": 200, "9": 300 };
+	assert.equal(removeChatActivity(map, new Set(["7"])), true);
+	assert.deepEqual(map, { "2": 100, "9": 300 }, "only the deleted chat's entry goes; live chats keep theirs");
+	assert.equal(removeChatActivity(map, [2]), true, "numeric ids are stringified like stampChatActivity");
+	assert.deepEqual(map, { "9": 300 });
+	assert.equal(removeChatActivity(map, new Set(["999"])), false, "no unknown id removed -> not changed");
+	assert.equal(removeChatActivity(map, []), false);
+	assert.deepEqual(map, { "9": 300 });
+});
+
+test("pruneChatActivity drops unknown ids, keeps known ones, and reports whether it changed (bug H)", () => {
+	const map: Record<string, number> = { "2": 100, "7": 200, "9": 300 };
+	assert.equal(pruneChatActivity(map, new Set(["2", "9"])), true);
+	assert.deepEqual(map, { "2": 100, "9": 300 }, "the unknown id is dropped, known ids kept");
+	assert.equal(pruneChatActivity(map, new Set(["2", "9", "12"])), false, "everything left is known -> not changed");
+	assert.deepEqual(map, { "2": 100, "9": 300 });
+	assert.equal(pruneChatActivity(map, new Set<string>()), true, "empty known set drops every entry");
+	assert.deepEqual(map, {});
 });
 
 test("stampChatActivity sets the id with the injectable clock (Card 4D)", () => {

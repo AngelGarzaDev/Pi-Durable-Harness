@@ -36,13 +36,13 @@ import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { effectivePushAllowed, foldersToMigrate, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
-import { loadSubagentParents, recordSubagentParent, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
+import { loadSubagentParents, pruneSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
 import { FOLDER_RE, WORKSPACE_ROOT, checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
 import { migrateFolderlessChats } from "./folder-migration.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
 import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
-import { loadChatActivity, saveChatActivity, stampChatActivity, type ChatActivity } from "./chat-activity.js";
+import { loadChatActivity, pruneChatActivity, removeChatActivity, saveChatActivity, stampChatActivity, type ChatActivity } from "./chat-activity.js";
 import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 import { planFolderDelete } from "./folder-delete.js";
 import { planFolderRename } from "./folder-rename.js";
@@ -679,6 +679,30 @@ let folderPins: string[] = loadFolderPins(config.dataDir);
 // Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
 // the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
 let chatActivity: ChatActivity = loadChatActivity(config.dataDir);
+// Bug H: one startup prune of both per-chat maps, anchored here (after openHarness ran above, so
+// no onChildCreated resume race) and fail-open. The keep-set is every known conversation id —
+// hidden and task-owned chats included — so only hard-gone ids drop. Saves only when changed.
+try {
+	const known = new Set((await allConversations()).map((r) => String(r.id)));
+	const activityChanged = pruneChatActivity(chatActivity, known);
+	const parentsChanged = pruneSubagentParents(subagentParents, known);
+	if (activityChanged) {
+		try {
+			saveChatActivity(config.dataDir, chatActivity);
+		} catch (error) {
+			console.error("chat activity prune save failed:", error);
+		}
+	}
+	if (parentsChanged) {
+		try {
+			saveSubagentParents(config.dataDir, subagentParents);
+		} catch (error) {
+			console.error("subagent parents prune save failed:", error);
+		}
+	}
+} catch (error) {
+	console.error("chat map startup prune failed:", error);
+}
 let activitySaveTimer: ReturnType<typeof setTimeout> | undefined;
 function saveActivity(): void {
 	if (activitySaveTimer) clearTimeout(activitySaveTimer);
@@ -1023,6 +1047,30 @@ function removeSchedulesFor(chatIds: Set<string>): void {
 	saveSchedules(config.dataDir, schedules);
 	broadcastSchedules();
 }
+// Bug H: drop the given chats' entries from both per-chat maps at delete time (chat delete +
+// folder delete), key-only: a surviving child keeps the entry that points at a soft-hidden
+// parent (see removeSubagentParents). Saves immediately, only for a map that changed, each in
+// its own try/catch so a save failure can never fail the delete; even then the pending debounced
+// activity save persists this same pruned in-memory map, so a removed id cannot resurrect.
+function pruneChatMapsFor(chatIds: Set<string>): void {
+	if (chatIds.size === 0) return;
+	const activityChanged = removeChatActivity(chatActivity, chatIds);
+	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
+	if (activityChanged) {
+		try {
+			saveChatActivity(config.dataDir, chatActivity);
+		} catch (error) {
+			console.error("chat activity save failed:", error);
+		}
+	}
+	if (parentsChanged) {
+		try {
+			saveSubagentParents(config.dataDir, subagentParents);
+		} catch (error) {
+			console.error("subagent parents save failed:", error);
+		}
+	}
+}
 // Submits a schedule's prompt into its chat. Busy chats queue it as a followUp (PLAN SE1). Returns the recorded outcome.
 async function submitSchedulePrompt(rec: ScheduleRecord, requestId: string): Promise<string> {
 	try {
@@ -1269,6 +1317,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveChatFolders(config.dataDir, chatFolders);
 				// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.
 				removeSchedulesFor(new Set([id]));
+				pruneChatMapsFor(new Set([String(id)]));
 				if (String(active.id) === id) {
 					const visible = (await allConversations()).map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
 					const next = nextVisibleChat(visible, id);
@@ -1454,6 +1503,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				delete voiceChats[folder];
 				saveVoiceChats();
 				removeSchedulesFor(new Set(plan.chatIds));
+				pruneChatMapsFor(new Set(plan.chatIds.map((chatId) => String(chatId))));
 				folderRules.set(folder, "");
 				folderRules.forgetLegacy(folder);
 				auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });

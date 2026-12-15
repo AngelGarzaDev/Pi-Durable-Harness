@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
@@ -124,6 +124,27 @@ test("deleting the open chat moves the socket to a visible chat", async () => {
 	assert.ok(list.chats.some((c: any) => c.id === landed.conversationId), "socket is on a visible chat");
 });
 
+test("deleting a chat prunes its chat-activity entry but keeps a live chat's (bug H)", async () => {
+	const live = await ask({ type: "new" }, "open");
+	const liveId = String(live.conversationId);
+	const doomed = await ask({ type: "new" }, "open");
+	const doomedId = String(doomed.conversationId);
+	assert.notEqual(doomedId, liveId);
+	await askChatsWithout({ type: "delete", conversationId: doomedId }, doomedId);
+	// The delete path saves the pruned map immediately; poll briefly in case the chats list read
+	// raced a broadcast, then pin the file contents.
+	let activity: Record<string, unknown> = {};
+	for (let i = 0; i < 50; i++) {
+		activity = existsSync(join(dataDir, "chat-activity.json")) ? JSON.parse(readFileSync(join(dataDir, "chat-activity.json"), "utf8")) : {};
+		if (!(doomedId in activity)) break;
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	assert.equal(activity[doomedId], undefined, "deleted chat's activity entry is pruned from chat-activity.json");
+	assert.equal(typeof activity[liveId], "number", "a live chat's activity entry survives the delete");
+	// Cleanup: delete the live chat too, leaving only the main chat for the tests below.
+	await askChatsWithout({ type: "delete", conversationId: liveId }, liveId);
+});
+
 test("hidden chats stay hidden after a restart", async () => {
 	const before = await ask({ type: "list" }, "chats");
 	const hidden = JSON.parse(readFileSync(join(dataDir, "hidden-chats.json"), "utf8")) as string[];
@@ -137,4 +158,49 @@ test("hidden chats stay hidden after a restart", async () => {
 	const again = await ask({ type: "list" }, "chats");
 	assert.deepEqual(again.chats.map((c: any) => c.id), before.chats.map((c: any) => c.id));
 	for (const id of hidden) assert.equal(again.chats.some((c: any) => String(c.id) === id), false);
+});
+
+test("startup prune drops hard-gone ids but keeps hidden ones; deleting a hidden parent is key-only for subagent parents (bug H)", async () => {
+	const before = await ask({ type: "list" }, "chats");
+	const mainId = String(before.mainId);
+	const survivor = await ask({ type: "new" }, "open");
+	const survivorId = String(survivor.conversationId);
+	const hiddenId = String((JSON.parse(readFileSync(join(dataDir, "hidden-chats.json"), "utf8")) as string[]).at(-1));
+	assert.ok(hiddenId && hiddenId !== survivorId && hiddenId !== mainId, "a previously deleted (soft-hidden) chat id to seed with");
+	// Restart with both per-chat files seeded against ids that are known after the restart
+	// (the hidden parent is still a conversation record; only the bogus id is hard-gone).
+	ws.close();
+	child.kill();
+	await new Promise((r) => setTimeout(r, 300));
+	writeFileSync(join(dataDir, "subagent-parents.json"), JSON.stringify({
+		[hiddenId]: { role: "oracle", parentId: mainId },
+		[survivorId]: { role: "researcher", parentId: hiddenId },
+	}));
+	writeFileSync(join(dataDir, "chat-activity.json"), JSON.stringify({ [hiddenId]: 111, [survivorId]: 222, "999999": 333 }));
+	messages = [];
+	child = await start();
+	await connect();
+	const after = await ask({ type: "list" }, "chats");
+	assert.ok(after.chats.some((c: any) => String(c.id) === survivorId), "survivor chat is visible after the restart");
+	const readJson = (name: string): Record<string, any> => JSON.parse(readFileSync(join(dataDir, name), "utf8"));
+	let activity = readJson("chat-activity.json");
+	assert.equal(activity["999999"], undefined, "startup prune drops the hard-gone id from chat-activity.json");
+	assert.equal(activity[hiddenId], 111, "startup prune keeps a hidden (but still existing) chat's activity entry");
+	assert.equal(activity[survivorId], 222);
+	let parents = readJson("subagent-parents.json");
+	assert.deepEqual(parents[hiddenId], { role: "oracle", parentId: mainId }, "startup prune keeps the hidden parent's own entry");
+	assert.deepEqual(parents[survivorId], { role: "researcher", parentId: hiddenId });
+	// Deleting the hidden parent must be KEY-ONLY: its own entries go from both files, but the
+	// surviving child's subagent entry (parentId = the deleted chat) stays intact.
+	await askChatsWithout({ type: "delete", conversationId: hiddenId }, hiddenId);
+	for (let i = 0; i < 50; i++) {
+		parents = readJson("subagent-parents.json");
+		activity = readJson("chat-activity.json");
+		if (!(hiddenId in parents) && !(hiddenId in activity)) break;
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	assert.equal(parents[hiddenId], undefined, "deleted chat's own subagent-parents key is gone");
+	assert.deepEqual(parents[survivorId], { role: "researcher", parentId: hiddenId }, "key-only: the surviving child's entry still points at the soft-hidden parent");
+	assert.equal(activity[hiddenId], undefined, "deleted chat's activity entry is gone");
+	assert.equal(typeof activity[survivorId], "number", "survivor's activity entry remains");
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadSubagentParents, recordSubagentParent, saveSubagentParents, type SubagentParents } from "../src/subagent-parents.ts";
+import { loadSubagentParents, pruneSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents, type SubagentParents } from "../src/subagent-parents.ts";
 
 function tempDir(): string {
 	return mkdtempSync(join(tmpdir(), "pdw-subagent-parents-"));
@@ -41,6 +41,36 @@ test("Card 4E wiring: open payload carries subagent, banner exists, and no instr
 			assert.doesNotMatch(readFileSync(f, "utf8"), /delegateRoleFromInstructions/, `${f}: role comes from the spawn edge, never instruction sniffing (Card 4E)`);
 		}
 	}
+});
+
+test("removeSubagentParents removes by key only and never cascades to children of a removed parent (bug H)", () => {
+	const parents: SubagentParents = {
+		"7": { role: "researcher", parentId: "2" },
+		"9": { role: "oracle", parentId: "7" },
+		"11": { role: "planner", parentId: "2" },
+	};
+	assert.equal(removeSubagentParents(parents, new Set(["7"])), true);
+	// Chat delete is a soft-hide: child 9 still exists and keeps its banner/link to the hidden parent 7.
+	assert.deepEqual(parents, {
+		"9": { role: "oracle", parentId: "7" },
+		"11": { role: "planner", parentId: "2" },
+	}, "the deleted parent's own key is gone, but its surviving child's entry is intact");
+	assert.equal(removeSubagentParents(parents, new Set(["999"])), false, "no unknown id removed -> not changed");
+	assert.equal(removeSubagentParents(parents, []), false);
+});
+
+test("pruneSubagentParents drops unknown children and unknown parents, keeps fully-known entries (bug H)", () => {
+	const parents: SubagentParents = {
+		"7": { role: "researcher", parentId: "2" },
+		"9": { role: "oracle", parentId: "404" },
+		"11": { role: "planner", parentId: "2" },
+	};
+	// Known = every conversation id (hidden/task-owned included); 404 is hard-gone and 11 is unknown here.
+	assert.equal(pruneSubagentParents(parents, new Set(["2", "7", "9"])), true);
+	assert.deepEqual(parents, { "7": { role: "researcher", parentId: "2" } }, "unknown child 11 and unknown-parent entry 9 are dropped, the fully-known entry stays");
+	assert.equal(pruneSubagentParents(parents, new Set(["2", "7"])), false, "everything left is known -> not changed");
+	assert.equal(pruneSubagentParents(parents, new Set<string>()), true, "empty known set drops every entry");
+	assert.deepEqual(parents, {});
 });
 
 test("recordSubagentParent overwrites the same child with the latest spawn", () => {
