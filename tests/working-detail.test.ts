@@ -134,6 +134,24 @@ test("callId not a string: null", () => {
 	assert.equal(workingLabel(liveDocs([slot(7, "bash")])), "Working… running bash");
 });
 
+test("codemode active with a running nested tool: the detail names the nested tool", () => {
+	const entries = [assistantEntry(toolCall("c1", "codemode", { code: "await tools.bash({command:\"ls\"})" }))];
+	const nested = [{ callId: "c1/c1", parentCallId: "c1", name: "bash", status: "running", arguments: { command: "ls" } }];
+	const detail = workingToolDetail(liveDocs([slot("c1", "codemode")], { nestedTools: nested }), entries);
+	assert.equal(detail?.name, "codemode");
+	assert.match(detail?.text ?? "", /Running nested tool: bash/);
+	assert.match(detail?.text ?? "", /tools\.bash/);
+	// Codemode active without a running nested slot: existing behaviour (arguments JSON only).
+	const plain = workingToolDetail(liveDocs([slot("c1", "codemode")]), entries);
+	assert.doesNotMatch(plain?.text ?? "", /Running nested tool/);
+	assert.equal(plain?.text, JSON.stringify({ code: "await tools.bash({command:\"ls\"})" }, null, 2));
+	const doneNested = workingToolDetail(liveDocs([slot("c1", "codemode")], { nestedTools: [{ name: "bash", status: "done" }] }), entries);
+	assert.doesNotMatch(doneNested?.text ?? "", /Running nested tool/);
+	// Non-codemode active tool ignores nestedTools entirely.
+	const bashEntries = [assistantEntry(toolCall("c1", "bash", { command: "ls" }))];
+	assert.equal(workingToolDetail(liveDocs([slot("c1", "bash")], { nestedTools: nested }), bashEntries)?.text, "ls");
+});
+
 test("wiring: both view sends carry workingDetail, and workingLabel is still sent", () => {
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 	const detailCount = server.split("workingDetail: workingToolDetail(").length - 1;

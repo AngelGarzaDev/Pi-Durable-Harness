@@ -7,6 +7,10 @@ type LiveDoc = {
 	run?: { afterRun?: unknown; yield?: unknown } | null;
 	generation?: { retry?: unknown; deferred?: unknown; message?: unknown } | null;
 	tools?: Array<{ name?: unknown; status?: unknown; callId?: unknown }> | null;
+	// pi.live.nestedTools (pi-durable LiveState): slots of calls a running tool made through
+	// executeTool(), in creation order. A codemode script's calls land here, with parentCallId
+	// linking a nested slot to the top-level call that made it.
+	nestedTools?: Array<{ name?: unknown; status?: unknown; callId?: unknown; parentCallId?: unknown }> | null;
 	compactions?: unknown[] | null;
 };
 
@@ -24,6 +28,26 @@ function activeTool(doc: LiveDoc): NonNullable<LiveDoc["tools"]>[number] | null 
 	return (Array.isArray(doc.tools) ? doc.tools : []).find(
 		(t) => ["pending", "running", "sleeping", "waiting"].includes(String(t?.status)),
 	) ?? null;
+}
+
+/**
+ * The running nested tool under the active codemode call, if any: the first running nestedTools
+ * slot (preferring one whose parentCallId / callId prefix ties it to the active call when the
+ * slot carries that link). Null for a non-codemode active tool, so other chats are unchanged.
+ */
+function runningNestedTool(doc: LiveDoc, active: NonNullable<LiveDoc["tools"]>[number]): NonNullable<LiveDoc["nestedTools"]>[number] | null {
+	if (active.name !== "codemode") return null;
+	const running = (Array.isArray(doc.nestedTools) ? doc.nestedTools : []).filter(
+		(t) => t?.status === "running" && typeof t.name === "string" && t.name !== "",
+	);
+	if (running.length === 0) return null;
+	if (typeof active.callId === "string" && active.callId !== "") {
+		const tied = running.find(
+			(t) => t.parentCallId === active.callId || (typeof t.callId === "string" && t.callId.startsWith(`${active.callId}/`)),
+		);
+		if (tied) return tied;
+	}
+	return running[0] ?? null;
 }
 
 /** True while a run (or a live compaction) is in progress. */
@@ -44,9 +68,11 @@ export function workingLabel(docs: Record<string, unknown> | undefined): string 
 	if (doc.run) {
 		const active = activeTool(doc);
 		if (active && typeof active.name === "string" && active.name) {
+			const nested = runningNestedTool(doc, active);
+			const nestedSuffix = nested && typeof nested.name === "string" ? ` · ${nested.name}` : "";
 			return active.status === "sleeping" || active.status === "waiting"
-				? `Working… waiting on ${active.name}`
-				: `Working… running ${active.name}`;
+				? `Working… waiting on ${active.name}${nestedSuffix}`
+				: `Working… running ${active.name}${nestedSuffix}`;
 		}
 		const gen = doc.generation;
 		if (gen?.retry) return "Working… retrying after an error";
@@ -133,6 +159,8 @@ export function workingToolDetail(
 	} else {
 		text = JSON.stringify(args ?? {}, null, 2);
 	}
+	const nested = runningNestedTool(doc, tool);
+	if (nested && typeof nested.name === "string") text = `Running nested tool: ${nested.name}\n${text}`;
 
 	const points = Array.from(text);
 	const truncated = points.length > DETAIL_MAX_CODE_POINTS;
