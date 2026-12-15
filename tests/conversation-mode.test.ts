@@ -10,6 +10,7 @@ import { join } from "node:path";
 const html = readFileSync(join(import.meta.dirname, "..", "public", "index.html"), "utf8");
 const css = readFileSync(join(import.meta.dirname, "..", "public", "app.css"), "utf8");
 const src = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
+const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8");
 
 function fnBody(name: string): string {
 	const start = src.indexOf(`function ${name}(`);
@@ -47,15 +48,19 @@ test("the #convo CSS gate needs both voice services; the old #mic gate rule is g
 	assert.doesNotMatch(css, /#mic\b/, "no #mic rule remains in app.css");
 });
 
-test("convoBtn.onclick order: micStop stop-first, then speaking barge-in, then convoOn exit, then the unlock+listen entry", () => {
+// FLIP (Conversation STOP trap): a recording tap now exits/discards via exitConversation instead of
+// sending the turn via a bare micStop() return; VAD/60s direct micStop sends are unchanged (pinned below).
+test("convoBtn.onclick order: recording-exit first, then convoStarting cancel, then speaking barge-in, then convoOn exit, then the unlock+listen entry", () => {
 	const handler = segment("convoBtn.onclick = async () => {", "\nfunction refreshConvoBtn()");
-	assert.match(handler, /convoBtn\.onclick\s*=\s*async\s*\(\)\s*=>\s*\{\s*if\s*\(micStop\)\s+return\s+micStop\(\);/, "micStop returns as the toggle's literal first statement");
-	const stopAt = handler.indexOf("if (micStop) return micStop();");
+	assert.match(handler, /convoBtn\.onclick\s*=\s*async\s*\(\)\s*=>\s*\{\s*if\s*\(micStop\)\s*\{\s*exitConversation\("Conversation stopped: the current recording was discarded\."\);\s*return;\s*\}/, "a recording tap exits/discards as the toggle's literal first statement");
+	assert.doesNotMatch(handler, /if \(micStop\) return micStop\(\);/, "a recording tap no longer sends the turn via a bare micStop() return");
+	const stopAt = handler.indexOf('if (micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }');
+	const cancelAt = handler.indexOf("if (convoStarting) { convoGen++; return; }");
 	const speakAt = handler.indexOf('convoPhase === "speaking"');
 	const exitAt = handler.indexOf("if (convoOn) { exitConversation(); return; }");
 	const unlockAt = handler.indexOf("unlockAudio();");
 	const entryListenAt = handler.indexOf("startListening()", unlockAt);
-	assert.ok(stopAt >= 0 && speakAt > stopAt && exitAt > speakAt && unlockAt > exitAt && entryListenAt > unlockAt, "micStop, then barge-in, then exit, then unlockAudio() before the entry startListening()");
+	assert.ok(stopAt >= 0 && cancelAt > stopAt && speakAt > cancelAt && exitAt > speakAt && unlockAt > exitAt && entryListenAt > unlockAt, "recording-exit, then convoStarting cancel, then barge-in, then exit, then unlockAudio() before the entry startListening()");
 	const barge = handler.slice(speakAt, exitAt);
 	assert.match(barge, /convoGen\+\+;/, "barge-in bumps convoGen to invalidate the playback continuation");
 	assert.match(barge, /stopSpeech\(\);/, "barge-in stops the current speech");
@@ -179,7 +184,7 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	const handler = segment("convoBtn.onclick = async () => {", "\nfunction refreshConvoBtn()");
 	const cancelAt = handler.indexOf("if (convoStarting) { convoGen++; return; }");
 	const speakAt = handler.indexOf('convoPhase === "speaking"');
-	assert.ok(cancelAt > handler.indexOf("if (micStop) return micStop();") && speakAt > cancelAt, "a click during the permission prompt cancels the pending entry (gen bump) instead of being ignored");
+	assert.ok(cancelAt > handler.indexOf('if (micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }') && speakAt > cancelAt, "a click during the permission prompt cancels the pending entry (gen bump, after the recording-exit branch) instead of being ignored");
 	const start = segment("async function startListening() {", "convoBtn.onclick = async () => {");
 	assert.doesNotMatch(start, /classList\.contains\("busy"\)/, "the busy guard is scoped to the entry click, not shared startListening (advance/barge-in/re-listen must not exit on a queued follow-up)");
 	const handlerBusyAt = handler.indexOf('document.body.classList.contains("busy")');
@@ -257,8 +262,8 @@ test("startListening constraints, OverconstrainedError fallback once, other erro
 // Card 2: hands-free endpointing. The VAD poll starts after rec.start(), computes RMS from a
 // 1024-point AnalyserNode every VAD_POLL_MS, never counts a non-running AudioContext toward an
 // endpoint, endpoints only through the existing micStop(), and cleans up exactly once via stopVad
-// from both micStop and rec.onstop. Manual Stop (the toggle's first statement) and the 60s cap are
-// unchanged.
+// from both micStop and rec.onstop. The button's recording tap now exits/discards instead of sending,
+// while VAD endpointing and the 60s cap still send via direct micStop() calls, unchanged.
 test("startListening VAD poll wiring: start after rec.start(), suspended never counts, endpoint via micStop, exactly-once cleanup in both stop paths", () => {
 	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
 	// FLIP (chunked player, Card 3): splitSpeechChunks joined the same voice-view import; the VAD pins are unchanged.
@@ -275,7 +280,7 @@ test("startListening VAD poll wiring: start after rec.start(), suspended never c
 	assert.match(body, /vadAnalyser\.getFloatTimeDomainData\(samples\);/, "each tick reads float time-domain samples");
 	assert.match(body, /const rms = Math\.sqrt\(sum \/ samples\.length\);/, "each tick computes RMS over the samples");
 	assert.match(body, /const step = vadStep\(vadState, rms, VAD_POLL_MS\);[\s\S]*?vadState = step\.state;/, "each tick feeds vadStep and keeps its returned state");
-	assert.match(body, /if \(step\.endpoint\) micStop\(\);/, "an endpoint stops through the existing micStop(), exactly like a manual stop");
+	assert.match(body, /if \(step\.endpoint\) micStop\(\);/, "an endpoint stops through the existing micStop() directly, so VAD silence still sends (unlike the button's recording tap, which now exits/discards)");
 	const runningAt = body.indexOf('vadCtx.state !== "running"');
 	const floatAt = body.indexOf("vadAnalyser.getFloatTimeDomainData(samples);");
 	const vadStepAt = body.indexOf("vadStep(vadState, rms, VAD_POLL_MS)");
@@ -392,4 +397,21 @@ test("Card 4 thinking strand: pendingAutoText regardless of step.speak, grace ar
 	const micGuardAt = listen.indexOf("if (micStop || convoStarting) return false;");
 	assert.ok(listenClearAt >= 0 && micGuardAt > listenClearAt, "startListening entry is a central grace clear point (before its guards)");
 	assert.match(listen, /clearConvoThinkingGrace\(\);[^\n]*\n\s*pendingAutoText = null;/, "startListening also drops recorded pending text so it can never be spoken over a later turn");
+});
+
+// FLIP (Conversation STOP trap): the recording face keeps its visible "Stop" text but its title now
+// says the conversation ends (the tap exits/discards) rather than that the recording is sent.
+test("refreshConvoBtn recording face: visible Stop text, title 'Stop conversation', no stop-and-send title anywhere", () => {
+	const refresh = fnBody("refreshConvoBtn");
+	assert.match(refresh, /else if \(micStop\) \{[\s\S]*?convoBtn\.textContent = "Stop";[\s\S]*?convoBtn\.title = "Stop conversation";/, "the recording block keeps visible Stop text with the Stop conversation title");
+	assert.doesNotMatch(src, /Stop recording and send/, "the old stop-and-send recording title is gone from app.js");
+});
+
+// FLIP (Conversation STOP trap): the README voice section no longer claims replies are read only up to
+// 4,000 characters (long replies are now spoken in chunks), and it describes the hands-free loop.
+test("README voice section: no stale 4,000-character claim, pause-to-send, and Stop discards the recording", () => {
+	assert.doesNotMatch(readme, /only up to \*\*4,000 characters\*\*/, "the stale only-up-to-4,000-characters claim is gone from the README");
+	assert.match(readme, /long replies in chunks/i, "the README says long replies are spoken in chunks");
+	assert.match(readme, /pause/i, "the README describes pausing to send");
+	assert.match(readme, /discard/i, "the README says Stop discards the current recording");
 });
