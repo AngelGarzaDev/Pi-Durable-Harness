@@ -23,6 +23,7 @@ import { BillionContextSettings } from "./billion-context/settings.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { ChatStateStore } from "./chat-state.js";
 import { closeSharedChatStateBackend, sharedChatStateBackend } from "./chat-state-shared.js";
+import { retireChatStateLegacy } from "./chat-state-retire.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
@@ -174,6 +175,12 @@ const backend = sharedChatStateBackend(config.dataDir);
 // (folderless chats become chat-<id>), per-chat internet overrides fold into folder settings, and legacy
 // root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
 const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir, backend });
+// Arch B6: retire legacy chat-state files once, env-gated (see below),
+// after folder-migration (which raw-reads chat-folders.json) and before the folder load.
+// Called unconditionally every boot: retire returns "off" when disabled, and the
+// resume-after-crash path (retired meta present) must run even with the flag unset.
+const result = retireChatStateLegacy(config.dataDir, backend, { enabled: process.env.PDW_RETIRE_CHAT_STATE_LEGACY === "1" });
+if (result.status !== "off") console.log(`chat-state-retire: ${result.status}`, result.reasons ?? "");
 // The app container has no workspace mount, so the migration's directory moves cannot land here in
 // deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
 // pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
