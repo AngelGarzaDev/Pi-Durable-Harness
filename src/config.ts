@@ -31,11 +31,14 @@ export interface Config {
 	gitRemoteUrl: string;
 	// audio.cpp servers for voice (speech to text, text to speech). AUDIO_URL is the legacy single
 	// address for both services; AUDIO_TTS_URL/AUDIO_STT_URL set each service separately. Empty = off.
+	// AUDIO_TTS_EMOTION is the default chatterbox-turbo emotion tag (a bare allowlist name such as "happy";
+	// empty = no tag); a saved GUI value wins over it (see src/audio-settings.ts).
 	audioUrl: string;
 	audioTtsUrl: string;
 	audioSttUrl: string;
 	audioSttModel: string;
 	audioTtsModel: string;
+	audioTtsEmotion: string;
 }
 
 // One whitespace-free token, else the fallback (a version/SHA with spaces is a misconfiguration, not data).
@@ -161,6 +164,7 @@ export function loadConfig(env = process.env): Config {
 		audioSttUrl: env.AUDIO_STT_URL ?? "",
 		audioSttModel: env.AUDIO_STT_MODEL ?? "citrinet-asr",
 		audioTtsModel: env.AUDIO_TTS_MODEL ?? "chatterbox-turbo",
+		audioTtsEmotion: (env.AUDIO_TTS_EMOTION ?? "").trim(),
 	};
 }
 

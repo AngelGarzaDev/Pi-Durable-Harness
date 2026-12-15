@@ -1,11 +1,60 @@
 // Browser voice helpers (public/voice-view.js): text cleaned for speech, auto-read decisions, WAV encoding.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoReadStep, cleanForSpeech, encodeWav, splitSpeechChunks, vadStep, VAD_RMS_THRESHOLD, VAD_ARM_MS, VAD_SILENCE_MS, VAD_POLL_MS } from "../public/voice-view.js";
+import { applyEmotionTag, autoReadStep, cleanForSpeech, EMOTION_TAGS, encodeWav, speechCacheKey, splitSpeechChunks, stripEmotionTags, vadStep, VAD_RMS_THRESHOLD, VAD_ARM_MS, VAD_SILENCE_MS, VAD_POLL_MS } from "../public/voice-view.js";
 
 test("cleanForSpeech drops code blocks and markdown marks", () => {
 	assert.equal(cleanForSpeech("Run **this**:\n```bash\nrm -rf /\n```\n- `ok`  # Title"), "Run this: code omitted - ok Title");
 	assert.equal(cleanForSpeech(undefined as unknown as string), "");
+});
+
+test("EMOTION_TAGS is the chatterbox-turbo allowlist (bare names, no brackets)", () => {
+	assert.deepEqual(EMOTION_TAGS, [
+		"advertisement", "angry", "chuckle", "clear throat", "cough", "crying", "dramatic", "fear", "gasp",
+		"groan", "happy", "laugh", "narration", "sarcastic", "shush", "sigh", "sniff", "surprised", "whispering",
+	]);
+});
+
+test("stripEmotionTags removes allowlisted tags case-insensitively and leaves unknown brackets alone", () => {
+	// Only the tag text is removed: the spaces that surrounded it stay (cleanForSpeech normalises them).
+	assert.equal(stripEmotionTags("[happy] Hello [sigh] world [1] [unknown] [HAPPY] again [clear throat] ok"), " Hello  world [1] [unknown]  again  ok");
+	assert.equal(stripEmotionTags("[clear  throat] Hello [ happy ] world"), " Hello  world", "whitespace variants of a known tag are stripped too");
+	assert.equal(stripEmotionTags("[1] [note 2] plain"), "[1] [note 2] plain");
+	assert.equal(stripEmotionTags(""), "");
+	assert.equal(stripEmotionTags(undefined as unknown as string), "");
+	for (const tag of EMOTION_TAGS) assert.equal(stripEmotionTags(`a[${tag.toUpperCase()}]b`), "ab", `strips [${tag}] in any case`);
+});
+
+test("applyEmotionTag prefixes once, replaces a leading tag, and no-ops for empty or unknown tags", () => {
+	assert.equal(applyEmotionTag("Hello", "happy"), "[happy] Hello");
+	assert.equal(applyEmotionTag("  Hello  ", "happy"), "[happy] Hello");
+	assert.equal(applyEmotionTag("Hello", "HAPPY"), "[happy] Hello", "the tag is canonicalised to its allowlist spelling");
+	assert.equal(applyEmotionTag("Hello", ""), "Hello");
+	assert.equal(applyEmotionTag("Hello", "bogus"), "Hello");
+	assert.equal(applyEmotionTag("Hello", "[happy]"), "Hello", "brackets are not part of the bare tag name");
+	assert.equal(applyEmotionTag("", "happy"), "", "never sends a bare tag with no speech");
+	assert.equal(applyEmotionTag("[happy] Hello", "happy"), "[happy] Hello", "no double-prefix for the same tag");
+	assert.equal(applyEmotionTag(applyEmotionTag("Hello", "happy"), "happy"), "[happy] Hello");
+	assert.equal(applyEmotionTag("[happy] Hello", "angry"), "[angry] Hello", "a different leading tag is replaced, not stacked");
+	assert.equal(applyEmotionTag("[clear throat] Hello", "clear throat"), "[clear throat] Hello");
+	assert.equal(applyEmotionTag("Hello ", ""), "Hello ", "no tag returns the text untrimmed, so an unset style is a byte-identical chunk");
+	assert.equal(applyEmotionTag("[happy][sigh] Hello", "angry"), "[angry] Hello", "all leading tags are replaced, not just the first");
+});
+
+test("cleanForSpeech never speaks an assistant-authored allowlisted tag, but keeps unknown brackets", () => {
+	assert.equal(cleanForSpeech("[happy] Hello **world** [sigh]"), "Hello world");
+	assert.equal(cleanForSpeech("[CLEAR THROAT] Hello"), "Hello");
+	assert.equal(cleanForSpeech("[clear  throat] Hello [ happy ] world"), "Hello world");
+	assert.equal(cleanForSpeech("[1] Hello"), "[1] Hello");
+});
+
+test("speechCacheKey separates tags (and unknown tags key like no tag)", () => {
+	assert.equal(speechCacheKey("Hello", "happy"), speechCacheKey("Hello", "happy"));
+	assert.equal(speechCacheKey("Hello", "HAPPY"), speechCacheKey("Hello", "happy"));
+	assert.notEqual(speechCacheKey("Hello", "happy"), speechCacheKey("Hello", "angry"));
+	assert.notEqual(speechCacheKey("Hello", "happy"), speechCacheKey("Hello", ""));
+	assert.equal(speechCacheKey("Hello", "bogus"), speechCacheKey("Hello", ""));
+	assert.notEqual(speechCacheKey("Hello", ""), speechCacheKey("Other", ""));
 });
 
 test("splitSpeechChunks: empty and whitespace-only input gives no chunks; short text is one chunk", () => {

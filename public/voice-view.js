@@ -1,9 +1,67 @@
 // Voice helpers for the browser: text prepared for speech, the auto-read decision, and WAV encoding for recorded
 // clips. Pure functions, so tests can load this file without a browser (see tests/voice-view.test.ts).
 
-// Text to read aloud. Code blocks are replaced by a short note; markdown marks are dropped.
+// The bare emotion tag names chatterbox-turbo understands inline in the speech text (the server consumes a
+// bracketed tag such as [happy] and never speaks it). Same 19 names as TTS_EMOTION_TAGS on the server.
+export const EMOTION_TAGS = [
+	"advertisement",
+	"angry",
+	"chuckle",
+	"clear throat",
+	"cough",
+	"crying",
+	"dramatic",
+	"fear",
+	"gasp",
+	"groan",
+	"happy",
+	"laugh",
+	"narration",
+	"sarcastic",
+	"shush",
+	"sigh",
+	"sniff",
+	"surprised",
+	"whispering",
+];
+const EMOTION_TAG_PATTERN = EMOTION_TAGS.map((tag) => tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+")).join("|");
+const EMOTION_TAG_RE = new RegExp(`\\[\\s*(${EMOTION_TAG_PATTERN})\\s*\\]`, "gi");
+const LEADING_EMOTION_TAG_RE = new RegExp(`^\\s*(?:\\[\\s*(?:${EMOTION_TAG_PATTERN})\\s*\\]\\s*)+`, "i");
+
+function canonicalEmotionTag(tag) {
+	const value = String(tag ?? "").trim().toLowerCase();
+	return EMOTION_TAGS.includes(value) ? value : "";
+}
+
+// Remove allowlisted [tag] occurrences (case-insensitive), leaving unknown brackets such as [1] untouched.
+// Only the tag itself is removed; surrounding whitespace is left for cleanForSpeech to normalise.
+export function stripEmotionTags(text) {
+	return String(text ?? "").replace(EMOTION_TAG_RE, "");
+}
+
+// Prefix text with its emotion tag, returning "[tag] text" trimmed. An empty or unknown tag is a no-op
+// (the text is returned exactly as given, so an unset style sends a byte-identical chunk), as is empty
+// text. Leading allowlisted tags are replaced rather than stacked, so applying a tag twice (or switching
+// tags) never double-prefixes.
+export function applyEmotionTag(text, tag) {
+	const canonical = canonicalEmotionTag(tag);
+	if (!canonical) return String(text ?? "");
+	const cleanText = String(text ?? "").trim();
+	if (!cleanText) return cleanText;
+	const body = cleanText.replace(LEADING_EMOTION_TAG_RE, "").trim();
+	return body ? `[${canonical}] ${body}` : "";
+}
+
+// Replay-cache key for a piece of speech text under an emotion tag: the same text under different tags
+// keys differently (and an unknown tag keys like no tag), so wrong-emotion audio is never replayed.
+export function speechCacheKey(text, tag) {
+	return JSON.stringify([canonicalEmotionTag(tag), String(text ?? "")]);
+}
+
+// Text to read aloud. Code blocks are replaced by a short note; markdown marks are dropped, as are any
+// allowlisted [emotion] tags in the reply itself (they are for the speech server, never to be spoken).
 export function cleanForSpeech(text) {
-	return String(text ?? "")
+	return stripEmotionTags(String(text ?? ""))
 		.replace(/```[\s\S]*?```/g, " code omitted ")
 		.replace(/[*_`#>|]/g, "")
 		.replace(/\s+/g, " ")
