@@ -91,6 +91,8 @@ body.chats-rail #chatsplit { display: none; }
 body.chats-rail #brandname, body.chats-rail #chatsearch, body.chats-rail #newfolder, body.chats-rail #new, body.chats-rail #newmsg, body.chats-rail #notifybar, body.chats-rail #sideversion { display: none; }
 body.chats-rail #brandrow { justify-content: center; }
 body.chats-rail #railbtn { margin-left: 0; }
+#railbtn svg, #railnew svg { width: var(--sp-4); height: var(--sp-4); flex: none; }
+body.chats-rail #railbtn svg { transform: rotate(180deg); }
 body.chats-rail #sidefoot { justify-content: center; }
 body.chats-rail #sidefoot #globalbtn span { display: none; }
 .rail-chat { position: relative; display: flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; margin: 0 auto .35rem; border-radius: var(--r-round); background: var(--surface-2); color: var(--text-dim); font-weight: 600; }

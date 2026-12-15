@@ -22,6 +22,7 @@ import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { createToastView, normalizeMessage } from "./toast-view.js";
 import { createConfirmAction } from "./confirm-view.js";
+import { ICONS } from "./icons-view.js";
 import { chatStatsText } from "./chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./steer-view.js";
 import { waitingCount, dockHeaderText } from "./dock-view.js";
@@ -1140,7 +1141,7 @@ function applyRail(on, save) {
 	railOn = on;
 	document.body.classList.toggle("chats-rail", on);
 	railBtn.setAttribute("aria-pressed", String(on));
-	railBtn.textContent = on ? "»" : "«";
+	railBtn.setAttribute("aria-label", on ? "Expand chats bar" : "Collapse chats bar");
 	railBtn.title = on ? "Expand chats bar" : "Collapse chats bar to a rail";
 	if (on) {
 		chatsEl.style.width = RAIL_WIDTH + "px";
@@ -1338,6 +1339,38 @@ function noteAttentionMap(next) {
 }
 // Chats without a real folder sit in server folders named chat-<digits>; label those groups "Unfiled" in the sidebar (display only).
 const folderLabel = (name) => /^chat-\d+$/.test(name) ? "Unfiled" : name;
+function iconSvg(name) {
+	const entry = ICONS[name];
+	const svgNs = "http://www.w3.org/2000/svg";
+	const svg = document.createElementNS(svgNs, "svg");
+	svg.setAttribute("viewBox", "0 0 24 24");
+	svg.setAttribute("width", "1em");
+	svg.setAttribute("height", "1em");
+	svg.setAttribute("aria-hidden", "true");
+	svg.setAttribute("focusable", "false");
+	if (entry.filled) {
+		svg.setAttribute("fill", "currentColor");
+	} else {
+		svg.setAttribute("fill", "none");
+		svg.setAttribute("stroke", "currentColor");
+		svg.setAttribute("stroke-width", "2");
+		svg.setAttribute("stroke-linecap", "round");
+		svg.setAttribute("stroke-linejoin", "round");
+	}
+	for (const d of entry.paths) {
+		const path = document.createElementNS(svgNs, "path");
+		path.setAttribute("d", d);
+		svg.append(path);
+	}
+	for (const c of entry.circles) {
+		const circle = document.createElementNS(svgNs, "circle");
+		circle.setAttribute("cx", String(c.cx));
+		circle.setAttribute("cy", String(c.cy));
+		circle.setAttribute("r", String(c.r));
+		svg.append(circle);
+	}
+	return svg;
+}
 function renderChats(chats, granted, pinned) {
 	if (chats) lastChats = chats;
 	if (granted) lastGranted = granted;
@@ -1488,11 +1521,11 @@ function renderChats(chats, granted, pinned) {
 				const gear = document.createElement("button");
 				gear.type = "button";
 				gear.className = "folder-plus folder-gear";
-				gear.textContent = "\u2699";
+				gear.append(iconSvg("gear"));
 				gear.title = "Settings for /workspace/" + group.folder;
 				gear.setAttribute("aria-label", "Settings for " + group.folder);
 				gear.onclick = () => openWorkspace(group.folder);
-				plus.textContent = "+";
+				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
 				plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
@@ -1504,17 +1537,7 @@ function renderChats(chats, granted, pinned) {
 				pin.type = "button";
 				pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
 				// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
-				const svgNs = "http://www.w3.org/2000/svg";
-				const svg = document.createElementNS(svgNs, "svg");
-				svg.setAttribute("viewBox", "0 0 24 24");
-				svg.setAttribute("aria-hidden", "true");
-				svg.setAttribute("focusable", "false");
-				for (const d of ["M8 3h8l-1.5 6 2.5 3H7l2.5-3z", "M12 12v9"]) {
-					const path = document.createElementNS(svgNs, "path");
-					path.setAttribute("d", d);
-					svg.append(path);
-				}
-				pin.append(svg);
+				pin.append(iconSvg("pin"));
 				pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
 				pin.setAttribute("aria-label", pin.title);
 				pin.setAttribute("aria-pressed", String(isPinned));
@@ -1526,7 +1549,7 @@ function renderChats(chats, granted, pinned) {
 				const more = document.createElement("button");
 				more.type = "button";
 				more.className = "folder-plus folder-more";
-				more.textContent = "\u22EF";
+				more.append(iconSvg("more"));
 				more.title = "Folder actions for " + group.folder;
 				more.setAttribute("aria-label", "Folder actions");
 				more.setAttribute("aria-haspopup", "menu");
@@ -1662,7 +1685,7 @@ function renderChats(chats, granted, pinned) {
 					const del = document.createElement("button");
 					del.type = "button";
 					del.className = "chat-del";
-					del.textContent = "\u00d7";
+					del.append(iconSvg("close"));
 					del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
 					del.setAttribute("aria-label", "Delete chat " + c.title);
 					del.onclick = async (e) => {

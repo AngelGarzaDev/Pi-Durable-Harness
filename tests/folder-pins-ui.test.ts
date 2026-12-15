@@ -36,7 +36,7 @@ test("Card 4C: the folder-row ⋯ menu wires the existing folder actions", () =>
 
 test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colour pin emoji", () => {
 	assert.doesNotMatch(js, /u\{1F4CC\}/);
-	assert.match(js, /pin\.append\(svg\)/);
+	assert.match(js, /pin\.append\(iconSvg\("pin"\)\)/);
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	assert.match(css, /#chats button\.folder-pin svg \{[^}]*stroke: currentColor/);
 	assert.match(css, /#chats button\.folder-pin\.on \{/);

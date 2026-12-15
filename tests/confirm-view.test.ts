@@ -323,7 +323,7 @@ test("source: the confirm dialog markup sits after the settings dialog, CSS disp
 	assert.ok(rules.some((r) => r[1] && /\bdisplay\s*:\s*flex/.test(r[2])), "display: flex applies only under #confirmdlg[open]");
 	assert.match(css, /#confirmdlg\[data-danger="true"\] #confirmok \{ background: var\(--error-bg\); color: var\(--error-fg\); border-color: var\(--stop-border\); \}/);
 
-	assert.ok(server.includes('"toast-view.js", "confirm-view.js"'), "confirm-view.js is appended at the END of PUBLIC_FILES");
+	assert.ok(server.includes('"confirm-view.js", "icons-view.js"'), "icons-view.js is appended at the END of PUBLIC_FILES");
 	assert.ok(!view.includes("innerHTML"), "confirm-view.js writes textContent only, never innerHTML");
 });
 
