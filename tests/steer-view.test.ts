@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, queuedSteerNowMessage, restoredComposerValue, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL } from "../public/steer-view.js";
+import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL, QUEUED_DELEGATE_HELD_LABEL } from "../public/steer-view.js";
 
 test("queuedLabel distinguishes steer from followUp and rejects unknown kinds", () => {
 	assert.equal(queuedLabel("steer"), QUEUED_STEER_LABEL);
@@ -68,6 +68,38 @@ test("queuedCards labels a delegate report distinctly and never gives it a Delet
 			{ label: QUEUED_STEER_LABEL, text: "truthy non-boolean tag ignored, id kept", kind: "steer", id: 33 },
 		],
 	);
+});
+
+// Bug E: a delegate report held behind an explicit Stop carries held:true (and the held label, since no
+// run is coming to receive it after a step) and no id; held on a user item or a non-boolean held is ignored.
+test("queuedCards marks only a held delegate report held, with the held label and no id", () => {
+	assert.equal(QUEUED_DELEGATE_HELD_LABEL, "Subagent response held — you stopped the run; deliver it when ready");
+	assert.deepEqual(
+		queuedCards([
+			{ kind: "steer", text: "held report", id: 41, delegateReport: true, held: true },
+			{ kind: "steer", text: "user held flag ignored", id: 42, held: true },
+			{ kind: "followUp", text: "non-boolean held ignored", delegateReport: true, held: "yes" },
+			{ kind: "followUp", text: "unheld delegate", delegateReport: true },
+		]),
+		[
+			{ label: QUEUED_DELEGATE_HELD_LABEL, text: "held report", kind: "steer", held: true },
+			{ label: QUEUED_STEER_LABEL, text: "user held flag ignored", kind: "steer", id: 42 },
+			{ label: QUEUED_DELEGATE_REPORT_LABEL, text: "non-boolean held ignored", kind: "followUp" },
+			{ label: QUEUED_DELEGATE_REPORT_LABEL, text: "unheld delegate", kind: "followUp" },
+		],
+	);
+});
+
+test("queuedDeliverNowMessage builds the chat-scoped queued-deliver-now message only for a held card", () => {
+	const held = queuedCards([{ kind: "steer", text: "held report", delegateReport: true, held: true }])[0];
+	assert.deepEqual(queuedDeliverNowMessage(held), { type: "queued-deliver-now" });
+	const unheld = queuedCards([{ kind: "followUp", text: "unheld delegate", delegateReport: true }])[0];
+	assert.equal(queuedDeliverNowMessage(unheld), null);
+	const user = queuedCards([{ kind: "steer", text: "ordinary", id: 43 }])[0];
+	assert.equal(queuedDeliverNowMessage(user), null);
+	assert.equal(queuedDeliverNowMessage(null), null);
+	assert.equal(queuedDeliverNowMessage(undefined), null);
+	assert.equal(queuedDeliverNowMessage({ held: "yes" }), null);
 });
 
 test("queuedCards carries a valid submission id through and drops invalid ones", () => {

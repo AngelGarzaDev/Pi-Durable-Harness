@@ -1,0 +1,128 @@
+// Bug E over the wire: the real app server (child process) over WebSocket. Pressing Stop
+// ({"type":"abort"}) persists an explicitStops marker for the open chat in settings.json, it
+// survives a server restart, and a queued-deliver-now with nothing held is a harmless no-op.
+// No model calls: nothing is ever submitted.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+
+const PORT = 19500 + Math.floor(Math.random() * 400);
+const BASE = `http://127.0.0.1:${PORT}`;
+const TOKEN = "e".repeat(40);
+let child: ChildProcess;
+let root = "";
+let dataDir = "";
+let ws: WebSocket;
+let messages: Record<string, any>[] = [];
+let rootId = "";
+
+function start(): Promise<ChildProcess> {
+	const proc = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+		cwd: join(import.meta.dirname, ".."),
+		env: {
+			...process.env, HOST: "127.0.0.1", PORT: String(PORT), DATA_DIR: dataDir,
+			ANTHROPIC_API_KEY_FILE: join(root, "key"), APP_TOKEN_FILE: join(root, "token"), RUNNER_TOKEN_FILE: join(root, "runner_token"), MASTER_KEY_FILE: join(root, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
+		},
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	return new Promise((resolve, reject) => {
+		let out = "";
+		proc.stdout!.on("data", (d) => { out += d; if (out.includes("listening")) resolve(proc); });
+		proc.stderr!.on("data", (d) => { out += d; });
+		proc.on("exit", () => reject(new Error("server exited: " + out)));
+	});
+}
+
+async function connect(): Promise<void> {
+	const r = await fetch(`${BASE}/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: TOKEN }), redirect: "manual" });
+	const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+	assert.ok(cookie, "login cookie");
+	ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { cookie, origin: BASE } });
+	await new Promise<void>((resolve, reject) => { ws.on("open", () => resolve()); ws.on("error", reject); });
+	ws.on("message", (d) => messages.push(JSON.parse(String(d))));
+}
+
+before(async () => {
+	root = mkdtempSync(join(tmpdir(), "pdw-explicit-stop-ws-"));
+	dataDir = join(root, "data");
+	writeFileSync(join(root, "key"), "sk-ant-test-not-real\n");
+	writeFileSync(join(root, "token"), TOKEN + "\n");
+	writeFileSync(join(root, "runner_token"), "r".repeat(48) + "\n");
+	writeFileSync(join(root, "master_key"), "ab".repeat(32) + "\n");
+	child = await start();
+	await connect();
+});
+
+after(() => { ws?.close(); child?.kill(); });
+
+// Waits for the first message of a type (from messages received so far, or the next ones), removing it from the queue.
+async function take(type: string, ms = 10_000): Promise<Record<string, any>> {
+	const end = Date.now() + ms;
+	while (Date.now() < end) {
+		const i = messages.findIndex((m) => m.type === type);
+		if (i >= 0) return messages.splice(i, 1)[0];
+		await new Promise((r) => setTimeout(r, 20));
+	}
+	throw new Error("no " + type);
+}
+
+// Sends one message and waits for the reply of the given type.
+// Drops messages already queued, so the reply read is the one to this request (the server also pushes unrelated lists).
+async function ask(payload: Record<string, unknown>, type: string): Promise<Record<string, any>> {
+	messages = [];
+	ws.send(JSON.stringify(payload));
+	return take(type);
+}
+
+const readSettings = (): Record<string, any> =>
+	existsSync(join(dataDir, "settings.json")) ? (JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as Record<string, any>) : {};
+
+// Polls settings.json until the open chat's explicitStops marker reads true (the abort handler
+// writes it synchronously before awaiting the abort, so this lands at once in practice).
+async function waitForMarker(id: string): Promise<Record<string, any>> {
+	const end = Date.now() + 10_000;
+	for (;;) {
+		const settings = readSettings();
+		if (settings.explicitStops?.[id] === true) return settings;
+		if (Date.now() > end) throw new Error(`no explicitStops[${id}] in settings.json: ${JSON.stringify(settings.explicitStops)}`);
+		await new Promise((r) => setTimeout(r, 50));
+	}
+}
+
+test("Stop (abort) persists an explicitStops marker for the open chat in settings.json", async () => {
+	const list = await ask({ type: "list" }, "chats");
+	rootId = String(list.mainId);
+	assert.equal(readSettings().explicitStops?.[rootId], undefined, "no marker before Stop");
+	ws.send(JSON.stringify({ type: "abort" }));
+	const settings = await waitForMarker(rootId);
+	assert.equal(settings.explicitStops[rootId], true, "settings.json on disk gains explicitStops[<rootId>]");
+});
+
+test("the marker is still set after a server restart", async () => {
+	ws.close();
+	child.kill();
+	await new Promise((r) => setTimeout(r, 300));
+	messages = [];
+	child = await start();
+	await connect();
+	const again = await ask({ type: "list" }, "chats");
+	assert.equal(String(again.mainId), rootId, "the same main chat after the restart");
+	assert.equal(readSettings().explicitStops?.[rootId], true, "the marker survives the restart on disk");
+});
+
+test("queued-deliver-now with nothing queued is a harmless no-op (no error, marker kept, server alive)", async () => {
+	// The marker from the Stop above is set, but nothing is queued: the handler's re-check
+	// (stopped AND a queued delegate report) fails, so it must quietly do nothing — in
+	// particular it must not clear the marker, submit a continue, or send an error.
+	messages = [];
+	ws.send(JSON.stringify({ type: "queued-deliver-now" }));
+	await new Promise((r) => setTimeout(r, 500));
+	assert.equal(messages.some((m) => m.type === "error"), false, "no error reply for a deliver-now with nothing held");
+	assert.equal(readSettings().explicitStops?.[rootId], true, "the marker is kept: the re-check failed before any clear");
+	const list = await ask({ type: "list" }, "chats");
+	assert.equal(String(list.mainId), rootId, "the server is still alive and answering");
+});

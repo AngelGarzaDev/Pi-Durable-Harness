@@ -467,7 +467,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .queued-card { opacity: .85; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }
 .queued-actions { display: flex; gap: .35rem; margin-top: .45rem; }
-.queued-delete, .queued-steer-now { padding: .2rem .55rem; font-size: .78rem; }
+.queued-delete, .queued-steer-now, .queued-deliver-now { padding: .2rem .55rem; font-size: .78rem; }
 /* Running subagents above the composer: quiet indented lines under the open chat, like forked
    chats indented under their parent in the sidebar (#chats button.chat.child) — no card box.
    The indent icon is » (SUBAGENT_ICON in delegate-view.js), different from the fork ↳. */
