@@ -121,6 +121,45 @@ function savedHiddenChats(): string[] {
 	}
 }
 
+// B5a flip: titles/chatInstructions/chatFolders/voiceChats also persist as SQLite backend
+// rows now, so read them via fresh test-opened backends (closed in finally), exactly like
+// savedHiddenChats above.
+function savedTitles(): Record<string, any> {
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("titles"));
+	} finally {
+		backend.close();
+	}
+}
+
+function savedChatInstructions(): Record<string, any> {
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("chatInstructions"));
+	} finally {
+		backend.close();
+	}
+}
+
+function savedChatFolders(): Record<string, any> {
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("chatFolders"));
+	} finally {
+		backend.close();
+	}
+}
+
+function savedVoiceChats(): Record<string, any> {
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("voiceChats"));
+	} finally {
+		backend.close();
+	}
+}
+
 test("the sidebar starts with the main chat, and it says which chat is main", async () => {
 	const list = await ask({ type: "list" }, "chats");
 	assert.equal(list.chats.length, 1);
@@ -252,4 +291,82 @@ test("startup prune drops hard-gone ids but keeps hidden ones; deleting a hidden
 	assert.deepEqual(parents[survivorId], { role: "researcher", parentId: hiddenId }, "key-only: the surviving child's entry still points at the soft-hidden parent");
 	assert.equal(activity[hiddenId], undefined, "deleted chat's activity entry is gone");
 	assert.equal(typeof activity[survivorId], "number", "survivor's activity entry remains");
+});
+
+test("B5a: deleting a chat prunes every server-held map so whole-map saves cannot resurrect it", async () => {
+	const live = await ask({ type: "new" }, "open");
+	const liveId = String(live.conversationId);
+	const doomed = await ask({ type: "new" }, "open");
+	const doomedId = String(doomed.conversationId);
+	assert.notEqual(doomedId, liveId);
+	ws.close();
+	child.kill();
+	await new Promise((r) => setTimeout(r, 300));
+	// B5a: seed backend rows for both chats via a fresh test-opened backend (closed before
+	// the restart), exactly as the restart test above seeds activity/parents: this dir
+	// migration meta is already sealed, so legacy JSON writes would be ignored on restart.
+	{
+		const backend = openChatStateBackend(chatStateDbPath(dataDir));
+		try {
+			backend.replaceKind("titles", new Map<string, unknown>([
+				[liveId, "B5a live"],
+				[doomedId, "B5a doomed"],
+			]));
+			backend.replaceKind("chatInstructions", new Map<string, unknown>([
+				[liveId, "live instructions seed"],
+				[doomedId, "doomed instructions seed"],
+			]));
+			backend.replaceKind("chatFolders", new Map<string, unknown>([
+				[liveId, "b5a-live-folder"],
+				[doomedId, "b5a-doomed-folder"],
+			]));
+			backend.replaceKind("voiceChats", new Map<string, unknown>([
+				["b5a-live-folder", liveId],
+				["b5a-doomed-folder", doomedId],
+			]));
+			backend.replaceKind("chatActivity", new Map<string, unknown>([
+				[liveId, 111],
+				[doomedId, 222],
+			]));
+		} finally {
+			backend.close();
+		}
+	}
+	messages = [];
+	child = await start();
+	await connect();
+	const deletedList = await askChatsWithout({ type: "delete", conversationId: doomedId }, doomedId);
+	assert.ok(deletedList.chats.some((c: any) => String(c.id) === liveId), "live chat still listed after the restart and delete");
+	// Trigger whole-map saves that would resurrect the doomed rows from the server-held maps
+	// if prune had left them there: "new" saves titles and chatFolders whole and stamps
+	// activity (the debounced ~1s whole-map activity save), and a chat-instructions set on
+	// the live chat saves chatInstructions whole.
+	const fresh = await ask({ type: "new" }, "open");
+	const freshId = String(fresh.conversationId);
+	await ask({ type: "open", conversationId: liveId }, "open");
+	await ask({ type: "chat-instructions", text: "live instructions updated" }, "chat-instructions");
+	// Poll past the 1s activity debounce: the fresh chat activity stamp only lands in the
+	// backend rows once that debounced whole-map save has flushed.
+	let activity: Record<string, any> = {};
+	for (let i = 0; i < 50; i++) {
+		activity = savedChatActivity();
+		if (typeof activity[freshId] === "number") break;
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	assert.equal(typeof activity[freshId], "number", "debounced activity save flushed within the poll bound");
+	assert.equal(activity[doomedId], undefined, "doomed chat activity entry gone and not resurrected by the debounced save");
+	assert.equal(typeof activity[liveId], "number", "live chat activity entry survives");
+	const titles = savedTitles();
+	assert.equal(titles[doomedId], undefined, "doomed title gone and not resurrected by the new-chat whole-map save");
+	assert.equal(titles[liveId], "B5a live", "live title survives");
+	const instructions = savedChatInstructions();
+	assert.equal(instructions[doomedId], undefined, "doomed instructions gone and not resurrected by the live instructions save");
+	assert.equal(instructions[liveId], "live instructions updated", "live instructions save landed");
+	const folders = savedChatFolders();
+	assert.equal(folders[doomedId], undefined, "doomed folder entry gone and not resurrected by the new-chat whole-map save");
+	assert.equal(folders[liveId], "b5a-live-folder", "live folder entry survives");
+	const voiceValues = Object.values(savedVoiceChats());
+	assert.equal(voiceValues.includes(doomedId), false, "doomed voice entry pruned by value");
+	assert.equal(voiceValues.includes(liveId), true, "live voice entry survives");
+	assert.ok(savedHiddenChats().includes(doomedId), "hiddenChats tombstone retained for the doomed chat");
 });
