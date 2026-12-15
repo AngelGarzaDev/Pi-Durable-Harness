@@ -54,6 +54,21 @@ test("voice tools: a boolean, off unless the folder turns it on", () => {
 	assert.match((checkWorkspaceConfig({ voiceTools: "yes" }, global, lookup) as { error: string }).error, /on or off/);
 });
 
+test("codemode: a boolean, off unless the folder turns it on", () => {
+	assert.deepEqual(checkWorkspaceConfig({ codemode: true }, global, lookup), { config: { codemode: true } });
+	assert.deepEqual(checkWorkspaceConfig({ codemode: false }, global, lookup), { config: { codemode: false } });
+	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "absent codemode stays absent (default off)");
+	assert.deepEqual(checkWorkspaceConfig({ codemode: null }, global, lookup), { config: {} }, "null means inherit and is dropped");
+	assert.match((checkWorkspaceConfig({ codemode: "yes" }, global, lookup) as { error: string }).error, /Codemode must be on or off/);
+	// Store round-trip: a saved boolean loads back; a non-boolean on disk is dropped, not kept.
+	const dir = mkdtempSync(join(tmpdir(), "pdw-wcfg-codemode-"));
+	const map: WorkspaceConfigs = { coded: { codemode: true } };
+	saveWorkspaceConfigs(dir, map);
+	assert.deepEqual(loadWorkspaceConfigs(dir), map);
+	writeFileSync(join(dir, "workspace-config.json"), JSON.stringify({ coded: { codemode: "yes" }, plain: { codemode: false } }));
+	assert.deepEqual(loadWorkspaceConfigs(dir), { plain: { codemode: false } });
+});
+
 test("scope: \"folder\" or \"workspace\", absent means folder; legacy orchestrator/browser fold in", () => {
 	assert.deepEqual(checkWorkspaceConfig({ scope: "workspace" }, global, lookup), { config: { scope: "workspace" } });
 	assert.deepEqual(checkWorkspaceConfig({ scope: "folder" }, global, lookup), { config: { scope: "folder" } });

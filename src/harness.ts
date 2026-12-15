@@ -5,9 +5,11 @@ import { clampThinkingLevel, createModels, getSupportedThinkingLevels, type Prov
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { metaProvider } from "@earendil-works/pi-ai/providers/meta";
-import { createRegistry, defineExtension, Harness, type Conversation } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, Harness, type Conversation, type ToolRegistration } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
+import { CODEMODE_TOOL_NAME, createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
+import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
 import type { ConfineScope } from "./confine.js";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -25,8 +27,8 @@ import { BillionContextSettings } from "./billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "./billion-context/extension.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { delegateExtensionFromBundle, delegateOffStub } from "./delegate/extension.js";
-import { createDelegateTools } from "./delegate/tool.js";
-import { askExtension } from "./ask.js";
+import { createDelegateTools, DELEGATE_CANCEL_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME } from "./delegate/tool.js";
+import { ASK_TOOL, askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "./browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "./credentials.js";
 import { openSecretStore } from "./secret-store.js";
@@ -42,7 +44,7 @@ import { githubOpenExtension } from "./github-write.js";
 import { githubMergeExtension } from "./github-merge.js";
 import { githubCloseExtension } from "./github-close.js";
 import { hasGrantForFolder, loadGrants } from "./secret-grants.js";
-import { gitPushExtension } from "./push-approval.js";
+import { gitPushExtension, PUSH_TOOL } from "./push-approval.js";
 import { effectivePushAllowed, loadAllowances } from "./push-allowlist.js";
 import { loadWorkspaceConfigs } from "./workspace-config.js";
 
@@ -94,6 +96,11 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// tool_search: lets the model load "deferred" MCP tools on demand (see src/mcp.ts). Loaded tools persist
 	// across applySettings re-applies because configure() there never sets modelTools (omitted = no change).
 	registry.install(createToolSearchExtension());
+	// codemode: one sandbox singleton for the whole process (decision D6), closed by the server before
+	// harness.close(). Installed for all chats but removed by applySettings unless the chat's folder
+	// switches codemode on; models:false keeps the paid models.* globals out of scripts (D2).
+	const codemodeSandbox = new CodemodeSandbox();
+	registry.install(createCodemodeExtension({ sandbox: codemodeSandbox, models: false }));
 	// Answer review: installed for all chats, but it only acts in chats that have it switched on (reviews.json).
 	// Keep-going settings are created first and handed to the review extension: onYield is first-result-wins, so
 	// a review PASS must apply the keep-going decision itself or keep-going would silently never run in those chats.
@@ -180,9 +187,15 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	});
 	await applySettings(root, models, settings);
 	harness.resume(); // continue any run the last process left unfinished
+	// The codemode funnel: the ToolRegistration objects a codemode-on chat is offered (modelTools array),
+	// resolved from the registry snapshot by tool name — codemode itself plus the parked tools that must
+	// stay directly reachable (ask_user, git_push, delegate/delegate_wait/delegate_cancel). No other tool
+	// (coding, MCP, tool_search, ...) is offered directly; scripts reach callable tools through codemode.
+	const codemodeFunnelNames = [CODEMODE_TOOL_NAME, ASK_TOOL, PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME];
+	const codemodeFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => codemodeFunnelNames.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;
@@ -206,13 +219,17 @@ export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemode?: boolean; codemodeFunnel?: ToolRegistration[]; codemodeWasNarrowed?: boolean; onCodemodeNarrowed?: () => void; onCodemodeRestored?: () => void } = {},
 ) {
 	const provider = providerOf(s);
 	const info = modelInfo(models, s.modelId, provider);
 	if (!info) throw new Error(`Unknown model ${s.modelId}`);
 	options.contextLimits?.set(Number(conversation.id), s.contextLimit);
 	const off = options.disabledMcp ?? [];
+	// Codemode effective-on: the folder switch is on, this is not a noTools (voice) chat, and a funnel
+	// was supplied. A true switch with an empty/missing funnel treats as off (never throws).
+	const codemodeFunnel = options.codemodeFunnel ?? [];
+	const codemodeOn = options.codemode === true && !options.noTools && codemodeFunnel.length > 0;
 	// noTools (voice chats): the coding tools (bash, read, write, edit) are removed as well as the MCP servers listed.
 	const remove = [
 		...off.map((name) => mcpStub(name)),
@@ -222,6 +239,8 @@ export async function applySettings(
 		...(options.delegates === false ? [delegateOffStub()] : []),
 		// The browser tool only exists in chats whose folder switches it on (with Orchestrator); elsewhere it is removed.
 		...(options.browser === true ? [] : [browserStub()]),
+		// Codemode only exists in effectively-on chats; whenever it is off (including noTools) it is removed.
+		...(codemodeOn ? [] : [codemodeStub()]),
 	];
 	// Effective thinking: the per-chat override when given, else the resolved (workspace/global) setting, clamped to
 	// what this model supports (non-reasoning models only support "off", so clampThinkingLevel returns that).
@@ -237,7 +256,14 @@ export async function applySettings(
 		maxTurns: s.maxTurns,
 		extensions: remove.length === 0 ? null : { remove },
 		...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+		// modelTools narrowing is guarded (Phase 2 spike): on sends the funnel array; off sends null ONLY
+		// when this conversation was previously narrowed, otherwise the field is omitted so tools loaded
+		// by tool_search (object/array add) are not cleared.
+		...(codemodeOn ? { modelTools: codemodeFunnel } : options.codemodeWasNarrowed ? { modelTools: null } : {}),
 	}, context);
+	// The narrowed marker moves only after configure() has succeeded.
+	if (codemodeOn) options.onCodemodeNarrowed?.();
+	else if (options.codemodeWasNarrowed) options.onCodemodeRestored?.();
 }
 
 // The MCP extension for a server, by name. Removing it from a conversation switches the server off there.
@@ -249,4 +275,11 @@ export function mcpStub(name: string) {
 // (noTools) chats are offered no tool_search. Its name must match createToolSearchExtension().name.
 export function toolSearchStub() {
 	return defineExtension({ name: "tool-search", tools: [] });
+}
+
+// Stub removing the codemode extension (extension name "codemode", verified in the installed
+// createCodemodeExtension): every chat except an effectively-on codemode chat is offered no codemode tool.
+// Its name must match createCodemodeExtension({...}).name.
+export function codemodeStub() {
+	return defineExtension({ name: "codemode", tools: [] });
 }
