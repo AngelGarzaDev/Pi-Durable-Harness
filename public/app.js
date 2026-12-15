@@ -1450,7 +1450,7 @@ function renderChats(chats, granted, pinned) {
 				pin.setAttribute("aria-label", pin.title);
 				pin.setAttribute("aria-pressed", String(isPinned));
 				pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
-				// \u22ef menu (Card 4C): the pin/gear/+ buttons above stay visible; this menu repeats
+				// \u22ef menu (Card 4C): the pin/gear/+ buttons above are hover/focus-only; this menu repeats
 				// their two actions and adds the rename/delete prompts from the Folders panel.
 				const moreWrap = document.createElement("span");
 				moreWrap.className = "folder-morewrap";
