@@ -221,7 +221,8 @@ dialog h2 { font-size: var(--fs-heading); margin: 0 0 .75rem; }
 .ws-panel .ws-head h2 { margin-bottom: .3rem; }
 .ws-panel .ws-head .muted { margin: 0; }
 .ws-section { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .75rem .9rem; margin: 0 0 .75rem; }
-.ws-section > h3 { font-size: var(--fs-title); margin: 0 0 .35rem; }
+.ws-section > h3 { margin: 0 0 .35rem; }
+.ws-panel .ws-section>h3.overline{font-size:var(--fs-xs);color:var(--muted)}
 .ws-section > .hint, .ws-panel .ws-section > .muted { font-size: var(--fs-secondary); margin: 0 0 .6rem; }
 .ws-section .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
 .ws-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem .9rem; }

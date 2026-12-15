@@ -92,11 +92,12 @@ test(".btn-sm is defined with a token size and applied nowhere static", () => {
 	assert.equal(count(html, "btn-sm"), 0, "btn-sm appears zero times in index.html (PR3 applies it)");
 });
 
-test("overline parts apply only to the settings-nav-heading and opt-title divs", () => {
+test("overline parts apply to the settings-nav-heading and opt-title divs and the six folder h3s", () => {
 	assert.match(css, /^\.overline \{ font-size: var\(--fs-xs\); font-weight: 600; letter-spacing: \.08em; text-transform: uppercase; color: var\(--muted\); \}/m, ".overline rule");
 	assert.match(css, /^\.overline-faint \{ color: var\(--faint\); \}/m, ".overline-faint rule");
 	assert.equal(count(html, 'class="settings-nav-heading overline overline-faint"'), 4, "four nav headings gain overline overline-faint");
 	assert.equal(count(html, 'class="opt-title overline"'), 5, "five opt-title divs gain overline");
+	assert.equal(count(html, 'class="overline"'), 6, "six folder h3s gain overline");
 	// The pre-existing rules stay for their own padding/margin.
 	assert.match(css, /\.settings-nav-heading \{ color: var\(--faint\);/, ".settings-nav-heading rule unchanged");
 	assert.match(css, /#chatpanel \.opt-title \{ padding: \.3rem \.5rem \.4rem;/, "#chatpanel .opt-title rule unchanged");
