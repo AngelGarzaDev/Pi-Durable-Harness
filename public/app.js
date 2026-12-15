@@ -3209,6 +3209,7 @@ document.getElementById("new").onclick = async () => {
 		folder = typed.trim();
 	}
 	formStatus(newMsg, folder ? "Creating folder…" : "", "info");
+	closeChatsDrawer(false);
 	ws.send(JSON.stringify({ type: "new", folder }));
 };
 document.getElementById("logout").onclick = async () => {
@@ -3331,6 +3332,7 @@ const settingsMsg = document.getElementById("settings-msg");
 // Global settings dialog.
 const globalDlg = document.getElementById("globaldlg");
 function openSettings() {
+	closeChatsDrawer(false);
 	if (!globalDlg.open) {
 		globalDlg.showModal();
 		ws.send(JSON.stringify({ type: "api-keys-get" }));

@@ -72,6 +72,18 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		".run-summary",
 		"details.tool > summary",
 		"details.event-pill > summary",
+		// PR7-2: settings/dialog/sched/folder-menu/chatpanel-foot targets join the grouped 44px rule.
+		".settings-form button",
+		'.settings-form input:not([type="checkbox"])',
+		".settings-form select",
+		"#unlockchip",
+		"#wsfooter button",
+		"#confirmdlg button",
+		"#instrform button",
+		"#schedform button",
+		".sched-row .sched-actions button",
+		".folder-menu-item",
+		"#chatpanel .chatpanel-foot button",
 	]) {
 		assert.ok(tallSelectors.includes(sel), `${sel} has min-height: 44px at <=760px`);
 	}
@@ -179,7 +191,26 @@ test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-clo
 	assert.ok(cpEsc >= 0 && cdEsc > cpEsc && ctrlDot > cdEsc, "drawer Esc comes after chatpanel Esc and before Ctrl+.");
 	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
 	assert.match(js, /!chatsEl\.contains\(e\.target\) && e\.target !== chatsBtn && !chatsBtn\.contains\(e\.target\)/, "outside-tap exemptions: #chats, the toggle, and dialogs");
-	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 6, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click");
+	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 8, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2)");
 	assert.match(js, /if \(railOn && !phoneMq\.matches\) \{/);
 	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
+});
+
+test("PR7-2 phone safe-area extensions, header chip and grouped min-width (last 760px block)", () => {
+	const rule = (sel: string) => lastRules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(sel));
+	const grouped = rule(".folder-menu-item");
+	assert.ok(grouped && /min-width:\s*44px/.test(grouped.body), "grouped 44px rule gains min-width: 44px");
+	const top = rule("#top");
+	assert.ok(top && /height:\s*auto/.test(top.body) && top.body.includes("min-height: calc(3.25rem + env(safe-area-inset-top))"), "#top height:auto + safe-area min-height, pinned padding substring kept");
+	const chipbtn = rule("#top .chipbtn");
+	assert.ok(chipbtn && /min-width:\s*0/.test(chipbtn.body) && chipbtn.body.includes("max-width: 38vw") && /overflow:\s*hidden/.test(chipbtn.body) && /text-overflow:\s*ellipsis/.test(chipbtn.body), "#top .chipbtn shrinks/ellipsises on phone");
+	const drawer = rule("body.chats-open #chats");
+	assert.ok(drawer && drawer.body.includes("padding-top: env(safe-area-inset-top)"), "drawer padding-top takes the top inset");
+	const panel = rule("body.chats-open #chatpanel");
+	assert.ok(panel && panel.body.includes("padding-top: calc(1rem + env(safe-area-inset-top))") && panel.body.includes("padding-bottom: env(safe-area-inset-bottom)"), "#chatpanel safe-area padding (top calc + bottom env)");
+	assert.ok(lastInner.includes("padding-top: calc(.85rem + env(safe-area-inset-top))"), "#globaldlg top padding takes the top inset (last block only)");
+	assert.ok(lastInner.includes("padding-bottom: calc(.75rem + env(safe-area-inset-bottom))"), "#wsfooter bottom padding takes the bottom inset");
+	assert.ok(lastInner.includes("top: calc(.55rem + env(safe-area-inset-top))"), "#focusexit top takes the top inset");
+	const barTools = rule(".bar-tools");
+	assert.ok(barTools && /flex-wrap:\s*wrap/.test(barTools.body), ".bar-tools wraps on phone");
 });

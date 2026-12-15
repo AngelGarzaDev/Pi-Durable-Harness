@@ -18,7 +18,7 @@ test("the standalone workspace dialog is gone from public/", () => {
 });
 
 test("openWorkspace opens Settings at the Folders panel through the guarded openSettings seam", () => {
-	assert.match(js, /function openSettings\(\) \{\s*if \(!globalDlg\.open\) \{\s*globalDlg\.showModal\(\);\s*ws\.send\(JSON\.stringify\(\{ type: "api-keys-get" \}\)\);/);
+	assert.match(js, /function openSettings\(\) \{\s*closeChatsDrawer\(false\);\s*if \(!globalDlg\.open\) \{\s*globalDlg\.showModal\(\);\s*ws\.send\(JSON\.stringify\(\{ type: "api-keys-get" \}\)\);/, "openSettings closes the chats drawer first (PR7-2)");
 	assert.match(js, /document\.getElementById\("globalbtn"\)\.onclick = \(\) => openSettings\(\);/, "the sidebar Settings buttons uses the same guarded seam");
 	assert.match(js, /function openWorkspace\(folder\) \{\s*openSettings\(\);\s*showSettingsSection\("folders"\);/);
 	assert.match(js, /function loadWorkspace\(folder\) \{[\s\S]*?wsFolderBody\.hidden = false;/, "loading a folder shows the panel body");
