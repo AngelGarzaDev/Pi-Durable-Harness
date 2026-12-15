@@ -61,17 +61,20 @@ function connect() {
 		ttsGen++;
 		if (ttsTimer) clearTimeout(ttsTimer);
 		ttsTimer = null;
+		const wasTtsPending = ttsPending;
 		if (ttsPending) {
-			voiceBusy = false;
 			ttsPending = false;
 			setVoiceMsg("Connection lost while reading. Click Read aloud to try again.");
 		}
-		if (!ttsPending && voiceBusy) {
-			voiceBusy = false;
-			setVoiceMsg("");
+		// Both waits can be outstanding: the "" variant must not overwrite the lost-while-reading
+		// message above (wasTtsPending), though the sttPending reset still happens either way.
+		if (!ttsPending && sttPending) {
+			sttPending = false;
+			if (!wasTtsPending) setVoiceMsg("");
 		}
 		ttsLate = false;
 		pendingText = null;
+		retiredTtsGen = null; // a dead socket will never deliver the retired response
 		exitConversation();
 		setStatus("disconnected, reconnecting…");
 		setTimeout(connect, retryMs);
@@ -1786,7 +1789,7 @@ function handleMessage(e) {
 			audioUrlMsg.textContent = `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`;
 		}
 	} else if (msg.type === "voice-text") {
-		if (!ttsPending) voiceBusy = false;
+		sttPending = false; // an STT response resolves the STT wait only; it never touches a TTS wait
 		if (convoOn && convoPhase === "transcribing") {
 			if (!msg.text || !msg.text.trim()) {
 				setVoiceMsg("Didn't catch that — listening again. Click Conversation to stop.");
@@ -1807,29 +1810,58 @@ function handleMessage(e) {
 			input.focus();
 		}
 	} else if (msg.type === "voice-audio") {
+		const retired = retiredTtsGen !== null && retiredTtsGen === ttsGen;
 		const late = ttsLate && !ttsPending;
 		const wasPending = ttsPending;
 		const text = wasPending ? pendingText : null;
-		finishVoiceWait();
-		if (late && pendingText) {
+		if (retired) {
+			// A retired outstanding request (retirePendingSpeech) answered late: cache its bytes under
+			// pendingText exactly like the watchdog-late branch below, but consume it quietly — never
+			// exit Conversation and never overwrite the phase message while Conversation is on. This
+			// runs before finishVoiceWait, so it cannot clear a new turn's STT wait (sttPending).
 			const lateText = pendingText;
 			try {
 				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
-				cachedSpeech = { text: lateText, bytes };
-				setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+				if (lateText) cachedSpeech = { text: lateText, bytes };
+				if (!convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
-				setVoiceMsg("The speech server returned audio this browser could not play.");
+				if (!convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
 			}
-			pendingText = null;
-			ttsLate = false;
-			if (convoOn) exitConversation(); // late audio is cached above, never played, and ends a conversation
+			consumeRetiredSpeech();
 		} else {
-			pendingText = null;
-			ttsLate = false;
-			setVoiceMsg("");
-			playWav(msg.audio, text);
+			finishVoiceWait();
+			if (late && pendingText) {
+				const lateText = pendingText;
+				try {
+					const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
+					cachedSpeech = { text: lateText, bytes };
+					setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+				} catch {
+					setVoiceMsg("The speech server returned audio this browser could not play.");
+				}
+				pendingText = null;
+				ttsLate = false;
+				if (convoOn) exitConversation(); // late audio is cached above, never played, and ends a conversation
+			} else {
+				pendingText = null;
+				ttsLate = false;
+				setVoiceMsg("");
+				playWav(msg.audio, text);
+			}
 		}
-	} else if (msg.type === "error" && voiceBusy) {
+	} else if (msg.type === "error" && retiredTtsGen !== null && retiredTtsGen === ttsGen) {
+		// A retired outstanding request errored: consume it quietly BEFORE the sttPending branch —
+		// no exit, no message overwrite, and never clear a new turn's STT wait.
+		consumeRetiredSpeech();
+	} else if (msg.type === "error" && sttPending) {
+		sttPending = false;
+		finishVoiceWait();
+		pendingText = null;
+		ttsLate = false;
+		retiredTtsGen = null;
+		setVoiceMsg(msg.message);
+		if (convoOn) exitConversation();
+	} else if (msg.type === "error" && ttsPending) {
 		finishVoiceWait();
 		pendingText = null;
 		ttsLate = false;
@@ -1840,6 +1872,7 @@ function handleMessage(e) {
 		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
 		ttsLate = false;
 		pendingText = null;
+		retiredTtsGen = null;
 		if (convoOn) exitConversation();
 	} else if (msg.type === "error" && audioSaving) {
 		audioSaving = false;
@@ -2021,7 +2054,7 @@ applyFocusMode(savedFocusMode, false);
 const convoBtn = document.getElementById("convo");
 const audioMsg = document.getElementById("audiomsg");
 const MIC_MAX_MS = 60000;
-let voiceBusy = false;
+let sttPending = false; // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
 // Read-aloud watchdog: the server timeout is DEFAULT_TIMEOUT_MS (360s) in src/voice.ts, so this
 // client wait must stay above it (SPEAK_TIMEOUT_MS must stay above DEFAULT_TIMEOUT_MS).
 const SPEAK_TIMEOUT_MS = 390_000;
@@ -2030,12 +2063,43 @@ let ttsGen = 0;
 let ttsPending = false;
 let pendingText = null;
 let ttsLate = false; // the watchdog fired but audio (or an error) for pendingText may still arrive
+let retiredTtsGen = null; // ttsGen snapshot of a retired outstanding voice-tts (see retirePendingSpeech), else null
+let deferredAutoText = null; // an auto-read reply stashed while retired/pending speech is outstanding
 function finishVoiceWait(gen) {
+	// TTS wait only: clears the watchdog timer and ttsPending. It must never touch sttPending, so a
+	// retired/abandoned TTS response can never clear a new turn's STT wait.
 	if (gen !== undefined && gen !== ttsGen) return;
 	if (ttsTimer) clearTimeout(ttsTimer);
 	ttsTimer = null;
 	ttsPending = false;
-	voiceBusy = false;
+}
+function retirePendingSpeech() {
+	// Retire the outstanding voice-tts (if any): clear the watchdog timer, mark it late and keep
+	// pendingText so its eventual voice-audio/error can be consumed (and the audio cached) under
+	// that text. The send generation is snapshotted so consumption is unambiguous. An already-late
+	// (watchdog-fired) outstanding request is retired the same way, so its late arrival is consumed
+	// quietly instead of ending a conversation the user has since re-entered.
+	if (!ttsPending && !(ttsLate && pendingText)) return;
+	if (ttsTimer) clearTimeout(ttsTimer);
+	ttsTimer = null;
+	ttsPending = false;
+	ttsLate = true;
+	retiredTtsGen = ttsGen;
+}
+function consumeRetiredSpeech() {
+	// Consume a retired outstanding response (late voice-audio or error): clear the retired/late
+	// state and replay a deferred auto-read (deferredAutoText) when Conversation is still thinking.
+	retiredTtsGen = null;
+	ttsLate = false;
+	pendingText = null;
+	const deferred = deferredAutoText;
+	deferredAutoText = null;
+	if (deferred && convoOn && convoPhase === "thinking") {
+		convoPhase = "speak-waiting";
+		refreshConvoBtn();
+		const started = speakText(deferred, true);
+		if (!started) exitConversation("Conversation stopped: the reply could not be read aloud.");
+	}
 }
 let micStop = null;
 let convoOn = false;
@@ -2253,6 +2317,9 @@ function speakText(text, auto = false) {
 		playBytes(cachedSpeech.bytes, clean);
 		return true;
 	}
+	// At most one outstanding voice-tts at a time: this invariant is load-bearing because WS
+	// responses carry no request id, so two outstanding requests would be indistinguishable —
+	// the guards below refuse to overwrite a pending or late/retired outstanding request.
 	if (ttsPending) {
 		if (!auto) setVoiceMsg("Still reading the previous reply…");
 		return false;
@@ -2271,25 +2338,24 @@ function speakText(text, auto = false) {
 		ttsGen++;
 		if (ttsTimer) clearTimeout(ttsTimer);
 		ttsTimer = null;
-		voiceBusy = false;
 		ttsPending = false;
 		pendingText = null;
 		ttsLate = false;
+		retiredTtsGen = null;
 		setVoiceMsg("The speech request could not be sent. Click Read aloud to try again.");
 		settleConversation();
 		return false;
 	}
-	voiceBusy = true;
 	ttsPending = true;
 	pendingText = clean;
 	ttsLate = false;
+	retiredTtsGen = null;
 	setVoiceMsg("Reading…");
 	const gen = ++ttsGen;
 	if (ttsTimer) clearTimeout(ttsTimer);
 	ttsTimer = setTimeout(() => {
 		if (gen !== ttsGen) return;
 		ttsTimer = null;
-		voiceBusy = false;
 		ttsPending = false;
 		ttsLate = true;
 		setVoiceMsg("Reading… took too long. Click Read aloud to try again.");
@@ -2310,7 +2376,21 @@ function maybeReadAloud(entries) {
 		convoPhase = "speak-waiting";
 		refreshConvoBtn();
 		const started = speakText(text, true);
-		if (!started) exitConversation("Conversation stopped: the reply could not be read aloud.");
+		if (!started) {
+			if ((ttsPending || retiredTtsGen !== null) && convoOn) {
+				// The refusal is solely pending/retired speech: do not exit. Retire any still-pending
+				// request first (a no-op when nothing is outstanding, idempotent when already retired)
+				// so its eventual audio/error reaches consumeRetiredSpeech via the retired branches —
+				// a merely pending request resolved below would play and never consume the stash.
+				// Then stash this reply and stay in thinking for the replay there.
+				retirePendingSpeech();
+				deferredAutoText = text;
+				convoPhase = "thinking";
+				refreshConvoBtn();
+			} else {
+				exitConversation("Conversation stopped: the reply could not be read aloud.");
+			}
+		}
 	}
 }
 // Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
@@ -2330,15 +2410,7 @@ async function clipToWavBase64(blob) {
 async function startListening() {
 	const gen = convoGen;
 	if (micStop || convoStarting) return false;
-	if (replyEl && !replyEl.paused) {
-		setVoiceMsg("Still reading the previous reply…");
-		return false;
-	}
-	if (ttsPending || ttsLate) {
-		setVoiceMsg("Still reading the previous reply…");
-		return false;
-	}
-	if (voiceBusy) {
+	if (sttPending) {
 		setVoiceMsg("Still transcribing the previous recording…");
 		return false;
 	}
@@ -2349,6 +2421,12 @@ async function startListening() {
 	if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
 		setVoiceMsg("This browser cannot record audio.");
 		return false;
+	}
+	// Barge-in at entry too: playing or still-being-read speech never refuses listening. Stop any
+	// playback and retire the outstanding TTS (its late response is consumed quietly), then listen.
+	if ((replyEl && !replyEl.paused) || ttsPending || ttsLate) {
+		stopSpeech();
+		retirePendingSpeech();
 	}
 	convoStarting = true;
 	let stream;
@@ -2394,16 +2472,16 @@ async function startListening() {
 			}
 			return;
 		}
-		voiceBusy = true;
+		sttPending = true;
 		if (convoOn) convoPhase = "transcribing";
 		refreshConvoBtn();
 		setVoiceMsg("Transcribing…");
 		try {
 			const audio = await clipToWavBase64(blob);
-			if (gen !== convoGen) { voiceBusy = false; return; }
+			if (gen !== convoGen) { sttPending = false; return; }
 			ws.send(JSON.stringify({ type: "voice-stt", audio, mime: "audio/wav" }));
 		} catch {
-			voiceBusy = false;
+			sttPending = false;
 			setVoiceMsg("This recording could not be decoded in this browser.");
 			if (convoOn) exitConversation();
 		}
@@ -2460,16 +2538,9 @@ function exitConversation(msg) {
 	convoGen++;
 	convoOn = false;
 	convoPhase = "off";
+	deferredAutoText = null;
 	convoBtn.setAttribute("aria-pressed", "false");
-	if (wasOn && ttsPending) {
-		// Speaking was still being prepared: retire it like the watchdog fire, so any late
-		// voice-audio is cached by the late branch instead of ever playing.
-		if (ttsTimer) clearTimeout(ttsTimer);
-		ttsTimer = null;
-		ttsPending = false;
-		ttsLate = true;
-		voiceBusy = false;
-	}
+	if (wasOn) retirePendingSpeech(); // speaking still being prepared is retired as late/cached, never played
 	if (wasOn && micStop) {
 		discardNextClip = true;
 		micStop();

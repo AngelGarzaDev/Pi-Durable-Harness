@@ -71,6 +71,10 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	assert.ok(cacheAt >= 0 && pendingAt > cacheAt && lateAt > pendingAt && sendAt > lateAt, "the cache check, then the pending/late guards, all come before ws.send");
 	// FLIP (conversation mode): speakText now reports started/refused with true/false (manual callers ignore
 	// it; the auto-read Conversation branch exits on false). The refusal messages themselves are unchanged.
+	// FLIP (conversation dead-end fix, Card 1): the one-outstanding-voice-tts invariant behind the
+	// guards below is now documented in speakText — WS responses carry no request id, so two
+	// outstanding requests would be indistinguishable. Guard behavior/messages are unchanged.
+	assert.match(body, /no request id/, "speakText documents the load-bearing one-outstanding invariant (WS responses carry no request id)");
 	assert.match(body, /if \(ttsPending\) \{\s*if \(!auto\) setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return false;\s*\}/, "a second speak while one is pending is refused (message only for a manual click)");
 	assert.match(body, /if \(ttsLate && pendingText\) \{\s*if \(!auto\) setVoiceMsg\("The previous reply is still finishing\. Click Read aloud again in a moment\."\);\s*return false;\s*\}/, "a late outstanding request is not overwritten either (message only for a manual click)");
 	assert.match(body, /if \(!ws \|\| ws\.readyState !== WebSocket\.OPEN\) \{/, "speakText refuses to send on a socket that is not open");
@@ -88,7 +92,9 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	assert.doesNotMatch(fnBody("maybeReadAloud"), /voice-on/, "maybeReadAloud no longer gates on voice-on (TTS-only when STT is on alone)");
 });
 
-test("ws.onclose clears the speak watchdog timer", () => {
+// FLIP (conversation dead-end fix, Card 1): voiceBusy is split — onclose resets the STT wait via
+// sttPending (and clears any retired-outstanding marker, since a dead socket delivers nothing).
+test("ws.onclose clears the speak watchdog timer and resets sttPending/retired state", () => {
 	const start = src.indexOf("ws.onclose = () => {");
 	assert.ok(start >= 0, "ws.onclose exists in public/app.js");
 	const next = src.indexOf("ws.onmessage", start);
@@ -96,21 +102,31 @@ test("ws.onclose clears the speak watchdog timer", () => {
 	assert.match(body, /ttsGen\+\+;/, "onclose supersedes any in-flight speak watchdog");
 	assert.match(body, /if \(ttsTimer\) clearTimeout\(ttsTimer\);/, "onclose clears the watchdog timer");
 	assert.match(body, /ttsTimer = null;/, "onclose nulls the watchdog timer");
-	assert.match(body, /if \(!ttsPending && voiceBusy\) \{\s*voiceBusy = false;\s*setVoiceMsg\(""\);\s*\}/, "onclose also resets an in-flight STT wait that a dead socket will never answer");
+	assert.match(body, /if \(ttsPending\) \{\s*ttsPending = false;\s*setVoiceMsg\("Connection lost while reading\. Click Read aloud to try again\."\);\s*\}/, "onclose clears a pending TTS wait with the connection-lost message");
+	assert.match(body, /const wasTtsPending = ttsPending;/, "onclose captures whether a TTS wait was outstanding before clearing it, so the two message variants stay exclusive");
+	assert.match(body, /if \(!ttsPending && sttPending\) \{\s*sttPending = false;\s*if \(!wasTtsPending\) setVoiceMsg\(""\);\s*\}/, "onclose also resets an in-flight STT wait that a dead socket will never answer, but only sets the empty message when the lost-while-reading message was not set (both waits outstanding)");
+	assert.match(body, /ttsLate = false;\s*pendingText = null;\s*retiredTtsGen = null;/, "onclose clears late/pending speech and any retired-outstanding marker");
+	assert.doesNotMatch(body, /voiceBusy/, "onclose no longer touches the removed overloaded voiceBusy flag");
 });
 
-test("the voice-text handler does not finish a TTS wait, and Conversation refuses to start listening during one", () => {
+// FLIP (conversation dead-end fix, Card 1): voice-text clears only the STT wait (sttPending), and
+// startListening no longer refuses during playback/TTS — it stops speech and retires the
+// outstanding TTS, then listens (barge-in at entry too).
+test("the voice-text handler clears only sttPending, and startListening retires speech instead of refusing during one", () => {
 	const vtStart = src.indexOf('msg.type === "voice-text"');
 	assert.ok(vtStart >= 0, "voice-text handler exists");
 	const vtNext = src.indexOf('msg.type === "voice-audio"', vtStart);
 	const vtBody = src.slice(vtStart, vtNext < 0 ? undefined : vtNext);
 	assert.doesNotMatch(vtBody, /finishVoiceWait\(\);/, "voice-text must not retire the TTS watchdog/pending state");
-	assert.match(vtBody, /if \(!ttsPending\) voiceBusy = false;/, "voice-text clears voiceBusy only when no TTS is pending");
+	assert.match(vtBody, /sttPending = false;/, "voice-text clears the STT wait (sttPending) unconditionally");
+	assert.doesNotMatch(vtBody, /voiceBusy/, "voice-text no longer touches the removed overloaded voiceBusy flag");
+	assert.doesNotMatch(vtBody, /ttsPending = false/, "voice-text never clears a TTS wait");
 	assert.match(vtBody, /setVoiceMsg\(""\);/, "voice-text still clears the voice message");
 	assert.match(vtBody, /input\.value = msg\.text;/, "voice-text still fills the input");
 	// FLIP (conversation mode): the mic handler is now startListening() plus the convoBtn toggle. Stop-first
 	// is pinned on the toggle (its literal first statement); the guards live in startListening, before
-	// getUserMedia, so entry, advance and re-listen all refuse the same way.
+	// getUserMedia, so entry, advance and re-listen all behave the same way. (Card 1 then flipped the
+	// playback/TTS refusal pins below to retire-and-proceed.)
 	const listenStart = src.indexOf("async function startListening() {");
 	assert.ok(listenStart >= 0, "startListening exists");
 	const handlerStart = src.indexOf("convoBtn.onclick = async () => {", listenStart);
@@ -122,11 +138,14 @@ test("the voice-text handler does not finish a TTS wait, and Conversation refuse
 	const stopAt = handlerBody.indexOf("if (micStop) return micStop();");
 	const listenCallAt = handlerBody.indexOf("startListening()");
 	assert.ok(stopAt >= 0 && listenCallAt > stopAt, "the toggle checks micStop before it ever starts listening");
-	const pausedAt = listenBody.indexOf("if (replyEl && !replyEl.paused) {");
-	const guardAt = listenBody.indexOf("if (ttsPending || ttsLate) {");
-	const gumAt = listenBody.indexOf("getUserMedia");
-	assert.ok(pausedAt >= 0 && guardAt > pausedAt && gumAt > guardAt, "the playback and TTS guards come before getUserMedia");
-	assert.match(listenBody, /if \(ttsPending \|\| ttsLate\) \{\s*setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return false;\s*\}/, "starting to listen during TTS is refused with the still-reading message");
+	const sttGuardAt = listenBody.indexOf("if (sttPending) {");
+	const retireAt = listenBody.indexOf("retirePendingSpeech();");
+	const gumAt = listenBody.indexOf("getUserMedia({ audio: true })");
+	assert.ok(sttGuardAt >= 0 && gumAt > sttGuardAt, "the sttPending guard comes before getUserMedia");
+	assert.ok(retireAt >= 0 && gumAt > retireAt, "retirePendingSpeech (barge-in) comes before getUserMedia");
+	assert.match(listenBody, /if \(\(replyEl && !replyEl\.paused\) \|\| ttsPending \|\| ttsLate\) \{\s*stopSpeech\(\);\s*retirePendingSpeech\(\);\s*\}/, "playing/pending speech is stopped and retired, then listening proceeds");
+	assert.doesNotMatch(listenBody, /setVoiceMsg\("Still reading the previous reply\u2026"\)/, "starting to listen during TTS is no longer refused with the still-reading message");
+	assert.doesNotMatch(listenBody, /voiceBusy/, "startListening guards on sttPending, not the removed voiceBusy flag");
 });
 
 test("voiceOn takes both per-service flags and toggles voice-on/tts-on/stt-on", () => {
