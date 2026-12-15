@@ -5,11 +5,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { freePort } from "./helpers/free-port.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -72,8 +73,13 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 }
 
 function savedChatModels(): Record<string, any> {
-	const raw = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as Record<string, any>;
-	return raw.chatModels ?? {};
+	// B3a flip: chatModels persist as per-key SQLite backend rows now, not in settings.json, so read them via a test-opened backend.
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("chatModels")) as Record<string, any>;
+	} finally {
+		backend.close();
+	}
 }
 
 test("setting a valid model echoes the effective model with its default, and persists per chat", async () => {
@@ -82,7 +88,7 @@ test("setting a valid model echoes the effective model with its default, and per
 	assert.equal(reply.model.provider, CHAT_MODEL.provider);
 	assert.equal(reply.model.modelId, CHAT_MODEL.modelId);
 	assert.deepEqual(reply.model.default, DEFAULT_MODEL, "the nested default is the inherited (folder>global) model");
-	assert.deepEqual(savedChatModels()[rootChatId], CHAT_MODEL, "settings.json carries the chat's entry");
+	assert.deepEqual(savedChatModels()[rootChatId], CHAT_MODEL, "the backend carries the chat's entry");
 });
 
 test("an invalid model or provider is refused and nothing is persisted", async () => {
@@ -97,6 +103,6 @@ test("an invalid model or provider is refused and nothing is persisted", async (
 test("an empty modelId clears the entry, and the echo falls back to the default model", async () => {
 	const reply = await ask({ type: "chatmodel", modelId: "" }, "chatmodel");
 	assert.deepEqual({ provider: reply.model.provider, modelId: reply.model.modelId }, DEFAULT_MODEL);
-	assert.equal(rootChatId in savedChatModels(), false, "the chat's key is deleted from settings.json");
+	assert.equal(rootChatId in savedChatModels(), false, "the chat's row is deleted from the backend");
 });
 

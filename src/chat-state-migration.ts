@@ -97,10 +97,29 @@ interface CleanedKind {
 // count computed as raw entry count minus cleaned entry count where countable.
 function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: Record<string, unknown>): CleanedKind {
 	switch (kind) {
-		// The 8 kinds that live as section objects inside settings.json (readSettingsFile).
+		case "reviews": {
+			// settings is the readSettingsFile(dataDir) snapshot taken by migrateChatState.
+			// When the reviews section is defined (any value, incl. null) the settings
+			// section migrates exactly as before. Only when it is undefined do we mirror
+			// ReviewSettings.migrateFromReviewsFile (src/review.ts:66-77): numeric ids in
+			// reviews.json become { on: true } entries, and a missing/corrupt/non-array
+			// reviews.json seeds empty. Dropped counts the raw reviews.json entries
+			// (array length, or object key count) minus the seeded entries, like the
+			// other file-backed kinds; unparseable/missing is not countable, so 0.
+			if (settings.reviews !== undefined) {
+				const entries = settingsEntries(kind, settings);
+				return { entries, dropped: droppedCount(settings[kind], entries.size) };
+			}
+			const raw = readRawJson(join(dataDir, "reviews.json"));
+			const entries = new Map<string, unknown>();
+			if (Array.isArray(raw)) {
+				for (const id of raw) if (typeof id === "number") entries.set(String(id), { on: true });
+			}
+			return { entries, dropped: droppedCount(raw, entries.size) };
+		}
+		// The other 7 kinds that live as section objects inside settings.json (readSettingsFile).
 		case "chatModels":
 		case "thinking":
-		case "reviews":
 		case "keepGoing":
 		case "billionContext":
 		case "delegates":

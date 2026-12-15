@@ -308,3 +308,82 @@ test("empty dataDir: no throw, every kind loads as {}, meta set for all kinds", 
 		backend.close();
 	}
 });
+
+// Arch B3a reviews.json extension: when the settings.json reviews section is undefined,
+// migrateChatState mirrors ReviewSettings.migrateFromReviewsFile (src/review.ts:66-77) —
+// numeric ids in reviews.json seed { on: true }, junk does not — instead of seeding empty.
+
+test("reviews: undefined settings section seeds from reviews.json numeric ids, legacy untouched", () => {
+	const dir = tempDir();
+	writeJson(dir, "settings.json", { provider: "anthropic", modelId: "global-model" });
+	const reviewsJson = JSON.stringify([1, "x", 2, 2, null, 3]);
+	writeFileSync(join(dir, "reviews.json"), reviewsJson);
+	const settingsBefore = readFileSync(join(dir, "settings.json"), "utf8");
+	const backend = openChatStateBackend(chatStateDbPath(dir));
+	try {
+		const summary = migrateChatState(dir, backend);
+		assert.deepEqual(
+			backend.loadKind("reviews"),
+			new Map<string, unknown>([
+				["1", { on: true }],
+				["2", { on: true }],
+				["3", { on: true }],
+			]),
+			"only numeric ids seed, as { on: true }",
+		);
+		assert.equal(summary.migrated.reviews, 3);
+		// Raw 6 entries (incl. the duplicate 2) minus 3 seeded = 3 dropped.
+		assert.equal(summary.dropped.reviews, 3);
+		assert.equal(backend.getMeta("migrated:reviews"), "1");
+		assert.equal(readFileSync(join(dir, "reviews.json"), "utf8"), reviewsJson, "reviews.json is read-only for the importer");
+		assert.equal(readFileSync(join(dir, "settings.json"), "utf8"), settingsBefore, "settings.json is read-only for the importer");
+	} finally {
+		backend.close();
+	}
+});
+
+test("reviews: a defined settings section (incl. null) wins over reviews.json, as in B2", () => {
+	const cases: { reviews: unknown; expected: Map<string, unknown>; dropped: number }[] = [
+		{ reviews: { "9": { on: false } }, expected: new Map<string, unknown>([["9", { on: false }]]), dropped: 0 },
+		{ reviews: null, expected: new Map<string, unknown>(), dropped: 0 },
+	];
+	for (const { reviews, expected, dropped } of cases) {
+		const dir = tempDir();
+		writeJson(dir, "settings.json", { provider: "anthropic", modelId: "global-model", reviews });
+		writeFileSync(join(dir, "reviews.json"), JSON.stringify([1, 2]));
+		const backend = openChatStateBackend(chatStateDbPath(dir));
+		try {
+			const summary = migrateChatState(dir, backend);
+			assert.deepEqual(backend.loadKind("reviews"), expected, "settings section " + JSON.stringify(reviews) + " migrates as in B2");
+			assert.equal(summary.migrated.reviews, expected.size);
+			assert.equal(summary.dropped.reviews, dropped);
+		} finally {
+			backend.close();
+		}
+	}
+});
+
+test("reviews: missing, corrupt, or non-array reviews.json seeds empty without throwing", () => {
+	const scenarios: { name: string; contents: string | undefined; dropped: number }[] = [
+		{ name: "missing", contents: undefined, dropped: 0 },
+		{ name: "corrupt", contents: "{oops", dropped: 0 },
+		// Non-array follows the ReviewSettings guard (Array.isArray check): nothing seeds.
+		// Its single object key counts as a dropped raw entry, like the other file kinds.
+		{ name: "non-array", contents: JSON.stringify({ "1": true }), dropped: 1 },
+	];
+	for (const { name, contents, dropped } of scenarios) {
+		const dir = tempDir();
+		writeJson(dir, "settings.json", { provider: "anthropic", modelId: "global-model" });
+		if (contents !== undefined) writeFileSync(join(dir, "reviews.json"), contents);
+		const backend = openChatStateBackend(chatStateDbPath(dir));
+		try {
+			const summary = migrateChatState(dir, backend);
+			assert.deepEqual(backend.loadKind("reviews"), new Map<string, unknown>(), name + " reviews.json seeds empty");
+			assert.equal(summary.migrated.reviews, 0, name);
+			assert.equal(summary.dropped.reviews, dropped, name);
+			assert.equal(backend.getMeta("migrated:reviews"), "1", name + " still records the kind as migrated");
+		} finally {
+			backend.close();
+		}
+	}
+});
