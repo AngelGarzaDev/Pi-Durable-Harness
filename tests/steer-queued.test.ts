@@ -789,5 +789,6 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	const pruneStart = server.indexOf("function pruneChatMapsFor");
 	const pruneEnd = server.indexOf("async function submitSchedulePrompt", pruneStart);
 	assert.ok(pruneStart >= 0 && pruneEnd > pruneStart, "pruneChatMapsFor exists");
-	assert.match(server.slice(pruneStart, pruneEnd), /explicitStops\.prune\(chatIds\)/, "pruneChatMapsFor prunes the markers");
+	// Pin flipped for PR1-4: pruneChatMapsFor now delegates to chatState.forget(chatIds), which prunes explicitStops + codemodeNarrowed inside ChatStateStore.
+	assert.match(server.slice(pruneStart, pruneEnd), /chatState\.forget\(chatIds\)/, "pruneChatMapsFor prunes the markers");
 });
