@@ -154,10 +154,11 @@ test("codemode active with a running nested tool: the detail names the nested to
 
 test("wiring: both view sends carry workingDetail, and workingLabel is still sent", () => {
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
+	// Duplicated literal collapsed to single buildViewPayload (Arch C C2): each helper appears once, used by both sends.
 	const detailCount = server.split("workingDetail: workingToolDetail(").length - 1;
-	assert.ok(detailCount >= 2, "workingDetail: workingToolDetail( occurs at least twice");
+	assert.ok(detailCount === 1, "workingDetail: workingToolDetail( occurs exactly once in the shared builder");
 	const labelCount = server.split("working: workingLabel(").length - 1;
-	assert.ok(labelCount >= 2, "working: workingLabel( still occurs at least twice");
+	assert.ok(labelCount === 1, "working: workingLabel( occurs exactly once in the shared builder");
 });
 
 test("wiring: server imports workingToolDetail and PUBLIC_FILES still includes working-view.js", () => {

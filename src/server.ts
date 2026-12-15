@@ -1262,6 +1262,10 @@ async function tickSchedules(): Promise<void> {
 		scheduleTickRunning = false;
 	}
 }
+// Shared view payload for the streaming watch callback and the initial openChat payload (Arch C C2).
+function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>) {
+	return { type: "view", view: value, conversationId: conv.id, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: queuedMessages(value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
+}
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
 	let watch: ConversationWatch | undefined;
@@ -1310,7 +1314,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			const eff = settingsFor(conv.id);
 			if (call.kind === "value") {
 				const buildStartedAt = performance.now();
-				const payload = { type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) };
+				const payload = buildViewPayload(conv, call.value, eff, statsFor);
 				viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, call.value.entries.length);
 				send(payload);
 			} else send({ type: "error", message: publicError(call) });
@@ -1318,7 +1322,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		});
 		const eff = settingsFor(conv.id);
 		const buildStartedAt = performance.now();
-		const payload = { type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) };
+		const payload = buildViewPayload(conv, watch.value, eff, statsFor);
 		viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, watch.value.entries.length);
 		send(payload);
 		drainStrandedQueued(watch.value.docs);

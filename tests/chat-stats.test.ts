@@ -281,8 +281,8 @@ test("wiring: span in the actions row, view handler, server payload and PUBLIC_F
 	assert.match(app, /replaceChildren\(\)/, "app.js rebuilds the footer from segments instead of textContent");
 	const server = readFileSync(join(process.cwd(), "src/server.ts"), "utf8");
 	assert.match(server, /"chat-stats-view\.js"/);
-	assert.match(server, /stats: statsFor\(call\.value\)/);
-	assert.match(server, /stats: statsFor\(watch\.value\)/);
+	// Duplicated literal collapsed to single buildViewPayload: one stats pin for the shared builder.
+	assert.equal(server.split("stats: statsFor(value)").length - 1, 1, "the shared view builder computes stats exactly once");
 	// The thresholds are linked, not copied: chat-stats.ts imports the nudge constants and the browser
 	// view classifies against the payload values, with no threshold numbers hardcoded in the view.
 	const stats = readFileSync(join(process.cwd(), "src/chat-stats.ts"), "utf8");

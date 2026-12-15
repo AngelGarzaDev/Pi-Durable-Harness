@@ -779,11 +779,10 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	assert.ok(deliverClearAt >= 0 && continueAt > deliverClearAt, "the marker is cleared before the continue submit");
 	assert.doesNotMatch(deliverSegment, /msg\.id/, "deliver-now is chat-scoped: no submission id in the branch");
 
-	// Drain gate and both view sends carry the marker; the literal `queued: queuedMessages(` prefix
-	// (pinned in steer-view) is kept at both sends, exactly once each.
+	// Drain gate carries the marker; the literal `queued: queuedMessages(` prefix (pinned in steer-view) is kept in the shared builder.
+	// Duplicated literal collapsed to single buildViewPayload: gated exactly once in the builder used by both sends.
 	assert.match(server, /hasStrandedQueuedMessage\(docs, explicitStops\.isStopped\(conv\.id\)\)/, "the drain is gated on the marker");
-	assert.equal(server.split("queuedMessages(call.value.docs, explicitStops").length - 1, 1, "the watch-callback view send is gated exactly once");
-	assert.equal(server.split("(watch.value.docs, explicitStops").length - 1, 1, "the initial view send is gated exactly once");
+	assert.equal(server.split("queuedMessages(value.docs, explicitStops").length - 1, 1, "the shared view builder is gated exactly once");
 	assert.match(server, /queued: queuedMessages\(/, "the literal view-send prefix is kept");
 
 	// Prune: pruneChatMapsFor drops the markers for deleted chats.
