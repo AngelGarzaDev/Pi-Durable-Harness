@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { freePort } from "./helpers/free-port.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
 const APP_PORT = await freePort();
 const RUNNER_PORT = await freePort();
@@ -147,16 +148,20 @@ test("delete with re-auth deletes files, hides chats and drops saved state", { s
 	const list = await ask({ type: "list" }, "chats");
 	const chats = list.chats as { id: number; folder: string }[];
 	assert.equal(chats.some((c) => c.folder === "notes"), false, "no visible chat in notes");
-	const chatFoldersPath = join(dataDir, "chat-folders.json");
-	if (existsSync(chatFoldersPath)) assert.equal(readFileSync(chatFoldersPath, "utf8").includes("notes"), false);
 	const workspaceConfigsPath = join(dataDir, "workspace-configs.json");
 	if (existsSync(workspaceConfigsPath)) assert.equal(readFileSync(workspaceConfigsPath, "utf8").includes("notes"), false);
 	// Bug H: the folder delete prunes the deleted chat's chat-activity entry and keeps a live one's.
-	const activityPath = join(dataDir, "chat-activity.json");
-	assert.equal(existsSync(activityPath), true, "chat-activity.json exists after the folder-delete prune");
-	const activity = JSON.parse(readFileSync(activityPath, "utf8")) as Record<string, unknown>;
-	assert.equal(activity[notesId], undefined, "the deleted folder chat's activity entry is pruned");
-	assert.equal(typeof activity[otherId], "number", "a live chat's activity entry survives the folder delete");
+	// B4b flip: chat-activity lives in the chat-state backend now, not chat-activity.json.
+	// B4c flip: was a chat-folders.json includes("notes") assert; now backend chatFolders values.
+	const activityBackend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		assert.equal(Object.values(Object.fromEntries(activityBackend.loadKind("chatFolders"))).includes("notes"), false, "backend chatFolders no longer map any chat to notes");
+		const activity = Object.fromEntries(activityBackend.loadKind("chatActivity"));
+		assert.equal(activity[notesId], undefined, "the deleted folder chat's activity entry is pruned");
+		assert.equal(typeof activity[otherId], "number", "a live chat's activity entry survives the folder delete");
+	} finally {
+		activityBackend.close();
+	}
 });
 
 test("a runner failure leaves saved state unchanged", async () => {
@@ -209,7 +214,14 @@ test("a runner failure leaves saved state unchanged", async () => {
 		assert.equal(unlocked.reauthed, true);
 		const reply = await ask2({ type: "folder-delete", folder: "ghost" }, "error");
 		assert.equal(reply.message, "Could not delete that folder on the runner.");
-		assert.equal(readFileSync(join(data2, "chat-folders.json"), "utf8").includes("ghost"), true, "state unchanged on runner failure");
+		// B4c flip: folder state lives in the chat-state backend now, not chat-folders.json.
+		const foldersBackend = openChatStateBackend(chatStateDbPath(data2));
+		try {
+			const folders = Object.fromEntries(foldersBackend.loadKind("chatFolders"));
+			assert.equal(Object.values(folders).includes("ghost"), true, "state unchanged on runner failure");
+		} finally {
+			foldersBackend.close();
+		}
 		ws2.close();
 	} finally {
 		child2.kill();

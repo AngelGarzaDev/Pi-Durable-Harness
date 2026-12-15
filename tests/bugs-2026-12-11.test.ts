@@ -49,7 +49,8 @@ test("BUG-H (2026-12-15): chat delete and folder delete prune both per-chat maps
 	assert.match(server, /removeSubagentParents\(subagentParents, chatIds\)/);
 	// Startup prune: anchored right after the chatActivity load (:681 area), i.e. after openHarness
 	// has run the resume closures, fail-open via its own try/catch log line.
-	const loadAt = server.indexOf("loadChatActivity(config.dataDir)");
+	// B4b flip: the startup load now passes the shared backend explicitly, so pin the new call form.
+	const loadAt = server.indexOf("loadChatActivity(config.dataDir, backend)");
 	const pruneAt = server.indexOf("pruneChatActivity(chatActivity, known)");
 	assert.ok(loadAt > 0 && pruneAt > loadAt && pruneAt - loadAt < 2000, "startup prune sits right after the chatActivity load");
 	assert.ok(server.indexOf("await openHarness(") < loadAt, "the load (and thus the prune) is after openHarness, so no onChildCreated race");
@@ -76,8 +77,20 @@ test("BUG-13: a missing provider stays undefined so callers can fall back", () =
 
 test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {
 	// Loader extracted verbatim to src/voice-chats.ts (consistency PR1-2); server.ts still calls it at startup.
-	assert.match(voiceChatsSrc, /export function loadVoiceChats\(file: string\)/);
-	assert.match(server, /= loadVoiceChats\(voiceFile\)/);
+	// B4c flip: the file-path loader is now loadVoiceChatsLegacy (migration only); the public
+	// loader takes (dataDir, backend?) and the server passes its shared backend explicitly.
+	assert.match(voiceChatsSrc, /export function loadVoiceChatsLegacy\(file: string\)/);
+	assert.match(voiceChatsSrc, /export function loadVoiceChats\(dataDir: string, backend\?: ChatStateBackend\)/);
+	assert.match(server, /= loadVoiceChats\(config\.dataDir, backend\)/);
+});
+
+test("Arch B4c ordering: backend opens+migrates before migrateFolderlessChats, chatFolders load before openHarness", () => {
+	const backendAt = server.indexOf("sharedChatStateBackend(config.dataDir)");
+	const migrateAt = server.indexOf("migrateFolderlessChats(");
+	const foldersAt = server.indexOf("const chatFolders");
+	const openAt = server.indexOf("await openHarness(");
+	assert.ok(backendAt > 0 && migrateAt > backendAt, "backend is opened+migrated before folder-migration runs (Option B)");
+	assert.ok(foldersAt > migrateAt && openAt > foldersAt, "chatFolders load after migration but before openHarness (BUG-19)");
 });
 
 test("BUG-19: chatFolders and workspaceConfigs are loaded before openHarness runs", () => {

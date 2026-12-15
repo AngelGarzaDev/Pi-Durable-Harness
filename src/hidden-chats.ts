@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "./json-file.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 
 // Chats the person deleted from the sidebar. Pi Durable 1.6.0 has no delete API, so a deleted chat is only hidden:
 // its stored history stays in session.sqlite. A hard delete is a separate, later decision (see docs/NOTES.md).
 
-export function loadHiddenChats(dataDir: string): Set<string> {
+export function loadHiddenChatsLegacy(dataDir: string): Set<string> {
 	try {
 		const raw = JSON.parse(readFileSync(join(dataDir, "hidden-chats.json"), "utf8")) as unknown;
 		if (Array.isArray(raw)) return new Set(raw.filter((id): id is string => typeof id === "string" && /^\d+$/.test(id)));
@@ -15,9 +16,14 @@ export function loadHiddenChats(dataDir: string): Set<string> {
 	return new Set();
 }
 
-export function saveHiddenChats(dataDir: string, hidden: ReadonlySet<string>): void {
-	const path = join(dataDir, "hidden-chats.json");
-	writeJsonAtomic(path, [...hidden].sort(), { mkdir: true });
+export function loadHiddenChats(dataDir: string, backend?: ChatStateBackend): Set<string> {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	return new Set([...b.loadKind("hiddenChats")].filter(([key, value]) => /^\d+$/.test(key) && value === true).map(([key]) => key));
+}
+
+export function saveHiddenChats(dataDir: string, hidden: ReadonlySet<string>, backend?: ChatStateBackend): void {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	b.replaceKind("hiddenChats", new Map<string, unknown>([...hidden].map((id) => [String(id), true] as [string, unknown])));
 }
 
 // Picks the chat to show after one is deleted: the first visible chat other than the deleted one, or undefined.

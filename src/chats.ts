@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "./json-file.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 
 // Human titles for chats, keyed by conversation id. Pi Durable has no title field, so the app keeps them here.
 export type Titles = Record<string, string>;
 
-export function loadTitles(dataDir: string): Titles {
+export function loadTitlesLegacy(dataDir: string): Titles {
 	try {
 		const raw = JSON.parse(readFileSync(join(dataDir, "chats.json"), "utf8")) as unknown;
 		if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Titles;
@@ -15,9 +16,14 @@ export function loadTitles(dataDir: string): Titles {
 	return {};
 }
 
-export function saveTitles(dataDir: string, titles: Titles): void {
-	const path = join(dataDir, "chats.json");
-	writeJsonAtomic(path, titles, { mkdir: true });
+export function loadTitles(dataDir: string, backend?: ChatStateBackend): Titles {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	return Object.fromEntries(b.loadKind("titles")) as Titles;
+}
+
+export function saveTitles(dataDir: string, titles: Titles, backend?: ChatStateBackend): void {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	b.replaceKind("titles", new Map(Object.entries(titles)));
 }
 
 // First user message becomes the title, cut to 60 characters.

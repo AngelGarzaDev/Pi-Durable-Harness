@@ -164,10 +164,16 @@ const accessToken = readAccessToken(config.tokenFile);
 // Chat folders and workspace configs are loaded here, before openHarness (BUG-19): the harness closures
 // passed in below (folder/scope/internet/delegate) read them, and openHarness may resume chats — which can
 // run tools — before it returns, so they must not be in the temporal dead zone at that point.
+// Arch B3b/B4c: open (and migrate) the shared chat-state backend before any settings class is
+// constructed AND before migrateFolderlessChats below (Option B ordering) — migrateChatState must
+// run before any DB write (load-bearing), folder-migration then persists its final folder map
+// through this backend, and a corrupt DB throws here so startup fails loud instead of serving
+// garbage per-chat state.
+const backend = sharedChatStateBackend(config.dataDir);
 // Phase 3 start-up migration, before the folder load below (BUG-19): every chat gets a real folder
 // (folderless chats become chat-<id>), per-chat internet overrides fold into folder settings, and legacy
 // root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
-const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir });
+const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir, backend });
 // The app container has no workspace mount, so the migration's directory moves cannot land here in
 // deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
 // pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
@@ -214,7 +220,7 @@ if (folderMigration.adoptIds.length > 0) {
 let pendingFolderNotice: string | undefined = folderMigration.notice
 	? "Folder settings changed: chats without a folder now have their own chat-<id> folder, and a chat's internet access now follows its folder's Internet setting."
 	: undefined;
-const chatFolders: ChatFolders = loadChatFolders(config.dataDir);
+const chatFolders: ChatFolders = loadChatFolders(config.dataDir, backend);
 const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 // Per-chat internet overrides were removed by the Phase 3 migration above (folded into folder settings).
 // "Allow always" moved from per-chat to the folder level: migrate each legacy per-chat allowance
@@ -235,11 +241,7 @@ const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
 // Delegate child -> {role,parentId} for the child-chat banner (Card 4E). Loaded before openHarness
 // (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
 // resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
-const subagentParents: SubagentParents = loadSubagentParents(config.dataDir);
-// Arch B3b: open (and migrate) the shared chat-state backend before any settings class is
-// constructed — migrateChatState must run before any DB write (load-bearing), and a corrupt
-// DB throws here so startup fails loud instead of serving garbage per-chat state.
-const backend = sharedChatStateBackend(config.dataDir);
+const subagentParents: SubagentParents = loadSubagentParents(config.dataDir, backend);
 // Codemode-narrowed markers (Phase 2 guarded restore): declared BEFORE openHarness because the
 // registerChildFolder closure below can run while openHarness resumes chats (TDZ otherwise). Server-only.
 const narrowed = new CodemodeNarrowedSettings(config.dataDir, backend);
@@ -255,10 +257,10 @@ const { harness, root, models, settings: initialSettings, delegateCounts, contex
 		const eff = effectiveFolderOf(parentId);
 		if (eff) {
 			chatFolders[childId] = eff;
-			saveChatFolders(config.dataDir, chatFolders);
+			saveChatFolders(config.dataDir, chatFolders, backend);
 		}
 		recordSubagentParent(subagentParents, childId, parentId, agent);
-		saveSubagentParents(config.dataDir, subagentParents);
+		saveSubagentParents(config.dataDir, subagentParents, backend);
 		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
@@ -310,10 +312,10 @@ if (portalImported) {
 	for (const warning of portalImported.warnings) console.log(`portal import warning: ${warning}`);
 }
 // The root chat is configured at startup without its own instructions, so apply them here if it has any.
-const titles: Titles = loadTitles(config.dataDir);
-const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir);
+const titles: Titles = loadTitles(config.dataDir, backend);
+const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, backend);
 // Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
-const hiddenChats = loadHiddenChats(config.dataDir);
+const hiddenChats = loadHiddenChats(config.dataDir, backend);
 // Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
 let schedules: ScheduleRecord[] = loadSchedules(config.dataDir);
 function schedulesPayload() {
@@ -325,7 +327,7 @@ for (const key of Object.keys(chatInstructions)) {
 	const stripped = stripLegacyBlock(chatInstructions[key]!);
 	if (stripped) chatInstructions[key] = stripped;
 	else delete chatInstructions[key];
-	saveChatInstructions(config.dataDir, chatInstructions);
+	saveChatInstructions(config.dataDir, chatInstructions, backend);
 }
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
@@ -410,7 +412,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 	if (folder && (chatFolders[String(id)] === undefined || isUnfiledFolderName(folder))) {
 		if (chatFolders[String(id)] === undefined) {
 			chatFolders[String(id)] = folder;
-			saveChatFolders(config.dataDir, chatFolders);
+			saveChatFolders(config.dataDir, chatFolders, backend);
 		}
 		if (!(await makeFolder(folder))) console.error(`runner: could not create folder ${folder} for chat ${String(id)}`);
 	}
@@ -456,9 +458,8 @@ function reaEnabledFor(folder: string): boolean {
 function androidEnabledFor(folder: string): boolean {
 	return workspaceConfigs[folder]?.enabledMcp?.includes(ANDROID_SERVER) === true;
 }
-// One voice chat per folder, for the OpenAI-compatible API. Stored in DATA_DIR/voice-chats.json (folder -> conversation id).
-const voiceFile = join(config.dataDir, "voice-chats.json");
-let voiceChats: Record<string, string> = loadVoiceChats(voiceFile);
+// One voice chat per folder, for the OpenAI-compatible API (chat-state backend kind "voiceChats").
+let voiceChats: Record<string, string> = loadVoiceChats(config.dataDir, backend);
 // A folder's voice chat may use tools only when the folder switches voiceTools on (default off).
 function voiceToolsOn(folder: string): boolean {
 	return workspaceConfigs[folder]?.voiceTools === true;
@@ -491,11 +492,11 @@ async function voiceChatFor(folder: string): Promise<Conversation> {
 	}
 	const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 	titles[String(conv.id)] = "Voice";
-	saveTitles(config.dataDir, titles);
+	saveTitles(config.dataDir, titles, backend);
 	chatFolders[String(conv.id)] = folder;
-	saveChatFolders(config.dataDir, chatFolders);
+	saveChatFolders(config.dataDir, chatFolders, backend);
 	voiceChats[folder] = String(conv.id);
-	saveVoiceChats(voiceFile, voiceChats);
+	saveVoiceChats(config.dataDir, voiceChats, backend);
 	await applyChat(conv, conv.id);
 	return conv;
 }
@@ -711,7 +712,7 @@ let folderPins: string[] = loadFolderPins(config.dataDir);
 
 // Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
 // the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
-let chatActivity: ChatActivity = loadChatActivity(config.dataDir);
+let chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
 // Bug H: one startup prune of both per-chat maps, anchored here (after openHarness ran above, so
 // no onChildCreated resume race) and fail-open. The keep-set is every known conversation id —
 // hidden and task-owned chats included — so only hard-gone ids drop. Saves only when changed.
@@ -721,14 +722,14 @@ try {
 	const parentsChanged = pruneSubagentParents(subagentParents, known);
 	if (activityChanged) {
 		try {
-			saveChatActivity(config.dataDir, chatActivity);
+			saveChatActivity(config.dataDir, chatActivity, backend);
 		} catch (error) {
 			console.error("chat activity prune save failed:", error);
 		}
 	}
 	if (parentsChanged) {
 		try {
-			saveSubagentParents(config.dataDir, subagentParents);
+			saveSubagentParents(config.dataDir, subagentParents, backend);
 		} catch (error) {
 			console.error("subagent parents prune save failed:", error);
 		}
@@ -742,7 +743,7 @@ function saveActivity(): void {
 	activitySaveTimer = setTimeout(() => {
 		activitySaveTimer = undefined;
 		try {
-			saveChatActivity(config.dataDir, chatActivity);
+			saveChatActivity(config.dataDir, chatActivity, backend);
 		} catch (error) {
 			console.error("chat activity save failed:", error);
 		}
@@ -1101,14 +1102,14 @@ function pruneChatMapsFor(chatIds: Set<string>): void {
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
 	if (activityChanged) {
 		try {
-			saveChatActivity(config.dataDir, chatActivity);
+			saveChatActivity(config.dataDir, chatActivity, backend);
 		} catch (error) {
 			console.error("chat activity save failed:", error);
 		}
 	}
 	if (parentsChanged) {
 		try {
-			saveSubagentParents(config.dataDir, subagentParents);
+			saveSubagentParents(config.dataDir, subagentParents, backend);
 		} catch (error) {
 			console.error("subagent parents save failed:", error);
 		}
@@ -1260,7 +1261,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const key = String(active.id);
 				if (!titles[key] || titles[key] === "Chat") {
 					titles[key] = titleFrom(msg.content);
-					saveTitles(config.dataDir, titles);
+					saveTitles(config.dataDir, titles, backend);
 				}
 				send(await chatList());
 			} else if (msg.type === "queued-delete") {
@@ -1321,17 +1322,17 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
 				stampActivity(fork.id);
 				titles[String(fork.id)] = `Branch of ${titles[String(active.id)] ?? "Main chat"}`.slice(0, 80);
-				saveTitles(config.dataDir, titles);
+				saveTitles(config.dataDir, titles, backend);
 				if (chatInstructions[String(active.id)] !== undefined) {
 					chatInstructions[String(fork.id)] = chatInstructions[String(active.id)];
-					saveChatInstructions(config.dataDir, chatInstructions);
+					saveChatInstructions(config.dataDir, chatInstructions, backend);
 				}
 				const parentChatModel = chatModels.get(active.id);
 				if (parentChatModel) chatModels.update(fork.id, parentChatModel);
 				// The fork shares its parent chat's folder (a folderless parent's deterministic chat-<id>
 				// folder included): no folder copy, the same files are already there.
 				chatFolders[String(fork.id)] = folderOf(active.id);
-				saveChatFolders(config.dataDir, chatFolders);
+				saveChatFolders(config.dataDir, chatFolders, backend);
 				await applyChat(fork, fork.id);
 				await openChat(fork);
 				send(await chatList());
@@ -1359,16 +1360,16 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 				stampActivity(conv.id);
 				titles[String(conv.id)] = "Chat";
-				saveTitles(config.dataDir, titles);
+				saveTitles(config.dataDir, titles, backend);
 				if (folder) {
 					chatFolders[String(conv.id)] = folder;
-					saveChatFolders(config.dataDir, chatFolders);
+					saveChatFolders(config.dataDir, chatFolders, backend);
 				} else {
 					// Blank folder: the chat gets its own deterministic chat-<id> folder (no workspace
 					// config entry for it). Creation is best effort, as it was for folderless chats before: log and continue.
 					const f = defaultFolderFor(conv.id);
 					chatFolders[String(conv.id)] = f;
-					saveChatFolders(config.dataDir, chatFolders);
+					saveChatFolders(config.dataDir, chatFolders, backend);
 					if (!(await makeFolder(f))) console.error(`runner: could not create folder ${f} for chat ${String(conv.id)}`);
 					if (!(await ensureAgentsFile(f))) console.error(`runner: could not create AGENTS.md in folder ${f} for chat ${String(conv.id)}`);
 				}
@@ -1387,11 +1388,11 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
 				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
 				hiddenChats.add(id);
-				saveHiddenChats(config.dataDir, hiddenChats);
+				saveHiddenChats(config.dataDir, hiddenChats, backend);
 				// Only the deleted chat's own folder entry goes; delegate children keep the shared real
 				// folder (it still exists and holds their files too).
 				delete chatFolders[id];
-				saveChatFolders(config.dataDir, chatFolders);
+				saveChatFolders(config.dataDir, chatFolders, backend);
 				// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.
 				removeSchedulesFor(new Set([id]));
 				pruneChatMapsFor(new Set([String(id)]));
@@ -1403,7 +1404,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles);
+						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
 						await openChat(conv);
 					}
@@ -1475,7 +1476,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const key = String(active.id);
 				if (text) chatInstructions[key] = text;
 				else delete chatInstructions[key];
-				saveChatInstructions(config.dataDir, chatInstructions);
+				saveChatInstructions(config.dataDir, chatInstructions, backend);
 				await applyChat(active, active.id);
 				send({ type: "chat-instructions", conversationId: active.id, instructions: text });
 			} else if (msg.type === "workspace-agents-get") {
@@ -1570,15 +1571,15 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!(await deleteFolderOnRunner(folder))) return send({ type: "error", message: "Could not delete that folder on the runner." });
 				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
 				for (const id of plan.chatIds) { hiddenChats.add(id); delete chatFolders[id]; }
-				saveHiddenChats(config.dataDir, hiddenChats);
-				saveChatFolders(config.dataDir, chatFolders);
+				saveHiddenChats(config.dataDir, hiddenChats, backend);
+				saveChatFolders(config.dataDir, chatFolders, backend);
 				delete workspaceConfigs[folder];
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				folderPins = plan.folderPins;
 				saveFolderPins(config.dataDir, folderPins);
 				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
 				delete voiceChats[folder];
-				saveVoiceChats(voiceFile, voiceChats);
+				saveVoiceChats(config.dataDir, voiceChats, backend);
 				removeSchedulesFor(new Set(plan.chatIds));
 				pruneChatMapsFor(new Set(plan.chatIds.map((chatId) => String(chatId))));
 				folderRules.set(folder, "");
@@ -1592,7 +1593,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
 						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles);
+						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
 						await openChat(conv);
 					}
@@ -1613,7 +1614,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!(await renameFolderOnRunner(folder, newFolder))) return send({ type: "error", message: "Could not rename that folder on the runner. The new name may already exist there." });
 				const plan = planFolderRename({ folder, newFolder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
 				for (const id of plan.chatIds) chatFolders[id] = newFolder;
-				saveChatFolders(config.dataDir, chatFolders);
+				saveChatFolders(config.dataDir, chatFolders, backend);
 				delete workspaceConfigs[folder];
 				if (plan.workspaceConfigs[newFolder] !== undefined) workspaceConfigs[newFolder] = plan.workspaceConfigs[newFolder];
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
@@ -1621,7 +1622,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveFolderPins(config.dataDir, folderPins);
 				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
 				voiceChats = plan.voiceChats;
-				saveVoiceChats(voiceFile, voiceChats);
+				saveVoiceChats(config.dataDir, voiceChats, backend);
 				folderRules.renameFolder(folder, newFolder);
 				await applyFolder(newFolder);
 				send({ type: "folder-renamed", folder, newFolder });

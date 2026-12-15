@@ -4,25 +4,42 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSubagentParents, pruneSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents, type SubagentParents } from "../src/subagent-parents.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
 
 function tempDir(): string {
 	return mkdtempSync(join(tmpdir(), "pdw-subagent-parents-"));
 }
 
 test("subagent parents are empty when nothing is saved", () => {
-	assert.deepEqual(loadSubagentParents(tempDir()), {});
+	const dir = tempDir();
+	try {
+		assert.deepEqual(loadSubagentParents(dir), {});
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
 });
 
 test("subagent parents round-trip through subagent-parents.json", () => {
 	const dir = tempDir();
-	const parents: SubagentParents = {};
-	recordSubagentParent(parents, "7", "2", "researcher");
-	recordSubagentParent(parents, "9", "2", "oracle");
-	saveSubagentParents(dir, parents);
-	assert.deepEqual(loadSubagentParents(dir), {
-		"7": { role: "researcher", parentId: "2" },
-		"9": { role: "oracle", parentId: "2" },
-	});
+	try {
+		// B4b flip: persistence is asserted at backend level (loadKind rows + public load),
+		// not via the legacy subagent-parents.json file, which is now read only on migration.
+		const backend = sharedChatStateBackend(dir);
+		const parents: SubagentParents = {};
+		recordSubagentParent(parents, "7", "2", "researcher");
+		recordSubagentParent(parents, "9", "2", "oracle");
+		saveSubagentParents(dir, parents, backend);
+		assert.deepEqual(backend.loadKind("subagentParents"), new Map<string, unknown>([
+			["7", { role: "researcher", parentId: "2" }],
+			["9", { role: "oracle", parentId: "2" }],
+		]), "parents persist as subagentParents backend rows");
+		assert.deepEqual(loadSubagentParents(dir, backend), {
+			"7": { role: "researcher", parentId: "2" },
+			"9": { role: "oracle", parentId: "2" },
+		});
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
 });
 
 test("Card 4E wiring: open payload carries subagent, banner exists, and no instruction-sniffing helper crept back", () => {
@@ -81,21 +98,30 @@ test("recordSubagentParent overwrites the same child with the latest spawn", () 
 });
 
 test("a damaged or non-map subagent-parents.json loads as empty, and bad entries are dropped", () => {
-	const dir = tempDir();
-	writeFileSync(join(dir, "subagent-parents.json"), "{not json");
-	assert.deepEqual(loadSubagentParents(dir), {});
-	writeFileSync(join(dir, "subagent-parents.json"), JSON.stringify([{ role: "researcher", parentId: "2" }]));
-	assert.deepEqual(loadSubagentParents(dir), {});
-	writeFileSync(
-		join(dir, "subagent-parents.json"),
-		JSON.stringify({
-			"5": { role: "reviewer", parentId: "1" },
-			x: { role: "oracle", parentId: "1" },
-			"6": { role: "", parentId: "1" },
-			"7": { role: "oracle", parentId: "nope" },
-			"8": { role: "oracle" },
-			"9": "researcher",
-		}),
-	);
-	assert.deepEqual(loadSubagentParents(dir), { "5": { role: "reviewer", parentId: "1" } });
+	// B4b flip: fresh dir per shape (first load seals migration for a dir, so sequential
+	// rewrites of one legacy file would be ignored) and reads go through the public loader.
+	const shapes: Array<[string, SubagentParents]> = [
+		["{not json", {}],
+		[JSON.stringify([{ role: "researcher", parentId: "2" }]), {}],
+		[
+			JSON.stringify({
+				"5": { role: "reviewer", parentId: "1" },
+				x: { role: "oracle", parentId: "1" },
+				"6": { role: "", parentId: "1" },
+				"7": { role: "oracle", parentId: "nope" },
+				"8": { role: "oracle" },
+				"9": "researcher",
+			}),
+			{ "5": { role: "reviewer", parentId: "1" } },
+		],
+	];
+	for (const [content, expected] of shapes) {
+		const dir = tempDir();
+		writeFileSync(join(dir, "subagent-parents.json"), content);
+		try {
+			assert.deepEqual(loadSubagentParents(dir), expected);
+		} finally {
+			closeSharedChatStateBackend(dir);
+		}
+	}
 });

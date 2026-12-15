@@ -20,6 +20,8 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, type Stats } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { FOLDER_RE, defaultFolderFor, saveChatFolders, type ChatFolders } from "./chat-folder.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 import { loadSchedules } from "./schedule.js";
 import { backupOnce } from "./phase3-backup.js";
 import { grantsFile, loadGrants, migrateRootGrants, saveGrants } from "./secret-grants.js";
@@ -94,8 +96,15 @@ function sortIds(ids: Iterable<string>): string[] {
 	});
 }
 
-export function migrateFolderlessChats({ workspaceRoot, dataDir }: { workspaceRoot: string; dataDir: string }): FolderMigrationResult {
+export function migrateFolderlessChats({ workspaceRoot, dataDir, backend }: { workspaceRoot: string; dataDir: string; backend?: ChatStateBackend }): FolderMigrationResult {
+	// Arch B4c Option B: resolve (and, when defaulted, open+migrate) the backend BEFORE any
+	// write below, so the sealed chatFolders kind is a candidate source. Call-time only.
+	const b = backend ?? sharedChatStateBackend(dataDir);
 	const rawFolders = readJsonObject(join(dataDir, "chat-folders.json"));
+	// RAW legacy candidates survive cleaning (a sole-source pdw-chat-<id>/"" chat would be lost
+	// from the cleaned seed); DB entries win per-id over the raw file.
+	const dbFolders: Record<string, unknown> = Object.fromEntries(b.loadKind("chatFolders"));
+	const mergedFolders: Record<string, unknown> = { ...rawFolders, ...dbFolders };
 	const settings = readSettingsFile(dataDir);
 	const hasChatInternet = Object.prototype.hasOwnProperty.call(settings, "chatInternet");
 	const chatInternetRaw =
@@ -115,7 +124,7 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir }: { workspaceRo
 	const addCandidate = (id: unknown): void => {
 		if (typeof id === "string" && id !== "") candidates.add(id);
 	};
-	for (const id of Object.keys(rawFolders)) addCandidate(id);
+	for (const id of Object.keys(mergedFolders)) addCandidate(id);
 	for (const id of Object.keys(chatInternetRaw)) addCandidate(id);
 	for (const id of Object.keys(pushAllowRaw)) addCandidate(id);
 	for (const record of loadSchedules(dataDir)) addCandidate(record.chatId);
@@ -138,7 +147,7 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir }: { workspaceRo
 	const finalMap: ChatFolders = {};
 	const droppedMismatch = new Set<string>();
 	let foldersChanged = false;
-	for (const [id, value] of Object.entries(rawFolders)) {
+	for (const [id, value] of Object.entries(mergedFolders)) {
 		if (id === "") {
 			foldersChanged = true;
 			continue;
@@ -277,7 +286,8 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir }: { workspaceRo
 	}
 
 	if (grantsWillRewrite) saveGrants(dataDir, migrateRootGrants(grants, newlyAssignedFolders));
-	if (foldersChanged) saveChatFolders(dataDir, finalMap);
+	// B4c: persist via the backend only; the legacy chat-folders.json is never written here.
+	if (foldersChanged) saveChatFolders(dataDir, finalMap, b);
 	if (configsChanged) saveWorkspaceConfigs(dataDir, configs);
 	if (settingsChanged) writeSettingsFile(dataDir, nextSettings);
 

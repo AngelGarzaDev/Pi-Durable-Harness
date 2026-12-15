@@ -4,10 +4,11 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
 const PORT = 19500 + Math.floor(Math.random() * 400);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -89,6 +90,37 @@ async function askChatsWithout(payload: Record<string, unknown>, absentId: strin
 	throw new Error("no chats list without " + absentId);
 }
 
+// B4b flip: chatActivity/subagentParents persist as SQLite backend rows now, not legacy JSON
+// files, so read them via a fresh test-opened backend closed in finally (never the
+// test-process shared backend, which would open/manage a second handle in this process).
+function savedChatActivity(): Record<string, any> {
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("chatActivity"));
+	} finally {
+		backend.close();
+	}
+}
+
+function savedSubagentParents(): Record<string, any> {
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("subagentParents"));
+	} finally {
+		backend.close();
+	}
+}
+
+function savedHiddenChats(): string[] {
+	// B4a flip: hiddenChats persist as SQLite backend rows now, not in hidden-chats.json, so read them via a test-opened backend.
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return [...backend.loadKind("hiddenChats")].filter(([key, value]) => /^\d+$/.test(key) && value === true).map(([key]) => key);
+	} finally {
+		backend.close();
+	}
+}
+
 test("the sidebar starts with the main chat, and it says which chat is main", async () => {
 	const list = await ask({ type: "list" }, "chats");
 	assert.equal(list.chats.length, 1);
@@ -132,14 +164,15 @@ test("deleting a chat prunes its chat-activity entry but keeps a live chat's (bu
 	assert.notEqual(doomedId, liveId);
 	await askChatsWithout({ type: "delete", conversationId: doomedId }, doomedId);
 	// The delete path saves the pruned map immediately; poll briefly in case the chats list read
-	// raced a broadcast, then pin the file contents.
-	let activity: Record<string, unknown> = {};
+	// raced a broadcast, then pin the backend rows.
+	// B4b flip: reads go through a fresh test-opened backend (savedChatActivity), not chat-activity.json.
+	let activity: Record<string, any> = {};
 	for (let i = 0; i < 50; i++) {
-		activity = existsSync(join(dataDir, "chat-activity.json")) ? JSON.parse(readFileSync(join(dataDir, "chat-activity.json"), "utf8")) : {};
+		activity = savedChatActivity();
 		if (!(doomedId in activity)) break;
 		await new Promise((r) => setTimeout(r, 100));
 	}
-	assert.equal(activity[doomedId], undefined, "deleted chat's activity entry is pruned from chat-activity.json");
+	assert.equal(activity[doomedId], undefined, "deleted chat's activity entry is pruned from the chatActivity backend rows");
 	assert.equal(typeof activity[liveId], "number", "a live chat's activity entry survives the delete");
 	// Cleanup: delete the live chat too, leaving only the main chat for the tests below.
 	await askChatsWithout({ type: "delete", conversationId: liveId }, liveId);
@@ -147,7 +180,7 @@ test("deleting a chat prunes its chat-activity entry but keeps a live chat's (bu
 
 test("hidden chats stay hidden after a restart", async () => {
 	const before = await ask({ type: "list" }, "chats");
-	const hidden = JSON.parse(readFileSync(join(dataDir, "hidden-chats.json"), "utf8")) as string[];
+	const hidden = savedHiddenChats();
 	assert.ok(hidden.length >= 2, "two chats were hidden");
 	ws.close();
 	child.kill();
@@ -165,37 +198,53 @@ test("startup prune drops hard-gone ids but keeps hidden ones; deleting a hidden
 	const mainId = String(before.mainId);
 	const survivor = await ask({ type: "new" }, "open");
 	const survivorId = String(survivor.conversationId);
-	const hiddenId = String((JSON.parse(readFileSync(join(dataDir, "hidden-chats.json"), "utf8")) as string[]).at(-1));
+	const hiddenId = String(savedHiddenChats().sort().at(-1));
 	assert.ok(hiddenId && hiddenId !== survivorId && hiddenId !== mainId, "a previously deleted (soft-hidden) chat id to seed with");
-	// Restart with both per-chat files seeded against ids that are known after the restart
+	// Restart with both per-chat stores seeded against ids that are known after the restart
 	// (the hidden parent is still a conversation record; only the bogus id is hard-gone).
 	ws.close();
 	child.kill();
 	await new Promise((r) => setTimeout(r, 300));
-	writeFileSync(join(dataDir, "subagent-parents.json"), JSON.stringify({
-		[hiddenId]: { role: "oracle", parentId: mainId },
-		[survivorId]: { role: "researcher", parentId: hiddenId },
-	}));
-	writeFileSync(join(dataDir, "chat-activity.json"), JSON.stringify({ [hiddenId]: 111, [survivorId]: 222, "999999": 333 }));
+	// B4b flip: this dir's migration meta is already sealed (the server opened+migrated the
+	// backend at first startup, before the earlier restart), so writing the legacy JSON files
+	// here would be ignored on restart (DB wins per kind). Seed via a fresh test-opened backend
+	// instead — replaceKind both kinds (closed before the restart) exactly as the file writes did.
+	{
+		const backend = openChatStateBackend(chatStateDbPath(dataDir));
+		try {
+			backend.replaceKind("subagentParents", new Map<string, unknown>([
+				[hiddenId, { role: "oracle", parentId: mainId }],
+				[survivorId, { role: "researcher", parentId: hiddenId }],
+			]));
+			backend.replaceKind("chatActivity", new Map<string, unknown>([
+				[hiddenId, 111],
+				[survivorId, 222],
+				["999999", 333],
+			]));
+		} finally {
+			backend.close();
+		}
+	}
 	messages = [];
 	child = await start();
 	await connect();
 	const after = await ask({ type: "list" }, "chats");
 	assert.ok(after.chats.some((c: any) => String(c.id) === survivorId), "survivor chat is visible after the restart");
-	const readJson = (name: string): Record<string, any> => JSON.parse(readFileSync(join(dataDir, name), "utf8"));
-	let activity = readJson("chat-activity.json");
-	assert.equal(activity["999999"], undefined, "startup prune drops the hard-gone id from chat-activity.json");
+	// B4b flip: startup-prune results are read from the backend rows via fresh test-opened
+	// backends, not from chat-activity.json / subagent-parents.json.
+	let activity = savedChatActivity();
+	assert.equal(activity["999999"], undefined, "startup prune drops the hard-gone id from the chatActivity backend rows");
 	assert.equal(activity[hiddenId], 111, "startup prune keeps a hidden (but still existing) chat's activity entry");
 	assert.equal(activity[survivorId], 222);
-	let parents = readJson("subagent-parents.json");
+	let parents = savedSubagentParents();
 	assert.deepEqual(parents[hiddenId], { role: "oracle", parentId: mainId }, "startup prune keeps the hidden parent's own entry");
 	assert.deepEqual(parents[survivorId], { role: "researcher", parentId: hiddenId });
-	// Deleting the hidden parent must be KEY-ONLY: its own entries go from both files, but the
+	// Deleting the hidden parent must be KEY-ONLY: its own entries go from both stores, but the
 	// surviving child's subagent entry (parentId = the deleted chat) stays intact.
 	await askChatsWithout({ type: "delete", conversationId: hiddenId }, hiddenId);
 	for (let i = 0; i < 50; i++) {
-		parents = readJson("subagent-parents.json");
-		activity = readJson("chat-activity.json");
+		parents = savedSubagentParents();
+		activity = savedChatActivity();
 		if (!(hiddenId in parents) && !(hiddenId in activity)) break;
 		await new Promise((r) => setTimeout(r, 100));
 	}

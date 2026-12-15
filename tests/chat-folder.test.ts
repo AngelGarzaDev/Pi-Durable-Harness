@@ -4,12 +4,25 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders } from "../src/chat-folder.js";
 import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+
+// B4c flip: post-boot folder reads come from a fresh backend connection (the server child
+// owns the shared one), never from chat-folders.json.
+function backendFoldersFresh(dataDir: string): Record<string, string> {
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("chatFolders")) as Record<string, string>;
+	} finally {
+		backend.close();
+	}
+}
 import { freePort } from "./helpers/free-port.ts";
 
 test("folder names: plain single names only", () => {
@@ -28,11 +41,18 @@ test("folder names: plain single names only", () => {
 
 test("folder map: save and load round-trip; bad entries dropped", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-folder-"));
-	assert.deepEqual(loadChatFolders(dir), {});
-	saveChatFolders(dir, { "3": "notes" });
-	assert.deepEqual(loadChatFolders(dir), { "3": "notes" });
+	// B4c flip: bad legacy entries are dropped by the migration seed (loadChatFoldersLegacy
+	// cleaner) before the backend seals; round-trips go through the backend kind.
 	writeFileSync(join(dir, "chat-folders.json"), JSON.stringify({ "3": "notes", "4": "../etc", "5": 7 }));
-	assert.deepEqual(loadChatFolders(dir), { "3": "notes" });
+	try {
+		const backend = sharedChatStateBackend(dir);
+		assert.deepEqual(loadChatFolders(dir, backend), { "3": "notes" }, "migrated legacy bad entries dropped");
+		saveChatFolders(dir, { "3": "notes" }, backend);
+		assert.deepEqual(loadChatFolders(dir, backend), { "3": "notes" });
+		assert.deepEqual(backend.loadKind("chatFolders"), new Map<string, unknown>([["3", "notes"]]));
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
 });
 
 test("defaultFolderFor / isUnfiledFolderName / isReservedFolderName", () => {
@@ -53,14 +73,27 @@ test("defaultFolderFor / isUnfiledFolderName / isReservedFolderName", () => {
 test("folder map: \"\" keys/values and pdw-chat-<id> values are dropped on load; chat-<id> values kept", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-folder-"));
 	writeFileSync(join(dir, "chat-folders.json"), JSON.stringify({ "3": "notes", "4": "pdw-chat-4", "5": "", "": "notes", "6": "chat-6" }));
-	assert.deepEqual(loadChatFolders(dir), { "3": "notes", "6": "chat-6" });
+	// B4c flip: the seeded legacy file is read by migration (Legacy loader), then served from backend.
+	try {
+		const backend = sharedChatStateBackend(dir);
+		assert.deepEqual(loadChatFolders(dir, backend), { "3": "notes", "6": "chat-6" });
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
 });
 
 test("folder map: save strips \"\" and pdw-chat-<id> entries before writing", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-folder-"));
-	saveChatFolders(dir, { "1": "", "2": "pdw-chat-2", "3": "notes", "4": "chat-4" });
-	assert.deepEqual(JSON.parse(readFileSync(join(dir, "chat-folders.json"), "utf8")), { "3": "notes", "4": "chat-4" });
-	assert.deepEqual(loadChatFolders(dir), { "3": "notes", "4": "chat-4" });
+	try {
+		const backend = sharedChatStateBackend(dir);
+		saveChatFolders(dir, { "1": "", "2": "pdw-chat-2", "3": "notes", "4": "chat-4" }, backend);
+		// B4c flip: was a chat-folders.json parse assert; save now replaceKinds the backend.
+		assert.deepEqual(backend.loadKind("chatFolders"), new Map<string, unknown>([["3", "notes"], ["4", "chat-4"]]));
+		assert.deepEqual(loadChatFolders(dir, backend), { "3": "notes", "4": "chat-4" });
+		assert.equal(existsSync(join(dir, "chat-folders.json")), false, "no legacy file written");
+	} finally {
+		closeSharedChatStateBackend(dir);
+	}
 });
 
 const PORT = await freePort();
@@ -165,7 +198,8 @@ test("a new chat with a folder creates it on the runner and opens in it", async 
 	assert.equal(opened.folder, "notes");
 	assert.deepEqual(runnerCalls[0], { command: ["mkdir", "-p", "--", "notes"], cwd: "/workspace" }); // then the AGENTS.md probe, which is not a change
 	// The pre-existing folderless main chat (id 1) is assigned its deterministic chat-1 folder.
-	assert.deepEqual(loadChatFolders(join(dataDir, "data")), { "1": "chat-1", [String(opened.conversationId)]: "notes" });
+	// B4c flip: was loadChatFolders over the legacy file; now a fresh backend read.
+	assert.deepEqual(backendFoldersFresh(join(dataDir, "data")), { "1": "chat-1", [String(opened.conversationId)]: "notes" });
 });
 
 test("a bad folder name is refused and nothing is created", async () => {
@@ -192,8 +226,9 @@ test("a chat without a folder opens in its deterministic chat-<id> folder", asyn
 	assert.equal(opened.folder, `chat-${opened.conversationId}`);
 });
 
-test("the folder map on disk is what the app loaded", () => {
-	assert.ok(readFileSync(join(dataDir, "data", "chat-folders.json"), "utf8").includes("notes"));
+test("the folder map in the backend is what the app loaded", () => {
+	// B4c flip: was a chat-folders.json includes("notes") file assert; now backend values.
+	assert.ok(Object.values(backendFoldersFresh(join(dataDir, "data"))).includes("notes"));
 });
 
 // Single source: a folder's AGENTS.md is read for the model, never copied into the chat's own box.

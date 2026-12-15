@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "./json-file.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 import { FOLDER_RE } from "../shared/confine.js";
 
 // Each chat can work in its own folder directly under the workspace (/workspace/<name>). The folder is chosen when
@@ -48,29 +49,41 @@ export function folderPath(name: string): string {
 	return `${WORKSPACE_ROOT}/${name}`;
 }
 
-export function loadChatFolders(dataDir: string): ChatFolders {
+// Load cleaner (exact former load predicate): drop "" keys/values and retired
+// pdw-chat-<digits> values, require a string FOLDER_RE value. Keep chat-<digits>.
+function cleanChatFoldersOnLoad(raw: unknown): ChatFolders {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+	return Object.fromEntries(
+		Object.entries(raw).filter(
+			(e): e is [string, string] => e[0] !== "" && typeof e[1] === "string" && e[1] !== "" && FOLDER_RE.test(e[1]) && !PRIVATE_FOLDER_RE.test(e[1]),
+		),
+	);
+}
+
+// Save cleaner (exact former save predicate, deliberately WITHOUT FOLDER_RE):
+// strip entries for the retired "" folder and private pdw-chat-<digits> folders.
+function cleanChatFoldersOnSave(map: ChatFolders): ChatFolders {
+	return Object.fromEntries(
+		Object.entries(map).filter(([id, folder]) => id !== "" && typeof folder === "string" && folder !== "" && !PRIVATE_FOLDER_RE.test(folder)),
+	);
+}
+
+export function loadChatFoldersLegacy(dataDir: string): ChatFolders {
 	try {
 		const raw = JSON.parse(readFileSync(join(dataDir, "chat-folders.json"), "utf8")) as unknown;
-		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-			// Drop "" keys/values (folderless chats no longer exist) and retired pdw-chat-<digits> values
-			// (the deterministic chat-<id> default replaces them at runtime/migration). Keep chat-<digits>.
-			return Object.fromEntries(
-				Object.entries(raw).filter(
-					(e): e is [string, string] => e[0] !== "" && typeof e[1] === "string" && e[1] !== "" && FOLDER_RE.test(e[1]) && !PRIVATE_FOLDER_RE.test(e[1]),
-				),
-			);
-		}
+		return cleanChatFoldersOnLoad(raw);
 	} catch {
 		// Nothing saved yet.
 	}
 	return {};
 }
 
-export function saveChatFolders(dataDir: string, map: ChatFolders): void {
-	const path = join(dataDir, "chat-folders.json");
-	// Strip entries for the retired "" folder and private pdw-chat-<digits> folders before writing.
-	const clean = Object.fromEntries(
-		Object.entries(map).filter(([id, folder]) => id !== "" && typeof folder === "string" && folder !== "" && !PRIVATE_FOLDER_RE.test(folder)),
-	);
-	writeJsonAtomic(path, clean, { mkdir: true });
+export function loadChatFolders(dataDir: string, backend?: ChatStateBackend): ChatFolders {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	return cleanChatFoldersOnLoad(Object.fromEntries(b.loadKind("chatFolders")));
+}
+
+export function saveChatFolders(dataDir: string, map: ChatFolders, backend?: ChatStateBackend): void {
+	const b = backend ?? sharedChatStateBackend(dataDir);
+	b.replaceKind("chatFolders", new Map(Object.entries(cleanChatFoldersOnSave(map))));
 }
