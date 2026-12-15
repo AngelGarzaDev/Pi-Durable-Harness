@@ -10,6 +10,7 @@ import { failureNotice } from "./notice.js";
 import { workingLabel, workingToolDetail } from "./working.js";
 import { chatStats, type StatsEntry } from "./chat-stats.js";
 import { ViewMetrics } from "./view-metrics.js";
+import { SharedChatWatchRegistry, type SharedWatchHandle } from "./shared-chat-watch.js";
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
@@ -22,6 +23,7 @@ import { KeepGoingSettings } from "./keep-going-hook.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { ChatStateStore } from "./chat-state.js";
+import { ConversationIndex } from "./conversation-index.js";
 import { closeSharedChatStateBackend, sharedChatStateBackend } from "./chat-state-shared.js";
 import { retireChatStateLegacy } from "./chat-state-retire.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
@@ -257,6 +259,11 @@ const thinking = new ThinkingSettings(config.dataDir, backend);
 const keepGoing = new KeepGoingSettings(config.dataDir, backend);
 const billionContext = new BillionContextSettings(config.dataDir, backend);
 const delegates = new DelegateSettings(config.dataDir, backend);
+// Conversation index (Arch C C1): filled once at the startup-prune site below and kept
+// current at the creation seams, so chatList() never rescans the harness. Declared BEFORE
+// openHarness like the settings above, because the registerChildFolder closure can fire
+// while openHarness resumes chats (TDZ otherwise). Fill replaces its contents wholesale.
+const conversationIndex = new ConversationIndex();
 const { harness, root, models, settings: initialSettings, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
@@ -268,6 +275,11 @@ const { harness, root, models, settings: initialSettings, delegateCounts, contex
 		}
 		recordSubagentParent(subagentParents, childId, parentId, agent);
 		saveSubagentParents(config.dataDir, subagentParents, backend);
+		// Index the delegate child as task-owned (it was created with task ownership, so its
+		// ConversationRecord.owner is set and it has no fork parent; the spawning chat above is
+		// the subagent parent, not a record parent). The startup fill later in this module
+		// replaces this with the scanned record when the closure fires during harness resume.
+		conversationIndex.add({ id: Number(childId), parentId: null, taskOwned: true });
 		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
@@ -498,6 +510,7 @@ async function voiceChatFor(folder: string): Promise<Conversation> {
 		if (conv) return conv;
 	}
 	const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+	conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 	titles[String(conv.id)] = "Voice";
 	saveTitles(config.dataDir, titles, backend);
 	chatFolders[String(conv.id)] = folder;
@@ -724,7 +737,13 @@ let chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
 // no onChildCreated resume race) and fail-open. The keep-set is every known conversation id —
 // hidden and task-owned chats included — so only hard-gone ids drop. Saves only when changed.
 try {
-	const known = new Set((await allConversations()).map((r) => String(r.id)));
+	// Arch C C1: the same scan that builds the prune keep-set also fills the conversation
+	// index (harness records translated by the index: parent.conversationId -> parentId,
+	// owner present -> taskOwned). This is the one startup scan; chatList() reads the index
+	// from here on and the creation seams keep it current, so no per-call scan remains.
+	const scanned = await allConversations();
+	conversationIndex.fillFromRecords(scanned);
+	const known = new Set(scanned.map((r) => String(r.id)));
 	const activityChanged = pruneChatActivity(chatActivity, known);
 	const parentsChanged = pruneSubagentParents(subagentParents, known);
 	if (activityChanged) {
@@ -778,20 +797,49 @@ workingTracker = new WorkingTracker(
 	{ onIdle: (id) => stampActivity(id) },
 );
 
-async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
-	// Task-owned delegate children (owner set) stay out of the sidebar but remain openable by id (D7).
-	const records = (await allConversations()).filter((r) => !hiddenChats.has(String(r.id)) && r.owner === undefined);
-	await workingTracker.refresh(records.map((r) => r.id));
+// Visible-id key of the last workingTracker.refresh() this server issued, plus the id set
+// it covered. WorkingTracker exposes no coverage probe (label() returns null for both a
+// tracked-idle chat and an untracked one), so the server tracks the last-refreshed set
+// itself: chatList() refreshes only when the visible key changes or some visible id was
+// not in the last-refreshed set (the starvation guard — a newly indexed chat can never be
+// skipped just because the key happened to match some earlier state).
+let lastWorkingRefreshKey: string | undefined;
+let lastWorkingRefreshIds = new Set<number>();
+
+// Sidebar rows derived synchronously from the conversation index: identity from the index,
+// title/folder/activity/working/failed from the existing in-memory maps at read time (no
+// index mutation on rename/stamp/submit-title). No scan and no tracker refresh here —
+// chatList() refreshes (gated) before calling this, and the folder-order/pin handlers use
+// it directly for their used-folder set so they send chatList only once.
+function chatRows(): { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[] {
 	const failedById = workingTracker.failedMap();
-	const chats = records.map((r) => ({
-		id: r.id,
-		title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
-		parentId: r.parent?.conversationId,
-		folder: folderOf(r.id),
-		working: workingTracker.label(r.id),
-		updatedAt: chatActivity[String(r.id)] ?? null,
-		failed: failedById[String(r.id)] ?? null,
-	}));
+	// Task-owned delegate children stay out of the sidebar but remain openable by id (D7).
+	return conversationIndex.all()
+		.filter((r) => !hiddenChats.has(String(r.id)) && !r.taskOwned)
+		.map((r) => ({
+			id: r.id,
+			title: titles[String(r.id)] ?? (r.id === root.id ? "Main chat" : "Chat"),
+			parentId: r.parentId ?? undefined,
+			folder: folderOf(r.id),
+			working: workingTracker.label(r.id),
+			updatedAt: chatActivity[String(r.id)] ?? null,
+			failed: failedById[String(r.id)] ?? null,
+		}));
+}
+
+async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }> {
+	const visibleIds = conversationIndex.all()
+		.filter((r) => !hiddenChats.has(String(r.id)) && !r.taskOwned)
+		.map((r) => r.id);
+	const key = visibleIds.join(",");
+	if (lastWorkingRefreshKey !== key || visibleIds.some((id) => !lastWorkingRefreshIds.has(id))) {
+		await workingTracker.refresh(visibleIds);
+		lastWorkingRefreshKey = key;
+		lastWorkingRefreshIds = new Set(visibleIds);
+	}
+	const chats = chatRows();
+	// Fresh disk read every call, kept deliberately (small, fail-closed): the harness reads
+	// grants from disk on every enforcement check, so caching the badge alone would desync.
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
 	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id, attention: workingTracker.attentionMap() };
@@ -1083,6 +1131,147 @@ function leaveChat(conversationId: string | undefined, socket: WebSocket): void 
 	members?.delete(socket);
 	if (members?.size === 0) chatSockets.delete(conversationId);
 }
+// Arch C3b: one shared watch per chat for all viewing sockets (src/shared-chat-watch.ts), so an
+// update is built, stringified, sent-counted and drained once and fanned out to every socket
+// showing the chat. openChat records the chat's Conversation here before acquiring, so the
+// start adapter can create the chat's single conversation watch without a harness lookup; the entry is dropped
+// when that watch stops (identity-checked, so a newer joiner's handle is never evicted).
+const watchConversations = new Map<string, Conversation>();
+// buildText hands its stringify time to deliver through this map: the registry calls buildText
+// then deliver synchronously back to back, so the pairing cannot interleave.
+const fanoutStringifyMs = new Map<string, number>();
+// Footer statistics (cost, tokens, cache, context fill) from the view's pi.usage ledger + window.
+function statsForConversation(conv: Conversation) {
+	return (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => {
+		const eff = settingsFor(conv.id);
+		const info = modelInfo(models, eff.modelId, eff.provider);
+		return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0);
+	};
+}
+// A queued input stranded in pi.inbox with no live run (its run failed or turn-limited after
+// the input queued; pi-durable's default afterFailedRun "keep" leaves it there) never places
+// at a boundary — nothing is coming, so user messages and delegate reports alike would sit in
+// the queue forever. Submit a continue when we see one: it places queued items first and
+// starts a run on them, so the agent receives them. Busy races reject with ConversationBusy
+// and are ignored. For streaming updates the registry's per-chat drain guard replaces the old
+// per-socket in-flight guard, so this runs at most once at a time per chat; the initial-open
+// call below still fires (and forgets) it per joining socket, as before.
+async function drainStrandedQueued(conv: Conversation, docs: Record<string, unknown> | undefined): Promise<void> {
+	if (!hasStrandedQueuedMessage(docs, explicitStops.isStopped(conv.id))) return;
+	await conv.submit({ type: "continue" }, context).catch(() => {});
+}
+const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"], WebSocket>({
+	start(chatId, onValue) {
+		// Normally recorded by openChat before acquire; a joiner queued behind a stopping
+		// watch can have that entry evicted by the dying handle's stop (same Conversation
+		// instance, e.g. root reconnects), so start() falls back to a harness lookup.
+		let conv = watchConversations.get(chatId);
+		// Identity-checked eviction so a failed start cannot leak a stale Conversation
+		// (the registry never calls handle.stop on a pure start failure).
+		const evictIfOurs = () => {
+			if (conv !== undefined && watchConversations.get(chatId) === conv) watchConversations.delete(chatId);
+		};
+		let watch: ConversationWatch | undefined = undefined;
+		let stopped = false;
+		let startPromise: Promise<void> | undefined = undefined;
+		let stopPromise: Promise<void> | undefined = undefined;
+		const handle: SharedWatchHandle<ConversationWatch["value"]> = {
+			get value() {
+				if (watch === undefined) throw new Error(`shared chat watch ${chatId} has no value yet`);
+				return watch.value;
+			},
+			start: () => {
+				startPromise ??= (async () => {
+					let conversation = conv;
+					if (conversation === undefined) {
+						const lookedUp = await harness.conversation(chatId as unknown as ConversationId, context);
+						if (lookedUp === undefined) throw new Error(`shared chat watch ${chatId} has no conversation`);
+						conversation = lookedUp;
+						conv = lookedUp;
+						watchConversations.set(chatId, lookedUp);
+					}
+					const created = await conversation.watch(context).catch((error) => { evictIfOurs(); throw error; });
+					watch = created;
+					try {
+						created.start(async (call) => {
+							if (stopped) return;
+							if (call.kind === "value") {
+								onValue(call.value);
+								return;
+							}
+							// A failed call keeps the last value (handle.value) and carries no
+							// view to build: fan the generic error to the chat's sockets once,
+							// as the old per-socket callback did per socket.
+							const text = JSON.stringify({ type: "error", message: publicError(call) });
+							for (const target of [...(chatSockets.get(chatId) ?? [])]) {
+								if (target.readyState !== target.OPEN) continue;
+								try {
+									target.send(text);
+								} catch {
+									// One dying socket must not stop the fan-out (or end the shared watch via a listener throw).
+								}
+							}
+						});
+					} catch (error) {
+						// The registry never stops a failed-start handle, so clean up here
+						// before rejecting: stop the just-created watch ourselves.
+						stopped = true;
+						await created.stop().catch(() => undefined);
+						evictIfOurs();
+						throw error;
+					}
+				})();
+				return startPromise;
+			},
+			stop: () => {
+				stopped = true;
+				stopPromise ??= (async () => {
+					if (startPromise !== undefined) await startPromise.catch(() => undefined);
+					try {
+						if (watch !== undefined) await watch.stop();
+					} finally {
+						evictIfOurs();
+					}
+				})();
+				return stopPromise;
+			},
+		};
+		return handle;
+	},
+	buildText(chatId, value) {
+		const conv = watchConversations.get(chatId);
+		if (conv === undefined) throw new Error(`shared chat watch ${chatId} has no conversation`);
+		const eff = settingsFor(conv.id);
+		const buildStartedAt = performance.now();
+		const payload = buildViewPayload(conv, value, eff, statsForConversation(conv));
+		viewMetrics.recordBuild(chatId, performance.now() - buildStartedAt, value.entries.length);
+		const stringifyStartedAt = performance.now();
+		const text = JSON.stringify(payload);
+		fanoutStringifyMs.set(chatId, performance.now() - stringifyStartedAt);
+		return text;
+	},
+	deliver(chatId, text, _subscribers) {
+		const stringifyMs = fanoutStringifyMs.get(chatId) ?? 0;
+		fanoutStringifyMs.delete(chatId);
+		viewMetrics.recordSent(chatId, Buffer.byteLength(text), stringifyMs);
+		for (const target of [...(chatSockets.get(chatId) ?? [])]) {
+			if (target.readyState !== target.OPEN) continue;
+			try {
+				target.send(text);
+			} catch {
+				// One dying socket must not stop the fan-out to the others.
+			}
+		}
+	},
+	drain(chatId, value) {
+		const conv = watchConversations.get(chatId);
+		if (conv === undefined) return Promise.resolve();
+		return drainStrandedQueued(conv, value.docs);
+	},
+	onError(chatId, error) {
+		console.error(`shared chat watch ${chatId} failed:`, error);
+	},
+});
 function broadcastSchedules(): void {
 	const payload = JSON.stringify(schedulesPayload());
 	for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
@@ -1106,6 +1295,9 @@ function removeSchedulesFor(chatIds: Set<string>): void {
 // in-memory maps, so a removed id cannot resurrect.
 function pruneChatMapsFor(chatIds: Set<string>): void {
 	if (chatIds.size === 0) return;
+	// Arch C C1: tombstone the deleted ids in the conversation index too, so a late add
+	// cannot resurrect them here; both delete handlers (chat + folder) funnel through here.
+	for (const id of chatIds) conversationIndex.tombstone(Number(id));
 	chatState.forget(chatIds);
 	const activityChanged = removeChatActivity(chatActivity, chatIds);
 	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
@@ -1212,9 +1404,12 @@ async function tickSchedules(): Promise<void> {
 		scheduleTickRunning = false;
 	}
 }
+// Shared view payload for the streaming watch callback and the initial openChat payload (Arch C C2).
+function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>) {
+	return { type: "view", view: value, conversationId: conv.id, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: queuedMessages(value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
+}
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
-	let watch: ConversationWatch | undefined;
 	let joined: string | undefined;
 	const send = (payload: unknown) => {
 		if (socket.readyState !== socket.OPEN) return;
@@ -1226,52 +1421,60 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		}
 		socket.send(text);
 	};
+	// Current docs of the chat open on this socket, from its shared watch entry (Arch C3b):
+	// the last delivered value, or the watch's live value before the first callback. No entry
+	// (not joined yet, or a watch still starting with no value) reads as undefined, exactly as
+	// the old per-socket watch value's docs did.
+	const currentDocs = (): Record<string, unknown> | undefined => {
+		const entry = joined === undefined ? undefined : sharedChatWatches.get(joined);
+		if (entry === undefined) return undefined;
+		try {
+			return entry.getValue().docs;
+		} catch {
+			return undefined;
+		}
+	};
 	const openChat = async (conv: Conversation) => {
-		await watch?.stop();
+		const previousJoined = joined;
+		// Release this socket's subscription to the previous chat first (Arch C3b), even when
+		// re-opening the same chat: the registry stops the shared watch only when its last
+		// subscriber leaves, and acquiring below must not double-subscribe this socket. A
+		// callback from a watch this socket has since left (fast open/new/fork) is dropped by
+		// the registry's generation guard, as the old per-socket stale check did (BUG-10).
+		if (previousJoined !== undefined) await sharedChatWatches.release(previousJoined, socket);
+		if (socket.readyState !== socket.OPEN) return;
 		active = conv;
-		leaveChat(joined, socket);
+		leaveChat(previousJoined, socket);
 		joined = String(conv.id);
+		watchConversations.set(joined, conv);
 		let members = chatSockets.get(joined);
 		if (members === undefined) chatSockets.set(joined, (members = new Set()));
 		members.add(socket);
-		// Footer statistics (cost, tokens, cache, context fill) from the view's pi.usage ledger + window.
-		const statsFor = (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => {
-			const eff = settingsFor(conv.id);
-			const info = modelInfo(models, eff.modelId, eff.provider);
-			return chatStats(view.docs, view.entries, eff.contextLimit, info?.contextWindow ?? 0);
-		};
-		// A queued input stranded in pi.inbox with no live run (its run failed or turn-limited
-		// after the input queued; pi-durable's default afterFailedRun "keep" leaves it there)
-		// never places at a boundary — nothing is coming, so user messages and delegate reports
-		// alike would sit in the queue forever. Submit a continue when we see one: it places
-		// queued items first and starts a run on them, so the agent receives them. Busy races
-		// reject with ConversationBusy and are ignored; the in-flight guard stops this socket
-		// resubmitting on every view while one is landing.
-		let drainInFlight = false;
-		const drainStrandedQueued = (docs: Record<string, unknown> | undefined) => {
-			if (drainInFlight || !hasStrandedQueuedMessage(docs, explicitStops.isStopped(conv.id))) return;
-			drainInFlight = true;
-			void conv.submit({ type: "continue" }, context).catch(() => {}).finally(() => { drainInFlight = false; });
-		};
-		watch = await conv.watch(context);
-		watch.start(async (call) => {
-			// A callback from a watch this socket has since left (fast open/new/fork) must not paint over the current chat (BUG-10).
-			if (String(active.id) !== String(conv.id)) return;
-			const eff = settingsFor(conv.id);
-			if (call.kind === "value") {
-				const buildStartedAt = performance.now();
-				const payload = { type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) };
-				viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, call.value.entries.length);
-				send(payload);
-			} else send({ type: "error", message: publicError(call) });
-			drainStrandedQueued(call.kind === "value" ? call.value.docs : undefined);
-		});
+		let entry: Awaited<ReturnType<typeof sharedChatWatches.acquire>>;
+		try {
+			entry = await sharedChatWatches.acquire(joined, socket);
+		} catch (error) {
+			// Start failed: this socket never joined, so leave the chat instead of staying
+			// in chatSockets and receiving fan-outs for a chat it has no initial view of.
+			// The registry has already dropped the failed entry and this subscriber.
+			leaveChat(joined, socket);
+			joined = undefined;
+			throw error;
+		}
+		if (socket.readyState !== socket.OPEN) {
+			leaveChat(joined, socket);
+			await sharedChatWatches.release(joined, socket);
+			return;
+		}
+		// Build this socket's initial view fresh from the shared entry's current value (never
+		// a replay of the last fan-out text), through the per-socket send closure above.
+		const value = entry.getValue();
 		const eff = settingsFor(conv.id);
 		const buildStartedAt = performance.now();
-		const payload = { type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) };
-		viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, watch.value.entries.length);
+		const payload = buildViewPayload(conv, value, eff, statsForConversation(conv));
+		viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, value.entries.length);
 		send(payload);
-		drainStrandedQueued(watch.value.docs);
+		void drainStrandedQueued(conv, value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id), subagent: subagentParents[String(conv.id)] ?? null });
@@ -1332,7 +1535,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// landed between the card rendering and the click is a quiet no-op: the next view shows the
 				// message in the transcript instead. Removal is server-side only; the watch view drops the card.
 				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be deleted." });
-				const open = queuedMessages(watch?.value.docs);
+				const open = queuedMessages(currentDocs());
 				if (!open.some((q) => q.id === msg.id)) return;
 				await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
 			} else if (msg.type === "queued-steer-now") {
@@ -1351,7 +1554,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// no folder-rules refresh or title side effect here: the payload is an existing queued user
 				// message already admitted to this chat, not new user text typed at the composer.
 				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be steered now." });
-				const text = queuedSteerNowText(queuedMessages(watch?.value.docs), msg.id);
+				const text = queuedSteerNowText(queuedMessages(currentDocs()), msg.id);
 				if (text === null) return;
 				const result = await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
 				if (result !== "aborted") return;
@@ -1368,7 +1571,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// held) is a quiet no-op. The marker is cleared BEFORE the submit; a busy-reject race
 				// is harmless (the next user submit clears anyway, and repeat clicks fail the re-check).
 				// Whole-inbox delivery via a continue, exactly like the stranded drain.
-				if (!(explicitStops.isStopped(active.id) && queuedMessages(watch?.value.docs).some((q) => q.delegateReport))) return;
+				if (!(explicitStops.isStopped(active.id) && queuedMessages(currentDocs()).some((q) => q.delegateReport))) return;
 				explicitStops.clear(active.id);
 				try {
 					watchTurnLimit(active, await active.submit({ type: "continue" }, context));
@@ -1381,6 +1584,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			} else if (msg.type === "fork") {
 				// Branch: a new chat with the history up to and including entryId, then switch to it.
 				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
+				conversationIndex.add({ id: fork.id, parentId: active.id, taskOwned: false });
 				stampActivity(fork.id);
 				titles[String(fork.id)] = `Branch of ${titles[String(active.id)] ?? "Main chat"}`.slice(0, 80);
 				saveTitles(config.dataDir, titles, backend);
@@ -1419,6 +1623,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 				}
 				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+				conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 				stampActivity(conv.id);
 				titles[String(conv.id)] = "Chat";
 				saveTitles(config.dataDir, titles, backend);
@@ -1454,12 +1659,22 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				removeSchedulesFor(new Set([id]));
 				pruneChatMapsFor(new Set([String(id)]));
 				if (String(active.id) === id) {
-					const visible = (await allConversations()).map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
+					// Index query with the old scan predicate preserved exactly: every indexed chat
+					// (task-owned children included) except hidden ones, numeric ascending. The
+					// just-deleted chat is already hidden and tombstoned out of the index above.
+					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
 					const next = nextVisibleChat(visible, id);
 					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) await openChat(target);
-					else {
+					if (target) {
+						// The chosen fallback came from the index itself; re-add its own record
+						// (idempotent) rather than guessed defaults, which could clobber its
+						// fork parent or task-owned flag.
+						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
+						if (chosen) conversationIndex.add(chosen);
+						await openChat(target);
+					} else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 						titles[String(conv.id)] = "Chat";
 						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
@@ -1576,7 +1791,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// Drag reorder: save the whole visible folder order (only folders a chat actually uses,
 				// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
 				// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
-				const used = new Set((await chatList()).chats.map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
+				const used = new Set(chatRows().map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
 				folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
 				saveFolderPins(config.dataDir, folderPins);
 				send(await chatList());
@@ -1585,7 +1800,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// folders (pinned by their real name, labelled "Unfiled" in the sidebar), which
 				// chatUsesFolder/knownFolders deliberately excludes as workspace-dialog targets.
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const used = new Set((await chatList()).chats.map((c) => c.folder));
+				const used = new Set(chatRows().map((c) => c.folder));
 				if (!folder || !used.has(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				if (msg.type === "folder-pin") folderPins = pinnedSet(folderPins, folder, msg.pinned === true);
 				else if (folderPins.includes(folder)) folderPins = pinnedMove(folderPins, folder, msg.dir === -1 ? -1 : 1);
@@ -1642,12 +1857,18 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				folderRules.forgetLegacy(folder);
 				auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
 				if (plan.chatIds.includes(String(active.id))) {
-					const visible = (await allConversations()).map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
+					// Same index query/predicate as the chat-delete fallback above (task-owned
+					// included, hidden excluded, ascending); folder chats are hidden+tombstoned already.
+					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
 					const next = nextVisibleChat(visible, String(active.id));
 					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) await openChat(target);
-					else {
+					if (target) {
+						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
+						if (chosen) conversationIndex.add(chosen);
+						await openChat(target);
+					} else {
 						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
+						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
 						titles[String(conv.id)] = "Chat";
 						saveTitles(config.dataDir, titles, backend);
 						await applyChat(conv, conv.id);
@@ -1738,7 +1959,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				send({ type: "keepgoing", conversationId: active.id, ...next });
 			} else if (msg.type === "answer") {
 				// Only a question that is open in the chat on this socket can be answered. The answer goes to the parked tool call.
-				const open = pendingQuestions(watch?.value.docs);
+				const open = pendingQuestions(currentDocs());
 				const question = open.find((q) => q.taskId === msg.taskId && q.key === msg.key);
 				if (!question) return send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That question is no longer open." });
 				const checked = checkAnswer(msg.text);
@@ -1750,7 +1971,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// Cancel a running subagent shown in the open chat: a foreground parked delegate is
 				// signalled on its tool task; otherwise fall back to the background anchor by child id.
 				if (!Number.isInteger(msg.conversationId) || msg.conversationId <= 0) return send({ type: "delegate-cancel-result", ok: false, conversationId: msg.conversationId });
-				const row = runningSubagents(watch?.value.docs).find((s) => Number(s.conversationId) === msg.conversationId);
+				const row = runningSubagents(currentDocs()).find((s) => Number(s.conversationId) === msg.conversationId);
 				if (row) {
 					const result = await harness.signal(row.taskId as unknown as TaskId, DelegateCancelledSignal, foregroundCancelKey(row.taskId), { runId: foregroundCancelKey(row.taskId) }, context);
 					return send({ type: "delegate-cancel-result", ok: result === "delivered" || result === "duplicate", conversationId: msg.conversationId });
@@ -1759,7 +1980,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				send({ type: "delegate-cancel-result", ok: outcome.outcome === "cancelling", conversationId: msg.conversationId });
 			} else if (msg.type === "push-decide") {
 				// Only a push that is waiting for approval in this chat can be decided. The app pushes; the runner never does.
-				const open = pendingPushes(watch?.value.docs);
+				const open = pendingPushes(currentDocs());
 				const push = open.find((p) => p.taskId === msg.taskId && p.key === msg.key);
 				if (!push) return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That push is no longer waiting for approval." });
 				// Allow always turns on this folder's setting (every chat in the folder inherits it). It is saved only with an approval, needs the app token window,
@@ -1981,8 +2202,8 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			return undefined;
 		}
 	};
-	// Messages run strictly in arrival order (BUG-10): openChat awaits between stopping the old watch and
-	// starting the new one, so interleaved open/new/fork messages on one socket could leak watches or leave
+	// Messages run strictly in arrival order (BUG-10): openChat awaits between releasing the old shared
+	// subscription and acquiring the new one, so interleaved open/new/fork messages on one socket could leak watches or leave
 	// `active` pointing at a chat other than the watched one. Serializing the whole handler keeps each
 	// switch atomic with respect to this socket's other messages.
 	let messageQueue: Promise<void> = Promise.resolve();
@@ -2003,7 +2224,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		clearInterval(heartbeat);
 		leaveChat(joined, socket);
 		try {
-			await watch?.stop();
+			if (joined !== undefined) await sharedChatWatches.release(joined, socket);
 		} catch (error) {
 			console.error("watch stop failed:", error);
 		}
@@ -2053,6 +2274,7 @@ const shutdown = async () => {
 	for (const client of wss.clients) client.terminate();
 	server.close();
 	await workingTracker.stopAll().catch(() => {});
+	await sharedChatWatches.stopAll().catch((error) => console.error("shared chat watch stop-all failed:", error));
 	await mcp.stopAll().catch(() => {});
 	try {
 		await codemodeSandbox.close();

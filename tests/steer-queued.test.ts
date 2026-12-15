@@ -529,7 +529,9 @@ test("server queued-steer-now handler resubmits the full server-side text as a s
 	const end = server.indexOf('msg.type === "abort"', start);
 	assert.ok(end > start, "the handler branch ends before the abort branch");
 	const segment = server.slice(start, end);
-	assert.match(segment, /queuedSteerNowText\(queuedMessages\(watch\?\.value\.docs\), msg\.id\)/, "the resubmitted text comes from the server-side queued list");
+	// Arch C3b flip: the queued list now comes from the shared watch entry's current docs
+	// (currentDocs()) instead of the removed per-socket watch variable; same server-side list.
+	assert.match(segment, /queuedSteerNowText\(queuedMessages\(currentDocs\(\)\), msg\.id\)/, "the resubmitted text comes from the server-side queued list");
 	assert.match(segment, /abortSubmission\(msg\.id as unknown as SubmissionId, context, active\.id\)/, "the withdrawal is scoped to the open chat");
 	assert.match(segment, /result !== "aborted"/, "only an aborted withdrawal resubmits; settled/not_found is a no-op");
 	assert.match(segment, /whenBusy: "steer"/, "the resubmit is a steer");
@@ -779,11 +781,10 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	assert.ok(deliverClearAt >= 0 && continueAt > deliverClearAt, "the marker is cleared before the continue submit");
 	assert.doesNotMatch(deliverSegment, /msg\.id/, "deliver-now is chat-scoped: no submission id in the branch");
 
-	// Drain gate and both view sends carry the marker; the literal `queued: queuedMessages(` prefix
-	// (pinned in steer-view) is kept at both sends, exactly once each.
+	// Drain gate carries the marker; the literal `queued: queuedMessages(` prefix (pinned in steer-view) is kept in the shared builder.
+	// Duplicated literal collapsed to single buildViewPayload: gated exactly once in the builder used by both sends.
 	assert.match(server, /hasStrandedQueuedMessage\(docs, explicitStops\.isStopped\(conv\.id\)\)/, "the drain is gated on the marker");
-	assert.equal(server.split("queuedMessages(call.value.docs, explicitStops").length - 1, 1, "the watch-callback view send is gated exactly once");
-	assert.equal(server.split("(watch.value.docs, explicitStops").length - 1, 1, "the initial view send is gated exactly once");
+	assert.equal(server.split("queuedMessages(value.docs, explicitStops").length - 1, 1, "the shared view builder is gated exactly once");
 	assert.match(server, /queued: queuedMessages\(/, "the literal view-send prefix is kept");
 
 	// Prune: pruneChatMapsFor drops the markers for deleted chats.

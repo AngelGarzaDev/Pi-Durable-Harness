@@ -119,7 +119,8 @@ test("server: settingsFor defaults to including the chat model", () => {
 });
 
 test("server: both view sends report the effective model with its inherited default nested", () => {
-	assert.equal(server.split("model: modelPayloadFor(conv.id, eff)").length - 1, 2, "both view sends use the helper");
+	// Duplicated literal collapsed to single buildViewPayload (Arch C C2): the helper appears once, used by both sends.
+	assert.equal(server.split("model: modelPayloadFor(conv.id, eff)").length - 1, 1, "the shared view builder (both sends) uses the helper");
 	assert.ok(server.includes("default: { provider: providerOf(inherited), modelId: inherited.modelId }"));
 	assert.ok(server.includes("settingsFor(id, settings, false)"), "the helper's default excludes the chat model");
 });

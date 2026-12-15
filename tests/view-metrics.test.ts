@@ -82,7 +82,9 @@ test("reset clears everything, including sent-only chats; builds without sends a
 
 test("wiring: server times both view builds and records sent bytes in the send helper", () => {
 	assert.equal(server.split("viewMetrics.recordBuild(").length - 1, 2, "recordBuild at both view-send sites");
-	assert.equal(server.split("viewMetrics.recordSent(").length - 1, 1, "recordSent in the per-socket send helper");
+	// Arch C3b flip: the streaming fan-out records sent bytes once per update in the registry
+	// deliver adapter, in addition to the per-socket send helper used for the initial build.
+	assert.equal(server.split("viewMetrics.recordSent(").length - 1, 2, "recordSent in the send helper and the shared-watch fan-out");
 	assert.ok(server.includes("Buffer.byteLength(text)"), "sent bytes are the byte length of the stringified text");
 	assert.ok(server.includes("const text = JSON.stringify(payload);"), "the send helper stringifies once into a local");
 	assert.ok(server.includes("socket.send(text);"), "the send helper sends that local");
