@@ -70,7 +70,7 @@ test("the sidebar CSS is 272px wide with the chat list as its scrolling child an
 	assert.match(css, /#brandname \{[^}]*font-weight: 600;/, "#brandname is semibold");
 	assert.match(css, /#sidefoot \{[^}]*border-top: 1px solid var\(--line\);/, "#sidefoot is ruled off from the list");
 	assert.match(css, /#sideversion \{[^}]*color: var\(--faint\);/, "#sideversion is faint small text");
-	assert.match(css, /\.section-head \{[^}]*color: var\(--faint\);[^}]*font-size: \.72rem;/, ".section-head is a muted small heading for the Pinned/Folders sections");
+	assert.match(css, /\.section-head \{[^}]*color: var\(--faint\);[^}]*font-size: var\(--fs-xs\);/, ".section-head is a muted small heading for the Pinned/Folders sections");
 });
 
 test("the brand dot mirrors the header status dot colours per data-state", () => {
@@ -135,7 +135,7 @@ test("rail CSS collapses #chats to 56px, hides the wide-bar controls and splitte
 	assert.match(css, /body\.chats-rail #sidefoot #globalbtn span \{ display: none; \}/, "Settings is icon-only in rail (its label span hides, the svg stays)");
 	assert.match(css, /#railnew \{ display: none; \}/, "#railnew is hidden outside rail");
 	assert.match(css, /body\.chats-rail #railnew \{[^}]*display: flex;/, "#railnew shows in rail");
-	assert.match(css, /\.rail-chat \{[^}]*border-radius: 50%;[^}]*background: var\(--surface-2\);/, "rail chats are round initials buttons");
+	assert.match(css, /\.rail-chat \{[^}]*border-radius: var\(--r-round\);[^}]*background: var\(--surface-2\);/, "rail chats are round initials buttons");
 	assert.match(css, /\.rail-chat\.active \{[^}]*background: var\(--accent\);/, "the open chat's rail button is accented");
 	// Card 4D: .chat-failed-dot joins the rail corner-badge selector list (same absolute positioning).
 	assert.match(css, /\.rail-chat \.chat-attention-dot, \.rail-chat \.chat-working-dot, \.rail-chat \.chat-unread-dot, \.rail-chat \.chat-failed-dot \{[^}]*position: absolute;/, "marker badges sit on the rail button corner");
