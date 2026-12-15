@@ -194,5 +194,5 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	assert.match(server, /type: "queued-delete"/, "the WS union carries queued-delete");
 	assert.match(server, /abortSubmission\(msg\.id as unknown as SubmissionId, context, active\.id\)/, "the server withdraws the submission scoped to the open chat");
 	assert.match(server, /q\.id === msg\.id/, "only a still-queued id of the open chat is deleted");
-	assert.match(css, /\.queued-delete/, "queued delete button CSS exists");
+	assert.match(css, /\.btn-sm \{/, "queued delete button is sized by the shared .btn-sm rule (queued-trio rule deleted in PR8-1)");
 });

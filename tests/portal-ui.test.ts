@@ -26,6 +26,12 @@ test("the panel handles every reply type the server sends", () => {
 	for (const t of ["portal", "portal-scan", "portal-test"]) assert.match(js, new RegExp(`msg.type === "${t}"`));
 });
 
+test("PR8-2: portal host row buttons carry btn classes, Remove is danger", () => {
+	const portal = js.slice(js.indexOf("function showPortal("), js.indexOf("function showPortalScan"));
+	assert.ok(portal.includes('test.className = "btn btn-sm"'), "Test is neutral btn btn-sm");
+	assert.ok(portal.includes('remove.className = "btn btn-sm btn-danger"'), "Remove is btn btn-sm btn-danger");
+});
+
 test("the key and host controls are disabled until re-authentication", () => {
 	assert.match(js, /portalkeygen"\)\.disabled = !info\.reauthed/);
 	assert.match(js, /remove\.disabled = !info\.reauthed/);

@@ -97,7 +97,7 @@ attachCodeSelection(out);
 const status = document.getElementById("status");
 const brandDot = document.getElementById("branddot");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
-const toastView = createToastView(document.getElementById("toast"));
+const toastView = createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") });
 function toast(text, tone) { toastView.show(text, tone); }
 // Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear).
 function formStatus(target, text, tone = "info") {
@@ -155,6 +155,7 @@ function setChatTab(name) {
 		const selected = b.dataset.chattab === active;
 		b.classList.toggle("active", selected);
 		b.setAttribute("aria-selected", String(selected));
+		b.tabIndex = selected ? 0 : -1;
 	}
 	for (const s of tabSections) s.hidden = s.dataset.chatpanel !== active;
 }
@@ -189,7 +190,22 @@ panelBtn.onclick = () => { if (panelEl.hidden) openChatPanel(); else closeChatPa
 panelCloseBtn.onclick = () => closeChatPanel(true);
 chatsBtn.onclick = () => { if (document.body.classList.contains("chats-open")) closeChatsDrawer(true); else openChatsDrawer(); };
 chatsClose.onclick = () => closeChatsDrawer(true);
-for (const b of tabButtons) b.onclick = () => setChatTab(b.dataset.chattab);
+for (const b of tabButtons) {
+	b.onclick = () => setChatTab(b.dataset.chattab);
+	b.addEventListener("keydown", (e) => {
+		const index = tabButtons.indexOf(b);
+		let nextIndex = null;
+		if (e.key === "ArrowRight") nextIndex = (index + 1) % tabButtons.length;
+		else if (e.key === "ArrowLeft") nextIndex = (index - 1 + tabButtons.length) % tabButtons.length;
+		else if (e.key === "Home") nextIndex = 0;
+		else if (e.key === "End") nextIndex = tabButtons.length - 1;
+		else return;
+		e.preventDefault();
+		const target = tabButtons[nextIndex];
+		setChatTab(target.dataset.chattab);
+		target.focus();
+	});
+}
 openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
 const chatList = document.getElementById("chatlist");
 const chatSearch = document.getElementById("chatsearch");
@@ -527,6 +543,8 @@ const questionsEl = document.getElementById("questions");
 const pushesEl = document.getElementById("pushes");
 const dockEl = document.getElementById("dock");
 const dockheadEl = document.getElementById("dockhead");
+const dockAnnounceEl = document.getElementById("dockannounce");
+const announcedDockKeys = new Set();
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
 let lastQueued = [];
 const queuedEl = document.getElementById("queued");
@@ -859,6 +877,23 @@ function renderDock(questions, pushes, queued, subagents) {
 	dockheadEl.textContent = header ?? "";
 	dockheadEl.hidden = header === null;
 	dockEl.hidden = ![questions, pushes, queued, subagents].some((list) => Array.isArray(list) && list.length > 0);
+	// PR8-3: announce only newly pending items through the sr-only live region (never focus here).
+	// Keys are namespaced (`q:`/`p:`) so a question key can never collide with a push key.
+	const pendingQuestions = (Array.isArray(questions) ? questions : []).filter((q) => q && !answered.has(q.key));
+	const pendingPushes = (Array.isArray(pushes) ? pushes : []).filter((p) => p && !decided.has(p.key));
+	const pendingEntries = [
+		...pendingQuestions.map((q) => ({ key: `q:${q.key}`, text: q.question })),
+		...pendingPushes.map((p) => ({ key: `p:${p.key}`, text: pushSummaryLine(p) })),
+	];
+	const pending = new Set(pendingEntries.map((entry) => entry.key));
+	for (const k of [...announcedDockKeys]) if (!pending.has(k)) announcedDockKeys.delete(k);
+	const newly = pendingEntries.filter((entry) => !announcedDockKeys.has(entry.key));
+	if (newly.length > 0) {
+		const N = waitingCount({ questions: pendingQuestions, pushes: pendingPushes });
+		dockAnnounceEl.textContent = "";
+		dockAnnounceEl.textContent = `Waiting for you · ${N}: ${newly[0].text}`;
+		for (const entry of newly) announcedDockKeys.add(entry.key);
+	}
 }
 
 // Auto-scroll: the transcript follows the newest text until the person scrolls up (public/scroll-follow.js).
@@ -904,7 +939,7 @@ function renderToolRow(it) {
 	if (openMsg) {
 		const openBtn = document.createElement("button");
 		openBtn.type = "button";
-		openBtn.className = "tool-open-sub";
+		openBtn.className = "btn btn-sm btn-ghost tool-open-sub";
 		openBtn.textContent = "Open subagent";
 		openBtn.title = `Open the subagent's chat (chat ${it.delegate.conversationId}). Reopen this chat from the sidebar.`;
 		openBtn.onclick = (e) => {
@@ -1456,7 +1491,7 @@ function renderChats(chats, granted, pinned) {
 	}
 	for (const section of sections) {
 		const sectionHead = document.createElement("div");
-		sectionHead.className = "section-head";
+		sectionHead.className = "section-head overline";
 		sectionHead.textContent = `${section.label} · ${section.count}`;
 		chatList.appendChild(sectionHead);
 		for (const group of section.groups) {
@@ -1521,7 +1556,7 @@ function renderChats(chats, granted, pinned) {
 				plus.className = "folder-plus";
 				const gear = document.createElement("button");
 				gear.type = "button";
-				gear.className = "folder-plus folder-gear";
+				gear.className = "folder-plus";
 				gear.append(iconSvg("gear"));
 				gear.title = "Settings for /workspace/" + group.folder;
 				gear.setAttribute("aria-label", "Settings for " + group.folder);
@@ -1529,7 +1564,7 @@ function renderChats(chats, granted, pinned) {
 				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
-				plus.onclick = () => ws.send(JSON.stringify({ type: "new", folder: group.folder }));
+				plus.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "new", folder: group.folder })); };
 				// Pin: same place and look as the other row buttons. (Pin restored 2026-12-11 at the
 				// user's request; the up/down arrows were removed again 2026-12-12 at the user's
 				// request — dragging reorders the pinned list, and the server still accepts the
@@ -1560,11 +1595,26 @@ function renderChats(chats, granted, pinned) {
 				folderMenu.hidden = true;
 				folderMenu.setAttribute("role", "menu");
 				folderMenu.setAttribute("aria-label", "Folder actions");
+				folderMenu.addEventListener("keydown", (e) => {
+					if (e.key === "Tab") { closeOpenFolderMenu(false); return; }
+					const items = [...folderMenu.querySelectorAll(".folder-menu-item")];
+					if (!items.length) return;
+					const current = items.indexOf(document.activeElement);
+					let nextIndex = null;
+					if (e.key === "ArrowDown") nextIndex = current < 0 ? 0 : (current + 1) % items.length;
+					else if (e.key === "ArrowUp") nextIndex = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+					else if (e.key === "Home") nextIndex = 0;
+					else if (e.key === "End") nextIndex = items.length - 1;
+					else return;
+					e.preventDefault();
+					items[nextIndex].focus();
+				});
 				more.onclick = () => {
 					const opening = folderMenu.hidden;
 					if (opening) closeOpenFolderMenu(false);
 					folderMenu.hidden = !opening;
 					more.setAttribute("aria-expanded", String(opening));
+					if (opening) folderMenu.querySelector(".folder-menu-item")?.focus();
 				};
 				const folderMenuItem = (label, onclick) => {
 					const item = document.createElement("button");
@@ -1577,7 +1627,7 @@ function renderChats(chats, granted, pinned) {
 					return item;
 				};
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
-				folderMenuItem("New chat", () => ws.send(JSON.stringify({ type: "new", folder: group.folder })));
+				folderMenuItem("New chat", () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "new", folder: group.folder })); });
 				folderMenuItem("Rename folder\u2026", async () => {
 					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;
@@ -3431,6 +3481,7 @@ function showApiKeys(keys) {
 		text.textContent = k.label + " · created " + new Date(k.createdAt).toLocaleString() + " ";
 		const revoke = document.createElement("button");
 		revoke.type = "button";
+		revoke.className = "btn btn-sm btn-danger";
 		revoke.textContent = "Revoke";
 		revoke.onclick = async () => {
 			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
@@ -3743,6 +3794,7 @@ function showSchedules(list) {
 		const mk = (label, type) => {
 			const b = document.createElement("button");
 			b.type = "button";
+			b.className = label === "Delete" ? "btn btn-sm btn-danger" : "btn btn-sm";
 			b.textContent = label;
 			b.onclick = () => ws.send(JSON.stringify({ type, id: s.id }));
 			return b;
@@ -3899,10 +3951,12 @@ function showPortal(info) {
 		li.textContent = `${h.name}  ${h.user}@${h.host}${h.port === 22 ? "" : ":" + h.port}  ${h.fingerprint}  `;
 		const test = document.createElement("button");
 		test.type = "button";
+		test.className = "btn btn-sm";
 		test.textContent = "Test";
 		test.onclick = () => { formStatus(portalMsg, "Testing…", "info"); portalSend({ type: "portal-test", name: h.name }); };
 		const remove = document.createElement("button");
 		remove.type = "button";
+		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.disabled = !info.reauthed;
 		remove.onclick = async () => {
@@ -3975,6 +4029,7 @@ function showSecrets(info) {
 		li.textContent = `${s.name}  (set ${new Date(s.updatedAt).toLocaleString()})`;
 		const del = document.createElement("button");
 		del.type = "button";
+		del.className = "btn btn-sm btn-danger";
 		del.textContent = "Remove";
 		del.disabled = !info.reauthed;
 		del.onclick = async () => {
@@ -4045,14 +4100,17 @@ function showMcp(info) {
 		const managed = s.kind === "ssh" || s.name === "portal";
 		const edit = document.createElement("button");
 		edit.type = "button";
+		edit.className = "btn btn-sm";
 		edit.textContent = "Edit";
 		edit.onclick = () => editMcp(s.name);
 		const reconnect = document.createElement("button");
 		reconnect.type = "button";
+		reconnect.className = "btn btn-sm";
 		reconnect.textContent = "Reconnect";
 		reconnect.onclick = () => ws.send(JSON.stringify({ type: "mcp-reconnect", name: s.name }));
 		const remove = document.createElement("button");
 		remove.type = "button";
+		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.onclick = async () => {
 			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));

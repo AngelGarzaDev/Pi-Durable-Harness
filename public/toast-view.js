@@ -14,10 +14,15 @@ export function normalizeMessage(text, tone) {
 	return { text: trimmed, tone: TONES.has(tone) ? tone : "info" };
 }
 
-/** Bind a toast view to `root` (an element with textContent/dataset/hidden). Timers are injectable for tests. */
-export function createToastView(root, timers = { setTimeout, clearTimeout }) {
+/** Bind a toast view to `root` (an element with textContent/dataset/hidden). Timers are injectable for tests.
+ *  opts {politeEl, alertEl} (PR8-3): when given, the visible pill stays aria-hidden and the message is
+ *  announced through politeEl (role=status) for every tone except "error", which routes to alertEl
+ *  (role=alert). Without opts the announcers fall back to root, preserving the pre-PR8-3 behaviour. */
+export function createToastView(root, timers = { setTimeout, clearTimeout }, opts) {
 	// A toast is best-effort UI: with no root element it must never throw into whatever error path called it.
 	if (!root) return { show() {}, hide() {} };
+	const politeEl = opts?.politeEl || root;
+	const alertEl = opts?.alertEl || root;
 	let timer = null;
 	function clearTimer() {
 		if (timer !== null) {
@@ -25,10 +30,15 @@ export function createToastView(root, timers = { setTimeout, clearTimeout }) {
 			timer = null;
 		}
 	}
+	function clearAnnouncers() {
+		politeEl.textContent = "";
+		alertEl.textContent = "";
+	}
 	function hide() {
 		clearTimer();
 		root.hidden = true;
 		root.textContent = "";
+		clearAnnouncers();
 	}
 	function show(text, tone) {
 		const message = normalizeMessage(text, tone);
@@ -37,10 +47,10 @@ export function createToastView(root, timers = { setTimeout, clearTimeout }) {
 		root.textContent = message.text;
 		root.dataset.tone = message.tone;
 		root.hidden = false;
+		(message.tone === "error" ? alertEl : politeEl).textContent = message.text;
 		timer = timers.setTimeout(() => {
 			timer = null;
-			root.hidden = true;
-			root.textContent = "";
+			hide();
 		}, TOAST_MS[message.tone]);
 	}
 	return { show, hide };

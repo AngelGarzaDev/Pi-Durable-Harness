@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const confirmJs = readFileSync(new URL("../public/confirm-view.js", import.meta.url), "utf8");
 
 const tagById = (id: string) => html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
 
@@ -63,6 +64,66 @@ test("the notice announces and the confirm dialog describes its body", () => {
 
 test("focus-visible covers run summaries, event pills and links", () => {
 	assert.match(css, /^\.run-summary:focus-visible, details\.event-pill > summary:focus-visible, a:focus-visible \{ outline: none; box-shadow: var\(--focus\); \}/m);
+});
+
+test("PR8-3 (a) the dock announce live region is sr-only and renderDock announces newly pending items only", () => {
+	const announceTag = tagById("dockannounce");
+	assert.ok(announceTag.includes('class="sr-only"'), "#dockannounce is visually hidden");
+	assert.ok(announceTag.includes('role="status"'), "#dockannounce is a status live region");
+	assert.ok(announceTag.includes('aria-live="polite"'), "#dockannounce announces politely");
+	assert.ok(html.indexOf('id="dockannounce"') < html.indexOf('<div id="dock" hidden>'), "#dockannounce sits immediately before #dock");
+	assert.ok(css.includes(".sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }"), "the one-line .sr-only rule exists");
+	assert.ok(js.includes('const dockAnnounceEl = document.getElementById("dockannounce");'), "app.js reads #dockannounce");
+	assert.ok(js.includes("const announcedDockKeys = new Set();"), "announced dock keys are tracked beside dockEl");
+	assert.ok(js.includes("`q:${q.key}`"), "question keys are q:-prefixed");
+	assert.ok(js.includes("`p:${p.key}`"), "push keys are p:-prefixed");
+	assert.ok(js.includes("!answered.has(q.key)"), "answered questions are not pending");
+	assert.ok(js.includes("!decided.has(p.key)"), "decided pushes are not pending");
+	assert.ok(js.includes("for (const k of [...announcedDockKeys]) if (!pending.has(k)) announcedDockKeys.delete(k);"), "announced keys are pruned to the pending set");
+	assert.ok(js.includes("`Waiting for you · ${N}: ${newly[0].text}`"), "the announce text is Waiting for you · N: summary");
+	const dock = js.slice(js.indexOf("function renderDock("), js.indexOf("// Auto-scroll:"));
+	assert.ok(!dock.includes(".focus()"), "renderDock never moves focus");
+});
+
+test("PR8-3 (b) the toast pill is aria-hidden and the polite/alert sr-only twins carry announcements", () => {
+	const pill = tagById("toast");
+	assert.ok(pill.includes('aria-hidden="true"'), "the visible pill is hidden from assistive tech");
+	assert.ok(!pill.includes("role="), "the pill drops its role");
+	assert.ok(!pill.includes("aria-live"), "the pill drops its live region");
+	const polite = tagById("toastpolite");
+	assert.ok(polite.includes('class="sr-only"') && polite.includes('role="status"'), "#toastpolite is the sr-only status twin");
+	const alert = tagById("toastalert");
+	assert.ok(alert.includes('class="sr-only"') && alert.includes('role="alert"'), "#toastalert is the sr-only alert twin");
+	assert.ok(js.includes('createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") })'), "app.js wires both announcers into the toast view");
+});
+
+test("PR8-3 (c) the folder menu is keyboard navigable from a single creation-site keydown listener", () => {
+	assert.equal([...js.matchAll(/folderMenu\.addEventListener\("keydown"/g)].length, 1, "exactly one folderMenu keydown listener is registered");
+	assert.ok(js.includes('folderMenu.addEventListener("keydown", (e) => {'), "the listener is on the folderMenu element");
+	assert.ok(js.includes('e.key === "ArrowDown"'), "ArrowDown moves within the menu");
+	assert.ok(js.includes('e.key === "ArrowUp"'), "ArrowUp moves within the menu");
+	assert.ok(js.includes('e.key === "Home"'), "Home jumps to the first item");
+	assert.ok(js.includes('e.key === "End"'), "End jumps to the last item");
+	assert.ok(js.includes("folderMenu.querySelectorAll(\".folder-menu-item\")"), "items are queried fresh each event");
+	assert.ok(js.includes('if (e.key === "Tab") { closeOpenFolderMenu(false); return; }'), "Tab closes via the existing path without preventing default");
+	assert.ok(js.includes('if (opening) folderMenu.querySelector(".folder-menu-item")?.focus();'), "opening the menu focuses the first item");
+});
+
+test("PR8-3 (d) chat-panel tabs use a roving tabindex with arrow/Home/End keys", () => {
+	assert.ok(js.includes("b.tabIndex = selected ? 0 : -1;"), "setChatTab roves tabIndex");
+	const tabs = js.slice(js.indexOf("function setChatTab(name)"), js.indexOf("const chatList"));
+	assert.ok(tabs.includes('e.key === "ArrowRight"'), "ArrowRight moves to the next tab");
+	assert.ok(tabs.includes('e.key === "ArrowLeft"'), "ArrowLeft moves to the previous tab");
+	assert.ok(tabs.includes('e.key === "Home"'), "Home jumps to the first tab");
+	assert.ok(tabs.includes('e.key === "End"'), "End jumps to the last tab");
+	assert.ok(tabs.includes("setChatTab(target.dataset.chattab);"), "arrow navigation activates the target tab");
+	assert.ok(tabs.includes("target.focus();"), "arrow navigation focuses the target tab");
+	assert.ok(tagById("chattab-options").includes('aria-controls="chatpanel-options" tabindex="0"'), "the initially selected tab carries static tabindex=0 after aria-controls");
+});
+
+test("PR8-3 (e) both dialogs open through their guarded native showModal calls", () => {
+	assert.match(js, /if \(!globalDlg\.open\) \{\s*globalDlg\.showModal\(\);/, "Settings opens via guarded globalDlg.showModal()");
+	assert.match(confirmJs, /if \(!dialog\.open\) dialog\.showModal\(\);/, "the confirm dialog opens via guarded dialog.showModal()");
 });
 
 test("Escape from the attach menu and opening Settings return focus", () => {

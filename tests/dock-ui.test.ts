@@ -70,9 +70,9 @@ test("a queued follow-up card gets Steer now beside Delete, wired to queued-stee
 	assert.ok(queued.includes('steerBtn.textContent = "Steer now"'), "the button reads Steer now");
 	assert.ok(queued.includes('steerBtn.textContent = "Steering…"'), "clicking it confirms with Steering…");
 	assert.ok(queued.includes("ws.send(JSON.stringify(steerNowMsg))"), "clicking it sends the queued-steer-now message");
-	// Bug E: the shared card-action selector gained .queued-deliver-now after .queued-steer-now, so the
-	// Steer now pin now matches the extended tail of the same selector list.
-	assert.match(css, /\.queued-steer-now, \.queued-deliver-now \{/, "the Steer now button has card-action styling");
+	// PR8-1: the queued-trio rule (byte-identical to .btn-sm) is deleted; Steer now styling comes from .btn-sm.
+	assert.match(css, /^\.btn-sm \{ padding: \.2rem \.55rem; font-size: var\(--fs-sm\); \}/m, "the Steer now button styling comes from .btn-sm");
+	assert.doesNotMatch(css, /\.queued-steer-now, \.queued-deliver-now \{/, "the queued-trio rule is gone");
 });
 
 test("a held delegate card gets Deliver now first in the row, wired to queued-deliver-now with no id", () => {
@@ -83,7 +83,7 @@ test("a held delegate card gets Deliver now first in the row, wired to queued-de
 	assert.ok(queued.includes("ws.send(JSON.stringify(deliverMsg))"), "clicking it sends the queued-deliver-now message");
 	const deliverAppend = queued.indexOf("row.appendChild(deliverNow)");
 	assert.ok(deliverAppend >= 0 && deliverAppend < queued.indexOf("row.appendChild(steerNow)"), "Deliver now is appended first in the actions row");
-	assert.match(css, /\.queued-deliver-now/, "the Deliver now button has card-action styling");
+	assert.match(css, /^\.btn-sm \{ padding: \.2rem \.55rem; font-size: var\(--fs-sm\); \}/m, "the Deliver now button styling comes from .btn-sm (PR8-1)");
 });
 
 test("question options carry 1-3 key prefixes and a guarded digit handler answers the first unanswered card", () => {

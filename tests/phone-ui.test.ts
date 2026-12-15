@@ -60,7 +60,6 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		"#chats button.folder",
 		"#chats button.chat-more",
 		"#chats button.folder-pin",
-		"#chats button.folder-gear",
 		"#sidefoot #globalbtn",
 		"#f button",
 		".chips .chip",
@@ -84,6 +83,7 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		".sched-row .sched-actions button",
 		".folder-menu-item",
 		"#chatpanel .chatpanel-foot button",
+		".entry-actions button",
 	]) {
 		assert.ok(tallSelectors.includes(sel), `${sel} has min-height: 44px at <=760px`);
 	}
@@ -100,7 +100,7 @@ test("the recorded exceptions carry no 44px sizing in the last 760px block", () 
 	// Strip :not(...) first: the exclusion names .linkish only to
 	// keep it out, so judge what each selector actually targets.
 	const targets = tallSelectors.map((s) => s.replace(/:not\([^)]*\)/g, "")).join("\n");
-	for (const exception of [".entry-actions", ".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
+	for (const exception of [".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
 		assert.ok(!targets.includes(exception), `${exception} is not a 44px target`);
 	}
 });
@@ -131,7 +131,7 @@ test("the chats drawer toggle and close exist once, in the right places (7B mark
 	const btnAt = html.indexOf('id="chatsbtn"');
 	const crumbAt = html.indexOf('id="crumb"');
 	assert.ok(topAt >= 0 && btnAt > topAt && crumbAt > btnAt, "#chatsbtn is the first control in #top, before #crumb");
-	assert.match(html, /<button type="button" id="chatsbtn" class="ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"\/><\/svg><\/button>/);
+	assert.match(html, /<button type="button" id="chatsbtn" class="ghost btn-ghost" aria-expanded="false" aria-controls="chats" aria-label="Chats"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"\/><\/svg><\/button>/);
 	const brand = html.slice(html.indexOf('id="brandrow"'), html.indexOf('id="chatsearch"'));
 	assert.ok(brand.includes('id="chatsclose"'), "#chatsclose sits in the brand row inside #chats");
 });
@@ -191,7 +191,7 @@ test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-clo
 	assert.ok(cpEsc >= 0 && cdEsc > cpEsc && ctrlDot > cdEsc, "drawer Esc comes after chatpanel Esc and before Ctrl+.");
 	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
 	assert.match(js, /!chatsEl\.contains\(e\.target\) && e\.target !== chatsBtn && !chatsBtn\.contains\(e\.target\)/, "outside-tap exemptions: #chats, the toggle, and dialogs");
-	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 8, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2)");
+	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 10, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder plus (PR8-3), folder-menu New chat (PR8-3)");
 	assert.match(js, /if \(railOn && !phoneMq\.matches\) \{/);
 	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
 });

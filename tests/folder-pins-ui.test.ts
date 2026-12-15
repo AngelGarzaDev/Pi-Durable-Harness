@@ -28,7 +28,8 @@ test("Card 4C: the folder-row ⋯ menu wires the existing folder actions", () =>
 	assert.match(js, /more\.className = "folder-plus folder-more"/);
 	assert.match(js, /more\.setAttribute\("aria-haspopup", "menu"\)/);
 	assert.match(js, /folderMenuItem\("Folder settings", \(\) => openWorkspace\(group\.folder\)\)/);
-	assert.match(js, /folderMenuItem\("New chat", \(\) => ws\.send\(JSON\.stringify\(\{ type: "new", folder: group\.folder \}\)\)\)/);
+	assert.match(js, /folderMenuItem\("New chat", \(\) => \{ closeChatsDrawer\(false\); ws\.send\(JSON\.stringify\(\{ type: "new", folder: group\.folder \}\)\); \}\)/);
+	assert.match(js, /plus\.onclick = \(\) => \{ closeChatsDrawer\(false\); ws\.send\(JSON\.stringify\(\{ type: "new", folder: group\.folder \}\)\); \};/);
 	assert.match(js, /type: "folder-rename", folder: group\.folder, newFolder/);
 	assert.match(js, /type: "folder-delete", folder: group\.folder/);
 	assert.match(js, /closeOpenFolderMenu/);

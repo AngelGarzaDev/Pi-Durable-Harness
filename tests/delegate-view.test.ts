@@ -152,4 +152,5 @@ test("PR3-1: subagent Open/Cancel buttons use the shared btn parts (statics)", (
 	const strip = app.slice(app.indexOf("function renderSubagents("), app.indexOf("function renderQueued("));
 	assert.ok(strip.includes('open.className = "btn-ghost btn-sm"'), "Open carries btn-ghost btn-sm (legacy subagent-open dropped)");
 	assert.ok(strip.includes('cancel.className = "btn btn-sm btn-danger"'), "Cancel carries btn btn-sm btn-danger");
+	assert.ok(app.includes('openBtn.className = "btn btn-sm btn-ghost tool-open-sub"'), "PR8-2: transcript Open carries btn btn-sm btn-ghost and keeps tool-open-sub");
 });

@@ -101,6 +101,22 @@ test("Card 4B: the header chip toggles the unlock bar, which starts hidden and i
 	assert.match(js, /settingsNav = document\.querySelectorAll\("\.settings-nav button\[data-section\]"\)/, "nav wiring must skip #logout so it cannot overwrite the Sign out handler");
 });
 
+test("PR8-2: settings-list row buttons carry btn classes, destructive ones are danger", () => {
+	const segment = (from: string, to: string) => {
+		const start = js.indexOf(from);
+		assert.ok(start >= 0, `${from} is in app.js`);
+		const end = js.indexOf(to, start);
+		assert.ok(end > start, `${from} is followed by ${to}`);
+		return js.slice(start, end);
+	};
+	assert.ok(segment("function showApiKeys(", "voiceForm.onsubmit").includes('revoke.className = "btn btn-sm btn-danger"'), "Revoke is btn btn-sm btn-danger");
+	assert.ok(segment("function showSecrets(", "// Per-chat").includes('del.className = "btn btn-sm btn-danger"'), "secret Remove is btn btn-sm btn-danger");
+	const mcp = segment("function showMcp(", 'document.getElementById("mcpform").onsubmit');
+	assert.ok(mcp.includes('edit.className = "btn btn-sm"'), "MCP Edit is neutral btn btn-sm");
+	assert.ok(mcp.includes('reconnect.className = "btn btn-sm"'), "MCP Reconnect is neutral btn btn-sm");
+	assert.ok(mcp.includes('remove.className = "btn btn-sm btn-danger"'), "MCP Remove is btn btn-sm btn-danger");
+});
+
 test("the gated fieldsets are disabled until the unlock is open, and the page toggles them", () => {
 	assert.match(js, /fs\.disabled = !open/);
 	assert.match(js, /fieldset\[data-gated\]/);

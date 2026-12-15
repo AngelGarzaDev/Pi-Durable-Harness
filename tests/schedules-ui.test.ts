@@ -30,3 +30,7 @@ test("the client sends schedule-add with built timing and renders the broadcast 
 	assert.match(js, /"schedule-delete"/);
 	assert.match(js, /schedKindRows\(\)/);
 });
+
+test("PR8-2: schedule row buttons carry btn classes, Delete is danger", () => {
+	assert.ok(js.includes('b.className = label === "Delete" ? "btn btn-sm btn-danger" : "btn btn-sm"'), "mk() gives Delete btn-danger and Pause/Resume + Run now plain btn btn-sm");
+});
