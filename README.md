@@ -79,6 +79,17 @@ The big counter shows Frame Warp ON or OFF and the requested input delay. The re
 | Hands or held items jitter | Check **Advanced → Gun held still** and any `framewarp-gun.txt` override. The default first-person exclusion is 0.75 m. |
 | HUD or minimap moves with the scene | Check for `dxcompiler.dll` and `dxil.dll` and look for HUD messages in `ReShade.log`. [HDR and RenoDX](#hdr-and-renodx) |
 | Extra frames stay off | Disable ReShade's Frame generation option and close the menu. RTSS and OBS Game Capture can also block Extra frames. |
+| Linux / Proton: 0 pictures warped | Expected in the main menu; test while turning in gameplay. On Linux, launch the game through Steam in Game Mode (Gamescope), which is the tested working configuration below ([Linux / Proton](#linux--proton-game-mode)). |
+
+### Linux / Proton (Game Mode)
+
+Tested working on Linux under Proton, launching the game normally through Steam in Game Mode (Gamescope/Xwayland). The same five files go in `bin\x64` beside `Cyberpunk2077.exe` as for a manual install, with DLSS and DLSS Frame Generation enabled in the game's graphics settings.
+
+Test configuration (2026-12-15): Steam app 1091500, build 27201887; Proton Experimental (`experimental-11.0-20261209-x86_64`); ReShade 6.8.0.2155 (64-bit, full add-on build); FrameWarp from the v0.6.0 release; Bazzite 45, kernel `7.3.6-ogc4.1.fc45.x86_64`; GeForce RTX 5070 Ti, driver 620.85.02; 3840x2160 fullscreen.
+
+In the main menu the log legitimately reads 0 pictures warped (597 camera hand-overs, mouse still) because the menu camera is scripted. After loading a save and turning with a real mouse, gameplay log windows report warped pictures close to the usable count: across 59 windows in this session, 17,994 of 18,672 usable pictures were warped (96%), and 42 of the 59 windows warped every usable picture. Examples: 321/321 usable warped with 320 turned ahead (2.39 degrees on average, 4.39 at most) and 314/314 warped (3.88 degrees average, 9.18 at most), with Draw Ahead 0.70. Partial windows occur at segment boundaries, such as the first window after loading. The trace file (`framewarp-trace.csv`, enabled with an empty `framewarp-trace.on` beside the exe) accumulated 17,994 `warp` rows over the session.
+
+One contrast worth knowing: the identical install launched through Steam from a native X11 desktop session registered the add-on and then the game exited about 20 seconds later, with the log stopping after the Streamline/input registration lines and before any camera-hook statistics; without `FrameWarp.addon64` the game runs fine there. The Game Mode (Gamescope/Xwayland) launch is stable, so prefer it on Linux.
 
 ### HDR and RenoDX
 
