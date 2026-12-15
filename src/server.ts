@@ -9,6 +9,7 @@ import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parse
 import { failureNotice } from "./notice.js";
 import { workingLabel, workingToolDetail } from "./working.js";
 import { chatStats, type StatsEntry } from "./chat-stats.js";
+import { ViewMetrics } from "./view-metrics.js";
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
@@ -1040,6 +1041,14 @@ const wss = new WebSocketServer({
 });
 // Open sockets per chat (conversation id), so a change made in one tab reaches the other tabs showing that chat.
 const chatSockets = new Map<string, Set<WebSocket>>();
+// Arch A view measurements: builds and sends are counted per chat in memory (no disk reads added);
+// once a minute each streaming chat gets one log line and the counters reset.
+const viewMetrics = new ViewMetrics();
+setInterval(() => {
+	for (const row of viewMetrics.snapshotAndReset(60)) {
+		if (row.views > 0) console.log(`view-metrics chat=${row.chatId} views=${row.views} viewsPerSec=${row.viewsPerSec.toFixed(1)} entries=${row.entries} bytesAvg=${Math.round(row.avgBytes)} bytesMax=${row.maxBytes} buildMsAvg=${row.avgBuildMs.toFixed(1)} buildMsMax=${row.maxBuildMs.toFixed(1)} stringifyMsAvg=${row.avgStringifyMs.toFixed(1)} sockets=${chatSockets.get(row.chatId)?.size ?? 0}`);
+	}
+}, 60_000).unref();
 function broadcastToChat(conversationId: string, payload: unknown): void {
 	for (const socket of chatSockets.get(conversationId) ?? []) if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
 }
@@ -1130,7 +1139,14 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	let watch: ConversationWatch | undefined;
 	let joined: string | undefined;
 	const send = (payload: unknown) => {
-		if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
+		if (socket.readyState !== socket.OPEN) return;
+		const stringifyStartedAt = performance.now();
+		const text = JSON.stringify(payload);
+		const stringifyMs = performance.now() - stringifyStartedAt;
+		if (payload !== null && typeof payload === "object" && (payload as { type?: unknown }).type === "view") {
+			viewMetrics.recordSent(String((payload as { conversationId?: unknown }).conversationId), Buffer.byteLength(text), stringifyMs);
+		}
+		socket.send(text);
 	};
 	const openChat = async (conv: Conversation) => {
 		await watch?.stop();
@@ -1164,12 +1180,19 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			// A callback from a watch this socket has since left (fast open/new/fork) must not paint over the current chat (BUG-10).
 			if (String(active.id) !== String(conv.id)) return;
 			const eff = settingsFor(conv.id);
-			if (call.kind === "value") send({ type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) });
-			else send({ type: "error", message: publicError(call) });
+			if (call.kind === "value") {
+				const buildStartedAt = performance.now();
+				const payload = { type: "view", view: call.value, conversationId: conv.id, notice: failureNotice(call.value.docs, latestTurnLimitCheck(call.value.entries)), working: workingLabel(call.value.docs), workingDetail: workingToolDetail(call.value.docs, call.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(call.value.docs), queued: queuedMessages(call.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(call.value.docs), subagents: runningSubagents(call.value.docs), delegateCounts: delegateCounts(), stats: statsFor(call.value) };
+				viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, call.value.entries.length);
+				send(payload);
+			} else send({ type: "error", message: publicError(call) });
 			drainStrandedQueued(call.kind === "value" ? call.value.docs : undefined);
 		});
 		const eff = settingsFor(conv.id);
-		send({ type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) });
+		const buildStartedAt = performance.now();
+		const payload = { type: "view", view: watch.value, conversationId: conv.id, notice: failureNotice(watch.value.docs, latestTurnLimitCheck(watch.value.entries)), working: workingLabel(watch.value.docs), workingDetail: workingToolDetail(watch.value.docs, watch.value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(watch.value.docs), queued: queuedMessages(watch.value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(watch.value.docs), subagents: runningSubagents(watch.value.docs), delegateCounts: delegateCounts(), stats: statsFor(watch.value) };
+		viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, watch.value.entries.length);
+		send(payload);
 		drainStrandedQueued(watch.value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);

@@ -1800,11 +1800,42 @@ document.getElementById("workingtext").addEventListener("click", () => {
 	renderWorkingDetail();
 });
 
+// Debug render metrics (Arch A): browser-local only (localStorage "pdw.debug", like
+// "pdw.notify" below). When on, the About panel shows aggregate render() timings.
+const debugMetricsBox = document.getElementById("debugmetrics");
+const debugMetricsOut = document.getElementById("debugmetricsout");
+let debugMetricsOn = false;
+const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };
+function updateDebugMetricsReadout() {
+	if (!debugMetricsOut) return;
+	debugMetricsOut.hidden = !debugMetricsOn;
+	if (!debugMetricsOn) return;
+	const avg = renderMetrics.count ? renderMetrics.sum / renderMetrics.count : 0;
+	debugMetricsOut.textContent = "render avg " + avg.toFixed(1) + "ms max " + renderMetrics.max.toFixed(1) + "ms n=" + renderMetrics.count + " entries=" + renderMetrics.lastEntries;
+}
+if (debugMetricsBox) {
+	debugMetricsOn = localStorage.getItem("pdw.debug") === "1";
+	debugMetricsBox.checked = debugMetricsOn;
+	debugMetricsBox.onchange = () => {
+		debugMetricsOn = debugMetricsBox.checked;
+		localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");
+		updateDebugMetricsReadout();
+	};
+}
+updateDebugMetricsReadout();
+
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
 	if (msg.type === "view") {
 		if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }
+		const renderStartedAt = performance.now();
 		render(msg.view.entries, msg.conversationId);
+		const renderMs = performance.now() - renderStartedAt;
+		renderMetrics.count += 1;
+		renderMetrics.sum += renderMs;
+		if (renderMs > renderMetrics.max) renderMetrics.max = renderMs;
+		renderMetrics.lastEntries = msg.view.entries?.length ?? 0;
+		if (debugMetricsOn) updateDebugMetricsReadout();
 		showNotice(msg.notice);
 		showWorking(msg.working);
 		showWorkingDetail(msg.workingDetail, !!workingText(msg.working));
