@@ -593,7 +593,7 @@ function renderPushes(pushes) {
 			b.type = "button";
 			b.className = approve ? "btn btn-primary" : "btn btn-danger";
 			b.textContent = label;
-			if (allowAlways) b.title = "Later pushes from chats in this folder to branches other than main are sent without a card. Main always asks. Change it in the Chat panel (Options tab: Pushes without asking) or in Folder settings.";
+			if (allowAlways) b.title = "Later pushes from chats in this folder to branches other than main are sent without a card. Main always asks. Change it in Folder settings.";
 			b.onclick = () => {
 				const msg = pushDecisionMessage(p, approve, allowAlways);
 				if (!msg) return;
@@ -1840,13 +1840,6 @@ function handleMessage(e) {
 		renderQueued(lastQueued);
 		renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 		renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? []);
-	} else if (msg.type === "push-allow") {
-		if (msg.conversationId === openId) {
-			pushAllowBox.checked = msg.on === true;
-			// The saved state is now showing. Errors are toasts now (the status line is connection-only), so just mark connected.
-			// (A refusal resends this before its error arrives, so clearing here cannot hide a refusal.)
-			setStatus("ok");
-		}
 	} else if (msg.type === "push-result") {
 		if (!msg.ok) {
 			decided.delete(msg.key);
@@ -1895,7 +1888,6 @@ function handleMessage(e) {
 			subagentParentId = null;
 			subagentBannerEl.hidden = true;
 		}
-		pushAllowBox.checked = msg.pushAllow === true;
 		instrText.value = msg.instructions ?? "";
 		formStatus(instrMsg, "");
 		openFolder = typeof msg.folder === "string" ? msg.folder : "";
@@ -3438,8 +3430,6 @@ function setUnlockLeft(leftMs) {
 }
 function applyUnlock() {
 	const open = isUnlocked();
-	const pushAllowLockTag = document.getElementById("pushallowlocktag");
-	if (pushAllowLockTag) pushAllowLockTag.hidden = !open;
 	for (const fs of document.querySelectorAll("fieldset[data-gated]")) fs.disabled = !open;
 	unlockBar.classList.toggle("open", open);
 	unlockForm.hidden = open;
@@ -4065,12 +4055,6 @@ function showSecrets(info) {
 	secretsNote.textContent = info.reauthed ? "Unlocked. Changes allowed for a few minutes." : "Names and dates only. Changing a secret needs your app token.";
 	formStatus(secretsMsg, "");
 }
-// Per-chat "Pushes without asking" checkbox. Changing it needs the app token window, like secret changes.
-const pushAllowBox = document.getElementById("pushallow");
-pushAllowBox.onchange = () => {
-	const want = pushAllowBox.checked;
-	ws.send(JSON.stringify({ type: "push-allow-set", on: want }));
-};
 secretsForm.onsubmit = (e) => {
 	e.preventDefault();
 	const name = document.getElementById("secretname").value.trim();

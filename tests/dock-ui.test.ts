@@ -40,6 +40,8 @@ test("renderPushes renders into #pushes, never into #questions", () => {
 	assert.ok(pushes.includes('pushesEl.querySelectorAll(".push-card")'), "push cleanup reads #pushes");
 	assert.ok(pushes.includes("pushesEl.prepend(card)"), "push cards are prepended into #pushes");
 	assert.ok(!pushes.includes("questionsEl"), "renderPushes never touches #questions");
+	assert.ok(app.includes("Change it in Folder settings."), "the push-card Allow-always title points at Folder settings (PR4-3)");
+	assert.ok(!app.includes("Change it in the Chat panel (Options tab: Pushes without asking)"), "the old Chat-panel push-card wording is gone (PR4-3)");
 	assert.ok(!app.includes("questionsEl.prepend"), "no client code renders pushes into #questions");
 });
 
@@ -57,7 +59,7 @@ test("renderDock heads the dock with the waiting count and hides it when all fou
 });
 
 test("the view handler renders the dock after the four strips", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
 	// Card 4F deliberate flip: the strip render now also takes msg.delegateCounts (second arg).
 	const order = ["renderQuestions(lastQuestions)", "renderPushes(lastPushes)", "renderQueued(lastQueued)", "renderSubagents(msg.subagents ?? [], msg.delegateCounts)", "renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? [])"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all four strip renders and renderDock are in the view branch");
