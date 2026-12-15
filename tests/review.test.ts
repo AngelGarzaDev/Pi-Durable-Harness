@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANSWER_REVIEW_KIND, REVIEW_MARK, ReviewSettings, answerText, buildReviewPrompt, continuationFor, parseVerdict, reviewExtension } from "../src/review.ts";
 import { isReviewContinuation, reviewLine } from "../public/review-view.js";
 import { loadSettings, saveSettings } from "../src/settings.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+import { closeSharedChatStateBackend } from "../src/chat-state-shared.ts";
 
 test("verdict: PASS accepts, anything else is a fail with notes", () => {
 	assert.deepEqual(parseVerdict("PASS"), { pass: true });
@@ -39,7 +41,7 @@ test("answer text joins the text blocks only", () => {
 	assert.equal(text, "Hello\nworld");
 });
 
-test("review settings are per chat and saved under reviews in settings.json", () => {
+test("review settings are per chat and saved in the chat-state backend under reviews", () => {
 	const dir = mkdtempSync(join(tmpdir(), "reviews-"));
 	const first = new ReviewSettings(dir);
 	assert.equal(first.isOn(1), false, "off by default");
@@ -49,11 +51,17 @@ test("review settings are per chat and saved under reviews in settings.json", ()
 	first.update(2, { on: false });
 	assert.equal(first.isOn(1), true);
 	assert.equal(first.isOn(2), false);
-	const saved = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
-	assert.deepEqual(saved.reviews, { "1": { on: true }, "2": { on: false } });
+	// B3b flip: reviews persist as per-key SQLite backend rows now, not in settings.json, so assert the backend rows directly (equal strength: the exact map).
+	const backend = openChatStateBackend(chatStateDbPath(dir));
+	try {
+		assert.deepEqual(Object.fromEntries(backend.loadKind("reviews")), { "1": { on: true }, "2": { on: false } });
+	} finally {
+		backend.close();
+	}
 	const reloaded = new ReviewSettings(dir);
 	assert.equal(reloaded.isOn(1), true);
 	assert.equal(reloaded.isOn(2), false);
+	closeSharedChatStateBackend(dir);
 });
 
 test("reviewer model is per chat; clearing it returns to the chat's model", () => {
@@ -68,18 +76,24 @@ test("reviewer model is per chat; clearing it returns to the chat's model", () =
 	assert.equal(settings.get(6).reviewerModel, undefined, "other chats unaffected");
 });
 
-test("reviews.json from earlier builds is copied into settings.json once", () => {
+test("reviews.json from earlier builds migrates via the chat-state backend, never into settings.json", () => {
 	const dir = mkdtempSync(join(tmpdir(), "reviews-"));
 	writeFileSync(join(dir, "reviews.json"), JSON.stringify([355, 369]));
+	// B3b flip: the ReviewSettings ctor migration is retired; reviews.json now seeds lazily through
+	// migrateChatState on first backend use, and the class must not write a reviews section to settings.json.
 	const migrated = new ReviewSettings(dir);
 	assert.equal(migrated.isOn(355), true);
 	assert.equal(migrated.isOn(369), true);
 	assert.equal(migrated.isOn(1), false);
+	assert.deepEqual(migrated.get(355), { on: true, reviewerModel: undefined });
+	const saved = existsSync(join(dir, "settings.json")) ? (JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as Record<string, any>) : {};
+	assert.equal(saved.reviews, undefined, "settings.json gains no reviews section from the class");
 	migrated.update(369, { on: false });
 	assert.equal(new ReviewSettings(dir).isOn(369), false, "later changes are not overwritten by the old file");
+	closeSharedChatStateBackend(dir);
 });
 
-test("saving chat settings keeps the review settings in settings.json", () => {
+test("saving chat settings keeps the review settings", () => {
 	const dir = mkdtempSync(join(tmpdir(), "reviews-"));
 	new ReviewSettings(dir).update(3, { on: true, reviewerModel: "claude-sonnet-5-5" });
 	saveSettings(dir, { modelId: "claude-haiku-5-5", contextLimit: 100000, maxTurns: 20 });

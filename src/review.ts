@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { readSettingsFile, writeSettingsFile } from "./settings.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import { sharedChatStateBackend } from "./chat-state-shared.js";
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
 import { defineExtension, defineTask, GenerationTask, hook, hookTask, type EntryRecord, type YieldDecision } from "@earendil-works/pi-durable";
@@ -52,32 +51,25 @@ export function answerText(message: AssistantMessage): string {
 	return message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
 }
 
-// Per-chat review settings, stored under the "reviews" key of settings.json (see settings.ts).
+// Per-chat review settings, stored in the chat-state backend under the "reviews" kind
+// (migrated from the settings.json section, or from reviews.json when that section is undefined, by chat-state-migration.ts).
 // reviewerModel is optional: when unset, the reviewer uses the chat's own model.
 export type ChatReview = { on: boolean; reviewerModel?: string; reviewerProvider?: string };
 type ReviewsFile = Record<string, ChatReview>;
 
 export class ReviewSettings {
-	constructor(private readonly dataDir: string) {
-		this.migrateFromReviewsFile();
+	constructor(
+		private readonly dataDir: string,
+		private backend?: ChatStateBackend,
+	) {}
+
+	private resolveBackend(): ChatStateBackend {
+		this.backend ??= sharedChatStateBackend(this.dataDir);
+		return this.backend;
 	}
-	// Earlier builds kept the on-chats in reviews.json (a list of chat ids). Copy them into settings.json once.
-	// reviews.json is left in place; it is no longer read after the copy.
-	private migrateFromReviewsFile(): void {
-		if (readSettingsFile(this.dataDir).reviews !== undefined) return;
-		try {
-			const ids = JSON.parse(readFileSync(join(this.dataDir, "reviews.json"), "utf8")) as unknown;
-			if (!Array.isArray(ids)) return;
-			const reviews: ReviewsFile = {};
-			for (const id of ids) if (typeof id === "number") reviews[String(id)] = { on: true };
-			writeSettingsFile(this.dataDir, { ...readSettingsFile(this.dataDir), reviews });
-		} catch {
-			// No old file: nothing to copy.
-		}
-	}
+
 	private all(): ReviewsFile {
-		const raw = readSettingsFile(this.dataDir).reviews;
-		return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as ReviewsFile) : {};
+		return Object.fromEntries(this.resolveBackend().loadKind("reviews")) as ReviewsFile;
 	}
 	get(conversationId: number): ChatReview {
 		const entry = this.all()[String(conversationId)];
@@ -90,8 +82,6 @@ export class ReviewSettings {
 	}
 	// Changes only the given fields. reviewerModel: "" or null clears it (back to the chat's model).
 	update(conversationId: number, patch: { on?: boolean; reviewerModel?: string | null; reviewerProvider?: string | null }): ChatReview {
-		const data = readSettingsFile(this.dataDir);
-		const reviews = this.all();
 		const current = this.get(conversationId);
 		const next: ChatReview = { on: patch.on ?? current.on, reviewerModel: current.reviewerModel };
 		if (typeof current.reviewerProvider === "string") next.reviewerProvider = current.reviewerProvider;
@@ -100,8 +90,7 @@ export class ReviewSettings {
 			if (patch.reviewerProvider) next.reviewerProvider = patch.reviewerProvider;
 			else delete next.reviewerProvider;
 		}
-		reviews[String(conversationId)] = next;
-		writeSettingsFile(this.dataDir, { ...data, reviews });
+		this.resolveBackend().put("reviews", String(conversationId), next);
 		return next;
 	}
 }

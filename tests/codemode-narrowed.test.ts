@@ -1,14 +1,24 @@
-// Phase 2 codemode-narrowed marker: persisted in settings.json under "codemodeNarrowed" (clone of
-// the ExplicitStopSettings store in tests/explicit-stop.test.ts), re-read per call, and
-// set/clear/prune never throw. Guards the modelTools:null restore in applySettings.
+// Phase 2 codemode-narrowed marker: persisted in the chat-state backend under "codemodeNarrowed"
+// (clone of the ExplicitStopSettings store in tests/explicit-stop.test.ts), read via the backend
+// per call, and set/clear/prune never throw. Guards the modelTools:null restore in applySettings.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CodemodeNarrowedSettings } from "../src/codemode-narrowed.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
 const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as Record<string, any>;
+
+function backendRows(dir: string): Record<string, any> {
+	const backend = openChatStateBackend(chatStateDbPath(dir));
+	try {
+		return Object.fromEntries(backend.loadKind("codemodeNarrowed")) as Record<string, any>;
+	} finally {
+		backend.close();
+	}
+}
 
 test("a set marker persists across a fresh instance; other chats are unaffected", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codemode-narrowed-"));
@@ -17,9 +27,10 @@ test("a set marker persists across a fresh instance; other chats are unaffected"
 	narrowed.set("7");
 	assert.equal(narrowed.isNarrowed("7"), true);
 	assert.equal(narrowed.isNarrowed("8"), false, "an unmentioned chat is not narrowed");
-	// Persistence: a fresh instance reading the same settings.json still sees it.
+	// Persistence: a fresh instance on the same data dir still sees it.
 	assert.equal(new CodemodeNarrowedSettings(dir).isNarrowed("7"), true);
-	assert.deepEqual(saved(dir).codemodeNarrowed, { "7": true });
+	// B3b flip: codemodeNarrowed persists as per-key SQLite backend rows now, not in settings.json, so assert the backend rows directly (equal strength: the exact map).
+	assert.deepEqual(backendRows(dir), { "7": true });
 });
 
 test("numeric and string ids are the same chat (server passes String(id), prune passes strings)", () => {
@@ -40,7 +51,8 @@ test("clear removes only that chat's marker and keeps the others", () => {
 	narrowed.clear("1");
 	assert.equal(narrowed.isNarrowed("1"), false);
 	assert.equal(narrowed.isNarrowed("2"), true, "the other chat's marker survives");
-	assert.deepEqual(saved(dir).codemodeNarrowed, { "2": true });
+	// B3b flip: codemodeNarrowed persists as per-key SQLite backend rows now, not in settings.json, so assert the backend rows directly (equal strength: the exact map).
+	assert.deepEqual(backendRows(dir), { "2": true });
 	narrowed.clear("2");
 	assert.equal(new CodemodeNarrowedSettings(dir).isNarrowed("2"), false);
 	narrowed.set("2");
@@ -58,7 +70,8 @@ test("set/clear keep other settings.json keys, including explicitStops", () => {
 	assert.deepEqual(after.keepGoing, { "3": { on: true } }, "unrelated keys are preserved");
 	assert.deepEqual(after.explicitStops, { "9": true }, "explicitStops is preserved untouched");
 	assert.equal(after.modelId, "some-model");
-	assert.deepEqual(after.codemodeNarrowed, { "3": true, "4": true });
+	// B3b flip: codemodeNarrowed persists as per-key SQLite backend rows now, not in settings.json, so assert the backend rows directly (equal strength: the exact map).
+	assert.deepEqual(backendRows(dir), { "3": true, "4": true });
 });
 
 test("missing or garbage settings.json reads as not narrowed and never throws", () => {
@@ -88,7 +101,8 @@ test("prune drops only the given ids", () => {
 	assert.equal(narrowed.isNarrowed("1"), false);
 	assert.equal(narrowed.isNarrowed("2"), true, "an unlisted chat keeps its marker");
 	assert.equal(narrowed.isNarrowed("3"), false);
-	assert.deepEqual(saved(dir).codemodeNarrowed, { "2": true });
+	// B3b flip: codemodeNarrowed persists as per-key SQLite backend rows now, not in settings.json, so assert the backend rows directly (equal strength: the exact map).
+	assert.deepEqual(backendRows(dir), { "2": true });
 	narrowed.prune(new Set());
 	assert.equal(narrowed.isNarrowed("2"), true, "pruning an empty set changes nothing");
 });
@@ -97,11 +111,13 @@ test("set/clear/prune on an unwritable data dir never throw", () => {
 	const root = mkdtempSync(join(tmpdir(), "codemode-narrowed-"));
 	const blocker = join(root, "blocker");
 	writeFileSync(blocker, "a regular file, not a directory");
-	// settings.json lives under a regular file: every read misses and every write's mkdir fails.
+	// The chat-state DB lives under a regular file: the backend cannot open there.
 	const narrowed = new CodemodeNarrowedSettings(join(blocker, "data"));
-	assert.equal(narrowed.isNarrowed("1"), false);
+	// B3b flip (fail-fast Q3): getters no longer swallow backend open failures, so this assert expects the throw instead of false; only the setters below still swallow+log.
+	assert.throws(() => narrowed.isNarrowed("1"), Error, "getter fails fast on an unwritable data dir (Q3)");
 	assert.doesNotThrow(() => narrowed.set("1"), "set swallows the write failure");
 	assert.doesNotThrow(() => narrowed.clear("1"), "clear swallows the write failure");
 	assert.doesNotThrow(() => narrowed.prune(new Set(["1"])), "prune swallows the write failure");
-	assert.equal(narrowed.isNarrowed("1"), false, "nothing could be persisted");
+	// B3b flip (fail-fast Q3): the getter still throws — nothing was persisted, and getters do not swallow backend errors.
+	assert.throws(() => narrowed.isNarrowed("1"), Error, "getter still fails fast: nothing could be persisted");
 });

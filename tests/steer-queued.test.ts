@@ -723,7 +723,8 @@ test("Stop keeps a queued delegate report held (not drained); simulated deliver 
 test("server explicit-stop wiring: set-before-abort, clears only after a successful admit, deliver-now segment, gated views, prune", () => {
 	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
 	assert.match(server, /import \{ ExplicitStopSettings \} from "\.\/explicit-stop\.js"/, "the store is imported");
-	assert.match(server, /new ExplicitStopSettings\(config\.dataDir\)/, "the store is instantiated on config.dataDir (server-only)");
+	// B3b flip: the server now passes the shared chat-state backend as the second constructor argument (one backend per dataDir, opened+migrated before any settings class), so the pin expects the two-argument form.
+	assert.match(server, /new ExplicitStopSettings\(config\.dataDir, backend\)/, "the store is instantiated on config.dataDir + the shared backend (server-only)");
 	assert.match(server, /\| \{ type: "queued-deliver-now" \}/, "the WS union carries queued-deliver-now beside queued-steer-now");
 
 	// Abort segment: the marker is set BEFORE the abort is awaited (the store never throws, so the

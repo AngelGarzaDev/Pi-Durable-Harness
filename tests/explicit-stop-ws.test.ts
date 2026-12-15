@@ -1,14 +1,15 @@
 // Bug E over the wire: the real app server (child process) over WebSocket. Pressing Stop
-// ({"type":"abort"}) persists an explicitStops marker for the open chat in settings.json, it
-// survives a server restart, and a queued-deliver-now with nothing held is a harmless no-op.
+// ({"type":"abort"}) persists an explicitStops marker row for the open chat in the chat-state
+// backend, it survives a server restart, and a queued-deliver-now with nothing held is a no-op.
 // No model calls: nothing is ever submitted.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
+import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
 
 const PORT = 19500 + Math.floor(Math.random() * 400);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -78,28 +79,35 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 	return take(type);
 }
 
-const readSettings = (): Record<string, any> =>
-	existsSync(join(dataDir, "settings.json")) ? (JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as Record<string, any>) : {};
+function savedStops(): Record<string, any> {
+	// B3b flip: explicitStops persist as per-key SQLite backend rows now, not in settings.json, so read them via a test-opened backend.
+	const backend = openChatStateBackend(chatStateDbPath(dataDir));
+	try {
+		return Object.fromEntries(backend.loadKind("explicitStops")) as Record<string, any>;
+	} finally {
+		backend.close();
+	}
+}
 
-// Polls settings.json until the open chat's explicitStops marker reads true (the abort handler
+// Polls the backend until the open chat's explicitStops row reads true (the abort handler
 // writes it synchronously before awaiting the abort, so this lands at once in practice).
 async function waitForMarker(id: string): Promise<Record<string, any>> {
 	const end = Date.now() + 10_000;
 	for (;;) {
-		const settings = readSettings();
-		if (settings.explicitStops?.[id] === true) return settings;
-		if (Date.now() > end) throw new Error(`no explicitStops[${id}] in settings.json: ${JSON.stringify(settings.explicitStops)}`);
+		const stops = savedStops();
+		if (stops[id] === true) return stops;
+		if (Date.now() > end) throw new Error(`no explicitStops[${id}] in backend: ${JSON.stringify(stops)}`);
 		await new Promise((r) => setTimeout(r, 50));
 	}
 }
 
-test("Stop (abort) persists an explicitStops marker for the open chat in settings.json", async () => {
+test("Stop (abort) persists an explicitStops marker row for the open chat in the backend", async () => {
 	const list = await ask({ type: "list" }, "chats");
 	rootId = String(list.mainId);
-	assert.equal(readSettings().explicitStops?.[rootId], undefined, "no marker before Stop");
+	assert.equal(savedStops()[rootId], undefined, "no marker before Stop");
 	ws.send(JSON.stringify({ type: "abort" }));
-	const settings = await waitForMarker(rootId);
-	assert.equal(settings.explicitStops[rootId], true, "settings.json on disk gains explicitStops[<rootId>]");
+	const stops = await waitForMarker(rootId);
+	assert.equal(stops[rootId], true, "the chat-state backend gains explicitStops[<rootId>]");
 });
 
 test("the marker is still set after a server restart", async () => {
@@ -111,7 +119,7 @@ test("the marker is still set after a server restart", async () => {
 	await connect();
 	const again = await ask({ type: "list" }, "chats");
 	assert.equal(String(again.mainId), rootId, "the same main chat after the restart");
-	assert.equal(readSettings().explicitStops?.[rootId], true, "the marker survives the restart on disk");
+	assert.equal(savedStops()[rootId], true, "the marker row survives the restart in the backend DB");
 });
 
 test("queued-deliver-now with nothing queued is a harmless no-op (no error, marker kept, server alive)", async () => {
@@ -122,7 +130,7 @@ test("queued-deliver-now with nothing queued is a harmless no-op (no error, mark
 	ws.send(JSON.stringify({ type: "queued-deliver-now" }));
 	await new Promise((r) => setTimeout(r, 500));
 	assert.equal(messages.some((m) => m.type === "error"), false, "no error reply for a deliver-now with nothing held");
-	assert.equal(readSettings().explicitStops?.[rootId], true, "the marker is kept: the re-check failed before any clear");
+	assert.equal(savedStops()[rootId], true, "the marker is kept: the re-check failed before any clear");
 	const list = await ask({ type: "list" }, "chats");
 	assert.equal(String(list.mainId), rootId, "the server is still alive and answering");
 });
