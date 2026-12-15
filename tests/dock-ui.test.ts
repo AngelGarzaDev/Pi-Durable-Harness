@@ -116,3 +116,18 @@ test("quick chips toggle their Chat options checkboxes and sync aria-pressed in 
 	assert.ok(segment("function showKeepGoing(k)", "// Internet is folder-level").includes('keepGoingChip.setAttribute("aria-pressed", String(keepBox.checked))'), "showKeepGoing syncs the Keep going chip");
 	assert.ok(segment("function showDelegates(on)", "function showKeepGoing").includes('delegatesChip.setAttribute("aria-pressed", String(delegatesBox.checked))'), "showDelegates syncs the Delegates chip");
 });
+
+test("PR3-1: dock roots and buttons carry the additive card/btn parts", () => {
+	const pushes = segment("function renderPushes(", "// Shows the given notifications");
+	assert.ok(pushes.includes('card.className = "question push-card card-push"'), "push roots keep the legacy tokens and gain card-push");
+	assert.ok(pushes.includes('b.className = approve ? "btn btn-primary" : "btn btn-danger"'), "push choice buttons are btn-primary when approve, btn-danger otherwise");
+	const queued = segment("function renderQueued(", "function renderQuestions(");
+	assert.ok(queued.includes('box.className = "question queued-card card-queued"'), "queued roots keep the legacy tokens and gain card-queued");
+	assert.ok(queued.includes('deliverBtn.className = "btn btn-sm queued-deliver-now btn-primary"'), "Deliver now keeps queued-deliver-now between the btn parts");
+	assert.ok(queued.includes('steerBtn.className = "btn btn-sm queued-steer-now"'), "Steer now keeps queued-steer-now behind the btn parts");
+	assert.ok(queued.includes('delBtn.className = "btn btn-sm queued-delete btn-danger"'), "Delete keeps queued-delete between the btn parts");
+	const questions = segment("function renderQuestions(", "// Needs-you dock heading");
+	assert.ok(questions.includes('card.className = "question card-question"'), "question roots keep question and gain card-question");
+	assert.ok(questions.includes('send.className = "btn btn-primary"'), "Send answer is a primary btn");
+	assert.ok(questions.includes('b.className = "btn option"'), "question options are btn option");
+});
