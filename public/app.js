@@ -1812,7 +1812,8 @@ function handleMessage(e) {
 		showKeepGoing(msg.keepGoing);
 		showBillionContext(msg.billionContext);
 		showDelegates(msg.delegates);
-		showThinking(msg.thinking);
+		showThinking(msg.thinking, msg.model);
+		showChatModel(msg.model);
 		showModelChip(msg.model, msg.thinking);
 		showChatStats(msg.stats);
 		showContextRing(msg.stats);
@@ -1867,6 +1868,8 @@ function handleMessage(e) {
 	} else if (msg.type === "thinking") {
 		showThinking(msg);
 		formStatus(settingsMsg, msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`, "ok");
+	} else if (msg.type === "chatmodel") {
+		showChatModel(msg.model);
 	} else if (msg.type === "keepgoing") {
 		showKeepGoing(msg);
 		formStatus(settingsMsg, msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.", "ok");
@@ -3273,6 +3276,8 @@ const reviewBox = document.getElementById("review");
 const reviewChip = document.getElementById("chip-review");
 reviewChip.onclick = () => reviewBox.click();
 const reviewerSelect = document.getElementById("reviewer");
+const chatModelSelect = document.getElementById("chatmodel");
+let lastChatModel = null;
 // Models are grouped by provider (Anthropic / OpenAI / Meta Muse). Option values encode provider:modelId
 // because the same model id could exist under two providers.
 const PROVIDER_LABELS = { anthropic: "Anthropic", openai: "OpenAI", meta: "Meta (Muse)" };
@@ -3352,13 +3357,29 @@ function showKeepGoing(k) {
 // Internet is folder-level only, set in Settings, in the Folders section (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
 const thinkingChat = document.getElementById("thinkingchat");
-function showThinking(th) {
+function showThinking(th, model) {
 	if (!thinkingChat) return;
-	const info = current?.models?.find((x) => x.id === current.settings?.modelId && (x.provider ?? "anthropic") === (current.settings?.provider ?? "anthropic"));
-	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use global (${th?.global ?? "off"})`);
+	const eff = model ?? lastChatModel ?? current?.settings;
+	const info = current?.models?.find((x) => x.id === eff?.modelId && (x.provider ?? "anthropic") === (eff?.provider ?? "anthropic"));
+	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use default (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
 thinkingChat.onchange = () => ws.send(JSON.stringify({ type: "thinking", level: thinkingChat.value || null }));
+function showChatModel(model) {
+	if (!model) return;
+	lastChatModel = model;
+	if (!chatModelSelect?.options?.length) return;
+	const def = model.default;
+	const found = current?.models?.find((x) => x.id === def?.modelId && (x.provider ?? "anthropic") === (def?.provider ?? "anthropic"));
+	const name = found?.id ?? def?.modelId ?? model.modelId;
+	chatModelSelect.options[0].text = `Use default (${name})`;
+	const isDefault = model.modelId === def?.modelId && (model.provider ?? "anthropic") === (def?.provider ?? "anthropic");
+	chatModelSelect.value = isDefault ? "" : `${model.provider ?? "anthropic"}:${model.modelId}`;
+}
+chatModelSelect.onchange = () => {
+	const { provider, modelId } = parseModelValue(chatModelSelect.value);
+	ws.send(JSON.stringify({ type: "chatmodel", provider, modelId }));
+};
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
 	reviewChip.setAttribute("aria-pressed", String(reviewBox.checked));
@@ -3709,6 +3730,8 @@ function showSettings(msg) {
 	if (msg.ttsEmotion !== undefined && ttsEmotionSelect && document.activeElement !== ttsEmotionSelect) ttsEmotionSelect.value = msg.ttsEmotion;
 	fillModelSelect(modelSelect, msg.models);
 	fillModelSelect(reviewerSelect, msg.models, "Reviewer: same as chat");
+	fillModelSelect(chatModelSelect, msg.models, "Use default");
+	showChatModel(lastChatModel);
 	// Reviewer names without the window suffix: keep the grouped options, only their text is long. Rebuild short.
 	reviewerSelect.textContent = "";
 	reviewerSelect.appendChild(new Option("Reviewer: same as chat", ""));

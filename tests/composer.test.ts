@@ -54,7 +54,7 @@ test("Attach is one button with a Files/Folder menu", () => {
 
 test("per-chat settings live in the chat panel, not under the box", () => {
 	// Conversation mode replaced the #readaloud checkbox: #convo is a composer-bar toggle now (see above).
-	for (const id of ["review", "reviewer", "thinkingchat", "billioncontext", "keepgoing", "keepmax"])
+	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "billioncontext", "keepgoing", "keepmax"])
 		assert.ok(options.includes(`id="${id}"`), `#${id} is in the chat panel`);
 	assert.ok(!options.includes('id="readaloud"'), "#readaloud is gone from the chat panel (replaced by #convo in the composer bar)");
 	assert.ok(bar.includes('id="convo"'), "#convo exists in the composer bar");

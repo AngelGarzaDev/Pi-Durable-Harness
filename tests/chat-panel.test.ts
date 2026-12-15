@@ -61,8 +61,8 @@ test("app.js imports the header-view helpers and reads the Part B elements once,
 
 test("the view fan-out drives the model chip, context ring and Usage tab beside the stats", () => {
 	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-allow")');
-	const order = ["showThinking(msg.thinking)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
-	assert.ok(order.every((n) => n >= 0), "all five header/stats calls are in the view branch");
+	const order = ["showThinking(msg.thinking, msg.model)", "showChatModel(msg.model)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
+	assert.ok(order.every((n) => n >= 0), "all six header/stats calls are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage follow showChatStats");
 	const chip = segment("function showModelChip(model, thinking)", "modelChipEl.onclick");
 	assert.ok(chip.includes("const text = modelChipText(model, thinking);"), "the chip text comes from modelChipText");
@@ -191,7 +191,7 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	// Group membership, sliced between headings.
 	const group = (from: string, to?: string) => opts.slice(opts.indexOf(from), to ? opts.indexOf(to) : undefined);
 	const answers = group("Answers", "Context &amp; agents");
-	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax"]) assert.ok(answers.includes(`id="${id}"`), `#${id} in Answers`);
+	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "keepgoing", "keepmax"]) assert.ok(answers.includes(`id="${id}"`), `#${id} in Answers`);
 	const context = group("Context &amp; agents", "Git");
 	for (const id of ["billioncontext", "delegates"]) assert.ok(context.includes(`id="${id}"`), `#${id} in Context & agents`);
 	const git = group("Git", "This browser");
@@ -202,16 +202,16 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	for (const id of ["notify"]) assert.ok(browser.includes(`id="${id}"`), `#${id} in This browser`);
 	assert.ok(!browser.includes('id="readaloud"'), "#readaloud is gone from This browser (conversation mode replaced it)");
 	// Every control id exactly once in the whole shell (list derived from the pre-Card-4A HTML, minus #readaloud).
-	for (const id of ["review", "reviewer", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "pushallowlabel", "pushallow", "notify"]) {
+	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "pushallowlabel", "pushallow", "notify"]) {
 		assert.equal([...html.matchAll(new RegExp(`id="${id}"`, "g"))].length, 1, `#${id} appears exactly once`);
 	}
 	// One visible help line per switch, text verbatim from that switch's title tooltip.
 	const labels = [...opts.matchAll(/<label class="opt[^"]*"[^>]*title="([^"]*)"[^>]*>([\s\S]*?)<\/label>/g)];
-	assert.equal(labels.length, 9, "all nine switch rows carry a title tooltip");
+	assert.equal(labels.length, 10, "all ten switch rows carry a title tooltip");
 	for (const [, title, inner] of labels) {
 		assert.ok(inner.includes(`<span class="opt-help">${title}</span>`), `help span repeats the tooltip verbatim: ${title.slice(0, 40)}...`);
 	}
-	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 9, "exactly one opt-help span per switch");
+	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 10, "exactly one opt-help span per switch");
 	// Tags on the push-allow (Git/folder) row: Folder always, Needs app token initially visible (locked).
 	const pushRow = opts.slice(opts.indexOf('id="pushallowlabel"'), opts.indexOf('id="pushallow"'));
 	assert.ok(pushRow.includes('<span class="tag">Folder</span>'), "the Folder tag chip is on the push-allow row");

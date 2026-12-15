@@ -32,7 +32,7 @@ export function contextRing(stats) {
 
 /**
  * Model chip text ("claude-x · high"), or null when no usable modelId is known (the caller then
- * hides the chip). A per-chat thinking level wins; otherwise the chip names the inherited global
+ * hides the chip). A per-chat thinking level wins; otherwise the chip names the inherited default
  * level, falling back to "off" when thinking or its global is missing — mirroring app.js's
  * "Thinking follows the default (off…)" wording. The provider is not shown: the chip shows the
  * model name only.
@@ -43,7 +43,7 @@ export function modelChipText(model, thinking) {
 	const level = thinking && typeof thinking === "object" ? thinking.level : null;
 	if (typeof level === "string" && level) return `${modelId} · ${level}`;
 	const globalLevel = thinking && typeof thinking === "object" ? thinking.global : null;
-	return `${modelId} · Use global (${globalLevel ?? "off"})`;
+	return `${modelId} · Use default (${globalLevel ?? "off"})`;
 }
 
 /** Elapsed working time: "m:ss" under an hour, "h:mm:ss" at or over it, floored to whole seconds. Anything unusable is "0:00". */
