@@ -150,9 +150,10 @@ test("the voice-text handler clears only sttPending, and startListening retires 
 	assert.doesNotMatch(vtBody, /ttsPending = false/, "voice-text never clears a TTS wait");
 	assert.match(vtBody, /setVoiceMsg\(""\);/, "voice-text still clears the voice message");
 	assert.match(vtBody, /input\.value = msg\.text;/, "voice-text still fills the input");
-	// FLIP (conversation mode): the mic handler is now startListening() plus the convoBtn toggle. Stop-first
-	// is pinned on the toggle (its literal first statement); the guards live in startListening, before
-	// getUserMedia, so entry, advance and re-listen all behave the same way. (Card 1 then flipped the
+	// FLIP (Conversation STOP trap): the mic handler is now startListening() plus the convoBtn toggle. The
+	// recording-exit branch is pinned on the toggle (its literal first statement, see below); the guards
+	// live in startListening, before getUserMedia, so entry, advance and re-listen all behave the same
+	// way. (Card 1 then flipped the
 	// playback/TTS refusal pins below to retire-and-proceed.)
 	const listenStart = src.indexOf("async function startListening() {");
 	assert.ok(listenStart >= 0, "startListening exists");
@@ -161,10 +162,11 @@ test("the voice-text handler clears only sttPending, and startListening retires 
 	const listenBody = src.slice(listenStart, handlerStart);
 	const handlerNext = src.indexOf("\nfunction refreshConvoBtn()", handlerStart);
 	const handlerBody = src.slice(handlerStart, handlerNext < 0 ? undefined : handlerNext);
-	assert.ok(handlerBody.trimStart().startsWith("convoBtn.onclick = async () => {\n\tif (micStop) return micStop();"), "stopping a recording (micStop) is the toggle's literal first statement, so Stop always works");
-	const stopAt = handlerBody.indexOf("if (micStop) return micStop();");
+	assert.ok(handlerBody.trimStart().startsWith("convoBtn.onclick = async () => {\n\tif (micStop) { exitConversation(\"Conversation stopped: the current recording was discarded.\"); return; }"), "a recording tap (micStop set) is the toggle's literal first statement and exits/discards the clip, so Stop always ends the conversation");
+	assert.doesNotMatch(handlerBody, /if \(micStop\) return micStop\(\);/, "a recording tap no longer sends the turn via a bare micStop() return");
+	const stopAt = handlerBody.indexOf('if (micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }');
 	const listenCallAt = handlerBody.indexOf("startListening()");
-	assert.ok(stopAt >= 0 && listenCallAt > stopAt, "the toggle checks micStop before it ever starts listening");
+	assert.ok(stopAt >= 0 && listenCallAt > stopAt, "the toggle checks the recording-exit branch before it ever starts listening");
 	const sttGuardAt = listenBody.indexOf("if (sttPending) {");
 	const retireAt = listenBody.indexOf("retirePendingSpeech();");
 	const gumAt = listenBody.indexOf("getUserMedia({ audio: true })");
@@ -238,6 +240,10 @@ test("Card 4 gesture-resume listeners: registered once near unlockAudio, capture
 	const notifyAt = src.indexOf("const notifyBox = document.getElementById");
 	assert.ok(unlockAt >= 0 && armCallAt > unlockAt && notifyAt > armCallAt, "the registration call sits immediately by unlockAudio (before the notification code that follows it)");
 	const handler = fnBody("resumeBlockedPlayOnGesture");
+	assert.ok(handler.startsWith('function resumeBlockedPlayOnGesture(e) {\n\tif (e?.target instanceof Element && e.target.closest("#convo")) return;'), "the handler's literal first statement ignores #convo-targeted gestures (Element-guarded closest), so a Conversation tap never resumes or clears a retained block");
+	const convoExclusionAt = handler.indexOf('e.target.closest("#convo")');
+	const pendingClearAt = handler.indexOf("pendingBlockedPlay = null");
+	assert.ok(convoExclusionAt >= 0 && pendingClearAt > convoExclusionAt, "the #convo exclusion precedes any pendingBlockedPlay clearing, so retention survives a #convo tap");
 	assert.doesNotMatch(handler + arm, /preventDefault/, "the gesture path never prevents default");
 	assert.match(handler, /if \(!pendingBlockedPlay \|\| !convoOn\) return;/, "the handler no-ops unless a blocked chunk is retained and Conversation is on");
 	assert.match(handler, /if \(replyEl && !replyEl\.paused\) return;/, "the handler no-ops while the reply element is playing (unlockAudio already guards the same way)");

@@ -2227,7 +2227,8 @@ function unlockAudio() {
 // genuine gesture unlocks the element and replays the retained chunk through playSpeechChunk, whose
 // onended continues the sequence normally. The listeners are capture-phase and passive (never
 // preventDefault), registered exactly once here, and no-op unless a blocked chunk is waiting.
-function resumeBlockedPlayOnGesture() {
+function resumeBlockedPlayOnGesture(e) {
+	if (e?.target instanceof Element && e.target.closest("#convo")) return;
 	if (!pendingBlockedPlay || !convoOn) return;
 	if (replyEl && !replyEl.paused) return; // never interrupt audio that is already playing (unlockAudio guards the same way)
 	const blocked = pendingBlockedPlay;
@@ -2722,7 +2723,7 @@ async function startListening() {
 	const timer = setTimeout(() => micStop?.(), MIC_MAX_MS);
 	convoBtn.classList.add("recording");
 	// Hands-free VAD polls the live stream after rec.start(): RMS from an AnalyserNode feeds vadStep, and an
-	// endpoint stops through this recording's micStop exactly like a manual stop, so micStop self-nulling is
+	// endpoint stops through this recording's micStop directly (the send path), so micStop self-nulling is
 	// the single exit and a turn can never send twice. VAD cleanup is exactly-once (vadStopped) from both
 	// micStop and rec.onstop; ticks from a stale generation/recorder are no-ops.
 	let vadState = { speechMs: 0, silenceMs: 0, armed: false };
@@ -2759,6 +2760,7 @@ async function startListening() {
 	const startVad = () => {
 		try {
 			vadCtx = new AudioContext();
+			vadCtx.resume()?.catch(() => { /* best-effort VAD resume */ });
 			vadSource = vadCtx.createMediaStreamSource(stream);
 			vadAnalyser = vadCtx.createAnalyser();
 			vadAnalyser.fftSize = 1024;
@@ -2818,11 +2820,11 @@ async function startListening() {
 	rec.start();
 	startVad();
 	refreshConvoBtn();
-	setVoiceMsg("Listening… click Stop when done.");
+	setVoiceMsg("Listening… pause to send, or click Stop to end the conversation and discard this recording.");
 	return true;
 }
 convoBtn.onclick = async () => {
-	if (micStop) return micStop(); // stopping a recording always works, even while TTS is pending
+	if (micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }
 	if (convoStarting) { convoGen++; return; } // a click during the permission prompt cancels the pending entry
 	if (convoOn && convoPhase === "speaking") {
 		convoGen++; // barge-in: invalidate the playback continuation, then listen again
@@ -2853,7 +2855,7 @@ function refreshConvoBtn() {
 		convoBtn.title = "Voice conversation: talk, and replies are spoken aloud. Needs both voice servers.";
 	} else if (micStop) {
 		convoBtn.textContent = "Stop";
-		convoBtn.title = "Stop recording and send";
+		convoBtn.title = "Stop conversation";
 	} else if (convoPhase === "speaking") {
 		convoBtn.textContent = "Conversation";
 		convoBtn.title = "Click to interrupt and talk";
