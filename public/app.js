@@ -3,7 +3,7 @@ import { isReviewContinuation } from "./review-view.js";
 import { isKeepGoingContinuation } from "./keep-going-view.js";
 import { isTurnLimitContinuation } from "./turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./ask-view.js";
-import { cleanForSpeech, autoReadStep, encodeWav } from "./voice-view.js";
+import { cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS } from "./voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./push-view.js";
 import { renderMarkdown, enhanceCode } from "./markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./tool-view.js";
@@ -61,17 +61,23 @@ function connect() {
 		ttsGen++;
 		if (ttsTimer) clearTimeout(ttsTimer);
 		ttsTimer = null;
+		const wasTtsPending = ttsPending;
 		if (ttsPending) {
-			voiceBusy = false;
 			ttsPending = false;
 			setVoiceMsg("Connection lost while reading. Click Read aloud to try again.");
 		}
-		if (!ttsPending && voiceBusy) {
-			voiceBusy = false;
-			setVoiceMsg("");
+		// Both waits can be outstanding: the "" variant must not overwrite the lost-while-reading
+		// message above (wasTtsPending), though the sttPending reset still happens either way.
+		if (!ttsPending && sttPending) {
+			sttPending = false;
+			if (!wasTtsPending) setVoiceMsg("");
 		}
 		ttsLate = false;
 		pendingText = null;
+		retiredTtsGen = null; // a dead socket will never deliver the retired response
+		pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
+		invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
+		deadSpeechChunks = null;
 		exitConversation();
 		setStatus("disconnected, reconnecting…");
 		setTimeout(connect, retryMs);
@@ -344,6 +350,7 @@ function showWorking(label) {
 	const el = document.getElementById("working");
 	const text = workingText(label);
 	el.hidden = !text;
+	const wasBusy = document.body.classList.contains("busy"); // busy->idle edge detection for the thinking grace (below)
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
 	const busy = !!text;
@@ -358,6 +365,7 @@ function showWorking(label) {
 		workingSince = null;
 		if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }
 		workingElapsedEl.textContent = "";
+		if (wasBusy) armConvoThinkingGrace(); // busy->idle edge: (re)arm the thinking-strand grace (self-guarded to the thinking phase)
 	}
 	const sendBtn = document.getElementById("send");
 	const sendLabel = document.getElementById("sendlabel");
@@ -1782,11 +1790,11 @@ function handleMessage(e) {
 		voiceOn(msg.ttsAvailable, msg.sttAvailable);
 		if (audioSaving) {
 			audioSaving = false;
-			if (msg.ttsAvailable) cachedSpeech = null;
+			if (msg.ttsAvailable) { stopSpeech(); cachedSpeech = null; } // a saved voice address ends any in-flight sequence before the replay cache is dropped, so no later chunk is sent to the new server mid-reply or re-stored as a mixed-voice cache entry
 			audioUrlMsg.textContent = `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`;
 		}
 	} else if (msg.type === "voice-text") {
-		if (!ttsPending) voiceBusy = false;
+		sttPending = false; // an STT response resolves the STT wait only; it never touches a TTS wait
 		if (convoOn && convoPhase === "transcribing") {
 			if (!msg.text || !msg.text.trim()) {
 				setVoiceMsg("Didn't catch that — listening again. Click Conversation to stop.");
@@ -1798,6 +1806,7 @@ function handleMessage(e) {
 				growInput();
 				convoPhase = "thinking";
 				refreshConvoBtn();
+				armConvoThinkingGrace(); // entering thinking arms the strand-recovery grace
 				send("followUp");
 			}
 		} else {
@@ -1807,30 +1816,64 @@ function handleMessage(e) {
 			input.focus();
 		}
 	} else if (msg.type === "voice-audio") {
+		const retired = retiredTtsGen !== null && retiredTtsGen === ttsGen;
 		const late = ttsLate && !ttsPending;
-		const wasPending = ttsPending;
-		const text = wasPending ? pendingText : null;
-		finishVoiceWait();
-		if (late && pendingText) {
+		if (retired) {
+			// A retired outstanding chunk (retirePendingSpeech) answered late: a single-chunk sequence's
+			// bytes are cached under pendingText exactly like the watchdog-late branch below, but consume
+			// it quietly — never exit Conversation and never overwrite the phase message while Conversation
+			// is on. A multi-chunk chunk is discarded instead: a partial sequence is never cached. This
+			// runs before the TTS wait is finished, so it cannot clear a new turn's STT wait (sttPending).
 			const lateText = pendingText;
+			const retiredChunks = deadSpeechChunks;
 			try {
 				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
-				cachedSpeech = { text: lateText, bytes };
-				setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+				if (retiredChunks === 1 && lateText) cachedSpeech = { text: lateText, bytes: [bytes] };
+				if (!convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
-				setVoiceMsg("The speech server returned audio this browser could not play.");
+				if (!convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
 			}
-			pendingText = null;
-			ttsLate = false;
-			if (convoOn) exitConversation(); // late audio is cached above, never played, and ends a conversation
+			consumeRetiredSpeech();
 		} else {
-			pendingText = null;
-			ttsLate = false;
-			setVoiceMsg("");
-			playWav(msg.audio, text);
+			finishVoiceWait();
+			if (late && pendingText) {
+				const lateText = pendingText;
+				const lateChunks = deadSpeechChunks;
+				try {
+					const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
+					if (lateChunks === 1) {
+						cachedSpeech = { text: lateText, bytes: [bytes] };
+						setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+					}
+				} catch {
+					if (lateChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
+				}
+				pendingText = null;
+				ttsLate = false;
+				deadSpeechChunks = null;
+				if (convoOn) exitConversation(); // late audio is handled above, never played, and ends a conversation
+			} else {
+				handleSpeechAudio(msg.audio);
+			}
 		}
-	} else if (msg.type === "error" && voiceBusy) {
+	} else if (msg.type === "error" && retiredTtsGen !== null && retiredTtsGen === ttsGen) {
+		// A retired outstanding request errored: consume it quietly BEFORE the sttPending branch —
+		// no exit, no message overwrite, and never clear a new turn's STT wait.
+		consumeRetiredSpeech();
+	} else if (msg.type === "error" && sttPending) {
+		sttPending = false;
 		finishVoiceWait();
+		invalidateSpeechSequence();
+		deadSpeechChunks = null;
+		pendingText = null;
+		ttsLate = false;
+		retiredTtsGen = null;
+		setVoiceMsg(msg.message);
+		if (convoOn) exitConversation();
+	} else if (msg.type === "error" && ttsPending) {
+		finishVoiceWait();
+		invalidateSpeechSequence();
+		deadSpeechChunks = null;
 		pendingText = null;
 		ttsLate = false;
 		setVoiceMsg(msg.message);
@@ -1840,6 +1883,8 @@ function handleMessage(e) {
 		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
 		ttsLate = false;
 		pendingText = null;
+		retiredTtsGen = null;
+		deadSpeechChunks = null;
 		if (convoOn) exitConversation();
 	} else if (msg.type === "error" && audioSaving) {
 		audioSaving = false;
@@ -2021,21 +2066,90 @@ applyFocusMode(savedFocusMode, false);
 const convoBtn = document.getElementById("convo");
 const audioMsg = document.getElementById("audiomsg");
 const MIC_MAX_MS = 60000;
-let voiceBusy = false;
+const CONVO_ADVANCE_DELAY_MS = 400; // echo tail: wait this long after playback ends before re-listening
+const CONVO_THINKING_GRACE_MS = 3000; // thinking-strand recovery grace (re-armed while busy; no absolute thinking timeout)
+let sttPending = false; // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
 // Read-aloud watchdog: the server timeout is DEFAULT_TIMEOUT_MS (360s) in src/voice.ts, so this
 // client wait must stay above it (SPEAK_TIMEOUT_MS must stay above DEFAULT_TIMEOUT_MS).
 const SPEAK_TIMEOUT_MS = 390_000;
+const SPEECH_CHUNK_CHARS = 1000; // one voice-tts per chunk, each well under the server 4000-char cap
+const SPEECH_CACHE_MAX_CHUNKS = 20;
+const SPEECH_CACHE_MAX_BYTES = 10 * 1024 * 1024;
 let ttsTimer = null;
 let ttsGen = 0;
 let ttsPending = false;
 let pendingText = null;
 let ttsLate = false; // the watchdog fired but audio (or an error) for pendingText may still arrive
+let retiredTtsGen = null; // ttsGen snapshot of a retired outstanding voice-tts (see retirePendingSpeech), else null
+let deferredAutoText = null; // an auto-read reply stashed while retired/pending speech is outstanding
+// Chunked player state: at most one outstanding voice-tts at a time (WS responses carry no request id, so
+// chunk attribution is by send order), one playSeq per sequence, and depth-1 prefetch (one chunk playing,
+// one in flight or buffered ahead). speechSeqState is the active sequence or null; speechSeqGen bumps on
+// every invalidation. deadSpeechChunks remembers an invalidated sequence's chunk count while its in-flight
+// chunk may still arrive, so retired/late/discard handling can cache a single chunk yet never a partial multi.
+let speechSeqGen = 0;
+let speechSeqState = null;
+let deadSpeechChunks = null;
+let pendingBlockedPlay = null; // conversation chunk retained after a NotAllowedError block, replayed on the next gesture
+let gestureResumeArmed = false; // the capture-phase gesture-resume listeners are registered exactly once
 function finishVoiceWait(gen) {
+	// TTS wait only: clears the watchdog timer and ttsPending. It must never touch sttPending, so a
+	// retired/abandoned TTS response can never clear a new turn's STT wait.
 	if (gen !== undefined && gen !== ttsGen) return;
 	if (ttsTimer) clearTimeout(ttsTimer);
 	ttsTimer = null;
 	ttsPending = false;
-	voiceBusy = false;
+}
+function invalidateSpeechSequence() {
+	// Bump the sequence generation and drop the active sequence and its buffered chunks, so no further
+	// chunk is sent and no buffered chunk plays afterward. The chunk count is kept in deadSpeechChunks
+	// for the retired/late/discard handling of a chunk that may still be in flight.
+	speechSeqGen++;
+	pendingBlockedPlay = null; // superseding/invalidating ends any gesture-resume retention for the old sequence
+	if (!speechSeqState) return;
+	// While a retired outstanding chunk is still awaited, its snapshot count must survive: an unrelated
+	// invalidation (e.g. a cache replay) must not overwrite it, or a partial multi-chunk chunk could be
+	// cached under the retired text (replay is then blocked by the bytes/chunks length guard, wasting the slot).
+	if (retiredTtsGen === null) deadSpeechChunks = speechSeqState.chunks.length;
+	speechSeqState.dead = true;
+	speechSeqState.bytes = [];
+	speechSeqState = null;
+}
+function isValidSpeechSequence(state) {
+	return !!state && !state.dead && state === speechSeqState && state.gen === speechSeqGen;
+}
+function retirePendingSpeech() {
+	// Retire the outstanding voice-tts (if any): clear the watchdog timer, mark it late and keep
+	// pendingText so its eventual voice-audio/error can be consumed (and the audio cached) under
+	// that text. The send generation is snapshotted so consumption is unambiguous. An already-late
+	// (watchdog-fired) outstanding request is retired the same way, so its late arrival is consumed
+	// quietly instead of ending a conversation the user has since re-entered. The chunk sequence is
+	// invalidated first (even when nothing is outstanding), so a retired sequence never sends or plays more.
+	invalidateSpeechSequence();
+	if (!ttsPending && !(ttsLate && pendingText)) return;
+	if (ttsTimer) clearTimeout(ttsTimer);
+	ttsTimer = null;
+	ttsPending = false;
+	ttsLate = true;
+	retiredTtsGen = ttsGen;
+}
+function consumeRetiredSpeech() {
+	// Consume a retired outstanding response (late voice-audio or error): clear the retired/late
+	// state and replay a deferred auto-read (deferredAutoText) when Conversation is still thinking.
+	retiredTtsGen = null;
+	ttsLate = false;
+	pendingText = null;
+	deadSpeechChunks = null;
+	const deferred = deferredAutoText;
+	deferredAutoText = null;
+	if (deferred && convoOn && convoPhase === "thinking") {
+		clearConvoThinkingGrace(); // leaving thinking: the grace recovery must not also fire for this reply
+		pendingAutoText = null;
+		convoPhase = "speak-waiting";
+		refreshConvoBtn();
+		const started = speakText(deferred, true);
+		if (!started) exitConversation("Conversation stopped: the reply could not be read aloud.");
+	}
 }
 let micStop = null;
 let convoOn = false;
@@ -2043,12 +2157,15 @@ let convoPhase = "off"; // off | listening | transcribing | thinking | speak-wai
 let convoGen = 0; // bumped on every exit/barge-in: continuations captured with an older gen are dead
 let convoStarting = false; // a getUserMedia call inside startListening is in flight
 let discardNextClip = false; // the next rec.onstop belongs to a recording Conversation was exited during
+let convoAdvanceTimer = null; // pending echo-tail delay before advanceConversation re-listens; cancelled on exit
+let pendingAutoText = null; // thinking-phase reply text recorded for grace recovery when autoReadStep does not speak it
+let convoThinkingGraceTimer = null; // thinking-strand grace timer (gen-guarded; re-armed while the agent stays busy)
 let convoSettledSeq = -1; // playSeq generation already settled (advanced or exited) exactly once
 let autoRead = { baseline: undefined };
 let audioEl = null;
 let audioUrl = null;
 let playSeq = 0;
-let cachedSpeech = null; // { text, bytes } of the last played clip, kept as raw bytes for instant replay
+let cachedSpeech = null; // { text, bytes: Uint8Array[] } of a complete played sequence (one entry per chunk), kept for instant replay
 let replyEl = null; // one element for all replies; unlocked by a click, then given each reply's src in playWav
 let silentUrl = null;
 // A 0.1 s silent 16 kHz mono WAV, so the unlock play() has a real source.
@@ -2084,6 +2201,32 @@ function unlockAudio() {
 		// Unlock is best effort; playWav reports a real autoplay block.
 	}
 }
+// Gesture-resume for an autoplay-blocked conversation chunk: unlockAudio seeds the shared element
+// from the Conversation click, but after a long think+generation the first play() can still reject
+// NotAllowedError. That chunk is retained (pendingBlockedPlay) instead of settling/exiting; the next
+// genuine gesture unlocks the element and replays the retained chunk through playSpeechChunk, whose
+// onended continues the sequence normally. The listeners are capture-phase and passive (never
+// preventDefault), registered exactly once here, and no-op unless a blocked chunk is waiting.
+function resumeBlockedPlayOnGesture() {
+	if (!pendingBlockedPlay || !convoOn) return;
+	if (replyEl && !replyEl.paused) return; // never interrupt audio that is already playing (unlockAudio guards the same way)
+	const blocked = pendingBlockedPlay;
+	const state = blocked.state;
+	if (!isValidSpeechSequence(state) || state.gen !== blocked.seqGen || state.playGen !== blocked.playGen || blocked.cgen !== convoGen) {
+		pendingBlockedPlay = null; // the blocked sequence was superseded/invalidated: a late gesture is a no-op
+		return;
+	}
+	pendingBlockedPlay = null;
+	state.gestureResumed = true; // one gesture-resume per sequence: a second block of the replayed chunk fails terminally
+	unlockAudio();
+	playSpeechChunk(state, blocked.index);
+}
+function armGestureResumeListeners() {
+	if (gestureResumeArmed) return;
+	gestureResumeArmed = true;
+	for (const type of ["pointerdown", "keydown", "touchend"]) document.addEventListener(type, resumeBlockedPlayOnGesture, { capture: true, passive: true });
+}
+armGestureResumeListeners();
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
 const notifyBox = document.getElementById("notify");
@@ -2157,7 +2300,7 @@ function voiceOn(ttsAvailable, sttAvailable) {
 	document.documentElement.classList.toggle("stt-on", sttAvailable === true);
 	convoBtn.hidden = !(ttsAvailable === true && sttAvailable === true);
 	if (!(ttsAvailable === true && sttAvailable === true)) exitConversation(convoOn ? "Conversation needs both voice servers." : undefined);
-	if (!ttsAvailable) cachedSpeech = null;
+	if (!ttsAvailable) { stopSpeech(); cachedSpeech = null; } // TTS off ends speech and drops the replay cache
 }
 function setVoiceMsg(text) {
 	audioMsg.textContent = text;
@@ -2167,23 +2310,30 @@ function bytesToBase64(bytes) {
 	for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
 	return btoa(s);
 }
-function stopSpeech() {
+function pauseSpeechElement() {
+	// Low-level element pause only (no sequence invalidation): internal playback transitions use this
+	// so starting the next chunk of a sequence cannot invalidate that same sequence. External stops
+	// go through stopSpeech below.
 	if (audioEl) audioEl.pause();
 	if (audioUrl) URL.revokeObjectURL(audioUrl);
 	audioUrl = null;
 }
-function playBytes(bytes, text, gen) {
+function stopSpeech() {
+	invalidateSpeechSequence();
+	pauseSpeechElement();
+}
+function playBytes(bytes, text, gen, options = {}) {
 	if (gen === undefined) gen = ++playSeq;
 	const cgen = convoGen; // a barge-in/exit after this playback starts supersedes its reporting below
-	stopSpeech();
+	pauseSpeechElement();
 	try {
 		audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
 	} catch {
 		setVoiceMsg("The speech server returned audio this browser could not play.");
-		if (settleConversation()) exitConversation();
-		return;
+		if (options.onFailure) options.onFailure();
+		else if (settleConversation()) exitConversation();
+		return false;
 	}
-	if (text) cachedSpeech = { text, bytes };
 	if (!replyEl) replyEl = new Audio();
 	audioEl = replyEl;
 	audioEl.muted = false;
@@ -2193,29 +2343,185 @@ function playBytes(bytes, text, gen) {
 		if (reported || gen !== playSeq || cgen !== convoGen) return;
 		reported = true;
 		setVoiceMsg(msg);
-		if (settleConversation()) exitConversation();
+		if (options.onFailure) options.onFailure();
+		else if (settleConversation()) exitConversation();
 	};
-	audioEl.onended = () => { if (gen === playSeq && cgen === convoGen) { stopSpeech(); advanceConversation(); } };
+	audioEl.onended = () => { if (gen === playSeq && cgen === convoGen) { pauseSpeechElement(); if (options.onEnded) options.onEnded(); else advanceConversation(); } };
 	audioEl.onerror = () => report("Playback failed. Click Read aloud to try again.");
 	const p = audioEl.play();
 	if (convoOn && convoPhase === "speak-waiting" && gen === playSeq && cgen === convoGen) { convoPhase = "speaking"; refreshConvoBtn(); }
 	if (p) p.then(undefined, (e) => {
-		if (e && e.name === "NotAllowedError") report("Playback was blocked. Click Read aloud on this reply to play it.");
+		if (e && e.name === "NotAllowedError") {
+			// Conversation (auto) sequences get one gesture-resume: retain the blocked chunk and wait
+			// for a tap instead of reporting/settling/exiting. Manual playback (onBlocked declines)
+			// keeps today's exact blocked message and failure path below.
+			const retained = !reported && gen === playSeq && cgen === convoGen && options.onBlocked ? options.onBlocked() : false;
+			if (retained) { reported = true; return; }
+			report("Playback was blocked. Click Read aloud on this reply to play it.");
+		}
 		else report(`Playback failed (${(e && e.name) || "error"}). Click Read aloud to try again.`);
 	});
+	return true;
 }
-function playWav(b64, text) {
-	const gen = ++playSeq;
-	stopSpeech();
-	let bytes;
-	try {
-		bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-	} catch {
-		setVoiceMsg("The speech server returned audio this browser could not play.");
-		if (settleConversation()) exitConversation();
+function newSpeechSequenceState(text, chunks, bytes, auto, fromCache) {
+	return {
+		gen: ++speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
+		dead: false, nextToSend: fromCache ? chunks.length : 0, inFlight: -1, nextToPlay: 0, playingIndex: -1, started: false,
+	};
+}
+function storeCachedSpeech(state) {
+	// Only a complete sequence is cached, and only within the chunk/byte caps; an over-cap sequence still plays.
+	if (state.chunks.length > SPEECH_CACHE_MAX_CHUNKS) return;
+	let total = 0;
+	for (const bytes of state.bytes) {
+		if (!bytes) return;
+		total += bytes.byteLength;
+		if (total > SPEECH_CACHE_MAX_BYTES) return;
+	}
+	cachedSpeech = { text: state.text, bytes: state.bytes.slice() };
+}
+function failSpeechSequence(state) {
+	// Sequence failure (the caller has set today's message: playBytes has already reported it, and the
+	// chunk decode catch sets the cannot-play message before calling here): drop buffered chunks, stop
+	// playback, then settle+exit exactly as a single-chunk playback failure did. A chunk still in flight
+	// keeps ttsPending/pendingText, so its late audio is consumed by the retired/discard branches (the
+	// auto path retires it via exitConversation) and is never played or cached as a partial sequence.
+	if (!isValidSpeechSequence(state)) return;
+	pauseSpeechElement();
+	invalidateSpeechSequence();
+	if (settleConversation()) exitConversation();
+}
+function advanceSpeechPlayback(state, finishedIndex) {
+	// Intermediate onended: play the next buffered chunk in this sequence, or wait for the in-flight
+	// chunk (phase stays "speaking" for auto). Only the final chunk's onended settles/advances.
+	if (!isValidSpeechSequence(state)) return;
+	if (state.playingIndex !== finishedIndex) return;
+	state.playingIndex = -1;
+	if (finishedIndex === state.chunks.length - 1) {
+		invalidateSpeechSequence();
+		deadSpeechChunks = null;
+		advanceConversation();
 		return;
 	}
-	playBytes(bytes, text, gen);
+	state.nextToPlay = finishedIndex + 1;
+	if (state.bytes[state.nextToPlay]) playSpeechChunk(state, state.nextToPlay);
+}
+function retainBlockedPlay(state, index) {
+	// Retain an autoplay-blocked conversation chunk for gesture-resume (see resumeBlockedPlayOnGesture):
+	// the bytes stay in the sequence state (a buffered next chunk stays buffered) and the phase stays
+	// "speaking" — no settle, no exit, no failure. Declines (returns false) for manual sequences, an
+	// invalidated sequence, or a sequence that already consumed its one gesture-resume, so playBytes
+	// falls through to today's blocked report and failSpeechSequence.
+	if (!state.auto || state.gestureResumed || !isValidSpeechSequence(state)) return false;
+	pendingBlockedPlay = { state, seqGen: state.gen, index, playGen: state.playGen, cgen: convoGen };
+	setVoiceMsg("Playback blocked by the browser — tap anywhere to continue.");
+	return true;
+}
+function playSpeechChunk(state, index) {
+	if (!isValidSpeechSequence(state)) return;
+	const bytes = state.bytes[index];
+	if (!bytes) return;
+	if (state.playGen === null) state.playGen = ++playSeq; // one playSeq is allocated per sequence, at its first playback
+	state.started = true;
+	state.playingIndex = index;
+	state.nextToPlay = index + 1;
+	const ok = playBytes(bytes, state.text, state.playGen, {
+		onEnded: () => advanceSpeechPlayback(state, index),
+		onFailure: () => failSpeechSequence(state),
+		onBlocked: () => retainBlockedPlay(state, index),
+	});
+	if (!ok) return;
+	if (index === state.chunks.length - 1) storeCachedSpeech(state);
+	// Depth-1 prefetch: a chunk starting playback sends the next unsent chunk (one in flight ahead),
+	// so a chunk that lands while an earlier one plays is buffered without sending further ahead.
+	if (!state.fromCache && state.inFlight < 0 && state.nextToSend < state.chunks.length) {
+		sendSpeechChunk(state, state.nextToSend);
+	}
+}
+function sendSpeechChunk(state, index) {
+	// Send one chunk and re-arm the per-chunk watchdog (today's 390s semantics on expiry). Attribution is
+	// by send order: at most one voice-tts is outstanding, because WS responses carry no request id.
+	if (!isValidSpeechSequence(state)) return false;
+	if (ttsPending) return false;
+	try {
+		ws.send(JSON.stringify({ type: "voice-tts", text: state.chunks[index] }));
+	} catch {
+		ttsGen++;
+		if (ttsTimer) clearTimeout(ttsTimer);
+		ttsTimer = null;
+		ttsPending = false;
+		pendingText = null;
+		ttsLate = false;
+		retiredTtsGen = null;
+		const started = state.started;
+		if (started) pauseSpeechElement();
+		invalidateSpeechSequence();
+		deadSpeechChunks = null;
+		setVoiceMsg("The speech request could not be sent. Click Read aloud to try again.");
+		if (started) { if (settleConversation()) exitConversation(); }
+		else settleConversation();
+		return false;
+	}
+	ttsPending = true;
+	pendingText = state.text;
+	ttsLate = false;
+	retiredTtsGen = null;
+	state.inFlight = index;
+	state.nextToSend = index + 1;
+	if (!state.started) setVoiceMsg("Reading…");
+	const gen = ++ttsGen;
+	if (ttsTimer) clearTimeout(ttsTimer);
+	ttsTimer = setTimeout(() => {
+		if (gen !== ttsGen) return;
+		ttsTimer = null;
+		ttsPending = false;
+		ttsLate = true;
+		if (isValidSpeechSequence(state)) invalidateSpeechSequence(); // pendingText kept for the late chunk
+		setVoiceMsg("Reading… took too long. Click Read aloud to try again.");
+		if (convoOn) exitConversation();
+	}, SPEAK_TIMEOUT_MS);
+	return true;
+}
+function handleSpeechAudio(audio) {
+	// A normal (not retired, not watchdog-late) voice-audio landing for the one outstanding chunk.
+	const state = speechSeqState;
+	const expected = state && isValidSpeechSequence(state) ? state.inFlight : -1;
+	if (!state || expected < 0) {
+		// Its sequence already died (playback failure, a superseding replay, a stop): discard it quietly,
+		// caching only a single chunk exactly as the retired branch does — never play, never exit.
+		const discardedChunks = deadSpeechChunks;
+		const discardedText = pendingText;
+		pendingText = null;
+		ttsLate = false;
+		deadSpeechChunks = null;
+		if (discardedChunks === 1 && discardedText) {
+			try {
+				const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+				cachedSpeech = { text: discardedText, bytes: [bytes] };
+				if (!convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+			} catch {
+				if (!convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
+			}
+		}
+		return;
+	}
+	state.inFlight = -1;
+	let bytes;
+	try {
+		bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+	} catch {
+		if (state.playGen === null) state.playGen = ++playSeq;
+		pendingText = null;
+		ttsLate = false;
+		setVoiceMsg("The speech server returned audio this browser could not play.");
+		failSpeechSequence(state);
+		return;
+	}
+	state.bytes[expected] = bytes;
+	pendingText = expected === state.chunks.length - 1 ? null : state.text;
+	setVoiceMsg("");
+	if (state.playingIndex < 0 && state.nextToPlay === expected) playSpeechChunk(state, expected);
+	// Otherwise the chunk is buffered ahead of the playing chunk; advanceSpeechPlayback starts it on onended.
 }
 function copyButton(text) {
 	const b = document.createElement("button");
@@ -2247,12 +2553,24 @@ function speakButton(text) {
 	return b;
 }
 function speakText(text, auto = false) {
+	// One chunk player for manual and auto speech: the cleaned text is split at SPEECH_CHUNK_CHARS and
+	// played as a sequence (a single chunk is the degenerate case and behaves exactly as before).
 	const clean = cleanForSpeech(text);
 	if (!clean) return false;
-	if (cachedSpeech && cachedSpeech.text === clean) {
-		playBytes(cachedSpeech.bytes, clean);
+	const chunks = splitSpeechChunks(clean, SPEECH_CHUNK_CHARS);
+	if (cachedSpeech && cachedSpeech.text === clean && Array.isArray(cachedSpeech.bytes) && cachedSpeech.bytes.length === chunks.length) {
+		// Cache hit: replay the complete sequence through the same player, with zero sends.
+		const cachedBytes = cachedSpeech.bytes.slice();
+		invalidateSpeechSequence();
+		const state = newSpeechSequenceState(clean, chunks, cachedBytes, auto, true);
+		speechSeqState = state;
+		playSpeechChunk(state, 0);
 		return true;
 	}
+	// At most one outstanding voice-tts at a time (one chunk of one sequence): this invariant is
+	// load-bearing because WS responses carry no request id, so two outstanding requests would be
+	// indistinguishable and chunk attribution by send order would break — the guards below refuse
+	// to overwrite a pending or late/retired outstanding chunk.
 	if (ttsPending) {
 		if (!auto) setVoiceMsg("Still reading the previous reply…");
 		return false;
@@ -2265,37 +2583,11 @@ function speakText(text, auto = false) {
 		setVoiceMsg("Not connected. Click Read aloud to try again.");
 		return false;
 	}
-	try {
-		ws.send(JSON.stringify({ type: "voice-tts", text: clean }));
-	} catch {
-		ttsGen++;
-		if (ttsTimer) clearTimeout(ttsTimer);
-		ttsTimer = null;
-		voiceBusy = false;
-		ttsPending = false;
-		pendingText = null;
-		ttsLate = false;
-		setVoiceMsg("The speech request could not be sent. Click Read aloud to try again.");
-		settleConversation();
-		return false;
-	}
-	voiceBusy = true;
-	ttsPending = true;
-	pendingText = clean;
-	ttsLate = false;
-	setVoiceMsg("Reading…");
-	const gen = ++ttsGen;
-	if (ttsTimer) clearTimeout(ttsTimer);
-	ttsTimer = setTimeout(() => {
-		if (gen !== ttsGen) return;
-		ttsTimer = null;
-		voiceBusy = false;
-		ttsPending = false;
-		ttsLate = true;
-		setVoiceMsg("Reading… took too long. Click Read aloud to try again.");
-		if (convoOn) exitConversation();
-	}, SPEAK_TIMEOUT_MS);
-	return true;
+	invalidateSpeechSequence(); // supersede any previous playback sequence (its element keeps playing until chunk 0 lands)
+	deadSpeechChunks = null;
+	const state = newSpeechSequenceState(clean, chunks, new Array(chunks.length).fill(null), auto, false);
+	speechSeqState = state;
+	return sendSpeechChunk(state, 0);
 }
 // The newest reply is the last transcript item when it is assistant text (not a tool step).
 function maybeReadAloud(entries) {
@@ -2304,20 +2596,47 @@ function maybeReadAloud(entries) {
 	const text = last && last.cls === "assistant" ? last.text : null;
 	const step = autoReadStep(autoRead, text);
 	autoRead = step.state;
+	// Thinking-strand recovery: record the reply text for the grace timer whenever Conversation is
+	// thinking, REGARDLESS of step.speak. autoReadStep consumes the baseline before the phase gate
+	// above it, so identical replies, the first reply in a chat (baseline reset on open) and
+	// tool-ending replies (text null) would otherwise strand phase="thinking" forever. A null text
+	// (the run ended in a tool item) clears any earlier recorded text: there is nothing to speak.
+	if (text && convoOn && convoPhase === "thinking") pendingAutoText = text;
+	else if (convoOn && convoPhase === "thinking") pendingAutoText = null;
 	// Only a reply to a conversation turn (phase "thinking") is spoken: a reply to an earlier message
 	// finishing while we are listening must never play over the live microphone.
 	if (step.speak && convoOn && convoPhase === "thinking" && document.documentElement.classList.contains("tts-on")) {
+		clearConvoThinkingGrace(); // leaving thinking for speak-waiting: the grace must not fire for this reply
+		pendingAutoText = null; // the normal path speaks this text now (the speak-waiting transition is the guard against double-speak)
 		convoPhase = "speak-waiting";
 		refreshConvoBtn();
 		const started = speakText(text, true);
-		if (!started) exitConversation("Conversation stopped: the reply could not be read aloud.");
+		if (!started) {
+			if ((ttsPending || retiredTtsGen !== null) && convoOn) {
+				// The refusal is solely pending/retired speech: do not exit. Retire any still-pending
+				// request first (a no-op when nothing is outstanding, idempotent when already retired)
+				// so its eventual audio/error reaches consumeRetiredSpeech via the retired branches —
+				// a merely pending request resolved below would play and never consume the stash.
+				// Then stash this reply and stay in thinking for the replay there.
+				retirePendingSpeech();
+				deferredAutoText = text;
+				convoPhase = "thinking";
+				refreshConvoBtn();
+			} else {
+				exitConversation("Conversation stopped: the reply could not be read aloud.");
+			}
+		}
 	}
 }
 // Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
 async function clipToWavBase64(blob) {
 	const ctx = new AudioContext();
-	const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
-	await ctx.close();
+	let decoded;
+	try {
+		decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+	} finally {
+		await ctx.close();
+	}
 	const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
 	const src = off.createBufferSource();
 	src.buffer = decoded;
@@ -2328,17 +2647,11 @@ async function clipToWavBase64(blob) {
 	return bytesToBase64(new Uint8Array(wav));
 }
 async function startListening() {
+	clearConvoThinkingGrace(); // central clear point: listening supersedes any thinking-strand grace
+	pendingAutoText = null; // a recorded thinking reply must never be spoken over a later turn
 	const gen = convoGen;
 	if (micStop || convoStarting) return false;
-	if (replyEl && !replyEl.paused) {
-		setVoiceMsg("Still reading the previous reply…");
-		return false;
-	}
-	if (ttsPending || ttsLate) {
-		setVoiceMsg("Still reading the previous reply…");
-		return false;
-	}
-	if (voiceBusy) {
+	if (sttPending) {
 		setVoiceMsg("Still transcribing the previous recording…");
 		return false;
 	}
@@ -2347,13 +2660,26 @@ async function startListening() {
 		return false;
 	}
 	if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-		setVoiceMsg("This browser cannot record audio.");
+		setVoiceMsg(!window.isSecureContext
+			? `Recording needs HTTPS or localhost \u2014 this origin (${window.location.origin}) is not a secure context.`
+			: "This browser cannot record audio.");
 		return false;
+	}
+	// Barge-in at entry too: playing or still-being-read speech never refuses listening. Stop any
+	// playback and retire the outstanding TTS (its late response is consumed quietly), then listen.
+	if ((replyEl && !replyEl.paused) || ttsPending || ttsLate) {
+		stopSpeech();
+		retirePendingSpeech();
 	}
 	convoStarting = true;
 	let stream;
 	try {
-		stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+		try {
+			stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+		} catch (e) {
+			if (!e || e.name !== "OverconstrainedError") throw e;
+			stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+		}
 	} catch {
 		convoStarting = false;
 		setVoiceMsg("Microphone access was refused.");
@@ -2370,18 +2696,74 @@ async function startListening() {
 	// discardNextClip is deliberately not cleared here: a still-pending onstop from an exited
 	// recording must be the one to consume it (see rec.onstop).
 	const chunks = [];
-	const rec = new MediaRecorder(stream);
+	const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+	const mimeType = typeof MediaRecorder.isTypeSupported === "function" ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) : undefined;
+	const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
 	const timer = setTimeout(() => micStop?.(), MIC_MAX_MS);
 	convoBtn.classList.add("recording");
-	micStop = () => {
+	// Hands-free VAD polls the live stream after rec.start(): RMS from an AnalyserNode feeds vadStep, and an
+	// endpoint stops through this recording's micStop exactly like a manual stop, so micStop self-nulling is
+	// the single exit and a turn can never send twice. VAD cleanup is exactly-once (vadStopped) from both
+	// micStop and rec.onstop; ticks from a stale generation/recorder are no-ops.
+	let vadState = { speechMs: 0, silenceMs: 0, armed: false };
+	let vadCtx = null;
+	let vadSource = null;
+	let vadAnalyser = null;
+	let vadTimer = null;
+	let vadStopped = false;
+	const stopVad = () => {
+		if (vadStopped) return;
+		vadStopped = true;
+		if (vadTimer !== null) clearInterval(vadTimer);
+		vadTimer = null;
+		try { vadSource?.disconnect(); } catch { /* best-effort VAD teardown */ }
+		try { vadAnalyser?.disconnect(); } catch { /* best-effort VAD teardown */ }
+		vadSource = null;
+		vadAnalyser = null;
+		const ctxToClose = vadCtx;
+		vadCtx = null;
+		if (ctxToClose) {
+			const closing = ctxToClose.close();
+			if (closing && typeof closing.catch === "function") closing.catch(() => { /* best-effort VAD teardown */ });
+		}
+	};
+	const stopThisMic = () => {
 		clearTimeout(timer);
-		micStop = null;
+		stopVad();
+		if (micStop === stopThisMic) micStop = null;
 		convoBtn.classList.remove("recording");
 		refreshConvoBtn();
 		if (rec.state !== "inactive") rec.stop();
 	};
+	micStop = stopThisMic;
+	const startVad = () => {
+		try {
+			vadCtx = new AudioContext();
+			vadSource = vadCtx.createMediaStreamSource(stream);
+			vadAnalyser = vadCtx.createAnalyser();
+			vadAnalyser.fftSize = 1024;
+			if (typeof vadAnalyser.getFloatTimeDomainData !== "function") throw new Error("getFloatTimeDomainData unavailable");
+			vadSource.connect(vadAnalyser);
+		} catch {
+			stopVad(); // VAD is best-effort: manual Stop and the 60s cap still end the recording
+			return;
+		}
+		const samples = new Float32Array(vadAnalyser.fftSize);
+		vadTimer = setInterval(() => {
+			if (vadStopped || gen !== convoGen || micStop !== stopThisMic || rec.state === "inactive") return;
+			if (!vadCtx || vadCtx.state !== "running") return; // a suspended context reports silence: never count it toward an endpoint
+			vadAnalyser.getFloatTimeDomainData(samples);
+			let sum = 0;
+			for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+			const rms = Math.sqrt(sum / samples.length);
+			const step = vadStep(vadState, rms, VAD_POLL_MS);
+			vadState = step.state;
+			if (step.endpoint) micStop();
+		}, VAD_POLL_MS);
+	};
 	rec.ondataavailable = (e) => chunks.push(e.data);
 	rec.onstop = async () => {
+		stopVad();
 		for (const t of stream.getTracks()) t.stop();
 		if (discardNextClip) { discardNextClip = false; return; }
 		const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
@@ -2394,21 +2776,27 @@ async function startListening() {
 			}
 			return;
 		}
-		voiceBusy = true;
+		sttPending = true;
 		if (convoOn) convoPhase = "transcribing";
 		refreshConvoBtn();
 		setVoiceMsg("Transcribing…");
 		try {
-			const audio = await clipToWavBase64(blob);
-			if (gen !== convoGen) { voiceBusy = false; return; }
+			let audio;
+			try {
+				audio = await clipToWavBase64(blob);
+			} catch {
+				audio = await clipToWavBase64(blob); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
+			}
+			if (gen !== convoGen) { sttPending = false; return; }
 			ws.send(JSON.stringify({ type: "voice-stt", audio, mime: "audio/wav" }));
 		} catch {
-			voiceBusy = false;
+			sttPending = false;
 			setVoiceMsg("This recording could not be decoded in this browser.");
 			if (convoOn) exitConversation();
 		}
 	};
 	rec.start();
+	startVad();
 	refreshConvoBtn();
 	setVoiceMsg("Listening… click Stop when done.");
 	return true;
@@ -2458,18 +2846,17 @@ function exitConversation(msg) {
 	const wasOn = convoOn;
 	const phase = convoPhase;
 	convoGen++;
+	if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);
+	convoAdvanceTimer = null;
+	clearConvoThinkingGrace();
+	pendingAutoText = null;
+	pendingBlockedPlay = null;
 	convoOn = false;
 	convoPhase = "off";
+	deferredAutoText = null;
+	invalidateSpeechSequence(); // an exit (toggle, chat switch, socket close, failure) ends the chunk sequence
 	convoBtn.setAttribute("aria-pressed", "false");
-	if (wasOn && ttsPending) {
-		// Speaking was still being prepared: retire it like the watchdog fire, so any late
-		// voice-audio is cached by the late branch instead of ever playing.
-		if (ttsTimer) clearTimeout(ttsTimer);
-		ttsTimer = null;
-		ttsPending = false;
-		ttsLate = true;
-		voiceBusy = false;
-	}
+	if (wasOn) retirePendingSpeech(); // speaking still being prepared is retired as late/cached, never played
 	if (wasOn && micStop) {
 		discardNextClip = true;
 		micStop();
@@ -2483,12 +2870,68 @@ function settleConversation() {
 	convoSettledSeq = playSeq;
 	return true;
 }
+function clearConvoThinkingGrace() {
+	if (convoThinkingGraceTimer !== null) clearTimeout(convoThinkingGraceTimer);
+	convoThinkingGraceTimer = null;
+}
+function armConvoThinkingGrace() {
+	// Arm the thinking-strand recovery grace, superseding any existing grace timer. Armed on entering
+	// thinking and on the busy->idle edge. At fire time: leave quietly if Conversation ended or the
+	// phase moved on; if the agent is still busy, re-arm another grace interval (long tool runs
+	// legitimately stay busy — there is NO absolute thinking timeout, and partial text is never spoken
+	// nor is listening reopened mid-run); if idle and a deferred retired-response replay owns the
+	// reply, keep waiting for consumeRetiredSpeech; if idle with recorded text, speak it through the
+	// normal speakText entry (pending/retired refusals take the existing deferredAutoText stash);
+	// if idle with nothing to speak, re-listen via advanceConversation's delayed path.
+	clearConvoThinkingGrace();
+	if (!convoOn || convoPhase !== "thinking") return;
+	const gen = convoGen;
+	convoThinkingGraceTimer = setTimeout(() => {
+		convoThinkingGraceTimer = null;
+		if (gen !== convoGen) return;
+		if (!convoOn || convoPhase !== "thinking") { pendingAutoText = null; return; }
+		if (document.body.classList.contains("busy")) { armConvoThinkingGrace(); return; }
+		if (deferredAutoText) { armConvoThinkingGrace(); return; }
+		const pending = pendingAutoText;
+		pendingAutoText = null;
+		if (!pending) {
+			setVoiceMsg("No spoken reply this time — listening again.");
+			advanceConversation();
+			return;
+		}
+		convoPhase = "speak-waiting";
+		refreshConvoBtn();
+		const started = speakText(pending, true);
+		if (!started) {
+			if ((ttsPending || retiredTtsGen !== null) && convoOn) {
+				retirePendingSpeech();
+				deferredAutoText = pending;
+				convoPhase = "thinking";
+				refreshConvoBtn();
+			} else {
+				exitConversation("Conversation stopped: the reply could not be read aloud.");
+			}
+		}
+	}, CONVO_THINKING_GRACE_MS);
+}
 function advanceConversation() {
-	if (!convoOn || (convoPhase !== "speaking" && convoPhase !== "speak-waiting")) return;
-	if (!settleConversation()) return;
+	// The thinking phase is admitted only for the grace timer's nothing-to-speak recovery: it has no
+	// playback generation to settle (playSeq unchanged since the last turn already settled), so the
+	// settle exactly-once guard below is skipped for that entry alone; speaking entries still settle.
+	if (!convoOn || (convoPhase !== "speaking" && convoPhase !== "speak-waiting" && convoPhase !== "thinking")) return;
+	if (convoPhase !== "thinking" && !settleConversation()) return;
 	convoPhase = "listening";
 	refreshConvoBtn();
-	startListening().then((started) => { if (!started && convoOn) exitConversation(); });
+	// Echo tail: delay the re-listen so the reply's tail in the room is not picked up as the next
+	// turn. Gen-checked (an exit/barge-in supersedes it) and cancelled in exitConversation; a new
+	// schedule supersedes any pending one. Barge-in does not come through here and stays immediate.
+	const gen = convoGen;
+	if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);
+	convoAdvanceTimer = setTimeout(() => {
+		convoAdvanceTimer = null;
+		if (gen !== convoGen || !convoOn) return;
+		startListening().then((started) => { if (!started && convoOn) exitConversation(); });
+	}, CONVO_ADVANCE_DELAY_MS);
 }
 
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.
