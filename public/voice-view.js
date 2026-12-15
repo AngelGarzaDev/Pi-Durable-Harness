@@ -10,6 +10,56 @@ export function cleanForSpeech(text) {
 		.trim();
 }
 
+// Split cleaned speech text into <=limit-char chunks for the chunked TTS player: prefer the last sentence/
+// clause boundary (. ! ? ; newline) at or before the limit (slicing just after it and any following spaces),
+// else the last space before the limit, else a hard cut at the limit; slicing only ever advances an index,
+// so chunks.join("") === input exactly, every chunk is non-empty, and empty/whitespace-only input gives [].
+// A cut never separates a surrogate pair: if it would land between a high and a low surrogate, it moves back
+// by one code unit (the pair starts the next chunk). Degenerate case limit<2: backing off would empty the
+// chunk (the pair is the whole would-be chunk), so the pair is taken whole as one chunk exceeding the limit
+// by 1 rather than emitting an empty or lone-surrogate chunk; the app limit is 1000, so this is test-only.
+export function splitSpeechChunks(text, limit = 1000) {
+	const input = String(text ?? "");
+	if (!input.trim()) return [];
+	const lim = Number.isFinite(limit) && limit > 0 ? Math.max(1, Math.floor(limit)) : 1000;
+	const chunks = [];
+	let start = 0;
+	while (start < input.length) {
+		if (input.length - start <= lim) {
+			chunks.push(input.slice(start));
+			break;
+		}
+		const endLimit = start + lim;
+		let end = -1;
+		for (let i = endLimit - 1; i >= start; i--) {
+			if (".!?;\n".includes(input[i]) && input.slice(start, i + 1).trim()) {
+				end = i + 1;
+				while (end < endLimit && (input[end] === " " || input[end] === "\t")) end++;
+				break;
+			}
+		}
+		if (end < 0) {
+			for (let i = endLimit - 1; i > start; i--) {
+				if ((input[i] === " " || input[i] === "\t") && input.slice(start, i + 1).trim()) {
+					end = i + 1;
+					break;
+				}
+			}
+		}
+		if (end < 0) end = endLimit;
+		if (end > start && end < input.length) {
+			const before = input.charCodeAt(end - 1);
+			const after = input.charCodeAt(end);
+			if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) {
+				end = end - 1 > start ? end - 1 : end + 1; // move the cut back 1, unless that would empty the chunk
+			}
+		}
+		chunks.push(input.slice(start, end));
+		start = end;
+	}
+	return chunks;
+}
+
 // Auto-read: speaks a reply once, when it is new. The first reply seen in a chat is only recorded, so opening a
 // chat does not read its history. Returns the new state and whether to speak the text now.
 // state: { baseline: string | undefined }. text: the final assistant reply, or null when the run did not end in text.

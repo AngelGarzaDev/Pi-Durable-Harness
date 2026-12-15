@@ -125,19 +125,30 @@ test("maybeReadAloud auto-reads only while Conversation is on (convoOn), defers 
 // retirePendingSpeech(), whose body is pinned below (timer cleared, pending marked late with the
 // send generation snapshotted, pendingText kept so late audio is cached, never played).
 test("settle/advance/exit wiring: onended advances, failures and the watchdog exit, and exit retires a pending speak via retirePendingSpeech", () => {
+	// FLIP (chunked TTS player, Card 3): playBytes gained onEnded/onFailure options. A sequence chunk's
+	// failure goes to failSpeechSequence (invalidate, then the same settle+exit); the no-option default
+	// still settles+exits inline. Intermediate onended routes to advanceSpeechPlayback (no settle) and
+	// only the final chunk's onended reaches advanceConversation.
 	const playBytes = fnBody("playBytes");
-	assert.match(playBytes, /audioEl\.onended\s*=\s*\(\)\s*=>\s*\{[\s\S]*?advanceConversation\(\);/, "onended settles playback by advancing the conversation");
-	assert.match(playBytes, /const report\s*=\s*\(msg\)\s*=>\s*\{[\s\S]*?setVoiceMsg\(msg\);\s*if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "a playback failure report settles its generation and exits Conversation");
+	assert.match(playBytes, /audioEl\.onended\s*=\s*\(\)\s*=>\s*\{[\s\S]*?(?:options\.onEnded\(\)|advanceConversation\(\));/, "onended settles playback by advancing the conversation (via onEnded for sequence chunks, only the final chunk advances)");
+	assert.match(playBytes, /const report\s*=\s*\(msg\)\s*=>\s*\{[\s\S]*?setVoiceMsg\(msg\);\s*if\s*\(options\.onFailure\)\s*options\.onFailure\(\);\s*else if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "a playback failure report fails its sequence (onFailure) or, by default, settles its generation and exits Conversation");
+	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "failSpeechSequence invalidates the sequence, then settles (exactly once per playSeq) and exits Conversation");
+	const advancePlayback = fnBody("advanceSpeechPlayback");
+	assert.match(advancePlayback, /finishedIndex === state\.chunks\.length - 1\) \{\s*invalidateSpeechSequence\(\);\s*deadSpeechChunks = null;\s*advanceConversation\(\);/, "only the final chunk's onended advances Conversation");
+	assert.doesNotMatch(advancePlayback.slice(0, advancePlayback.indexOf("finishedIndex === state.chunks.length")), /settleConversation|advanceConversation/, "intermediate onended never settles or advances Conversation");
 	const settle = fnBody("settleConversation");
 	assert.match(settle, /if\s*\(convoSettledSeq\s*===\s*playSeq\)\s*return false;/, "settleConversation settles each playSeq generation exactly once");
 	const advance = fnBody("advanceConversation");
 	assert.match(advance, /if\s*\(!convoOn\s*\|\|\s*\(convoPhase\s*!==\s*"speaking"\s*&&\s*convoPhase\s*!==\s*"speak-waiting"\)\)\s*return;/, "advance only runs from a speaking phase while Conversation is on");
 	assert.match(advance, /if\s*\(!settleConversation\(\)\)\s*return;/, "advance goes through settleConversation");
 	assert.match(advance, /convoPhase\s*=\s*"listening";[\s\S]*?startListening\(\)\.then\(\(started\)\s*=>\s*\{[^}]*exitConversation\(\);/, "advance listens again and exits if that fails");
-	const speak = fnBody("speakText");
-	const watchdog = speak.slice(speak.indexOf("ttsTimer = setTimeout"), speak.indexOf("}, SPEAK_TIMEOUT_MS);"));
-	assert.ok(watchdog.includes("exitConversation();"), "the speak watchdog exits Conversation");
-	assert.match(watchdog, /ttsLate\s*=\s*true;/, "the speak watchdog marks the outstanding request late");
+	// FLIP (chunked player, Card 3): the watchdog moved from speakText to sendSpeechChunk, re-armed
+	// per chunk send (previous timer cleared first); expiry semantics are unchanged.
+	const sendChunk = fnBody("sendSpeechChunk");
+	const watchdog = sendChunk.slice(sendChunk.indexOf("ttsTimer = setTimeout"), sendChunk.indexOf("}, SPEAK_TIMEOUT_MS);"));
+	assert.ok(watchdog.includes("exitConversation();"), "the per-chunk speak watchdog exits Conversation");
+	assert.match(watchdog, /ttsLate\s*=\s*true;/, "the per-chunk speak watchdog marks the outstanding request late");
+	assert.match(sendChunk, /if\s*\(ttsTimer\)\s*clearTimeout\(ttsTimer\);\s*ttsTimer\s*=\s*setTimeout/, "each chunk send re-arms the watchdog (previous timer cleared first)");
 	const onclose = segment("ws.onclose = () => {", "ws.onmessage");
 	assert.ok(onclose.includes("exitConversation();"), "ws.onclose exits Conversation");
 	const open = segment('msg.type === "open"', 'msg.type === "chats"');
@@ -150,6 +161,10 @@ test("settle/advance/exit wiring: onended advances, failures and the watchdog ex
 	assert.match(retire, /if\s*\(ttsTimer\)\s*clearTimeout\(ttsTimer\);\s*ttsTimer\s*=\s*null;\s*ttsPending\s*=\s*false;\s*ttsLate\s*=\s*true;/, "retirePendingSpeech clears the watchdog timer and marks the outstanding request late");
 	assert.match(retire, /retiredTtsGen\s*=\s*ttsGen;/, "retirePendingSpeech snapshots the send generation so consumption is unambiguous");
 	assert.doesNotMatch(retire, /pendingText\s*=\s*null/, "retirePendingSpeech keeps pendingText so the late response can be cached/consumed under it");
+	// Review finding 2 (simple guard): while a retired outstanding snapshot exists, an unrelated
+	// invalidation must not overwrite deadSpeechChunks (the retired sequence's chunk count) — retire
+	// invalidates BEFORE setting retiredTtsGen, so its own invalidation still records the count.
+	assert.match(fnBody("invalidateSpeechSequence"), /if \(retiredTtsGen === null\) deadSpeechChunks = speechSeqState\.chunks\.length;/, "invalidateSpeechSequence only overwrites deadSpeechChunks when no retired outstanding snapshot exists");
 	const finishWait = fnBody("finishVoiceWait");
 	assert.match(finishWait, /ttsPending\s*=\s*false;/, "finishVoiceWait finishes the TTS wait");
 	assert.doesNotMatch(finishWait, /sttPending\s*=/, "finishVoiceWait is TTS-only and never assigns sttPending (a retired TTS response cannot clear a new STT wait)");
@@ -169,8 +184,12 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	assert.match(start, /if\s*\(discardNextClip\)\s*\{\s*discardNextClip\s*=\s*false;\s*return;\s*\}/, "rec.onstop consumes discardNextClip without decoding or sending");
 	const decodeCatchAt = start.indexOf("This recording could not be decoded in this browser.");
 	assert.ok(decodeCatchAt >= 0 && start.indexOf("exitConversation();", decodeCatchAt) > decodeCatchAt, "a decode failure while Conversation is on exits it");
-	const playWav = fnBody("playWav");
-	assert.match(playWav, /catch\s*\{[\s\S]*?if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "the playWav decode catch settles and exits Conversation");
+	// FLIP (chunked player, Card 3): playWav is gone; a chunk's decode catch in handleSpeechAudio sets
+	// the same cannot-play message and fails the sequence, which settles+exits exactly as playWav did.
+	const chunkAudio = fnBody("handleSpeechAudio");
+	assert.doesNotMatch(src, /function playWav[(]/, "the single-clip playWav wrapper is replaced by the chunk player");
+	assert.match(chunkAudio, /catch\s*\{[\s\S]*?setVoiceMsg\("The speech server returned audio this browser could not play\."\);[\s\S]*?failSpeechSequence\(state\);/, "the chunk decode catch sets the cannot-play message and fails the sequence");
+	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "the chunk decode failure settles and exits Conversation via failSpeechSequence");
 	const playBytes = fnBody("playBytes");
 	assert.ok([...playBytes.matchAll(/if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/g)].length >= 2, "both playBytes failure exits are wired (object-URL catch and failure report)");
 	const voiceErr = segment('msg.type === "voice-audio"', 'msg.type === "error" && audioSaving');
@@ -179,12 +198,17 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	const retiredAudioAt = voiceErr.indexOf("if (retired) {");
 	assert.ok(retiredAudioAt >= 0, "the retired voice-audio branch exists");
 	const retiredAudio = voiceErr.slice(retiredAudioAt, voiceErr.indexOf("finishVoiceWait();", retiredAudioAt));
-	assert.match(retiredAudio, /cachedSpeech\s*=\s*\{ text: lateText, bytes \}/, "retired late audio is cached under pendingText (lateText) as before");
-	assert.match(retiredAudio, /if\s*\(!convoOn\)\s*setVoiceMsg\("Audio is ready \u2014 click Read aloud again to play it\."\);/, "the audio-ready message is kept only when Conversation is off (no phase-message overwrite when on)");
+	// FLIP (chunked player, Card 3): the cache shape is {text, bytes[]} and a retired chunk is cached
+	// only when the dead sequence had exactly one chunk (a complete sequence); multi-chunk retired
+	// audio is discarded (never a partial cache), and the audio-ready message follows the same guard.
+	assert.match(retiredAudio, /retiredChunks === 1 && lateText\) cachedSpeech\s*=\s*\{ text: lateText, bytes: \[bytes\] \}/, "retired late audio from a single-chunk sequence is cached under pendingText (lateText) as before, in the bytes[] shape");
+	assert.match(retiredAudio, /if\s*\(!convoOn && retiredChunks === 1\)\s*setVoiceMsg\("Audio is ready \u2014 click Read aloud again to play it\."\);/, "the audio-ready message is kept only when Conversation is off and the retired sequence was single-chunk (no phase-message overwrite when on)");
 	assert.match(retiredAudio, /consumeRetiredSpeech\(\);/, "retired late audio is consumed via consumeRetiredSpeech");
 	assert.doesNotMatch(retiredAudio, /exitConversation\(\)/, "retired late audio never exits Conversation");
 	const lateAudioAt = voiceErr.indexOf("if (late && pendingText) {");
-	const lateAudio = voiceErr.slice(lateAudioAt, voiceErr.indexOf("playWav(msg.audio, text)", lateAudioAt));
+	// FLIP (chunked player, Card 3): the normal branch now calls handleSpeechAudio instead of playWav.
+	const lateAudio = voiceErr.slice(lateAudioAt, voiceErr.indexOf("handleSpeechAudio(msg.audio)", lateAudioAt));
+	assert.match(lateAudio, /lateChunks === 1\) \{\s*cachedSpeech\s*=\s*\{ text: lateText, bytes: \[bytes\] \}/, "watchdog-late audio from a single-chunk sequence is cached (bytes[] shape) as before; a multi-chunk late chunk is discarded, never a partial cache");
 	assert.match(lateAudio, /if\s*\(convoOn\)\s*exitConversation\(\);/, "non-retired watchdog-late audio still exits Conversation (existing behavior kept)");
 	const retiredErrAt = voiceErr.indexOf('msg.type === "error" && retiredTtsGen');
 	const sttErrAt = voiceErr.indexOf('msg.type === "error" && sttPending', retiredErrAt);
@@ -232,7 +256,8 @@ test("startListening constraints, OverconstrainedError fallback once, other erro
 // unchanged.
 test("startListening VAD poll wiring: start after rec.start(), suspended never counts, endpoint via micStop, exactly-once cleanup in both stop paths", () => {
 	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
-	assert.match(src, /import \{ cleanForSpeech, autoReadStep, encodeWav, vadStep, VAD_POLL_MS \} from "\.\/voice-view\.js";/, "app.js imports the pure vadStep and poll constant");
+	// FLIP (chunked player, Card 3): splitSpeechChunks joined the same voice-view import; the VAD pins are unchanged.
+	assert.match(src, /import \{ cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS \} from "\.\/voice-view\.js";/, "app.js imports the pure vadStep and poll constant (plus splitSpeechChunks for the chunk player)");
 	const recStartAt = body.indexOf("rec.start();");
 	const startVadAt = body.indexOf("startVad();");
 	assert.ok(recStartAt >= 0 && startVadAt > recStartAt, "the VAD poll starts after rec.start()");
