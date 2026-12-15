@@ -67,6 +67,36 @@ test("an http server's tools are installed, callable, and removable", async () =
 	await mcp.stopAll();
 });
 
+test("deferred exposure installs tools deferred for the model and still callable; hidden stays tools-only", async () => {
+	const path = join(dir, "exposure.json");
+	writeFileSync(path, JSON.stringify({ mcpServers: { defsrv: { url, exposure: "deferred" }, hidsrv: { url, exposure: "hidden" } } }));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, path, "http://127.0.0.1:9", "t".repeat(48));
+	assert.deepEqual(await mcp.start(), []);
+	try {
+		const def = mcp.list().find((s) => s.name === "defsrv");
+		assert.equal(def?.state, "ready", def?.error);
+		assert.equal(def?.exposure, "deferred");
+		const hid = mcp.list().find((s) => s.name === "hidsrv");
+		assert.equal(hid?.state, "ready", hid?.error);
+		assert.equal(hid?.exposure, "hidden");
+		const tools = registry.snapshot().tools();
+		const defTool = tools.find((x) => x.tool.name === "mcp__defsrv__shout")!.tool as any;
+		assert.ok(defTool, "deferred tool installed");
+		assert.equal(defTool.deferred, true);
+		assert.deepEqual(defTool.callers, ["model"]);
+		const hidTool = tools.find((x) => x.tool.name === "mcp__hidsrv__shout")!.tool as any;
+		assert.ok(hidTool, "hidden tool installed");
+		assert.deepEqual(hidTool.callers, ["tools"]);
+		assert.equal(hidTool.deferred, undefined);
+		const result = await defTool.execute({ text: "hi" }, {} as any);
+		assert.equal(result.isError, false);
+		assert.deepEqual(result.output, [{ type: "text", text: "HI" }]);
+	} finally {
+		await mcp.stopAll();
+	}
+});
+
 test("a server that cannot be reached is recorded as an error and does not throw", async () => {
 	const path = join(dir, "bad.json");
 	writeFileSync(path, JSON.stringify({ mcpServers: { dead: { url: "http://127.0.0.1:9/mcp" }, junk: { command: "x", url: "http://a" } } }));

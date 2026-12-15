@@ -19,6 +19,7 @@ export function checkServer(name: string, raw: unknown): { entry: McpEntry } | {
 	if (hasCommand === hasUrl) return { error: `Server "${name}" needs exactly one of "command" (local program) or "url" (remote).` };
 	if ("internet" in obj && typeof obj.internet !== "boolean") return { error: `Server "${name}": internet must be true or false.` };
 	if (hasUrl && obj.internet === true) return { error: `Server "${name}": internet applies only to local programs (command), not remote URLs.` };
+	if ("exposure" in obj && obj.exposure !== "direct" && obj.exposure !== "hidden" && obj.exposure !== "deferred") return { error: `Server "${name}": exposure must be "direct", "hidden" or "deferred".` };
 	const result = validateMcpServerConfig(name, raw);
 	if (result.kind === "invalid") return { error: `Server "${name}": ${result.error}` };
 	return { entry: { name, config: result.config } };

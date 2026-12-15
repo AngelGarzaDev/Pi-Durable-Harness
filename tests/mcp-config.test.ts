@@ -28,6 +28,21 @@ test("an entry needs exactly one of command or url", () => {
 	assert.match((checkServer("str", "node") as { error: string }).error, /must be an object/);
 });
 
+test("exposure accepts direct, hidden and deferred (stdio and http) and rejects anything else", () => {
+	for (const exposure of ["direct", "hidden", "deferred"]) {
+		const stdio = checkServer("fs", { command: "node", exposure });
+		assert.ok("entry" in stdio, JSON.stringify(stdio));
+		assert.equal(stdio.entry.config.exposure, exposure);
+		const http = checkServer("docs", { url: "https://example.com/mcp", exposure });
+		assert.ok("entry" in http, JSON.stringify(http));
+		assert.equal(http.entry.config.exposure, exposure);
+	}
+	for (const bad of ["bogus", 123, true]) {
+		assert.match((checkServer("fs", { command: "node", exposure: bad }) as { error: string }).error, /exposure/, String(bad));
+		assert.match((checkServer("docs", { url: "https://example.com/mcp", exposure: bad }) as { error: string }).error, /exposure/, String(bad));
+	}
+});
+
 test("a bad http url is refused by the Pi validator", () => {
 	const r = checkServer("h", { url: "not a url" });
 	assert.ok("error" in r);

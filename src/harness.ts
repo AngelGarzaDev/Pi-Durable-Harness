@@ -7,6 +7,7 @@ import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { metaProvider } from "@earendil-works/pi-ai/providers/meta";
 import { createRegistry, defineExtension, Harness, type Conversation } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import { createToolSearchExtension } from "@earendil-works/pi-durable/tool-search";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
 import type { ConfineScope } from "./confine.js";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -90,6 +91,9 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	const storage = await openNodeSqliteStorage(join(config.dataDir, "session.sqlite"));
 	const registry = createRegistry();
 	registry.install(createCodingTools());
+	// tool_search: lets the model load "deferred" MCP tools on demand (see src/mcp.ts). Loaded tools persist
+	// across applySettings re-applies because configure() there never sets modelTools (omitted = no change).
+	registry.install(createToolSearchExtension());
 	// Answer review: installed for all chats, but it only acts in chats that have it switched on (reviews.json).
 	// Keep-going settings are created first and handed to the review extension: onYield is first-result-wins, so
 	// a review PASS must apply the keep-going decision itself or keep-going would silently never run in those chats.
@@ -212,7 +216,7 @@ export async function applySettings(
 	// noTools (voice chats): the coding tools (bash, read, write, edit) are removed as well as the MCP servers listed.
 	const remove = [
 		...off.map((name) => mcpStub(name)),
-		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] })] : []),
+		...(options.noTools ? [defineExtension({ name: "coding-tools", tools: [] }), toolSearchStub()] : []),
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
 		// Delegates are on by default; only an explicit per-chat off (options.delegates === false) removes the tool.
 		...(options.delegates === false ? [delegateOffStub()] : []),
@@ -239,4 +243,10 @@ export async function applySettings(
 // The MCP extension for a server, by name. Removing it from a conversation switches the server off there.
 export function mcpStub(name: string) {
 	return defineExtension({ name: `mcp:${name}`, tools: [] });
+}
+
+// Stub removing the tool-search extension (extension name "tool-search") from a conversation: voice
+// (noTools) chats are offered no tool_search. Its name must match createToolSearchExtension().name.
+export function toolSearchStub() {
+	return defineExtension({ name: "tool-search", tools: [] });
 }
