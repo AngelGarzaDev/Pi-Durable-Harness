@@ -904,7 +904,7 @@ function renderToolRow(it) {
 	if (openMsg) {
 		const openBtn = document.createElement("button");
 		openBtn.type = "button";
-		openBtn.className = "tool-open-sub";
+		openBtn.className = "btn btn-sm btn-ghost tool-open-sub";
 		openBtn.textContent = "Open subagent";
 		openBtn.title = `Open the subagent's chat (chat ${it.delegate.conversationId}). Reopen this chat from the sidebar.`;
 		openBtn.onclick = (e) => {
@@ -3431,6 +3431,7 @@ function showApiKeys(keys) {
 		text.textContent = k.label + " · created " + new Date(k.createdAt).toLocaleString() + " ";
 		const revoke = document.createElement("button");
 		revoke.type = "button";
+		revoke.className = "btn btn-sm btn-danger";
 		revoke.textContent = "Revoke";
 		revoke.onclick = async () => {
 			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
@@ -3743,6 +3744,7 @@ function showSchedules(list) {
 		const mk = (label, type) => {
 			const b = document.createElement("button");
 			b.type = "button";
+			b.className = label === "Delete" ? "btn btn-sm btn-danger" : "btn btn-sm";
 			b.textContent = label;
 			b.onclick = () => ws.send(JSON.stringify({ type, id: s.id }));
 			return b;
@@ -3899,10 +3901,12 @@ function showPortal(info) {
 		li.textContent = `${h.name}  ${h.user}@${h.host}${h.port === 22 ? "" : ":" + h.port}  ${h.fingerprint}  `;
 		const test = document.createElement("button");
 		test.type = "button";
+		test.className = "btn btn-sm";
 		test.textContent = "Test";
 		test.onclick = () => { formStatus(portalMsg, "Testing…", "info"); portalSend({ type: "portal-test", name: h.name }); };
 		const remove = document.createElement("button");
 		remove.type = "button";
+		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.disabled = !info.reauthed;
 		remove.onclick = async () => {
@@ -3975,6 +3979,7 @@ function showSecrets(info) {
 		li.textContent = `${s.name}  (set ${new Date(s.updatedAt).toLocaleString()})`;
 		const del = document.createElement("button");
 		del.type = "button";
+		del.className = "btn btn-sm btn-danger";
 		del.textContent = "Remove";
 		del.disabled = !info.reauthed;
 		del.onclick = async () => {
@@ -4045,14 +4050,17 @@ function showMcp(info) {
 		const managed = s.kind === "ssh" || s.name === "portal";
 		const edit = document.createElement("button");
 		edit.type = "button";
+		edit.className = "btn btn-sm";
 		edit.textContent = "Edit";
 		edit.onclick = () => editMcp(s.name);
 		const reconnect = document.createElement("button");
 		reconnect.type = "button";
+		reconnect.className = "btn btn-sm";
 		reconnect.textContent = "Reconnect";
 		reconnect.onclick = () => ws.send(JSON.stringify({ type: "mcp-reconnect", name: s.name }));
 		const remove = document.createElement("button");
 		remove.type = "button";
+		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.onclick = async () => {
 			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
