@@ -3,9 +3,10 @@ import { Readable } from "node:stream";
 import { appendFileSync, readFileSync } from "node:fs";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
-import { bootstrapPreHarness } from "./bootstrap.js";
+import { audioUrlsNow, bootstrapPostHarness, bootstrapPreHarness, makeVoice, pruneChatMapsFor } from "./bootstrap.js";
+import type { OpenedAppContext } from "./app-context.js";
 import { clampMaxContinues } from "./keep-going.js";
-import { createTurnLimitWatcher, latestTurnLimitCheck } from "./turn-limit.js";
+import { latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
 import { failureNotice } from "./notice.js";
 import { workingLabel, workingToolDetail } from "./working.js";
@@ -15,9 +16,7 @@ import { SharedChatWatchRegistry, type SharedWatchHandle } from "./shared-chat-w
 import { WorkingTracker, type AttentionMap } from "./working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
-import { ExplicitStopSettings } from "./explicit-stop.js";
-import { ChatModelSettings, withChatModel } from "./chat-model.js";
-import { ChatStateStore } from "./chat-state.js";
+import { withChatModel } from "./chat-model.js";
 import { closeSharedChatStateBackend } from "./chat-state-shared.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
@@ -34,21 +33,21 @@ import { scopeFor } from "./confine.js";
 import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, SubmissionId, TaskId } from "@earendil-works/pi-durable";
-import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./chats.js";
-import { AGENTS_FILE, AGENTS_HEADER, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
+import { collectPages, saveTitles, titleFrom } from "./chats.js";
+import { AGENTS_FILE, combineInstructions, newAgentsFileText, readFolderAgents, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
 import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
 import { effectivePushAllowed, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
-import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
-import { pruneSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
+import { saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
+import { pruneSubagentParents, recordSubagentParent, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
 import { FOLDER_RE, WORKSPACE_ROOT, checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, saveChatFolders } from "./chat-folder.js";
-import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
+import { checkChatInstructions, saveChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
-import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
-import { loadChatActivity, pruneChatActivity, removeChatActivity, saveChatActivity, stampChatActivity, type ChatActivity } from "./chat-activity.js";
+import { pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
+import { pruneChatActivity, saveChatActivity, stampChatActivity } from "./chat-activity.js";
 import { checkWorkspaceConfig, mcpDisabledFor, resolveSettings, saveWorkspaceConfigs } from "./workspace-config.js";
 import { planFolderDelete } from "./folder-delete.js";
 import { planFolderRename } from "./folder-rename.js";
@@ -56,13 +55,12 @@ import { readMcpConfig } from "./mcp-config.js";
 import { PORTAL_SERVER } from "./mcp.js";
 import { REA_SERVER } from "./rea.js";
 import { ANDROID_SERVER } from "./android.js";
-import { PortalStore } from "./portal.js";
-import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS } from "./voice.js";
-import { loadVoiceChats, saveVoiceChats } from "./voice-chats.js";
-import { checkAudioUrl, checkTtsEmotion, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls } from "./audio-settings.js";
+import { VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
+import { saveVoiceChats } from "./voice-chats.js";
+import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
-import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord } from "./schedule.js";
+import { checkTiming, dueFires, fireRequestId, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord } from "./schedule.js";
 import type { ClientMessage } from "../shared/protocol.js";
 // Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
@@ -84,8 +82,7 @@ const keepGoing = pre.keepGoing;
 const billionContext = pre.billionContext;
 const delegates = pre.delegates;
 const conversationIndex = pre.conversationIndex;
-let pendingFolderNotice = pre.pendingFolderNotice;
-const { harness, root, models, settings: initialSettings, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
+const opened = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
 		// parent's files are), so the child works where the parent works.
@@ -105,16 +102,77 @@ const { harness, root, models, settings: initialSettings, delegateCounts, contex
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
 	}, pre.harnessSettings);
-// Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
-// admission). Server-only — the harness never reads them; backed by the shared chat-state backend.
-const explicitStops = new ExplicitStopSettings(config.dataDir, backend);
-// Per-chat model overrides (chat-state backend kind "chatModels"). Server-only — the harness never reads them;
-// settingsFor overlays the chat's entry on its folder>global settings before applySettings.
-const chatModels = new ChatModelSettings(config.dataDir, backend);
-const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed, backend);
-// Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
-// is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
-const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
+// Arch F5-2 (src/bootstrap.ts): the post-harness stores/loads run only after openHarness has
+// returned (its resume closures above capture pre only, never ctx — the F5-1 TDZ rule). ctx is
+// assembled here, before applyChat(root) below; the startup prune + conversationIndex fill stays
+// server-side after applyChat further down (fail-open, order preserved).
+const post = await bootstrapPostHarness(pre, opened);
+const { harness, root, models, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = opened;
+// The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
+const folderRules = new FolderRules(
+	{
+		read: (folder) => readAgents(folder),
+		write: (folder, text) => writeAgents(folder, text),
+	},
+	loadLegacyRules(config.dataDir),
+	(map) => saveLegacyRules(config.dataDir, map),
+);
+const ctx: OpenedAppContext = {
+	config: pre.config,
+	accessToken: pre.accessToken,
+	backend: pre.backend,
+	explicitStops: post.explicitStops,
+	chatModels: post.chatModels,
+	chatState: post.chatState,
+	watchTurnLimit: post.watchTurnLimit,
+	harness: opened.harness,
+	root: opened.root,
+	models: opened.models,
+	credentials: opened.credentials,
+	secretStore: opened.secretStore,
+	secretKeys: opened.secretKeys,
+	delegateCounts: opened.delegateCounts,
+	contextLimits: opened.contextLimits,
+	codemodeSandbox: opened.codemodeSandbox,
+	codemodeFunnel: opened.codemodeFunnel,
+	mcp: opened.mcp,
+	runnerUrl: opened.runnerUrl,
+	runnerToken: opened.runnerToken,
+	settings: post.settings,
+	voice: post.voice,
+	schedules: post.schedules,
+	voiceChats: post.voiceChats,
+	folderPins: post.folderPins,
+	pendingFolderNotice: pre.pendingFolderNotice,
+	portalStore: post.portalStore,
+	folderRules,
+	titles: post.titles,
+	chatInstructions: post.chatInstructions,
+	hiddenChats: post.hiddenChats,
+	chatActivity: post.chatActivity,
+	chatFolders: pre.chatFolders,
+	workspaceConfigs: pre.workspaceConfigs,
+	subagentParents: pre.subagentParents,
+	narrowed: pre.narrowed,
+	reviews: pre.reviews,
+	thinking: pre.thinking,
+	keepGoing: pre.keepGoing,
+	billionContext: pre.billionContext,
+	delegates: pre.delegates,
+	conversationIndex: pre.conversationIndex,
+};
+// In-place-mutated maps/objects (never reassigned) may alias the ctx fields, so existing read
+// sites keep reading the same live objects. The reassigned fields (settings, schedules,
+// folderPins, voice, voiceChats, pendingFolderNotice) are always read/written as ctx.<field>.
+const explicitStops = ctx.explicitStops;
+const chatModels = ctx.chatModels;
+const chatState = ctx.chatState;
+const watchTurnLimit = ctx.watchTurnLimit;
+const portalStore = ctx.portalStore;
+const titles = ctx.titles;
+const chatInstructions = ctx.chatInstructions;
+const hiddenChats = ctx.hiddenChats;
+const chatActivity = ctx.chatActivity;
 // Key status for every provider, in one payload (anthropic field kept for older clients).
 async function authPayload(): Promise<ServerMessage> {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
@@ -126,58 +184,14 @@ function providerOfMsg(v: unknown): string | undefined {
 	// provider, BUG-13); an unrecognised value is "__invalid__", which callers reject.
 	return v === undefined ? undefined : typeof v === "string" && isProviderId(v) ? v : "__invalid__";
 }
-let settings: ChatSettings = initialSettings;
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
-mcp.onChange = () => void applyToAll(settings).catch(() => {});
-// Voice is off unless audio server addresses are set (GUI settings, or the AUDIO_TTS_URL/AUDIO_STT_URL/AUDIO_URL
-// env defaults). Audio is handled here, never by the runner, and is not stored. The client is rebuilt when the
-// GUI settings change.
-function audioUrlsNow() {
-	return resolveAudioUrls(loadSavedAudioUrls(config.dataDir), { ttsUrl: config.audioTtsUrl, sttUrl: config.audioSttUrl, legacyUrl: config.audioUrl, ttsEmotion: config.audioTtsEmotion });
-}
-function makeVoice(): VoiceClient {
-	const urls = audioUrlsNow();
-	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
-}
-let voice = makeVoice();
+mcp.onChange = () => void applyToAll(ctx.settings).catch(() => {});
 function voiceMessage(): ServerMessage {
-	return { type: "voice", available: voice.available, ttsAvailable: voice.ttsAvailable, sttAvailable: voice.sttAvailable, maxSpeechChars: MAX_SPEECH_CHARS };
+	return { type: "voice", available: ctx.voice.available, ttsAvailable: ctx.voice.ttsAvailable, sttAvailable: ctx.voice.sttAvailable, maxSpeechChars: MAX_SPEECH_CHARS };
 }
-const portalStore = new PortalStore(config.dataDir, secretStore);
-// One-time import from the old portal volumes when mounted read-only at those paths during the upgrade
-// release; no-op otherwise (already imported, or neither source file is present).
-const portalImported = portalStore.importLegacy("/portal-state", "/portal-legacy");
-if (portalImported) {
-	console.log(`portal import: key=${portalImported.keyImported} hosts added=${portalImported.addedHosts.length} skipped=${portalImported.skippedHosts.length}`);
-	for (const warning of portalImported.warnings) console.log(`portal import warning: ${warning}`);
-}
-// The root chat is configured at startup without its own instructions, so apply them here if it has any.
-const titles: Titles = loadTitles(config.dataDir, backend);
-const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, backend);
-// Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
-const hiddenChats = loadHiddenChats(config.dataDir, backend);
-// Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
-let schedules: ScheduleRecord[] = loadSchedules(config.dataDir);
 function schedulesPayload(): ServerMessage {
-	return { type: "schedules", schedules };
+	return { type: "schedules", schedules: ctx.schedules };
 }
-// Old copies of AGENTS.md in chat boxes (step 3) are removed; the file is read again for every request instead.
-for (const key of Object.keys(chatInstructions)) {
-	if (!chatInstructions[key]!.includes(AGENTS_HEADER)) continue;
-	const stripped = stripLegacyBlock(chatInstructions[key]!);
-	if (stripped) chatInstructions[key] = stripped;
-	else delete chatInstructions[key];
-	saveChatInstructions(config.dataDir, chatInstructions, backend);
-}
-// The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
-const folderRules = new FolderRules(
-	{
-		read: (folder) => readAgents(folder),
-		write: (folder, text) => writeAgents(folder, text),
-	},
-	loadLegacyRules(config.dataDir),
-	(map) => saveLegacyRules(config.dataDir, map),
-);
 // What the model gets for a chat: its folder's rules (AGENTS.md), then the chat's own text.
 function effectiveInstructions(id: unknown): string {
 	const key = String(id);
@@ -201,7 +215,7 @@ function effectiveFolderOf(id: unknown): string {
 	return folderOf(id);
 }
 // Settings a chat really runs with: the global ones, overridden by its folder's workspace config (if any).
-function settingsFor(id: unknown, global: ChatSettings = settings, includeChatModel = true): ChatSettings & { warning?: string } {
+function settingsFor(id: unknown, global: ChatSettings = ctx.settings, includeChatModel = true): ChatSettings & { warning?: string } {
 	const folder = folderOf(id);
 	const base = resolveSettings(global, folder ? workspaceConfigs[folder] : undefined, (m, p) => modelInfo(models, m, p));
 	if (!includeChatModel) return base;
@@ -210,7 +224,7 @@ function settingsFor(id: unknown, global: ChatSettings = settings, includeChatMo
 // The model a chat-view payload reports: the effective model (the chat's own override included), plus the
 // inherited default (folder, then global) it falls back to. Callers pass the already-resolved effective settings.
 function modelPayloadFor(id: unknown, eff: ChatSettings) {
-	const inherited = settingsFor(id, settings, false);
+	const inherited = settingsFor(id, ctx.settings, false);
 	return { provider: providerOf(eff), modelId: eff.modelId, default: { provider: providerOf(inherited), modelId: inherited.modelId } };
 }
 // A chat's effective internet state: its folder's Internet switch, else off. There is no per-chat override
@@ -241,7 +255,7 @@ function broadcastPushAllow(folder: string, on: boolean): void {
 	}
 }
 // Everything applySettings needs for one chat: its effective settings, instructions, folder and MCP switches.
-async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = settings) {
+async function applyChat(conv: Conversation, id: unknown, global: ChatSettings = ctx.settings) {
 	const folder = folderOf(id);
 	// A chat with no entry in the folder map (not enumerated by the start-up migration) gets its
 	// deterministic chat-<id> folder recorded here and created on the runner (mkdir -p), so chats
@@ -298,8 +312,6 @@ function reaEnabledFor(folder: string): boolean {
 function androidEnabledFor(folder: string): boolean {
 	return workspaceConfigs[folder]?.enabledMcp?.includes(ANDROID_SERVER) === true;
 }
-// One voice chat per folder, for the OpenAI-compatible API (chat-state backend kind "voiceChats").
-let voiceChats: Record<string, string> = loadVoiceChats(config.dataDir, backend);
 // A folder's voice chat may use tools only when the folder switches voiceTools on (default off).
 function voiceToolsOn(folder: string): boolean {
 	return workspaceConfigs[folder]?.voiceTools === true;
@@ -311,7 +323,7 @@ function internetOn(folder: string): boolean {
 	return workspaceConfigs[folder]?.internet === true;
 }
 function isVoiceChat(id: unknown): boolean {
-	return Object.values(voiceChats).includes(String(id));
+	return Object.values(ctx.voiceChats).includes(String(id));
 }
 function knownFolders(): string[] {
 	// Only real, user-chosen folders (BUG-01): folderless chats live in chat-<id> folders, which are
@@ -324,7 +336,7 @@ function chatUsesFolder(folder: string): boolean {
 	return knownFolders().includes(folder);
 }
 async function voiceChatFor(folder: string): Promise<Conversation> {
-	const existing = voiceChats[folder];
+	const existing = ctx.voiceChats[folder];
 	if (existing) {
 		const conv = await harness.conversation(existing as unknown as ConversationId, context).catch(() => undefined);
 		// The stored chat is gone: a new one replaces it below.
@@ -336,8 +348,8 @@ async function voiceChatFor(folder: string): Promise<Conversation> {
 	saveTitles(config.dataDir, titles, backend);
 	chatFolders[String(conv.id)] = folder;
 	saveChatFolders(config.dataDir, chatFolders, backend);
-	voiceChats[folder] = String(conv.id);
-	saveVoiceChats(config.dataDir, voiceChats, backend);
+	ctx.voiceChats[folder] = String(conv.id);
+	saveVoiceChats(config.dataDir, ctx.voiceChats, backend);
 	await applyChat(conv, conv.id);
 	return conv;
 }
@@ -536,9 +548,9 @@ const server = createServer(async (req, res) => {
 
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
 function settingsPayload(): ServerMessage {
-	const info = modelInfo(models, settings.modelId, providerOf(settings));
-	const urls = audioUrlsNow();
-	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
+	const info = modelInfo(models, ctx.settings.modelId, providerOf(ctx.settings));
+	const urls = audioUrlsNow(config);
+	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -549,13 +561,9 @@ async function allConversations(): Promise<ConversationRecord[]> {
 
 // All chats in the harness, with titles and the fork parent. The root chat is listed too.
 // granted lists the folders whose tools have a secret grant (the sidebar shows a badge for them).
-let folderPins: string[] = loadFolderPins(config.dataDir);
-
-// Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
-// the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
-let chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
-// Bug H: one startup prune of both per-chat maps, anchored here (after openHarness ran above, so
-// no onChildCreated resume race) and fail-open. The keep-set is every known conversation id —
+// Bug H (F5-2): one startup prune of both per-chat maps, anchored here (after openHarness and
+// applyChat(root) ran above, so no onChildCreated resume race) and fail-open. The keep-set is
+// every known conversation id —
 // hidden and task-owned chats included — so only hard-gone ids drop. Saves only when changed.
 try {
 	// Arch C C1: the same scan that builds the prune keep-set also fills the conversation
@@ -664,7 +672,7 @@ async function chatList(): Promise<{ type: "chats"; chats: { id: number; title: 
 	// grants from disk on every enforcement check, so caching the badge alone would desync.
 	const grants = loadGrants(config.dataDir);
 	const granted = Object.keys(grants).filter((f) => grants[f]?.includes(GITHUB_TOKEN_SECRET));
-	return { type: "chats", chats, granted, pinned: folderPins, mainId: root.id, attention: workingTracker.attentionMap() };
+	return { type: "chats", chats, granted, pinned: ctx.folderPins, mainId: root.id, attention: workingTracker.attentionMap() };
 }
 
 // Creates /workspace/<name> on the runner (mkdir -p). Returns false when the runner refuses or cannot be reached.
@@ -880,7 +888,7 @@ async function workspaceReply(folder: string): Promise<ServerMessage> {
 	const chats = Object.values(chatFolders).filter((f) => f === folder).length;
 	const cfg = workspaceConfigs[folder] ?? {};
 	const sample = Object.keys(chatFolders).find((id) => chatFolders[id] === folder);
-	const effective = settingsFor(sample ?? "", settings, false);
+	const effective = settingsFor(sample ?? "", ctx.settings, false);
 	return {
 		type: "workspace",
 		folder,
@@ -1116,93 +1124,11 @@ function broadcastSchedules(): void {
 // firing (the tick submits into the hidden chat and spends tokens nobody sees). Persists + notifies.
 function removeSchedulesFor(chatIds: Set<string>): void {
 	if (chatIds.size === 0) return;
-	const next = schedules.filter((r) => !chatIds.has(r.chatId));
-	if (next.length === schedules.length) return;
-	schedules = next;
-	saveSchedules(config.dataDir, schedules);
+	const next = ctx.schedules.filter((r) => !chatIds.has(r.chatId));
+	if (next.length === ctx.schedules.length) return;
+	ctx.schedules = next;
+	saveSchedules(config.dataDir, ctx.schedules);
 	broadcastSchedules();
-}
-// Bug H: drop the given chats' entries from the per-chat maps at delete time (chat delete +
-// folder delete), key-only: a surviving child keeps the entry that points at a soft-hidden
-// parent (see removeSubagentParents). Arch B5a: titles, chatInstructions, chatFolders and
-// voiceChats (by value) go too, so no later whole-map save can resurrect a deleted chat.
-// Saves immediately, only for a map that changed, each in its own try/catch so a save failure
-// can never fail the delete; even then every pending whole-map save persists these same pruned
-// in-memory maps, so a removed id cannot resurrect.
-function pruneChatMapsFor(chatIds: Set<string>): void {
-	if (chatIds.size === 0) return;
-	// Arch C C1: tombstone the deleted ids in the conversation index too, so a late add
-	// cannot resurrect them here; both delete handlers (chat + folder) funnel through here.
-	for (const id of chatIds) conversationIndex.tombstone(Number(id));
-	chatState.forget(chatIds);
-	const activityChanged = removeChatActivity(chatActivity, chatIds);
-	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
-	let titlesChanged = false;
-	let chatInstructionsChanged = false;
-	let chatFoldersChanged = false;
-	let voiceChatsChanged = false;
-	for (const id of chatIds) {
-		if (id in titles) {
-			delete titles[id];
-			titlesChanged = true;
-		}
-		if (id in chatInstructions) {
-			delete chatInstructions[id];
-			chatInstructionsChanged = true;
-		}
-		if (id in chatFolders) {
-			delete chatFolders[id];
-			chatFoldersChanged = true;
-		}
-	}
-	for (const [folder, voiceId] of Object.entries(voiceChats)) {
-		if (chatIds.has(voiceId)) {
-			delete voiceChats[folder];
-			voiceChatsChanged = true;
-		}
-	}
-	if (activityChanged) {
-		try {
-			saveChatActivity(config.dataDir, chatActivity, backend);
-		} catch (error) {
-			console.error("chat activity save failed:", error);
-		}
-	}
-	if (parentsChanged) {
-		try {
-			saveSubagentParents(config.dataDir, subagentParents, backend);
-		} catch (error) {
-			console.error("subagent parents save failed:", error);
-		}
-	}
-	if (titlesChanged) {
-		try {
-			saveTitles(config.dataDir, titles, backend);
-		} catch (error) {
-			console.error("titles save failed:", error);
-		}
-	}
-	if (chatInstructionsChanged) {
-		try {
-			saveChatInstructions(config.dataDir, chatInstructions, backend);
-		} catch (error) {
-			console.error("chat instructions save failed:", error);
-		}
-	}
-	if (chatFoldersChanged) {
-		try {
-			saveChatFolders(config.dataDir, chatFolders, backend);
-		} catch (error) {
-			console.error("chat folders save failed:", error);
-		}
-	}
-	if (voiceChatsChanged) {
-		try {
-			saveVoiceChats(config.dataDir, voiceChats, backend);
-		} catch (error) {
-			console.error("voice chats save failed:", error);
-		}
-	}
 }
 // Submits a schedule's prompt into its chat. Busy chats queue it as a followUp (PLAN SE1). Returns the recorded outcome.
 async function submitSchedulePrompt(rec: ScheduleRecord, requestId: string): Promise<string> {
@@ -1223,18 +1149,18 @@ async function tickSchedules(): Promise<void> {
 	scheduleTickRunning = true;
 	try {
 		const now = Date.now();
-		const fires = dueFires(schedules, now);
+		const fires = dueFires(ctx.schedules, now);
 		if (fires.length === 0) return;
 		for (const f of fires) {
 			const outcome = await submitSchedulePrompt(f.schedule, fireRequestId(f.schedule.id, f.occurrence));
-			const rec = schedules.find((r) => r.id === f.schedule.id);
+			const rec = ctx.schedules.find((r) => r.id === f.schedule.id);
 			if (rec) {
 				rec.nextRunAt = f.nextRunAt;
 				rec.lastRunAt = now;
 				rec.lastOutcome = outcome;
 			}
 		}
-		saveSchedules(config.dataDir, schedules);
+		saveSchedules(config.dataDir, ctx.schedules);
 		broadcastSchedules();
 	} finally {
 		scheduleTickRunning = false;
@@ -1313,9 +1239,9 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		void drainStrandedQueued(conv, value.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
-		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id), subagent: subagentParents[String(conv.id)] ?? null });
+		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: ctx.pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id), subagent: subagentParents[String(conv.id)] ?? null });
 		// The start-up folder-migration notice goes out once, with the first open reply.
-		pendingFolderNotice = undefined;
+		ctx.pendingFolderNotice = undefined;
 	};
 	try {
 		await openChat(root);
@@ -1493,7 +1419,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				saveHiddenChats(config.dataDir, hiddenChats, backend);
 				// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.
 				removeSchedulesFor(new Set([id]));
-				pruneChatMapsFor(new Set([String(id)]));
+				pruneChatMapsFor(ctx, new Set([String(id)]));
 				if (String(active.id) === id) {
 					// Index query with the old scan predicate preserved exactly: every indexed chat
 					// (task-owned children included) except hidden ones, numeric ascending. The
@@ -1532,27 +1458,27 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (!conv) return send({ type: "error", message: "Chat not found." });
 				const now = Date.now();
 				const rec = makeSchedule({ id: newScheduleId(now), title: typeof msg.title === "string" && msg.title.trim() ? msg.title.trim().slice(0, 80) : titleFrom(content), chatId, content, timing: msg.timing }, now);
-				schedules.push(rec);
-				saveSchedules(config.dataDir, schedules);
+				ctx.schedules.push(rec);
+				saveSchedules(config.dataDir, ctx.schedules);
 				broadcastSchedules();
 			} else if (msg.type === "schedule-delete") {
-				schedules = schedules.filter((r) => r.id !== msg.id);
-				saveSchedules(config.dataDir, schedules);
+				ctx.schedules = ctx.schedules.filter((r) => r.id !== msg.id);
+				saveSchedules(config.dataDir, ctx.schedules);
 				broadcastSchedules();
 			} else if (msg.type === "schedule-toggle") {
-				const rec = schedules.find((r) => r.id === msg.id);
+				const rec = ctx.schedules.find((r) => r.id === msg.id);
 				if (!rec) return send({ type: "error", message: "Schedule not found." });
 				rec.paused = !rec.paused;
 				// Resuming skips stale occurrences: the next run is the first one after now.
 				if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
-				saveSchedules(config.dataDir, schedules);
+				saveSchedules(config.dataDir, ctx.schedules);
 				broadcastSchedules();
 			} else if (msg.type === "schedule-run") {
-				const rec = schedules.find((r) => r.id === msg.id);
+				const rec = ctx.schedules.find((r) => r.id === msg.id);
 				if (!rec) return send({ type: "error", message: "Schedule not found." });
 				rec.lastOutcome = await submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
 				rec.lastRunAt = Date.now();
-				saveSchedules(config.dataDir, schedules);
+				saveSchedules(config.dataDir, ctx.schedules);
 				broadcastSchedules();
 			} else if (msg.type === "settings") {
 				// A missing provider keeps the historical anthropic default (only the review handler falls
@@ -1562,12 +1488,12 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const info = modelInfo(models, String(msg.modelId), provider);
 				if (!info) return send({ type: "error", message: "Unknown model." });
 				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
-				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : settings.maxSubagents !== undefined ? { maxSubagents: settings.maxSubagents } : {}) };
+				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}) };
 				const problem = checkSettings(next, info);
 				if (problem) return send({ type: "error", message: problem });
 				await applyToAll(next);
 				saveSettings(config.dataDir, next);
-				settings = next;
+				ctx.settings = next;
 				send(settingsPayload());
 			} else if (msg.type === "git-remote") {
 				// The push target. Saved with the other settings; changing it needs no re-entry of the app token (it is not a secret).
@@ -1628,8 +1554,8 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
 				// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
 				const used = new Set(chatRows().map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
-				folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
-				saveFolderPins(config.dataDir, folderPins);
+				ctx.folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
+				saveFolderPins(config.dataDir, ctx.folderPins);
 				send(await chatList());
 			} else if (msg.type === "folder-pin" || msg.type === "folder-move") {
 				// Sidebar pins. The folder must be one a chat uses; that includes Unfiled chat-<id>
@@ -1638,14 +1564,14 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				const used = new Set(chatRows().map((c) => c.folder));
 				if (!folder || !used.has(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				if (msg.type === "folder-pin") folderPins = pinnedSet(folderPins, folder, msg.pinned === true);
-				else if (folderPins.includes(folder)) folderPins = pinnedMove(folderPins, folder, msg.dir === -1 ? -1 : 1);
-				saveFolderPins(config.dataDir, folderPins);
+				if (msg.type === "folder-pin") ctx.folderPins = pinnedSet(ctx.folderPins, folder, msg.pinned === true);
+				else if (ctx.folderPins.includes(folder)) ctx.folderPins = pinnedMove(ctx.folderPins, folder, msg.dir === -1 ? -1 : 1);
+				saveFolderPins(config.dataDir, ctx.folderPins);
 				send(await chatList());
 			} else if (msg.type === "workspace-config") {
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const checked = checkWorkspaceConfig(msg.config, settings, (m, prov) => modelInfo(models, m, prov));
+				const checked = checkWorkspaceConfig(msg.config, ctx.settings, (m, prov) => modelInfo(models, m, prov));
 				if ("error" in checked) return send({ type: "error", message: checked.error });
 				// Changing "Pushes without asking" needs the app token window, like the per-chat toggle: a locked save
 				// that changes it is refused whole (nothing saved) and the dialog is resent so the box reverts. An
@@ -1677,18 +1603,18 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					return send(reauthRefusal("delete a folder"));
 				}
 				if (!(await deleteFolderOnRunner(folder))) return send({ type: "error", message: "Could not delete that folder on the runner." });
-				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
+				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(config.dataDir), voiceChats: ctx.voiceChats });
 				for (const id of plan.chatIds) { hiddenChats.add(id); }
 				saveHiddenChats(config.dataDir, hiddenChats, backend);
 				delete workspaceConfigs[folder];
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				folderPins = plan.folderPins;
-				saveFolderPins(config.dataDir, folderPins);
+				ctx.folderPins = plan.folderPins;
+				saveFolderPins(config.dataDir, ctx.folderPins);
 				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
-				delete voiceChats[folder];
-				saveVoiceChats(config.dataDir, voiceChats, backend);
+				delete ctx.voiceChats[folder];
+				saveVoiceChats(config.dataDir, ctx.voiceChats, backend);
 				removeSchedulesFor(new Set(plan.chatIds));
-				pruneChatMapsFor(new Set(plan.chatIds.map((chatId) => String(chatId))));
+				pruneChatMapsFor(ctx, new Set(plan.chatIds.map((chatId) => String(chatId))));
 				folderRules.set(folder, "");
 				folderRules.forgetLegacy(folder);
 				auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
@@ -1725,17 +1651,17 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (newFolder === folder) return send({ type: "error", message: "The new name is the same as the current name." });
 				if (Object.values(chatFolders).includes(newFolder)) return send({ type: "error", message: "Another chat already uses that folder name." });
 				if (!(await renameFolderOnRunner(folder, newFolder))) return send({ type: "error", message: "Could not rename that folder on the runner. The new name may already exist there." });
-				const plan = planFolderRename({ folder, newFolder, chatFolders, workspaceConfigs, folderPins, grants: loadGrants(config.dataDir), voiceChats });
+				const plan = planFolderRename({ folder, newFolder, chatFolders, workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(config.dataDir), voiceChats: ctx.voiceChats });
 				for (const id of plan.chatIds) chatFolders[id] = newFolder;
 				saveChatFolders(config.dataDir, chatFolders, backend);
 				delete workspaceConfigs[folder];
 				if (plan.workspaceConfigs[newFolder] !== undefined) workspaceConfigs[newFolder] = plan.workspaceConfigs[newFolder];
 				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				folderPins = plan.folderPins;
-				saveFolderPins(config.dataDir, folderPins);
+				ctx.folderPins = plan.folderPins;
+				saveFolderPins(config.dataDir, ctx.folderPins);
 				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
-				voiceChats = plan.voiceChats;
-				saveVoiceChats(config.dataDir, voiceChats, backend);
+				ctx.voiceChats = plan.voiceChats;
+				saveVoiceChats(config.dataDir, ctx.voiceChats, backend);
 				folderRules.renameFolder(folder, newFolder);
 				await applyFolder(newFolder);
 				send({ type: "folder-renamed", folder, newFolder });
@@ -1746,7 +1672,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (msg.on !== undefined) patch.on = msg.on === true;
 				if (msg.reviewerModel !== undefined) {
 					const id = String(msg.reviewerModel);
-					const rProvider = providerOfMsg(msg.reviewerProvider) ?? providerOf(settings);
+					const rProvider = providerOfMsg(msg.reviewerProvider) ?? providerOf(ctx.settings);
 					if (rProvider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
 					if (id !== "" && !modelInfo(models, id, rProvider)) return send({ type: "error", message: "Unknown reviewer model." });
 					patch.reviewerModel = id === "" ? null : id;
@@ -1772,7 +1698,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					chatModels.update(active.id, null);
 				} else {
 					const modelId = msg.modelId;
-					const provider = providerOfMsg(msg.provider) ?? providerOf(settings);
+					const provider = providerOfMsg(msg.provider) ?? providerOf(ctx.settings);
 					if (provider === "__invalid__" || !modelInfo(models, modelId, provider)) return send({ type: "error", message: "Unknown model." });
 					chatModels.update(active.id, { provider, modelId });
 				}
@@ -2009,7 +1935,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 					checkedEmotion = checked.emotion;
 				}
 				saveAudioUrls(config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion);
-				voice = makeVoice();
+				ctx.voice = makeVoice(config);
 				send(settingsPayload());
 				send(voiceMessage());
 			} else if (msg.type === "voice-status") {
@@ -2019,11 +1945,11 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				if (typeof msg.audio !== "string" || !msg.audio) return send({ type: "error", message: "No recording was sent." });
 				if (msg.audio.length > Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4) return send({ type: "error", message: "The recording is too large." });
 				const audio = Buffer.from(msg.audio, "base64");
-				const text = await voice.transcribe(audio, typeof msg.mime === "string" ? msg.mime.slice(0, 100) : "", "en").catch(voiceFailure);
+				const text = await ctx.voice.transcribe(audio, typeof msg.mime === "string" ? msg.mime.slice(0, 100) : "", "en").catch(voiceFailure);
 				if (text !== undefined) send({ type: "voice-text", text });
 			} else if (msg.type === "voice-tts") {
 				if (typeof msg.text !== "string") return send({ type: "error", message: "Nothing to read." });
-				const wav = await voice.speak(msg.text).catch(voiceFailure);
+				const wav = await ctx.voice.speak(msg.text).catch(voiceFailure);
 				if (wav !== undefined) send({ type: "voice-audio", audio: wav.toString("base64"), mime: "audio/wav" });
 			} else {
 				send({ type: "error", message: "unknown message" });

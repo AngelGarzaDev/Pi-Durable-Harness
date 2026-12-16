@@ -5,7 +5,7 @@
 // openHarness is still on the stack (BUG-19). This module must never import src/server.ts.
 import { readAccessToken } from "./auth.js";
 import { BillionContextSettings } from "./billion-context/settings.js";
-import { defaultFolderFor, loadChatFolders, WORKSPACE_ROOT, type ChatFolders } from "./chat-folder.js";
+import { defaultFolderFor, loadChatFolders, saveChatFolders, WORKSPACE_ROOT, type ChatFolders } from "./chat-folder.js";
 import type { ChatStateBackend } from "./chat-state-db.js";
 import { sharedChatStateBackend } from "./chat-state-shared.js";
 import { retireChatStateLegacy } from "./chat-state-retire.js";
@@ -14,12 +14,29 @@ import { readRunnerToken, type Config } from "./config.js";
 import { ConversationIndex } from "./conversation-index.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { migrateFolderlessChats } from "./folder-migration.js";
-import type { HarnessSettings } from "./harness.js";
+import type { HarnessSettings, openHarness } from "./harness.js";
 import { KeepGoingSettings } from "./keep-going-hook.js";
 import { foldersToMigrate, loadAllowances, saveAllowances } from "./push-allowlist.js";
 import { ReviewSettings } from "./review.js";
 import { openSecretStore } from "./secret-store.js";
-import { loadSubagentParents, type SubagentParents } from "./subagent-parents.js";
+import { ChatModelSettings } from "./chat-model.js";
+import { ChatStateStore } from "./chat-state.js";
+import { ExplicitStopSettings } from "./explicit-stop.js";
+import { createTurnLimitWatcher } from "./turn-limit.js";
+import { context } from "./harness.js";
+import { loadTitles, saveTitles, type Titles } from "./chats.js";
+import type { OpenedAppContext } from "./app-context.js";
+import { loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
+import { loadHiddenChats } from "./hidden-chats.js";
+import { AGENTS_HEADER, stripLegacyBlock } from "./agents-md.js";
+import { PortalStore } from "./portal.js";
+import { VoiceClient, DEFAULT_TIMEOUT_MS } from "./voice.js";
+import { loadSavedAudioUrls, resolveAudioUrls } from "./audio-settings.js";
+import { loadVoiceChats, saveVoiceChats } from "./voice-chats.js";
+import { loadFolderPins } from "./folder-pins.js";
+import { loadSchedules, type ScheduleRecord } from "./schedule.js";
+import { loadChatActivity, removeChatActivity, saveChatActivity, type ChatActivity } from "./chat-activity.js";
+import { loadSubagentParents, removeSubagentParents, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
 import { ThinkingSettings } from "./thinking.js";
 import { loadWorkspaceConfigs, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
 
@@ -27,6 +44,7 @@ import { loadWorkspaceConfigs, saveWorkspaceConfigs, type WorkspaceConfigs } fro
 // fields are mutated in place by the server after this returns, never reassigned, so closures
 // capturing the aliases in server.ts always see the live objects.
 export interface PreHarnessState {
+	config: Config;
 	accessToken: string;
 	backend: ChatStateBackend;
 	pendingFolderNotice: string | undefined;
@@ -150,5 +168,173 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	// while openHarness resumes chats (TDZ otherwise). Fill replaces its contents wholesale.
 	const conversationIndex = new ConversationIndex();
 	const harnessSettings: HarnessSettings = { reviews, thinking, keepGoing, billionContext, delegates };
-	return { accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, narrowed, reviews, thinking, keepGoing, billionContext, delegates, conversationIndex, harnessSettings };
+	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, narrowed, reviews, thinking, keepGoing, billionContext, delegates, conversationIndex, harnessSettings };
+}
+
+type OpenedHarness = Awaited<ReturnType<typeof openHarness>>;
+
+// Everything server.ts needs constructed after openHarness returns (Arch F5-2): the post-harness
+// stores and loads, in the order they ran inline in server.ts. The startup prune +
+// conversationIndex.fillFromRecords scan stays server-side (after ctx assembly and applyChat(root),
+// fail-open) and is deliberately NOT here. settings/schedules/voice/voiceChats/folderPins are
+// reassigned at runtime, so server.ts must read/write them via ctx.<field>, never alias them.
+export interface PostHarnessState {
+	explicitStops: ExplicitStopSettings;
+	chatModels: ChatModelSettings;
+	chatState: ChatStateStore;
+	watchTurnLimit: ReturnType<typeof createTurnLimitWatcher>;
+	settings: OpenedHarness["settings"];
+	voice: VoiceClient;
+	portalStore: PortalStore;
+	titles: Titles;
+	chatInstructions: ChatInstructions;
+	hiddenChats: Set<string>;
+	schedules: ScheduleRecord[];
+	voiceChats: Record<string, string>;
+	folderPins: string[];
+	chatActivity: ChatActivity;
+}
+
+// Voice is off unless audio server addresses are set (GUI settings, or the AUDIO_TTS_URL/AUDIO_STT_URL/AUDIO_URL
+// env defaults). Audio is handled here, never by the runner, and is not stored. The client is rebuilt when the
+// GUI settings change.
+export function audioUrlsNow(config: Config) {
+	return resolveAudioUrls(loadSavedAudioUrls(config.dataDir), { ttsUrl: config.audioTtsUrl, sttUrl: config.audioSttUrl, legacyUrl: config.audioUrl, ttsEmotion: config.audioTtsEmotion });
+}
+
+export function makeVoice(config: Config): VoiceClient {
+	const urls = audioUrlsNow(config);
+	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
+}
+
+export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedHarness): Promise<PostHarnessState> {
+	const { config, backend, reviews, thinking, keepGoing, billionContext, delegates, narrowed } = pre;
+	const { models, secretStore, settings } = opened;
+	// Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
+	// admission). Server-only — the harness never reads them; backed by the shared chat-state backend.
+	const explicitStops = new ExplicitStopSettings(config.dataDir, backend);
+	// Per-chat model overrides (chat-state backend kind "chatModels"). Server-only — the harness never reads them;
+	// settingsFor overlays the chat's entry on its folder>global settings before applySettings.
+	const chatModels = new ChatModelSettings(config.dataDir, backend);
+	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed, backend);
+	// Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
+	// is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
+	const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
+	const voice = makeVoice(config);
+	const portalStore = new PortalStore(config.dataDir, secretStore);
+	// One-time import from the old portal volumes when mounted read-only at those paths during the upgrade
+	// release; no-op otherwise (already imported, or neither source file is present).
+	const portalImported = portalStore.importLegacy("/portal-state", "/portal-legacy");
+	if (portalImported) {
+		console.log(`portal import: key=${portalImported.keyImported} hosts added=${portalImported.addedHosts.length} skipped=${portalImported.skippedHosts.length}`);
+		for (const warning of portalImported.warnings) console.log(`portal import warning: ${warning}`);
+	}
+	// The root chat is configured at startup without its own instructions, so apply them here if it has any.
+	const titles: Titles = loadTitles(config.dataDir, backend);
+	const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, backend);
+	// Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
+	const hiddenChats = loadHiddenChats(config.dataDir, backend);
+	// Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
+	const schedules: ScheduleRecord[] = loadSchedules(config.dataDir);
+	// Old copies of AGENTS.md in chat boxes (step 3) are removed; the file is read again for every request instead.
+	for (const key of Object.keys(chatInstructions)) {
+		if (!chatInstructions[key]!.includes(AGENTS_HEADER)) continue;
+		const stripped = stripLegacyBlock(chatInstructions[key]!);
+		if (stripped) chatInstructions[key] = stripped;
+		else delete chatInstructions[key];
+		saveChatInstructions(config.dataDir, chatInstructions, backend);
+	}
+	// One voice chat per folder, for the OpenAI-compatible API (chat-state backend kind "voiceChats").
+	const voiceChats: Record<string, string> = loadVoiceChats(config.dataDir, backend);
+	const folderPins: string[] = loadFolderPins(config.dataDir);
+	// Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
+	// the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
+	const chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
+	return { explicitStops, chatModels, chatState, watchTurnLimit, settings, voice, portalStore, titles, chatInstructions, hiddenChats, schedules, voiceChats, folderPins, chatActivity };
+}
+
+// Bug H: drop the given chats' entries from the per-chat maps at delete time (chat delete +
+// folder delete), key-only: a surviving child keeps the entry that points at a soft-hidden
+// parent (see removeSubagentParents). Arch B5a: titles, chatInstructions, chatFolders and
+// voiceChats (by value) go too, so no later whole-map save can resurrect a deleted chat.
+// Saves immediately, only for a map that changed, each in its own try/catch so a save failure
+// can never fail the delete; even then every pending whole-map save persists these same pruned
+// in-memory maps, so a removed id cannot resurrect.
+// Arch F5-2: moved here from server.ts as a ctx-parameterized export (body unchanged) so the
+// delete path is unit-testable with a fake ctx, without booting the server.
+export function pruneChatMapsFor(ctx: OpenedAppContext, chatIds: Set<string>): void {
+	const { config, backend, conversationIndex, chatState, chatActivity, subagentParents, titles, chatInstructions, chatFolders, voiceChats } = ctx;
+	if (chatIds.size === 0) return;
+	// Arch C C1: tombstone the deleted ids in the conversation index too, so a late add
+	// cannot resurrect them here; both delete handlers (chat + folder) funnel through here.
+	for (const id of chatIds) conversationIndex.tombstone(Number(id));
+	chatState.forget(chatIds);
+	const activityChanged = removeChatActivity(chatActivity, chatIds);
+	const parentsChanged = removeSubagentParents(subagentParents, chatIds);
+	let titlesChanged = false;
+	let chatInstructionsChanged = false;
+	let chatFoldersChanged = false;
+	let voiceChatsChanged = false;
+	for (const id of chatIds) {
+		if (id in titles) {
+			delete titles[id];
+			titlesChanged = true;
+		}
+		if (id in chatInstructions) {
+			delete chatInstructions[id];
+			chatInstructionsChanged = true;
+		}
+		if (id in chatFolders) {
+			delete chatFolders[id];
+			chatFoldersChanged = true;
+		}
+	}
+	for (const [folder, voiceId] of Object.entries(voiceChats)) {
+		if (chatIds.has(voiceId)) {
+			delete voiceChats[folder];
+			voiceChatsChanged = true;
+		}
+	}
+	if (activityChanged) {
+		try {
+			saveChatActivity(config.dataDir, chatActivity, backend);
+		} catch (error) {
+			console.error("chat activity save failed:", error);
+		}
+	}
+	if (parentsChanged) {
+		try {
+			saveSubagentParents(config.dataDir, subagentParents, backend);
+		} catch (error) {
+			console.error("subagent parents save failed:", error);
+		}
+	}
+	if (titlesChanged) {
+		try {
+			saveTitles(config.dataDir, titles, backend);
+		} catch (error) {
+			console.error("titles save failed:", error);
+		}
+	}
+	if (chatInstructionsChanged) {
+		try {
+			saveChatInstructions(config.dataDir, chatInstructions, backend);
+		} catch (error) {
+			console.error("chat instructions save failed:", error);
+		}
+	}
+	if (chatFoldersChanged) {
+		try {
+			saveChatFolders(config.dataDir, chatFolders, backend);
+		} catch (error) {
+			console.error("chat folders save failed:", error);
+		}
+	}
+	if (voiceChatsChanged) {
+		try {
+			saveVoiceChats(config.dataDir, voiceChats, backend);
+		} catch (error) {
+			console.error("voice chats save failed:", error);
+		}
+	}
 }

@@ -42,19 +42,25 @@ test("BUG-07: deleting a chat or a folder removes its schedules", () => {
 });
 
 test("BUG-H (2026-12-15): chat delete and folder delete prune both per-chat maps; startup prunes after the chatActivity load", () => {
-	assert.ok([...server.matchAll(/pruneChatMapsFor\(/g)].length >= 3, "definition + chat delete + folder delete call sites");
-	assert.match(server, /pruneChatMapsFor\(new Set\(\[String\(id\)\]\)\)/);
-	assert.match(server, /pruneChatMapsFor\(new Set\(plan\.chatIds\.map\(\(chatId\) => String\(chatId\)\)\)\)/);
-	assert.match(server, /function pruneChatMapsFor\(chatIds: Set<string>\): void/);
-	assert.match(server, /removeChatActivity\(chatActivity, chatIds\)/);
-	assert.match(server, /removeSubagentParents\(subagentParents, chatIds\)/);
+	assert.ok([...server.matchAll(/pruneChatMapsFor\(ctx,/g)].length >= 2, "chat delete + folder delete call sites");
+	// F5-2 flip: pruneChatMapsFor moved to src/bootstrap.ts as a ctx-parameterized export (body unchanged,
+	// unit-tested with a fake ctx in tests/bootstrap.test.ts); the delete-site pruning invariant is unchanged.
+	assert.match(server, /pruneChatMapsFor\(ctx, new Set\(\[String\(id\)\]\)\)/);
+	assert.match(server, /pruneChatMapsFor\(ctx, new Set\(plan\.chatIds\.map\(\(chatId\) => String\(chatId\)\)\)\)/);
+	assert.match(bootstrap, /export function pruneChatMapsFor\(ctx: OpenedAppContext, chatIds: Set<string>\): void/);
+	assert.match(bootstrap, /removeChatActivity\(chatActivity, chatIds\)/);
+	assert.match(bootstrap, /removeSubagentParents\(subagentParents, chatIds\)/);
 	// Startup prune: anchored right after the chatActivity load (:681 area), i.e. after openHarness
 	// has run the resume closures, fail-open via its own try/catch log line.
 	// B4b flip: the startup load now passes the shared backend explicitly, so pin the new call form.
-	const loadAt = server.indexOf("loadChatActivity(config.dataDir, backend)");
+	// F5-2 flip: the chatActivity load moved to bootstrapPostHarness (src/bootstrap.ts) and the prune
+	// stays server-side after applyChat(root); pin the runtime order (load inside the post stage,
+	// prune after applyChat) instead of text adjacency. Invariant unchanged: prune after load.
+	const loadAt = bootstrap.indexOf("loadChatActivity(config.dataDir, backend)");
 	const pruneAt = server.indexOf("pruneChatActivity(chatActivity, known)");
-	assert.ok(loadAt > 0 && pruneAt > loadAt && pruneAt - loadAt < 2000, "startup prune sits right after the chatActivity load");
-	assert.ok(server.indexOf("await openHarness(") < loadAt, "the load (and thus the prune) is after openHarness, so no onChildCreated race");
+	assert.ok(loadAt > 0, "chatActivity loads in bootstrapPostHarness (src/bootstrap.ts)");
+	assert.ok(server.indexOf("await bootstrapPostHarness(") > server.indexOf("await openHarness("), "bootstrapPostHarness runs after openHarness");
+	assert.ok(pruneAt > server.indexOf("await applyChat(root, root.id)"), "startup prune runs after applyChat(root), hence after the chatActivity load, so no onChildCreated race");
 	assert.match(server, /pruneSubagentParents\(subagentParents, known\)/);
 	assert.match(server, /chat map startup prune failed/);
 });
@@ -76,7 +82,8 @@ test("BUG-10: one socket's messages are handled serially and stale watch callbac
 
 test("BUG-13: a missing provider stays undefined so callers can fall back", () => {
 	assert.match(server, /function providerOfMsg\(v: unknown\): string \| undefined/);
-	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(settings\)/);
+	// F5-2 flip: the reviewer fallback reads ctx.settings directly (no local snapshot alias).
+	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(ctx\.settings\)/);
 	assert.equal([...server.matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
 });
 
@@ -84,9 +91,10 @@ test("BUG-14: voice chats load through a guarded loader, not a bare parse at sta
 	// Loader extracted verbatim to src/voice-chats.ts (consistency PR1-2); server.ts still calls it at startup.
 	// B4c flip: the file-path loader is now loadVoiceChatsLegacy (migration only); the public
 	// loader takes (dataDir, backend?) and the server passes its shared backend explicitly.
+	// F5-2 flip: the startup load moved to bootstrapPostHarness (src/bootstrap.ts); pin targets bootstrap.ts.
 	assert.match(voiceChatsSrc, /export function loadVoiceChatsLegacy\(file: string\)/);
 	assert.match(voiceChatsSrc, /export function loadVoiceChats\(dataDir: string, backend\?: ChatStateBackend\)/);
-	assert.match(server, /= loadVoiceChats\(config\.dataDir, backend\)/);
+	assert.match(bootstrap, /= loadVoiceChats\(config\.dataDir, backend\)/);
 });
 
 test("Arch B4c/B6b ordering: backend < migrateFolderlessChats < retire < chatFolders < openHarness", () => {

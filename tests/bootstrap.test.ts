@@ -6,6 +6,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pruneChatMapsFor } from "../src/bootstrap.ts";
+import { ConversationIndex } from "../src/conversation-index.ts";
+import type { OpenedAppContext } from "../src/app-context.ts";
+
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const bootstrap = readFileSync(join(root, "src", "bootstrap.ts"), "utf8");
 const server = readFileSync(join(root, "src", "server.ts"), "utf8");
@@ -35,4 +39,51 @@ test("F5-1: server awaits bootstrapPreHarness before openHarness, and the openHa
 	assert.ok(argsEnd > openAt, "openHarness receives the pre.harnessSettings bundle");
 	const args = server.slice(openAt, argsEnd);
 	assert.ok(!args.includes("ctx."), "pre-harness closures capture pre only, never ctx (TDZ rule)");
+});
+
+test("F5-2: OpenedAppContext has no index signature (explicit fields only)", () => {
+	const appContext = readFileSync(join(root, "src", "app-context.ts"), "utf8");
+	assert.doesNotMatch(appContext, /^\s*\[\w+:\s*string\]\s*:/m, "no field-level [key: string] index signature on OpenedAppContext");
+});
+
+test("F5-2: server awaits bootstrapPostHarness after openHarness (post stage consumes opened harness)", () => {
+	const openAt = server.indexOf("await openHarness(");
+	const postAt = server.indexOf("await bootstrapPostHarness(");
+	assert.ok(openAt > 0 && postAt > openAt, "bootstrapPostHarness is awaited after openHarness returns");
+});
+
+test("F5-2: pruneChatMapsFor with a fake ctx prunes every per-chat map, tombstones, forgets, and saves changed kinds", () => {
+	const savedKinds: string[] = [];
+	const backend = { replaceKind: (kind: string) => savedKinds.push(kind) };
+	const index = new ConversationIndex();
+	index.add({ id: 7, parentId: null, taskOwned: false });
+	index.add({ id: 8, parentId: null, taskOwned: false });
+	const forgotten: string[] = [];
+	const ctx = {
+		config: { dataDir: "/nonexistent" },
+		backend,
+		conversationIndex: index,
+		chatState: { forget: (ids: Set<string>) => forgotten.push(...ids) },
+		chatActivity: { "7": 111, "8": 222 },
+		// Key-only prune: chat 9's entry points at deleted parent 7 and survives (Bug H).
+		subagentParents: { "7": { role: "x", parentId: "1" }, "9": { role: "y", parentId: "7" } },
+		titles: { "7": "gone", "8": "kept" },
+		chatInstructions: { "7": "gone" },
+		chatFolders: { "7": "fold-a", "8": "fold-b" },
+		voiceChats: { "fold-a": "7", "fold-b": "8" },
+	} as unknown as OpenedAppContext;
+	pruneChatMapsFor(ctx, new Set(["7"]));
+	assert.deepEqual(index.all().map((c) => c.id), [8], "deleted chat tombstoned out of the index");
+	index.add({ id: 7, parentId: null, taskOwned: false });
+	assert.deepEqual(index.all().map((c) => c.id), [8], "a late add cannot resurrect a tombstoned chat");
+	assert.deepEqual(forgotten, ["7"], "chatState.forget called once with the deleted ids");
+	assert.deepEqual(ctx.chatActivity, { "8": 222 });
+	assert.deepEqual(ctx.subagentParents, { "9": { role: "y", parentId: "7" } }, "child entry pointing at the deleted parent survives (key-only)");
+	assert.deepEqual(ctx.titles, { "8": "kept" });
+	assert.deepEqual(ctx.chatInstructions, {});
+	assert.deepEqual(ctx.chatFolders, { "8": "fold-b" });
+	assert.deepEqual(ctx.voiceChats, { "fold-b": "8" }, "voice chat removed by value");
+	assert.deepEqual([...savedKinds].sort(), ["chatActivity", "chatFolders", "chatInstructions", "subagentParents", "titles", "voiceChats"], "every changed kind saved through the backend");
+	pruneChatMapsFor(ctx, new Set());
+	assert.deepEqual(forgotten, ["7"], "empty delete set is a no-op");
 });

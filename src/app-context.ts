@@ -1,0 +1,91 @@
+// Arch F5-2 (docs/PLAN.md) — AppContext data fields (types only, no runtime values).
+// OpenedAppContext is assembled in src/server.ts after openHarness + bootstrapPostHarness:
+// pre-harness fields (constructed before openHarness by bootstrapPreHarness), opened-harness
+// fields (Awaited<ReturnType<typeof openHarness>> below) and post-harness fields
+// (bootstrapPostHarness in src/bootstrap.ts), plus folderRules constructed in server.ts.
+//
+// Reassigned lets become mutable ctx fields here (settings, schedules, folderPins, voice,
+// voiceChats, pendingFolderNotice): handlers must write ctx.<field> and read ctx.<field> at
+// use time, never destructure them into const aliases (a destructured copy would go stale on
+// reassignment). In-place-mutated maps/sets (titles, chatInstructions, hiddenChats,
+// chatFolders, workspaceConfigs, subagentParents, conversationIndex, chatActivity) are never
+// reassigned, so server.ts may alias those objects from ctx and keep reading them directly.
+// Runtime singletons (wss, server, registry, trackers, chatSockets, viewMetrics) are NOT here
+// (F5-3 territory) and stay module-scope in server.ts.
+import type { BillionContextSettings } from "./billion-context/settings.js";
+import type { ChatActivity } from "./chat-activity.js";
+import type { ChatFolders } from "./chat-folder.js";
+import type { ChatInstructions } from "./chat-instructions.js";
+import type { ChatModelSettings } from "./chat-model.js";
+import type { ChatStateBackend } from "./chat-state-db.js";
+import type { ChatStateStore } from "./chat-state.js";
+import type { Titles } from "./chats.js";
+import type { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
+import type { Config } from "./config.js";
+import type { ConversationIndex } from "./conversation-index.js";
+import type { DelegateSettings } from "./delegate/settings.js";
+import type { ExplicitStopSettings } from "./explicit-stop.js";
+import type { FolderRules } from "./folder-rules.js";
+import type { openHarness } from "./harness.js";
+import type { KeepGoingSettings } from "./keep-going-hook.js";
+import type { PortalStore } from "./portal.js";
+import type { ReviewSettings } from "./review.js";
+import type { ScheduleRecord } from "./schedule.js";
+import type { SubagentParents } from "./subagent-parents.js";
+import type { ThinkingSettings } from "./thinking.js";
+import type { createTurnLimitWatcher } from "./turn-limit.js";
+import type { VoiceClient } from "./voice.js";
+import type { WorkspaceConfigs } from "./workspace-config.js";
+
+type OpenedHarness = Awaited<ReturnType<typeof openHarness>>;
+
+export interface OpenedAppContext {
+	config: Config;
+	accessToken: string;
+	backend: ChatStateBackend;
+	// Post-harness stores (bootstrapPostHarness).
+	explicitStops: ExplicitStopSettings;
+	chatModels: ChatModelSettings;
+	chatState: ChatStateStore;
+	watchTurnLimit: ReturnType<typeof createTurnLimitWatcher>;
+	// Opened-harness fields.
+	harness: OpenedHarness["harness"];
+	root: OpenedHarness["root"];
+	models: OpenedHarness["models"];
+	credentials: OpenedHarness["credentials"];
+	secretStore: OpenedHarness["secretStore"];
+	secretKeys: OpenedHarness["secretKeys"];
+	delegateCounts: OpenedHarness["delegateCounts"];
+	contextLimits: OpenedHarness["contextLimits"];
+	codemodeSandbox: OpenedHarness["codemodeSandbox"];
+	codemodeFunnel: OpenedHarness["codemodeFunnel"];
+	mcp: OpenedHarness["mcp"];
+	runnerUrl: OpenedHarness["runnerUrl"];
+	runnerToken: OpenedHarness["runnerToken"];
+	// Mutable fields: reassigned at runtime, always read/written as ctx.<field> (see header).
+	settings: OpenedHarness["settings"];
+	voice: VoiceClient;
+	schedules: ScheduleRecord[];
+	voiceChats: Record<string, string>;
+	folderPins: string[];
+	pendingFolderNotice: string | undefined;
+	// Server-constructed (folderRules) and server portal store (distinct from the harness-internal one).
+	portalStore: PortalStore;
+	folderRules: FolderRules;
+	// Post-harness loads (in-place-mutated maps/sets; aliases from ctx are safe).
+	titles: Titles;
+	chatInstructions: ChatInstructions;
+	hiddenChats: Set<string>;
+	chatActivity: ChatActivity;
+	// Pre-harness fields (bootstrapPreHarness; constructed before openHarness, never reassigned).
+	chatFolders: ChatFolders;
+	workspaceConfigs: WorkspaceConfigs;
+	subagentParents: SubagentParents;
+	narrowed: CodemodeNarrowedSettings;
+	reviews: ReviewSettings;
+	thinking: ThinkingSettings;
+	keepGoing: KeepGoingSettings;
+	billionContext: BillionContextSettings;
+	delegates: DelegateSettings;
+	conversationIndex: ConversationIndex;
+}
