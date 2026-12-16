@@ -45,7 +45,7 @@ what it pulls.
   disagreement), so the env file itself must carry the published prefix/tag — the local-build
   `deploy/production.env` (`pi-durable-web`/`local`) is refused. Use a dedicated env file for
   published updates, e.g. `PDW_ENV_FILE=.env.update scripts/update.sh` (see docs/PRODUCTION.md).
-  Rehearse with `--dry-run` first; soak `main` on a dev slot before production (docs/UPGRADING.md).
+  Rehearse with `--dry-run` first. There is no soak period: update production by hand — pulling `:main`/`:stable` images or running this script — when you're ready (docs/UPGRADING.md).
 - Channels: `stable` moves only on `vX.Y.Z` releases; `main` moves on every merge to main
   (preview builds, for dev slots). There is no downgrade/major-jump planner any more — the
   tag you pull is the tag you run; read the release notes before updating.

@@ -25,16 +25,14 @@ deliberately: new-format data the old build cannot read is worse). Read each ver
 section below before updating; there is no manifest or manual-action signal any more,
 so check the release notes yourself.
 
-### Soak the `main` channel on a dev slot before production opt-in
+### Updating production (no soak required)
 
-1. On a throwaway dev/agent-slot stack (its own Compose project — never production), run
-   the updater with `PDW_PROJECT=<slot project> PDW_TAG=main` (rehearse with `--dry-run`
-   first). Check the command output and the slot's `/healthz` after each update.
-2. Run at least three updates by hand over at least a week, including the rollback drill
-   below.
-3. Only then consider production: update by hand with `PDW_TAG=stable`, rehearsing with
-   `--dry-run` first, and keep the manual UPDATE steps in README as the fallback.
-   Production opt-in stays the owner's call.
+Production updates are manual — there is no soak period and no automatic opt-in.
+Update by hand when you're ready (after reading the release notes): pull the stable
+images with `PDW_TAG=stable` (or `PDW_TAG=main` for preview builds) via
+`scripts/update.sh` after rehearsing with `--dry-run`, or follow the manual UPDATE
+steps in README. The rollback drill below is optional rehearsal on a dev slot if you
+want to practice rollback first.
 
 Rollback drill (dev slot only, never production):
 
@@ -150,7 +148,7 @@ Prerequisites:
 
 - B5+ is deployed and has actually been used — real restarts, chat deletes and folder renames
   observed working in the UI, not just a green `/healthz`. Post-migration DB writes are the norm
-  by then; retirement accounts for them, but soak first.
+  by then; retirement accounts for them, but let the new code run for a while first.
 - Take a volume backup (`app-data`) before you start, as always.
 
 Procedure:

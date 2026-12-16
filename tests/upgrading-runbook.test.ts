@@ -20,11 +20,11 @@ test("Phase 6 UPGRADING runbook documents the short updater instead of manifest 
 	assert.doesNotMatch(upgrading, /minFromVersion/, "no planner fields remain");
 });
 
-test("soak checklist: main channel on a dev slot before any production opt-in", () => {
-	assert.match(upgrading, /^### Soak the `main` channel on a dev slot before production opt-in$/m);
-	assert.match(upgrading, /PDW_TAG=main/);
+test("production updates are manual: no soak period, no opt-in step", () => {
+	assert.match(upgrading, /^### Updating production \(no soak required\)$/m);
 	assert.match(upgrading, /PDW_TAG=stable/);
-	assert.match(upgrading, /Production opt-in stays the owner's call/);
+	assert.match(upgrading, /no soak period and no automatic opt-in/);
+	assert.doesNotMatch(upgrading, /Soak the `main` channel|Production opt-in stays/, "the soak/opt-in process is gone");
 	assert.match(upgrading, /never production/i);
 });
 
@@ -44,6 +44,6 @@ test("AUTO-UPDATE describes the short updater and the README points at the runbo
 	assert.match(autoUpdate, /scripts\/update\.sh/, "AUTO-UPDATE documents the short updater");
 	assert.match(autoUpdate, /REMOVED 2026-12-10/, "AUTO-UPDATE records the AU5 timer removal");
 	assert.match(autoUpdate, /docs\/UPGRADING\.md/, "AUTO-UPDATE points at the runbook");
-	assert.match(readme, /soak checklist, rollback drill, disk pruning\) is in \[docs\/UPGRADING\.md\]/);
+	assert.match(readme, /rollback drill, disk pruning\) is in \[docs\/UPGRADING\.md\]/);
 	assert.doesNotMatch(readme, /release-manifest|compose\.stable\.yaml|compose\.main\.yaml|UPDATE_MODE/, "README no longer teaches the deleted manifest flow");
 });
