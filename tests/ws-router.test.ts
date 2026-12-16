@@ -20,6 +20,7 @@ import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.t
 import { handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
 import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
+import { dispatchWsMessage } from "../src/ws/router.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 
@@ -249,4 +250,56 @@ test("ws-router mcp-reconnect: reconnecting through ctx.mcp replies with the ses
 	await handleMcpReconnect(ctx, socket, { type: "mcp-reconnect", name: "srv-1" });
 	assert.equal(reconnected, "srv-1", "ctx.mcp.reconnect called with the message name");
 	assert.deepEqual(sent, [reply], "the session mcpReply is sent after a successful reconnect");
+});
+
+// Reviewer LOW-1/2/3 (PR #430 review): dispatchWsMessage itself, exercised end to end.
+test("ws-router dispatch: bad json and unknown types (including prototype keys) are answered; routed types reach their handler", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		buildId: "test-build-9",
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, "not json{");
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "nope" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "constructor" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "toString" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "__proto__" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "build-status" }));
+	assert.deepEqual(sent, [
+		{ type: "error", message: "bad json" },
+		{ type: "error", message: "unknown message" },
+		{ type: "error", message: "unknown message" },
+		{ type: "error", message: "unknown message" },
+		{ type: "error", message: "unknown message" },
+		{ type: "build", id: "test-build-9" },
+	], "bad json, unrouted and prototype-key types are refused; a routed type runs its handler");
+});
+
+test("ws-router dispatch: empty, whitespace-only and non-string submits fall through to unknown message (legacy predicate)", async () => {
+	const sent: ServerMessage[] = [];
+	let submitCalls = 0;
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		active: { submit: async () => { submitCalls++; } },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	for (const content of ["", "   ", 123, null, undefined]) {
+		await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "submit", content }));
+	}
+	assert.equal(submitCalls, 0, "no unusable submit reaches the harness");
+	assert.equal(sent.length, 5, "one reply per unusable submit");
+	assert.ok(sent.every((m) => m.type === "error" && (m as { message?: string }).message === "unknown message"), "every unusable submit answers unknown message");
+});
+
+test("ws-router dispatch: a throwing handler is answered with the publicError reply", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "voice-tts", text: "hi" }));
+	assert.equal(sent.length, 1, "one reply for the throwing handler");
+	assert.equal(sent[0].type, "error", "the reply is an error");
+	assert.match((sent[0] as { message?: string }).message ?? "", /^Something went wrong \(ref /, "the reply is the generic publicError text");
 });

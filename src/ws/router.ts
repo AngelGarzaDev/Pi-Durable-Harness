@@ -88,7 +88,7 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 export { publicError, userMessage };
 
 // Arch F PR2-6: the whole socket dispatch, moved from handleMessage in src/server.ts.
-// Parse failure answers "bad json"; a routed handler runs (empty submit keeps the
+// Parse failure answers "bad json"; a routed handler runs (an unusable submit keeps the
 // legacy fallthrough); anything unrouted answers "unknown message"; a throwing
 // handler answers publicError. Semantics byte-identical to the deleted server chain.
 export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw: unknown): Promise<void> {
@@ -100,8 +100,12 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 		return;
 	}
 	try {
-		const route = routes[msg.type];
-		if (route && !(msg.type === "submit" && !msg.content)) {
+		// Own-property lookup only: a crafted type such as "constructor" must miss
+		// (inherited Object.prototype members are not routes) -> "unknown message".
+		const route = Object.prototype.hasOwnProperty.call(routes, msg.type) ? routes[msg.type] : undefined;
+		// Submit keeps the legacy predicate exactly: only a string with non-whitespace
+		// content is handled; anything else falls through to "unknown message".
+		if (route && !(msg.type === "submit" && !(typeof msg.content === "string" && msg.content.trim()))) {
 			// Cast: `route` is the handler for msg.type (looked up by that key), but TS cannot
 			// narrow a union of WsHandler<K> by the lookup, so widen to WsHandler over all
 			// discriminants (Extract over the full union is ClientMessage itself).
