@@ -231,6 +231,60 @@ test("reviewer fix: an entry sandwiched between a kept call/result pair is kept 
 	if (plan.ok) assert.deepEqual(plan.refs, ["m00005"], "only the entry after the result folds");
 });
 
+test("P1b: protectedTools never age out; protectedLatestTools use the keep-recent window", () => {
+	const asks: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 5; i++) asks.push(call(1 + i * 2, `a${i}`, "ask_user"), result(2 + i * 2, `a${i}`, "ask_user", false));
+	assert.equal(protectedRefs(asks, { protectedTools: ["ask_user"] }).size, 10, "all 5 ask_user pairs stay protected");
+
+	const entries = [
+		user(1),
+		call(2, "b1", "bash"), result(3, "b1", "bash", false),
+		user(4),
+		call(5, "b2", "bash"), result(6, "b2", "bash", false),
+		user(7),
+		call(8, "c1", "compress"), result(9, "c1", "compress", false),
+	];
+	const p = protectedRefs(entries, { protectedLatestTools: ["bash"], compressKeepRecent: 1 });
+	assert.deepEqual([...p].sort(), ["m00005", "m00006", "m00008", "m00009"], "only newest bash + newest compress in a 1-window");
+	assert.equal(protectedRefs(entries, { compressKeepRecent: 0 }).has("m00008"), false, "keepRecent 0 disables compress latest-protection");
+
+	const manyCompress: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 5; i++) manyCompress.push(call(1 + i * 2, `c${i}`, "compress"), result(2 + i * 2, `c${i}`, "compress", false));
+	assert.equal(protectedRefs(manyCompress, { protectedTools: ["compress"] }).size, 10, "listing compress in protectedTools overrides aging");
+});
+
+test("P1b: turnAligned keeps user turn anchors verbatim and carves them out of folds", () => {
+	const entries = [user(1), answer(2), user(3), answer(4)];
+	assert.deepEqual([...protectedRefs(entries, { turnAligned: true })].sort(), ["m00001", "m00003"]);
+	const plan = planFold(entries, "m00001", "m00004", "s", undefined, { turnAligned: true });
+	assert.equal(plan.ok, true);
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00002", "m00004"], "only assistant entries fold around the anchors");
+});
+
+test("P0a: a phantom end ref beyond the frontier snaps to the newest ref", () => {
+	const entries = [user(1), user(2), user(3)];
+	const plan = planFold(entries, "m00001", "m00099", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) {
+		assert.equal(plan.snappedEnd, "m00003");
+		assert.deepEqual(plan.refs, ["m00001", "m00002", "m00003"]);
+	}
+	const badStart = planFold(entries, "m00099", "m00100", "s");
+	assert.equal(badStart.ok, false, "a phantom START stays an error");
+});
+
+test("P1c: lone surrogates in a summary are scrubbed, valid pairs survive", () => {
+	const entries = [user(1), user(2)];
+	const plan = planFold(entries, "m00001", "m00002", "bad \ud800x lone \udc00 pair \ud83d\ude00 end");
+	assert.equal(plan.ok, true);
+	if (plan.ok) {
+		const summary = (plan.draft.data as any).summary as string;
+		assert.ok(summary.includes("�"), "lone surrogates replaced with U+FFFD");
+		assert.ok(summary.includes("\ud83d\ude00"), "valid surrogate pair intact");
+		assert.equal([...summary].some((ch) => { const c = ch.codePointAt(0)!; return c >= 0xd800 && c <= 0xdfff; }), false);
+	}
+});
+
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-protected-"));
 	const faux = fauxProvider();
@@ -266,7 +320,7 @@ async function setup() {
 	return { faux, conv, seen, tool, say, send, transcript };
 }
 
-test("faux: a successful compress cannot be folded by a later compress; originals stay visible", async () => {
+test("faux: a later compress refolds (supersedes tier-1) a range containing an earlier fold; protected compress pair stays visible", async () => {
 	const h = await setup();
 	h.faux.setResponses([
 		h.say("answer one"),
@@ -280,12 +334,56 @@ test("faux: a successful compress cannot be folded by a later compress; original
 	await h.send("SECOND-QUESTION-TEXT");
 	await h.send("THIRD-QUESTION-TEXT");
 	const t = await h.transcript();
-	assert.ok(t.includes("skipped m00001"), "the second compress reports the skipped range");
-	assert.ok(t.includes("is already folded or in this call"), "CA2: the skip is now the already-folded clash (the protected pair itself would carve)");
+	// P1d tier semantics replace the pre-tier clash skip: the second range fully contains the first
+	// fold, so it refolds it — SUMMARY-TWO supersedes SUMMARY-ONE in view. The newest-3 compress
+	// protection (CA1) still carves the c1 exchange itself out of the fold.
+	assert.ok(t.includes("supersedes 1 fold"), "the second compress reports the refold/supersession");
+	assert.ok(t.includes("tier 2"), "the refold is recorded as tier 2");
+	assert.ok(t.includes("SUMMARY-ONE"), "the transcript keeps the superseded summary entry (never rewritten)");
 	await h.send("FOURTH-QUESTION-TEXT");
 	const last = h.seen.at(-1)!.join("\n");
-	assert.ok(last.includes("SUMMARY-ONE"), "the first fold summary is still in view (not folded away by the second compress)");
-	assert.ok(last.includes("m00001–m00002"), "the original compress call is still in view");
+	assert.ok(last.includes("SUMMARY-TWO"), "the distilled summary is in view");
+	// The c1 toolCall arguments contain the literal text SUMMARY-ONE and stay visible (protected
+	// carve), so burying is asserted on the summary-message marker only tier-1's message carried.
+	assert.ok(last.includes("Folded m00001–m00006"), "the tier-2 summary message carries the new fold marker");
+	assert.ok(!last.includes("Folded m00001–m00002 (2 entries)"), "the superseded tier-1 summary message is buried in view");
+	assert.ok(last.includes("c1"), "the original (protected) compress exchange is still in view");
+});
+
+test("faux: identical compress resubmit is a no-op success, not a refold (review fix P0a vs P1d)", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE" }, "c1"),
+		h.say("compressed"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE" }, "c2"),
+		h.say("resubmitted"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	await h.send("THIRD-QUESTION-TEXT");
+	const t = await h.transcript();
+	assert.ok(t.includes("identical to fold m00001–m00002 (no-op)"), "identical resubmit reports the no-op");
+	assert.ok(t.includes("no-op success"), "identical resubmit is a success receipt, not a retry prompt");
+	assert.ok(!t.includes("tier 2"), "identical resubmit does not mint a refold tier");
+});
+
+test("faux: a mixed noop+error compress batch still errors (review fix)", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE" }, "c1"),
+		h.say("compressed"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE\n\nm00990–m00991 bogus range\nBAD-SUMMARY" }, "c2"),
+		h.say("done"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	await h.send("THIRD-QUESTION-TEXT");
+	const t = await h.transcript();
+	assert.ok(t.includes("out of range"), "the bogus block is reported");
+	assert.ok(t.includes("Nothing folded."), "mixed batch folds nothing");
+	assert.ok(!t.includes("no-op success"), "a real error in the batch is not masked as no-op success");
 });
 
 test("faux: a failed compress exchange can be folded by a later compress", async () => {

@@ -6,7 +6,10 @@
 import { defineTool, type ContextEdit, type EntryDraft, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { assignEntryRefs, refToIndex, validRefRange } from "./refs.js";
-import { FOLD_KIND, planFold, protectedRefTools, protectedRefs, type FoldData } from "./folds.js";
+import { COMPRESS_EXCHANGE_KEEP_RECENT, FOLD_KIND, planFold, protectedRefTools, protectedRefs, type FoldData, type ProtectionConfig } from "./folds.js";
+
+/** Per-chat protection config resolver (P1b): the extension/harness supply BillionContextSettings.configFor. */
+export type ProtectionResolver = (conversationId: number) => ProtectionConfig | undefined;
 import { MAX_RULES, RULE_KIND, RULE_REMOVE_KIND, formatRulesForPrompt, rulesState, validateRuleText } from "./rules.js";
 import { parseCompressArgs } from "./parse-compress-input.js";
 
@@ -31,14 +34,35 @@ export async function allEntries(tx: Tx, conversationId: ConversationId): Promis
 	}
 }
 
-/** Folds still in force: a fold is undone when an unfold entry names it. */
+/** Folds still in force, replayed in transcript order: a fold dies when an unfold entry names it, and is
+ *  superseded (P1d) when a later fold contains every ref it folded — Durable keeps the last edit per
+ *  target, so the later fold's edits already bury the earlier summaries; listing the earlier fold as
+ *  active would double-count its refs and misdirect decompress. Dead folds never reactivate:
+ *  decompressing the superseding fold restores the originals through its own unfold edits and leaves the
+ *  superseded fold buried. Partial containment does not supersede (compress refuses to create partial
+ *  overlaps; this is only the read-side mirror for hand-made transcripts). */
 export function activeFolds(entries: readonly EntryRecord[]): { id: string; data: FoldData }[] {
-	const undone = new Set<string>();
-	for (const e of entries) if (e.kind === UNFOLD_KIND && e.data) undone.add((e.data as unknown as UnfoldData).fold);
-	return entries
-		.filter((e) => e.kind === FOLD_KIND && e.data && !undone.has(String(e.id)))
-		.map((e) => ({ id: String(e.id), data: e.data as unknown as FoldData }));
+	const active: { id: string; data: FoldData }[] = [];
+	for (const e of entries) {
+		if (e.kind === UNFOLD_KIND && e.data) {
+			const foldId = (e.data as unknown as UnfoldData).fold;
+			const at = active.findIndex((f) => f.id === foldId);
+			if (at >= 0) active.splice(at, 1);
+			continue;
+		}
+		if (e.kind !== FOLD_KIND || !e.data) continue;
+		const fold = { id: String(e.id), data: e.data as unknown as FoldData };
+		const refs = new Set(fold.data.refs ?? []);
+		for (let i = active.length - 1; i >= 0; i--) {
+			const earlierRefs = active[i]!.data.refs ?? [];
+			if (earlierRefs.length > 0 && earlierRefs.every((r) => refs.has(r))) active.splice(i, 1);
+		}
+		active.push(fold);
+	}
+	return active;
 }
+
+export type SuggestedFold = { startRef: string; endRef: string; entries: number; approxTokens: number };
 
 export type StatusSummary = {
 	modelEntries: number;
@@ -54,9 +78,50 @@ export type StatusSummary = {
 	protectedCount: number;
 	/** Card 2: active acp_rule rules. */
 	ruleCount: number;
+	/** P1a: largest foldable unfolded run (the recommendation acp_status/nudge surface). */
+	suggestedFold: SuggestedFold | undefined;
 };
 
-export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
+/** P1a recommendation: the unfolded, unprotected run worth the most tokens, boundary-trimmed
+ *  (never starts at a tool result, never ends at a tool call whose result follows), at least 2
+ *  entries. Token sizes are the JSON/4 estimate, for ranking only. */
+export function suggestFold(
+	ordered: readonly EntryRecord[],
+	refs: ReturnType<typeof assignEntryRefs>,
+	foldedRefs: ReadonlySet<string>,
+	protectedSet: ReadonlySet<string>,
+): SuggestedFold | undefined {
+	const role0 = (e: EntryRecord) => e.model?.[0]?.role;
+	const roleLast = (e: EntryRecord) => e.model?.at(-1)?.role;
+	let best: SuggestedFold | undefined;
+	let i = 0;
+	while (i < ordered.length) {
+		const r0 = refs.refOf.get(ordered[i]!.id)!;
+		if (foldedRefs.has(r0) || protectedSet.has(r0)) {
+			i++;
+			continue;
+		}
+		let s = i;
+		while (i < ordered.length) {
+			const r = refs.refOf.get(ordered[i]!.id)!;
+			if (foldedRefs.has(r) || protectedSet.has(r)) break;
+			i++;
+		}
+		let e = i - 1;
+		while (s <= e && role0(ordered[s]!) === "toolResult") s++;
+		while (s <= e && e + 1 < ordered.length && role0(ordered[e + 1]!) === "toolResult" && roleLast(ordered[e]!) === "assistant") e--;
+		const count = e - s + 1;
+		if (count >= 2) {
+			let approxTokens = 0;
+			for (let j = s; j <= e; j++) approxTokens += Math.ceil(JSON.stringify(ordered[j]!.model ?? "").length / 4);
+			const cand: SuggestedFold = { startRef: refs.refOf.get(ordered[s]!.id)!, endRef: refs.refOf.get(ordered[e]!.id)!, entries: count, approxTokens };
+			if (!best || cand.approxTokens > best.approxTokens) best = cand;
+		}
+	}
+	return best;
+}
+
+export function statusOf(entries: readonly EntryRecord[], protection?: ProtectionConfig): StatusSummary {
 	const refs = assignEntryRefs(entries);
 	const folds = activeFolds(entries);
 	const foldedRefs = new Set(folds.flatMap((f) => f.data.refs));
@@ -70,6 +135,8 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 		return idx === null || !foldSpans.some(([lo, hi]) => lo !== null && hi !== null && idx >= lo && idx <= hi);
 	});
 	const newestResult = [...refs.ordered].reverse().find((e) => e.model?.[0]?.role === "toolResult");
+	const protectedSet = protectedRefs(entries, protection);
+	const suggestedFold = suggestFold(refs.ordered, refs, foldedRefs, protectedSet);
 	return {
 		modelEntries: refs.ordered.length,
 		lastRef: last ? refs.refOf.get(last.id) : undefined,
@@ -78,7 +145,8 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 		foldedRefs: foldedRefs.size,
 		firstUnfoldedRef: firstUnfolded ? refs.refOf.get(firstUnfolded.id) : undefined,
 		newestToolResultRef: newestResult ? refs.refOf.get(newestResult.id) : undefined,
-		protectedCount: protectedRefs(entries).size,
+		protectedCount: protectedSet.size,
+		suggestedFold,
 		ruleCount: rulesState(entries).rules.length,
 	};
 }
@@ -87,14 +155,16 @@ function text(t: string, isError = false) {
 	return { output: [{ type: "text" as const, text: t }], isError };
 }
 
-export const compressTool = defineTool({
+export function makeCompressTool(resolveProtection?: ProtectionResolver) {
+	return defineTool({
 	name: COMPRESS_TOOL_NAME,
 	description:
 		"Replace consumed conversation ranges with self-contained summaries you write, identified by their refs. " +
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
 		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
 		"Call acp_status first if you need the valid ref range; an out-of-range call returns it. " +
-		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. acp_rule exchanges and the newest 3 compress exchanges cannot be folded; older compress exchanges can be folded like ordinary ones.",
+		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. acp_rule exchanges and the newest compress exchanges cannot be folded by default (per-chat protection can add tools, change that window, or pin turn anchors; acp_status reports the protected count); older compress exchanges can be folded like ordinary ones. " +
+		"Refolding: a range that fully contains an earlier fold supersedes it with your new distilled summary (tiers); a range that only partially overlaps a fold is skipped — include the whole fold or decompress it first.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
 		const parsed = parseCompressArgs({ content: args.content });
@@ -111,38 +181,86 @@ export const compressTool = defineTool({
 		const result = await api.commit(async (tx) => {
 			const entries = await allEntries(tx, conversationId);
 			const refs = assignEntryRefs(entries);
-			const alreadyFolded = new Set(activeFolds(entries).flatMap((f) => f.data.refs));
+			const active = activeFolds(entries);
+			const alreadyFolded = new Set(active.flatMap((f) => f.data.refs));
 			const batch = new Set<string>();
 			const drafts: EntryDraft[] = [];
 			const lines: string[] = [];
+			let noop = 0;
+			let errors = 0;
 			// Protection scan computed once per call, not once per range (planFold's optional arg).
-			const knownProtected = protectedRefTools(entries);
+			const protection = resolveProtection?.(Number(conversationId));
+			const knownProtected = protectedRefTools(entries, protection);
 			for (const range of parsed.ranges) {
-				const plan = planFold(entries, range.startRef, range.endRef, range.summary, knownProtected);
+				const plan = planFold(entries, range.startRef, range.endRef, range.summary, knownProtected, protection);
 				if (!plan.ok) {
+					// P0a: a protected-only range is a no-op (nothing to do), not a failure — the
+					// model resubmitting it learns "already handled" instead of retrying differently.
+					if (plan.error.includes("no foldable entries")) noop++;
+					else errors++;
 					lines.push(`skipped ${range.startRef}–${range.endRef}: ${plan.error}`);
 					continue;
 				}
-				const clash = plan.refs.find((r) => alreadyFolded.has(r) || batch.has(r));
-				if (clash) {
-					lines.push(`skipped ${range.startRef}–${range.endRef}: ${clash} is already folded or in this call`);
+				const planSet = new Set(plan.refs);
+				const batchClash = plan.refs.find((r) => batch.has(r));
+				if (batchClash) {
+					errors++;
+					lines.push(`skipped ${range.startRef}–${range.endRef}: ${batchClash} is already folded in this call`);
 					continue;
+				}
+				// P1d refold containment: a range may supersede earlier folds it fully contains (tier
+				// distillation — the new fold's edits bury the old summaries, last edit per target wins).
+				// A range that only partially overlaps a fold is skipped: folding half of a fold would
+				// strand the other half under a summary that no longer describes it. Fully contained
+				// partials where every planned ref is already folded stay no-op successes (P0a).
+				const overlapped = active.filter((f) => f.data.refs.length > 0 && f.data.refs.some((r) => planSet.has(r)));
+				const partial = overlapped.find((f) => !f.data.refs.every((r) => planSet.has(r)));
+				if (partial) {
+					if (plan.refs.every((r) => alreadyFolded.has(r))) noop++;
+					else errors++;
+					lines.push(`skipped ${range.startRef}–${range.endRef}: range partially overlaps fold ${partial.data.startRef}–${partial.data.endRef} — include the whole fold (refold) or decompress it first`);
+					continue;
+				}
+				// Review fix (P0a vs P1d): an identical resubmit (same refs, same summary) of an active
+				// fold is a no-op success, not a refold — that is the retry-livelock P0a exists to kill.
+				// A changed summary over the same refs is a genuine refold (tier distillation).
+				if (overlapped.length === 1) {
+					const existing = overlapped[0]!;
+					const sameRefs = existing.data.refs.length === plan.refs.length && existing.data.refs.every((r) => planSet.has(r));
+					const sameSummary = (plan.draft.data as unknown as FoldData).summary === existing.data.summary;
+					if (sameRefs && sameSummary) {
+						noop++;
+						lines.push(`skipped ${range.startRef}–${range.endRef}: identical to fold ${existing.data.startRef}–${existing.data.endRef} (no-op)`);
+						continue;
+					}
+				}
+				let tierLabel = "";
+				if (overlapped.length > 0) {
+					const data = plan.draft.data as unknown as FoldData;
+					const tier = 1 + Math.max(...overlapped.map((f) => f.data.tier ?? 1));
+					data.tier = tier;
+					data.supersedes = overlapped.map((f) => f.id);
+					tierLabel = ` (refold: supersedes ${overlapped.length} fold${overlapped.length === 1 ? "" : "s"}, tier ${tier})`;
 				}
 				plan.refs.forEach((r) => batch.add(r));
 				drafts.push(plan.draft);
-				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)`);
+				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)${tierLabel}${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
 			}
 			for (const d of drafts) await tx.appendEntry(conversationId, d);
-			return { folded: drafts.length, lines };
+			return { folded: drafts.length, lines, noop, errors };
 		}, context);
-		return text([...result.lines, ...dropped, result.folded === 0 ? "Nothing folded." : ""].filter(Boolean).join("\n"), result.folded === 0);
+		const noopOnly = result.folded === 0 && result.noop > 0 && result.errors === 0;
+		return text([...result.lines, ...dropped, noopOnly ? "Nothing new folded (no-op success): those ranges are already folded or protected-only; resubmitting is safe — fold unfolder ranges for new savings." : result.folded === 0 ? "Nothing folded." : ""].filter(Boolean).join("\n"), result.folded === 0 && !noopOnly);
 	},
-});
+	});
+}
+
+export const compressTool = makeCompressTool();
 
 export const decompressTool = defineTool({
 	name: DECOMPRESS_TOOL_NAME,
 	description:
-		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150). Use search before decompressing to find the right ref. Call acp_status first if you need the valid ref range.",
+		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150), including a range that was later refolded (the newest fold holding it is restored; superseded summaries stay buried). Use search before decompressing to find the right ref. Call acp_status first if you need the valid ref range.",
 	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }) }),
 	async execute(args, api, context) {
 		const conversationId = api.conversationId;
@@ -210,19 +328,23 @@ export const acpRuleTool = defineTool({
 	},
 });
 
-export const acpStatusTool = defineTool({
+export function makeAcpStatusTool(resolveProtection?: ProtectionResolver) {
+	return defineTool({
 	name: ACP_STATUS_TOOL_NAME,
 	description: "Show how many transcript entries have refs, how many folds are active, the newest ref, and the valid ref range.",
 	parameters: obj({}),
 	replay: "safe",
 	async execute(_args, api, context) {
 		const conversationId = api.conversationId;
-		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId)), context);
+		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId), resolveProtection?.(Number(conversationId))), context);
 		return text(
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
 				`First unfolded ref: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
 				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length. ` +
-				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.`,
+				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : ""),
 		);
 	},
-});
+	});
+}
+
+export const acpStatusTool = makeAcpStatusTool();

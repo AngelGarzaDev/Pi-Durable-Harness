@@ -32,7 +32,11 @@ test("ws-validate settings: contextLimit and maxTurns must be numbers", () => {
 test("ws-validate switches: billioncontext and delegates require a boolean on", () => {
 	assert.equal(check({ type: "settings.billion-context", on: true }), null, "boolean on passes");
 	assert.equal(check({ type: "settings.billion-context", on: "true" }), "Billion-context switch needs on: true or false.", "string on refused");
-	assert.equal(check({ type: "settings.billion-context" }), "Billion-context switch needs on: true or false.", "missing on refused");
+	assert.equal(check({ type: "settings.billion-context" }), "Billion-context switch needs on: true or false.", "missing on (and no protection fields) refused");
+	assert.equal(check({ type: "settings.billion-context", protectedTools: ["bash"] }), null, "protection-only frame passes (P1b writer)");
+	assert.equal(check({ type: "settings.billion-context", on: true, compressKeepRecent: 5, turnAligned: true }), null, "on + protection passes");
+	assert.equal(check({ type: "settings.billion-context", protectedTools: "bash" }), "protectedTools must be an array of tool names.", "string protectedTools refused");
+	assert.equal(check({ type: "settings.billion-context", compressKeepRecent: "3" }), "compressKeepRecent must be a number.", "string compressKeepRecent refused");
 	assert.equal(check({ type: "settings.delegates", on: false }), null, "boolean off passes");
 	assert.equal(check({ type: "settings.delegates", on: 1 }), "Delegates switch needs on: true or false.", "numeric on refused");
 });

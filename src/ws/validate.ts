@@ -23,8 +23,17 @@ export function validateClientMessage(msg: ClientMessage): string | null {
 			return typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0 ? "That queued message cannot be steered now." : null;
 		case "settings.set":
 			return typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number" ? "Settings must be numbers." : null;
-		case "settings.billion-context":
-			return typeof msg.on !== "boolean" ? "Billion-context switch needs on: true or false." : null;
+		case "settings.billion-context": {
+			// P1b: a protection-only frame (no `on`) is valid; a frame with neither is refused as before.
+			const hasProtection = msg.protectedTools !== undefined || msg.protectedLatestTools !== undefined || msg.compressKeepRecent !== undefined || msg.turnAligned !== undefined;
+			if (msg.on === undefined && !hasProtection) return "Billion-context switch needs on: true or false.";
+			if (msg.on !== undefined && typeof msg.on !== "boolean") return "Billion-context switch needs on: true or false.";
+			if (msg.protectedTools !== undefined && (!Array.isArray(msg.protectedTools) || msg.protectedTools.some((v) => typeof v !== "string"))) return "protectedTools must be an array of tool names.";
+			if (msg.protectedLatestTools !== undefined && (!Array.isArray(msg.protectedLatestTools) || msg.protectedLatestTools.some((v) => typeof v !== "string"))) return "protectedLatestTools must be an array of tool names.";
+			if (msg.compressKeepRecent !== undefined && typeof msg.compressKeepRecent !== "number") return "compressKeepRecent must be a number.";
+			if (msg.turnAligned !== undefined && typeof msg.turnAligned !== "boolean") return "turnAligned must be a boolean.";
+			return null;
+		}
 		case "settings.delegates":
 			return typeof msg.on !== "boolean" ? "Delegates switch needs on: true or false." : null;
 		case "settings.thinking":
