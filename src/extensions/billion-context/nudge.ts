@@ -203,7 +203,7 @@ export function tagMessageRefs(messages: readonly Message[], entries: readonly E
 		}
 		if (m.role === "user") return { ...m, content: [{ type: "text", text: tag }, ...blocks] };
 		return m;
-	});
+	}) as Message[];
 }
 
 /** P1e CCR: replace matched oversized tool results with a retrieve placeholder (view-only). */
