@@ -135,13 +135,29 @@ test("the fold summary names its range and the decompress ref", () => {
 	assert.ok(shown.includes("Folded m00001–m00002 (2 entries)"), "range shown");
 	assert.ok(shown.includes('decompress(ref: "m00001")'), "restore hint shown");
 	assert.ok(shown.includes("do not guess from the summary"), "the hint says when to use it");
+	const suffix = shown.slice("SUMMARY".length);
+	assert.ok(suffix.length < 125, `CA3 lean suffix: ${suffix.length} chars (was ~157/fold)`);
+});
+
+test("CA3: the per-request fold list caps at the newest 8 ranges plus an older count", async () => {
+	// PR6 path flip: billion-context moved src/ -> src/extensions/ (import added by PR #437 on the old path, merged in).
+	const { formatFoldList } = await import("../src/extensions/billion-context/nudge.ts");
+	const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ first: `m${String(i + 1).padStart(5, "0")}`, last: "m00009" }));
+	assert.equal(formatFoldList(mk(3)), "m00001–m00009, m00002–m00009, m00003–m00009");
+	const capped = formatFoldList(mk(11));
+	assert.ok(capped.startsWith("…+3 older · m00004–m00009"), `newest 8 shown, older counted: ${capped}`);
+	assert.equal(capped.includes("m00001–m00009"), false, "oldest ranges not listed");
 });
 
 test("the per-request note lists active folds found in the request", async () => {
 	const { activeFolds } = await import("../src/extensions/billion-context/nudge.ts");
 	const msgs = [
 		{ role: "user", content: [{ type: "text", text: "S\n\n[billion-context] Folded m00001–m00004 (4 entries). To see the exact original wording, call decompress(ref: \"m00001\") first." }], timestamp: 0 },
+		{ role: "user", content: [{ type: "text", text: "S2\n\n[billion-context] Folded m00005–m00009 (5 entries) — decompress(ref: \"m00005\") restores; do not guess from the summary." }], timestamp: 0 },
 		{ role: "user", content: [{ type: "text", text: "plain" }], timestamp: 0 },
 	] as any;
-	assert.deepEqual(activeFolds(msgs), [{ first: "m00001", last: "m00004" }]);
+	assert.deepEqual(activeFolds(msgs), [
+		{ first: "m00001", last: "m00004" },
+		{ first: "m00005", last: "m00009" },
+	]);
 });

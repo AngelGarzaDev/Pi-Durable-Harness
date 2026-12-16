@@ -1,5 +1,5 @@
-// billion-context Card 3: compress/acp_rule exchanges are always protected from folding,
-// except a failed (isError) compress exchange, which folded nothing and stays foldable.
+// billion-context Card 3 + CA1/CA2: acp_rule and the newest 3 compress exchanges are protected
+// (carved out of fold ranges, partners kept); older compress and failed compress exchanges fold.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -27,15 +27,18 @@ const result = (id: number, callId: string, name: string, isError: boolean) =>
 const burst = (id: number, calls: [string, string][]) =>
 	entry(id, [{ role: "assistant", content: calls.map(([cid, name]) => ({ type: "toolCall", id: cid, name, arguments: {} })), timestamp: 0 }]);
 
-test("a successful compress exchange is refused, naming the protected ref and tool", () => {
+test("CA2: a protected compress pair inside a range is carved out; the rest folds around it", () => {
 	const entries = [user(1), call(2, "c1", "compress"), result(3, "c1", "compress", false), user(4)];
 	assert.deepEqual([...protectedRefs(entries)].sort(), ["m00002", "m00003"]);
-	const plan = planFold(entries, "m00001", "m00003", "s");
-	assert.equal(plan.ok, false);
-	if (!plan.ok) {
-		assert.match(plan.error, /includes protected m00002 \(compress exchange\)/);
-		assert.match(plan.error, /range m00001–m00003/);
-		assert.match(plan.error, /compress and acp_rule exchanges cannot be folded/);
+	const plan = planFold(entries, "m00001", "m00004", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) {
+		assert.deepEqual(plan.refs, ["m00001", "m00004"], "only the non-protected entries fold");
+		assert.deepEqual(
+			plan.draft.edits?.map((e) => e.target),
+			[1, 4],
+			"protected entries get no edit and stay visible verbatim",
+		);
 	}
 });
 
@@ -49,33 +52,38 @@ test("acp_rule is protected on success and on error", () => {
 	for (const isError of [false, true]) {
 		const entries = [user(1), call(2, "r1", "acp_rule"), result(3, "r1", "acp_rule", isError), user(4)];
 		assert.deepEqual([...protectedRefs(entries)].sort(), ["m00002", "m00003"], `isError=${isError}`);
-		const plan = planFold(entries, "m00001", "m00003", "s");
-		assert.equal(plan.ok, false);
-		if (!plan.ok) assert.match(plan.error, /protected m00002 \(acp_rule exchange\)/);
+		const plan = planFold(entries, "m00001", "m00004", "s");
+		assert.equal(plan.ok, true, `acp_rule pair carved, not refused (isError=${isError})`);
+		if (plan.ok) assert.deepEqual(plan.refs, ["m00001", "m00004"]);
 	}
 });
 
-test("an unpaired compress/acp_rule call is protected", () => {
+test("an unpaired compress/acp_rule call is protected (and carved from ranges)", () => {
 	const entries = [user(1), call(2, "c1", "compress")];
 	assert.deepEqual([...protectedRefs(entries)], ["m00002"]);
-	assert.equal(planFold(entries, "m00001", "m00002", "s").ok, false);
+	const plan = planFold(entries, "m00001", "m00002", "s");
+	assert.equal(plan.ok, true, "the user entry folds; the unpaired protected call is carved");
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00001"]);
 });
 
 test("boundary ranges that exclude the protected exchange are unaffected", () => {
 	const entries = [user(1), answer(2), call(3, "c1", "compress"), result(4, "c1", "compress", false), user(5), answer(6)];
 	assert.equal(planFold(entries, "m00001", "m00002", "before").ok, true, "range ending before the call");
 	assert.equal(planFold(entries, "m00005", "m00006", "after").ok, true, "range starting after the result");
-	assert.equal(planFold(entries, "m00001", "m00004", "incl").ok, false, "range including the exchange");
+	assert.equal(planFold(entries, "m00001", "m00004", "incl").ok, true, "range including the exchange carves around it");
 });
 
-test("a parallel burst holding a protected call is refused whole", () => {
+test("CA2: a parallel burst holding a protected call carves the entry AND its sibling result (pair closure)", () => {
 	const entries = [user(1), burst(2, [["b1", "bash"], ["c1", "compress"]]), result(3, "b1", "bash", false), result(4, "c1", "compress", false), user(5)];
 	const p = protectedRefs(entries);
 	assert.ok(p.has("m00002") && p.has("m00004"), "call entry and compress result protected");
-	assert.equal(p.has("m00003"), false, "the bash result alone is not protected");
+	assert.equal(p.has("m00003"), false, "the bash result alone is not itself protected");
 	const plan = planFold(entries, "m00001", "m00004", "s");
-	assert.equal(plan.ok, false);
-	if (!plan.ok) assert.match(plan.error, /protected m00002 \(compress exchange\)/);
+	assert.equal(plan.ok, true, "range folds around the burst instead of refusing whole");
+	if (plan.ok) {
+		assert.deepEqual(plan.refs, ["m00001"], "bash result partner-kept with its kept call entry — never orphaned");
+		assert.deepEqual(plan.draft.edits?.map((e) => e.target), [1]);
+	}
 });
 
 test("a result-only range start still hits the existing tool-split error, not the protected error", () => {
@@ -94,8 +102,8 @@ test("a duplicated toolCallId cannot hide a protected exchange behind an unprote
 	const entries = [user(1), call(2, "dup", "bash"), result(3, "dup", "bash", false), call(4, "dup", "compress"), result(5, "dup", "compress", false), user(6)];
 	assert.deepEqual([...protectedRefs(entries)].sort(), ["m00004", "m00005"], "only the compress occurrence is protected");
 	const plan = planFold(entries, "m00001", "m00005", "s");
-	assert.equal(plan.ok, false);
-	if (!plan.ok) assert.match(plan.error, /protected m00004 \(compress exchange\)/);
+	assert.equal(plan.ok, true, "CA2: folds the bash pair and first user entry, carves the compress pair");
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00001", "m00002", "m00003"]);
 	// Failed compress first, successful compress second, same id: second stays protected.
 	const seq = [user(1), call(2, "dup", "compress"), result(3, "dup", "compress", true), call(4, "dup", "compress"), result(5, "dup", "compress", false), user(6)];
 	assert.deepEqual([...protectedRefs(seq)].sort(), ["m00004", "m00005"]);
@@ -108,6 +116,119 @@ test("an orphan toolResult falls back to its own toolName", () => {
 	assert.equal(protectedRefs(errEntries).size, 0, "orphan failed compress result is not protected");
 	const ruleEntries = [user(1), result(2, "gone", "acp_rule", true)];
 	assert.deepEqual([...protectedRefs(ruleEntries)], ["m00002"], "orphan acp_rule result protected even on error");
+});
+
+test("CA1 aged compress: only the newest 3 compress exchanges stay protected; older ones fold", () => {
+	// 5 successful compress pairs separated by user entries: m00002/03, 05/06, 08/09, 11/12, 14/15
+	const entries: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 5; i++) {
+		entries.push(call(1 + i * 3 - 1, `c${i}`, "compress"), result(1 + i * 3, `c${i}`, "compress", false), user(1 + i * 3 + 1));
+	}
+	const p = protectedRefs(entries);
+	assert.deepEqual(
+		[...p].sort(),
+		["m00008", "m00009", "m00011", "m00012", "m00014", "m00015"],
+		"only the newest 3 pairs (c3-c5) are protected; c1/c2 aged out",
+	);
+	assert.equal(planFold(entries, "m00002", "m00003", "oldest pair").ok, true, "aged c1 pair folds");
+	assert.equal(planFold(entries, "m00005", "m00006", "second pair").ok, true, "aged c2 pair folds");
+	// Exactly 3 pairs: all still protected (CA2 carve makes a wider range fold around them,
+	// but the pairs themselves are protected refs).
+	const three = [user(1), call(2, "c1", "compress"), result(3, "c1", "compress", false), call(4, "c2", "compress"), result(5, "c2", "compress", false), call(6, "c3", "compress"), result(7, "c3", "compress", false)];
+	assert.equal(protectedRefs(three).size, 6, "exactly 3 compress pairs are all protected");
+	const four = [...three.slice(0, 7), call(8, "c4", "compress"), result(9, "c4", "compress", false)];
+	assert.equal(protectedRefs(four).size, 6, "4 pairs: oldest aged out, 3 newest remain");
+	assert.equal(protectedRefs(four).has("m00002"), false, "c1 call ref aged out at 4 pairs");
+});
+
+test("CA1 aging is outcome-blind: a failed compress consumes a newest-3 slot (upstream)", () => {
+	const entries = [
+		user(1),
+		call(2, "c1", "compress"), result(3, "c1", "compress", false),
+		call(4, "c2", "compress"), result(5, "c2", "compress", true),
+		call(6, "c3", "compress"), result(7, "c3", "compress", false),
+		call(8, "c4", "compress"), result(9, "c4", "compress", false),
+	];
+	const p = protectedRefs(entries);
+	assert.equal(p.has("m00002"), false, "c1 aged out even though c2 failed (failed still took a slot)");
+	assert.equal(p.has("m00004"), false, "failed c2 was never protected");
+	assert.deepEqual([...p].sort(), ["m00006", "m00007", "m00008", "m00009"], "only c3+c4 protected");
+});
+
+test("CA1 aging: a repeated toolCallId refreshes recency (distinct-id window)", () => {
+	const entries = [
+		user(1),
+		call(2, "dup", "compress"), result(3, "dup", "compress", false),
+		call(4, "ca", "compress"), result(5, "ca", "compress", false),
+		call(6, "cb", "compress"), result(7, "cb", "compress", false),
+		call(8, "cc", "compress"), result(9, "cc", "compress", false),
+		call(10, "dup", "compress"), result(11, "dup", "compress", false),
+	];
+	const p = protectedRefs(entries);
+	assert.equal(p.has("m00004"), false, "ca aged out: dup refresh pushed it out of the newest 3 distinct ids");
+	assert.ok(p.has("m00002") && p.has("m00010"), "both dup occurrences stay protected (id is recent)");
+	assert.equal(p.size, 8, "dup x2 + cb + cc protected");
+});
+
+test("CA1 aging: acp_rule never ages", () => {
+	const entries: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 4; i++) entries.push(call(1 + i * 2, `r${i}`, "acp_rule"), result(1 + i * 2 + 1, `r${i}`, "acp_rule", false));
+	assert.equal(protectedRefs(entries).size, 8, "all 4 acp_rule pairs stay protected");
+});
+
+test("CA1 aging: an aged compress in a burst entry no longer traps the sibling result", () => {
+	// Oldest compress (aged once 3 newer exist) shares its entry with a bash call.
+	const entries = [
+		user(1),
+		burst(2, [["b1", "bash"], ["old", "compress"]]), result(3, "b1", "bash", false), result(4, "old", "compress", false),
+		call(5, "c2", "compress"), result(6, "c2", "compress", false),
+		call(7, "c3", "compress"), result(8, "c3", "compress", false),
+		call(9, "c4", "compress"), result(10, "c4", "compress", false),
+	];
+	const p = protectedRefs(entries);
+	assert.equal(p.has("m00002"), false, "burst entry unprotected once its compress aged out");
+	assert.equal(p.has("m00003"), false, "bash result unprotected");
+	assert.equal(p.has("m00004"), false, "aged compress result unprotected");
+	assert.equal(planFold(entries, "m00002", "m00004", "burst").ok, true, "the whole aged burst folds");
+});
+
+test("CA2: a range with nothing foldable refuses, naming the protected ref", () => {
+	const entries = [user(1), call(2, "c1", "compress"), result(3, "c1", "compress", false), user(4)];
+	const plan = planFold(entries, "m00002", "m00003", "s");
+	assert.equal(plan.ok, false);
+	if (!plan.ok) {
+		assert.match(plan.error, /range m00002–m00003 has no foldable entries/);
+		assert.match(plan.error, /protected m00002 \(compress exchange\)/);
+		assert.match(plan.error, /cannot be folded/);
+	}
+});
+
+test("CA2: a range starting at a protected call folds from the first foldable entry after it", () => {
+	const entries = [user(1), call(2, "c1", "compress"), result(3, "c1", "compress", false), user(4), answer(5)];
+	const plan = planFold(entries, "m00002", "m00005", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) {
+		assert.deepEqual(plan.refs, ["m00004", "m00005"]);
+		const first = plan.draft.edits?.find((e) => e.action === "replace");
+		assert.equal(first?.target, 4, "summary anchors at the first folded entry, after the carved pair");
+	}
+});
+
+test("reviewer fix: an idless compress call pairs with its result by tool name (no orphaned kept result)", () => {
+	const idless = entry(2, [{ role: "assistant", content: [{ type: "toolCall", name: "compress", arguments: {} }], timestamp: 0 }]);
+	const entries = [user(1), idless, result(3, "x", "compress", false), user(4)];
+	const p = protectedRefs(entries);
+	assert.ok(p.has("m00002") && p.has("m00003"), "idless call and its result both protected");
+	const plan = planFold(entries, "m00001", "m00004", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00001", "m00004"], "pair carved together, never split");
+});
+
+test("reviewer fix: an entry sandwiched between a kept call/result pair is kept (summary never splits the pair)", () => {
+	const entries = [user(1), call(2, "c1", "compress"), user(3), result(4, "c1", "compress", false), user(5)];
+	const plan = planFold(entries, "m00002", "m00005", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00005"], "only the entry after the result folds");
 });
 
 async function setup() {
@@ -160,7 +281,7 @@ test("faux: a successful compress cannot be folded by a later compress; original
 	await h.send("THIRD-QUESTION-TEXT");
 	const t = await h.transcript();
 	assert.ok(t.includes("skipped m00001"), "the second compress reports the skipped range");
-	assert.ok(t.includes("includes protected m00004 (compress exchange)"), "the skip names the protected compress ref");
+	assert.ok(t.includes("is already folded or in this call"), "CA2: the skip is now the already-folded clash (the protected pair itself would carve)");
 	await h.send("FOURTH-QUESTION-TEXT");
 	const last = h.seen.at(-1)!.join("\n");
 	assert.ok(last.includes("SUMMARY-ONE"), "the first fold summary is still in view (not folded away by the second compress)");

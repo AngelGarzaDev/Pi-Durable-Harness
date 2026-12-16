@@ -81,6 +81,18 @@ export function activeFolds(messages: readonly Message[]): { first: string; last
 	return out;
 }
 
+/** Newest folded ranges listed in the per-request note (upstream BLOCK_MAP_MAX_SHOWN=8; older
+ *  ranges stay discoverable via their in-context summary markers and search_context). */
+export const FOLD_LIST_MAX_SHOWN = 8;
+
+/** The folded-range list text for the per-request note, capped at the newest ranges. */
+export function formatFoldList(folds: readonly { first: string; last: string }[]): string {
+	const shown = folds.length > FOLD_LIST_MAX_SHOWN ? folds.slice(-FOLD_LIST_MAX_SHOWN) : folds;
+	const older = folds.length - shown.length;
+	const list = shown.map((f) => `${f.first}–${f.last}`).join(", ");
+	return older > 0 ? `…+${older} older · ${list}` : list;
+}
+
 export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined) {
 	return [
 		hook(GenerationTask, {
@@ -94,7 +106,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				let foldOrNudge = false;
 				if (folds.length) {
 					foldOrNudge = true;
-					const list = folds.map((f) => `${f.first}–${f.last}`).join(", ");
+					const list = formatFoldList(folds);
 					parts.push(
 						`Folded ranges in this context: ${list}. If the user asks for the exact earlier wording, or you need a folded detail, call decompress with ref set to the first ref of that range before answering.`,
 					);
