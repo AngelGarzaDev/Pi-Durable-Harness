@@ -15,6 +15,10 @@ import { SecretStore, secretsFile } from "../src/secret-store.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const server = read("../src/server.ts");
+const handlersChat = read("../src/ws/handlers-chat.ts");
+const handlersSettings = read("../src/ws/handlers-settings.ts");
+const handlersFolders = read("../src/ws/handlers-folders.ts");
+const handlersSystem = read("../src/ws/handlers-system.ts");
 const bootstrap = read("../src/bootstrap.ts");
 const voiceChatsSrc = read("../src/voice-chats.ts");
 const harness = read("../src/harness.ts");
@@ -28,7 +32,9 @@ test("BUG-01: a delegate child is stored under the parent's effective folder; a 
 	assert.match(server, /chatFolders\[String\(id\)\] \?\? defaultFolderFor\(id\)/, "a chat with no folder-map entry falls back to its deterministic chat-<id> folder");
 	assert.match(server, /function knownFolders[\s\S]{0,400}isUnfiledFolderName/, "knownFolders excludes unfiled chat-<id> folders");
 	assert.match(server, /!isUnfiledFolderName\(f\) && !isReservedFolderName\(f\)/, "knownFolders excludes reserved names too");
-	assert.ok([...server.matchAll(/!chatUsesFolder\(folder\)/g)].length >= 6, "every folder-use guard goes through chatUsesFolder");
+	// PR2-4 flip: the six dialog guards moved to src/ws/handlers-folders.ts as
+	// !socket.chatUsesFolder(folder); count both receiver forms. Invariant unchanged.
+	assert.ok([...(server + handlersFolders).matchAll(/!(socket\.)?chatUsesFolder\(folder\)/g)].length >= 6, "every folder-use guard goes through chatUsesFolder");
 });
 
 test("BUG-05: the harness grant check uses the chat's effective folder, with no workspace-root fallback", () => {
@@ -36,17 +42,23 @@ test("BUG-05: the harness grant check uses the chat's effective folder, with no 
 });
 
 test("BUG-07: deleting a chat or a folder removes its schedules", () => {
-	assert.ok([...server.matchAll(/removeSchedulesFor\(/g)].length >= 3, "definition + chat delete + folder delete");
-	assert.match(server, /removeSchedulesFor\(new Set\(\[id\]\)\)/);
-	assert.match(server, /removeSchedulesFor\(new Set\(plan\.chatIds\)\)/);
+	// PR2-2 flip: chat delete moved to src/ws/handlers-chat.ts (socket.removeSchedulesFor).
+	// PR2-4 flip: folder delete moved to src/ws/handlers-folders.ts (socket.removeSchedulesFor);
+	// the definition stays in src/server.ts. Invariant unchanged.
+	assert.ok([...(server + handlersChat + handlersFolders).matchAll(/removeSchedulesFor\(/g)].length >= 3, "definition + chat delete + folder delete");
+	assert.match(handlersChat, /removeSchedulesFor\(new Set\(\[id\]\)\)/);
+	assert.match(handlersFolders, /removeSchedulesFor\(new Set\(plan\.chatIds\)\)/);
 });
 
 test("BUG-H (2026-12-15): chat delete and folder delete prune both per-chat maps; startup prunes after the chatActivity load", () => {
-	assert.ok([...server.matchAll(/pruneChatMapsFor\(ctx,/g)].length >= 2, "chat delete + folder delete call sites");
+	// PR2-2 flip: chat delete call site moved to src/ws/handlers-chat.ts (same call text).
+	// PR2-4 flip: folder delete call site moved to src/ws/handlers-folders.ts (same call text).
+	// Invariant unchanged.
+	assert.ok([...(server + handlersChat + handlersFolders).matchAll(/pruneChatMapsFor\(ctx,/g)].length >= 2, "chat delete + folder delete call sites");
 	// F5-2 flip: pruneChatMapsFor moved to src/bootstrap.ts as a ctx-parameterized export (body unchanged,
 	// unit-tested with a fake ctx in tests/bootstrap.test.ts); the delete-site pruning invariant is unchanged.
-	assert.match(server, /pruneChatMapsFor\(ctx, new Set\(\[String\(id\)\]\)\)/);
-	assert.match(server, /pruneChatMapsFor\(ctx, new Set\(plan\.chatIds\.map\(\(chatId\) => String\(chatId\)\)\)\)/);
+	assert.match(handlersChat, /pruneChatMapsFor\(ctx, new Set\(\[String\(id\)\]\)\)/);
+	assert.match(handlersFolders, /pruneChatMapsFor\(ctx, new Set\(plan\.chatIds\.map\(\(chatId\) => String\(chatId\)\)\)\)/);
 	assert.match(bootstrap, /export function pruneChatMapsFor\(ctx: OpenedAppContext, chatIds: Set<string>\): void/);
 	assert.match(bootstrap, /removeChatActivity\(chatActivity, chatIds\)/);
 	assert.match(bootstrap, /removeSubagentParents\(subagentParents, chatIds\)/);
@@ -83,8 +95,11 @@ test("BUG-10: one socket's messages are handled serially and stale watch callbac
 test("BUG-13: a missing provider stays undefined so callers can fall back", () => {
 	assert.match(server, /function providerOfMsg\(v: unknown\): string \| undefined/);
 	// F5-2 flip: the reviewer fallback reads ctx.settings directly (no local snapshot alias).
-	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(ctx\.settings\)/);
-	assert.equal([...server.matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
+	// PR2-3 flip: review/settings handlers moved to src/ws/handlers-settings.ts (socket. receivers);
+	// definition stays in src/server.ts. PR2-5 flip: auth-set/auth-clear moved to
+	// src/ws/handlers-system.ts (socket.providerOfMsg). Invariant unchanged.
+	assert.match(handlersSettings, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(ctx\.settings\)/);
+	assert.equal([...(server + handlersSettings + handlersSystem).matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
 });
 
 test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {
@@ -129,8 +144,10 @@ test("BUG-19: chatFolders and workspaceConfigs are loaded before openHarness run
 });
 
 test("BUG-20: forking a folderless chat shares the parent's chat-<id> folder instead of copying it", () => {
-	assert.match(server, /chatFolders\[String\(fork\.id\)\] = folderOf\(active\.id\)/, "the fork is recorded in its parent's effective folder");
+	// PR2-2 flip: fork moved to src/ws/handlers-chat.ts (ctx/socket receivers); same invariant.
+	assert.match(handlersChat, /chatFolders\[String\(fork\.id\)\] = socket\.folderOf\(socket\.active\.id\)/, "the fork is recorded in its parent's effective folder");
 	assert.doesNotMatch(server, /copyFolderOnRunner\(/, "no folder copy on the runner: the same files are already there");
+	assert.doesNotMatch(handlersChat, /copyFolderOnRunner\(/, "no folder copy on the runner: the same files are already there");
 });
 
 // BUG-21 pin amended deliberately (Report 3 bug 5): the old behaviour trusted X-Forwarded-For from ANY

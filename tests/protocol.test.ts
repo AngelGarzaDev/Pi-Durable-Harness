@@ -6,7 +6,7 @@
 // is covered by the WS suites.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
@@ -65,8 +65,13 @@ test("protocol: src/server.ts imports ClientMessage type-only and defines no loc
 	assert.ok(!/\bScheduleTiming\b/.test(server), "src/server.ts no longer needs the ScheduleTiming import");
 });
 
-test("protocol: server dispatch for build-status is unchanged (no client build handler)", () => {
-	assert.match(server, /msg\.type === "build-status"/);
+test("protocol: routed build-status reply is unchanged (no client build handler)", () => {
+	// PR2-5 flip (deliberate, same strength): build-status moved behind the router table;
+	// the {type:"build"} reply literal now lives in src/ws/handlers-system.ts. Invariant
+	// unchanged: the route key exists in the table and no client "build" handler was added.
+	assert.match(router, /"build-status": handleBuildStatus,/);
+	const handlersSystem = readFileSync(join(root, "src", "ws", "handlers-system.ts"), "utf8");
+	assert.match(handlersSystem, /\{ type: "build", id: socket\.buildId \}/);
 	assert.ok(!/msg\.type === "build"/.test(server), "no client handler for the server-reply build message was added");
 });
 
@@ -87,20 +92,29 @@ const protocolBlock = (anchor: string): string => {
 const typeDiscriminants = (text: string): string[] => [...text.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
 const sortedUnique = (values: string[]): string[] => [...new Set(values)].sort();
 
-// (a) Handled side: msg.type comparisons inside handleMessage in src/server.ts. The handler is
-// `const handleMessage = async (raw) => {...}` (src/server.ts:1436); slice to the socket
-// registration right after it (src/server.ts:2142) so no comparison outside the dispatch leaks in.
+// (a) Handled side: the quoted route keys in src/ws/router.ts ONLY. PR2-6 final flip
+// (deliberate, same strength): the legacy chain inside handleMessage is deleted and the
+// whole dispatch lives in dispatchWsMessage (src/ws/router.ts), so the handled set is
+// exactly the route keys, still exactly the 64 discriminants and still duplicate-free.
+// The old server-slice derivation is replaced by an assertion that no msg.type comparison
+// remains inside handleMessage, so a legacy branch cannot creep back uncounted. The
+// handler is `const handleMessage = async (raw) => ...`; slice to the socket registration
+// right after it so no comparison outside the dispatch leaks in.
 const handleStart = server.indexOf("const handleMessage = async");
 assert.ok(handleStart >= 0, "src/server.ts must define handleMessage as a const async arrow");
 const handleEnd = server.indexOf('socket.on("message"', handleStart);
 assert.ok(handleEnd > handleStart, "src/server.ts socket message registration must follow handleMessage");
 const handleBlock = server.slice(handleStart, handleEnd);
-const handledDiscriminants = [...handleBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]);
+assert.ok(!/msg\.type ===/.test(handleBlock), "no legacy msg.type comparisons remain in handleMessage; dispatch lives in src/ws/router.ts");
+const router = readFileSync(join(root, "src", "ws", "router.ts"), "utf8");
+const routeKeys = [...router.matchAll(/^\s*"([^"]+)":/gm)].map((m) => m[1]);
+const allHandledDiscriminants = [...routeKeys];
 
-test("protocol F3a: ClientMessage discriminants exactly match the msg.type values handleMessage handles", () => {
+test("protocol F3a: ClientMessage discriminants exactly match the router route keys", () => {
 	assert.equal(discriminants.length, 64, "expected 64 ClientMessage discriminants, got " + discriminants.length);
-	assert.equal(sortedUnique(handledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(handledDiscriminants)].join(", "));
-	assert.deepEqual(sortedUnique(handledDiscriminants), sortedUnique(discriminants));
+	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
+	assert.equal(sortedUnique(allHandledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
+	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
 });
 
 // ServerMessage discriminants: the union block PLUS "view" — ViewMessage is a member of the
@@ -108,14 +122,23 @@ test("protocol F3a: ClientMessage discriminants exactly match the msg.type value
 assert.deepEqual(typeDiscriminants(protocolBlock("export type ViewMessage")), ["view"], "ViewMessage discriminant must be exactly view");
 const serverMessageDiscriminants = [...typeDiscriminants(protocolBlock("export type ServerMessage")), "view"];
 
-// Producer side: every `type: "..."` literal in src/server.ts, minus the harness submission
-// payloads `conv.submit({ type: "input" | "continue" }, ...)` — those are pi harness payloads,
-// never socket wire messages, so they are not ServerMessage discriminants.
-const producerDiscriminants = typeDiscriminants(server).filter((d) => d !== "input" && d !== "continue");
+// Producer side: every `type: "..."` literal in src/server.ts PLUS src/ws/handlers-chat.ts,
+// minus the harness submission payloads `conv.submit({ type: "input" | "continue" }, ...)` —
+// those are pi harness payloads, never socket wire messages, so they are not ServerMessage
+// discriminants. PR2-2 flip (deliberate, same strength): the moved chat replies (error sends)
+// now live in the handlers, so the producer source is server.ts + handlers-chat.ts concatenated;
+// the exact-bijection assertion (35 unique, deep-equal sets) is unchanged.
+// PR2-3 flip (same strength): producer source extended to handlers-schedules.ts + handlers-settings.ts.
+// PR2-4 flip (same strength): producer source extended to handlers-folders.ts.
+// PR2-6 flip (same strength): the producer source is now src/server.ts plus EVERY
+// src/ws/*.ts file (handlers-*, router.ts, session.ts), read from the directory so a
+// new handler module can never be silently left out of the bijection.
+const wsSources = readdirSync(join(root, "src", "ws")).filter((f) => f.endsWith(".ts")).sort().map((f) => readFileSync(join(root, "src", "ws", f), "utf8"));
+const producerDiscriminants = typeDiscriminants(server + "\n" + wsSources.join("\n")).filter((d) => d !== "input" && d !== "continue");
 
-test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts (exact bijection)", () => {
+test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/*.ts (exact bijection)", () => {
 	assert.equal(sortedUnique(serverMessageDiscriminants).length, 35, "expected 35 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
-	assert.equal(sortedUnique(producerDiscriminants).length, 35, "producer literals in src/server.ts: " + [...new Set(producerDiscriminants)].join(", "));
+	assert.equal(sortedUnique(producerDiscriminants).length, 35, "producer literals in src/server.ts + src/ws/handlers-*.ts: " + [...new Set(producerDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
 });
 

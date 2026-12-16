@@ -10,8 +10,12 @@
 // reassignment). In-place-mutated maps/sets (titles, chatInstructions, hiddenChats,
 // chatFolders, workspaceConfigs, subagentParents, conversationIndex, chatActivity) are never
 // reassigned, so server.ts may alias those objects from ctx and keep reading them directly.
-// Runtime singletons (wss, server, registry, trackers, chatSockets, viewMetrics) are NOT here
-// (F5-3 territory) and stay module-scope in server.ts.
+// Runtime singletons (wss, server, registry, trackers, chatSockets, viewMetrics) live in
+// AppRuntime below (F5-3/PR2-1): constructed in server.ts and assembled into ctx.runtime
+// after the registry exists; constructions stay in server.ts, only storage moved.
+import type { Conversation, ConversationWatch } from "@earendil-works/pi-durable";
+import type { Server } from "node:http";
+import type { WebSocket, WebSocketServer } from "ws";
 import type { BillionContextSettings } from "./billion-context/settings.js";
 import type { ChatActivity } from "./chat-activity.js";
 import type { ChatFolders } from "./chat-folder.js";
@@ -31,10 +35,13 @@ import type { KeepGoingSettings } from "./keep-going-hook.js";
 import type { PortalStore } from "./portal.js";
 import type { ReviewSettings } from "./review.js";
 import type { ScheduleRecord } from "./schedule.js";
+import type { SharedChatWatchRegistry } from "./shared-chat-watch.js";
 import type { SubagentParents } from "./subagent-parents.js";
 import type { ThinkingSettings } from "./thinking.js";
 import type { createTurnLimitWatcher } from "./turn-limit.js";
+import type { ViewMetrics } from "./view-metrics.js";
 import type { VoiceClient } from "./voice.js";
+import type { WorkingTracker } from "./working-watch.js";
 import type { WorkspaceConfigs } from "./workspace-config.js";
 
 type OpenedHarness = Awaited<ReturnType<typeof openHarness>>;
@@ -89,3 +96,20 @@ export interface OpenedAppContext {
 	delegates: DelegateSettings;
 	conversationIndex: ConversationIndex;
 }
+
+/** F5-3 (PR2-1) runtime singletons: constructed in server.ts, assembled into ctx.runtime
+ * after the shared-chat-watch registry exists (before wss.on("connection")). Read
+ * ctx.runtime.* at fire/use time, never alias into a const (the locals in server.ts are
+ * the same objects; this is the canonical, handler-visible home). */
+export interface AppRuntime {
+	server: Server;
+	wss: WebSocketServer;
+	workingTracker: WorkingTracker;
+	sharedChatWatches: SharedChatWatchRegistry<ConversationWatch["value"], WebSocket>;
+	chatSockets: Map<string, Set<WebSocket>>;
+	viewMetrics: ViewMetrics;
+	watchConversations: Map<string, Conversation>;
+	fanoutStringifyMs: Map<string, number>;
+}
+
+export type AppContext = OpenedAppContext & { runtime: AppRuntime };

@@ -128,10 +128,12 @@ test("server: both view sends report the effective model with its inherited defa
 });
 
 test("server: fork copies the chat model beside chatInstructions, before applyChat(fork)", () => {
-	const copy = server.indexOf("chatModels.update(fork.id");
+	// PR2-2 flip: fork moved to src/ws/handlers-chat.ts (ctx/socket receivers); ordering invariant unchanged.
+	const handlersChat = readFileSync(join(import.meta.dirname, "..", "src", "ws", "handlers-chat.ts"), "utf8");
+	const copy = handlersChat.indexOf("chatModels.update(fork.id");
 	assert.ok(copy >= 0, "fork copies the chat model");
-	assert.ok(server.slice(0, copy).includes("chatModels.get(active.id)"), "the copy reads the parent chat's entry");
-	const applied = server.indexOf("await applyChat(fork, fork.id);");
+	assert.ok(handlersChat.slice(0, copy).includes("chatModels.get(socket.active.id)"), "the copy reads the parent chat's entry");
+	const applied = handlersChat.indexOf("await socket.applyChat(fork, fork.id);");
 	assert.ok(applied > copy, "the copy lands before applyChat(fork)");
 });
 

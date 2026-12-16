@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { audioUrlsNow, bootstrapPostHarness, bootstrapPreHarness, makeVoice, pruneChatMapsFor } from "./bootstrap.js";
-import type { OpenedAppContext } from "./app-context.js";
+import type { AppContext, AppRuntime, OpenedAppContext } from "./app-context.js";
 import { clampMaxContinues } from "./keep-going.js";
 import { latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
@@ -58,12 +58,13 @@ import { ANDROID_SERVER } from "./android.js";
 import { VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
 import { saveVoiceChats } from "./voice-chats.js";
 import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "./audio-settings.js";
-import { PortalConfigError } from "./portal-keys.js";
-import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
+import { LoginLimiter, SECURITY_HEADERS, originAllowed } from "./guard.js";
 import { checkTiming, dueFires, fireRequestId, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord } from "./schedule.js";
 import type { ClientMessage } from "../shared/protocol.js";
 // Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
+import { dispatchWsMessage, publicError } from "./ws/router.js";
+import type { WsSession } from "./ws/session.js";
 
 const config = loadConfig();
 // Arch F5-1 (src/bootstrap.ts): everything the harness closures can read during resume is
@@ -117,7 +118,7 @@ const folderRules = new FolderRules(
 	loadLegacyRules(config.dataDir),
 	(map) => saveLegacyRules(config.dataDir, map),
 );
-const ctx: OpenedAppContext = {
+const ctx: AppContext = {
 	config: pre.config,
 	accessToken: pre.accessToken,
 	backend: pre.backend,
@@ -160,6 +161,10 @@ const ctx: OpenedAppContext = {
 	billionContext: pre.billionContext,
 	delegates: pre.delegates,
 	conversationIndex: pre.conversationIndex,
+	// F5-3 placeholder: filled with the real runtime singletons right after the
+	// shared-chat-watch registry is constructed below (nothing reads ctx.runtime before
+	// then — WorkingTracker/registry ctors fire no callbacks; see the assignment site).
+	runtime: undefined as unknown as AppRuntime,
 };
 // In-place-mutated maps/objects (never reassigned) may alias the ctx fields, so existing read
 // sites keep reading the same live objects. The reassigned fields (settings, schedules,
@@ -440,18 +445,7 @@ function clientKey(req: import("node:http").IncomingMessage): string {
 	});
 }
 
-// Browser-facing error: the full error goes to the log under a reference id; the client sees only the id.
-/** Message for the browser. Config errors (PortalConfigError) are safe to show; anything else gets a generic reference. */
-function userMessage(error: unknown): string {
-	if (error instanceof PortalConfigError) return error.message;
-	return publicError(error);
-}
-
-function publicError(error: unknown): string {
-	const ref = errorRef();
-	console.error(`error ${ref}:`, error);
-	return `Something went wrong (ref ${ref}).`;
-}
+// userMessage/publicError moved verbatim to src/ws/errors.ts in Arch F PR2-6 (dispatch owns error mapping).
 
 async function readBody(req: import("node:http").IncomingMessage, limit = MAX_LOGIN_BODY): Promise<string> {
 	const chunks: Buffer[] = [];
@@ -1116,9 +1110,13 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 		console.error(`shared chat watch ${chatId} failed:`, error);
 	},
 });
+// F5-3 (PR2-1): assemble the runtime singletons into ctx now that every construction above
+// exists. Nothing fires before this line (both ctors store deps only; first callbacks need a
+// connection), and everything after reads ctx.runtime.* at fire/use time.
+ctx.runtime = { server, wss, workingTracker, sharedChatWatches, chatSockets, viewMetrics, watchConversations, fanoutStringifyMs };
 function broadcastSchedules(): void {
 	const payload = JSON.stringify(schedulesPayload());
-	for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
+	for (const client of ctx.runtime.wss.clients) if (client.readyState === client.OPEN) client.send(payload);
 }
 // Drops every schedule for the given chats (BUG-07): a deleted/hidden chat's schedules must not keep
 // firing (the tick submits into the hidden chat and spends tokens nobody sees). Persists + notifies.
@@ -1263,707 +1261,67 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
 	};
 
-	const handleMessage = async (raw: unknown) => {
-		let msg: ClientMessage;
-		try {
-			msg = JSON.parse(String(raw)) as ClientMessage;
-		} catch {
-			return send({ type: "error", message: "bad json" });
-		}
-		try {
-			if (msg.type === "submit" && typeof msg.content === "string" && msg.content.trim()) {
-				// steer: joins the running answer after the current tool step. followUp (default): waits for the answer to finish.
-				const whenBusy = msg.whenBusy === "steer" ? "steer" : "followUp";
-				// The folder's AGENTS.md is read again first, so an edit reaches this answer. A read error keeps the last rules.
-				const folder = folderOf(active.id);
-				if (folder) {
-					const refreshed = await folderRules.refresh(folder);
-					if (refreshed.error) send({ type: "error", message: refreshed.error });
-					if (refreshed.changed) await applyChat(active, active.id);
-				}
-				watchTurnLimit(active, await active.submit({ type: "input", content: msg.content, whenBusy }, context));
-				explicitStops.clear(active.id);
-				stampActivity(active.id);
-				const key = String(active.id);
-				if (!titles[key] || titles[key] === "Chat") {
-					titles[key] = titleFrom(msg.content);
-					saveTitles(config.dataDir, titles, backend);
-				}
-				send(await chatList());
-			} else if (msg.type === "queued-delete") {
-				// Withdraw one queued steer/follow-up so it never joins the run. Only an id still queued in the
-				// chat open on this socket can be deleted (the answer/push pattern), and the withdrawal is scoped
-				// to that chat, so a stale or foreign id can never withdraw another chat's message. An id that
-				// landed between the card rendering and the click is a quiet no-op: the next view shows the
-				// message in the transcript instead. Removal is server-side only; the watch view drops the card.
-				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be deleted." });
-				const open = queuedMessages(currentDocs());
-				if (!open.some((q) => q.id === msg.id)) return;
-				await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
-			} else if (msg.type === "queued-steer-now") {
-				// Steer one queued message now (Card 3C, D1: no native promote, so withdraw + resubmit). Only an id
-				// still queued in the chat open on this socket can be steered now, and the withdrawal is scoped to
-				// that chat, so a stale or foreign id can never touch another chat's message. An id that already
-				// landed between the card rendering and the click is a quiet no-op, exactly like queued-delete.
-				// The resubmitted payload is the full server-side queued text looked up by id below — never the
-				// client card preview, which is truncated to 280 chars and would lose the tail of the message.
-				// Abort-first ordering: the original submission is withdrawn first and the text is resubmitted
-				// only when that withdrawal reports "aborted"; "settled"/"not_found" means it already landed (or
-				// never existed here), and resubmitting then would deliver it twice. If the resubmit itself
-				// throws after a successful abort, the full server-side text is sent back in the error's
-				// restoreText so the browser restores it in the composer (Card 2D, bug 12) rather than
-				// losing it. Unlike the submit handler above, there is deliberately
-				// no folder-rules refresh or title side effect here: the payload is an existing queued user
-				// message already admitted to this chat, not new user text typed at the composer.
-				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be steered now." });
-				const text = queuedSteerNowText(queuedMessages(currentDocs()), msg.id);
-				if (text === null) return;
-				const result = await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
-				if (result !== "aborted") return;
-				try {
-					watchTurnLimit(active, await active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
-					explicitStops.clear(active.id);
-				} catch {
-					return send({ type: "error", message: "Steer now could not be sent — your message has been restored in the composer below.", restoreText: text });
-				}
-			} else if (msg.type === "queued-deliver-now") {
-				// Deliver a delegate report held behind an explicit Stop (bug E). Chat-scoped like
-				// queued-delete: only the chat open on this socket, and only a still-held delegate
-				// report re-checked server-side — a stale click (already cleared/delivered, or nothing
-				// held) is a quiet no-op. The marker is cleared BEFORE the submit; a busy-reject race
-				// is harmless (the next user submit clears anyway, and repeat clicks fail the re-check).
-				// Whole-inbox delivery via a continue, exactly like the stranded drain.
-				if (!(explicitStops.isStopped(active.id) && queuedMessages(currentDocs()).some((q) => q.delegateReport))) return;
-				explicitStops.clear(active.id);
-				try {
-					watchTurnLimit(active, await active.submit({ type: "continue" }, context));
-				} catch {
-					// Busy-reject race: a run already started; it will place the held items itself.
-				}
-			} else if (msg.type === "abort") {
-				explicitStops.set(active.id);
-				await active.abort(context);
-			} else if (msg.type === "fork") {
-				// Branch: a new chat with the history up to and including entryId, then switch to it.
-				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
-				conversationIndex.add({ id: fork.id, parentId: active.id, taskOwned: false });
-				stampActivity(fork.id);
-				titles[String(fork.id)] = `Branch of ${titles[String(active.id)] ?? "Main chat"}`.slice(0, 80);
-				saveTitles(config.dataDir, titles, backend);
-				if (chatInstructions[String(active.id)] !== undefined) {
-					chatInstructions[String(fork.id)] = chatInstructions[String(active.id)];
-					saveChatInstructions(config.dataDir, chatInstructions, backend);
-				}
-				const parentChatModel = chatModels.get(active.id);
-				if (parentChatModel) chatModels.update(fork.id, parentChatModel);
-				// The fork shares its parent chat's folder (a folderless parent's deterministic chat-<id>
-				// folder included): no folder copy, the same files are already there.
-				chatFolders[String(fork.id)] = folderOf(active.id);
-				saveChatFolders(config.dataDir, chatFolders, backend);
-				await applyChat(fork, fork.id);
-				await openChat(fork);
-				send(await chatList());
-			} else if (msg.type === "new") {
-				// Optional folder under /workspace: created on the runner first, so a failure leaves no chat behind.
-				const folder = typeof msg.folder === "string" ? msg.folder.trim() : "";
-				if (folder) {
-					const problem = checkFolderName(folder);
-					if (problem) return send({ type: "error", message: problem });
-					if (!(await makeFolder(folder))) return send({ type: "error", message: "Could not create that folder on the runner." });
-				}
-				// A folder's AGENTS.md is read before the chat exists, so a refusal leaves no chat behind.
-				// A folder with no AGENTS.md gets one that names the workspace location (an existing file is left alone).
-				if (folder) {
-					// Old workspace text (legacy) moves into AGENTS.md inside refresh, so the autofill only runs without it.
-					if (folderRules.legacyText(folder) === undefined && !(await ensureAgentsFile(folder))) return send({ type: "error", message: "Could not create AGENTS.md in that folder on the runner." });
-					const problem = await refreshFolder(folder);
-					if (problem) return send({ type: "error", message: problem });
-				}
-				// A new folder starts with no MCP servers on. Existing folders keep their settings.
-				if (folder && !Object.values(chatFolders).includes(folder) && !workspaceConfigs[folder]) {
-					workspaceConfigs[folder] = { enabledMcp: [] };
-					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				}
-				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
-				conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
-				stampActivity(conv.id);
-				titles[String(conv.id)] = "Chat";
-				saveTitles(config.dataDir, titles, backend);
-				if (folder) {
-					chatFolders[String(conv.id)] = folder;
-					saveChatFolders(config.dataDir, chatFolders, backend);
-				} else {
-					// Blank folder: the chat gets its own deterministic chat-<id> folder (no workspace
-					// config entry for it). Creation is best effort, as it was for folderless chats before: log and continue.
-					const f = defaultFolderFor(conv.id);
-					chatFolders[String(conv.id)] = f;
-					saveChatFolders(config.dataDir, chatFolders, backend);
-					if (!(await makeFolder(f))) console.error(`runner: could not create folder ${f} for chat ${String(conv.id)}`);
-					if (!(await ensureAgentsFile(f))) console.error(`runner: could not create AGENTS.md in folder ${f} for chat ${String(conv.id)}`);
-				}
-				await applyChat(conv, conv.id);
-				await openChat(conv);
-				send(await chatList());
-			} else if (msg.type === "open") {
-				const conv = await harness.conversation(msg.conversationId as unknown as ConversationId, context);
-				if (!conv) return send({ type: "error", message: "Chat not found." });
-				await openChat(conv);
-				send(await chatList());
-			} else if (msg.type === "delete") {
-				// Hides a chat from the sidebar. History stays in storage. The socket moves to another visible chat,
-				// or a new one is created when none is left.
-				const id = String(msg.conversationId);
-				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
-				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
-				hiddenChats.add(id);
-				saveHiddenChats(config.dataDir, hiddenChats, backend);
-				// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.
-				removeSchedulesFor(new Set([id]));
-				pruneChatMapsFor(ctx, new Set([String(id)]));
-				if (String(active.id) === id) {
-					// Index query with the old scan predicate preserved exactly: every indexed chat
-					// (task-owned children included) except hidden ones, numeric ascending. The
-					// just-deleted chat is already hidden and tombstoned out of the index above.
-					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
-					const next = nextVisibleChat(visible, id);
-					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) {
-						// The chosen fallback came from the index itself; re-add its own record
-						// (idempotent) rather than guessed defaults, which could clobber its
-						// fork parent or task-owned flag.
-						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
-						if (chosen) conversationIndex.add(chosen);
-						await openChat(target);
-					} else {
-						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
-						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
-						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles, backend);
-						await applyChat(conv, conv.id);
-						await openChat(conv);
-					}
-				}
-				send(await chatList());
-			} else if (msg.type === "list") {
-				send(await chatList());
-			} else if (msg.type === "schedules") {
-				send(schedulesPayload());
-			} else if (msg.type === "schedule-add") {
-				const content = typeof msg.content === "string" ? msg.content.trim() : "";
-				if (!content) return send({ type: "error", message: "Schedule prompt must not be empty." });
-				const problem = msg.timing ? checkTiming(msg.timing) : "Schedule timing is missing.";
-				if (problem) return send({ type: "error", message: problem });
-				const chatId = msg.chatId !== undefined ? String(msg.chatId) : String(active.id);
-				const conv = await harness.conversation(chatId as unknown as ConversationId, context);
-				if (!conv) return send({ type: "error", message: "Chat not found." });
-				const now = Date.now();
-				const rec = makeSchedule({ id: newScheduleId(now), title: typeof msg.title === "string" && msg.title.trim() ? msg.title.trim().slice(0, 80) : titleFrom(content), chatId, content, timing: msg.timing }, now);
-				ctx.schedules.push(rec);
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "schedule-delete") {
-				ctx.schedules = ctx.schedules.filter((r) => r.id !== msg.id);
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "schedule-toggle") {
-				const rec = ctx.schedules.find((r) => r.id === msg.id);
-				if (!rec) return send({ type: "error", message: "Schedule not found." });
-				rec.paused = !rec.paused;
-				// Resuming skips stale occurrences: the next run is the first one after now.
-				if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "schedule-run") {
-				const rec = ctx.schedules.find((r) => r.id === msg.id);
-				if (!rec) return send({ type: "error", message: "Schedule not found." });
-				rec.lastOutcome = await submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
-				rec.lastRunAt = Date.now();
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "settings") {
-				// A missing provider keeps the historical anthropic default (only the review handler falls
-				// back to the saved reviewer provider, BUG-13); an unrecognised one is refused.
-				const provider = providerOfMsg(msg.provider) ?? "anthropic";
-				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-				const info = modelInfo(models, String(msg.modelId), provider);
-				if (!info) return send({ type: "error", message: "Unknown model." });
-				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
-				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}) };
-				const problem = checkSettings(next, info);
-				if (problem) return send({ type: "error", message: problem });
-				await applyToAll(next);
-				saveSettings(config.dataDir, next);
-				ctx.settings = next;
-				send(settingsPayload());
-			} else if (msg.type === "git-remote") {
-				// The push target. Saved with the other settings; changing it needs no re-entry of the app token (it is not a secret).
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the git remote"));
-				const checked = checkRemoteUrl(msg.url);
-				if (!checked.ok) return send({ type: "error", message: checked.error });
-				saveGitRemote(config.dataDir, checked.url);
-				send(settingsPayload());
-			} else if (msg.type === "chat-instructions") {
-				// Extra instructions for this chat only. Applied from its next request.
-				const problem = checkChatInstructions(msg.text);
-				if (problem) return send({ type: "error", message: problem });
-				const text = (msg.text as string).trim();
-				const key = String(active.id);
-				if (text) chatInstructions[key] = text;
-				else delete chatInstructions[key];
-				saveChatInstructions(config.dataDir, chatInstructions, backend);
-				await applyChat(active, active.id);
-				send({ type: "chat-instructions", conversationId: active.id, instructions: text });
-			} else if (msg.type === "workspace-agents-get") {
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const read = await readAgents(folder);
-				if ("error" in read) return send({ type: "error", message: read.error });
-				// Without AGENTS.md, a folder that still has old workspace text shows that text (it moves over on save).
-				send({ type: "workspace-agents", folder, found: read.found, text: read.found ? read.text : (folderRules.legacyText(folder) ?? "") });
-			} else if (msg.type === "workspace-agents-save") {
-				// Writes the folder's AGENTS.md on the runner. Every chat in the folder gets the new rules now.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const text = typeof msg.text === "string" ? msg.text : undefined;
-				if (text === undefined) return send({ type: "error", message: "AGENTS.md must be text." });
-				if (!(await writeAgents(folder, text))) return send({ type: "error", message: "The runner refused to write AGENTS.md." });
-				folderRules.set(folder, text);
-				folderRules.forgetLegacy(folder);
-				await applyFolder(folder);
-				send({ type: "workspace-agents", folder, found: true, text });
-			} else if (msg.type === "api-keys-get") {
-				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
-			} else if (msg.type === "api-key-create") {
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("create a Home Assistant voice key"));
-				const problem = checkLabel(msg.label);
-				if (problem) return send({ type: "api-key-error", message: problem });
-				const created = createApiKey(config.dataDir, msg.label);
-				send({ type: "api-key-created", key: created.key, record: { id: created.record.id, label: created.record.label, createdAt: created.record.createdAt } });
-				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
-			} else if (msg.type === "api-key-revoke") {
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("revoke a Home Assistant voice key"));
-				if (!revokeApiKey(config.dataDir, String(msg.id))) return send({ type: "api-key-error", message: "No key with that id." });
-				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
-			} else if (msg.type === "workspace-get") {
-				// Read-only: config, effective values and MCP servers for the dialog. Rules are read with workspace-agents-get.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				send(await workspaceReply(folder));
-			} else if (msg.type === "folder-order") {
-				// Drag reorder: save the whole visible folder order (only folders a chat actually uses,
-				// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
-				// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
-				const used = new Set(chatRows().map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
-				ctx.folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				send(await chatList());
-			} else if (msg.type === "folder-pin" || msg.type === "folder-move") {
-				// Sidebar pins. The folder must be one a chat uses; that includes Unfiled chat-<id>
-				// folders (pinned by their real name, labelled "Unfiled" in the sidebar), which
-				// chatUsesFolder/knownFolders deliberately excludes as workspace-dialog targets.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const used = new Set(chatRows().map((c) => c.folder));
-				if (!folder || !used.has(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				if (msg.type === "folder-pin") ctx.folderPins = pinnedSet(ctx.folderPins, folder, msg.pinned === true);
-				else if (ctx.folderPins.includes(folder)) ctx.folderPins = pinnedMove(ctx.folderPins, folder, msg.dir === -1 ? -1 : 1);
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				send(await chatList());
-			} else if (msg.type === "workspace-config") {
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const checked = checkWorkspaceConfig(msg.config, ctx.settings, (m, prov) => modelInfo(models, m, prov));
-				if ("error" in checked) return send({ type: "error", message: checked.error });
-				// Changing "Pushes without asking" needs the app token window, like the per-chat toggle: a locked save
-				// that changes it is refused whole (nothing saved) and the dialog is resent so the box reverts. An
-				// absent field (older clients, partial saves) reads as off and is not gated: turning off is safe.
-				const pushNow = checked.config.pushWithoutAsking === true;
-				const pushChanged = "pushWithoutAsking" in checked.config && pushNow !== (workspaceConfigs[folder]?.pushWithoutAsking === true);
-				if (pushChanged && !isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
-					send(await workspaceReply(folder));
-					return send(reauthRefusal("change folder push permissions"));
-				}
-				if (Object.keys(checked.config).length > 0) workspaceConfigs[folder] = checked.config;
-				else delete workspaceConfigs[folder];
-				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				if (pushChanged) {
-					auditSecret(config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${pushNow ? "on" : "off"} for folder ${folder} (folder settings)` });
-					broadcastPushAllow(folder, pushNow);
-				}
-				await applyFolder(folder);
-				send(await workspaceReply(folder));
-			} else if (msg.type === "folder-delete") {
-				// Deletes a workspace folder: files on the runner first, then chats hidden and settings dropped (src/folder-delete.ts).
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const problem = checkFolderName(folder);
-				if (problem) return send({ type: "error", message: problem });
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal("delete a folder"));
-				}
-				if (!(await deleteFolderOnRunner(folder))) return send({ type: "error", message: "Could not delete that folder on the runner." });
-				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(config.dataDir), voiceChats: ctx.voiceChats });
-				for (const id of plan.chatIds) { hiddenChats.add(id); }
-				saveHiddenChats(config.dataDir, hiddenChats, backend);
-				delete workspaceConfigs[folder];
-				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				ctx.folderPins = plan.folderPins;
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
-				delete ctx.voiceChats[folder];
-				saveVoiceChats(config.dataDir, ctx.voiceChats, backend);
-				removeSchedulesFor(new Set(plan.chatIds));
-				pruneChatMapsFor(ctx, new Set(plan.chatIds.map((chatId) => String(chatId))));
-				folderRules.set(folder, "");
-				folderRules.forgetLegacy(folder);
-				auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
-				if (plan.chatIds.includes(String(active.id))) {
-					// Same index query/predicate as the chat-delete fallback above (task-owned
-					// included, hidden excluded, ascending); folder chats are hidden+tombstoned already.
-					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
-					const next = nextVisibleChat(visible, String(active.id));
-					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) {
-						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
-						if (chosen) conversationIndex.add(chosen);
-						await openChat(target);
-					} else {
-						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
-						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
-						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles, backend);
-						await applyChat(conv, conv.id);
-						await openChat(conv);
-					}
-				}
-				send({ type: "folder-deleted", folder });
-				send(await chatList());
-			} else if (msg.type === "folder-rename") {
-				// Renames a workspace folder: the directory moves on the runner first, then every saved setting
-				// follows to the new name (src/folder-rename.ts). Chats keep ids, history and grants. No re-auth:
-				// unlike delete this is reversible by renaming back.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const newFolder = typeof msg.newFolder === "string" ? msg.newFolder.trim() : "";
-				const problem = checkFolderName(folder) ?? checkFolderName(newFolder);
-				if (problem) return send({ type: "error", message: problem });
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				if (newFolder === folder) return send({ type: "error", message: "The new name is the same as the current name." });
-				if (Object.values(chatFolders).includes(newFolder)) return send({ type: "error", message: "Another chat already uses that folder name." });
-				if (!(await renameFolderOnRunner(folder, newFolder))) return send({ type: "error", message: "Could not rename that folder on the runner. The new name may already exist there." });
-				const plan = planFolderRename({ folder, newFolder, chatFolders, workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(config.dataDir), voiceChats: ctx.voiceChats });
-				for (const id of plan.chatIds) chatFolders[id] = newFolder;
-				saveChatFolders(config.dataDir, chatFolders, backend);
-				delete workspaceConfigs[folder];
-				if (plan.workspaceConfigs[newFolder] !== undefined) workspaceConfigs[newFolder] = plan.workspaceConfigs[newFolder];
-				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				ctx.folderPins = plan.folderPins;
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
-				ctx.voiceChats = plan.voiceChats;
-				saveVoiceChats(config.dataDir, ctx.voiceChats, backend);
-				folderRules.renameFolder(folder, newFolder);
-				await applyFolder(newFolder);
-				send({ type: "folder-renamed", folder, newFolder });
-				send(await chatList());
-			} else if (msg.type === "review") {
-				// Answer review for this chat only. Takes effect on the next answer.
-				const patch: { on?: boolean; reviewerModel?: string | null; reviewerProvider?: string | null } = {};
-				if (msg.on !== undefined) patch.on = msg.on === true;
-				if (msg.reviewerModel !== undefined) {
-					const id = String(msg.reviewerModel);
-					const rProvider = providerOfMsg(msg.reviewerProvider) ?? providerOf(ctx.settings);
-					if (rProvider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-					if (id !== "" && !modelInfo(models, id, rProvider)) return send({ type: "error", message: "Unknown reviewer model." });
-					patch.reviewerModel = id === "" ? null : id;
-					patch.reviewerProvider = id === "" ? null : rProvider;
-				}
-				send({ type: "review", conversationId: active.id, ...reviews.update(active.id, patch) });
-			} else if (msg.type === "billioncontext") {
-				// Per chat. Folding off gives the chat Pi Durable's compaction back (applySettings); takes effect on the next request.
-				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Billion-context switch needs on: true or false." });
-				const on = billionContext.update(active.id, msg.on);
-				await applyChat(active, active.id);
-				send({ type: "billioncontext", conversationId: active.id, on });
-			} else if (msg.type === "delegates") {
-				// Per chat, on by default: a delegate call costs a full child run on top of the parent's (applyChat applies it).
-				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Delegates switch needs on: true or false." });
-				const on = delegates.update(active.id, msg.on);
-				await applyChat(active, active.id);
-				send({ type: "delegates", conversationId: active.id, on });
-			} else if (msg.type === "chatmodel") {
-				// Per chat. Empty/missing/non-string modelId clears the override (inherit workspace/global);
-				// an unknown provider/model is refused and nothing is saved. Takes effect on the next request.
-				if (typeof msg.modelId !== "string" || msg.modelId === "") {
-					chatModels.update(active.id, null);
-				} else {
-					const modelId = msg.modelId;
-					const provider = providerOfMsg(msg.provider) ?? providerOf(ctx.settings);
-					if (provider === "__invalid__" || !modelInfo(models, modelId, provider)) return send({ type: "error", message: "Unknown model." });
-					chatModels.update(active.id, { provider, modelId });
-				}
-				await applyChat(active, active.id);
-				send({ type: "chatmodel", conversationId: active.id, model: modelPayloadFor(active.id, settingsFor(active.id)) });
-			} else if (msg.type === "thinking") {
-				// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
-				const raw = msg.level;
-				if (raw !== undefined && raw !== null && raw !== "" && !isThinkingLevel(raw)) return send({ type: "error", message: "Unknown thinking level." });
-				const level = thinking.update(active.id, isThinkingLevel(raw) ? raw : null);
-				await applyChat(active, active.id);
-				send({ type: "thinking", conversationId: active.id, level, global: settingsFor(active.id).thinkingLevel ?? "off" });
-						} else if (msg.type === "keepgoing") {
-				// Per chat. Takes effect on the next answer (the instructions change with the switch).
-				const patch: { on?: boolean; maxContinues?: number | null } = {};
-				if (msg.on !== undefined) patch.on = msg.on === true;
-				if (msg.maxContinues !== undefined) patch.maxContinues = msg.maxContinues === null ? null : clampMaxContinues(msg.maxContinues);
-				const next = keepGoing.update(active.id, patch);
-				await applyChat(active, active.id);
-				send({ type: "keepgoing", conversationId: active.id, ...next });
-			} else if (msg.type === "answer") {
-				// Only a question that is open in the chat on this socket can be answered. The answer goes to the parked tool call.
-				const open = pendingQuestions(currentDocs());
-				const question = open.find((q) => q.taskId === msg.taskId && q.key === msg.key);
-				if (!question) return send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That question is no longer open." });
-				const checked = checkAnswer(msg.text);
-				if (!checked.ok) return send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: checked.error });
-				const result = await harness.signal(msg.taskId as unknown as TaskId, AnswerSignal, msg.key, { text: checked.text }, context);
-				if (result === "delivered") send({ type: "answer-result", ok: true, taskId: msg.taskId, key: msg.key });
-				else send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The question was already answered or has closed." });
-			} else if (msg.type === "delegate-cancel") {
-				// Cancel a running subagent shown in the open chat: a foreground parked delegate is
-				// signalled on its tool task; otherwise fall back to the background anchor by child id.
-				if (!Number.isInteger(msg.conversationId) || msg.conversationId <= 0) return send({ type: "delegate-cancel-result", ok: false, conversationId: msg.conversationId });
-				const row = runningSubagents(currentDocs()).find((s) => Number(s.conversationId) === msg.conversationId);
-				if (row) {
-					const result = await harness.signal(row.taskId as unknown as TaskId, DelegateCancelledSignal, foregroundCancelKey(row.taskId), { runId: foregroundCancelKey(row.taskId) }, context);
-					return send({ type: "delegate-cancel-result", ok: result === "delivered" || result === "duplicate", conversationId: msg.conversationId });
-				}
-				const outcome = await requestDelegateCancel({ conversationId: active.id, commit: (change, ctx) => active.commit(change, ctx) }, context, { conversationId: msg.conversationId });
-				send({ type: "delegate-cancel-result", ok: outcome.outcome === "cancelling", conversationId: msg.conversationId });
-			} else if (msg.type === "push-decide") {
-				// Only a push that is waiting for approval in this chat can be decided. The app pushes; the runner never does.
-				const open = pendingPushes(currentDocs());
-				const push = open.find((p) => p.taskId === msg.taskId && p.key === msg.key);
-				if (!push) return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That push is no longer waiting for approval." });
-				// Allow always turns on this folder's setting (every chat in the folder inherits it). It is saved only with an approval, needs the app token window,
-				// and is audited. A rejection never turns it on.
-				// Allow always never covers main: pushes to main always get a card.
-				const approve = msg.approve === true;
-				const requested = msg.allowAlways === true;
-				// Refusal check: would this decision grant (if delivered) and is the app token window open?
-				if (grantAfterDecision(push, approve, requested, true) && !isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
-					return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "Enter the app token again to allow pushes always." });
-				}
-				const result = await harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve }, context);
-				// The grant is saved only after the decision is delivered, so a stale card cannot turn it on.
-				const allowAlways = grantAfterDecision(push, approve, requested, result === "delivered");
-				if (allowAlways) {
-					const folder = effectiveFolderOf(active.id);
-					setFolderPushAllow(folder, true);
-					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for folder ${folder} (chat ${active.id}), branch ${push.branch}` });
-					broadcastPushAllow(folder, true);
-				}
-				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve, allowAlways });
-				else send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
-			} else if (msg.type === "push-allow-set") {
-				// The folder's Allow always setting for the open chat's folder (every chat in the folder inherits it),
-				// changed from the chat. Needs the app token window, like secret changes.
-				const on = msg.on === true;
-				const folder = effectiveFolderOf(active.id);
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
-					// Resend the real state so the checkbox goes back to what is saved.
-					broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on: pushAllowState(active.id) });
-					return send(reauthRefusal("change push permissions"));
-				}
-				setFolderPushAllow(folder, on);
-				// A legacy per-chat entry for this chat (not yet migrated) would keep it on; drop it so off really is off.
-				if (!on && isAllowed(loadAllowances(config.dataDir), String(active.id))) saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), false));
-				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for folder ${folder} (chat ${active.id})` });
-				broadcastPushAllow(folder, on);
-			} else if (msg.type === "build-status") {
-				send({ type: "build", id: BUILD_ID });
-			} else if (msg.type === "auth-status") {
-				send(await authPayload());
-			} else if (msg.type === "auth-set") {
-				const provider = providerOfMsg(msg.provider) ?? "anthropic";
-				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal(`change the ${provider} key`));
-				}
-				const key = typeof msg.key === "string" ? msg.key.trim() : "";
-				const problem = checkProviderKeyFormat(provider, key);
-				if (problem) return send({ type: "error", message: problem });
-				// D4: a browser-entered key is only stored encrypted (the mandatory secret store).
-				await setProviderKey(models, provider, key);
-				auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "ok" });
-				send(await authPayload());
-			} else if (msg.type === "auth-clear") {
-				const provider = providerOfMsg(msg.provider) ?? "anthropic";
-				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "remove", name: secretName, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal(`remove the ${provider} key`));
-				}
-				await clearProviderKey(models, provider);
-				auditSecret(config.dataDir, { action: "remove", name: secretName, outcome: "ok" });
-				send(await authPayload());
-			} else if (msg.type === "secrets-list") {
-				send(secretsReply());
-			} else if (msg.type === "secrets-reauth") {
-				// Same per-address limit as the login form, so the app token cannot be guessed over the socket.
-				const wait = reauthLimiter.begin(clientKey(req));
-				if (wait > 0) return send({ type: "error", message: `Too many tries. Wait ${wait} seconds and try again.` });
-				const given = typeof msg.token === "string" ? msg.token.trim() : "";
-				if (!tokenMatches(given, accessToken)) {
-					auditSecret(config.dataDir, { action: "reauth", outcome: "refused" });
-					return send({ type: "error", message: "That is not the app token." });
-				}
-				reauthAt = Date.now();
-				reauthLimiter.succeeded(clientKey(req));
-				auditSecret(config.dataDir, { action: "reauth", outcome: "ok" });
-				send(secretsReply());
-			} else if (msg.type === "secrets-set" || msg.type === "secrets-remove") {
-				const name = typeof msg.name === "string" ? msg.name : "";
-				if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return send({ type: "error", message: "A provider key is changed in its provider key section, not here." });
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "refused", detail: "not re-authenticated" });
-					return send({ type: "error", message: "Enter the app token again to change secrets." });
-				}
-				try {
-					if (msg.type === "secrets-set") secretStore.set(name, typeof msg.value === "string" ? msg.value : "");
-					else if (!secretStore.remove(name)) return send({ type: "error", message: "No secret with that name." });
-					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "ok" });
-				} catch (error) {
-					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "refused", detail: error instanceof Error ? error.message : "error" });
-					return send({ type: "error", message: error instanceof Error ? error.message : "Could not save the secret." });
-				}
-				send(secretsReply());
-			} else if (msg.type === "secret-grant") {
-				// Per-folder access to a secret. Needs the same re-authentication as changing secrets; GitHub token only for now.
-				const name = typeof msg.name === "string" ? msg.name : "";
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const on = msg.on === true;
-				if (name !== GITHUB_TOKEN_SECRET) return send({ type: "error", message: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
-				if (on && !secretStore.list().some((x) => x.name === name)) return send({ type: "error", message: `Save ${name} in Secrets before granting it to a folder.` });
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
-					return send({ type: "error", message: "Enter the app token again to change secrets." });
-				}
-				if (folder === "") {
-					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "workspace-root grant refused" });
-					return send({ type: "error", message: "Secrets are granted per folder; there is no workspace-wide grant." });
-				}
-				const problem = checkFolderName(folder);
-				if (problem) return send({ type: "error", message: problem });
-				saveGrants(config.dataDir, withGrant(loadGrants(config.dataDir), folder, name, on));
-				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: `folder ${folder}` });
-				send(secretsReply());
-				send(await chatList());
-			} else if (msg.type === "portal-status") {
-				send(await portalReply(isReauthed(reauthAt, Date.now())));
-			} else if (msg.type === "portal-keygen" || msg.type === "portal-host-add" || msg.type === "portal-host-remove") {
-				if (!isReauthed(reauthAt, Date.now())) return send({ type: "error", message: "Enter the app token again to change remote access." });
-				try {
-					if (msg.type === "portal-keygen") {
-						const made = await portalStore.keygen(msg.replace === true);
-						auditPortal(config.dataDir, { action: "keygen", replaced: msg.replace === true, fingerprint: made.fingerprint });
-					}
-					else if (msg.type === "portal-host-add") {
-						const added = await portalStore.addHost({ scanId: String(msg.scanId ?? ""), name: String(msg.name ?? ""), user: String(msg.user ?? ""), confirmFingerprint: String(msg.confirmFingerprint ?? "") });
-						auditPortal(config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
-						if (added.warning) send({ type: "error", message: `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.` });
-					} else {
-						const removed = await portalStore.removeHost(String(msg.name ?? ""));
-						auditPortal(config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
-						if (removed.warning) send({ type: "error", message: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
-					}
-					await mcp.refreshHosts();
-				} catch (error) {
-					return send({ type: "error", message: userMessage(error) });
-				}
-				send(await portalReply(isReauthed(reauthAt, Date.now())));
-			} else if (msg.type === "portal-scan") {
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("scan a host for its key"));
-				try {
-					const scan = await portalStore.scan(String(msg.host ?? ""), msg.port === undefined ? 22 : Number(msg.port));
-					send({ type: "portal-scan", ...scan });
-				} catch (error) {
-					send({ type: "error", message: userMessage(error) });
-				}
-			} else if (msg.type === "portal-test") {
-				try {
-					const output = await portalStore.test(String(msg.name ?? ""));
-					send({ type: "portal-test", name: msg.name, ok: true, output: output.slice(0, 500) });
-				} catch (error) {
-					send({ type: "portal-test", name: msg.name, ok: false, output: userMessage(error).slice(0, 500) });
-				}
-			} else if (msg.type === "mcp-list") {
-				send(mcpReply());
-			} else if (msg.type === "mcp-add" || msg.type === "mcp-update" || msg.type === "mcp-remove" || msg.type === "mcp-reconnect") {
-				// Reconnect only restarts a server that is already configured, so it stays open.
-				if (msg.type !== "mcp-reconnect" && !isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change MCP servers"));
-				const name = typeof msg.name === "string" ? msg.name : "";
-				let problem: string | undefined;
-				if (msg.type === "mcp-add" || msg.type === "mcp-update") {
-					if (typeof msg.config !== "object" || msg.config === null || Array.isArray(msg.config)) problem = "config must be an object";
-					else if (msg.type === "mcp-add") problem = await mcp.add(name, msg.config);
-					else if (!readMcpConfig(mcpPath).entries.some((e) => e.name === name)) problem = `No server named "${name}".`;
-					else problem = await mcp.add(name, msg.config, true);
-				} else if (msg.type === "mcp-remove") problem = await mcp.remove(name);
-				else problem = await mcp.reconnect(name);
-				if (problem) return send({ type: "error", message: problem });
-				send(mcpReply());
-			} else if (msg.type === "audio-url") {
-				// The voice server addresses (and the optional TTS emotion tag). Everything is validated
-				// before anything is saved, so a bad address or tag changes nothing; a client that sends no
-				// ttsEmotion keeps the saved tag while its addresses are saved. The voice client is rebuilt
-				// at once after a good save.
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the voice server address"));
-				const checkedTts = checkAudioUrl(msg.ttsUrl);
-				if (!checkedTts.ok) return send({ type: "error", message: checkedTts.error });
-				const checkedStt = checkAudioUrl(msg.sttUrl);
-				if (!checkedStt.ok) return send({ type: "error", message: checkedStt.error });
-				let checkedEmotion: string | undefined;
-				if (msg.ttsEmotion !== undefined) {
-					const checked = checkTtsEmotion(msg.ttsEmotion);
-					if (!checked.ok) return send({ type: "error", message: checked.error });
-					checkedEmotion = checked.emotion;
-				}
-				saveAudioUrls(config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion);
-				ctx.voice = makeVoice(config);
-				send(settingsPayload());
-				send(voiceMessage());
-			} else if (msg.type === "voice-status") {
-				send(voiceMessage());
-			} else if (msg.type === "voice-stt") {
-				// Base64 grows the clip by a third, so a string longer than this cannot be under the byte limit.
-				if (typeof msg.audio !== "string" || !msg.audio) return send({ type: "error", message: "No recording was sent." });
-				if (msg.audio.length > Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4) return send({ type: "error", message: "The recording is too large." });
-				const audio = Buffer.from(msg.audio, "base64");
-				const text = await ctx.voice.transcribe(audio, typeof msg.mime === "string" ? msg.mime.slice(0, 100) : "", "en").catch(voiceFailure);
-				if (text !== undefined) send({ type: "voice-text", text });
-			} else if (msg.type === "voice-tts") {
-				if (typeof msg.text !== "string") return send({ type: "error", message: "Nothing to read." });
-				const wav = await ctx.voice.speak(msg.text).catch(voiceFailure);
-				if (wav !== undefined) send({ type: "voice-audio", audio: wav.toString("base64"), mime: "audio/wav" });
-			} else {
-				send({ type: "error", message: "unknown message" });
-			}
-		} catch (error) {
-			send({ type: "error", message: publicError(error) });
-		}
-		// Voice failures carry a message that is safe to show (VoiceError); everything else is logged and generic.
-		function voiceFailure(error: unknown): undefined {
-			if (error instanceof VoiceError) send({ type: "error", message: error.message });
-			else send({ type: "error", message: publicError(error) });
-			return undefined;
-		}
+	// Arch F PR2-2: per-connection session facade for the routed chat-core handlers
+	// (src/ws/handlers-chat.ts via src/ws/router.ts). `active` is a getter over the closure
+	// let above (openChat assigns it; no handler assigns it directly, so no setter).
+	const session: WsSession = {
+		send,
+		get active() {
+			return active;
+		},
+		openChat,
+		currentDocs,
+		applyChat,
+		chatList,
+		stampActivity,
+		folderOf,
+		buildId: BUILD_ID,
+		makeFolder,
+		ensureAgentsFile,
+		refreshFolder,
+		removeSchedulesFor,
+		broadcastSchedules,
+		submitSchedulePrompt,
+		applyToAll,
+		applyFolder,
+		settingsPayload,
+		schedulesPayload,
+		providerOfMsg,
+		reauthed: () => isReauthed(reauthAt, Date.now()),
+		refusal: reauthRefusal,
+		settingsFor,
+		modelPayloadFor,
+		chatRows,
+		workspaceReply,
+		chatUsesFolder,
+		readAgents,
+		writeAgents,
+		deleteFolderOnRunner,
+		renameFolderOnRunner,
+		broadcastPushAllow,
+		authPayload,
+		voiceMessage,
+		effectiveFolderOf,
+		pushAllowState,
+		setFolderPushAllow,
+		broadcastToChat,
+		publicError,
+		secretsReply,
+		limitReauth: () => reauthLimiter.begin(clientKey(req)),
+		succeededReauth: () => reauthLimiter.succeeded(clientKey(req)),
+		markReauthed: () => {
+			reauthAt = Date.now();
+		},
+		portalReply,
+		auditPortal,
+		mcpReply,
+		mcpPath,
 	};
+
+	// Arch F PR2-6: dispatch (parse, table lookup, unknown fallthrough, error mapping)
+	// lives in src/ws/router.ts dispatchWsMessage; handleMessage keeps the queue seam
+	// so per-socket arrival order (BUG-10) is unchanged.
+	const handleMessage = async (raw: unknown) => dispatchWsMessage(ctx, session, raw);
 	// Messages run strictly in arrival order (BUG-10): openChat awaits between releasing the old shared
 	// subscription and acquiring the new one, so interleaved open/new/fork messages on one socket could leak watches or leave
 	// `active` pointing at a chat other than the watched one. Serializing the whole handler keeps each
@@ -1993,7 +1351,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	});
 });
 
-server.listen(config.port, config.host, () => {
+ctx.runtime.server.listen(config.port, config.host, () => {
 	console.log(`pi-durable-web listening on http://${config.host}:${config.port}`);
 });
 
@@ -2033,10 +1391,10 @@ function mcpReply(): ServerMessage {
 const shutdown = async () => {
 	const force = setTimeout(() => process.exit(1), 10_000);
 	force.unref();
-	for (const client of wss.clients) client.terminate();
-	server.close();
-	await workingTracker.stopAll().catch(() => {});
-	await sharedChatWatches.stopAll().catch((error) => console.error("shared chat watch stop-all failed:", error));
+	for (const client of ctx.runtime.wss.clients) client.terminate();
+	ctx.runtime.server.close();
+	await ctx.runtime.workingTracker.stopAll().catch(() => {});
+	await ctx.runtime.sharedChatWatches.stopAll().catch((error) => console.error("shared chat watch stop-all failed:", error));
 	await mcp.stopAll().catch(() => {});
 	try {
 		await codemodeSandbox.close();
