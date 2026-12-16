@@ -3603,7 +3603,7 @@ wsAgents.addEventListener("input", updateAgentsCount);
 // showWorkspaceAgents re-snapshot, which clears dirty). One delegated listener on #wsfolderbody
 // recomputes dirty -> #wsfooter.dirty + #wsdiscard; Discard reloads from the server (no new message).
 function wsFormValues() {
-	return JSON.stringify([.../** @type {NodeListOf<HTMLElement & { name: string; value: string; checked: boolean }>} */ (document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"))].map((el) => [el.name || el.id, el.value, el.checked]));
+	return JSON.stringify([.../** @type {NodeListOf<HTMLElement & { name: string; value: string; checked?: boolean }>} */ (document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"))].map((el) => [el.name || el.id, el.value, el.checked]));
 }
 function updateWsDirty() {
 	const dirty = appState.wsFormSnapshot !== null && wsFormValues() !== appState.wsFormSnapshot;
