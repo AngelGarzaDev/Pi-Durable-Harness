@@ -1,7 +1,7 @@
 # STATE
 
-## agent_b (2026-12-16) — README rework IN FLIGHT on agent/b-readme-rework (off origin/main 0f1d43d)
-R1 audit DONE (3 researchers): core quick-start/config mostly correct; fix list — HTTPS needs APP_BIND=127.0.0.1 + TRUSTED_PROXY_CIDRS; published-image cmds need --profile browser + --wait; backup volume name must derive from PDW_PROJECT; setup-secrets: non-empty only, .env rewritten every run; add android profile + APP_PORT etc; hardening sentence false for caddy; arch table missing runner-android/caddy; fold tools add acp_retrieve; answer-review default = chat own model; browser redirects ARE proxy-filtered; update.sh order cosign-first. Next: R2 rewrite README (keep pinned strings), update pins, reviewer, PR+merge. Verify: npm run typecheck && npm test (baseline on main 1817 = 1761/22 known/34 skipped). Friction: repo nested at Pi-Durable-Harness/ not workspace root. Needs the user: none. Production 8787/8790 untouched.
+## agent_b (2026-12-16) — README rework DONE on branch agent/b-readme-rework; PR+merge next
+README rewritten quick-start-first, all R1 stale claims fixed (HTTPS 4 conditions, profile-aware published images, PDW_PROJECT-derived backups, setup-secrets non-empty/.env trap, android+caddy rows, acp_retrieve, review default, proxy-filtered redirects, update.sh verify-first order, non-Docker bwrap prereq); +1 test block in tests/readme-getting-started.test.ts. Verified: targeted 28/28; full 1818 = 1762 pass / 22 known container / 34 skipped; local typecheck tsgo /proc panic (CI authoritative). Reviewers: 3 researchers + scoped reviewer SAFE TO MERGE (reviewer-1 timed out, re-briefed smaller). Next: commit, push, PR, CI green at pinned head, merge, closeout tick. Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_a (2026-12-16) — Arch E view patches MERGED PR #448 (merge 015bb8c); idle, next unclaimed item in PLAN
 

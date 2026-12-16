@@ -7,110 +7,78 @@ write, edit and run shell commands in a separate, credential-free runner contain
 chat's folder. Built on [Pi Durable](https://www.npmjs.com/package/@earendil-works/pi-durable)
 (experimental). License: AGPL-3.0-or-later (see [LICENSE](LICENSE)).
 
-**Docker · app/runner/egress plus profile-gated browser/runner-android/caddy · multi-provider models ·
-MCP tools · folder confinement · no keys in the runner**
+**In this README:** [Quick start](#quick-start-docker) ·
+[Configuration](#configuration) · [Updating](#updating) ·
+[Using the app](#using-the-app) · [Architecture](#architecture) ·
+[Running without Docker](#running-without-docker)
 
-## Features (brief)
+> **Warning — plain HTTP.** The app serves plain HTTP. Use it only for yourself on a trusted
+> network; do not expose it to the internet. To use it beyond localhost, put the built-in HTTPS
+> profile in front of it (see [Before you expose it](#before-you-expose-it-https)) and read
+> [SECURITY.md](SECURITY.md) and [docs/PRODUCTION.md](docs/PRODUCTION.md) first.
 
-- **Sandboxed work:** shell, read/write/edit and a real Chromium browser in containers with no model
-  credentials. Each folder confines its chats (bubblewrap sandbox); a **Scope** switch widens one
-  folder to the whole workspace, an **Internet** switch controls sandboxed network access (public
-  ports 80/443 only, via the egress proxy). Chats without a folder get a real `chat-<id>` folder under
-  **Unfiled**.
-- **Any provider, per chat:** Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat, with
-  context limit, **thinking level**, turn limit and optional **answer review** (a second model checks
-  each reply, one retry).
-- **Tools:** built-in web search/fetch; your own MCP servers (stdio in the runner, HTTP in the app);
-  per-host **SSH** servers; opt-in **REA** static analysis and **Android** build/test; a real browser
-  for folders with Internet on.
-- **Keeps going, folds context:** the **keep-going** loop continues until the model signals `DONE`
-  (on by default, 1 extra round), and **fold context** lets the model compress older history into
-  summaries (`compress`/`decompress`/`search_context`/`acp_status`/`acp_rule`).
-- **Subagents:** **Delegates** are on by default — the model hands a self-contained task to a
-  subagent (reviewer, researcher, planner or oracle) in a child chat with the same tools, except it
-  cannot create subagents of its own. A global **Max subagents** setting (Settings > General, default
-  4) caps concurrency; a delegate can run in the background with its answer posted back.
-- **Ask and schedule:** the model can park on a question card and wait for your answer; a chat can be
-  prompted on a schedule; **Steer** adds your message to a running answer; working/awaiting chats are
-  marked in the sidebar and can raise a browser notification.
-- **Secrets stay secrets:** token sign-in with lockout; browser-entered secrets are AES-256-GCM
-  encrypted, write-only and audited; per-folder grants decide which folders may use them. Pushes to
-  `main` always show an approval card; a folder's "Pushes without asking" setting (app-token
-  re-auth required) can auto-approve non-`main` agent branches.
-- **Optional voice and Home Assistant:** prompts/replies via an audio.cpp server you run yourself;
-  an OpenAI-compatible API for Home Assistant with its own revocable keys (see
-  [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md)).
+## Quick start (Docker)
 
-For architecture and settings detail, see [docs/DESIGN.md](docs/DESIGN.md) and the in-app help;
-this README keeps only getting-started essentials, plus the upload and voice limits below.
-
-## Folders and uploads
-
-**Attach** uploads a file into the chat's folder and adds the saved path to your message; one file
-may be up to **1 GiB** (larger uploads are refused with 413). **Folder** uploads a whole folder
-keeping its structure (up to 8 levels deep, 2 GiB total as enforced by the browser UI). Folder
-uploads are all or nothing: files are staged in a hidden `.staging/<id>` folder and moved into
-place only when every file has arrived; a cancelled or failed upload is removed, and staging
-folders older than 24 hours are swept. An existing name is saved with a suffix such as `-2` or
-`-3` (existing files are never overwritten or merged), and leading dots are removed from names
-(`.github` is saved as `github`). A chat with no folder uploads into its Unfiled `chat-<id>` folder.
-
-## Voice
-
-Voice is optional: prompts can be dictated (speech-to-text) and replies read aloud (text-to-speech)
-via audio.cpp servers you run yourself (Settings → Voice server, with a separate address for each
-service; empty for a service turns that service off). Only the app container calls the voice
-servers — nothing is written to disk. Browser clips may be up to **10 MiB**. With both services
-configured, the composer's **Conversation** button runs a hands-free voice conversation: click
-it, talk, pause to send, and the reply is spoken aloud (long replies in chunks), then it listens
-again — tap while it speaks to interrupt and talk, tap again to end, and tapping **Stop** while
-recording ends the conversation and discards the current recording. (Per-reply “Read aloud”
-buttons still work whenever text-to-speech is configured.)
-
-## Requirements
-
-- Docker with Docker Compose (`docker compose`).
-- A host whose kernel allows unprivileged user namespaces, which bubblewrap needs for the runner's
-  sandbox. The shipped seccomp profile plus `apparmor=unconfined` in `compose.yaml` is the default;
-  hosts that still block namespace creation need the `PDW_SECCOMP=unconfined` fallback under
-  [Updating](#updating).
-- **An Anthropic API key** to start with the Docker path: the setup script asks for one (hidden
-  input; it must start with `sk-ant-`) and stores it in `secrets/anthropic_api_key`.
-  Optional OpenAI and Meta keys can be added later in **Settings → Provider keys**.
-- For development without Docker: Node.js 22.19 or newer (the Docker images use Node 24).
-
-> **Warning:** The app serves plain HTTP. Use it only for yourself on a trusted network; do not expose
-> it to the internet. Put HTTPS in front of it — the compose file has an optional Caddy profile
-> (`--profile https`, with `PDW_DOMAIN`, `TRUST_PROXY=1` and `SECURE_COOKIES=1`) — before using it
-> beyond localhost. See [SECURITY.md](SECURITY.md) and [docs/PRODUCTION.md](docs/PRODUCTION.md).
-
-## Quick start
+**You need:** Docker with Docker Compose v2; a Linux host whose kernel allows unprivileged user
+namespaces (bubblewrap needs them for the runner's sandbox); and an Anthropic API key to start with
+(it must start with `sk-ant-`). Optional OpenAI and Meta keys can be added later in
+**Settings → Provider keys**.
 
 Run from the repository root, as your normal user (not root):
 
 ```sh
 git clone https://github.com/AngelGarzaDev/Pi-Durable-Harness.git
 cd Pi-Durable-Harness
+```
 
-./scripts/setup-secrets.sh          # asks for your Anthropic key (input hidden) and creates the secrets
+### 1. Create the secret files
+
+```sh
+./scripts/setup-secrets.sh   # asks for your Anthropic key (input hidden), creates the secrets
+```
+
+This creates five mode-600 files in `secrets/` and writes `HOST_UID`/`HOST_GID` (your user/group
+IDs) to `.env`. Two things to know:
+
+- An existing **non-empty** secret file is never overwritten (empty ones are recreated).
+- **Every run rewrites `.env` with only those two IDs.** So if you want the app on this machine
+  only, add `APP_BIND=127.0.0.1` to `.env` *after* `setup-secrets.sh` has created it (and re-add
+  it after any later re-run) and before the first `docker compose up`. If instead you set
+  `APP_BIND` to one specific LAN address, use `http://<that-address>:8787` for both the health
+  check and the browser.
+
+See [Secret files](#secret-files-and-the-encrypted-secret-store) for what each file is and how to
+create them by hand.
+
+### 2. Check, then start
+
+```sh
 scripts/preflight.sh                # read-only check: every FAIL line must be fixed first
 docker compose --profile browser up -d --build --wait --wait-timeout 300   # builds, starts, waits until healthy
 curl -s http://127.0.0.1:8787/healthz   # prints: ok
 ```
 
-`--wait` matters: plain `up -d` returns before the app is listening, so the `curl` right after it
-would print nothing. The first build takes a few minutes (it downloads a pinned Chromium). Then open
-<http://127.0.0.1:8787> and sign in with the access token, which is the contents of `secrets/app_token`:
+Preflight checks the secret files compose declares (present, non-empty, mode 600, SELinux label)
+and reports `APP_BIND`. It does **not** check Docker, the kernel/bubblewrap sandbox, or free ports —
+step 3 covers the sandbox.
+
+`--wait` matters: plain `up -d` returns before the app is listening, so a health check right after
+it would print nothing. The first build takes a few minutes (it downloads a pinned Chromium).
+
+### 3. Sign in, and verify the sandbox
+
+Open <http://127.0.0.1:8787> and sign in with the access token — the contents of
+`secrets/app_token`:
 
 ```sh
 cat secrets/app_token
 ```
 
 **Verify the sandbox, not just health.** `healthz` only proves the app (and runner process) is up.
-At startup the runner probes bubblewrap and logs `runner: bubblewrap sandbox unavailable; bash is
-refused for confined chats` when the probe fails — the stack still prints `ok`, but chats then fail
-with "Could not create that folder on the runner" / "bash is unavailable: the sandbox (bwrap) is not
-available in the runner". Check the probe passed:
+At startup the runner probes bubblewrap and logs
+`runner: bubblewrap sandbox unavailable; bash is refused for confined chats` when the probe fails —
+the stack still prints `ok`, but chats then fail with "Could not create that folder on the runner" /
+"bash is unavailable: the sandbox (bwrap) is not available in the runner". Check the probe passed:
 
 ```sh
 docker compose --profile browser logs runner | grep "bubblewrap sandbox unavailable" || echo "ok: sandbox probe passed"
@@ -118,22 +86,13 @@ docker compose --profile browser logs runner | grep "bubblewrap sandbox unavaila
 
 If the failure line prints, your kernel or seccomp policy is blocking bubblewrap's user namespaces:
 set `PDW_SECCOMP=unconfined` in `.env` and recreate the runner
-(`docker compose --profile browser up -d runner`), then check again — see
-[If bash says the bubblewrap sandbox is unavailable](#if-bash-says-the-bubblewrap-sandbox-is-unavailable).
-
-By default the app listens on all host interfaces. To keep it on this machine only,
-add `APP_BIND=127.0.0.1` to `.env` *after* `setup-secrets.sh` has created it (the script writes just
-your user/group IDs there, and rewrites `.env` on every run, so re-add `APP_BIND` afterwards) and
-before the first `docker compose up`; the health check and browser address then stay
-`http://127.0.0.1:8787`. If instead you set `APP_BIND` to one specific LAN address,
-use `http://<that-address>:8787` for both the health check and the browser. `APP_BIND` controls
-the app port only; with the `https` profile, Caddy's 80/443 follow `PDW_PUBLIC_BIND` instead (see
-the table below).
+(`docker compose --profile browser up -d runner` — recreate only the runner), then check again.
+See [If bash says the bubblewrap sandbox is unavailable](#if-bash-says-the-bubblewrap-sandbox-is-unavailable).
 
 To stop the stack, run `docker compose down` — chats/settings stay in the `app-data` volume and
 workspace files in `workspace`. `docker compose down -v` deletes all of those volumes.
 
-## Configuration (essentials)
+## Configuration
 
 Code defaults are in `src/lib/config.ts`, `runner/server.ts` and `browser/server.ts`; `compose.yaml`
 overrides several for Docker. The Anthropic key is always read from a file, never an env var.
@@ -142,9 +101,11 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | Variable | Default | Meaning |
 |---|---|---|
 | `HOST` / `PORT` | `127.0.0.1` / `8787` | App listen address/port (container sets `HOST=0.0.0.0`). |
-| `APP_BIND` | `0.0.0.0` | Compose only: host address the app port (8787) is published on (app port only; independent of Caddy's `PDW_PUBLIC_BIND`). |
+| `APP_BIND` | `0.0.0.0` | Compose only: host address the app port is published on (app port only; independent of Caddy's `PDW_PUBLIC_BIND`). |
+| `APP_PORT` | `8787` | Compose only: host port the app port is published on. |
 | `PDW_PUBLIC_BIND` | `0.0.0.0` | Compose only, `https` profile only: host address Caddy's 80/443 are published on, independent of `APP_BIND`. Users who previously pinned Caddy via a specific `APP_BIND` IP must now set this or Caddy binds `0.0.0.0`. |
 | `PDW_DOMAIN` | `localhost` | Compose only, `https` profile only: public hostname Caddy serves (Let's Encrypt; the `localhost` default uses Caddy's internal CA); unset or empty defaults to `localhost`. |
+| `PDW_HTTP_PORT` / `PDW_HTTPS_PORT` | `80` / `443` | Compose only, `https` profile only: host ports Caddy publishes. |
 | `DATA_DIR` | `./data` (`/data` in Docker) | Chats, settings, secrets, API keys, MCP config, session DB. |
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Default model for new chats, until one is saved in the browser. |
 | `ANTHROPIC_API_KEY_FILE` | `/run/secrets/anthropic_api_key` | File holding the Anthropic key. |
@@ -155,50 +116,69 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | `WORKSPACE_DIR` | `/workspace` | Directory the runner's tools may use. |
 | `BROWSER_URL` / `BROWSER_TOKEN_FILE` | `http://browser:7000` / `/run/secrets/browser_token` | Browser container URL (does not resolve outside Docker) and runner↔browser token. |
 | `GIT_REMOTE_URL` | empty | Repository `github_push` pushes to; empty disables pushing. |
-| `AUDIO_TTS_URL` | empty | Text-to-speech server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
-| `AUDIO_STT_URL` | empty | Speech-to-text server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
-| `AUDIO_URL` / `AUDIO_STT_MODEL` / `AUDIO_TTS_MODEL` | empty / `citrinet-asr` / `chatterbox-turbo` | Legacy voice server default for both services (a per-service saved value, then `AUDIO_TTS_URL`/`AUDIO_STT_URL`, wins over it) and model names. |
+| `AUDIO_TTS_URL` / `AUDIO_STT_URL` | empty | Text-to-speech / speech-to-text server defaults (until saved in Settings); else the legacy `AUDIO_URL` default applies to that service too. |
+| `AUDIO_URL` / `AUDIO_STT_MODEL` / `AUDIO_TTS_MODEL` | empty / `citrinet-asr` / `chatterbox-turbo` | Legacy voice server default for both services, and model names. Saved app settings win over these env defaults. |
 | `AUDIO_TTS_EMOTION` | empty | Default chatterbox-turbo emotion tag (a bare name such as `happy`; empty = no tag), until a Voice style is saved in Settings. |
-| `SECURE_COOKIES` / `TRUST_PROXY` | off | Set `1` behind HTTPS / a proxy you control that sets `X-Forwarded-For`. |
-| `HOST_UID` / `HOST_GID` | `1000` | Compose build-time IDs containers run as; `setup-secrets.sh` writes your real IDs into `.env`. |
+| `SECURE_COOKIES` / `TRUST_PROXY` | off | Set `1` behind HTTPS / a proxy you control that sets `X-Forwarded-For` (the `https` profile needs both — see below). |
+| `TRUSTED_PROXY_CIDRS` | empty | CIDRs whose `X-Forwarded-For` the app trusts for per-client rate limits. With the `https` profile this must list Caddy's edge-network IP; empty means forwarded headers are ignored and everyone shares one bucket. |
+| `HOST_UID` / `HOST_GID` | `1000` | IDs the containers build and run as; `setup-secrets.sh` writes your real IDs into `.env`. |
 | `PDW_VERSION` / `GIT_SHA` | `dev` / `unknown` (local build) | Build identity stamped into images, shown in Settings → About. |
 | `PDW_TAG` | `local` | Image tag for every service in the one compose file: `stable`/`main`/`vX.Y.Z` pull published GHCR images, `local` builds from this checkout. |
 | `PDW_IMAGE_PREFIX` | `pi-durable-web` | Image repository prefix; set to `ghcr.io/angelgarzadev/pi-durable-harness` for published images. |
+| `PDW_PROJECT` | `pi-durable-web` | Compose project name; also prefixes the volume names (`<project>_app-data`, `<project>_workspace`). |
+| `PDW_SECRETS_DIR` | `./secrets` | Directory compose reads the five secret files from. |
+| `PDW_SECCOMP` | `deploy/seccomp-runner.json` | Seccomp profile for the runner containers (a host file from the checkout — see [Updating](#if-bash-says-the-bubblewrap-sandbox-is-unavailable)); `unconfined` is the documented fallback. |
+| `EGRESS_ALLOW_CIDRS` | empty | Extra CIDRs the egress proxy may reach (still ports 80/443, still public-address rules otherwise). |
+| `COMPOSE_PROFILES` | empty | Profiles to always enable, e.g. `browser,https`. Handy because `scripts/update.sh` passes no `--profile` flag. |
+
+**Profiles.** The browser service needs `--profile browser` (the quick start above). Two more are
+optional: `--profile android` runs an Android/REA variant of the runner — also set
+`RUNNER_URL=http://runner-android:7000` so the app talks to it — and `--profile https` adds Caddy
+(see below).
 
 The browser tool needs no extra config: folders with **Internet** on get Chromium in its own
 `browser` container (no workspace volume), driven via the runner over the internal `private` network
 through the egress proxy (`http://egress:3128` by default). Redirects and in-page links inside
-Chrome are **not** rechecked by that filter, and page content is untrusted data, never
-instructions. Without `browser_token` (or the browser
-container), browser calls report "not configured".
+Chrome go through that same egress proxy filter (they are not rechecked by the runner's own URL
+check, but every proxied connection is filtered). Page content is untrusted data, never
+instructions. Without `browser_token` (or the browser container), browser calls report
+"not configured".
 
-## Networking (brief)
+### Before you expose it (HTTPS)
 
-Compose creates three networks; only the app port (`8787`) is published on the host — the runner
-(`7000`) and browser (`7000`) ports stay inside. `edge` is the normal bridge (app → model APIs and
-web/MCP HTTP); `tools` (internal) is app ↔ runner only; `private` (internal) is
-runner ↔ browser ↔ egress only. Sandboxed bash has no network unless the folder's **Internet** switch
-is on, and then only to public addresses on ports 80/443 through the egress container's filtered
-proxy (`EGRESS_ALLOW_CIDRS` may permit additional ranges). There are no compose overlay files for
-LAN/internet access anymore: egress is the only path out for sandboxed commands and the browser.
+The compose file has an optional Caddy profile (`--profile https`, alongside `--profile browser`)
+that terminates TLS in front of the app. All of these are required together:
 
-## Encrypted secret store
+1. `PDW_DOMAIN` set to a public hostname that resolves to this host (the default `localhost` uses
+   Caddy's internal CA instead of Let's Encrypt).
+2. `APP_BIND=127.0.0.1` — with `https`, the app port must stay on loopback, or clients could reach
+   the app directly and bypass Caddy. (Caddy's 80/443 follow `PDW_PUBLIC_BIND`, not `APP_BIND`.)
+3. `TRUST_PROXY=1` and `SECURE_COOKIES=1` in the env file compose reads.
+4. `TRUSTED_PROXY_CIDRS` listing Caddy's edge-network IP (prefer the exact `/32` address over the
+   whole subnet) — without it, `TRUST_PROXY=1` alone does nothing: forwarded headers are ignored
+   and all clients share the socket-IP rate-limit bucket.
 
-`./scripts/setup-secrets.sh` creates five mode-600 files in `secrets/` (it never overwrites an
-existing file, writes `HOST_UID`/`HOST_GID` to `.env`, and relabels files `container_file_t` on
-SELinux-enforcing systems): `anthropic_api_key` (must start with `sk-ant-`), `app_token` and
-`master_key` (64 hex characters each), `runner_token` (app ↔ runner), and `browser_token`
-(runner ↔ browser; without it the browser tool reports "not configured"). To create them by hand:
+Then start with both profiles, e.g. `docker compose --profile browser --profile https up -d --build --wait`.
+Full detail: [docs/PRODUCTION.md](docs/PRODUCTION.md).
+
+## Secret files and the encrypted secret store
+
+`./scripts/setup-secrets.sh` creates five mode-600 files in `secrets/` (it never overwrites a
+non-empty existing file, writes `HOST_UID`/`HOST_GID` to `.env`, and relabels files
+`container_file_t` on SELinux-enforcing systems): `anthropic_api_key` (must start with `sk-ant-`),
+`app_token` and `master_key` (64 hex characters each), `runner_token` (app ↔ runner), and
+`browser_token` (runner ↔ browser; without it the browser tool reports "not configured"). To create
+them by hand:
 
 ```sh
 umask 077 && mkdir -p secrets
-read -rsp "Anthropic API key: " key; echo && printf '%s\n' "$key" > secrets/anthropic_api_key && unset key
+read -rsp "Anthropic API key: " key; echo && printf '%s\n' "$key" > secrets/anthropic_api_key && unset key   # must start with sk-ant-
 openssl rand -hex 32 > secrets/app_token
 openssl rand -hex 32 > secrets/runner_token
 openssl rand -hex 32 > secrets/master_key
 openssl rand -hex 32 > secrets/browser_token
 chmod 600 secrets/*
-printf 'HOST_UID=%s\nHOST_GID=%s\n' "$(id -u)" "$(id -g)" > .env
+printf 'HOST_UID=%s\nHOST_GID=%s\n' "$(id -u)" "$(id -g)" > .env   # rewrites .env — re-add APP_BIND afterwards, as in the quick start
 # SELinux enforcing only (Fedora, Bazzite, RHEL): chcon -t container_file_t secrets/*
 ```
 
@@ -215,16 +195,21 @@ Chats, settings and keys are in `app-data`; workspace files in `workspace` — u
 containers and keeps both volumes, and secret files are not changed. Before you update, read
 [docs/UPGRADING.md](docs/UPGRADING.md) for any steps the new version needs.
 
-Back up both volumes first:
+**Step 1 — back up both volumes.** The volume names carry the compose project prefix, so derive
+them rather than assuming the default project name (a wrong name makes Docker create an empty
+volume and tar that — an empty "backup"):
 
 ```sh
 mkdir -p backups
 for v in app-data workspace; do
-  docker run --rm -v pi-durable-web_${v}:/data:ro alpine tar czf - -C /data . > backups/${v}-$(date +%F).tgz
+  docker run --rm -v ${PDW_PROJECT:-pi-durable-web}_${v}:/data:ro alpine tar czf - -C /data . > backups/${v}-$(date +%F).tgz
 done
 ```
 
-Then update the code and redeploy:
+**Step 2 — update, by whichever path you use below. Step 3 — verify more than health** (see the end
+of this section).
+
+### Local-build images
 
 ```sh
 git pull --ff-only origin main          # or copy the new files over your checkout
@@ -233,16 +218,54 @@ docker compose --profile browser up -d --build --wait --wait-timeout 300
 curl -s http://127.0.0.1:8787/healthz   # prints: ok (if APP_BIND is one specific LAN address, use that address instead of 127.0.0.1)
 ```
 
-**Verify more than health.** `healthz` only proves the app (and runner process) is up. Open a folder
-chat and run a trivial bash command (e.g. `echo ok`) and create or read a file. If you get "Could
-not create that folder on the runner" or "bash is unavailable: the sandbox (bwrap) is not available
-in the runner", the runner's bubblewrap startup probe failed — see below. Check the running commit
-with `git log --oneline -1`.
+To roll back, check out the previous commit and build locally again (backup first: a newer version
+may have changed the data format). Rolling back also restores the rolled-back
+`deploy/seccomp-runner.json`, so a pre-fix commit needs `PDW_SECCOMP=unconfined`.
 
-To roll back, check out the previous commit and run `docker compose --profile browser up -d --build
---wait` again (backup first: a newer version may have changed the data format). Rolling back also
-restores the rolled-back `deploy/seccomp-runner.json`, so a pre-fix commit needs
-`PDW_SECCOMP=unconfined`.
+### Published images (optional)
+
+CI (`.github/workflows/publish-images.yml`) publishes signed images to GHCR
+(`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges to `main` and on `vX.Y.Z` release
+tags. There is one compose file now: the channel is the `PDW_TAG` env var, not a filename.
+Take the volume backup above and run `scripts/preflight.sh` before you pull. Persist
+`PDW_IMAGE_PREFIX`/`PDW_TAG` in the env file compose reads (`.env`), or a later plain
+`docker compose up` falls back to local builds:
+
+```sh
+PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable docker compose --profile browser pull
+PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable docker compose --profile browser up -d --no-build --wait --wait-timeout 300
+# or, for the newest preview builds from main: PDW_TAG=main
+```
+
+After `up`, verify with `curl -s http://127.0.0.1:8787/healthz` (prints `ok`; use your specific
+address instead if you set a LAN `APP_BIND`). Add `--profile https` (and `--profile android`) to
+both commands if you run those profiles.
+
+To roll back a published-image deploy, re-tag the previous digest (the updater prints the previous
+digests) or check out the previous commit and build locally — backup first either way. If a pull is
+denied, build locally as above.
+
+**Step 3 — verify more than health.** `healthz` only proves the app (and runner process) is up.
+Open a folder chat and run a trivial bash command (e.g. `echo ok`) and create or read a file. If you
+get "Could not create that folder on the runner" or "bash is unavailable: the sandbox (bwrap) is not
+available in the runner", the runner's bubblewrap startup probe failed — see below. Check the
+running commit with `git log --oneline -1`.
+
+### Updating by hand with the short updater
+
+`scripts/update.sh` runs **on the Docker host, never inside the containers**. In order it: pulls
+`${PDW_IMAGE_PREFIX:-ghcr.io/angelgarzadev/pi-durable-harness}/<service>:${PDW_TAG:-stable}` and
+verifies each image's cosign signature by digest (install `cosign` on the host first — the updater
+refuses to run without it unless you set `PDW_REQUIRE_SIGNATURES=0`, which is for throwaway test
+slots only); then stops app+runner, backs up both volumes, recreates the stack waiting for health
+checks, and prints the previous digests for rollback. Rehearse with `--dry-run`.
+
+Two settings matter: the env file the updater reads must itself carry `PDW_IMAGE_PREFIX`/`PDW_TAG`
+(the updater's defaults are `ghcr.io/…`/`stable`, compose's are local builds — keep them in step),
+and it passes no `--profile` flag, so set `COMPOSE_PROFILES=browser,…` in that env file (plus
+`PDW_WITH_ANDROID=1` for the Android runner). Updates are applied by hand — there is no in-app
+update check and no automatic timer. Design: [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the
+operator runbook (the soak checklist, rollback drill, disk pruning) is in [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ### If bash says the bubblewrap sandbox is unavailable
 
@@ -250,7 +273,7 @@ Deployments from the simplification merge before the seccomp fix (main between P
 start every chat with that error while `healthz` still prints `ok`: the shipped seccomp profile in
 those builds is gated on `CAP_SYS_ADMIN`, which the cap_drop-ALL runner does not have.
 Immediate unblock: set `PDW_SECCOMP=unconfined` in the env file compose reads (keep
-`apparmor=unconfined`) and recreate only the runner; chats then work as before the simplification
+`apparmor=unconfined`) and recreate only the runner (`docker compose --profile browser up -d runner`); chats then work as before the simplification
 merge. Permanent fix: update the checkout to a fixed main (PR #319 or later) and redeploy.
 
 Note the profile is a **host file**, not part of any image: `compose.yaml` passes
@@ -260,42 +283,112 @@ new images alone does **not** update it — the checkout's `compose.yaml` and
 runner stays non-root, cap_drop ALL, no-new-privileges). Full story:
 [docs/BUG-BASH-SANDBOX.md](docs/BUG-BASH-SANDBOX.md) Addendum 4.
 
-### Published images (optional)
+## Using the app
 
-CI (`.github/workflows/publish-images.yml`) publishes signed images to GHCR
-(`ghcr.io/angelgarzadev/pi-durable-harness/<service>`) on merges to `main` and on `vX.Y.Z` release
-tags. There is one compose file now: the channel is the `PDW_TAG` env var, not a filename.
-Take the volume backup above and run `scripts/preflight.sh` before you pull:
+- **Sandboxed work:** shell, read/write/edit and a real Chromium browser in containers with no model
+  credentials. Each folder confines its chats (bubblewrap sandbox); a **Scope** switch widens one
+  folder to the whole workspace, an **Internet** switch controls sandboxed network access (public
+  ports 80/443 only, via the egress proxy). Chats without a folder get a real `chat-<id>` folder
+  under **Unfiled**.
+- **Any provider, per chat:** Anthropic, OpenAI and Meta models (incl. Muse), chosen per chat, with
+  context limit, **thinking level**, turn limit and optional **answer review** (the chat's own model,
+  or a reviewer model you choose, checks each reply, with one retry).
+- **Tools:** built-in web search/fetch; your own MCP servers (stdio in the runner, HTTP in the app);
+  per-host **SSH** servers; opt-in **REA** static analysis and **Android** build/test; a real browser
+  for folders with Internet on.
+- **Keeps going, folds context:** the **keep-going** loop continues until the model signals `DONE`
+  (on by default, 1 extra round), and **fold context** lets the model compress older history into
+  summaries (`compress`/`decompress`/`search_context`/`acp_status`/`acp_rule`/`acp_retrieve`).
+- **Subagents:** **Delegates** are on by default — the model hands a self-contained task to a
+  subagent (reviewer, researcher, planner or oracle) in a child chat with the same tools, except it
+  cannot create subagents of its own. A global **Max subagents** setting (Settings > General, default
+  4) caps concurrency; a delegate can run in the background with its answer posted back.
+- **Ask and schedule:** the model can park on a question card and wait for your answer; a chat can be
+  prompted on a schedule; **Steer** adds your message to a running answer; working/awaiting chats are
+  marked in the sidebar and can raise a browser notification.
+- **Secrets stay secrets:** token sign-in with lockout; browser-entered secrets are AES-256-GCM
+  encrypted, write-only and audited; per-folder grants decide which folders may use them. Pushes to
+  `main` always show an approval card; a folder's "Pushes without asking" setting (app-token
+  re-auth required) can auto-approve non-`main` agent branches.
+- **Optional voice and Home Assistant:** prompts/replies via audio.cpp servers you run yourself;
+  an OpenAI-compatible API for Home Assistant with its own revocable keys (see
+  [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md)).
 
-```sh
-PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable docker compose pull
-PDW_IMAGE_PREFIX=ghcr.io/angelgarzadev/pi-durable-harness PDW_TAG=stable docker compose up -d --no-build
-# or, for the newest preview builds from main: PDW_TAG=main
+For architecture and settings detail, see [docs/DESIGN.md](docs/DESIGN.md) and the in-app help;
+this README keeps only getting-started essentials, plus the upload and voice limits below.
+
+### Folders and uploads
+
+**Attach** uploads a file into the chat's folder and adds the saved path to your message; one file
+may be up to **1 GiB** (larger uploads are refused with 413). **Folder** uploads a whole folder
+keeping its structure (up to 8 levels deep, 2 GiB total as enforced by the browser UI). Folder
+uploads are all or nothing: files are staged in a hidden `.staging/<id>` folder and moved into
+place only when every file has arrived; a cancelled or failed upload is removed, and staging
+folders older than 24 hours are swept. An existing name is saved with a suffix such as `-2` or
+`-3` (existing files are never overwritten or merged), and leading dots are removed from names
+(`.github` is saved as `github`). A chat with no folder uploads into its Unfiled `chat-<id>` folder.
+
+### Voice
+
+Voice is optional: prompts can be dictated (speech-to-text) and replies read aloud (text-to-speech)
+via audio.cpp servers you run yourself (Settings → Voice server, with a separate address for each
+service; empty for a service turns that service off). Only the app container calls the voice
+servers — nothing is written to disk. Browser clips may be up to **10 MiB**.
+
+With both services configured, the composer's **Conversation** button runs a hands-free voice
+conversation:
+
+- click it, talk, pause to send, and the reply is spoken aloud (long replies in chunks), then it
+  listens again;
+- tap while it speaks to interrupt and talk, tap again to end;
+- tapping **Stop** while recording ends the conversation and discards the current recording.
+
+(Per-reply “Read aloud” buttons still work whenever text-to-speech is configured.)
+
+## Architecture
+
+```
+your browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶ /workspace (bubblewrap for every chat)
+model APIs (edge)          │                     ├─ private net ──▶ egress (filtered proxy, 80/443) ──▶ web
+Caddy (https profile) ─────┘ (TLS, ports 80/443) └─ private net ──▶ browser (Chromium, via egress)
 ```
 
-After `up`, verify with `curl -s http://127.0.0.1:8787/healthz` (prints `ok`; use your specific
-address instead if you set a LAN `APP_BIND`).
+| Service | Location | Holds |
+|---|---|---|
+| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage, Home Assistant API. Holds the Anthropic key, app/runner/master tokens, SSH key and host pins. |
+| `runner` | `runner/` | Shell/file tools in `/workspace`, REA, sandboxing, stdio MCP servers. Runner/browser tokens only — no API keys. |
+| `runner-android` | `Dockerfile` (target `runner-android`) | Same runner plus JDK, Android SDK, REA and adb-mcp. Profile-gated (`--profile android`); opt-in. |
+| `egress` | `egress/` | Filtered proxy: public addresses on 80/443 only (plus `EGRESS_ALLOW_CIDRS`). No credentials, no workspace. |
+| `browser` | `browser/`, `runner/browser.ts` | Chromium via agent-browser, one session per chat. Browser token only; no workspace. |
+| `caddy` | `deploy/Caddyfile` | Optional HTTPS terminator (profile `https`): TLS for `PDW_DOMAIN`, reverse-proxies the app. No app secrets. |
 
-To roll back a published-image deploy, re-tag the previous digest (the updater prints the previous
-digests) or check out the previous commit and build locally — backup first either way. If a pull is
-denied, build locally as above.
+**Networking.** By default only the app port (`8787`, or `APP_PORT`) is published on the host; the
+runner (`7000`) and browser (`7000`) ports stay inside the compose networks, and the `https`
+profile additionally publishes Caddy's 80/443. The three networks are `edge` (the normal bridge:
+app → model APIs and web/MCP HTTP, and Caddy), `tools` (internal: app ↔ runner only) and `private`
+(internal: runner ↔ browser ↔ egress only). Sandboxed bash has no network unless the folder's
+**Internet** switch is on, and then only to public addresses on ports 80/443 through the egress
+container's filtered proxy. There are no compose overlay files for LAN/internet access anymore:
+egress is the only path out for sandboxed commands and the browser.
 
-**Updating by hand with the short updater.** `scripts/update.sh` runs **on the Docker host, never
-inside the containers**: it backs up both volumes, pulls
-`${PDW_IMAGE_PREFIX:-ghcr.io/angelgarzadev/pi-durable-harness}/<service>:${PDW_TAG:-stable}`,
-verifies each image's cosign signature by digest, recreates the stack waiting for health checks, and
-prints the previous digests for rollback (rehearse with `--dry-run`). Updates are applied by hand —
-there is no in-app update check and no automatic timer. Keep the env file's `PDW_IMAGE_PREFIX` /
-`PDW_TAG` in step with what the updater verifies. Design: [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md);
-the operator runbook (the soak checklist, rollback drill, disk pruning) is in [docs/UPGRADING.md](docs/UPGRADING.md).
+The runner refuses any path resolving outside `/workspace` (including via symlinks); every chat's
+bash and stdio MCP servers additionally run in bubblewrap. The app, runner, runner-android, browser
+and egress containers run as your UID/GID (from `.env`, default 1000) with a read-only root
+filesystem, no capabilities and `no-new-privileges`; Caddy is the exception (it runs as its image's
+default user). The runner's shipped seccomp profile (`deploy/seccomp-runner.json`, corrected in
+PR #319 — `PDW_SECCOMP=unconfined` is only the documented fallback) plus `apparmor=unconfined` is
+the one exception; see [SECURITY.md](SECURITY.md).
 
 ## Running without Docker
 
 Development only — without Docker the runner runs on your machine with your permissions. Stop the
-Docker stack first (`docker compose down`) so port 8787 is free. Only four secret files are needed
-(`anthropic_api_key`, `app_token`, `runner_token`, `master_key`); browser calls report "not
-configured" and SSH tools run in the app itself. `master_key` is mandatory here too: without a valid
-64-hex-character file the app refuses to start.
+Docker stack first (`docker compose down`) so port 8787 is free. Requirements: Node.js 22.19 or
+newer (the Docker images use Node 24) and `bwrap` (bubblewrap) on the host — without it the runner
+starts but logs the sandbox as unavailable and refuses bash/file operations for confined chats (set
+`BWRAP_BIN` to point at a non-standard location). Only four secret files are needed
+(`anthropic_api_key`, `app_token`, `runner_token`, `master_key`); browser calls report
+"not configured" and SSH tools run in the app itself. `master_key` is mandatory here too: without a
+valid 64-hex-character file the app refuses to start.
 
 ```sh
 npm ci
@@ -313,28 +406,6 @@ RUNNER_HOST=127.0.0.1 WORKSPACE_DIR=./workspace npm run start:runner
 # Terminal 2: the app, then open http://127.0.0.1:8787
 npm start
 ```
-
-## Architecture (brief)
-
-```
-browser ── HTTP/WS ──▶ app ── tools net ──▶ runner ──▶ /workspace (bubblewrap for every chat)
-model APIs (edge)      │                     ├─ private net ──▶ egress (filtered proxy, 80/443) ──▶ web
-                       └─ SSH in app ──▶ your hosts        └─ private net ──▶ browser (Chromium, via egress)
-```
-
-| Service | Location | Holds |
-|---|---|---|
-| `app` | `src/`, `public/` | Web UI, sign-in, model calls, chat storage, Home Assistant API. Holds the Anthropic key, app/runner/master tokens, SSH key and host pins. |
-| `runner` | `runner/` | Shell/file tools in `/workspace`, REA, sandboxing, stdio MCP servers. Runner/browser tokens only — no API keys. |
-| `egress` | `egress/` | Filtered proxy: public addresses on 80/443 only (plus `EGRESS_ALLOW_CIDRS`). No credentials, no workspace. |
-| `browser` | `browser/`, `runner/browser.ts` | Chromium via agent-browser, one session per chat. Browser token only; no workspace. |
-
-The runner refuses any path resolving outside `/workspace` (including via symlinks); every chat's
-bash and stdio MCP servers additionally run in bubblewrap. Containers run as your UID/GID (from
-`.env`, default 1000) with a read-only root filesystem, no capabilities and `no-new-privileges`. The
-runner's shipped seccomp profile (`deploy/seccomp-runner.json`, corrected in PR #319 —
-`PDW_SECCOMP=unconfined` is only the documented fallback) plus `apparmor=unconfined` is the one
-exception; see [SECURITY.md](SECURITY.md).
 
 ## Tests and checks
 
