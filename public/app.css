@@ -484,6 +484,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .dock-head { color: var(--muted); font-size: var(--fs-sm); font-weight: 600; margin: .4rem 0 .2rem; }
 #pushes:empty, #dockhead:empty { display: none; }
 #notice, .notice { color: var(--notice-fg); background: var(--notice-bg); border: 1px solid var(--notice-border); border-radius: var(--radius); padding: .5rem .8rem; margin-top: .4rem; margin-bottom: .2rem; font-size: var(--fs-md); }
+#notice { cursor: pointer; }
 /* Toast (PR1-1): a transient bottom-centre pill; colours come from the existing :root tokens only. */
 .toast { position: fixed; left: 50%; bottom: 1.25rem; transform: translateX(-50%); z-index: 50; pointer-events: none; max-width: min(32rem, calc(100vw - 2rem)); padding: .55rem .9rem; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text); font-size: var(--fs-md); text-align: center; }
 .toast[data-tone="ok"] { border-color: var(--ok-border); background: var(--ok-bg); }

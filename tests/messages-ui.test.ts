@@ -69,3 +69,20 @@ test("app.js writes the 17 spans only through formStatus", () => {
 	assert.ok(js.includes('target?.classList?.contains("form-status")'), "the helper accepts a form-status span directly");
 	assert.ok(js.includes('target?.querySelector?.(".form-status")'), "the helper accepts a form holding one");
 });
+
+test("pending form-status texts are tracked and cleared on a generic error", () => {
+	assert.ok(js.includes("const pendingFormStatusEls = new Set();"), "pending form-status spans are tracked in a Set");
+	const formStatusStart = js.indexOf('function formStatus(target, text, tone = "info")');
+	const clearStart = js.indexOf("function clearPendingFormStatuses()");
+	assert.ok(formStatusStart >= 0 && clearStart > formStatusStart, "formStatus is defined before clearPendingFormStatuses");
+	const formStatusSegment = js.slice(formStatusStart, clearStart);
+	assert.ok(formStatusSegment.includes('typeof text === "string" && text.endsWith("…")'), "formStatus recognises a pending text");
+	assert.ok(formStatusSegment.includes("pendingFormStatusEls.add(el)"), "a pending text tracks its span");
+	assert.ok(formStatusSegment.includes("pendingFormStatusEls.delete(el)"), "a non-pending text untracks its span");
+	assert.ok(js.includes("function clearPendingFormStatuses()"), "the pending-clear helper exists");
+	assert.ok(js.includes('formStatus(el, "")'), "clearing a pending span goes through formStatus");
+	const toastIdx = js.indexOf('toast(msg.message, "error")');
+	const clearCallIdx = js.indexOf("clearPendingFormStatuses();", toastIdx);
+	assert.ok(toastIdx >= 0, "the generic error still toasts");
+	assert.ok(clearCallIdx > toastIdx, "the generic error clears pending form statuses after toasting");
+});
