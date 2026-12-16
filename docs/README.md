@@ -16,8 +16,8 @@ Start with the [main README](../README.md) for installation and use.
 
 Working logs, not needed to use or run the app:
 
-- [NOTES.md](NOTES.md): decision log, Pi Durable notes, deployment history
-- [PLAN.md](PLAN.md): task checklist
-- [STATE.md](STATE.md): current status and handoff
+- [NOTES.md](agents/NOTES.md): decision log, Pi Durable notes, deployment history
+- [PLAN.md](agents/PLAN.md): task checklist
+- [STATE.md](agents/STATE.md): current status and handoff
 - [REVIEW-2026-11-22.md](REVIEW-2026-11-22.md): security review, 2026-11-22
 - [PLAN-STAGED-FOLDER-UPLOAD.md](PLAN-STAGED-FOLDER-UPLOAD.md): all-or-nothing folder upload plan

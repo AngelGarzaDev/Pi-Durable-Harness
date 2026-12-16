@@ -103,7 +103,7 @@ const defaultLookup: LookupFn = async (hostname) => dnsLookup(hostname, { all: t
 
 // The address guard for a navigation URL. Returns an error message, or undefined when the URL may be opened.
 // Refuses: non-http(s), localhost and single-label / intranet suffixes, private or reserved IP literals, and
-// hostnames that resolve to any non-public address. Residual risk (recorded in docs/NOTES.md): the check is on the
+// hostnames that resolve to any non-public address. Residual risk (recorded in docs/agents/NOTES.md): the check is on the
 // URL the model passes; page links and redirects inside Chrome are not re-checked here.
 export async function checkNavigationUrl(rawUrl: string, lookup: LookupFn = defaultLookup): Promise<string | undefined> {
 	// A URL with any scheme is parsed as-is (and refused below unless http/https); a bare host gets https.

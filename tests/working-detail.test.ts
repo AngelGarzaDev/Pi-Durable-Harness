@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { workingLabel, workingToolDetail } from "../src/working.ts";
 
-// C1 of the Working-detail item (docs/PLAN.md). In-memory fixtures only, shaped the way src/working.ts reads them.
+// C1 of the Working-detail item (docs/agents/PLAN.md). In-memory fixtures only, shaped the way src/working.ts reads them.
 // Conversation entries are oldest first, as in the view window.
 
 type Block = Record<string, unknown>;

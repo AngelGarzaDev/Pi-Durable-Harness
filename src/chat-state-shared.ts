@@ -1,4 +1,4 @@
-// Arch B3a (docs/PLAN.md) — the shared per-dataDir ChatStateBackend used as the default
+// Arch B3a (docs/agents/PLAN.md) — the shared per-dataDir ChatStateBackend used as the default
 // backend by the wired settings classes. One backend per resolved absolute dataDir for the
 // life of the process; it is opened and migrateChatState() runs on first use, BEFORE any
 // caller can write through it (the load-bearing migrate-before-writes rule from the GATE

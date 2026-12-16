@@ -3,7 +3,7 @@
 // bundle). Pure, no I/O. Guarded by tests/shared-dedupe.test.ts.
 
 // Only main and agent/<name>-<task> branches can be pushed (agent branches are for review before a
-// merge to main, docs/WORKFLOW.md). Tags, paths and other names are refused before a bundle is made.
+// merge to main, docs/agents/WORKFLOW.md). Tags, paths and other names are refused before a bundle is made.
 export const PUSH_BRANCH = "main";
 // Agent branches: agent/<name>-<task>. The bare pattern has no length cap (the GitHub PR helpers in
 // src/github-write.ts / src/github-merge.ts validate the same naming for a PR head, where main is

@@ -1,4 +1,4 @@
-// Arch B1 (docs/PLAN.md) — synchronous SQLite ChatStateBackend, unwired (no callers yet).
+// Arch B1 (docs/agents/PLAN.md) — synchronous SQLite ChatStateBackend, unwired (no callers yet).
 // One chat_state row per (kind, key). chat_id mirrors key for every kind except voiceChats,
 // where key is the folder id and chat_id is the chat id held in the value, so deleteChat
 // can cascade across kinds by chat id alone (subagentParents rows keyed by child id survive

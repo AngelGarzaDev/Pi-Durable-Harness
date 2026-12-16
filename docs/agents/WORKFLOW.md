@@ -9,16 +9,16 @@ Once the user approves a multi-step PLAN, finish every step before pausing. Paus
 ## Rules
 1. One working tree per agent. Do not share a checkout.
 2. Work on a branch `agent/<agent>-<task>` (for example `agent/a-steer-test`). Never commit directly to `main`.
-3. Before starting, claim the PLAN item: change `[ ]` to `[~] <agent> <branch>` in docs/PLAN.md and push that commit.
+3. Before starting, claim the PLAN item: change `[ ]` to `[~] <agent> <branch>` in docs/agents/PLAN.md and push that commit.
 4. Keep commits small. Rebase on `origin/main` before pushing (`git fetch && git rebase origin/main`).
-5. Before merging: `npm run typecheck && npm test` must pass on the rebased branch. Recorded exception: in a chat container without `/proc` the pinned typecheck (tsgo) panics locally; there the authoritative verification is a fresh clone in Docker `node:24` (htpc/truenas) — see docs/STATE.md "How to run / test". Local targeted test runs still count as a local gate, never as the authoritative full run.
+5. Before merging: `npm run typecheck && npm test` must pass on the rebased branch. Recorded exception: in a chat container without `/proc` the pinned typecheck (tsgo) panics locally; there the authoritative verification is a fresh clone in Docker `node:24` (htpc/truenas) — see docs/agents/STATE.md "How to run / test". Local targeted test runs still count as a local gate, never as the authoritative full run.
 6. `main` is protected by the GitHub ruleset `protect-main` (active since 2026-11-28): direct pushes, force-pushes and deletions are refused, and changes need a pull request. Do not try to push to `main`. Steps: (a) rebase on `origin/main`, run `npm run typecheck && npm test`; (b) push `agent/<agent>-<task>`; (c) once the tests pass, open a pull request from that branch into `main` without asking first (user m02057); (d) the agent that opened the PR merges it itself once the tests pass (user m02072). Merge with a merge commit, not a force push. Never open or merge a PR for untested work.
 7. Never force-push `main` or any branch another agent may use. If a push is rejected, fetch, rebase, retest. Do not overwrite.
 8. Deploys (dev and prod) run from `main` only.
-9. Each agent records its pushes in docs/NOTES.md with the agent name.
+9. Each agent records its pushes in docs/agents/NOTES.md with the agent name.
 
 ## Credentials (user, 2026-12-05)
-- Never use a credential prompt (GUI askpass window, Username prompt). Every git network command runs with the one-off askpass script and `GIT_TERMINAL_PROMPT=0` (see docs/NOTES.md, RULE 2026-12-05). A prompt can halt the run when the user is away.
+- Never use a credential prompt (GUI askpass window, Username prompt). Every git network command runs with the one-off askpass script and `GIT_TERMINAL_PROMPT=0` (see docs/agents/NOTES.md, RULE 2026-12-05). A prompt can halt the run when the user is away.
 
 ## Why
 A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The non-fast-forward rejection cost a rebase. Branches keep each agent's unfinished work from landing on `main` by accident.
@@ -31,14 +31,14 @@ A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The
 ## Unattended mode (user, 2026-12-05)
 - Agents open their own PRs and merge them into main once `npm run typecheck && npm test` passes. Use github_open for the PR; merge with a merge commit.
 - github_merge may merge into main (owner decision 31 revised, user m02877, 2026-12-05): gates are the pinned head sha, a clean mergeable state, and no forks. No approval card is asked for merges (accepted risk, user decision).
-- Unattended agents may merge their own PRs (user, 2026-12-05): after typecheck and test pass on the branch, merge with a merge commit, then record the PR number and merge SHA in docs/NOTES.md. Do not force-push.
-- If github_open returns 403, or the protect-main ruleset refuses the merge, do not work around it. Record the blocker in docs/NOTES.md and docs/STATE.md, and stop that step.
+- Unattended agents may merge their own PRs (user, 2026-12-05): after typecheck and test pass on the branch, merge with a merge commit, then record the PR number and merge SHA in docs/agents/NOTES.md. Do not force-push.
+- If github_open returns 403, or the protect-main ruleset refuses the merge, do not work around it. Record the blocker in docs/agents/NOTES.md and docs/agents/STATE.md, and stop that step.
 
 ## Rule update (user, 2026-12-05): PR before any merge to main
 - A pull request must be opened before any change reaches `main`. No direct pushes to `main`.
 - An agent may merge its own PR once `npm run typecheck && npm test` passes on the PR head (merge commit, no force-push).
-- Record the PR number and merge SHA in docs/NOTES.md.
+- Record the PR number and merge SHA in docs/agents/NOTES.md.
 
 ## Rule update (user, 2026-12-05): agent_b merges to main after tests pass
 - agent_b: once `npm run typecheck && npm test` passes on the branch, open a PR into `main` and merge it yourself (merge commit, pinned head sha). No separate approval is needed.
-- Record the PR number and merge SHA in docs/NOTES.md. Do not force-push. If the merge is refused, record the blocker in docs/NOTES.md and docs/STATE.md and stop.
+- Record the PR number and merge SHA in docs/agents/NOTES.md. Do not force-push. If the merge is refused, record the blocker in docs/agents/NOTES.md and docs/agents/STATE.md and stop.

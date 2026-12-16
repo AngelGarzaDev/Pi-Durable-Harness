@@ -728,9 +728,11 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
 	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
 	const protocol = readFileSync(join(import.meta.dirname, "..", "shared", "protocol.ts"), "utf8");
-	assert.match(server, /import \{ ExplicitStopSettings \} from "\.\/explicit-stop\.js"/, "the store is imported");
+	const bootstrap = readFileSync(join(import.meta.dirname, "..", "src", "bootstrap.ts"), "utf8");
+	// F5-2 flip: the store import + instantiation moved verbatim to src/bootstrap.ts (bootstrapPostHarness); server reads the instance via the ctx.explicitStops alias.
+	assert.match(bootstrap, /import \{ ExplicitStopSettings \} from "\.\/explicit-stop\.js"/, "the store is imported (bootstrap.ts)");
 	// B3b flip: the server now passes the shared chat-state backend as the second constructor argument (one backend per dataDir, opened+migrated before any settings class), so the pin expects the two-argument form.
-	assert.match(server, /new ExplicitStopSettings\(config\.dataDir, backend\)/, "the store is instantiated on config.dataDir + the shared backend (server-only)");
+	assert.match(bootstrap, /new ExplicitStopSettings\(config\.dataDir, backend\)/, "the store is instantiated on config.dataDir + the shared backend (bootstrapPostHarness)");
 	assert.match(protocol, /\| \{ type: "queued-deliver-now" \}/, "the WS union carries queued-deliver-now beside queued-steer-now");
 
 	// Abort segment: the marker is set BEFORE the abort is awaited (the store never throws, so the
@@ -792,9 +794,9 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	assert.match(server, /queued: queuedMessages\(/, "the literal view-send prefix is kept");
 
 	// Prune: pruneChatMapsFor drops the markers for deleted chats.
-	const pruneStart = server.indexOf("function pruneChatMapsFor");
-	const pruneEnd = server.indexOf("async function submitSchedulePrompt", pruneStart);
-	assert.ok(pruneStart >= 0 && pruneEnd > pruneStart, "pruneChatMapsFor exists");
+	// F5-2 flip: pruneChatMapsFor moved to src/bootstrap.ts (ctx-parameterized export, last in file); slice targets bootstrap.ts.
+	const pruneStart = bootstrap.indexOf("function pruneChatMapsFor");
+	assert.ok(pruneStart >= 0, "pruneChatMapsFor exists");
 	// Pin flipped for PR1-4: pruneChatMapsFor now delegates to chatState.forget(chatIds), which prunes explicitStops + codemodeNarrowed inside ChatStateStore.
-	assert.match(server.slice(pruneStart, pruneEnd), /chatState\.forget\(chatIds\)/, "pruneChatMapsFor prunes the markers");
+	assert.match(bootstrap.slice(pruneStart), /chatState\.forget\(chatIds\)/, "pruneChatMapsFor prunes the markers");
 });

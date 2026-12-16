@@ -358,8 +358,8 @@ file's header first.
 | [docs/UPGRADING.md](docs/UPGRADING.md) | Per-version operator steps. Read before updating. |
 | [docs/PRODUCTION.md](docs/PRODUCTION.md) | Production deployment notes. |
 | [docs/DESIGN.md](docs/DESIGN.md) | Developers: design, decisions and open questions. |
-| [docs/WORKFLOW.md](docs/WORKFLOW.md) | How agents work on this repo (branches, gates, PRs). |
-| [docs/PLAN.md](docs/PLAN.md) / [docs/STATE.md](docs/STATE.md) | Current plan and state. |
+| [docs/agents/WORKFLOW.md](docs/agents/WORKFLOW.md) | How agents work on this repo (branches, gates, PRs). |
+| [docs/agents/PLAN.md](docs/agents/PLAN.md) / [docs/agents/STATE.md](docs/agents/STATE.md) | Current plan and state. |
 | [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md) | Home Assistant voice integration. |
 | [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md) | Published-image and host updater design. |
 | [docs/BUG-BASH-SANDBOX.md](docs/BUG-BASH-SANDBOX.md) | The seccomp/bwrap sandbox bug and fix. |

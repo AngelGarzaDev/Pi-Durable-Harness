@@ -3,7 +3,7 @@
 // (app.js) owns the side effects (Notification constructor, the settings toggle, pruning); everything
 // decidable from data lives here so it is unit-testable without a browser.
 //
-// Rules (BN1 decision, docs/NOTES.md): both the settings pref (enabled) and Notification permission
+// Rules (BN1 decision, docs/agents/NOTES.md): both the settings pref (enabled) and Notification permission
 // "granted" are required; never notify while the tab is visible AND focused AND the pending items
 // belong to the chat being viewed (isOpenChat, default true for the open-chat view stream); QN1
 // background chats pass isOpenChat:false, so they notify even while another chat is focused — the

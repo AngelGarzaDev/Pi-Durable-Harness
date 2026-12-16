@@ -5,7 +5,7 @@
 // runs it inside the bwrap sandbox, with internet through the egress container. It no longer runs as a child
 // process in the app container next to the master key. Its settings and caches live in the sandbox's tmpfs
 // /tmp/web-access-home (PI_CODING_AGENT_DIR / PI_WEB_ACCESS_CACHE_ROOT below); an optional search API key can
-// be passed as server environment. See docs/NOTES.md.
+// be passed as server environment. See docs/agents/NOTES.md.
 import type { BuiltinServer } from "./mcp.js";
 
 export const WEB_SEARCH_SERVER = "web";
