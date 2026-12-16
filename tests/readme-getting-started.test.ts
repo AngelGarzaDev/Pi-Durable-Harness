@@ -71,6 +71,20 @@ test("Quick start waits for healthy, verifies the bwrap probe, and master_key is
 	assert.ok(setupScript.includes("Next: docker compose --profile browser up -d --build --wait"), "setup-secrets.sh next step matches the quick start (browser profile + wait)");
 });
 
+test("README rework 2026-12-16: HTTPS conditions, profile-aware published images, derived backup volumes", () => {
+	assert.ok(readme.includes("TRUSTED_PROXY_CIDRS"), "HTTPS section names TRUSTED_PROXY_CIDRS (TRUST_PROXY=1 alone trusts nothing)" );
+	assert.ok(readme.includes("the app port must stay on loopback"), "https profile requires loopback APP_BIND so Caddy cannot be bypassed");
+	assert.ok(readme.includes("--profile browser pull"), "published-image pull enables the browser profile");
+	assert.ok(readme.includes("--no-build --wait --wait-timeout 300"), "published-image up waits for healthy instead of racing the health curl");
+	assert.ok(readme.includes("${PDW_PROJECT:-pi-durable-web}_${v}"), "backup volume names derive from PDW_PROJECT, not a hardcoded project");
+	assert.ok(readme.includes("**non-empty** secret file is never overwritten"), "setup-secrets wording matches the [ -s ] guards (empty files are recreated)");
+	assert.ok(readme.includes("`acp_retrieve`"), "fold-context tool list includes acp_retrieve");
+	assert.ok(readme.includes("chat's own model"), "answer review default is the chat's own model, not necessarily a second model");
+	assert.doesNotMatch(readme, /are \*\*not\*\* rechecked by that filter/, "stale browser-redirect claim is gone (redirects pass the egress proxy filter)");
+	assert.ok(readme.includes("Caddy is the exception"), "container hardening sentence is qualified for the caddy service");
+	assert.ok(readme.includes("runner-android"), "architecture table covers the android-profile runner");
+});
+
 test("Getting started + Updating document the seccomp/bwrap sandbox (2026-12-11 prod fix)", () => {
 	assert.ok(readme.includes("docker compose --profile browser up -d --build"), "quick start enables the browser profile (browser is profile-gated in the one compose)");
 	assert.ok(readme.includes("PDW_SECCOMP=unconfined"), "the documented seccomp fallback is named");

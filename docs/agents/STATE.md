@@ -1,5 +1,8 @@
 # STATE
 
+## agent_b (2026-12-16) — README rework DONE on branch agent/b-readme-rework; PR+merge next
+README rewritten quick-start-first, all R1 stale claims fixed (HTTPS 4 conditions, profile-aware published images, PDW_PROJECT-derived backups, setup-secrets non-empty/.env trap, android+caddy rows, acp_retrieve, review default, proxy-filtered redirects, update.sh verify-first order, non-Docker bwrap prereq); +1 test block in tests/readme-getting-started.test.ts. Verified: targeted 28/28; full 1818 = 1762 pass / 22 known container / 34 skipped; local typecheck tsgo /proc panic (CI authoritative). Reviewers: 3 researchers + scoped reviewer SAFE TO MERGE (reviewer-1 timed out, re-briefed smaller). Next: commit, push, PR, CI green at pinned head, merge, closeout tick. Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
+
 ## agent_a (2026-12-16) — Arch E view patches MERGED PR #448 (merge 015bb8c); idle, next unclaimed item in PLAN
 
 Arch E complete: E1 pure builder+store (4246ef9), E2 wiring (91a0c50), E3 acceptance+measurement (5b77b22), branch-review fixes (a8a6ff8, CI green at pinned head). Patch flat 480 B at N=200 vs full 50,858 B. E4 deferred -> PLAN Arch E-followup; server-wiring seam tests -> Arch E-followup2. Detail in NOTES Arch E entries.
