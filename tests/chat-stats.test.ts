@@ -280,7 +280,7 @@ test("wiring: span in the actions row, view handler, server payload and PUBLIC_F
 	assert.match(app, /dataset\.contextLevel = seg\.level/);
 	assert.match(app, /replaceChildren\(\)/, "app.js rebuilds the footer from segments instead of textContent");
 	const server = readFileSync(join(process.cwd(), "src/server.ts"), "utf8");
-	assert.match(server, /"chat-stats-view\.js"/);
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	// Duplicated literal collapsed to single buildViewPayload: one stats pin for the shared builder.
 	assert.equal(server.split("stats: statsFor(value)").length - 1, 1, "the shared view builder computes stats exactly once");
 	// The thresholds are linked, not copied: chat-stats.ts imports the nudge constants and the browser

@@ -64,7 +64,7 @@ test("icons-view.js is a pure module: no DOM access", () => {
 });
 
 test("icons-view.js is served (in PUBLIC_FILES)", () => {
-	assert.ok(server.includes('"icons-view.js"'), "icons-view.js is in PUBLIC_FILES (membership, order-free)");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });
 
 test("app.js imports ICONS, defines iconSvg and swaps every glyph button to it", () => {

@@ -189,7 +189,7 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	// PR2-2 flip: queued-delete handler moved to src/ws/handlers-chat.ts (ctx/socket receivers).
 	const protocol = readFileSync(join(root, "shared", "protocol.ts"), "utf8");
 	assert.match(server, /queued: queuedMessages\(/, "the server sends server-derived queued items on view");
-	assert.match(server, /"steer-view\.js"/, "steer-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	// Deleting a queued message: the card's Delete button sends queued-delete, and the server withdraws
 	// exactly that submission of the open chat (scoped, and only while it is still queued there).
 	assert.match(app, /queuedDeleteMessage\(card\.id\)/, "renderQueued builds the delete message from the card's submission id");

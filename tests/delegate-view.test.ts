@@ -147,7 +147,7 @@ test("subagent visibility is wired end to end (statics)", () => {
 	assert.match(css, /\.tool-open-sub/, "transcript Open-button CSS exists");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	assert.match(server, /subagents: runningSubagents\(/, "the server sends running subagents on every view");
-	assert.match(server, /"delegate-view\.js"/, "delegate-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });
 
 test("PR3-1: subagent Open/Cancel buttons use the shared btn parts (statics)", () => {

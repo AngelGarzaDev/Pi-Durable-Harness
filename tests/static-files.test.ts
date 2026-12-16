@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join, posix } from "node:path";
 import { freePort } from "./helpers/free-port.ts";
 
 const PORT = await freePort();
@@ -72,12 +72,55 @@ test("every relative ES module import in public/*.js is served to a signed-in br
 	const { readdirSync, readFileSync } = await import("node:fs");
 	const dir = join(import.meta.dirname, "..", "public");
 	const modules = new Set<string>();
-	for (const file of readdirSync(dir).filter((f) => f.endsWith(".js"))) {
-		for (const m of readFileSync(join(dir, file), "utf8").matchAll(/^import[^;]*?from\s+"(\.\/[^"]+)"/gm)) modules.add(m[1].slice(2));
+	// PR7-1: recursive walk (was top-level readdir) so modules under subfolders (views/) stay covered;
+	// specs resolve relative to the importing file, so ../vendor/… from views/ resolves inside public/.
+	const jsFiles: string[] = [];
+	const collect = (d: string, prefix = ""): void => {
+		for (const e of readdirSync(d, { withFileTypes: true })) {
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			if (e.isDirectory()) collect(join(d, e.name), rel);
+			else if (e.isFile() && e.name.endsWith(".js")) jsFiles.push(rel);
+		}
+	};
+	collect(dir);
+	for (const file of jsFiles) {
+		for (const m of readFileSync(join(dir, file), "utf8").matchAll(/^import[^;]*?from\s+"((?:\.\.?\/)[^"]+)"/gm)) {
+			const resolved = posix.normalize(posix.join(posix.dirname(file), m[1]));
+			if (!resolved.startsWith("..")) modules.add(resolved);
+		}
 	}
 	assert.ok(modules.size >= 5, "found the browser modules");
 	for (const name of modules) {
 		const r = await fetch(`${BASE}/${name}`, { headers: { cookie } });
 		assert.equal(r.status, 200, `${name} must be served (the page does not load without it)`);
+	}
+});
+
+// PR7-1 central pin (replaces 16 per-module literal PUBLIC_FILES asserts flipped same-strength):
+// PUBLIC_FILES is built from disk at startup with a TYPES-extension allowlist, so every allowlisted
+// file under public/ must be served and every other file must 404.
+test("the served set is exactly the allowlisted files on disk under public/", async () => {
+	const { readdirSync } = await import("node:fs");
+	const dir = join(import.meta.dirname, "..", "public");
+	const EXT = new Set([".html", ".js", ".mjs", ".css", ".woff2"]);
+	const allowed: string[] = [];
+	const denied: string[] = [];
+	const walk = (d: string, prefix = ""): void => {
+		for (const e of readdirSync(d, { withFileTypes: true })) {
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			if (e.isDirectory()) walk(join(d, e.name), rel);
+			else if (e.isFile()) (EXT.has(extname(e.name)) ? allowed : denied).push(rel);
+		}
+	};
+	walk(dir);
+	assert.ok(allowed.length >= 40, `found the served files on disk (${allowed.length})`);
+	for (const rel of allowed) {
+		const r = await fetch(`${BASE}/${rel}`, { headers: { cookie } });
+		assert.equal(r.status, 200, rel);
+		await r.text();
+	}
+	for (const rel of denied) {
+		const r = await fetch(`${BASE}/${rel}`, { headers: { cookie } });
+		assert.equal(r.status, 404, rel);
 	}
 });

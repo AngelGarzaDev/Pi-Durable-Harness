@@ -64,7 +64,7 @@ test("wiring: app.js toggles and restores focus mode, the exit dot follows the a
 	assert.match(js, /e\.key === "\." && e\.ctrlKey/, "Ctrl+. toggles from anywhere (except an open dialog)");
 	assert.match(js, /backgroundWaitingCount\(attentionById, openId\)/);
 	assert.match(js, /updateFocusDot\(\);/, "renderChats refreshes the exit button's waiting dot");
-	assert.match(server, /"focus-view\.js"/, "focus-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	assert.match(html, /id="focusbtn"/);
 	assert.match(html, /id="focusexit"/);
 	assert.match(html, /id="focusdot"/);

@@ -101,7 +101,7 @@ test("the wiring exists: opt-in checkbox, view-handler call, click-to-open, serv
 	assert.match(app, /pdw\.notify/, "the pref is localStorage-only");
 	assert.match(app, /requestPermission\(\)/, "permission is requested from the toggle gesture");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
-	assert.match(server, /"notify-view\.js"/, "notify-view.js is in PUBLIC_FILES so the import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });
 
 test("a background chat notifies even while the tab is visible and focused (QN1)", () => {

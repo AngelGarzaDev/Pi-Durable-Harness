@@ -241,7 +241,7 @@ test("TAB_ICONS are the exact static glyphs and iconHref encodes them with an id
 test("tab-view.js is served (PUBLIC_FILES) and stays a pure, DOM-free module", () => {
 	const root = join(import.meta.dirname, "..");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
-	assert.match(server, /"tab-view\.js"/, "tab-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	const view = readFileSync(join(root, "public", "tab-view.js"), "utf8");
 	assert.doesNotMatch(view, /\bdocument\b|\bwindow\b/, "pure module: no DOM access");
 });

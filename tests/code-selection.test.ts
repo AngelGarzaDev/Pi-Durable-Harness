@@ -242,5 +242,5 @@ test("app.js attaches the confinement to the transcript and the module is served
 	assert.match(app, /import \{ attachCodeSelection \} from "\.\/code-selection\.js"/);
 	assert.match(app, /attachCodeSelection\(out\)/);
 	const server = readFileSync(join(root, "src/server.ts"), "utf8");
-	assert.match(server, /"code-selection\.js"/, "PUBLIC_FILES must serve the new module or the page 404s");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });

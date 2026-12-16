@@ -210,7 +210,7 @@ test("BUG-14: a corrupt secrets file starts an empty store; an unknown version s
 });
 
 test("PR3-5: ws-request.js is served (PUBLIC_FILES) and checkJs-scoped (tsconfig.public.json)", () => {
-	assert.ok(server.includes('"ws-request.js"'), "ws-request.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	const cfg = JSON.parse(read("../tsconfig.public.json")) as { compilerOptions: { checkJs?: boolean }; include?: string[] };
 	assert.equal(cfg.compilerOptions.checkJs, true, "checkJs is on for the public config");
 	assert.deepEqual(cfg.include, ["public/ws-request.js"], "checkJs is scoped to ws-request.js only");

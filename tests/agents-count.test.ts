@@ -41,5 +41,5 @@ test("wiring: app.js imports the helper, updates it on input and load, and the h
 	const server = readFileSync(join(root, "src/server.ts"), "utf8");
 	assert.match(js, /from "\.\/agents-count\.js"/);
 	assert.match(js, /wsAgents\.addEventListener\("input", updateAgentsCount\)/);
-	assert.match(server, /"agents-count\.js"/, "agents-count.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });

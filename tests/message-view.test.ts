@@ -97,6 +97,5 @@ test("app.js suppress clears only a foreign failure and only failures are rememb
 
 test("app.css makes the notice clickable and server.ts serves message-view.js", () => {
 	assert.ok(appCss.includes("#notice { cursor: pointer; }"), "notice shows a pointer cursor");
-	const publicFilesLine = serverTs.split("\n").find((line) => line.includes("PUBLIC_FILES")) ?? "";
-	assert.ok(publicFilesLine.includes('"message-view.js"'), "PUBLIC_FILES serves message-view.js");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });

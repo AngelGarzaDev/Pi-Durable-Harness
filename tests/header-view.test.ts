@@ -236,7 +236,7 @@ test("usageRows Last response is gated on formatTps; the detail needs both detai
 test("header-view.js is served (PUBLIC_FILES), reuses chat-stats-view.js and stays DOM-free", () => {
 	const root = join(import.meta.dirname, "..");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
-	assert.match(server, /"header-view\.js"/, "header-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	const view = readFileSync(join(root, "public", "header-view.js"), "utf8");
 	assert.match(view, /from "\.\/chat-stats-view\.js"/, "token/rate formatting is imported, not duplicated");
 	// The pin allows the word in the "· window …" Usage label (and the contextWindow field name);
