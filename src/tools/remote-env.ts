@@ -2,6 +2,7 @@
 // Only the operations the coding tools use are implemented; the rest return a not_supported error.
 import type { Context } from "@earendil-works/chord/context";
 import type { ConfineScope } from "../confine.js";
+import { RunnerClient } from "../runner-client.js";
 import {
 	err, ok, ExecutionError, FileError, type BinaryReader, type ExecutionEnv, type FileInfo,
 	type Result, type ShellExecOptions, type ShellExecResult, type LineScan,
@@ -36,11 +37,13 @@ const notSupported = (name: string) => async (..._args: any[]): Promise<any> =>
 export class RemoteExecutionEnv implements ExecutionEnv {
 	readonly id: string;
 	cwd: string;
+	private readonly client: RunnerClient;
 	// scope: the chat's confinement, sent as x-confine on every runner request (see runner/confine.ts). Undefined means
 	// the workspace-wide behaviour. Read at each call, so a folder setting change applies at the next tool call.
-	constructor(private readonly baseUrl: string, private readonly token: string, cwd = "/workspace", private readonly scope: () => ConfineScope | undefined = () => undefined) {
+	constructor(private readonly baseUrl: string, private readonly token: string, cwd = "/workspace", private readonly scope: () => ConfineScope | undefined = () => undefined, fetchImpl?: typeof fetch) {
 		this.id = `runner:${baseUrl}`;
 		this.cwd = cwd;
+		this.client = new RunnerClient({ baseUrl, token, fetchImpl });
 	}
 	private headers(): Record<string, string> {
 		const scope = this.scope();
@@ -50,7 +53,7 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 	private async post<T>(path: string, body: unknown, context?: Context): Promise<Wire<T>> {
 		// Non-exec calls time out after 30 s. Exec streams, so it has no timeout here (the command's own timeout applies).
 		const timeout = AbortSignal.timeout(30_000);
-		const response = await fetch(`${this.baseUrl}${path}`, {
+		const response = await this.client.request(path, {
 			method: "POST",
 			headers: this.headers(),
 			body: JSON.stringify(body),
@@ -96,7 +99,7 @@ export class RemoteExecutionEnv implements ExecutionEnv {
 		const onAbort = () => controller.abort();
 		context.abortSignal?.addEventListener("abort", onAbort, { once: true });
 		try {
-			const response = await fetch(`${this.baseUrl}/v1/exec`, {
+			const response = await this.client.request("/v1/exec", {
 				method: "POST",
 				headers: this.headers(),
 				body: JSON.stringify({ command, options: { ...rest, onOutput: undefined } }),

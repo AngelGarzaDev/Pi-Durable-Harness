@@ -5,6 +5,7 @@
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { arr, obj, str } from "@earendil-works/pi-schema";
 import type { ConfineScope } from "./confine.js";
+import { RunnerClient } from "./runner-client.js";
 
 export const BROWSER_TOOL = "browser";
 export const BROWSER_EXTENSION = "browser";
@@ -30,13 +31,9 @@ export async function browserRun(opts: BrowserOptions, conversationId: string, a
 	const scope = opts.scopeOf?.(conversationId);
 	let res: Response;
 	try {
-		res = await (opts.fetchImpl ?? fetch)(`${opts.runnerUrl}/v1/browser`, {
+		res = await new RunnerClient({ baseUrl: opts.runnerUrl, token: opts.runnerToken, fetchImpl: opts.fetchImpl }).request("/v1/browser", {
 			method: "POST",
-			headers: {
-				"content-type": "application/json",
-				authorization: `Bearer ${opts.runnerToken}`,
-				...(scope ? { "x-confine": JSON.stringify(scope) } : {}),
-			},
+			headers: scope ? { "x-confine": JSON.stringify(scope) } : undefined,
 			body: JSON.stringify({ args, conversationId }),
 			signal: AbortSignal.timeout(BROWSER_TIMEOUT_MS),
 		});

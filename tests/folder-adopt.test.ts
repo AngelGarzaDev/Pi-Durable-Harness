@@ -135,6 +135,8 @@ test("wiring: server startup posts one batched adopt-private-all to the runner, 
 	assert.equal(bootstrap.match(/adopt-private-all/g)?.length, 1, "exactly one batched adopt fetch in src/bootstrap.ts");
 	assert.doesNotMatch(bootstrap, /for \(const id of folderMigration\.adoptIds\)/);
 	assert.doesNotMatch(bootstrap, /\/v1\/folder\/adopt-private`/);
+	// PR4-3 flip (same strength): the adopt fetch now goes through RunnerClient; the path/timeout/count pins above stay.
+	assert.match(bootstrap, /new RunnerClient\(/);
 	assert.match(bootstrap, /AbortSignal\.timeout\(3000\)/);
 	assert.match(bootstrap, /Array\.isArray\(data\.failures\)/);
 	assert.match(runner, /\/v1\/folder\/adopt-private-all/);

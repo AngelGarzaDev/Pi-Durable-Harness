@@ -8,6 +8,7 @@ import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
 import { parseGithubRepo } from "./github-read.js";
 import { parsePullNumber } from "./github-merge.js";
 import { noGrantMessage } from "./secret-grants.js";
+import { GithubClient } from "./github-client.js";
 
 export const GITHUB_CLOSE_TOOL = "github_close";
 export const CLOSE_COMMENT_LIMIT = 20000;
@@ -71,13 +72,12 @@ export async function githubClose(opts: GithubCloseOptions, conversationId: stri
 	const label = kind === "pull" ? "pull request" : "issue";
 	// A whitespace-only comment posts nothing; it is not an error.
 	const comment = typeof input.comment === "string" && input.comment.trim() ? input.comment : undefined;
-	const base = `https://api.github.com/repos/${repo.owner}/${repo.repo}`;
+	const client = new GithubClient({ getToken: () => token, fetchImpl: opts.fetchImpl });
+	const base = `/repos/${repo.owner}/${repo.repo}`;
 	const target = `${base}/${kind === "pull" ? "pulls" : "issues"}/${number}`;
-	const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "pi-durable-web" };
-	const doFetch = opts.fetchImpl ?? fetch;
 
 	try {
-		const got = await doFetch(target, { method: "GET", headers, redirect: "error" });
+		const got = await client.request(target, { method: "GET" });
 		const getText = (await got.text()).split(token).join("[redacted]");
 		if (!got.ok) return fail(`GitHub returned ${got.status}: ${getText.slice(0, 300)}`);
 		let item: ItemForClose;
@@ -92,21 +92,17 @@ export async function githubClose(opts: GithubCloseOptions, conversationId: stri
 		// The closing comment goes first, via the issues endpoint that serves both issues and PRs,
 		// so the explanation lands before the item closes. A refused comment aborts the close.
 		if (comment !== undefined) {
-			const posted = await doFetch(`${base}/issues/${number}/comments`, {
+			const posted = await client.request(`${base}/issues/${number}/comments`, {
 				method: "POST",
-				headers: { ...headers, "content-type": "application/json" },
 				body: JSON.stringify({ body: comment }),
-				redirect: "error",
 			});
 			const postedText = (await posted.text()).split(token).join("[redacted]");
 			if (!posted.ok) return fail(`GitHub refused the closing comment (${posted.status}: ${postedText.slice(0, 300)}). Nothing was closed.`);
 		}
 
-		const res = await doFetch(target, {
+		const res = await client.request(target, {
 			method: "PATCH",
-			headers: { ...headers, "content-type": "application/json" },
 			body: JSON.stringify({ state: "closed" }),
-			redirect: "error",
 		});
 		const text = (await res.text()).split(token).join("[redacted]");
 		if (!res.ok) return fail(`GitHub returned ${res.status}: ${text.slice(0, 300)}`);

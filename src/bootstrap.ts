@@ -11,6 +11,7 @@ import { sharedChatStateBackend } from "./chat-state-shared.js";
 import { retireChatStateLegacy } from "./chat-state-retire.js";
 import { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
 import { readRunnerToken, type Config } from "./config.js";
+import { RunnerClient } from "./runner-client.js";
 import { ConversationIndex } from "./conversation-index.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { migrateFolderlessChats } from "./folder-migration.js";
@@ -97,13 +98,12 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 		// timeout, bad JSON or a missing batch shape logs a single line. Nothing here throws out of
 		// the block — startup continues and the (idempotent, no done-marker) adopt retries next start.
 		try {
-			const adoptToken = readRunnerToken(config.runnerTokenFile);
+			const runnerClient = new RunnerClient({ baseUrl: config.runnerUrl, token: readRunnerToken(config.runnerTokenFile) });
 			let adopted = false;
 			for (let attempt = 1; attempt <= 2 && !adopted; attempt++) {
 				try {
-					const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private-all`, {
+					const r = await runnerClient.request("/v1/folder/adopt-private-all", {
 						method: "POST",
-						headers: { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" },
 						body: JSON.stringify({ ids: folderMigration.adoptIds }),
 						signal: AbortSignal.timeout(3000),
 					});
