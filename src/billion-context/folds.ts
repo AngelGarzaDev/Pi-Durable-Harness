@@ -17,8 +17,11 @@ export type FoldData = {
 
 export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[] } | { ok: false; error: string };
 
-/** Tools whose exchanges can never be folded (Card 3: compress/acp_rule exchanges are always protected). */
+/** Tools whose exchanges are protected from folding (Card 3), with upstream #4348 aging for compress: only the newest COMPRESS_EXCHANGE_KEEP_RECENT compress exchanges stay pinned; older compress exchanges are foldable like ordinary ones (their summaries live on in the fold replacements). acp_rule never ages. */
 const PROTECTED_TOOLS = new Set(["compress", "acp_rule"]);
+
+/** Newest compress exchanges that keep hard protection (upstream COMPRESS_EXCHANGE_KEEP_RECENT). */
+export const COMPRESS_EXCHANGE_KEEP_RECENT = 3;
 
 /**
  * Protected refs mapped to the tool that protects them, scanning ALL messages/blocks in transcript
@@ -31,11 +34,17 @@ const PROTECTED_TOOLS = new Set(["compress", "acp_rule"]);
  * stays foldable). acp_rule is protected even on error; an unpaired call is protected. A ref is
  * protected when its entry holds a protected call block, or a result paired with a protected call
  * (an orphan result falls back to its own toolName).
+ *
+ * Aging (upstream #4348): compress occurrences are counted outcome-blind by distinct toolCallId
+ * (a repeated id refreshes recency; failed calls still consume a newest-3 slot, matching upstream
+ * collectAgedCompressCallIds). A compress occurrence whose id is outside the newest 3 is NOT
+ * protected (and neither is its paired result), even when successful. Calls without an id are
+ * never aged. Orphan results have no call to age by and keep the fallback rule above.
  */
 export function protectedRefTools(entries: readonly EntryRecord[]): Map<string, string> {
 	const isProtected = (name: string, resultIsError: boolean | undefined): boolean =>
 		PROTECTED_TOOLS.has(name) && !(name === "compress" && resultIsError === true);
-	type CallOcc = { ref: string; name: string; resultIsError: boolean | undefined; paired: boolean };
+	type CallOcc = { ref: string; id: string; name: string; resultIsError: boolean | undefined; paired: boolean };
 	type ResultOcc = { ref: string; call: CallOcc | undefined; toolName: string | undefined; isError: boolean | undefined };
 	const map = assignEntryRefs(entries);
 	const calls: CallOcc[] = [];
@@ -61,7 +70,7 @@ export function protectedRefTools(entries: readonly EntryRecord[]): Map<string, 
 			if (!Array.isArray(content)) continue;
 			for (const b of content as { type?: unknown; id?: unknown; name?: unknown }[]) {
 				if (b?.type === "toolCall" && typeof b.id === "string" && b.id && typeof b.name === "string") {
-					const occ: CallOcc = { ref, name: b.name, resultIsError: undefined, paired: false };
+					const occ: CallOcc = { ref, id: b.id, name: b.name, resultIsError: undefined, paired: false };
 					calls.push(occ);
 					const q = unmatched.get(b.id) ?? [];
 					q.push(occ);
@@ -70,7 +79,23 @@ export function protectedRefTools(entries: readonly EntryRecord[]): Map<string, 
 			}
 		}
 	}
-	const callProtected = (c: CallOcc): boolean => isProtected(c.name, c.paired ? c.resultIsError : undefined);
+	// Aged compress ids (#4348): distinct compress call ids in transcript order, newest
+	// COMPRESS_EXCHANGE_KEEP_RECENT kept recent; a repeat id moves to the newest end.
+	const recentCompressIds: string[] = [];
+	for (const c of calls) {
+		if (c.name !== "compress") continue;
+		const at = recentCompressIds.indexOf(c.id);
+		if (at >= 0) recentCompressIds.splice(at, 1);
+		recentCompressIds.push(c.id);
+		while (recentCompressIds.length > COMPRESS_EXCHANGE_KEEP_RECENT) recentCompressIds.shift();
+	}
+	const agedCompressIds = new Set<string>();
+	for (const c of calls) {
+		if (c.name === "compress" && !recentCompressIds.includes(c.id)) agedCompressIds.add(c.id);
+	}
+	const callProtected = (c: CallOcc): boolean =>
+		!(c.name === "compress" && agedCompressIds.has(c.id)) &&
+		isProtected(c.name, c.paired ? c.resultIsError : undefined);
 	const out = new Map<string, string>();
 	for (const c of calls) if (callProtected(c) && !out.has(c.ref)) out.set(c.ref, c.name);
 	for (const r of results) {
@@ -81,7 +106,7 @@ export function protectedRefTools(entries: readonly EntryRecord[]): Map<string, 
 	}
 	return out;
 }
-/** Refs that can never be folded because they hold a compress/acp_rule exchange (see protectedRefTools). */
+/** Refs that cannot be folded because they hold a protected exchange — acp_rule (always), the newest 3 compress exchanges, failed-compress exception aside (see protectedRefTools). */
 export function protectedRefs(entries: readonly EntryRecord[]): Set<string> {
 	return new Set(protectedRefTools(entries).keys());
 }

@@ -110,6 +110,80 @@ test("an orphan toolResult falls back to its own toolName", () => {
 	assert.deepEqual([...protectedRefs(ruleEntries)], ["m00002"], "orphan acp_rule result protected even on error");
 });
 
+test("CA1 aged compress: only the newest 3 compress exchanges stay protected; older ones fold", () => {
+	// 5 successful compress pairs separated by user entries: m00002/03, 05/06, 08/09, 11/12, 14/15
+	const entries: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 5; i++) {
+		entries.push(call(1 + i * 3 - 1, `c${i}`, "compress"), result(1 + i * 3, `c${i}`, "compress", false), user(1 + i * 3 + 1));
+	}
+	const p = protectedRefs(entries);
+	assert.deepEqual(
+		[...p].sort(),
+		["m00008", "m00009", "m00011", "m00012", "m00014", "m00015"],
+		"only the newest 3 pairs (c3-c5) are protected; c1/c2 aged out",
+	);
+	assert.equal(planFold(entries, "m00002", "m00003", "oldest pair").ok, true, "aged c1 pair folds");
+	assert.equal(planFold(entries, "m00005", "m00006", "second pair").ok, true, "aged c2 pair folds");
+	// Exactly 3 pairs: all still protected (CA2 carve makes a wider range fold around them,
+	// but the pairs themselves are protected refs).
+	const three = [user(1), call(2, "c1", "compress"), result(3, "c1", "compress", false), call(4, "c2", "compress"), result(5, "c2", "compress", false), call(6, "c3", "compress"), result(7, "c3", "compress", false)];
+	assert.equal(protectedRefs(three).size, 6, "exactly 3 compress pairs are all protected");
+	const four = [...three.slice(0, 7), call(8, "c4", "compress"), result(9, "c4", "compress", false)];
+	assert.equal(protectedRefs(four).size, 6, "4 pairs: oldest aged out, 3 newest remain");
+	assert.equal(protectedRefs(four).has("m00002"), false, "c1 call ref aged out at 4 pairs");
+});
+
+test("CA1 aging is outcome-blind: a failed compress consumes a newest-3 slot (upstream)", () => {
+	const entries = [
+		user(1),
+		call(2, "c1", "compress"), result(3, "c1", "compress", false),
+		call(4, "c2", "compress"), result(5, "c2", "compress", true),
+		call(6, "c3", "compress"), result(7, "c3", "compress", false),
+		call(8, "c4", "compress"), result(9, "c4", "compress", false),
+	];
+	const p = protectedRefs(entries);
+	assert.equal(p.has("m00002"), false, "c1 aged out even though c2 failed (failed still took a slot)");
+	assert.equal(p.has("m00004"), false, "failed c2 was never protected");
+	assert.deepEqual([...p].sort(), ["m00006", "m00007", "m00008", "m00009"], "only c3+c4 protected");
+});
+
+test("CA1 aging: a repeated toolCallId refreshes recency (distinct-id window)", () => {
+	const entries = [
+		user(1),
+		call(2, "dup", "compress"), result(3, "dup", "compress", false),
+		call(4, "ca", "compress"), result(5, "ca", "compress", false),
+		call(6, "cb", "compress"), result(7, "cb", "compress", false),
+		call(8, "cc", "compress"), result(9, "cc", "compress", false),
+		call(10, "dup", "compress"), result(11, "dup", "compress", false),
+	];
+	const p = protectedRefs(entries);
+	assert.equal(p.has("m00004"), false, "ca aged out: dup refresh pushed it out of the newest 3 distinct ids");
+	assert.ok(p.has("m00002") && p.has("m00010"), "both dup occurrences stay protected (id is recent)");
+	assert.equal(p.size, 8, "dup x2 + cb + cc protected");
+});
+
+test("CA1 aging: acp_rule never ages", () => {
+	const entries: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 4; i++) entries.push(call(1 + i * 2, `r${i}`, "acp_rule"), result(1 + i * 2 + 1, `r${i}`, "acp_rule", false));
+	assert.equal(protectedRefs(entries).size, 8, "all 4 acp_rule pairs stay protected");
+});
+
+test("CA1 aging: an aged compress in a burst entry no longer traps the sibling result", () => {
+	// Oldest compress (aged once 3 newer exist) shares its entry with a bash call.
+	const entries = [
+		user(1),
+		burst(2, [["b1", "bash"], ["old", "compress"]]), result(3, "b1", "bash", false), result(4, "old", "compress", false),
+		call(5, "c2", "compress"), result(6, "c2", "compress", false),
+		call(7, "c3", "compress"), result(8, "c3", "compress", false),
+		call(9, "c4", "compress"), result(10, "c4", "compress", false),
+	];
+	const p = protectedRefs(entries);
+	assert.equal(p.has("m00002"), false, "burst entry unprotected once its compress aged out");
+	assert.equal(p.has("m00003"), false, "bash result unprotected");
+	assert.equal(p.has("m00004"), false, "aged compress result unprotected");
+	assert.equal(planFold(entries, "m00002", "m00004", "burst").ok, true, "the whole aged burst folds");
+});
+
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-protected-"));
 	const faux = fauxProvider();
