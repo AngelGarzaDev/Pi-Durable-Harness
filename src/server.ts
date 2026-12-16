@@ -1104,10 +1104,22 @@ async function applyToAll(next: ChatSettings) {
 const reauthLimiter = new LoginLimiter(5, 15 * 60_000);
 // Ping interval for open WebSockets (see the keepalive in the connection handler).
 const WS_PING_MS = Number(process.env.WS_PING_MS ?? 25_000);
+// Arch D1: coalesce shared-view flushes per chat to at most one per 100ms (registry-side;
+// a joiner's own initial build in openChat is exempt and stays immediate).
+const VIEW_COALESCE_MS = 100;
 const wss = new WebSocketServer({
 	server,
 	path: "/ws",
 	maxPayload: MAX_WS_MESSAGE,
+	// Arch D2: per-message deflate with context takeover deliberately ON — the *NoContextTakeover keys are
+	// omitted on purpose, so successive near-identical ~43KB views compress against the prior window.
+	// Threshold 1024 is the ws default; level 3 costs about half the CPU of 6
+	// on repeated-key JSON.
+	perMessageDeflate: {
+		threshold: 1024,
+		concurrencyLimit: 4,
+		zlibDeflateOptions: { level: 3, memLevel: 8 },
+	},
 	// Cross-site WebSocket hijacking: a browser page from another origin sends its own Origin header, so refuse it.
 	verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) =>
 		originAllowed(req.headers.origin, req.headers.host) && isAuthed(req.headers.cookie, accessToken),
@@ -1161,6 +1173,7 @@ async function drainStrandedQueued(conv: Conversation, docs: Record<string, unkn
 	await conv.submit({ type: "continue" }, context).catch(() => {});
 }
 const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"], WebSocket>({
+	coalesceMs: VIEW_COALESCE_MS,
 	start(chatId, onValue) {
 		// Normally recorded by openChat before acquire; a joiner queued behind a stopping
 		// watch can have that entry evicted by the dying handle's stop (same Conversation

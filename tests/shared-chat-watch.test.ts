@@ -25,6 +25,53 @@ function deferred(): Deferred {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+// Manual clock + timer queue for the coalescing tests: advance(ms) moves time forward,
+// firing each due timer at its own due time (earliest first, insertion order on ties), so a
+// timer callback observes now() === its due time and may arm further timers within the jump.
+interface FakeScheduler {
+	now: () => number;
+	advance: (ms: number) => void;
+	setTimer: (fn: () => void, ms: number) => unknown;
+	clearTimer: (handle: unknown) => void;
+}
+
+function makeFakeScheduler(): FakeScheduler {
+	let current = 0;
+	let nextId = 1;
+	const timers = new Map<number, { due: number; fn: () => void }>();
+	return {
+		now: () => current,
+		advance(ms) {
+			const target = current + ms;
+			for (;;) {
+				let dueId: number | undefined = undefined;
+				let dueAt = Infinity;
+				for (const [id, timer] of timers) {
+					if (timer.due <= target && (timer.due < dueAt || (timer.due === dueAt && (dueId === undefined || id < dueId)))) {
+						dueId = id;
+						dueAt = timer.due;
+					}
+				}
+				if (dueId === undefined) break;
+				const timer = timers.get(dueId)!;
+				timers.delete(dueId);
+				current = timer.due;
+				timer.fn();
+			}
+			current = target;
+		},
+		setTimer(fn, ms) {
+			const id = nextId;
+			nextId += 1;
+			timers.set(id, { due: current + ms, fn });
+			return id;
+		},
+		clearTimer(handle) {
+			if (typeof handle === "number") timers.delete(handle);
+		},
+	};
+}
+
 interface FakeSubscriber {
 	name: string;
 }
@@ -42,6 +89,7 @@ interface FakeWatch {
 
 interface Harness {
 	registry: SharedChatWatchRegistry<string, FakeSubscriber>;
+	scheduler: FakeScheduler;
 	watches: FakeWatch[];
 	builds: string[];
 	deliveries: { chatId: string; text: string; subscribers: readonly FakeSubscriber[] }[];
@@ -54,7 +102,11 @@ interface Harness {
 	};
 }
 
-function makeHarness(): Harness {
+function makeHarness(options: { coalesceMs?: number } = {}): Harness {
+	// Scheduler plumbing is always wired, but coalescing stays OFF unless a test opts in:
+	// the default (no options) passes coalesceMs 0, so every pre-existing test exercises
+	// the immediate path exactly as before.
+	const scheduler = makeFakeScheduler();
 	const watches: FakeWatch[] = [];
 	const builds: string[] = [];
 	const deliveries: Harness["deliveries"] = [];
@@ -112,8 +164,12 @@ function makeHarness(): Harness {
 		onError(chatId, error) {
 			errors.push({ chatId, error });
 		},
+		coalesceMs: options.coalesceMs ?? 0,
+		now: scheduler.now,
+		setTimer: scheduler.setTimer,
+		clearTimer: scheduler.clearTimer,
 	};
-	return { registry: new SharedChatWatchRegistry(deps), watches, builds, deliveries, drains, errors, state };
+	return { registry: new SharedChatWatchRegistry(deps), scheduler, watches, builds, deliveries, drains, errors, state };
 }
 
 // Acquire and let the (single, synchronously created) watch's start resolve. For a joiner on
@@ -686,4 +742,139 @@ test("a drain thenable whose then getter throws clears the draining marker and r
 	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:v2"]);
 	assert.equal(harness.deliveries.length, 2);
 	assert.equal(harness.errors.length, 1);
+});
+
+test("coalescing burst: 20 synchronous updates build/deliver/drain once, then once more with the latest after the window", async () => {
+	const harness = makeHarness({ coalesceMs: 100 });
+	await acquireStarted(harness, "chat1", { name: "alice" });
+
+	for (let i = 0; i < 20; i += 1) harness.watches[0].onValue(`v${i}`);
+	// Only the leading update flushed; v1..v19 are held as one pending latest.
+	assert.deepEqual(harness.builds, ["chat1:v0"]);
+	assert.equal(harness.deliveries.length, 1);
+	assert.equal(harness.deliveries[0].text, "text:chat1:v0");
+	assert.deepEqual(harness.drains, ["chat1:v0"]);
+
+	harness.scheduler.advance(100);
+	assert.deepEqual(harness.builds, ["chat1:v0", "chat1:v19"]);
+	assert.equal(harness.deliveries.length, 2);
+	assert.equal(harness.deliveries[1].text, "text:chat1:v19");
+	assert.deepEqual(harness.drains, ["chat1:v0", "chat1:v19"]);
+	assert.deepEqual(harness.errors, []);
+});
+
+test("coalescing continuous: updates every 10 fake-ms x100 deliver at most 11 times and end on the latest", async () => {
+	const harness = makeHarness({ coalesceMs: 100 });
+	await acquireStarted(harness, "chat1", { name: "alice" });
+
+	for (let i = 0; i < 100; i += 1) {
+		harness.watches[0].onValue(`v${i}`);
+		harness.scheduler.advance(10);
+	}
+	assert.ok(harness.deliveries.length <= 11, `expected at most 11 deliveries, got ${harness.deliveries.length}`);
+	assert.equal(harness.builds.length, harness.deliveries.length);
+	assert.equal(harness.drains.length, harness.deliveries.length);
+	assert.equal(harness.deliveries[harness.deliveries.length - 1].text, "text:chat1:v99");
+	assert.equal(harness.drains[harness.drains.length - 1], "chat1:v99");
+	assert.deepEqual(harness.errors, []);
+});
+
+test("coalescing release-to-zero with a pending update drops it: advancing produces nothing", async () => {
+	const harness = makeHarness({ coalesceMs: 100 });
+	const alice = { name: "alice" };
+	await acquireStarted(harness, "chat1", alice);
+	harness.watches[0].onValue("v1");
+	harness.watches[0].onValue("v2");
+	assert.deepEqual(harness.builds, ["chat1:v1"]);
+
+	const released = harness.registry.release("chat1", alice);
+	harness.watches[0].stopDeferred.resolve();
+	await released;
+	harness.scheduler.advance(1_000);
+	assert.deepEqual(harness.builds, ["chat1:v1"]);
+	assert.equal(harness.deliveries.length, 1);
+	assert.deepEqual(harness.drains, ["chat1:v1"]);
+	assert.deepEqual(harness.errors, []);
+});
+
+test("coalescing stopAll with a pending update drops it: advancing produces nothing", async () => {
+	const harness = makeHarness({ coalesceMs: 100 });
+	await acquireStarted(harness, "chat1", { name: "alice" });
+	harness.watches[0].onValue("v1");
+	harness.watches[0].onValue("v2");
+	assert.deepEqual(harness.builds, ["chat1:v1"]);
+
+	const stopping = harness.registry.stopAll();
+	harness.watches[0].stopDeferred.resolve();
+	await stopping;
+	harness.scheduler.advance(1_000);
+	assert.deepEqual(harness.builds, ["chat1:v1"]);
+	assert.equal(harness.deliveries.length, 1);
+	assert.deepEqual(harness.drains, ["chat1:v1"]);
+	assert.deepEqual(harness.errors, []);
+});
+
+test("coalescing getValue during pending returns the latest value, not the last delivered one", async () => {
+	const harness = makeHarness({ coalesceMs: 100 });
+	const entry = await acquireStarted(harness, "chat1", { name: "alice" });
+	harness.watches[0].onValue("v1");
+	harness.watches[0].onValue("v2");
+	assert.equal(entry.getValue(), "v2");
+	assert.deepEqual(harness.builds, ["chat1:v1"]);
+
+	harness.scheduler.advance(100);
+	assert.equal(entry.getValue(), "v2");
+	assert.deepEqual(harness.builds, ["chat1:v1", "chat1:v2"]);
+	assert.equal(harness.deliveries.length, 2);
+});
+
+test("coalescing build throw at flush: onError once, no deliver/drain, and the next update recovers", async () => {
+	const harness = makeHarness({ coalesceMs: 100 });
+	harness.state.buildErrorFor = "bad";
+	await acquireStarted(harness, "chat1", { name: "alice" });
+	harness.watches[0].onValue("v1");
+	harness.watches[0].onValue("bad");
+	assert.deepEqual(harness.errors, []);
+
+	harness.scheduler.advance(100);
+	assert.deepEqual(harness.builds, ["chat1:v1", "chat1:bad"]);
+	assert.equal(harness.errors.length, 1);
+	assert.equal(harness.errors[0].chatId, "chat1");
+	assert.match(String((harness.errors[0].error as Error).message), /build failed for bad/);
+	assert.equal(harness.deliveries.length, 1);
+	assert.deepEqual(harness.drains, ["chat1:v1"]);
+
+	// The throwing flush consumed its slot, so the recovery update is held pending and
+	// flushes at the next window end rather than hammering buildText immediately.
+	harness.watches[0].onValue("good");
+	assert.equal(harness.deliveries.length, 1);
+	harness.scheduler.advance(100);
+	assert.equal(harness.errors.length, 1);
+	assert.equal(harness.deliveries.length, 2);
+	assert.equal(harness.deliveries[1].text, "text:chat1:good");
+	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:good"]);
+});
+
+test("coalescing two chats have independent timers and last-flush windows", async () => {
+	const harness = makeHarness({ coalesceMs: 100 });
+	await acquireStarted(harness, "chat1", { name: "alice" });
+	await acquireStarted(harness, "chat2", { name: "bob" });
+	harness.watches[0].onValue("a1");
+	harness.scheduler.advance(50);
+	harness.watches[1].onValue("b1");
+	harness.watches[0].onValue("a2");
+	harness.watches[1].onValue("b2");
+	assert.deepEqual(harness.builds, ["chat1:a1", "chat2:b1"]);
+
+	// chat1's window ends at t=100, chat2's at t=150: only chat1 flushes here.
+	harness.scheduler.advance(50);
+	assert.deepEqual(harness.builds, ["chat1:a1", "chat2:b1", "chat1:a2"]);
+	assert.equal(harness.deliveries[harness.deliveries.length - 1].text, "text:chat1:a2");
+	assert.deepEqual(harness.drains, ["chat1:a1", "chat2:b1", "chat1:a2"]);
+
+	harness.scheduler.advance(50);
+	assert.deepEqual(harness.builds, ["chat1:a1", "chat2:b1", "chat1:a2", "chat2:b2"]);
+	assert.equal(harness.deliveries[harness.deliveries.length - 1].text, "text:chat2:b2");
+	assert.deepEqual(harness.drains, ["chat1:a1", "chat2:b1", "chat1:a2", "chat2:b2"]);
+	assert.deepEqual(harness.errors, []);
 });
