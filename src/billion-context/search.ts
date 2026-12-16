@@ -42,14 +42,20 @@ export function searchEntries(entries: readonly EntryRecord[], query: string, li
 	if (terms.size === 0) return [];
 	const refs = assignEntryRefs(entries);
 	const foldOf = new Map<string, string>();
+	const summaryOf = new Map<string, string>();
 	for (const f of activeFolds(entries)) {
 		const range = `${f.data.startRef}–${f.data.endRef}`;
 		for (const r of f.data.refs) foldOf.set(r, range);
+		// P1c/F: the fold summary is what the model actually sees for folded material, so index it at
+		// the fold's first ref (where the summary message lands in the request). A word that only made
+		// it into the summary still finds the fold; the originals stay searchable too.
+		if (f.data.refs[0] && f.data.summary) summaryOf.set(f.data.refs[0], f.data.summary);
 	}
 	const hits: SearchHit[] = [];
 	for (const entry of refs.ordered) {
 		const ref = refs.refOf.get(entry.id)!;
-		const text = textOf(entry);
+		const extra = summaryOf.get(ref);
+		const text = extra ? `${textOf(entry)}\n${extra}` : textOf(entry);
 		const tokens = tokenize(text, { stem: true });
 		const counts = new Map<string, number>();
 		for (const t of tokens) counts.set(t, (counts.get(t) ?? 0) + 1);

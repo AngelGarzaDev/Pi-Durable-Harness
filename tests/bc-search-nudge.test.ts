@@ -53,6 +53,24 @@ test("search still finds folded originals and says which fold holds them", () =>
 	assert.match(formatHits(hits), /folded in m00001–m00002, decompress to read/);
 });
 
+test("search indexes fold summaries: a word that only exists in the summary finds the fold at its first ref", () => {
+	const entries = [
+		msg(1, "pi.user", "user", "alpha topic opener"),
+		msg(2, "pi.assistant", "assistant", "beta reply"),
+		{
+			id: 3,
+			conversationId: 1,
+			kind: "bc.fold",
+			data: { startRef: "m00001", endRef: "m00002", summary: "distilled notes on quokka husbandry", refs: ["m00001", "m00002"] },
+			edits: [{ target: 1, action: "replace", messages: [] }, { target: 2, action: "omit" }],
+		} as unknown as EntryRecord,
+	];
+	const hits = searchEntries(entries, "quokka");
+	assert.equal(hits[0]!.ref, "m00001");
+	assert.equal(hits[0]!.folded, "m00001–m00002");
+	assert.match(hits[0]!.snippet, /quokka/);
+});
+
 test("nudge: nothing below the gentle threshold, a gentle note at it, an emergency note near the limit", () => {
 	const limit = 1000;
 	assert.equal(nudgeText(GENTLE_AT * limit - 1, limit), undefined);
