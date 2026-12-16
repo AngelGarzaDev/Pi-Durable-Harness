@@ -2,6 +2,24 @@
 // the transcript reuses a rendered entry box or run while its content signature is unchanged, instead
 // of rebuilding every block on each view.
 
+// Reconcile a container's children with the desired ordered nodes WITHOUT moving nodes that are
+// already in place: re-inserting an in-place node (appendChild/insertBefore) removes and reinserts
+// it, which collapses the browser Selection inside it — the highlight died on every agent action
+// while the transcript re-rendered. Stale children are removed first; then walk the desired order
+// with a cursor at the next expected child, inserting/moving only nodes not already there.
+export function reconcileChildren(container, ordered) {
+	const wanted = new Set(ordered);
+	for (const child of [...container.children]) if (!wanted.has(child)) child.remove();
+	let cursor = container.firstChild;
+	for (const node of ordered) {
+		if (cursor === node) {
+			cursor = node.nextSibling;
+			continue;
+		}
+		container.insertBefore(node, cursor);
+	}
+}
+
 // A block's identity for reuse: the JSON of the inputs its builder renders from.
 export function blockSignature(value) {
 	return JSON.stringify(value);
