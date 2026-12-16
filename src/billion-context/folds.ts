@@ -202,7 +202,9 @@ export function planFold(
 		};
 	}
 	// The model sees the range and how to restore it, so it can call decompress without being told the refs.
-	const shown = `${summary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} entries). To see the exact original wording, call decompress(ref: "${refs0(folded, map)}") first; do not guess from the summary.`;
+	// CA3 lean suffix (was ~157 chars/fold): range + restore hint survive, wording trimmed.
+	// The `[billion-context] Folded X–Y ` marker is load-bearing: nudge.ts activeFolds regexes it.
+	const shown = `${summary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} entries) — decompress(ref: "${refs0(folded, map)}") restores; do not guess from the summary.`;
 	const summaryMessage: Message = { role: "user", content: [{ type: "text", text: shown }], timestamp: Date.now() };
 	// First folded entry carries the summary (upstream anchors at the earliest surviving folded
 	// message); kept entries get no edit and stay visible verbatim between the folded ones.
