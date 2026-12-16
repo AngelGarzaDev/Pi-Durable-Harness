@@ -1,4 +1,4 @@
-// The git_push tool: the model asks to push main, or an agent/<name>-<task> branch, to origin. The app makes a proposal (commits and file names), parks the
+// The github_push tool: the model asks to push main, or an agent/<name>-<task> branch, to origin. The app makes a proposal (commits and file names), parks the
 // call on an approval signal, and pushes only when the person clicks Approve. Reject, expiry or a failed check push nothing.
 import { defineExtension, defineSignal, defineTool } from "@earendil-works/pi-durable";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
@@ -7,7 +7,7 @@ import type { CommitLine, NameStatus } from "./git-policy.js";
 import { GITHUB_TOKEN_SECRET, GitPushService, NO_TOKEN } from "./git-push.js";
 import { noGrantMessage } from "./secret-grants.js";
 
-export const PUSH_TOOL = "git_push";
+export const GITHUB_PUSH_TOOL = "github_push";
 export const MAX_LISTED_FILES = 300;
 
 // The person's decision, delivered under the approval id.
@@ -45,9 +45,9 @@ export type PushDetails = {
 
 // granted(conversationId) says whether the chat's folder may use the GitHub token; without it nothing is proposed or pushed.
 // folderOf maps the conversation to its chat folder, which is the repo the push is made from.
-export function gitPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false) {
+export function githubPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false) {
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
-		name: PUSH_TOOL,
+		name: GITHUB_PUSH_TOOL,
 		description:
 			"Push a branch of this chat's workspace repository to GitHub (origin). branch defaults to main; for review, use a branch named " +
 			"agent/<name>-<task>, never main unless the person asks. Use this tool, not bash, whenever the person asks to push, publish " +
@@ -116,10 +116,10 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			};
 		},
 	});
-	return defineExtension({ name: "git-push", tools: [tool] });
+	return defineExtension({ name: "github-push", tools: [tool] });
 }
 
-// Approval cards for the browser: parked git_push calls with their details. Same rule as ask_user: only "sleeping" slots.
+// Approval cards for the browser: parked github_push calls with their details. Same rule as ask_user: only "sleeping" slots.
 export type PendingPush = PushDetails & { taskId: number; key: string };
 export function pendingPushes(docs: Record<string, unknown> | undefined): PendingPush[] {
 	const slots = (docs?.["pi.live"] as { tools?: unknown[] } | undefined)?.tools;
@@ -127,7 +127,7 @@ export function pendingPushes(docs: Record<string, unknown> | undefined): Pendin
 	const out: PendingPush[] = [];
 	for (const slot of slots) {
 		const s = slot as { name?: unknown; status?: unknown; taskId?: unknown; details?: unknown };
-		if (s.name !== PUSH_TOOL || s.status !== "sleeping" || typeof s.taskId !== "number") continue;
+		if (s.name !== GITHUB_PUSH_TOOL || s.status !== "sleeping" || typeof s.taskId !== "number") continue;
 		const d = s.details as Partial<PushDetails> | undefined;
 		if (!d || typeof d.id !== "string" || typeof d.tip !== "string") continue;
 		out.push({ ...(d as PushDetails), taskId: s.taskId, key: d.id });

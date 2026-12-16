@@ -27,7 +27,7 @@ export interface Config {
 	runnerTokenFile: string;
 	tokenFile: string;
 	masterKeyFile: string;
-	// Repository the git_push tool pushes main to. Empty = pushing is off (the tool says so).
+	// Repository the github_push tool pushes main to. Empty = pushing is off (the tool says so).
 	gitRemoteUrl: string;
 	// audio.cpp servers for voice (speech to text, text to speech). AUDIO_URL is the legacy single
 	// address for both services; AUDIO_TTS_URL/AUDIO_STT_URL set each service separately. Empty = off.

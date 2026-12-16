@@ -1,4 +1,4 @@
-// Approval card for git_push. Pure functions, so tests can load this file without a browser.
+// Approval card for github_push. Pure functions, so tests can load this file without a browser.
 
 // The WebSocket message that decides a push. Returns null when the push has no id to decide.
 // allowAlways only counts with an approval: a rejection never saves a standing permission.

@@ -44,7 +44,7 @@ import { githubOpenExtension } from "./github-write.js";
 import { githubMergeExtension } from "./github-merge.js";
 import { githubCloseExtension } from "./github-close.js";
 import { hasGrantForFolder, loadGrants } from "./secret-grants.js";
-import { gitPushExtension, PUSH_TOOL } from "./push-approval.js";
+import { githubPushExtension, GITHUB_PUSH_TOOL } from "./push-approval.js";
 import { effectivePushAllowed, loadAllowances } from "./push-allowlist.js";
 import { loadWorkspaceConfigs } from "./workspace-config.js";
 
@@ -128,15 +128,15 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// browser: drives Chromium in the runner (see src/browser.ts). Installed for all chats but removed by
 	// applySettings unless the chat's folder has Browser and Orchestrator on; browserOf is the per-chat check too.
 	registry.install(browserExtension({ runnerUrl: config.runnerUrl, runnerToken, enabled: browserOf, scopeOf }));
-	// git_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
-	const gitPush = new GitPushService({
+	// github_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
+	const githubPush = new GitPushService({
 		dataDir: config.dataDir,
 		runnerUrl: config.runnerUrl,
 		runnerToken,
 		remoteUrl: config.gitRemoteUrl,
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore.read(GITHUB_TOKEN_SECRET),
-		// git_push from a remote SSH checkout (src/portal-bundle.ts): the app bundles the branch on that host
+		// github_push from a remote SSH checkout (src/portal-bundle.ts): the app bundles the branch on that host
 		// itself over SSH (src/ssh-exec.ts via PortalStore — the key and pinned host keys never leave the app),
 		// allowing the full 64MB bundle cap, far above ssh-exec's 512KB chat cap. `portalStore` is created
 		// below; this closure runs only on a later push, when it exists. Unknown hosts are refused by PortalStore.
@@ -157,7 +157,7 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	// read from disk per push like the grants above; a legacy per-chat entry still counts (startup migration, push-allowlist.ts).
 	const allowed = (conversationId: string) =>
 		effectivePushAllowed(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)]?.pushWithoutAsking === true, loadAllowances(config.dataDir), conversationId);
-	registry.install(gitPushExtension(gitPush, granted, folderOf, allowed));
+	registry.install(githubPushExtension(githubPush, granted, folderOf, allowed));
 	registry.install(githubReadExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubMergeExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
@@ -197,13 +197,13 @@ export async function openHarness(config: Config, folderOf: (conversationId: str
 	harness.resume(); // continue any run the last process left unfinished
 	// The codemode funnel: the ToolRegistration objects a codemode-on chat is offered (modelTools array),
 	// resolved from the registry snapshot by tool name — codemode itself plus the parked tools that must
-	// stay directly reachable (ask_user, git_push, delegate/delegate_wait/delegate_cancel). No other tool
+	// stay directly reachable (ask_user, github_push, delegate/delegate_wait/delegate_cancel). No other tool
 	// (coding, MCP, tool_search, ...) is offered directly; scripts reach callable tools through codemode.
-	const codemodeFunnelNames = [CODEMODE_TOOL_NAME, ASK_TOOL, PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME];
+	const codemodeFunnelNames = [CODEMODE_TOOL_NAME, ASK_TOOL, GITHUB_PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME];
 	const codemodeFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => codemodeFunnelNames.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, gitPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;

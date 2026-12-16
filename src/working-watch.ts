@@ -7,7 +7,7 @@
 // broadcasting on label-only changes (tool name etc.) would spam every socket for no visible gain — the
 // stored label still updates silently and rides along on the next chats/chats-working message.
 // QN1: the same watch also derives the chat's pending-attention items (parked ask_user questions and
-// git_push approvals, from the sleeping tool slots in pi.live — exactly pendingQuestions/pendingPushes
+// github_push approvals, from the sleeping tool slots in pi.live — exactly pendingQuestions/pendingPushes
 // on the open chat's view). A change in the pending key set broadcasts too, even though the working
 // boolean does not flip (a parked run stays "working"), so background chats can blink and notify.
 import { type ConversationId, type DocumentWatch, type LiveState } from "@earendil-works/pi-durable";

@@ -1,4 +1,4 @@
-// git_push end to end: the run parks on the approval card, Approve pushes, Reject pushes nothing. Uses a real git repo
+// github_push end to end: the run parks on the approval card, Approve pushes, Reject pushes nothing. Uses a real git repo
 // and bare origin on disk; the runner is a fetch stub that returns a real bundle; the model is the faux provider.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { GitPushService } from "../src/git-push.ts";
-import { PUSH_TOOL, PushDecisionSignal, gitPushExtension, pendingPushes } from "../src/push-approval.ts";
+import { GITHUB_PUSH_TOOL, PushDecisionSignal, githubPushExtension, pendingPushes } from "../src/push-approval.ts";
 import { pushDecisionMessage, pushSummaryLine, PUSH_CHOICES } from "../public/push-view.js";
 import { effectivePushAllowed, foldersToMigrate, isAllowed, loadAllowances, saveAllowances, withAllowance } from "../src/push-allowlist.ts";
 
@@ -35,7 +35,7 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 	}
 }
 
-// Runs one git_push call with the given decision and returns what happened. The helper does not decide whether a card
+// Runs one github_push call with the given decision and returns what happened. The helper does not decide whether a card
 // should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
 // allowedIds records every conversation id the allowed callback received.
 async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }) {
@@ -67,7 +67,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	const allowedIds: string[] = [];
-	registry.install(gitPushExtension(service, () => granted, () => "", (id) => {
+	registry.install(githubPushExtension(service, () => granted, () => "", (id) => {
 		allowedIds.push(id);
 		return allowed(id);
 	}));
@@ -78,7 +78,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		const model = faux.getModel();
 		const chat = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall(PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}), ...(remote ? { host: remote.host, ...(remote.path ? { remotePath: remote.path } : {}) } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall(GITHUB_PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}), ...(remote ? { host: remote.host, ...(remote.path ? { remotePath: remote.path } : {}) } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		const watch = await chat.watch(BACKGROUND_CONTEXT);
