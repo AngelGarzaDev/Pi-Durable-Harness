@@ -8,6 +8,7 @@ import { MESSAGE_MS, forgetDismissedFor, messageDuration, noticeKey, noticeActio
 const root = join(import.meta.dirname, "..");
 const messageViewJs = readFileSync(join(root, "public/views/message-view.js"), "utf8");
 const appJs = readFileSync(join(root, "public/app.js"), "utf8");
+const stateJs = readFileSync(join(root, "public/state.js"), "utf8"); // PR7-3: DOM/collection decls moved to state.js
 const appCss = readFileSync(join(root, "public/app.css"), "utf8");
 const serverTs = readFileSync(join(root, "src/server.ts"), "utf8");
 
@@ -87,13 +88,14 @@ test("app.js imports the message view and feeds it failure, reauth and dismiss c
 
 test("app.js suppress clears only a foreign failure and only failures are remembered as dismissed", () => {
 	assert.ok(appJs.includes('if (action === "keep") return;'), "keep is a no-op");
-	assert.ok(appJs.includes("const dismissedNoticeKeys = new Set();"), "dismissed failures are remembered per key across chats");
+	// PR7-3 flip: dismissedNoticeKeys declaration moved app.js -> state.js.
+	assert.ok(stateJs.includes("const dismissedNoticeKeys = new Set();"), "dismissed failures are remembered per key across chats (state.js)");
 	assert.ok(appJs.includes('if (kind === "failure") dismissedNoticeKeys.add(key);'), "expired failures stay dismissed");
-	assert.ok(appJs.includes('if (shownNoticeKind === "failure") dismissedNoticeKeys.add(shownNoticeKey);'), "dismissNotice remembers only failures");
+	assert.ok(appJs.includes('if (appState.shownNoticeKind === "failure") dismissedNoticeKeys.add(appState.shownNoticeKey);'), "dismissNotice remembers only failures");
 	assert.ok(appJs.includes("forgetDismissedFor(dismissedNoticeKeys, kind, conversationId)"), "an empty failure notice forgets only that conversation's dismissals");
-	assert.ok(appJs.includes("if (shownNoticeKey === key)"), "expiry only clears the notice it armed");
-	assert.ok(appJs.includes("shownNoticeConversationId = conversationId ?? null"), "showNotice tracks the shown notice's conversation");
-	assert.ok(appJs.includes("shownNoticeKind = kind"), "showNotice tracks the shown notice kind");
+	assert.ok(appJs.includes("if (appState.shownNoticeKey === key)"), "expiry only clears the notice it armed");
+	assert.ok(appJs.includes("appState.shownNoticeConversationId = conversationId ?? null"), "showNotice tracks the shown notice's conversation");
+	assert.ok(appJs.includes("appState.shownNoticeKind = kind"), "showNotice tracks the shown notice kind");
 });
 
 test("app.css makes the notice clickable and server.ts serves message-view.js", () => {

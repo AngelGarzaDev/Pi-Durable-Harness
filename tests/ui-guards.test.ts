@@ -11,6 +11,7 @@ const root = join(import.meta.dirname, "..");
 const publicDir = join(root, "public");
 const html = readFileSync(join(publicDir, "index.html"), "utf8");
 const js = readFileSync(join(publicDir, "app.js"), "utf8");
+const stateJs = readFileSync(join(publicDir, "state.js"), "utf8");
 
 // Attribute value for `name` in an opening-tag string, or null. The (?:^|\s)
 // anchor keeps e.g. `data-id=` from answering a lookup for `id=`.
@@ -91,7 +92,8 @@ test("every static button has text or an aria-label, except the two JS-filled bu
 	// The two exemptions really are filled by JS, which is why they may be empty
 	// in the static shell: #modelchip via its module-level element variable, and
 	// #workingtext via a direct getElementById textContent write.
-	assert.ok(js.includes('const modelChipEl = document.getElementById("modelchip");'), "#modelchip is grabbed by app.js");
+		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
+	assert.ok(stateJs.includes('const modelChipEl = document.getElementById("modelchip");'), "#modelchip is grabbed by state.js");
 	assert.ok(js.includes('modelChipEl.textContent = text ?? "";'), "#modelchip is filled by app.js (modelChipEl.textContent)");
 	assert.ok(js.includes('if (text) document.getElementById("workingtext").textContent = text;'), "#workingtext is filled by app.js (getElementById textContent write)");
 });

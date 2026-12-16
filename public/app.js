@@ -35,31 +35,58 @@ import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js
 import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./views/focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
+import {
+	appState, pageBuild, out, status, brandDot, pendingFormStatusEls,
+	titleEl, BASE_TITLE, crumbEl, panelEl, panelBtn, panelCloseBtn,
+	phoneMq, chatsBtn, chatsClose, tabButtons, tabSections, folderNoteEl,
+	openFolderBtn, schedCountEl, modelChipEl, ctxRingEl, ringFillEl, ctxPctEl,
+	usageListEl, workingElapsedEl, branchBtn, deleteBtn, chatList, chatSearch,
+	sideVersion, railBtn, railNew, wsFolderNav, wsFolderBody, wsFolderEmpty,
+	dismissedNoticeKeys, answered, notifiedKeys, questionsEl, pushesEl, dockEl,
+	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
+	subagentBannerTextEl, decided, openTools, runOpen, blockCache, collapsedKey,
+	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
+	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn,
+	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
+	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
+	MAX_FOLDER_BYTES, attachMenu, wsUploadMsg, newFolder, newMsg, reviewBox,
+	reviewerSelect, chatModelSelect, PROVIDER_LABELS, THINKING_LEVELS, keepBox, keepMax,
+	bcBox, delegatesBox, thinkingChat, modelSelect, limitInput, maxTurnsInput,
+	maxSubagentsInput, settingsMsg, globalDlg, unlockBar, unlockState, unlockForm,
+	unlockTokenInput, unlockMsg, unlockChip, settingsNav, gatedSettingsSections, voiceKeys,
+	voiceForm, voiceLabel, voiceMsg, voiceNew, voiceKey, wsTitle,
+	wsModel, wsThinking, wsLimit, wsMaxTurns, wsMcp, wsCfgMsg,
+	wsVoice, wsScope, wsInternet, wsPushAllow, wsCodemode, wsAgents,
+	wsAgentsMsg, wsAgentsCount, wsDeleteMsg, wsDeleteHint, wsRenameMsg, wsRenameHint,
+	wsNewName, wsFooter, wsDiscard, thinkingSelect, instrText, instrMsg,
+	schedText, schedKind, schedMsg, schedList, localTz, gitRemoteForm,
+	gitRemoteInput, gitRemoteMsg, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg,
+	keySource, keyInput, keyMsg, keyClear, secretsList, secretsForm,
+	portalMsg, portalStatusLine, portalHosts, portalAdd, portalTestOut, secretsMsg,
+	secretsNote, grantList, grantsBox, GRANT_SECRET, mcpList, mcpErrors,
+	mcpMsg,
+} from "./state.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
-let ws;
 // Arch F PR3-2: every request goes through sendMsg, which stamps a correlation id the
 // server echoes on direct replies. Ids are additive, so a server that ignores them
 // (older build) changes nothing. (Review fix: the write-only pending-request registry
 // that used to mirror these ids had no reader and leaked one entry per no-reply
 // request — submit/abort successes send no direct reply — so it was removed; the
 // wsRequester below owns real pending tracking for the panels it serves.)
-let requestSeq = 0;
 function makeRequestId() {
-	return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++requestSeq;
+	return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++appState.requestSeq;
 }
 function sendMsg(obj) {
 	const requestId = makeRequestId();
-	ws.send(JSON.stringify({ ...obj, requestId }));
+	appState.ws.send(JSON.stringify({ ...obj, requestId }));
 }
 // Arch F PR3-5: promise-based requests for the opted-in panels (settings/secrets/
 // portal/mcp/folders/schedules/voice-keys). The requester owns its pending map and
 // settles from the same stamped replies; the global handler still routes every
 // reply and surfaces errors, so panel call sites only await completion here.
-const wsRequester = createWsRequester((data) => ws.send(data), makeRequestId);
-let retryMs = 1000;
+const wsRequester = createWsRequester((data) => appState.ws.send(data), makeRequestId);
 // This page was loaded from one build; the server may now run another (a deploy). Show a bar so the user reloads.
-const pageBuild = document.querySelector('meta[name="pdw-build"]')?.content ?? "";
 function checkBuild(serverBuild) {
 	if (!pageBuild || pageBuild === "__BUILD__" || pageBuild === serverBuild) return;
 	document.getElementById("updatebar").hidden = false;
@@ -67,9 +94,9 @@ function checkBuild(serverBuild) {
 document.getElementById("updatereload").onclick = () => location.reload();
 
 function connect() {
-	ws = new WebSocket(wsUrl(location));
-	ws.onopen = () => {
-		retryMs = 1000;
+	appState.ws = new WebSocket(wsUrl(location));
+	appState.ws.onopen = () => {
+		appState.retryMs = 1000;
 		setStatus("ok");
 		sendMsg({ type: "build.status" });
 		sendMsg({ type: "auth.status" });
@@ -78,51 +105,47 @@ function connect() {
 		sendMsg({ type: "portal.status" });
 		sendMsg({ type: "voice.status" });
 		// Return to the chat that was open before the drop.
-		if (openId !== null) sendMsg({ type: "chat.open", conversationId: openId });
+		if (appState.openId !== null) sendMsg({ type: "chat.open", conversationId: appState.openId });
 	};
-	ws.onclose = () => {
+	appState.ws.onclose = () => {
 		// The TTS watchdog state below is declared later in the file; this only runs on a socket
 		// event, after the whole script has been evaluated, so those bindings are initialised by then.
-		ttsGen++;
+		appState.ttsGen++;
 		wsRequester.rejectAll(new Error("Connection closed.")); // PR3-5: pending promises reject: no reply can arrive on a dead socket; reconnect stamps fresh ids
-		if (ttsTimer) clearTimeout(ttsTimer);
-		ttsTimer = null;
-		const wasTtsPending = ttsPending;
-		if (ttsPending) {
-			ttsPending = false;
+		if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
+		appState.ttsTimer = null;
+		const wasTtsPending = appState.ttsPending;
+		if (appState.ttsPending) {
+			appState.ttsPending = false;
 			setVoiceMsg("Connection lost while reading. Click Read aloud to try again.");
 		}
 		// Both waits can be outstanding: the "" variant must not overwrite the lost-while-reading
 		// message above (wasTtsPending), though the sttPending reset still happens either way.
-		if (!ttsPending && sttPending) {
-			sttPending = false;
+		if (!appState.ttsPending && appState.sttPending) {
+			appState.sttPending = false;
 			if (!wasTtsPending) setVoiceMsg("");
 		}
-		ttsLate = false;
-		pendingText = null;
-		pendingSpeechTag = "";
-		retiredTtsGen = null; // a dead socket will never deliver the retired response
-		pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
+		appState.ttsLate = false;
+		appState.pendingText = null;
+		appState.pendingSpeechTag = "";
+		appState.retiredTtsGen = null; // a dead socket will never deliver the retired response
+		appState.pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
 		invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
-		deadSpeechChunks = null;
+		appState.deadSpeechChunks = null;
 		exitConversation();
 		setStatus("off", "disconnected, reconnecting…");
-		setTimeout(connect, retryMs);
-		retryMs = Math.min(retryMs * 2, 15000);
+		setTimeout(connect, appState.retryMs);
+		appState.retryMs = Math.min(appState.retryMs * 2, 15000);
 	};
-	ws.onmessage = (e) => handleMessage(e);
+	appState.ws.onmessage = (e) => handleMessage(e);
 }
 connect();
-const out = document.getElementById("transcript");
 // Drag-selecting inside a code/tool box stays inside that box (public/code-selection.js).
 attachCodeSelection(out);
-const status = document.getElementById("status");
-const brandDot = document.getElementById("branddot");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
 const toastView = createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") });
 function toast(text, tone) { toastView.show(text, tone); }
 // Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear), except pending ("…") texts, which are tracked and cleared on a generic error while final messages persist.
-const pendingFormStatusEls = new Set();
 function formStatus(target, text, tone = "info") {
 	const el = target?.classList?.contains("form-status") ? target : target?.querySelector?.(".form-status");
 	if (!el) return;
@@ -138,43 +161,15 @@ function setStatus(state, label = state === "ok" ? "connected" : state === "erro
 	brandDot.dataset.state = status.dataset.state;
 	brandDot.title = label;
 }
-const titleEl = document.getElementById("title");
-const BASE_TITLE = document.title.trim() || "Pi Durable";
-let tabOpenWorking;
-let tabOpenEntry;
-let tabOpenConvId = null;
 // Chat panel drawer (Phase 4): a body-level aside after #main, outside #top, so focus mode (which
 // hides #top) never leaves it stranded — entering focus mode closes it instead (applyFocusMode).
 // Defined here, before the focus-mode wiring below, so the on-load applyFocusMode(savedFocusMode,
 // false) call can close it without hitting a temporal-dead-zone const. The model chip, context ring,
 // elapsed timer, Usage tab and branch/delete footer are wired from these elements below.
-const crumbEl = document.getElementById("crumb");
-const panelEl = document.getElementById("chatpanel");
-const panelBtn = document.getElementById("chatpanelbtn");
-const panelCloseBtn = document.getElementById("chatpanelclose");
 // Chats drawer (Phase 7 Card 7B): #chats doubles as a phone-only drawer. phoneMq is the single
 // viewport helper, used only where JS must know the width (drawer guard, rail + splitter bypass,
 // Ctrl+K). Declared here so the load-time focus/rail wiring below can use the drawer safely.
-const phoneMq = window.matchMedia("(max-width: 760px)");
-const chatsBtn = document.getElementById("chatsbtn");
-const chatsClose = document.getElementById("chatsclose");
-const tabButtons = [...document.querySelectorAll("[data-chattab]")];
-const tabSections = [...document.querySelectorAll("[data-chatpanel]")];
-const folderNoteEl = document.getElementById("foldernote");
-const openFolderBtn = document.getElementById("openfoldersettings");
-const schedCountEl = document.getElementById("schedcount");
-const modelChipEl = document.getElementById("modelchip");
-const ctxRingEl = document.getElementById("ctxring");
-const ringFillEl = document.getElementById("ringfill");
-const ctxPctEl = document.getElementById("ctxpcttext");
-const usageListEl = document.getElementById("usagelist");
-const workingElapsedEl = document.getElementById("workingelapsed");
-const branchBtn = document.getElementById("branchchat");
-const deleteBtn = document.getElementById("deletechat");
 ringFillEl.setAttribute("pathLength", "1");
-let lastBranchEntryId = null;
-let viewConvId = null;
-let openFolder = "";
 function setChatTab(name) {
 	const active = tabButtons.some((b) => b.dataset.chattab === name) ? name : "options";
 	for (const b of tabButtons) {
@@ -232,12 +227,7 @@ for (const b of tabButtons) {
 		target.focus();
 	});
 }
-openFolderBtn.onclick = () => { if (openFolder) openWorkspace(openFolder); };
-const chatList = document.getElementById("chatlist");
-const chatSearch = document.getElementById("chatsearch");
-const sideVersion = document.getElementById("sideversion");
-const railBtn = document.getElementById("railbtn");
-const railNew = document.getElementById("railnew");
+openFolderBtn.onclick = () => { if (appState.openFolder) openWorkspace(appState.openFolder); };
 // Settings Folders nav (Card 4C; was a <select> picker): these MUST be initialized here, above
 // renderChats' first synchronous call (the init-time applyRail -> renderChats further down runs
 // before the other ws consts), because renderChats rebuilds the per-folder nav buttons via
@@ -245,37 +235,32 @@ const railNew = document.getElementById("railnew");
 // only these declarations (plus lastGroups, set by renderChats next to lastChats) and no later
 // ws const — showSettingsSection/loadWorkspace are referenced only inside click handlers, which
 // run long after those consts exist.
-let wsFolder = null;
-const wsFolderNav = document.getElementById("wsfoldernav");
-const wsFolderBody = document.getElementById("wsfolderbody");
-const wsFolderEmpty = document.getElementById("wsfolderempty");
-let lastGroups = [];
 function folderNavButton(folder, foldersShown) {
 	const btn = document.createElement("button");
 	btn.type = "button";
 	btn.dataset.section = "folders";
 	btn.dataset.folder = folder;
 	btn.textContent = folder;
-	btn.classList.toggle("active", foldersShown && folder === wsFolder);
-	btn.onclick = () => { wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder); };
+	btn.classList.toggle("active", foldersShown && folder === appState.wsFolder);
+	btn.onclick = () => { appState.wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder); };
 	return btn;
 }
 function syncFolderNav() {
 	if (!wsFolderNav) return;
-	const folders = settingsFolderOptions(lastGroups);
+	const folders = settingsFolderOptions(appState.lastGroups);
 	const foldersShown = document.querySelector('.settings-panel[data-panel="folders"]')?.hidden === false;
 	wsFolderNav.textContent = "";
-	if (folders.length === 0) wsFolder = null;
+	if (folders.length === 0) appState.wsFolder = null;
 	for (const folder of folders) wsFolderNav.appendChild(folderNavButton(folder, foldersShown));
-	if (wsFolder && !folders.includes(wsFolder)) {
+	if (appState.wsFolder && !folders.includes(appState.wsFolder)) {
 		// wsFolder is set but not yet among the rebuilt folders (a rename whose new name has
 		// not arrived in a chats update yet): show it as a temporary nav button until the next
 		// renderChats rebuilds the nav with the new name.
-		const btn = folderNavButton(wsFolder, foldersShown);
-		btn.dataset.folder = wsFolder;
+		const btn = folderNavButton(appState.wsFolder, foldersShown);
+		btn.dataset.folder = appState.wsFolder;
 		wsFolderNav.appendChild(btn);
 	}
-	if (wsFolder) {
+	if (appState.wsFolder) {
 		wsFolderBody.hidden = false;
 		wsFolderEmpty.hidden = true;
 	} else {
@@ -298,22 +283,20 @@ document.addEventListener("click", (e) => {
 	if (document.querySelector(".folder-menu:not([hidden])") && !(e.target instanceof Element && e.target.closest(".folder-morewrap"))) closeOpenFolderMenu(false);
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeOpenFolderMenu(true); });
-let openId = null;
-let mainChatId = null;
 // Footer Delete (Phase 4): hidden for the main chat (the server refuses it too) and before any chat
 // is open; refreshed wherever openId/mainChatId change (the open and chats handlers below).
 function refreshDeleteChatBtn() {
-	deleteBtn.hidden = !(openId !== null && mainChatId !== null && openId !== mainChatId);
+	deleteBtn.hidden = !(appState.openId !== null && appState.mainChatId !== null && appState.openId !== appState.mainChatId);
 }
 branchBtn.onclick = async () => {
-	if (lastBranchEntryId === null) return;
-	const entryId = lastBranchEntryId;
+	if (appState.lastBranchEntryId === null) return;
+	const entryId = appState.lastBranchEntryId;
 	if (!(await confirmAction({ title: "Branch this chat?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" }))) return;
 	sendMsg({ type: "chat.fork", entryId });
 };
 deleteBtn.onclick = async () => {
-	if (openId === null) return;
-	const id = openId;
+	if (appState.openId === null) return;
+	const id = appState.openId;
 	if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;
 	sendMsg({ type: "chat.delete", conversationId: id });
 };
@@ -321,11 +304,6 @@ deleteBtn.onclick = async () => {
 // saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
 // While a restore is pending, an `open` does not save: the server auto-opens the main chat on each
 // new socket, and that must not clobber the saved chat before the restore decision runs.
-function readSavedLastChat() {
-	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
-}
-let pendingRestoreId = readSavedLastChat();
-let restorePending = pendingRestoreId !== null;
 function saveLastChat(id) {
 	if (id === null || id === undefined) return;
 	try { localStorage.setItem(LAST_CHAT_KEY, String(id)); } catch { /* storage may be blocked; the chat still opens */ }
@@ -413,20 +391,15 @@ const confirmAction = createConfirmAction({
 // Dedupe and expiry live in message-view.js: per-view re-sends of the shown notice keep the original
 // timer, dismissed/expired FAILURE notices stay dismissed (transients just hide), and click dismisses
 // the current notice.
-let shownNoticeKey = null;
-let shownNoticeKind = null;
-let shownNoticeConversationId = null;
-const dismissedNoticeKeys = new Set();
-let noticeTimer = null;
 function showNotice(text, kind = "transient", conversationId) {
 	const el = document.getElementById("notice");
 	const key = noticeKey(kind, conversationId, text);
-	const action = noticeAction(key, shownNoticeKey, dismissedNoticeKeys);
+	const action = noticeAction(key, appState.shownNoticeKey, dismissedNoticeKeys);
 	if (action === "clear") {
-		shownNoticeKey = null;
-		shownNoticeKind = null;
-		shownNoticeConversationId = null;
-		if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
+		appState.shownNoticeKey = null;
+		appState.shownNoticeKind = null;
+		appState.shownNoticeConversationId = null;
+		if (appState.noticeTimer !== null) { clearTimeout(appState.noticeTimer); appState.noticeTimer = null; }
 		el.textContent = "";
 		el.title = "";
 		el.hidden = true;
@@ -435,11 +408,11 @@ function showNotice(text, kind = "transient", conversationId) {
 		return;
 	}
 	if (action === "suppress") {
-		if (shownNoticeKey && shownNoticeKind === "failure" && shownNoticeConversationId !== (conversationId ?? null)) {
-			shownNoticeKey = null;
-			shownNoticeKind = null;
-			shownNoticeConversationId = null;
-			if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
+		if (appState.shownNoticeKey && appState.shownNoticeKind === "failure" && appState.shownNoticeConversationId !== (conversationId ?? null)) {
+			appState.shownNoticeKey = null;
+			appState.shownNoticeKind = null;
+			appState.shownNoticeConversationId = null;
+			if (appState.noticeTimer !== null) { clearTimeout(appState.noticeTimer); appState.noticeTimer = null; }
 			el.textContent = "";
 			el.title = "";
 			el.hidden = true;
@@ -447,20 +420,20 @@ function showNotice(text, kind = "transient", conversationId) {
 		return;
 	}
 	if (action === "keep") return;
-	if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
-	shownNoticeKey = key;
-	shownNoticeKind = kind;
-	shownNoticeConversationId = conversationId ?? null;
+	if (appState.noticeTimer !== null) { clearTimeout(appState.noticeTimer); appState.noticeTimer = null; }
+	appState.shownNoticeKey = key;
+	appState.shownNoticeKind = kind;
+	appState.shownNoticeConversationId = conversationId ?? null;
 	el.textContent = text;
 	el.title = "Click to dismiss";
 	el.hidden = false;
-	noticeTimer = setTimeout(() => {
-		if (shownNoticeKey === key) {
+	appState.noticeTimer = setTimeout(() => {
+		if (appState.shownNoticeKey === key) {
 			if (kind === "failure") dismissedNoticeKeys.add(key);
-			shownNoticeKey = null;
-			shownNoticeKind = null;
-			shownNoticeConversationId = null;
-			noticeTimer = null;
+			appState.shownNoticeKey = null;
+			appState.shownNoticeKind = null;
+			appState.shownNoticeConversationId = null;
+			appState.noticeTimer = null;
 			el.textContent = "";
 			el.title = "";
 			el.hidden = true;
@@ -468,12 +441,12 @@ function showNotice(text, kind = "transient", conversationId) {
 	}, messageDuration(kind));
 }
 function dismissNotice() {
-	if (!shownNoticeKey) return;
-	if (shownNoticeKind === "failure") dismissedNoticeKeys.add(shownNoticeKey);
-	shownNoticeKey = null;
-	shownNoticeKind = null;
-	shownNoticeConversationId = null;
-	if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
+	if (!appState.shownNoticeKey) return;
+	if (appState.shownNoticeKind === "failure") dismissedNoticeKeys.add(appState.shownNoticeKey);
+	appState.shownNoticeKey = null;
+	appState.shownNoticeKind = null;
+	appState.shownNoticeConversationId = null;
+	if (appState.noticeTimer !== null) { clearTimeout(appState.noticeTimer); appState.noticeTimer = null; }
 	const el = document.getElementById("notice");
 	el.textContent = "";
 	el.title = "";
@@ -487,15 +460,10 @@ document.getElementById("notice")?.addEventListener("click", dismissNotice);
 // the server sends the initial view BEFORE open, so resetting in the open handler would wipe both).
 // This is also the one place the composer swaps Send <-> Queue with body.busy (Phase 3, D4): while busy,
 // the form submit queues a follow-up, so the button reads Queue.
-let workingSince = null;
-let workingTimer = null;
-let lastWorkingDetail = null;
-let lastWorkingBusy = false;
-let workingDetailOpen = false;
 function resetWorkingTimer() {
-	workingSince = null;
-	if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }
-	workingDetailOpen = false;
+	appState.workingSince = null;
+	if (appState.workingTimer !== null) { clearInterval(appState.workingTimer); appState.workingTimer = null; }
+	appState.workingDetailOpen = false;
 	workingElapsedEl.textContent = "";
 	// Conversation change is this function's only call site (the view handler), so a switch
 	// of chat also ends any voice conversation: it must not listen or speak in the new chat.
@@ -509,16 +477,16 @@ function showWorking(label) {
 	// Steer and Stop are only shown while a run is in progress (CSS: body:not(.busy)).
 	document.body.classList.toggle("busy", !!text);
 	const busy = !!text;
-	if (busy && workingSince === null) {
-		workingSince = Date.now();
-		workingElapsedEl.textContent = `· ${formatElapsed(Date.now() - workingSince)}`;
-		workingTimer = setInterval(() => {
-			if (workingSince === null) return;
-			workingElapsedEl.textContent = `· ${formatElapsed(Date.now() - workingSince)}`;
+	if (busy && appState.workingSince === null) {
+		appState.workingSince = Date.now();
+		workingElapsedEl.textContent = `· ${formatElapsed(Date.now() - appState.workingSince)}`;
+		appState.workingTimer = setInterval(() => {
+			if (appState.workingSince === null) return;
+			workingElapsedEl.textContent = `· ${formatElapsed(Date.now() - appState.workingSince)}`;
 		}, 1000);
 	} else if (!busy) {
-		workingSince = null;
-		if (workingTimer !== null) { clearInterval(workingTimer); workingTimer = null; }
+		appState.workingSince = null;
+		if (appState.workingTimer !== null) { clearInterval(appState.workingTimer); appState.workingTimer = null; }
 		workingElapsedEl.textContent = "";
 		if (wasBusy) armConvoThinkingGrace(); // busy->idle edge: (re)arm the thinking-strand grace (self-guarded to the thinking phase)
 	}
@@ -534,9 +502,9 @@ function showWorking(label) {
 function renderWorkingDetail() {
 	const button = document.getElementById("workingtext");
 	const pre = document.getElementById("workingdetail");
-	const text = workingDetailText(lastWorkingDetail);
-	const enabled = lastWorkingBusy && text !== null;
-	const open = enabled && workingDetailOpen;
+	const text = workingDetailText(appState.lastWorkingDetail);
+	const enabled = appState.lastWorkingBusy && text !== null;
+	const open = enabled && appState.workingDetailOpen;
 	button.disabled = !enabled;
 	pre.hidden = !open;
 	button.setAttribute("aria-expanded", String(open));
@@ -544,9 +512,9 @@ function renderWorkingDetail() {
 	if (pre.textContent !== next) pre.textContent = next;
 }
 function showWorkingDetail(detail, busy) {
-	lastWorkingDetail = detail;
-	lastWorkingBusy = busy;
-	if (!busy) workingDetailOpen = false;
+	appState.lastWorkingDetail = detail;
+	appState.lastWorkingBusy = busy;
+	if (!busy) appState.workingDetailOpen = false;
 	renderWorkingDetail();
 }
 
@@ -623,39 +591,21 @@ function renderUsage(stats) {
 }
 
 // Question cards above the form: one per open ask_user question. Keys already answered stay disabled until the view drops them.
-const answered = new Set();
-let lastQuestions = [];
 // Live unanswered questions with their option buttons, rebuilt by renderQuestions on every view, so the
 // global 1-3 key handler below can answer the first unanswered card without re-reading the DOM.
-let liveQuestions = [];
 // Browser notifications (BN): dedupe keys already notified this page session; forgotten when a key departs.
-const notifiedKeys = new Set();
-const questionsEl = document.getElementById("questions");
-const pushesEl = document.getElementById("pushes");
-const dockEl = document.getElementById("dock");
-const dockheadEl = document.getElementById("dockhead");
-const dockAnnounceEl = document.getElementById("dockannounce");
-const announcedDockKeys = new Set();
 // Queued-message cards above the form: messages sent while a run is busy, until they join the transcript.
-let lastQueued = [];
-const queuedEl = document.getElementById("queued");
 // Running-subagent lines above the composer: one indented line per parked delegate call in the open
 // chat (server `subagents` on every view), like a forked chat indented under its parent in the
 // sidebar but with the subagent indent icon (SUBAGENT_ICON, not the fork ↳). Empty (hidden)
 // whenever no subagent is running.
-const subagentsEl = document.getElementById("subagents");
 // Child-chat banner above the transcript (Card 4E): shown by the open handler when the server
 // reports this chat is a delegate child ({role,parentId} from the spawn), with a way back.
-const subagentBannerEl = document.getElementById("subagentbanner");
-const subagentBannerTextEl = document.getElementById("subagentbannertext");
-let subagentParentId = null;
 document.getElementById("subagentparent").onclick = () => {
-	const msg = openSubagentMessage(subagentParentId);
+	const msg = openSubagentMessage(appState.subagentParentId);
 	if (msg) sendMsg(msg);
 };
 // Approval cards for github_push: one per waiting push. Nothing is pushed until Approve is clicked.
-const decided = new Set();
-let lastPushes = [];
 function renderPushes(pushes) {
 	pushesEl.querySelectorAll(".push-card").forEach((el) => el.remove());
 	for (const p of pushes ?? []) {
@@ -690,7 +640,7 @@ function renderPushes(pushes) {
 				if (!msg) return;
 				decided.add(p.key);
 				sendMsg(msg);
-				renderPushes(lastPushes);
+				renderPushes(appState.lastPushes);
 			};
 			row.appendChild(b);
 		}
@@ -712,7 +662,7 @@ function fireNotifications(list, chatId) {
 			notification.onclick = () => {
 				clearTimeout(dismiss);
 				window.focus();
-				if (chatId != null && chatId !== openId) sendMsg({ type: "chat.open", conversationId: chatId });
+				if (chatId != null && chatId !== appState.openId) sendMsg({ type: "chat.open", conversationId: chatId });
 				notification.close();
 			};
 			// QN6: a failure after creation (browser/OS refuses display) fires onerror, not the
@@ -737,7 +687,7 @@ function fireNotifications(list, chatId) {
 // chat (BN1 rules in notify-view.js). Called on every view, before lastQuestions/lastPushes advance.
 function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 	const live = liveKeys(currQuestions, currPushes);
-	for (const k of attentionLiveKeys(attentionById)) live.add(k); // QN1: background keys stay deduped too
+	for (const k of attentionLiveKeys(appState.attentionById)) live.add(k); // QN1: background keys stay deduped too
 	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
 	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") return;
 	fireNotifications(notificationsFor({
@@ -748,7 +698,7 @@ function notifyPending(prevQuestions, prevPushes, currQuestions, currPushes) {
 		hidden: document.hidden,
 		focused: document.hasFocus(),
 		chatTitle: titleEl.textContent,
-	}), openId);
+	}), appState.openId);
 }
 // One indented line per running subagent (indent icon + role/task text, from delegate-view.js)
 // with an Open button inline on the same line. Rebuilt from every view, like the queued cards;
@@ -885,7 +835,7 @@ function renderQueued(queued) {
 }
 function renderQuestions(questions) {
 	questionsEl.querySelectorAll(".question:not(.push-card)").forEach((el) => el.remove());
-	liveQuestions = [];
+	appState.liveQuestions = [];
 	for (const q of questions ?? []) {
 		const card = document.createElement("div");
 		card.className = "question card-question";
@@ -939,7 +889,7 @@ function renderQuestions(questions) {
 			for (const el of card.querySelectorAll("button, input")) el.disabled = true;
 			note.textContent = "Sent.";
 		} else {
-			liveQuestions.push({ question: q, optionButtons });
+			appState.liveQuestions.push({ question: q, optionButtons });
 		}
 		questionsEl.appendChild(card);
 	}
@@ -954,7 +904,7 @@ document.addEventListener("keydown", (e) => {
 	if (!["1", "2", "3"].includes(e.key)) return;
 	const target = e.target;
 	if (target instanceof Element && (target.closest("input, textarea, select, [contenteditable]") || target.isContentEditable)) return;
-	const live = liveQuestions.find((entry) => !answered.has(entry.question.key));
+	const live = appState.liveQuestions.find((entry) => !answered.has(entry.question.key));
 	if (!live || optionForKey(live.question, e.key) === null) return;
 	const button = live.optionButtons[Number(e.key) - 1];
 	if (!button || button.disabled) return;
@@ -988,21 +938,15 @@ function renderDock(questions, pushes, queued, subagents) {
 }
 
 // Auto-scroll: the transcript follows the newest text until the person scrolls up (public/scroll-follow.js).
-let follow = true;
-let lastTop = 0;
 out.addEventListener("scroll", () => {
-	follow = followAfterScroll(follow, { lastTop, scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
-	lastTop = out.scrollTop;
+	appState.follow = followAfterScroll(appState.follow, { lastTop: appState.lastTop, scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
+	appState.lastTop = out.scrollTop;
 });
 
 // Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
-const openTools = new Set();
 // Runs the reader has expanded. Keys are the first tool item key of the run, as for openTools.
-const runOpen = new Set();
 // Incremental transcript blocks (public/block-cache.js): entry boxes and runs are reused across views
 // while their signature is unchanged, so open details, focus, selection and listeners survive a re-render.
-const blockCache = createBlockCache();
-let blockCacheConversationId = null;
 
 // One tool call or result: a one-line row that opens to the full text.
 function renderToolRow(it) {
@@ -1113,9 +1057,9 @@ function renderRun(items) {
 
 function render(entries, conversationId) {
 	const top = out.scrollTop;
-	if (conversationId !== undefined && conversationId !== null && conversationId !== blockCacheConversationId) {
+	if (conversationId !== undefined && conversationId !== null && conversationId !== appState.blockCacheConversationId) {
 		blockCache.clear();
-		blockCacheConversationId = conversationId;
+		appState.blockCacheConversationId = conversationId;
 	}
 	const ordered = [];
 	const usedKeys = new Set();
@@ -1235,20 +1179,14 @@ function render(entries, conversationId) {
 	for (const node of ordered) out.appendChild(node);
 	blockCache.prune(usedKeys);
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
-	if (follow) out.scrollTop = out.scrollHeight;
+	if (appState.follow) out.scrollTop = out.scrollHeight;
 	else out.scrollTo({ top, behavior: "instant" });
-	lastTop = out.scrollTop;
+	appState.lastTop = out.scrollTop;
 }
 
 // Folders the person has collapsed in the sidebar (kept in this browser only).
-const collapsedKey = "pdw-collapsed-folders";
-let collapsed = new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]"));
 // Folders whose long chat list the person has expanded past the first few (also browser-only).
-const expandedKey = "pdw-expanded-folders";
-let expanded = new Set(JSON.parse(localStorage.getItem(expandedKey) ?? "[]"));
 // Chats bar width: drag the border (or use arrow keys on it). Saved in this browser only.
-const chatsEl = document.getElementById("chats");
-const splitEl = document.getElementById("chatsplit");
 function setChatWidth(px, save) {
 	const w = clampChatWidth(px);
 	chatsEl.style.width = `${w}px`;
@@ -1263,9 +1201,8 @@ setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
 // clampChatWidth (setChatWidth) and is written only as the inline style + splitter aria value, so the
 // saved expanded width in localStorage (CHAT_WIDTH_KEY, "chatsWidth") is never overwritten by railing;
 // expanding restores it with save=false. The rail choice itself persists under RAIL_KEY in this browser.
-let railOn = false;
 function applyRail(on, save) {
-	railOn = on;
+	appState.railOn = on;
 	document.body.classList.toggle("chats-rail", on);
 	railBtn.setAttribute("aria-pressed", String(on));
 	railBtn.setAttribute("aria-label", on ? "Expand chats bar" : "Collapse chats bar");
@@ -1281,10 +1218,10 @@ function applyRail(on, save) {
 	}
 	renderChats();
 }
-railBtn.onclick = () => applyRail(!railOn);
+railBtn.onclick = () => applyRail(!appState.railOn);
 railNew.onclick = () => applyRail(false);
 splitEl.addEventListener("pointerdown", (e) => {
-	if (railOn) return;
+	if (appState.railOn) return;
 	if (phoneMq.matches) return;
 	if (e.button !== 0) return;
 	e.preventDefault();
@@ -1305,7 +1242,7 @@ splitEl.addEventListener("pointerdown", (e) => {
 	splitEl.addEventListener("pointercancel", up);
 });
 splitEl.addEventListener("keydown", (e) => {
-	if (railOn) return;
+	if (appState.railOn) return;
 	if (phoneMq.matches) return;
 	if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
 	e.preventDefault();
@@ -1313,139 +1250,125 @@ splitEl.addEventListener("keydown", (e) => {
 	setChatWidth(chatsEl.getBoundingClientRect().width + dir * CHAT_WIDTH_STEP, true);
 });
 
-let lastChats = [];
-let lastGranted = [];
-let lastPinned = [];
 // Server-tracked working labels by chat id (SWI): rebuilt from every `chats` message and replaced by
 // `chats-working` flips. Only rendering reads it; the browser never sets it from local guesses.
-let workingById = {};
 // QN1: per-chat pending questions/pushes from the server attention map (background chats included).
 // Driven only by chats/chats-working messages; renders the blinking dot and fires notifications.
-let attentionById = {};
 // Card 4D: per-chat last-run failure notices from the server failed map (chats rows / chats-working).
 // Driven only by server messages; renders the red failed dot (precedence below working, above unread).
-let failedById = {};
 // QN2: the chat that was open at the previous attention update. A question that parked while its
 // chat was still open is skipped then (open-chat path), so on the first update after the user
 // switches away it must count as newly appeared for notifications, or it would never fire.
-let attentionOpenId = null;
 // QN6: signature of background pending keys already reported as "notifications blocked"
 // (permission denied). Prevents the status line repeating on every attention update.
-let deniedNotifyStatusSig = "";
 // QN7: same dedupe for the two remaining silent gates — Notification API unavailable on this
 // origin, and a newly appeared background item suppressed by the session dedupe set.
-let unsupportedNotifyStatusSig = "";
-let dedupeNotifyStatusSig = "";
 // UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
 // next to their name until opened. Persisted in this browser only; the working map stays server-pure.
-const unreadKey = "pdw-unread-chats";
-let unreadById = {};
 try {
 	const savedUnread = JSON.parse(localStorage.getItem(unreadKey) ?? "{}");
-	if (savedUnread && typeof savedUnread === "object" && !Array.isArray(savedUnread)) unreadById = savedUnread;
-} catch { unreadById = {}; }
-function saveUnread() { try { localStorage.setItem(unreadKey, JSON.stringify(unreadById)); } catch { /* storage may be blocked; the dot still shows this session */ } }
+	if (savedUnread && typeof savedUnread === "object" && !Array.isArray(savedUnread)) appState.unreadById = savedUnread;
+} catch { appState.unreadById = {}; }
+function saveUnread() { try { localStorage.setItem(unreadKey, JSON.stringify(appState.unreadById)); } catch { /* storage may be blocked; the dot still shows this session */ } }
 // Browser-tab indicator (TAB): the tab title and favicon reflect the global working/attention maps
 // (attention > working > idle), with the open chat's latest view as a replace-not-add overlay so it
 // is never counted twice. BASE_TITLE was captured once at load; the title is only written here.
-let tabIconEl = null;
-let tabIconHref = "";
 function updateTabIndicator() {
 	// The server sends a chat's initial view BEFORE its open message, so the stored overlay is
 	// tagged with its conversation id and only applied while it is still the open chat; before
 	// that, the global maps (derived from the same live doc) carry the tab state.
-	const overlayForOpen = tabOpenConvId !== null && openId !== null && String(tabOpenConvId) === String(openId);
+	const overlayForOpen = appState.tabOpenConvId !== null && appState.openId !== null && String(appState.tabOpenConvId) === String(appState.openId);
 	const state = tabActivityState({
-		workingById,
-		attentionById,
-		openId,
-		openWorking: overlayForOpen ? tabOpenWorking : undefined,
-		openEntry: overlayForOpen ? tabOpenEntry : undefined,
+		workingById: appState.workingById,
+		attentionById: appState.attentionById,
+		openId: appState.openId,
+		openWorking: overlayForOpen ? appState.tabOpenWorking : undefined,
+		openEntry: overlayForOpen ? appState.tabOpenEntry : undefined,
 	});
 	document.title = tabTitle(state, BASE_TITLE);
-	if (!tabIconEl) {
-		tabIconEl = document.querySelector('link[rel="icon"]');
-		if (!tabIconEl) {
-			tabIconEl = document.createElement("link");
-			tabIconEl.rel = "icon";
-			tabIconEl.type = "image/svg+xml";
-			document.head.appendChild(tabIconEl);
+	if (!appState.tabIconEl) {
+		appState.tabIconEl = document.querySelector('link[rel="icon"]');
+		if (!appState.tabIconEl) {
+			appState.tabIconEl = document.createElement("link");
+			appState.tabIconEl.rel = "icon";
+			appState.tabIconEl.type = "image/svg+xml";
+			document.head.appendChild(appState.tabIconEl);
 		}
 	}
 	const href = iconHref(state.kind);
-	if (href !== tabIconHref) {
-		tabIconHref = href;
-		tabIconEl.href = href;
+	if (href !== appState.tabIconHref) {
+		appState.tabIconHref = href;
+		appState.tabIconEl.href = href;
 	}
 }
 updateTabIndicator();
 // Adopt a new working map: any chat that just stopped working and is not open becomes unread.
 function noteWorkingMap(nextById) {
-	const newlyUnread = unreadIdsFromWorkingFlip(workingById, nextById, openId);
-	for (const id of newlyUnread) unreadById[id] = true;
+	const newlyUnread = unreadIdsFromWorkingFlip(appState.workingById, nextById, appState.openId);
+	for (const id of newlyUnread) appState.unreadById[id] = true;
 	if (newlyUnread.length) saveUnread();
-	workingById = nextById ?? {};
+	appState.workingById = nextById ?? {};
 	updateTabIndicator();
 }
 // Adopt a new failed map (Card 4D): server-pure, like the working/attention maps.
 function noteFailedMap(nextById) {
-	failedById = nextById && typeof nextById === "object" && !Array.isArray(nextById) ? nextById : {};
+	appState.failedById = nextById && typeof nextById === "object" && !Array.isArray(nextById) ? nextById : {};
 }
 // Adopt a new attention map: notify for newly pending items in background chats (QN1; the open chat
 // is handled by notifyPending on its view stream), then let renderChats show the blinking dots.
 function noteAttentionMap(next) {
-	const prev = attentionById;
-	const wasOpenId = attentionOpenId;
-	attentionOpenId = openId;
-	attentionById = next && typeof next === "object" && !Array.isArray(next) ? next : {};
+	const prev = appState.attentionById;
+	const wasOpenId = appState.attentionOpenId;
+	appState.attentionOpenId = appState.openId;
+	appState.attentionById = next && typeof next === "object" && !Array.isArray(next) ? next : {};
 	updateTabIndicator();
-	const live = liveKeys(lastQuestions, lastPushes);
-	for (const k of attentionLiveKeys(attentionById)) live.add(k);
+	const live = liveKeys(appState.lastQuestions, appState.lastPushes);
+	for (const k of attentionLiveKeys(appState.attentionById)) live.add(k);
 	for (const k of [...notifiedKeys]) if (!live.has(k)) notifiedKeys.delete(k);
 	if (!notifyBox.checked || !("Notification" in window) || Notification.permission !== "granted") {
 		// QN7: no Notification API on this origin (non-secure context — a LAN-IP http origin is
 		// not exempt the way localhost/127.0.0.1 are). The Allow bar cannot show either, so a
 		// waiting background chat was completely silent. Report it, deduped like the QN6 denied case.
 		if (!("Notification" in window)) {
-			const unsupportedSig = backgroundPendingSignature(attentionById, openId);
-			if (unsupportedSig && unsupportedSig !== unsupportedNotifyStatusSig) {
-				unsupportedNotifyStatusSig = unsupportedSig;
+			const unsupportedSig = backgroundPendingSignature(appState.attentionById, appState.openId);
+			if (unsupportedSig && unsupportedSig !== appState.unsupportedNotifyStatusSig) {
+				appState.unsupportedNotifyStatusSig = unsupportedSig;
 				toast("Browser notifications are not available on this origin — a chat is waiting for you, but alerts cannot show. The Notification API needs a secure context (HTTPS, or localhost/127.0.0.1); open the app from one of those to get alerts.", "warn");
 			}
-			if (!unsupportedSig) unsupportedNotifyStatusSig = "";
+			if (!unsupportedSig) appState.unsupportedNotifyStatusSig = "";
 			return;
 		}
-		unsupportedNotifyStatusSig = ""; // QN7: API present again, so a future gap reports afresh
-		dedupeNotifyStatusSig = ""; // QN7: blocked gates supersede the dedupe-suppressed report
+		appState.unsupportedNotifyStatusSig = ""; // QN7: API present again, so a future gap reports afresh
+		appState.dedupeNotifyStatusSig = ""; // QN7: blocked gates supersede the dedupe-suppressed report
 		// QN3: a background chat is waiting but notifications would be blocked — surface the
 		// permission request (the Allow click is the user gesture browsers require).
 		// QN6: permission "denied" cannot be re-prompted and maybeShowNotifyBar correctly hides
 		// the Allow bar for it — but then nothing said anything at all. Report it in the status
 		// line instead, deduped by the pending-keys signature so every attention update does
 		// not repeat the same message.
-		const deniedSig = "Notification" in window && Notification.permission === "denied" ? notifyDeniedPendingSignature(attentionById, openId) : "";
+		const deniedSig = "Notification" in window && Notification.permission === "denied" ? notifyDeniedPendingSignature(appState.attentionById, appState.openId) : "";
 		if (deniedSig) {
-			if (deniedSig !== deniedNotifyStatusSig) {
-				deniedNotifyStatusSig = deniedSig;
+			if (deniedSig !== appState.deniedNotifyStatusSig) {
+				appState.deniedNotifyStatusSig = deniedSig;
 				toast("Browser notifications are blocked for this site — a chat is waiting for you, but alerts cannot show. Allow notifications in your browser's site settings for this origin, then they will work here.", "warn");
 			}
 			return;
 		}
-		deniedNotifyStatusSig = "";
-		const hasBackgroundPending = Object.entries(attentionById).some(([id, entry]) => String(id) !== String(openId) && ((entry?.questions?.length ?? 0) > 0 || (entry?.pushes?.length ?? 0) > 0));
+		appState.deniedNotifyStatusSig = "";
+		const hasBackgroundPending = Object.entries(appState.attentionById).some(([id, entry]) => String(id) !== String(appState.openId) && ((entry?.questions?.length ?? 0) > 0 || (entry?.pushes?.length ?? 0) > 0));
 		if (hasBackgroundPending) maybeShowNotifyBar();
 		return;
 	}
-	deniedNotifyStatusSig = ""; // QN6: no longer blocked, so a future denial reports afresh
-	unsupportedNotifyStatusSig = ""; // QN7: API present, so a future gap reports afresh
+	appState.deniedNotifyStatusSig = ""; // QN6: no longer blocked, so a future denial reports afresh
+	appState.unsupportedNotifyStatusSig = ""; // QN7: API present, so a future gap reports afresh
 	// QN7: snapshot BEFORE firing — keys this pass fires are added to notifiedKeys below and
 	// must not count as suppressed. A newly appeared background item already in the session
 	// dedupe set (attempted earlier, possibly dropped by the OS with no onerror) is skipped
 	// silently forever; say so once per signature instead (QN5 suspect 1).
-	const suppressedSig = notifySuppressedByDedupeSignature({ attention: attentionById, prev, wasOpenId, openId, alreadyNotified: notifiedKeys });
-	for (const [id, entry] of Object.entries(attentionById)) {
-		if (String(id) === String(openId)) continue; // the open chat's card + notifyPending cover it
-		const known = lastChats.find((c) => String(c.id) === id);
+	const suppressedSig = notifySuppressedByDedupeSignature({ attention: appState.attentionById, prev, wasOpenId, openId: appState.openId, alreadyNotified: notifiedKeys });
+	for (const [id, entry] of Object.entries(appState.attentionById)) {
+		if (String(id) === String(appState.openId)) continue; // the open chat's card + notifyPending cover it
+		const known = appState.lastChats.find((c) => String(c.id) === id);
 		fireNotifications(notificationsFor({
 			prevQuestions: String(id) === String(wasOpenId) ? [] : prev?.[id]?.questions ?? [], prevPushes: String(id) === String(wasOpenId) ? [] : prev?.[id]?.pushes ?? [],
 			currQuestions: entry?.questions ?? [], currPushes: entry?.pushes ?? [],
@@ -1458,11 +1381,11 @@ function noteAttentionMap(next) {
 			isOpenChat: false,
 		}), Number(id));
 	}
-	if (suppressedSig && suppressedSig !== dedupeNotifyStatusSig) {
-		dedupeNotifyStatusSig = suppressedSig;
+	if (suppressedSig && suppressedSig !== appState.dedupeNotifyStatusSig) {
+		appState.dedupeNotifyStatusSig = suppressedSig;
 		toast("A chat is waiting for you, but its notification was already attempted this session, so no new alert was sent — open that chat to answer it. If no alert appeared earlier, your browser/OS may have suppressed it.", "warn");
 	}
-	if (!suppressedSig) dedupeNotifyStatusSig = "";
+	if (!suppressedSig) appState.dedupeNotifyStatusSig = "";
 }
 // Chats without a real folder sit in server folders named chat-<digits>; label those groups "Unfiled" in the sidebar (display only).
 const folderLabel = (name) => /^chat-\d+$/.test(name) ? "Unfiled" : name;
@@ -1499,12 +1422,12 @@ function iconSvg(name) {
 	return svg;
 }
 function renderChats(chats, granted, pinned) {
-	if (chats) lastChats = chats;
-	if (granted) lastGranted = granted;
-	if (pinned) lastPinned = pinned;
+	if (chats) appState.lastChats = chats;
+	if (granted) appState.lastGranted = granted;
+	if (pinned) appState.lastPinned = pinned;
 	chatList.textContent = "";
-	const groups = orderFolderGroups(groupByFolder(lastChats, mainChatId), lastPinned);
-	lastGroups = groups;
+	const groups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
+	appState.lastGroups = groups;
 	// Rebuild the folder picker from the folders on show (Unfiled plus real folders plus the
 	// new-folder sentinel), preserving the selection when it is still among the options.
 	const pickerOptions = folderOptions(groups);
@@ -1520,20 +1443,20 @@ function renderChats(chats, granted, pinned) {
 	// Rebuild the Settings per-folder nav from the same groups (its declarations are hoisted
 	// above this function's first synchronous call, so this is safe on the init-time render).
 	syncFolderNav();
-	if (railOn && !phoneMq.matches) {
+	if (appState.railOn && !phoneMq.matches) {
 		// Rail (Phase 5): a flat list of initials buttons in group order — collapse, preview and any
 		// search query are ignored here (the query stays in the hidden search box and applies again on expand).
 		for (const group of groups) {
 			for (const pair of group.chats) {
 				const btn = document.createElement("button");
 				btn.type = "button";
-				btn.className = "rail-chat" + (pair[0].id === openId ? " active" : "");
+				btn.className = "rail-chat" + (pair[0].id === appState.openId ? " active" : "");
 				btn.textContent = chatInitials(pair[0].title);
 				btn.title = pair[0].title;
 				btn.setAttribute("aria-label", pair[0].title);
 				btn.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.open", conversationId: pair[0].id }); };
 				// Same marker precedence as a normal row: attention, then working, then failed, then unread.
-				const att = attentionLabelFor(attentionById, pair[0].id);
+				const att = attentionLabelFor(appState.attentionById, pair[0].id);
 				if (att) {
 					const dot = document.createElement("span");
 					dot.className = "chat-attention-dot";
@@ -1541,22 +1464,22 @@ function renderChats(chats, granted, pinned) {
 					dot.setAttribute("aria-hidden", "true");
 					btn.setAttribute("aria-label", pair[0].title + ", " + att);
 					btn.appendChild(dot);
-				} else if (workingLabelFor(workingById, pair[0].id)) {
-					const wl = workingLabelFor(workingById, pair[0].id);
+				} else if (workingLabelFor(appState.workingById, pair[0].id)) {
+					const wl = workingLabelFor(appState.workingById, pair[0].id);
 					const dot = document.createElement("span");
 					dot.className = "chat-working-dot";
 					dot.title = wl;
 					dot.setAttribute("aria-hidden", "true");
 					btn.setAttribute("aria-label", pair[0].title + ", " + wl);
 					btn.appendChild(dot);
-				} else if (failedLabelFor(failedById, pair[0].id)) {
+				} else if (failedLabelFor(appState.failedById, pair[0].id)) {
 					const dot = document.createElement("span");
 					dot.className = "chat-failed-dot";
 					dot.title = "Last run failed \u2014 open this chat for details";
 					dot.setAttribute("aria-hidden", "true");
 					btn.setAttribute("aria-label", pair[0].title + ", " + "Last run failed \u2014 open this chat for details");
 					btn.appendChild(dot);
-				} else if (unreadById[String(pair[0].id)] && pair[0].id !== openId) {
+				} else if (appState.unreadById[String(pair[0].id)] && pair[0].id !== appState.openId) {
 					const dot = document.createElement("span");
 					dot.className = "chat-unread-dot";
 					dot.title = "Unread";
@@ -1573,7 +1496,7 @@ function renderChats(chats, granted, pinned) {
 	const query = chatSearch.value.trim();
 	const searching = query !== "";
 	const displayGroups = searching ? filterSidebarGroups(groups, query) : groups;
-	const sections = sidebarSections(displayGroups, lastPinned);
+	const sections = sidebarSections(displayGroups, appState.lastPinned);
 	if (searching && sections.length === 0) {
 		const none = document.createElement("div");
 		none.className = "muted";
@@ -1587,20 +1510,20 @@ function renderChats(chats, granted, pinned) {
 		chatList.appendChild(sectionHead);
 		for (const group of section.groups) {
 			const hasFolder = group.folder !== "";
-			const isCollapsed = hasFolder && !searching && collapsed.has(group.folder);
+			const isCollapsed = hasFolder && !searching && appState.collapsed.has(group.folder);
 			// Which rows this group will actually render.
-			const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, openId, searching || expanded.has(group.folder));
+			const groupVisible = isCollapsed ? { pairs: [], hidden: group.chats.length } : visibleChatPairs(group.chats, appState.openId, searching || appState.expanded.has(group.folder));
 			// Folder header gets ONE aggregated indicator next to the folder name (FSPIN1), but only
 			// when the folder is collapsed: a spinning ring while any chat in the folder is working,
 			// a blinking dot when any chat waits for the user's input (attention wins, open chat
 			// included) — expanded folders already show each chat's own row marker.
-			const workingChats = folderWorkingChats(group.chats, workingById);
-			const waitingChats = folderAttentionChats(group.chats, attentionById);
-			const activityState = folderActivityState(group.chats, workingById, attentionById);
+			const workingChats = folderWorkingChats(group.chats, appState.workingById);
+			const waitingChats = folderAttentionChats(group.chats, appState.attentionById);
+			const activityState = folderActivityState(group.chats, appState.workingById, appState.attentionById);
 			if (hasFolder) {
 				const row = document.createElement("div");
 				row.className = "folder-row";
-				const pinIndex = lastPinned.indexOf(group.folder);
+				const pinIndex = appState.lastPinned.indexOf(group.folder);
 				const isPinned = pinIndex >= 0;
 				if (isPinned) row.classList.add("pinned");
 				const h = document.createElement("button");
@@ -1614,7 +1537,7 @@ function renderChats(chats, granted, pinned) {
 				if (isCollapsed && activityState === "attention") {
 					const dot = document.createElement("span");
 					dot.className = "folder-attention-dot";
-					const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(attentionById, c.id)).join("; ");
+					const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(appState.attentionById, c.id)).join("; ");
 					dot.title = label;
 					dot.setAttribute("aria-hidden", "true");
 					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
@@ -1622,13 +1545,13 @@ function renderChats(chats, granted, pinned) {
 				} else if (isCollapsed && activityState === "working") {
 					const dot = document.createElement("span");
 					dot.className = "folder-working-spinner";
-					const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(workingById, c.id)).join("; ");
+					const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(appState.workingById, c.id)).join("; ");
 					dot.title = label;
 					dot.setAttribute("aria-hidden", "true");
 					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
 					h.append(dot);
 				}
-				if (lastGranted.includes(group.folder)) {
+				if (appState.lastGranted.includes(group.folder)) {
 					const badge = document.createElement("span");
 					badge.className = "grant-badge";
 					badge.textContent = " GitHub";
@@ -1637,9 +1560,9 @@ function renderChats(chats, granted, pinned) {
 				}
 				h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 				h.onclick = () => {
-					if (collapsed.has(group.folder)) collapsed.delete(group.folder);
-					else collapsed.add(group.folder);
-					localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
+					if (appState.collapsed.has(group.folder)) appState.collapsed.delete(group.folder);
+					else appState.collapsed.add(group.folder);
+					localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
 					renderChats();
 				};
 				const plus = document.createElement("button");
@@ -1761,7 +1684,7 @@ function renderChats(chats, granted, pinned) {
 					// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
 					// silently pin all of them and wipe the curated subset. If every folder is already pinned
 					// (an older full drag order), this is still the whole visible order.
-					const order = visible.filter((f) => f === dragged || lastPinned.includes(f));
+					const order = visible.filter((f) => f === dragged || appState.lastPinned.includes(f));
 					sendMsg({ type: "folder.order", folders: order });
 				});
 				chatList.appendChild(row);
@@ -1772,12 +1695,12 @@ function renderChats(chats, granted, pinned) {
 				const row = document.createElement("div");
 				row.className = "chat-row";
 				const b = document.createElement("button");
-				b.className = "chat" + (child ? " child" : "") + (c.id === openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === mainChatId ? " chat-main" : "");
+				b.className = "chat" + (child ? " child" : "") + (c.id === appState.openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === appState.mainChatId ? " chat-main" : "");
 				const name = document.createElement("span");
 				name.className = "chat-title";
 				name.textContent = (child ? "↳ " : "") + c.title;
 				b.append(name);
-				const att = attentionLabelFor(attentionById, c.id);
+				const att = attentionLabelFor(appState.attentionById, c.id);
 				if (att) {
 					// A waiting chat blinks even when it is the open (focused) one: attention takes
 					// precedence over the working spinner below it (user request 2026-12-10).
@@ -1787,22 +1710,22 @@ function renderChats(chats, granted, pinned) {
 					dot.setAttribute("aria-hidden", "true");
 					b.setAttribute("aria-label", c.title + ", " + att);
 					b.append(dot);
-				} else if (workingLabelFor(workingById, c.id)) {
-					const wl = workingLabelFor(workingById, c.id);
+				} else if (workingLabelFor(appState.workingById, c.id)) {
+					const wl = workingLabelFor(appState.workingById, c.id);
 					const dot = document.createElement("span");
 					dot.className = "chat-working-dot";
 					dot.title = wl;
 					dot.setAttribute("aria-hidden", "true");
 					b.setAttribute("aria-label", c.title + ", " + wl);
 					b.append(dot);
-				} else if (failedLabelFor(failedById, c.id)) {
+				} else if (failedLabelFor(appState.failedById, c.id)) {
 					const dot = document.createElement("span");
 					dot.className = "chat-failed-dot";
 					dot.title = "Last run failed \u2014 open this chat for details";
 					dot.setAttribute("aria-hidden", "true");
 					b.setAttribute("aria-label", c.title + ", " + "Last run failed \u2014 open this chat for details");
 					b.append(dot);
-				} else if (unreadById[String(c.id)] && c.id !== openId) {
+				} else if (appState.unreadById[String(c.id)] && c.id !== appState.openId) {
 					const dot = document.createElement("span");
 					dot.className = "chat-unread-dot";
 					dot.title = "Unread";
@@ -1823,7 +1746,7 @@ function renderChats(chats, granted, pinned) {
 				b.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.open", conversationId: c.id }); };
 				row.appendChild(b);
 				// The main chat has no delete button (the server refuses it too).
-				if (c.id !== mainChatId) {
+				if (c.id !== appState.mainChatId) {
 					const del = document.createElement("button");
 					del.type = "button";
 					del.className = "chat-del";
@@ -1840,7 +1763,7 @@ function renderChats(chats, granted, pinned) {
 				chatList.appendChild(row);
 			}
 			// Long lists hide their excess behind a show-more / show-fewer button.
-			const isExpanded = expanded.has(group.folder);
+			const isExpanded = appState.expanded.has(group.folder);
 			if (!searching && (hidden > 0 || (isExpanded && group.chats.length > CHAT_PREVIEW_COUNT))) {
 				const more = document.createElement("button");
 				more.type = "button";
@@ -1848,9 +1771,9 @@ function renderChats(chats, granted, pinned) {
 				more.textContent = hidden > 0 ? `Show ${hidden} more` : "Show fewer";
 				more.setAttribute("aria-expanded", String(isExpanded));
 				more.onclick = () => {
-					if (expanded.has(group.folder)) expanded.delete(group.folder);
-					else expanded.add(group.folder);
-					localStorage.setItem(expandedKey, JSON.stringify([...expanded]));
+					if (appState.expanded.has(group.folder)) appState.expanded.delete(group.folder);
+					else appState.expanded.add(group.folder);
+					localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded]));
 					renderChats();
 				};
 				chatList.appendChild(more);
@@ -1874,7 +1797,7 @@ chatSearch.addEventListener("keydown", (e) => {
 		return;
 	}
 	if (e.key === "Enter") {
-		const currentGroups = orderFolderGroups(groupByFolder(lastChats, mainChatId), lastPinned);
+		const currentGroups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
 		const id = firstMatchId(filterSidebarGroups(currentGroups, chatSearch.value.trim()));
 		if (id !== null) {
 			e.preventDefault();
@@ -1887,28 +1810,24 @@ chatSearch.addEventListener("keydown", (e) => {
 document.getElementById("workingtext").addEventListener("click", () => {
 	const button = document.getElementById("workingtext");
 	if (button.disabled) return;
-	workingDetailOpen = !workingDetailOpen;
+	appState.workingDetailOpen = !appState.workingDetailOpen;
 	renderWorkingDetail();
 });
 
 // Debug render metrics (Arch A): browser-local only (localStorage "pdw.debug", like
 // "pdw.notify" below). When on, the About panel shows aggregate render() timings.
-const debugMetricsBox = document.getElementById("debugmetrics");
-const debugMetricsOut = document.getElementById("debugmetricsout");
-let debugMetricsOn = false;
-const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };
 function updateDebugMetricsReadout() {
 	if (!debugMetricsOut) return;
-	debugMetricsOut.hidden = !debugMetricsOn;
-	if (!debugMetricsOn) return;
+	debugMetricsOut.hidden = !appState.debugMetricsOn;
+	if (!appState.debugMetricsOn) return;
 	const avg = renderMetrics.count ? renderMetrics.sum / renderMetrics.count : 0;
 	debugMetricsOut.textContent = "render avg " + avg.toFixed(1) + "ms max " + renderMetrics.max.toFixed(1) + "ms n=" + renderMetrics.count + " entries=" + renderMetrics.lastEntries;
 }
 if (debugMetricsBox) {
-	debugMetricsOn = localStorage.getItem("pdw.debug") === "1";
-	debugMetricsBox.checked = debugMetricsOn;
+	appState.debugMetricsOn = localStorage.getItem("pdw.debug") === "1";
+	debugMetricsBox.checked = appState.debugMetricsOn;
 	debugMetricsBox.onchange = () => {
-		debugMetricsOn = debugMetricsBox.checked;
+		appState.debugMetricsOn = debugMetricsBox.checked;
 		localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");
 		updateDebugMetricsReadout();
 	};
@@ -1921,7 +1840,7 @@ function handleMessage(e) {
 	// sendMsg comment for the removed registry); per-type routing below is unchanged.
 	wsRequester.settle(msg);
 	if (msg.type === "view") {
-		if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }
+		if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
 		const renderStartedAt = performance.now();
 		render(msg.view.entries, msg.conversationId);
 		const renderMs = performance.now() - renderStartedAt;
@@ -1929,7 +1848,7 @@ function handleMessage(e) {
 		renderMetrics.sum += renderMs;
 		if (renderMs > renderMetrics.max) renderMetrics.max = renderMs;
 		renderMetrics.lastEntries = msg.view.entries?.length ?? 0;
-		if (debugMetricsOn) updateDebugMetricsReadout();
+		if (appState.debugMetricsOn) updateDebugMetricsReadout();
 		showNotice(msg.notice, "failure", msg.conversationId);
 		showWorking(msg.working);
 		showWorkingDetail(msg.workingDetail, !!workingText(msg.working));
@@ -1945,26 +1864,26 @@ function handleMessage(e) {
 		renderUsage(msg.stats);
 		// Footer Branch (Phase 4 D10): track the last entry the per-entry Branch button is offered on
 		// (the same guard as in render() below) so the footer forks up to and including it.
-		lastBranchEntryId = null;
+		appState.lastBranchEntryId = null;
 		for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {
 			const e = msg.view.entries[i];
-			if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) { lastBranchEntryId = e.id; break; }
+			if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) { appState.lastBranchEntryId = e.id; break; }
 		}
-		branchBtn.disabled = lastBranchEntryId === null;
+		branchBtn.disabled = appState.lastBranchEntryId === null;
 		maybeReadAloud(msg.view.entries);
-		notifyPending(lastQuestions, lastPushes, msg.questions ?? [], msg.pushes ?? []);
-		lastQuestions = msg.questions ?? [];
-		renderQuestions(lastQuestions);
-		lastPushes = msg.pushes ?? [];
-		renderPushes(lastPushes);
-		tabOpenConvId = msg.conversationId;
-		tabOpenWorking = msg.working ?? null;
-		tabOpenEntry = { questions: lastQuestions, pushes: lastPushes };
+		notifyPending(appState.lastQuestions, appState.lastPushes, msg.questions ?? [], msg.pushes ?? []);
+		appState.lastQuestions = msg.questions ?? [];
+		renderQuestions(appState.lastQuestions);
+		appState.lastPushes = msg.pushes ?? [];
+		renderPushes(appState.lastPushes);
+		appState.tabOpenConvId = msg.conversationId;
+		appState.tabOpenWorking = msg.working ?? null;
+		appState.tabOpenEntry = { questions: appState.lastQuestions, pushes: appState.lastPushes };
 		updateTabIndicator();
-		lastQueued = msg.queued ?? [];
-		renderQueued(lastQueued);
+		appState.lastQueued = msg.queued ?? [];
+		renderQueued(appState.lastQueued);
 		renderSubagents(msg.subagents ?? [], msg.delegateCounts);
-		renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? []);
+		renderDock(appState.lastQuestions, appState.lastPushes, appState.lastQueued, msg.subagents ?? []);
 	} else if (msg.type === "result" && msg.kind) {
 		// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
 		// routing; delegate-cancel results still have no consumer branch (settled by
@@ -1972,11 +1891,11 @@ function handleMessage(e) {
 		if (msg.kind === "push" && !msg.ok) {
 			decided.delete(msg.key);
 			toast(msg.error, "error");
-			renderPushes(lastPushes);
+			renderPushes(appState.lastPushes);
 		} else if (msg.kind === "answer" && !msg.ok) {
 			answered.delete(msg.key);
 			toast(msg.error, "error");
-			renderQuestions(lastQuestions);
+			renderQuestions(appState.lastQuestions);
 		} else if (msg.kind === "api-key" && !msg.ok) formStatus(voiceMsg, msg.error, "error");
 	} else if (msg.type === "review") {
 		showReview(msg);
@@ -1993,55 +1912,55 @@ function handleMessage(e) {
 		showKeepGoing(msg);
 		formStatus(settingsMsg, msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.", "ok");
 	} else if (msg.type === "open") {
-		openId = msg.conversationId;
+		appState.openId = msg.conversationId;
 		updateTabIndicator(); // a stored view-before-open overlay now applies to this chat (TAB review fix)
 		// Branch-entry/elapsed state intentionally NOT reset here: the server sends the initial view
 		// before open, and the view handler resets both on conversation change (see resetWorkingTimer).
 		refreshDeleteChatBtn();
-		if (unreadById[String(openId)]) { delete unreadById[String(openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
-		if (!restorePending) saveLastChat(openId); // remember as the last open chat (see restorePending above)
-		follow = true; // a newly opened chat starts at its newest message
-		autoRead = { baseline: undefined };
+		if (appState.unreadById[String(appState.openId)]) { delete appState.unreadById[String(appState.openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
+		if (!appState.restorePending) saveLastChat(appState.openId); // remember as the last open chat (see restorePending above)
+		appState.follow = true; // a newly opened chat starts at its newest message
+		appState.autoRead = { baseline: undefined };
 		exitConversation(); // opening a (possibly different) chat ends any voice conversation
 		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
-		if (msg.folder && collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...collapsed]));
+		if (msg.folder && appState.collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
 		titleEl.textContent = msg.title;
 		if (msg.subagent && msg.subagent.parentId) {
-			subagentParentId = msg.subagent.parentId;
+			appState.subagentParentId = msg.subagent.parentId;
 			subagentBannerTextEl.textContent = `Subagent chat — ${msg.subagent.role}`;
 			subagentBannerEl.hidden = false;
 		} else {
-			subagentParentId = null;
+			appState.subagentParentId = null;
 			subagentBannerEl.hidden = true;
 		}
 		instrText.value = msg.instructions ?? "";
 		formStatus(instrMsg, "");
-		openFolder = typeof msg.folder === "string" ? msg.folder : "";
-		crumbEl.textContent = folderLabelText(openFolder) ?? "";
-		crumbEl.title = openFolder ? `/workspace/${openFolder}` : "";
-		folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
+		appState.openFolder = typeof msg.folder === "string" ? msg.folder : "";
+		crumbEl.textContent = folderLabelText(appState.openFolder) ?? "";
+		crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : "";
+		folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
 		setStatus("ok");
 		formStatus(newMsg, "");
 		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
 		sendMsg({ type: "chat.list" });
 		sendMsg({ type: "schedule.list" });
 	} else if (msg.type === "chats") {
-		mainChatId = msg.mainId;
+		appState.mainChatId = msg.mainId;
 		refreshDeleteChatBtn();
 		// QN6: store the chat list before handling attention, or a first-load notification
 		// for a background chat finds no title yet and falls back to "Pi Durable".
-		if (Array.isArray(msg.chats)) lastChats = msg.chats;
+		if (Array.isArray(msg.chats)) appState.lastChats = msg.chats;
 		noteWorkingMap(workingByIdFromChats(msg.chats));
 		noteFailedMap(failedByIdFromChats(msg.chats));
 		noteAttentionMap(msg.attention ?? {});
 		renderChats(msg.chats, msg.granted, msg.pinned);
 		// First chat list after a load: reopen the last open chat if it is still there.
-		if (restorePending) {
-			restorePending = false;
-			const decision = lastChatDecision(pendingRestoreId, openId, msg.mainId, msg.chats);
-			pendingRestoreId = null;
+		if (appState.restorePending) {
+			appState.restorePending = false;
+			const decision = lastChatDecision(appState.pendingRestoreId, appState.openId, msg.mainId, msg.chats);
+			appState.pendingRestoreId = null;
 			if (decision.action === "open") sendMsg({ type: "chat.open", conversationId: decision.id });
-			else if (decision.action === "save-open") saveLastChat(openId);
+			else if (decision.action === "save-open") saveLastChat(appState.openId);
 			else if (decision.action === "forget") forgetLastChat();
 		}
 	} else if (msg.type === "chats-working") {
@@ -2049,27 +1968,27 @@ function handleMessage(e) {
 		noteWorkingMap(msg.working ?? {});
 		noteFailedMap(msg.failed ?? {});
 		noteAttentionMap(msg.attention ?? {});
-		if (lastChats.length) renderChats();
+		if (appState.lastChats.length) renderChats();
 	}
 	else if (msg.type === "voice") {
 		voiceOn(msg.ttsAvailable, msg.sttAvailable);
-		if (audioSaving) {
-			audioSaving = false;
-			if (msg.ttsAvailable) { stopSpeech(); cachedSpeech = null; } // a saved voice address ends any in-flight sequence before the replay cache is dropped, so no later chunk is sent to the new server mid-reply or re-stored as a mixed-voice cache entry
+		if (appState.audioSaving) {
+			appState.audioSaving = false;
+			if (msg.ttsAvailable) { stopSpeech(); appState.cachedSpeech = null; } // a saved voice address ends any in-flight sequence before the replay cache is dropped, so no later chunk is sent to the new server mid-reply or re-stored as a mixed-voice cache entry
 			formStatus(audioUrlMsg, `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`, "ok");
 		}
 	} else if (msg.type === "voice-text") {
-		sttPending = false; // an STT response resolves the STT wait only; it never touches a TTS wait
-		if (convoOn && convoPhase === "transcribing") {
+		appState.sttPending = false; // an STT response resolves the STT wait only; it never touches a TTS wait
+		if (appState.convoOn && appState.convoPhase === "transcribing") {
 			if (!msg.text || !msg.text.trim()) {
 				setVoiceMsg("Didn't catch that — listening again. Click Conversation to stop.");
-				convoPhase = "listening";
+				appState.convoPhase = "listening";
 				refreshConvoBtn();
-				startListening().then((started) => { if (!started && convoOn && convoPhase === "listening") exitConversation(); });
+				startListening().then((started) => { if (!started && appState.convoOn && appState.convoPhase === "listening") exitConversation(); });
 			} else {
 				input.value = msg.text;
 				growInput();
-				convoPhase = "thinking";
+				appState.convoPhase = "thinking";
 				refreshConvoBtn();
 				armConvoThinkingGrace(); // entering thinking arms the strand-recovery grace
 				send("followUp");
@@ -2081,84 +2000,84 @@ function handleMessage(e) {
 			input.focus();
 		}
 	} else if (msg.type === "voice-audio") {
-		const retired = retiredTtsGen !== null && retiredTtsGen === ttsGen;
-		const late = ttsLate && !ttsPending;
+		const retired = appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen;
+		const late = appState.ttsLate && !appState.ttsPending;
 		if (retired) {
 			// A retired outstanding chunk (retirePendingSpeech) answered late: a single-chunk sequence's
 			// bytes are cached under pendingText exactly like the watchdog-late branch below, but consume
 			// it quietly — never exit Conversation and never overwrite the phase message while Conversation
 			// is on. A multi-chunk chunk is discarded instead: a partial sequence is never cached. This
 			// runs before the TTS wait is finished, so it cannot clear a new turn's STT wait (sttPending).
-			const lateText = pendingText;
-			const retiredChunks = deadSpeechChunks;
+			const lateText = appState.pendingText;
+			const retiredChunks = appState.deadSpeechChunks;
 			try {
 				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
-				if (retiredChunks === 1 && lateText) cachedSpeech = { text: lateText, bytes: [bytes] };
-				if (retiredChunks === 1 && lateText) cachedSpeechKey = speechCacheKey(lateText, pendingSpeechTag);
-				if (!convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+				if (retiredChunks === 1 && lateText) appState.cachedSpeech = { text: lateText, bytes: [bytes] };
+				if (retiredChunks === 1 && lateText) appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
+				if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
-				if (!convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
+				if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
 			}
 			consumeRetiredSpeech();
 		} else {
 			finishVoiceWait();
-			if (late && pendingText) {
-				const lateText = pendingText;
-				const lateChunks = deadSpeechChunks;
+			if (late && appState.pendingText) {
+				const lateText = appState.pendingText;
+				const lateChunks = appState.deadSpeechChunks;
 				try {
 					const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
 					if (lateChunks === 1) {
-						cachedSpeech = { text: lateText, bytes: [bytes] };
-						cachedSpeechKey = speechCacheKey(lateText, pendingSpeechTag);
+						appState.cachedSpeech = { text: lateText, bytes: [bytes] };
+						appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
 						setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 					}
 				} catch {
 					if (lateChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
 				}
-				pendingText = null;
-				pendingSpeechTag = "";
-				ttsLate = false;
-				deadSpeechChunks = null;
-				if (convoOn) exitConversation(); // late audio is handled above, never played, and ends a conversation
+				appState.pendingText = null;
+				appState.pendingSpeechTag = "";
+				appState.ttsLate = false;
+				appState.deadSpeechChunks = null;
+				if (appState.convoOn) exitConversation(); // late audio is handled above, never played, and ends a conversation
 			} else {
 				handleSpeechAudio(msg.audio);
 			}
 		}
-	} else if ((msg.type === "result" || msg.type === "error") && retiredTtsGen !== null && retiredTtsGen === ttsGen) {
+	} else if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) {
 		// A retired outstanding request errored: consume it quietly BEFORE the sttPending branch —
 		// no exit, no message overwrite, and never clear a new turn's STT wait.
 		consumeRetiredSpeech();
-	} else if ((msg.type === "result" || msg.type === "error") && sttPending) {
-		sttPending = false;
+	} else if ((msg.type === "result" || msg.type === "error") && appState.sttPending) {
+		appState.sttPending = false;
 		finishVoiceWait();
 		invalidateSpeechSequence();
-		deadSpeechChunks = null;
-		pendingText = null;
-		pendingSpeechTag = "";
-		ttsLate = false;
-		retiredTtsGen = null;
+		appState.deadSpeechChunks = null;
+		appState.pendingText = null;
+		appState.pendingSpeechTag = "";
+		appState.ttsLate = false;
+		appState.retiredTtsGen = null;
 		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
-		if (convoOn) exitConversation();
-	} else if ((msg.type === "result" || msg.type === "error") && ttsPending) {
+		if (appState.convoOn) exitConversation();
+	} else if ((msg.type === "result" || msg.type === "error") && appState.ttsPending) {
 		finishVoiceWait();
 		invalidateSpeechSequence();
-		deadSpeechChunks = null;
-		pendingText = null;
-		pendingSpeechTag = "";
-		ttsLate = false;
+		appState.deadSpeechChunks = null;
+		appState.pendingText = null;
+		appState.pendingSpeechTag = "";
+		appState.ttsLate = false;
 		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
-		if (convoOn) exitConversation();
-	} else if ((msg.type === "result" || msg.type === "error") && ttsLate && !ttsPending) {
+		if (appState.convoOn) exitConversation();
+	} else if ((msg.type === "result" || msg.type === "error") && appState.ttsLate && !appState.ttsPending) {
 		// The watchdog already told the user it took too long; a late error for that request is
 		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
-		ttsLate = false;
-		pendingText = null;
-		pendingSpeechTag = "";
-		retiredTtsGen = null;
-		deadSpeechChunks = null;
-		if (convoOn) exitConversation();
-	} else if ((msg.type === "result" || msg.type === "error") && audioSaving) {
-		audioSaving = false;
+		appState.ttsLate = false;
+		appState.pendingText = null;
+		appState.pendingSpeechTag = "";
+		appState.retiredTtsGen = null;
+		appState.deadSpeechChunks = null;
+		if (appState.convoOn) exitConversation();
+	} else if ((msg.type === "result" || msg.type === "error") && appState.audioSaving) {
+		appState.audioSaving = false;
 		formStatus(audioUrlMsg, msg.type === "result" ? msg.error : msg.message, "error");
 	} else if (msg.type === "result" || msg.type === "error") {
 		// Arch F PR3-4: direct failures are result replies; fan-out errors still arrive as error.
@@ -2190,14 +2109,14 @@ function handleMessage(e) {
 	} else if (msg.type === "schedules") {
 		showSchedules(msg.schedules);
 	} else if (msg.type === "folder-deleted") {
-		if (msg.folder === wsFolder) { wsFolder = null; syncFolderNav(); }
+		if (msg.folder === appState.wsFolder) { appState.wsFolder = null; syncFolderNav(); }
 		formStatus(newMsg, "Deleted folder " + msg.folder + ".", "ok");
 		setStatus("ok");
 	} else if (msg.type === "folder-renamed") {
-		if (msg.folder === wsFolder) { wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
-		if (msg.folder === openFolder) { openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(openFolder) ?? ""; crumbEl.title = openFolder ? `/workspace/${openFolder}` : ""; folderNoteEl.textContent = !openFolder ? "" : /^chat-\d+$/.test(openFolder) ? `Unfiled — this chat has its own folder /workspace/${openFolder}.` : `Folder /workspace/${openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
-		if (collapsed.delete(msg.folder)) { collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...collapsed])); }
-		if (expanded.delete(msg.folder)) { expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...expanded])); }
+		if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
+		if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
+		if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed])); }
+		if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded])); }
 		formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");
 		setStatus("ok");
 	} else if (msg.type === "workspace") showWorkspace(msg);
@@ -2225,7 +2144,6 @@ function handleMessage(e) {
 	}
 }
 
-const input = document.getElementById("msg");
 // The chat box is a textarea: Enter sends, Shift+Enter starts a new line. It grows with the text (capped by CSS max-height).
 function growInput() {
 	input.style.height = "auto";
@@ -2244,7 +2162,7 @@ const send = (whenBusy) => {
 	sendMsg({ type: "chat.submit", content: text, whenBusy });
 	input.value = "";
 	growInput();
-	follow = true; // sending is a clear sign the person wants to see the answer
+	appState.follow = true; // sending is a clear sign the person wants to see the answer
 };
 document.getElementById("f").onsubmit = (e) => {
 	e.preventDefault();
@@ -2257,18 +2175,14 @@ document.getElementById("steer").onclick = () => send("steer");
 // Pi in a fullscreen terminal. This browser only (public/focus-view.js), restored on load;
 // toggled by the Focus button, Ctrl+. anywhere, or Esc when nothing that owns Esc has focus.
 // Exiting returns focus to the composer.
-const focusBtn = document.getElementById("focusbtn");
-const focusExit = document.getElementById("focusexit");
-const focusDot = document.getElementById("focusdot");
-let focusMode = false;
 function updateFocusDot() {
-	const waiting = backgroundWaitingCount(attentionById, openId);
+	const waiting = backgroundWaitingCount(appState.attentionById, appState.openId);
 	if (focusDot) focusDot.hidden = waiting === 0;
 	if (focusExit) focusExit.setAttribute("aria-label", waiting > 0 ? `Exit focus mode. ${waiting} background chat${waiting === 1 ? " is" : "s are"} waiting for your input.` : "Exit focus mode");
 }
 function applyFocusMode(on, save = true) {
 	if (on) { closeChatPanel(false); closeChatsDrawer(false); }
-	focusMode = on;
+	appState.focusMode = on;
 	document.body.classList.toggle("focus-mode", on);
 	focusBtn.setAttribute("aria-pressed", String(on));
 	focusExit.hidden = !on;
@@ -2300,84 +2214,70 @@ document.addEventListener("keydown", (e) => {
 		if (!dialogOpen) {
 			e.preventDefault();
 			if (!panelEl.hidden) closeChatPanel(true);
-			else applyFocusMode(!focusMode);
+			else applyFocusMode(!appState.focusMode);
 		}
 		return;
 	}
 	if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "k") {
-		if (!dialogOpen && !focusMode) {
+		if (!dialogOpen && !appState.focusMode) {
 			e.preventDefault();
-			if (railOn) applyRail(false);
+			if (appState.railOn) applyRail(false);
 			if (phoneMq.matches) openChatsDrawer();
 			chatSearch.focus();
 			chatSearch.select();
 		}
 		return;
 	}
-	if (focusMode && escapeExitsFocus({ key: e.key, tagName: document.activeElement?.tagName, contentEditable: document.activeElement?.isContentEditable, dialogOpen })) applyFocusMode(false);
+	if (appState.focusMode && escapeExitsFocus({ key: e.key, tagName: document.activeElement?.tagName, contentEditable: document.activeElement?.isContentEditable, dialogOpen })) applyFocusMode(false);
 });
-let savedFocusMode = false;
-try { savedFocusMode = parseFocusMode(localStorage.getItem(FOCUS_KEY)); } catch { savedFocusMode = false; }
-applyFocusMode(savedFocusMode, false);
+try { appState.savedFocusMode = parseFocusMode(localStorage.getItem(FOCUS_KEY)); } catch { appState.savedFocusMode = false; }
+applyFocusMode(appState.savedFocusMode, false);
 
 // Voice (audio.cpp via the app server). Audio is not stored: a clip is sent and its text goes into the input box for
 // checking, replies are spoken on request, or — with Conversation on — in a loop: listen, transcribe, send,
 // speak the reply, then listen again until the toggle is pressed or a playback/TTS error ends it.
-const convoBtn = document.getElementById("convo");
-const audioMsg = document.getElementById("audiomsg");
-const MIC_MAX_MS = 60000;
-const CONVO_ADVANCE_DELAY_MS = 400; // echo tail: wait this long after playback ends before re-listening
-const CONVO_THINKING_GRACE_MS = 3000; // thinking-strand recovery grace (re-armed while busy; no absolute thinking timeout)
-let sttPending = false; // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
+ // echo tail: wait this long after playback ends before re-listening
+ // thinking-strand recovery grace (re-armed while busy; no absolute thinking timeout)
+ // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
 // Read-aloud watchdog: the server timeout is DEFAULT_TIMEOUT_MS (360s) in src/voice.ts, so this
 // client wait must stay above it (SPEAK_TIMEOUT_MS must stay above DEFAULT_TIMEOUT_MS).
-const SPEAK_TIMEOUT_MS = 390_000;
-const SPEECH_CHUNK_CHARS = 1000; // one voice-tts per chunk, each well under the server 4000-char cap
-const SPEECH_CACHE_MAX_CHUNKS = 20;
-const SPEECH_CACHE_MAX_BYTES = 10 * 1024 * 1024;
-let ttsTimer = null;
-let ttsGen = 0;
-let ttsPending = false;
-let pendingText = null;
-let pendingSpeechTag = ""; // emotion snapshot taken when pendingText was sent, so a late single chunk is cached under its own tag
-let ttsLate = false; // the watchdog fired but audio (or an error) for pendingText may still arrive
-let retiredTtsGen = null; // ttsGen snapshot of a retired outstanding voice-tts (see retirePendingSpeech), else null
-let deferredAutoText = null; // an auto-read reply stashed while retired/pending speech is outstanding
+ // one voice-tts per chunk, each well under the server 4000-char cap
+ // emotion snapshot taken when pendingText was sent, so a late single chunk is cached under its own tag
+ // the watchdog fired but audio (or an error) for pendingText may still arrive
+ // ttsGen snapshot of a retired outstanding voice-tts (see retirePendingSpeech), else null
+ // an auto-read reply stashed while retired/pending speech is outstanding
 // Chunked player state: at most one outstanding voice-tts at a time (WS responses carry no request id, so
 // chunk attribution is by send order), one playSeq per sequence, and depth-1 prefetch (one chunk playing,
 // one in flight or buffered ahead). speechSeqState is the active sequence or null; speechSeqGen bumps on
 // every invalidation. deadSpeechChunks remembers an invalidated sequence's chunk count while its in-flight
 // chunk may still arrive, so retired/late/discard handling can cache a single chunk yet never a partial multi.
-let speechSeqGen = 0;
-let speechSeqState = null;
-let deadSpeechChunks = null;
-let pendingBlockedPlay = null; // conversation chunk retained after a NotAllowedError block, replayed on the next gesture
-let gestureResumeArmed = false; // the capture-phase gesture-resume listeners are registered exactly once
+ // conversation chunk retained after a NotAllowedError block, replayed on the next gesture
+ // the capture-phase gesture-resume listeners are registered exactly once
 function finishVoiceWait(gen) {
 	// TTS wait only: clears the watchdog timer and ttsPending. It must never touch sttPending, so a
 	// retired/abandoned TTS response can never clear a new turn's STT wait.
-	if (gen !== undefined && gen !== ttsGen) return;
-	if (ttsTimer) clearTimeout(ttsTimer);
-	ttsTimer = null;
-	ttsPending = false;
+	if (gen !== undefined && gen !== appState.ttsGen) return;
+	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
+	appState.ttsTimer = null;
+	appState.ttsPending = false;
 }
 function invalidateSpeechSequence() {
 	// Bump the sequence generation and drop the active sequence and its buffered chunks, so no further
 	// chunk is sent and no buffered chunk plays afterward. The chunk count is kept in deadSpeechChunks
 	// for the retired/late/discard handling of a chunk that may still be in flight.
-	speechSeqGen++;
-	pendingBlockedPlay = null; // superseding/invalidating ends any gesture-resume retention for the old sequence
-	if (!speechSeqState) return;
+	appState.speechSeqGen++;
+	appState.pendingBlockedPlay = null; // superseding/invalidating ends any gesture-resume retention for the old sequence
+	if (!appState.speechSeqState) return;
 	// While a retired outstanding chunk is still awaited, its snapshot count must survive: an unrelated
 	// invalidation (e.g. a cache replay) must not overwrite it, or a partial multi-chunk chunk could be
 	// cached under the retired text (replay is then blocked by the bytes/chunks length guard, wasting the slot).
-	if (retiredTtsGen === null) deadSpeechChunks = speechSeqState.chunks.length;
-	speechSeqState.dead = true;
-	speechSeqState.bytes = [];
-	speechSeqState = null;
+	if (appState.retiredTtsGen === null) appState.deadSpeechChunks = appState.speechSeqState.chunks.length;
+	appState.speechSeqState.dead = true;
+	appState.speechSeqState.bytes = [];
+	appState.speechSeqState = null;
 }
 function isValidSpeechSequence(state) {
-	return !!state && !state.dead && state === speechSeqState && state.gen === speechSeqGen;
+	return !!state && !state.dead && state === appState.speechSeqState && state.gen === appState.speechSeqGen;
 }
 function retirePendingSpeech() {
 	// Retire the outstanding voice-tts (if any): clear the watchdog timer, mark it late and keep
@@ -2387,50 +2287,43 @@ function retirePendingSpeech() {
 	// quietly instead of ending a conversation the user has since re-entered. The chunk sequence is
 	// invalidated first (even when nothing is outstanding), so a retired sequence never sends or plays more.
 	invalidateSpeechSequence();
-	if (!ttsPending && !(ttsLate && pendingText)) return;
-	if (ttsTimer) clearTimeout(ttsTimer);
-	ttsTimer = null;
-	ttsPending = false;
-	ttsLate = true;
-	retiredTtsGen = ttsGen;
+	if (!appState.ttsPending && !(appState.ttsLate && appState.pendingText)) return;
+	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
+	appState.ttsTimer = null;
+	appState.ttsPending = false;
+	appState.ttsLate = true;
+	appState.retiredTtsGen = appState.ttsGen;
 }
 function consumeRetiredSpeech() {
 	// Consume a retired outstanding response (late voice-audio or error): clear the retired/late
 	// state and replay a deferred auto-read (deferredAutoText) when Conversation is still thinking.
-	retiredTtsGen = null;
-	ttsLate = false;
-	pendingText = null;
-	pendingSpeechTag = "";
-	deadSpeechChunks = null;
-	const deferred = deferredAutoText;
-	deferredAutoText = null;
-	if (deferred && convoOn && convoPhase === "thinking") {
+	appState.retiredTtsGen = null;
+	appState.ttsLate = false;
+	appState.pendingText = null;
+	appState.pendingSpeechTag = "";
+	appState.deadSpeechChunks = null;
+	const deferred = appState.deferredAutoText;
+	appState.deferredAutoText = null;
+	if (deferred && appState.convoOn && appState.convoPhase === "thinking") {
 		clearConvoThinkingGrace(); // leaving thinking: the grace recovery must not also fire for this reply
-		pendingAutoText = null;
-		convoPhase = "speak-waiting";
+		appState.pendingAutoText = null;
+		appState.convoPhase = "speak-waiting";
 		refreshConvoBtn();
 		const started = speakText(deferred, true);
 		if (!started) exitConversation("Conversation stopped: the reply could not be read aloud.");
 	}
 }
-let micStop = null;
-let convoOn = false;
-let convoPhase = "off"; // off | listening | transcribing | thinking | speak-waiting | speaking
-let convoGen = 0; // bumped on every exit/barge-in: continuations captured with an older gen are dead
-let convoStarting = false; // a getUserMedia call inside startListening is in flight
-let discardNextClip = false; // the next rec.onstop belongs to a recording Conversation was exited during
-let convoAdvanceTimer = null; // pending echo-tail delay before advanceConversation re-listens; cancelled on exit
-let pendingAutoText = null; // thinking-phase reply text recorded for grace recovery when autoReadStep does not speak it
-let convoThinkingGraceTimer = null; // thinking-strand grace timer (gen-guarded; re-armed while the agent stays busy)
-let convoSettledSeq = -1; // playSeq generation already settled (advanced or exited) exactly once
-let autoRead = { baseline: undefined };
-let audioEl = null;
-let audioUrl = null;
-let playSeq = 0;
-let cachedSpeech = null; // { text, bytes: Uint8Array[] } of a complete played sequence (one entry per chunk), kept for instant replay
-let cachedSpeechKey = ""; // speechCacheKey(cachedSpeech.text, its emotion tag); a replay must match on both text and tag
-let replyEl = null; // one element for all replies; unlocked by a click, then given each reply's src in playWav
-let silentUrl = null;
+ // off | listening | transcribing | thinking | speak-waiting | speaking
+ // bumped on every exit/barge-in: continuations captured with an older gen are dead
+ // a getUserMedia call inside startListening is in flight
+ // the next rec.onstop belongs to a recording Conversation was exited during
+ // pending echo-tail delay before advanceConversation re-listens; cancelled on exit
+ // thinking-phase reply text recorded for grace recovery when autoReadStep does not speak it
+ // thinking-strand grace timer (gen-guarded; re-armed while the agent stays busy)
+ // playSeq generation already settled (advanced or exited) exactly once
+ // { text, bytes: Uint8Array[] } of a complete played sequence (one entry per chunk), kept for instant replay
+ // speechCacheKey(cachedSpeech.text, its emotion tag); a replay must match on both text and tag
+ // one element for all replies; unlocked by a click, then given each reply's src in playWav
 // A 0.1 s silent 16 kHz mono WAV, so the unlock play() has a real source.
 function silentWavUrl() {
 	const n = 1600;
@@ -2445,18 +2338,18 @@ function silentWavUrl() {
 }
 function unlockAudio() {
 	try {
-		if (replyEl && !replyEl.paused) return; // never interrupt a reply that is playing
-		if (!replyEl) replyEl = new Audio();
-		if (!silentUrl) silentUrl = silentWavUrl();
-		replyEl.muted = true;
-		replyEl.src = silentUrl; // always the silent clip here, never a reply URL
-		const p = replyEl.play();
+		if (appState.replyEl && !appState.replyEl.paused) return; // never interrupt a reply that is playing
+		if (!appState.replyEl) appState.replyEl = new Audio();
+		if (!appState.silentUrl) appState.silentUrl = silentWavUrl();
+		appState.replyEl.muted = true;
+		appState.replyEl.src = appState.silentUrl; // always the silent clip here, never a reply URL
+		const p = appState.replyEl.play();
 		// Only touch the element while it still holds the silent clip: a reply may have replaced it meanwhile.
 		const done = () => {
-			if (replyEl.src !== silentUrl) return;
-			replyEl.pause();
-			replyEl.currentTime = 0;
-			replyEl.muted = false;
+			if (appState.replyEl.src !== appState.silentUrl) return;
+			appState.replyEl.pause();
+			appState.replyEl.currentTime = 0;
+			appState.replyEl.muted = false;
 		};
 		if (p && typeof p.then === "function") p.then(done, done);
 		else done();
@@ -2472,28 +2365,27 @@ function unlockAudio() {
 // preventDefault), registered exactly once here, and no-op unless a blocked chunk is waiting.
 function resumeBlockedPlayOnGesture(e) {
 	if (e?.target instanceof Element && e.target.closest("#convo")) return;
-	if (!pendingBlockedPlay || !convoOn) return;
-	if (replyEl && !replyEl.paused) return; // never interrupt audio that is already playing (unlockAudio guards the same way)
-	const blocked = pendingBlockedPlay;
+	if (!appState.pendingBlockedPlay || !appState.convoOn) return;
+	if (appState.replyEl && !appState.replyEl.paused) return; // never interrupt audio that is already playing (unlockAudio guards the same way)
+	const blocked = appState.pendingBlockedPlay;
 	const state = blocked.state;
-	if (!isValidSpeechSequence(state) || state.gen !== blocked.seqGen || state.playGen !== blocked.playGen || blocked.cgen !== convoGen) {
-		pendingBlockedPlay = null; // the blocked sequence was superseded/invalidated: a late gesture is a no-op
+	if (!isValidSpeechSequence(state) || state.gen !== blocked.seqGen || state.playGen !== blocked.playGen || blocked.cgen !== appState.convoGen) {
+		appState.pendingBlockedPlay = null; // the blocked sequence was superseded/invalidated: a late gesture is a no-op
 		return;
 	}
-	pendingBlockedPlay = null;
+	appState.pendingBlockedPlay = null;
 	state.gestureResumed = true; // one gesture-resume per sequence: a second block of the replayed chunk fails terminally
 	unlockAudio();
 	playSpeechChunk(state, blocked.index);
 }
 function armGestureResumeListeners() {
-	if (gestureResumeArmed) return;
-	gestureResumeArmed = true;
+	if (appState.gestureResumeArmed) return;
+	appState.gestureResumeArmed = true;
 	for (const type of ["pointerdown", "keydown", "touchend"]) document.addEventListener(type, resumeBlockedPlayOnGesture, { capture: true, passive: true });
 }
 armGestureResumeListeners();
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
-const notifyBox = document.getElementById("notify");
 notifyBox.checked = localStorage.getItem("pdw.notify") === "1";
 notifyBox.onchange = () => {
 	localStorage.setItem("pdw.notify", notifyBox.checked ? "1" : "0");
@@ -2517,22 +2409,18 @@ notifyBox.onchange = () => {
 // easy to miss, so when a background chat is waiting but notifications are not actually
 // granted+on, show an in-app bar whose Allow button makes the request. Granting also enables
 // the pref and immediately alerts for the currently parked background items.
-const notifyBar = document.getElementById("notifybar");
-const notifyAllow = document.getElementById("notifyallow");
-const notifyNotNow = document.getElementById("notifynotnow");
-let notifyPromptDismissed = false;
 function maybeShowNotifyBar() {
 	if (!notifyBar) return;
-	if (notifyPromptDismissed || !("Notification" in window) || !notifyPromptNeeded({ permission: Notification.permission, enabled: notifyBox.checked })) {
+	if (appState.notifyPromptDismissed || !("Notification" in window) || !notifyPromptNeeded({ permission: Notification.permission, enabled: notifyBox.checked })) {
 		notifyBar.hidden = true;
 		return;
 	}
 	notifyBar.hidden = false;
 }
 function fireCurrentAttentionNotifications() {
-	for (const [id, entry] of Object.entries(attentionById)) {
-		if (String(id) === String(openId)) continue;
-		const known = lastChats.find((c) => String(c.id) === id);
+	for (const [id, entry] of Object.entries(appState.attentionById)) {
+		if (String(id) === String(appState.openId)) continue;
+		const known = appState.lastChats.find((c) => String(c.id) === id);
 		fireNotifications(notificationsFor({
 			prevQuestions: [], prevPushes: [],
 			currQuestions: entry?.questions ?? [], currPushes: entry?.pushes ?? [],
@@ -2543,7 +2431,7 @@ function fireCurrentAttentionNotifications() {
 	}
 }
 if (notifyAllow) notifyAllow.onclick = async () => {
-	notifyPromptDismissed = true;
+	appState.notifyPromptDismissed = true;
 	if (notifyBar) notifyBar.hidden = true;
 	if (!("Notification" in window)) return;
 	let permission = Notification.permission;
@@ -2556,15 +2444,15 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 	toast("Browser notifications on — we'll alert you when a chat is waiting.", "ok");
 	fireCurrentAttentionNotifications();
 };
-if (notifyNotNow) notifyNotNow.onclick = () => { notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
+if (notifyNotNow) notifyNotNow.onclick = () => { appState.notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
 
 function voiceOn(ttsAvailable, sttAvailable) {
 	document.documentElement.classList.toggle("voice-on", ttsAvailable === true || sttAvailable === true);
 	document.documentElement.classList.toggle("tts-on", ttsAvailable === true);
 	document.documentElement.classList.toggle("stt-on", sttAvailable === true);
 	convoBtn.hidden = !(ttsAvailable === true && sttAvailable === true);
-	if (!(ttsAvailable === true && sttAvailable === true)) exitConversation(convoOn ? "Conversation needs both voice servers." : undefined);
-	if (!ttsAvailable) { stopSpeech(); cachedSpeech = null; } // TTS off ends speech and drops the replay cache
+	if (!(ttsAvailable === true && sttAvailable === true)) exitConversation(appState.convoOn ? "Conversation needs both voice servers." : undefined);
+	if (!ttsAvailable) { stopSpeech(); appState.cachedSpeech = null; } // TTS off ends speech and drops the replay cache
 }
 function setVoiceMsg(text) {
 	audioMsg.textContent = text;
@@ -2578,48 +2466,48 @@ function pauseSpeechElement() {
 	// Low-level element pause only (no sequence invalidation): internal playback transitions use this
 	// so starting the next chunk of a sequence cannot invalidate that same sequence. External stops
 	// go through stopSpeech below.
-	if (audioEl) audioEl.pause();
-	if (audioUrl) URL.revokeObjectURL(audioUrl);
-	audioUrl = null;
+	if (appState.audioEl) appState.audioEl.pause();
+	if (appState.audioUrl) URL.revokeObjectURL(appState.audioUrl);
+	appState.audioUrl = null;
 }
 function stopSpeech() {
 	invalidateSpeechSequence();
 	pauseSpeechElement();
 }
 function playBytes(bytes, text, gen, options = {}) {
-	if (gen === undefined) gen = ++playSeq;
-	const cgen = convoGen; // a barge-in/exit after this playback starts supersedes its reporting below
+	if (gen === undefined) gen = ++appState.playSeq;
+	const cgen = appState.convoGen; // a barge-in/exit after this playback starts supersedes its reporting below
 	pauseSpeechElement();
 	try {
-		audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+		appState.audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
 	} catch {
 		setVoiceMsg("The speech server returned audio this browser could not play.");
 		if (options.onFailure) options.onFailure();
 		else if (settleConversation()) exitConversation();
 		return false;
 	}
-	if (!replyEl) replyEl = new Audio();
-	audioEl = replyEl;
-	audioEl.muted = false;
-	audioEl.src = audioUrl;
+	if (!appState.replyEl) appState.replyEl = new Audio();
+	appState.audioEl = appState.replyEl;
+	appState.audioEl.muted = false;
+	appState.audioEl.src = appState.audioUrl;
 	let reported = false;
 	const report = (msg) => {
-		if (reported || gen !== playSeq || cgen !== convoGen) return;
+		if (reported || gen !== appState.playSeq || cgen !== appState.convoGen) return;
 		reported = true;
 		setVoiceMsg(msg);
 		if (options.onFailure) options.onFailure();
 		else if (settleConversation()) exitConversation();
 	};
-	audioEl.onended = () => { if (gen === playSeq && cgen === convoGen) { pauseSpeechElement(); if (options.onEnded) options.onEnded(); else advanceConversation(); } };
-	audioEl.onerror = () => report("Playback failed. Click Read aloud to try again.");
-	const p = audioEl.play();
-	if (convoOn && convoPhase === "speak-waiting" && gen === playSeq && cgen === convoGen) { convoPhase = "speaking"; refreshConvoBtn(); }
+	appState.audioEl.onended = () => { if (gen === appState.playSeq && cgen === appState.convoGen) { pauseSpeechElement(); if (options.onEnded) options.onEnded(); else advanceConversation(); } };
+	appState.audioEl.onerror = () => report("Playback failed. Click Read aloud to try again.");
+	const p = appState.audioEl.play();
+	if (appState.convoOn && appState.convoPhase === "speak-waiting" && gen === appState.playSeq && cgen === appState.convoGen) { appState.convoPhase = "speaking"; refreshConvoBtn(); }
 	if (p) p.then(undefined, (e) => {
 		if (e && e.name === "NotAllowedError") {
 			// Conversation (auto) sequences get one gesture-resume: retain the blocked chunk and wait
 			// for a tap instead of reporting/settling/exiting. Manual playback (onBlocked declines)
 			// keeps today's exact blocked message and failure path below.
-			const retained = !reported && gen === playSeq && cgen === convoGen && options.onBlocked ? options.onBlocked() : false;
+			const retained = !reported && gen === appState.playSeq && cgen === appState.convoGen && options.onBlocked ? options.onBlocked() : false;
 			if (retained) { reported = true; return; }
 			report("Playback was blocked. Click Read aloud on this reply to play it.");
 		}
@@ -2629,7 +2517,7 @@ function playBytes(bytes, text, gen, options = {}) {
 }
 function newSpeechSequenceState(text, chunks, bytes, auto, fromCache, emotion = "") {
 	return {
-		gen: ++speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
+		gen: ++appState.speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
 		// Emotion tag snapshotted in speakText: every chunk is sent with this tag inside its text, and the
 		// completed sequence is cached under speechCacheKey(text, emotion), never under another tag.
 		emotion: typeof emotion === "string" ? emotion : "",
@@ -2645,8 +2533,8 @@ function storeCachedSpeech(state) {
 		total += bytes.byteLength;
 		if (total > SPEECH_CACHE_MAX_BYTES) return;
 	}
-	cachedSpeech = { text: state.text, bytes: state.bytes.slice() };
-	cachedSpeechKey = speechCacheKey(state.text, state.emotion);
+	appState.cachedSpeech = { text: state.text, bytes: state.bytes.slice() };
+	appState.cachedSpeechKey = speechCacheKey(state.text, state.emotion);
 }
 function failSpeechSequence(state) {
 	// Sequence failure (the caller has set today's message: playBytes has already reported it, and the
@@ -2667,7 +2555,7 @@ function advanceSpeechPlayback(state, finishedIndex) {
 	state.playingIndex = -1;
 	if (finishedIndex === state.chunks.length - 1) {
 		invalidateSpeechSequence();
-		deadSpeechChunks = null;
+		appState.deadSpeechChunks = null;
 		advanceConversation();
 		return;
 	}
@@ -2681,7 +2569,7 @@ function retainBlockedPlay(state, index) {
 	// invalidated sequence, or a sequence that already consumed its one gesture-resume, so playBytes
 	// falls through to today's blocked report and failSpeechSequence.
 	if (!state.auto || state.gestureResumed || !isValidSpeechSequence(state)) return false;
-	pendingBlockedPlay = { state, seqGen: state.gen, index, playGen: state.playGen, cgen: convoGen };
+	appState.pendingBlockedPlay = { state, seqGen: state.gen, index, playGen: state.playGen, cgen: appState.convoGen };
 	setVoiceMsg("Playback blocked by the browser — tap anywhere to continue.");
 	return true;
 }
@@ -2689,7 +2577,7 @@ function playSpeechChunk(state, index) {
 	if (!isValidSpeechSequence(state)) return;
 	const bytes = state.bytes[index];
 	if (!bytes) return;
-	if (state.playGen === null) state.playGen = ++playSeq; // one playSeq is allocated per sequence, at its first playback
+	if (state.playGen === null) state.playGen = ++appState.playSeq; // one playSeq is allocated per sequence, at its first playback
 	state.started = true;
 	state.playingIndex = index;
 	state.nextToPlay = index + 1;
@@ -2710,7 +2598,7 @@ function sendSpeechChunk(state, index) {
 	// Send one chunk and re-arm the per-chunk watchdog (today's 390s semantics on expiry). Attribution is
 	// by send order: at most one voice-tts is outstanding, because WS responses carry no request id.
 	if (!isValidSpeechSequence(state)) return false;
-	if (ttsPending) return false;
+	if (appState.ttsPending) return false;
 	// Tag this chunk at send time: the tag rides inside the voice-tts text (the WS shape is unchanged) and
 	// the speech server consumes it. Tagging in place records exactly what was sent; each index is sent
 	// once, and applyEmotionTag never stacks a second prefix, so the stored chunk stays single-tagged.
@@ -2718,66 +2606,66 @@ function sendSpeechChunk(state, index) {
 	try {
 		sendMsg({ type: "voice.tts", text: state.chunks[index] });
 	} catch {
-		ttsGen++;
-		if (ttsTimer) clearTimeout(ttsTimer);
-		ttsTimer = null;
-		ttsPending = false;
-		pendingText = null;
-		pendingSpeechTag = "";
-		ttsLate = false;
-		retiredTtsGen = null;
+		appState.ttsGen++;
+		if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
+		appState.ttsTimer = null;
+		appState.ttsPending = false;
+		appState.pendingText = null;
+		appState.pendingSpeechTag = "";
+		appState.ttsLate = false;
+		appState.retiredTtsGen = null;
 		const started = state.started;
 		if (started) pauseSpeechElement();
 		invalidateSpeechSequence();
-		deadSpeechChunks = null;
+		appState.deadSpeechChunks = null;
 		setVoiceMsg("The speech request could not be sent. Click Read aloud to try again.");
 		if (started) { if (settleConversation()) exitConversation(); }
 		else settleConversation();
 		return false;
 	}
-	ttsPending = true;
-	pendingText = state.text;
-	pendingSpeechTag = state.emotion || "";
-	ttsLate = false;
-	retiredTtsGen = null;
+	appState.ttsPending = true;
+	appState.pendingText = state.text;
+	appState.pendingSpeechTag = state.emotion || "";
+	appState.ttsLate = false;
+	appState.retiredTtsGen = null;
 	state.inFlight = index;
 	state.nextToSend = index + 1;
 	if (!state.started) setVoiceMsg("Reading…");
-	const gen = ++ttsGen;
-	if (ttsTimer) clearTimeout(ttsTimer);
-	ttsTimer = setTimeout(() => {
-		if (gen !== ttsGen) return;
-		ttsTimer = null;
-		ttsPending = false;
-		ttsLate = true;
+	const gen = ++appState.ttsGen;
+	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
+	appState.ttsTimer = setTimeout(() => {
+		if (gen !== appState.ttsGen) return;
+		appState.ttsTimer = null;
+		appState.ttsPending = false;
+		appState.ttsLate = true;
 		if (isValidSpeechSequence(state)) invalidateSpeechSequence(); // pendingText kept for the late chunk
 		setVoiceMsg("Reading… took too long. Click Read aloud to try again.");
-		if (convoOn) exitConversation();
+		if (appState.convoOn) exitConversation();
 	}, SPEAK_TIMEOUT_MS);
 	return true;
 }
 function handleSpeechAudio(audio) {
 	// A normal (not retired, not watchdog-late) voice-audio landing for the one outstanding chunk.
-	const state = speechSeqState;
+	const state = appState.speechSeqState;
 	const expected = state && isValidSpeechSequence(state) ? state.inFlight : -1;
 	if (!state || expected < 0) {
 		// Its sequence already died (playback failure, a superseding replay, a stop): discard it quietly,
 		// caching only a single chunk exactly as the retired branch does — never play, never exit.
-		const discardedChunks = deadSpeechChunks;
-		const discardedText = pendingText;
-		const discardedTag = pendingSpeechTag;
-		pendingText = null;
-		pendingSpeechTag = "";
-		ttsLate = false;
-		deadSpeechChunks = null;
+		const discardedChunks = appState.deadSpeechChunks;
+		const discardedText = appState.pendingText;
+		const discardedTag = appState.pendingSpeechTag;
+		appState.pendingText = null;
+		appState.pendingSpeechTag = "";
+		appState.ttsLate = false;
+		appState.deadSpeechChunks = null;
 		if (discardedChunks === 1 && discardedText) {
 			try {
 				const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-				cachedSpeech = { text: discardedText, bytes: [bytes] };
-				cachedSpeechKey = speechCacheKey(discardedText, discardedTag);
-				if (!convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+				appState.cachedSpeech = { text: discardedText, bytes: [bytes] };
+				appState.cachedSpeechKey = speechCacheKey(discardedText, discardedTag);
+				if (!appState.convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
-				if (!convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
+				if (!appState.convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
 			}
 		}
 		return;
@@ -2787,17 +2675,17 @@ function handleSpeechAudio(audio) {
 	try {
 		bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
 	} catch {
-		if (state.playGen === null) state.playGen = ++playSeq;
-		pendingText = null;
-		pendingSpeechTag = "";
-		ttsLate = false;
+		if (state.playGen === null) state.playGen = ++appState.playSeq;
+		appState.pendingText = null;
+		appState.pendingSpeechTag = "";
+		appState.ttsLate = false;
 		setVoiceMsg("The speech server returned audio this browser could not play.");
 		failSpeechSequence(state);
 		return;
 	}
 	state.bytes[expected] = bytes;
-	pendingText = expected === state.chunks.length - 1 ? null : state.text;
-	if (expected === state.chunks.length - 1) pendingSpeechTag = "";
+	appState.pendingText = expected === state.chunks.length - 1 ? null : state.text;
+	if (expected === state.chunks.length - 1) appState.pendingSpeechTag = "";
 	setVoiceMsg("");
 	if (state.playingIndex < 0 && state.nextToPlay === expected) playSpeechChunk(state, expected);
 	// Otherwise the chunk is buffered ahead of the playing chunk; advanceSpeechPlayback starts it on onended.
@@ -2834,7 +2722,7 @@ function speakButton(text) {
 // The current TTS emotion tag from the settings payload (the same client-side state that carries ttsUrl/
 // sttUrl), snapshotted at speakText start so a settings change mid-sequence cannot retag later chunks.
 function snapshotTtsEmotion() {
-	return typeof current?.ttsEmotion === "string" ? current.ttsEmotion : "";
+	return typeof appState.current?.ttsEmotion === "string" ? appState.current.ttsEmotion : "";
 }
 function speakText(text, auto = false) {
 	// One chunk player for manual and auto speech: the cleaned text is split at SPEECH_CHUNK_CHARS and
@@ -2843,13 +2731,13 @@ function speakText(text, auto = false) {
 	if (!clean) return false;
 	const emotion = snapshotTtsEmotion();
 	const chunks = splitSpeechChunks(clean, SPEECH_CHUNK_CHARS);
-	if (cachedSpeech && cachedSpeech.text === clean && Array.isArray(cachedSpeech.bytes) && cachedSpeech.bytes.length === chunks.length) {
-		if (cachedSpeechKey === speechCacheKey(clean, emotion)) {
+	if (appState.cachedSpeech && appState.cachedSpeech.text === clean && Array.isArray(appState.cachedSpeech.bytes) && appState.cachedSpeech.bytes.length === chunks.length) {
+		if (appState.cachedSpeechKey === speechCacheKey(clean, emotion)) {
 			// Cache hit: replay the complete sequence through the same player, with zero sends.
-			const cachedBytes = cachedSpeech.bytes.slice();
+			const cachedBytes = appState.cachedSpeech.bytes.slice();
 			invalidateSpeechSequence();
 			const state = newSpeechSequenceState(clean, chunks, cachedBytes, auto, true, emotion);
-			speechSeqState = state;
+			appState.speechSeqState = state;
 			playSpeechChunk(state, 0);
 			return true;
 		}
@@ -2860,22 +2748,22 @@ function speakText(text, auto = false) {
 	// load-bearing because WS responses carry no request id, so two outstanding requests would be
 	// indistinguishable and chunk attribution by send order would break — the guards below refuse
 	// to overwrite a pending or late/retired outstanding chunk.
-	if (ttsPending) {
+	if (appState.ttsPending) {
 		if (!auto) setVoiceMsg("Still reading the previous reply…");
 		return false;
 	}
-	if (ttsLate && pendingText) {
+	if (appState.ttsLate && appState.pendingText) {
 		if (!auto) setVoiceMsg("The previous reply is still finishing. Click Read aloud again in a moment.");
 		return false;
 	}
-	if (!ws || ws.readyState !== WebSocket.OPEN) {
+	if (!appState.ws || appState.ws.readyState !== WebSocket.OPEN) {
 		setVoiceMsg("Not connected. Click Read aloud to try again.");
 		return false;
 	}
 	invalidateSpeechSequence(); // supersede any previous playback sequence (its element keeps playing until chunk 0 lands)
-	deadSpeechChunks = null;
+	appState.deadSpeechChunks = null;
 	const state = newSpeechSequenceState(clean, chunks, new Array(chunks.length).fill(null), auto, false, emotion);
-	speechSeqState = state;
+	appState.speechSeqState = state;
 	return sendSpeechChunk(state, 0);
 }
 // The newest reply is the last transcript item when it is assistant text (not a tool step).
@@ -2883,33 +2771,33 @@ function maybeReadAloud(entries) {
 	const all = entries.flatMap((e) => items(e));
 	const last = all[all.length - 1];
 	const text = last && last.cls === "assistant" ? last.text : null;
-	const step = autoReadStep(autoRead, text);
-	autoRead = step.state;
+	const step = autoReadStep(appState.autoRead, text);
+	appState.autoRead = step.state;
 	// Thinking-strand recovery: record the reply text for the grace timer whenever Conversation is
 	// thinking, REGARDLESS of step.speak. autoReadStep consumes the baseline before the phase gate
 	// above it, so identical replies, the first reply in a chat (baseline reset on open) and
 	// tool-ending replies (text null) would otherwise strand phase="thinking" forever. A null text
 	// (the run ended in a tool item) clears any earlier recorded text: there is nothing to speak.
-	if (text && convoOn && convoPhase === "thinking") pendingAutoText = text;
-	else if (convoOn && convoPhase === "thinking") pendingAutoText = null;
+	if (text && appState.convoOn && appState.convoPhase === "thinking") appState.pendingAutoText = text;
+	else if (appState.convoOn && appState.convoPhase === "thinking") appState.pendingAutoText = null;
 	// Only a reply to a conversation turn (phase "thinking") is spoken: a reply to an earlier message
 	// finishing while we are listening must never play over the live microphone.
-	if (step.speak && convoOn && convoPhase === "thinking" && document.documentElement.classList.contains("tts-on")) {
+	if (step.speak && appState.convoOn && appState.convoPhase === "thinking" && document.documentElement.classList.contains("tts-on")) {
 		clearConvoThinkingGrace(); // leaving thinking for speak-waiting: the grace must not fire for this reply
-		pendingAutoText = null; // the normal path speaks this text now (the speak-waiting transition is the guard against double-speak)
-		convoPhase = "speak-waiting";
+		appState.pendingAutoText = null; // the normal path speaks this text now (the speak-waiting transition is the guard against double-speak)
+		appState.convoPhase = "speak-waiting";
 		refreshConvoBtn();
 		const started = speakText(text, true);
 		if (!started) {
-			if ((ttsPending || retiredTtsGen !== null) && convoOn) {
+			if ((appState.ttsPending || appState.retiredTtsGen !== null) && appState.convoOn) {
 				// The refusal is solely pending/retired speech: do not exit. Retire any still-pending
 				// request first (a no-op when nothing is outstanding, idempotent when already retired)
 				// so its eventual audio/error reaches consumeRetiredSpeech via the retired branches —
 				// a merely pending request resolved below would play and never consume the stash.
 				// Then stash this reply and stay in thinking for the replay there.
 				retirePendingSpeech();
-				deferredAutoText = text;
-				convoPhase = "thinking";
+				appState.deferredAutoText = text;
+				appState.convoPhase = "thinking";
 				refreshConvoBtn();
 			} else {
 				exitConversation("Conversation stopped: the reply could not be read aloud.");
@@ -2937,14 +2825,14 @@ async function clipToWavBase64(blob) {
 }
 async function startListening() {
 	clearConvoThinkingGrace(); // central clear point: listening supersedes any thinking-strand grace
-	pendingAutoText = null; // a recorded thinking reply must never be spoken over a later turn
-	const gen = convoGen;
-	if (micStop || convoStarting) return false;
-	if (sttPending) {
+	appState.pendingAutoText = null; // a recorded thinking reply must never be spoken over a later turn
+	const gen = appState.convoGen;
+	if (appState.micStop || appState.convoStarting) return false;
+	if (appState.sttPending) {
 		setVoiceMsg("Still transcribing the previous recording…");
 		return false;
 	}
-	if (!ws || ws.readyState !== WebSocket.OPEN) {
+	if (!appState.ws || appState.ws.readyState !== WebSocket.OPEN) {
 		setVoiceMsg("Not connected. Click Conversation to try again.");
 		return false;
 	}
@@ -2956,11 +2844,11 @@ async function startListening() {
 	}
 	// Barge-in at entry too: playing or still-being-read speech never refuses listening. Stop any
 	// playback and retire the outstanding TTS (its late response is consumed quietly), then listen.
-	if ((replyEl && !replyEl.paused) || ttsPending || ttsLate) {
+	if ((appState.replyEl && !appState.replyEl.paused) || appState.ttsPending || appState.ttsLate) {
 		stopSpeech();
 		retirePendingSpeech();
 	}
-	convoStarting = true;
+	appState.convoStarting = true;
 	let stream;
 	try {
 		try {
@@ -2970,25 +2858,25 @@ async function startListening() {
 			stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 		}
 	} catch {
-		convoStarting = false;
+		appState.convoStarting = false;
 		setVoiceMsg("Microphone access was refused.");
-		if (convoOn) exitConversation();
+		if (appState.convoOn) exitConversation();
 		return false;
 	}
-	convoStarting = false;
-	if (gen !== convoGen) {
+	appState.convoStarting = false;
+	if (gen !== appState.convoGen) {
 		for (const t of stream.getTracks()) t.stop();
 		return false;
 	}
-	convoOn = true;
-	convoPhase = "listening";
+	appState.convoOn = true;
+	appState.convoPhase = "listening";
 	// discardNextClip is deliberately not cleared here: a still-pending onstop from an exited
 	// recording must be the one to consume it (see rec.onstop).
 	const chunks = [];
 	const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
 	const mimeType = typeof MediaRecorder.isTypeSupported === "function" ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) : undefined;
 	const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-	const timer = setTimeout(() => micStop?.(), MIC_MAX_MS);
+	const timer = setTimeout(() => appState.micStop?.(), MIC_MAX_MS);
 	convoBtn.classList.add("recording");
 	// Hands-free VAD polls the live stream after rec.start(): RMS from an AnalyserNode feeds vadStep, and an
 	// endpoint stops through this recording's micStop directly (the send path), so micStop self-nulling is
@@ -3019,12 +2907,12 @@ async function startListening() {
 	const stopThisMic = () => {
 		clearTimeout(timer);
 		stopVad();
-		if (micStop === stopThisMic) micStop = null;
+		if (appState.micStop === stopThisMic) appState.micStop = null;
 		convoBtn.classList.remove("recording");
 		refreshConvoBtn();
 		if (rec.state !== "inactive") rec.stop();
 	};
-	micStop = stopThisMic;
+	appState.micStop = stopThisMic;
 	const startVad = () => {
 		try {
 			vadCtx = new AudioContext();
@@ -3040,7 +2928,7 @@ async function startListening() {
 		}
 		const samples = new Float32Array(vadAnalyser.fftSize);
 		vadTimer = setInterval(() => {
-			if (vadStopped || gen !== convoGen || micStop !== stopThisMic || rec.state === "inactive") return;
+			if (vadStopped || gen !== appState.convoGen || appState.micStop !== stopThisMic || rec.state === "inactive") return;
 			if (!vadCtx || vadCtx.state !== "running") return; // a suspended context reports silence: never count it toward an endpoint
 			vadAnalyser.getFloatTimeDomainData(samples);
 			let sum = 0;
@@ -3048,26 +2936,26 @@ async function startListening() {
 			const rms = Math.sqrt(sum / samples.length);
 			const step = vadStep(vadState, rms, VAD_POLL_MS);
 			vadState = step.state;
-			if (step.endpoint) micStop();
+			if (step.endpoint) appState.micStop();
 		}, VAD_POLL_MS);
 	};
 	rec.ondataavailable = (e) => chunks.push(e.data);
 	rec.onstop = async () => {
 		stopVad();
 		for (const t of stream.getTracks()) t.stop();
-		if (discardNextClip) { discardNextClip = false; return; }
+		if (appState.discardNextClip) { appState.discardNextClip = false; return; }
 		const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
 		if (blob.size === 0) {
 			setVoiceMsg("Nothing was recorded.");
-			if (convoOn) {
-				convoPhase = "listening";
+			if (appState.convoOn) {
+				appState.convoPhase = "listening";
 				refreshConvoBtn();
-				startListening().then((started) => { if (!started && convoOn) exitConversation(); });
+				startListening().then((started) => { if (!started && appState.convoOn) exitConversation(); });
 			}
 			return;
 		}
-		sttPending = true;
-		if (convoOn) convoPhase = "transcribing";
+		appState.sttPending = true;
+		if (appState.convoOn) appState.convoPhase = "transcribing";
 		refreshConvoBtn();
 		setVoiceMsg("Transcribing…");
 		try {
@@ -3077,12 +2965,12 @@ async function startListening() {
 			} catch {
 				audio = await clipToWavBase64(blob); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
 			}
-			if (gen !== convoGen) { sttPending = false; return; }
+			if (gen !== appState.convoGen) { appState.sttPending = false; return; }
 			sendMsg({ type: "voice.stt", audio, mime: "audio/wav" });
 		} catch {
-			sttPending = false;
+			appState.sttPending = false;
 			setVoiceMsg("This recording could not be decoded in this browser.");
-			if (convoOn) exitConversation();
+			if (appState.convoOn) exitConversation();
 		}
 	};
 	rec.start();
@@ -3092,19 +2980,19 @@ async function startListening() {
 	return true;
 }
 convoBtn.onclick = async () => {
-	if (micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }
-	if (convoStarting) { convoGen++; return; } // a click during the permission prompt cancels the pending entry
-	if (convoOn && convoPhase === "speaking") {
-		convoGen++; // barge-in: invalidate the playback continuation, then listen again
+	if (appState.micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }
+	if (appState.convoStarting) { appState.convoGen++; return; } // a click during the permission prompt cancels the pending entry
+	if (appState.convoOn && appState.convoPhase === "speaking") {
+		appState.convoGen++; // barge-in: invalidate the playback continuation, then listen again
 		settleConversation();
 		stopSpeech();
-		convoPhase = "listening";
+		appState.convoPhase = "listening";
 		refreshConvoBtn();
 		const started = await startListening();
-		if (!started && convoOn) exitConversation();
+		if (!started && appState.convoOn) exitConversation();
 		return;
 	}
-	if (convoOn) { exitConversation(); return; }
+	if (appState.convoOn) { exitConversation(); return; }
 	// Entry only: refuse while the model is working. Internal re-listens (advance/barge-in/empty
 	// transcript) deliberately skip this — a queued follow-up can keep body.busy set at playback end,
 	// and that must not terminate the conversation (the thinking-phase gate covers those paths).
@@ -3114,17 +3002,17 @@ convoBtn.onclick = async () => {
 	}
 	unlockAudio();
 	const started = await startListening();
-	if (!started) { convoOn = false; convoPhase = "off"; refreshConvoBtn(); }
+	if (!started) { appState.convoOn = false; appState.convoPhase = "off"; refreshConvoBtn(); }
 };
 function refreshConvoBtn() {
-	convoBtn.setAttribute("aria-pressed", String(convoOn));
-	if (!convoOn) {
+	convoBtn.setAttribute("aria-pressed", String(appState.convoOn));
+	if (!appState.convoOn) {
 		convoBtn.textContent = "Conversation";
 		convoBtn.title = "Voice conversation: talk, and replies are spoken aloud. Needs both voice servers.";
-	} else if (micStop) {
+	} else if (appState.micStop) {
 		convoBtn.textContent = "Stop";
 		convoBtn.title = "Stop conversation";
-	} else if (convoPhase === "speaking") {
+	} else if (appState.convoPhase === "speaking") {
 		convoBtn.textContent = "Conversation";
 		convoBtn.title = "Click to interrupt and talk";
 	} else {
@@ -3133,36 +3021,36 @@ function refreshConvoBtn() {
 	}
 }
 function exitConversation(msg) {
-	const wasOn = convoOn;
-	const phase = convoPhase;
-	convoGen++;
-	if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);
-	convoAdvanceTimer = null;
+	const wasOn = appState.convoOn;
+	const phase = appState.convoPhase;
+	appState.convoGen++;
+	if (appState.convoAdvanceTimer !== null) clearTimeout(appState.convoAdvanceTimer);
+	appState.convoAdvanceTimer = null;
 	clearConvoThinkingGrace();
-	pendingAutoText = null;
-	pendingBlockedPlay = null;
-	convoOn = false;
-	convoPhase = "off";
-	deferredAutoText = null;
+	appState.pendingAutoText = null;
+	appState.pendingBlockedPlay = null;
+	appState.convoOn = false;
+	appState.convoPhase = "off";
+	appState.deferredAutoText = null;
 	invalidateSpeechSequence(); // an exit (toggle, chat switch, socket close, failure) ends the chunk sequence
 	convoBtn.setAttribute("aria-pressed", "false");
 	if (wasOn) retirePendingSpeech(); // speaking still being prepared is retired as late/cached, never played
-	if (wasOn && micStop) {
-		discardNextClip = true;
-		micStop();
+	if (wasOn && appState.micStop) {
+		appState.discardNextClip = true;
+		appState.micStop();
 	}
 	if (wasOn && phase === "speaking") stopSpeech();
 	refreshConvoBtn();
 	if (msg !== undefined) setVoiceMsg(msg);
 }
 function settleConversation() {
-	if (convoSettledSeq === playSeq) return false;
-	convoSettledSeq = playSeq;
+	if (appState.convoSettledSeq === appState.playSeq) return false;
+	appState.convoSettledSeq = appState.playSeq;
 	return true;
 }
 function clearConvoThinkingGrace() {
-	if (convoThinkingGraceTimer !== null) clearTimeout(convoThinkingGraceTimer);
-	convoThinkingGraceTimer = null;
+	if (appState.convoThinkingGraceTimer !== null) clearTimeout(appState.convoThinkingGraceTimer);
+	appState.convoThinkingGraceTimer = null;
 }
 function armConvoThinkingGrace() {
 	// Arm the thinking-strand recovery grace, superseding any existing grace timer. Armed on entering
@@ -3174,29 +3062,29 @@ function armConvoThinkingGrace() {
 	// normal speakText entry (pending/retired refusals take the existing deferredAutoText stash);
 	// if idle with nothing to speak, re-listen via advanceConversation's delayed path.
 	clearConvoThinkingGrace();
-	if (!convoOn || convoPhase !== "thinking") return;
-	const gen = convoGen;
-	convoThinkingGraceTimer = setTimeout(() => {
-		convoThinkingGraceTimer = null;
-		if (gen !== convoGen) return;
-		if (!convoOn || convoPhase !== "thinking") { pendingAutoText = null; return; }
+	if (!appState.convoOn || appState.convoPhase !== "thinking") return;
+	const gen = appState.convoGen;
+	appState.convoThinkingGraceTimer = setTimeout(() => {
+		appState.convoThinkingGraceTimer = null;
+		if (gen !== appState.convoGen) return;
+		if (!appState.convoOn || appState.convoPhase !== "thinking") { appState.pendingAutoText = null; return; }
 		if (document.body.classList.contains("busy")) { armConvoThinkingGrace(); return; }
-		if (deferredAutoText) { armConvoThinkingGrace(); return; }
-		const pending = pendingAutoText;
-		pendingAutoText = null;
+		if (appState.deferredAutoText) { armConvoThinkingGrace(); return; }
+		const pending = appState.pendingAutoText;
+		appState.pendingAutoText = null;
 		if (!pending) {
 			setVoiceMsg("No spoken reply this time — listening again.");
 			advanceConversation();
 			return;
 		}
-		convoPhase = "speak-waiting";
+		appState.convoPhase = "speak-waiting";
 		refreshConvoBtn();
 		const started = speakText(pending, true);
 		if (!started) {
-			if ((ttsPending || retiredTtsGen !== null) && convoOn) {
+			if ((appState.ttsPending || appState.retiredTtsGen !== null) && appState.convoOn) {
 				retirePendingSpeech();
-				deferredAutoText = pending;
-				convoPhase = "thinking";
+				appState.deferredAutoText = pending;
+				appState.convoPhase = "thinking";
 				refreshConvoBtn();
 			} else {
 				exitConversation("Conversation stopped: the reply could not be read aloud.");
@@ -3208,28 +3096,26 @@ function advanceConversation() {
 	// The thinking phase is admitted only for the grace timer's nothing-to-speak recovery: it has no
 	// playback generation to settle (playSeq unchanged since the last turn already settled), so the
 	// settle exactly-once guard below is skipped for that entry alone; speaking entries still settle.
-	if (!convoOn || (convoPhase !== "speaking" && convoPhase !== "speak-waiting" && convoPhase !== "thinking")) return;
-	if (convoPhase !== "thinking" && !settleConversation()) return;
-	convoPhase = "listening";
+	if (!appState.convoOn || (appState.convoPhase !== "speaking" && appState.convoPhase !== "speak-waiting" && appState.convoPhase !== "thinking")) return;
+	if (appState.convoPhase !== "thinking" && !settleConversation()) return;
+	appState.convoPhase = "listening";
 	refreshConvoBtn();
 	// Echo tail: delay the re-listen so the reply's tail in the room is not picked up as the next
 	// turn. Gen-checked (an exit/barge-in supersedes it) and cancelled in exitConversation; a new
 	// schedule supersedes any pending one. Barge-in does not come through here and stays immediate.
-	const gen = convoGen;
-	if (convoAdvanceTimer !== null) clearTimeout(convoAdvanceTimer);
-	convoAdvanceTimer = setTimeout(() => {
-		convoAdvanceTimer = null;
-		if (gen !== convoGen || !convoOn) return;
-		startListening().then((started) => { if (!started && convoOn) exitConversation(); });
+	const gen = appState.convoGen;
+	if (appState.convoAdvanceTimer !== null) clearTimeout(appState.convoAdvanceTimer);
+	appState.convoAdvanceTimer = setTimeout(() => {
+		appState.convoAdvanceTimer = null;
+		if (gen !== appState.convoGen || !appState.convoOn) return;
+		startListening().then((started) => { if (!started && appState.convoOn) exitConversation(); });
 	}, CONVO_ADVANCE_DELAY_MS);
 }
 
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.
 // A whole folder is limited by its total size, not its file count. Files are still sent one request each.
-const MAX_FOLDER_BYTES = 2 * 1024 * 1024 * 1024;
-let uploadCancelled = false;
 function cancelUpload() {
-	uploadCancelled = true;
+	appState.uploadCancelled = true;
 }
 for (const b of document.querySelectorAll(".uploadcancel")) b.onclick = cancelUpload;
 function setUploadBusy(busy) {
@@ -3259,7 +3145,7 @@ async function uploadFolder(files, query, onProgress) {
 	const top = list.length ? list[0].webkitRelativePath.split("/")[0] : "";
 	const failed = [];
 	if (!list.length) return { saved: 0, failed, top, folderPath: "", cancelled: false, skipped: 0 };
-	uploadCancelled = false;
+	appState.uploadCancelled = false;
 	setUploadBusy(true);
 	let i = 0;
 	let folderPath = "";
@@ -3269,7 +3155,7 @@ async function uploadFolder(files, query, onProgress) {
 		if (!started.ok) return { saved: 0, failed, top, folderPath, cancelled: false, skipped: list.length, error: started.error || "Upload failed." };
 		const id = started.id;
 		for (; i < list.length; i++) {
-			if (uploadCancelled) break;
+			if (appState.uploadCancelled) break;
 			onProgress(i + 1, list.length);
 			const f = list[i];
 			const res = await uploadFile(f, query, f.webkitRelativePath || f.name, id);
@@ -3293,7 +3179,7 @@ async function uploadFolder(files, query, onProgress) {
 	} finally {
 		setUploadBusy(false);
 	}
-	const cancelled = uploadCancelled && i < list.length;
+	const cancelled = appState.uploadCancelled && i < list.length;
 	const saved = folderPath ? list.length : 0;
 	return { saved, failed, top, folderPath, cancelled, skipped: folderPath ? 0 : list.length, error: folderPath ? "" : error };
 }
@@ -3304,7 +3190,6 @@ function folderSummary(res) {
 	return "Saved " + res.saved + " file(s) from " + res.top + " as " + res.folderPath + "." + more;
 }
 // One Attach button opens a small menu: Files uploads files, Folder uploads a whole folder (the two file inputs differ only in webkitdirectory).
-const attachMenu = document.getElementById("attachmenu");
 const closeAttachMenu = () => { attachMenu.hidden = true; document.getElementById("attach").setAttribute("aria-expanded", "false"); };
 document.getElementById("attach").onclick = () => {
 	attachMenu.hidden = !attachMenu.hidden;
@@ -3318,12 +3203,12 @@ document.getElementById("attachfile").onchange = async (e) => {
 	const files = Array.from(e.target.files);
 	e.target.value = "";
 	if (!files.length) return;
-	if (openId === null) return showNotice("Open a chat before uploading a file.");
+	if (appState.openId === null) return showNotice("Open a chat before uploading a file.");
 	const paths = [];
 	const failed = [];
 	for (const file of files) {
 		showNotice("Uploading " + file.name + "…");
-		const res = await uploadFile(file, "chat=" + openId);
+		const res = await uploadFile(file, "chat=" + appState.openId);
 		if (res.ok) paths.push(res.path);
 		else failed.push(file.name + ": " + res.error);
 	}
@@ -3335,23 +3220,22 @@ document.getElementById("attachdirpick").onchange = async (e) => {
 	const files = e.target.files;
 	e.target.value = "";
 	if (!files || !files.length) return;
-	if (openId === null) return showNotice("Open a chat before uploading a folder.");
-	const res = await uploadFolder(files, "chat=" + openId, (n, total) => showNotice("Uploading folder: " + n + " of " + total + "…"));
+	if (appState.openId === null) return showNotice("Open a chat before uploading a folder.");
+	const res = await uploadFolder(files, "chat=" + appState.openId, (n, total) => showNotice("Uploading folder: " + n + " of " + total + "…"));
 	if (res.error) return showNotice(res.error);
 	if (res.saved && res.folderPath) { input.value = (input.value.trim() ? input.value.trimEnd() + " " : "") + res.folderPath; growInput(); }
 	showNotice(folderSummary(res));
 	input.focus();
 };
-const wsUploadMsg = document.getElementById("wsuploadmsg");
 document.getElementById("wsupload").onchange = async (e) => {
 	const files = Array.from(e.target.files);
 	e.target.value = "";
-	if (!files.length || !wsFolder) return;
+	if (!files.length || !appState.wsFolder) return;
 	const saved = [];
 	const failed = [];
 	for (const file of files) {
 		formStatus(wsUploadMsg, "Uploading " + file.name + "…", "info");
-		const res = await uploadFile(file, "folder=" + encodeURIComponent(wsFolder));
+		const res = await uploadFile(file, "folder=" + encodeURIComponent(appState.wsFolder));
 		if (res.ok) saved.push(res.path);
 		else failed.push(file.name + ": " + res.error);
 	}
@@ -3360,21 +3244,18 @@ document.getElementById("wsupload").onchange = async (e) => {
 document.getElementById("wsuploaddir").onchange = async (e) => {
 	const files = e.target.files;
 	e.target.value = "";
-	if (!files || !files.length || !wsFolder) return;
-	const res = await uploadFolder(files, "folder=" + encodeURIComponent(wsFolder), (n, total) => {
+	if (!files || !files.length || !appState.wsFolder) return;
+	const res = await uploadFolder(files, "folder=" + encodeURIComponent(appState.wsFolder), (n, total) => {
 		formStatus(wsUploadMsg, "Uploading folder: " + n + " of " + total + "…", "info");
 	});
 	formStatus(wsUploadMsg, res.error || folderSummary(res), res.error ? "error" : res.cancelled ? "warn" : "ok");
 };
-const newFolder = document.getElementById("newfolder");
-const newMsg = document.getElementById("newmsg");
 // Restore the rail preference on load (default expanded). This runs here rather than right after the
 // initial setChatWidth call above because applyRail re-renders via renderChats, which reads newFolder
 // (declared just above) and the focus-mode elements — all still in their temporal dead zone at the
 // width code. lastChats is still empty here, so this first rail render is an empty list.
-let savedRail = false;
-try { savedRail = parseRail(localStorage.getItem(RAIL_KEY)); } catch { savedRail = false; }
-applyRail(savedRail, false);
+try { appState.savedRail = parseRail(localStorage.getItem(RAIL_KEY)); } catch { appState.savedRail = false; }
+applyRail(appState.savedRail, false);
 document.getElementById("new").onclick = async () => {
 	let folder = newFolder.value;
 	if (folder === NEW_FOLDER_OPTION) {
@@ -3392,14 +3273,8 @@ document.getElementById("logout").onclick = async () => {
 };
 document.getElementById("stop").onclick = () => sendMsg({ type: "chat.abort" });
 // Per-chat answer review: the checkbox turns it on, the dropdown picks the reviewer model ("" = the chat's model).
-const reviewBox = document.getElementById("review");
-const reviewerSelect = document.getElementById("reviewer");
-const chatModelSelect = document.getElementById("chatmodel");
-let lastChatModel = null;
 // Models are grouped by provider (Anthropic / OpenAI / Meta Muse). Option values encode provider:modelId
 // because the same model id could exist under two providers.
-const PROVIDER_LABELS = { anthropic: "Anthropic", openai: "OpenAI", meta: "Meta (Muse)" };
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 // Fills a thinking select. emptyLabel gives the "inherit" option (per-chat / workspace selects); levels the
 // selected model does not support are disabled, so an unsupported level can never be picked.
 function fillThinkingSelect(select, levels, emptyLabel) {
@@ -3446,18 +3321,14 @@ reviewerSelect.onchange = () => {
 };
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
-const keepBox = document.getElementById("keepgoing");
-const keepMax = document.getElementById("keepmax");
 keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going", on: keepBox.checked }).catch(() => {});
 keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});
 // Billion-context folding: per chat, on by default (server sends billionContext with each view).
-const bcBox = document.getElementById("billioncontext");
 bcBox.onchange = () => void wsRequester.request({ type: "settings.billion-context", on: bcBox.checked }).catch(() => {});
 function showBillionContext(on) {
 	bcBox.checked = on !== false;
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
-const delegatesBox = document.getElementById("delegates");
 delegatesBox.onchange = () => void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
@@ -3468,21 +3339,20 @@ function showKeepGoing(k) {
 }
 // Internet is folder-level only, set in Settings, in the Folders section (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
 // Per-chat thinking: "" means inherit (workspace, then global). Options are limited to the chat model's levels.
-const thinkingChat = document.getElementById("thinkingchat");
 function showThinking(th, model) {
 	if (!thinkingChat) return;
-	const eff = model ?? lastChatModel ?? current?.settings;
-	const info = current?.models?.find((x) => x.id === eff?.modelId && (x.provider ?? "anthropic") === (eff?.provider ?? "anthropic"));
+	const eff = model ?? appState.lastChatModel ?? appState.current?.settings;
+	const info = appState.current?.models?.find((x) => x.id === eff?.modelId && (x.provider ?? "anthropic") === (eff?.provider ?? "anthropic"));
 	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use default (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
 thinkingChat.onchange = () => void wsRequester.request({ type: "settings.thinking", level: thinkingChat.value || null }).catch(() => {});
 function showChatModel(model) {
 	if (!model) return;
-	lastChatModel = model;
+	appState.lastChatModel = model;
 	if (!chatModelSelect?.options?.length) return;
 	const def = model.default;
-	const found = current?.models?.find((x) => x.id === def?.modelId && (x.provider ?? "anthropic") === (def?.provider ?? "anthropic"));
+	const found = appState.current?.models?.find((x) => x.id === def?.modelId && (x.provider ?? "anthropic") === (def?.provider ?? "anthropic"));
 	const name = found?.id ?? def?.modelId ?? model.modelId;
 	chatModelSelect.options[0].text = `Use default (${name})`;
 	const isDefault = model.modelId === def?.modelId && (model.provider ?? "anthropic") === (def?.provider ?? "anthropic");
@@ -3505,14 +3375,8 @@ document.addEventListener("click", (e) => {
 });
 
 // Settings bar: model and context limit, applied to every chat. The limit is in tokens; the server checks it.
-const modelSelect = document.getElementById("model");
-const limitInput = document.getElementById("limit");
-const maxTurnsInput = document.getElementById("maxturns");
-const maxSubagentsInput = document.getElementById("maxsubagents");
-const settingsMsg = document.getElementById("settings-msg");
 
 // Global settings dialog.
-const globalDlg = document.getElementById("globaldlg");
 function openSettings() {
 	closeChatsDrawer(false);
 	if (!globalDlg.open) {
@@ -3525,26 +3389,19 @@ document.getElementById("globalbtn").onclick = () => openSettings();
 
 // Unlock: one app-token check opens every gated area (<fieldset data-gated>) for 5 minutes. The server keeps its own
 // window per connection and sends the time left (reauthLeftMs) with each secrets reply; the page only mirrors it.
-const unlockBar = document.getElementById("unlockbar");
-const unlockState = document.getElementById("unlockstate");
-const unlockForm = document.getElementById("unlockform");
-const unlockTokenInput = document.getElementById("unlocktoken");
-const unlockMsg = document.getElementById("unlockmsg");
-const unlockChip = document.getElementById("unlockchip");
-let unlockUntil = 0; // page clock, ms; 0 means locked
-let unlockWasOpen = false;
+ // page clock, ms; 0 means locked
 // Card 4B: the header chip toggles the expanded unlock form; applyUnlock below drives its text/countdown (existing timer).
 unlockChip.onclick = () => {
 	unlockBar.hidden = !unlockBar.hidden;
 	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
 };
-const isUnlocked = () => unlockUntil > Date.now();
+const isUnlocked = () => appState.unlockUntil > Date.now();
 function fmtLeft(ms) {
 	const s = Math.max(0, Math.ceil(ms / 1000));
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 function setUnlockLeft(leftMs) {
-	unlockUntil = leftMs > 0 ? Date.now() + leftMs : 0;
+	appState.unlockUntil = leftMs > 0 ? Date.now() + leftMs : 0;
 	applyUnlock();
 }
 function applyUnlock() {
@@ -3552,20 +3409,20 @@ function applyUnlock() {
 	for (const fs of document.querySelectorAll("fieldset[data-gated]")) fs.disabled = !open;
 	unlockBar.classList.toggle("open", open);
 	unlockForm.hidden = open;
-	unlockState.textContent = open ? `Unlocked. ${fmtLeft(unlockUntil - Date.now())} left.` : "Locked. Enter your app token to change keys, servers, hosts or secrets.";
+	unlockState.textContent = open ? `Unlocked. ${fmtLeft(appState.unlockUntil - Date.now())} left.` : "Locked. Enter your app token to change keys, servers, hosts or secrets.";
 	if (unlockChip) {
-		unlockChip.textContent = open ? `Unlocked ${fmtLeft(unlockUntil - Date.now())}` : "Locked";
+		unlockChip.textContent = open ? `Unlocked ${fmtLeft(appState.unlockUntil - Date.now())}` : "Locked";
 		unlockChip.classList.toggle("open", open);
 	}
 	// Row buttons outside the fieldsets depend on the unlock too: refresh them when it opens or closes.
-	if (open !== unlockWasOpen && ws?.readyState === 1) {
+	if (open !== appState.unlockWasOpen && appState.ws?.readyState === 1) {
 		sendMsg({ type: "mcp.list" });
 		sendMsg({ type: "portal.status" });
 	}
-	unlockWasOpen = open;
+	appState.unlockWasOpen = open;
 }
 setInterval(() => {
-	if (!unlockUntil) return;
+	if (!appState.unlockUntil) return;
 	if (isUnlocked()) applyUnlock();
 	else setUnlockLeft(0);
 }, 1000);
@@ -3579,14 +3436,12 @@ unlockForm.onsubmit = (e) => {
 
 // Settings sections: one panel shown at a time, chosen from the left column.
 // Scoped to buttons with a data-section: #logout also sits in the nav, and its own handler must not be overwritten here.
-const settingsNav = document.querySelectorAll(".settings-nav button[data-section]");
-const gatedSettingsSections = new Set(["voice", "ai", "git", "machines", "mcp", "secrets", "folders"]);
 function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
 	// Per-folder nav buttons (Card 4C, generated by syncFolderNav): the current folder's button
 	// is the active one for the Folders section, instead of the generic Folders button.
-	for (const b of document.querySelectorAll(".settings-nav button[data-folder]")) b.classList.toggle("active", name === "folders" && b.dataset.folder === wsFolder);
-	if (name === "folders" && wsFolder) for (const b of settingsNav) if (b.dataset.section === "folders" && !b.dataset.folder) b.classList.remove("active");
+	for (const b of document.querySelectorAll(".settings-nav button[data-folder]")) b.classList.toggle("active", name === "folders" && b.dataset.folder === appState.wsFolder);
+	if (name === "folders" && appState.wsFolder) for (const b of settingsNav) if (b.dataset.section === "folders" && !b.dataset.folder) b.classList.remove("active");
 	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
 	unlockBar.hidden = !gatedSettingsSections.has(name);
 	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
@@ -3596,12 +3451,6 @@ for (const b of settingsNav) b.onclick = () => showSettingsSection(b.dataset.sec
 // About lives in Settings as its own section (nav button data-section="about"); no separate dialog wiring needed.
 
 // Home Assistant voice keys (in the global settings dialog). The plain key appears once, in voicenew.
-const voiceKeys = document.getElementById("voicekeys");
-const voiceForm = document.getElementById("voicekeyform");
-const voiceLabel = document.getElementById("voicelabel");
-const voiceMsg = document.getElementById("voicemsg");
-const voiceNew = document.getElementById("voicenew");
-const voiceKey = document.getElementById("voicekey");
 function showApiKeys(keys) {
 	voiceKeys.textContent = "";
 	if (keys.length === 0) voiceKeys.innerHTML = '<li class="muted">No keys yet.</li>';
@@ -3638,56 +3487,32 @@ document.getElementById("globalclose").onclick = () => globalDlg.close();
 
 // Folder (workspace) settings: the Folders panel inside Settings, one /workspace/<folder> at a
 // time via the per-folder nav buttons (their state is declared near the top of this file; see there).
-const wsTitle = document.getElementById("wstitle");
-const wsModel = document.getElementById("wsmodel");
-const wsThinking = document.getElementById("wsthinking");
 wsModel.onchange = () => updateProviderCaption(wsModel, "wsmodelprovider");
-const wsLimit = document.getElementById("wslimit");
-const wsMaxTurns = document.getElementById("wsmaxturns");
-const wsMcp = document.getElementById("wsmcp");
-const wsCfgMsg = document.getElementById("wscfgmsg");
-const wsVoice = document.getElementById("wsvoice");
-const wsScope = document.getElementById("wsscope");
-const wsInternet = document.getElementById("wsinternet");
-const wsPushAllow = document.getElementById("wspushallow");
-const wsCodemode = document.getElementById("wscodemode");
-const wsAgents = document.getElementById("wsagents");
-const wsAgentsMsg = document.getElementById("wsagentsmsg");
-const wsAgentsCount = document.getElementById("wsagentscount");
 function updateAgentsCount() {
 	if (wsAgentsCount) wsAgentsCount.textContent = agentsCountText(wsAgents.value);
 }
 wsAgents.addEventListener("input", updateAgentsCount);
-const wsDeleteMsg = document.getElementById("wsdeletemsg");
-const wsDeleteHint = document.getElementById("wsdeletehint");
-const wsRenameMsg = document.getElementById("wsrenamemsg");
-const wsRenameHint = document.getElementById("wsrenamehint");
-const wsNewName = document.getElementById("wsnewname");
-let wsMcpNames = [];
 // Card 4B: sticky dirty tracking for the folder forms. Snapshot = JSON of [field name, value, checked]
 // for inputs/selects/textareas in #wscfgform/#wsagentsform, taken at fill time (showWorkspace /
 // showWorkspaceAgents re-snapshot, which clears dirty). One delegated listener on #wsfolderbody
 // recomputes dirty -> #wsfooter.dirty + #wsdiscard; Discard reloads from the server (no new message).
-const wsFooter = document.getElementById("wsfooter");
-const wsDiscard = document.getElementById("wsdiscard");
-let wsFormSnapshot = null;
 function wsFormValues() {
 	return JSON.stringify([...document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea")].map((el) => [el.name || el.id, el.value, el.checked]));
 }
 function updateWsDirty() {
-	const dirty = wsFormSnapshot !== null && wsFormValues() !== wsFormSnapshot;
+	const dirty = appState.wsFormSnapshot !== null && wsFormValues() !== appState.wsFormSnapshot;
 	wsFooter.classList.toggle("dirty", dirty);
 	wsDiscard.hidden = !dirty;
 }
 function snapshotWsForms() {
-	wsFormSnapshot = wsFormValues();
+	appState.wsFormSnapshot = wsFormValues();
 	updateWsDirty();
 }
 wsFolderBody.addEventListener("input", updateWsDirty);
 wsFolderBody.addEventListener("change", updateWsDirty);
-wsDiscard.onclick = () => { if (wsFolder) loadWorkspace(wsFolder); };
+wsDiscard.onclick = () => { if (appState.wsFolder) loadWorkspace(appState.wsFolder); };
 function loadWorkspace(folder) {
-	wsFolder = folder;
+	appState.wsFolder = folder;
 	wsTitle.textContent = "Folder settings /workspace/" + folder;
 	wsAgents.value = "";
 	updateAgentsCount();
@@ -3706,12 +3531,12 @@ function openWorkspace(folder) {
 	openSettings();
 	showSettingsSection("folders");
 	syncFolderNav();
-	if (settingsFolderOptions(lastGroups).includes(folder)) {
-		wsFolder = folder;
+	if (settingsFolderOptions(appState.lastGroups).includes(folder)) {
+		appState.wsFolder = folder;
 		loadWorkspace(folder);
 		syncFolderNav();
 	} else {
-		wsFolder = null;
+		appState.wsFolder = null;
 		wsFolderBody.hidden = true;
 		wsFolderEmpty.hidden = false;
 		syncFolderNav();
@@ -3720,28 +3545,28 @@ function openWorkspace(folder) {
 	[...document.querySelectorAll(".settings-nav button[data-folder]")].find((b) => b.dataset.folder === folder)?.focus();
 }
 function fillWsModels() {
-	fillModelSelect(wsModel, current?.models ?? [], "Use global");
+	fillModelSelect(wsModel, appState.current?.models ?? [], "Use global");
 }
 function showWorkspace(msg) {
-	if (msg.folder !== wsFolder) return;
+	if (msg.folder !== appState.wsFolder) return;
 	const cfg = msg.config ?? {};
 	fillWsModels();
-	wsModel.value = cfg.modelId ? `${cfg.provider ?? current?.settings?.provider ?? "anthropic"}:${cfg.modelId}` : "";
+	wsModel.value = cfg.modelId ? `${cfg.provider ?? appState.current?.settings?.provider ?? "anthropic"}:${cfg.modelId}` : "";
 	updateProviderCaption(wsModel, "wsmodelprovider");
 	fillThinkingSelect(wsThinking, undefined, "Use global");
 	wsThinking.value = cfg.thinkingLevel ?? "";
 	wsLimit.value = cfg.contextLimit ?? "";
 	wsMaxTurns.value = cfg.maxTurns ?? "";
-	wsLimit.placeholder = current ? `Use global (${current.settings.contextLimit})` : "Use global";
-	wsMaxTurns.placeholder = current ? `Use global (${current.settings.maxTurns})` : "Use global";
+	wsLimit.placeholder = appState.current ? `Use global (${appState.current.settings.contextLimit})` : "Use global";
+	wsMaxTurns.placeholder = appState.current ? `Use global (${appState.current.settings.maxTurns})` : "Use global";
 	wsVoice.checked = cfg.voiceTools === true;
 	wsScope.value = msg.scope ?? cfg.scope ?? "folder";
 	wsInternet.checked = (msg.internet ?? cfg.internet) === true;
 	wsPushAllow.checked = cfg.pushWithoutAsking === true;
 	wsCodemode.checked = cfg.codemode === true;
-	wsMcpNames = msg.mcp.map((s) => s.name);
+	appState.wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
-	if (wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
+	if (appState.wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
 	for (const s of msg.mcp) {
 		const label = document.createElement("label");
 		label.className = "wsmcp-row";
@@ -3761,23 +3586,23 @@ function showWorkspace(msg) {
 	snapshotWsForms();
 }
 document.getElementById("wsdelete").onclick = async () => {
-	if (!wsFolder) return;
-	const folder = wsFolder;
+	if (!appState.wsFolder) return;
+	const folder = appState.wsFolder;
 	if (!(await confirmAction({ title: `Delete folder "${folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: folder, inputLabel: `Type ${folder} to confirm` }))) return;
 	formStatus(wsDeleteMsg, "Deleting…", "info");
 	void wsRequester.request({ type: "folder.delete", folder }).catch(() => {});
 };
 document.getElementById("wsrename").onclick = () => {
-	if (!wsFolder) return;
+	if (!appState.wsFolder) return;
 	const newFolder = wsNewName.value.trim();
 	if (wsRenameMsg) formStatus(wsRenameMsg, "");
 	if (!newFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "Type the new folder name first.", "warn"); return; }
-	if (newFolder === wsFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "That is already the folder's name.", "warn"); return; }
+	if (newFolder === appState.wsFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "That is already the folder's name.", "warn"); return; }
 	if (wsRenameMsg) formStatus(wsRenameMsg, "Renaming…", "info");
-	void wsRequester.request({ type: "folder.rename", folder: wsFolder, newFolder }).catch(() => {});
+	void wsRequester.request({ type: "folder.rename", folder: appState.wsFolder, newFolder }).catch(() => {});
 };
 function showWorkspaceAgents(msg) {
-	if (msg.folder !== wsFolder) return;
+	if (msg.folder !== appState.wsFolder) return;
 	wsAgents.value = msg.found ? msg.text : "";
 	updateAgentsCount();
 	formStatus(wsAgentsMsg, msg.found ? "" : "No AGENTS.md in this folder yet.", msg.found ? "info" : "warn");
@@ -3808,20 +3633,19 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		codemode: wsCodemode.checked,
 	};
 	formStatus(wsCfgMsg, "Saving…", "info");
-	void wsRequester.request({ type: "workspace.set-config", folder: wsFolder, config }).catch(() => {});
+	void wsRequester.request({ type: "workspace.set-config", folder: appState.wsFolder, config }).catch(() => {});
 };
 document.getElementById("wsagentsform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(wsAgentsMsg, "Saving…", "info");
-	void wsRequester.request({ type: "workspace.agents-save", folder: wsFolder, text: wsAgents.value }).catch(() => {});
+	void wsRequester.request({ type: "workspace.agents-save", folder: appState.wsFolder, text: wsAgents.value }).catch(() => {});
 };
-let current = null;
 function showSettings(msg) {
-	const previousTtsEmotion = current?.ttsEmotion;
-	current = msg;
+	const previousTtsEmotion = appState.current?.ttsEmotion;
+	appState.current = msg;
 	// A changed Voice style drops the replay cache at once (the speechCacheKey check would refuse a
 	// wrong-emotion replay regardless); an unchanged echo keeps instant replay.
-	if (previousTtsEmotion !== undefined && msg.ttsEmotion !== undefined && previousTtsEmotion !== msg.ttsEmotion) { cachedSpeech = null; cachedSpeechKey = ""; }
+	if (previousTtsEmotion !== undefined && msg.ttsEmotion !== undefined && previousTtsEmotion !== msg.ttsEmotion) { appState.cachedSpeech = null; appState.cachedSpeechKey = ""; }
 	// About shows the running version (updates are applied host-side with scripts/update.sh).
 	const verEl = document.getElementById("appversion");
 	if (verEl) {
@@ -3840,7 +3664,7 @@ function showSettings(msg) {
 	fillModelSelect(modelSelect, msg.models);
 	fillModelSelect(reviewerSelect, msg.models, "Reviewer: same as chat");
 	fillModelSelect(chatModelSelect, msg.models, "Use default");
-	showChatModel(lastChatModel);
+	showChatModel(appState.lastChatModel);
 	// Reviewer names without the window suffix: keep the grouped options, only their text is long. Rebuild short.
 	reviewerSelect.textContent = "";
 	reviewerSelect.appendChild(new Option("Reviewer: same as chat", ""));
@@ -3860,33 +3684,25 @@ function showSettings(msg) {
 	maxSubagentsInput.value = msg.settings.maxSubagents ?? 4;
 	formStatus(settingsMsg, "Saved.", "ok");
 }
-const thinkingSelect = document.getElementById("thinking");
 modelSelect.onchange = () => {
 	updateProviderCaption(modelSelect, "modelprovider");
-	const _info = current?.models.find((x) => x.id === parseModelValue(modelSelect.value).modelId && (x.provider ?? "anthropic") === parseModelValue(modelSelect.value).provider);
+	const _info = appState.current?.models.find((x) => x.id === parseModelValue(modelSelect.value).modelId && (x.provider ?? "anthropic") === parseModelValue(modelSelect.value).provider);
 	fillThinkingSelect(thinkingSelect, _info?.thinkingLevels, undefined);
 	if (thinkingSelect.selectedOptions[0]?.disabled) thinkingSelect.value = "off";
 	const parsed = parseModelValue(modelSelect.value);
-	const m = current?.models.find((x) => x.id === parsed.modelId && (x.provider ?? "anthropic") === parsed.provider);
+	const m = appState.current?.models.find((x) => x.id === parsed.modelId && (x.provider ?? "anthropic") === parsed.provider);
 	if (m) limitInput.value = m.contextWindow - 16384;
 	formStatus(settingsMsg, "Not applied yet.", "warn");
 };
 limitInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
 maxTurnsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
 maxSubagentsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
-const instrText = document.getElementById("instrtext");
-const instrMsg = document.getElementById("instrmsg");
 document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(instrMsg, "Saving…", "info");
 	void wsRequester.request({ type: "settings.chat-instructions", text: instrText.value }).catch(() => {});
 };
 // Schedules for this chat (PLAN SE1). The server broadcasts the full list; this chat's rows are filtered by openId.
-const schedText = document.getElementById("schedtext");
-const schedKind = document.getElementById("schedkind");
-const schedMsg = document.getElementById("schedmsg");
-const schedList = document.getElementById("schedlist");
-const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 function schedKindRows() {
 	const kind = schedKind.value;
 	document.getElementById("sched-every-row").hidden = kind !== "every";
@@ -3902,7 +3718,7 @@ function timingLabel(t) {
 }
 function showSchedules(list) {
 	schedList.textContent = "";
-	const mine = (Array.isArray(list) ? list : []).filter((s) => String(s.chatId) === String(openId));
+	const mine = (Array.isArray(list) ? list : []).filter((s) => String(s.chatId) === String(appState.openId));
 	if (schedCountEl) schedCountEl.textContent = mine.length ? ` (${mine.length})` : "";
 	if (mine.length === 0) {
 		const p = document.createElement("p");
@@ -3956,13 +3772,10 @@ document.getElementById("schedform").onsubmit = (e) => {
 		}
 	}
 	formStatus(schedMsg, "Adding…", "info");
-	void wsRequester.request({ type: "schedule.add", content, timing, chatId: openId }).catch(() => {});
+	void wsRequester.request({ type: "schedule.add", content, timing, chatId: appState.openId }).catch(() => {});
 	formStatus(schedMsg, "");
 	schedText.value = "";
 };
-const gitRemoteForm = document.getElementById("gitremote");
-const gitRemoteInput = document.getElementById("gitremoteurl");
-const gitRemoteMsg = document.getElementById("gitremotemsg");
 gitRemoteForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(gitRemoteMsg, "Saving…", "info");
@@ -3971,14 +3784,9 @@ gitRemoteForm.onsubmit = (e) => {
 };
 // Voice server addresses (GUI settings; AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL, are only
 // the defaults). The server answers with settings and voice status.
-const ttsUrlInput = document.getElementById("ttsurl");
-const sttUrlInput = document.getElementById("stturl");
-const ttsEmotionSelect = document.getElementById("ttsEmotion");
-const audioUrlMsg = document.getElementById("audiomsg2");
-let audioSaving = false;
 document.getElementById("audioform").onsubmit = (e) => {
 	e.preventDefault();
-	audioSaving = true;
+	appState.audioSaving = true;
 	formStatus(audioUrlMsg, "Saving…", "info");
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
@@ -3993,24 +3801,18 @@ document.getElementById("settings").onsubmit = (e) => {
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
-const keySource = document.getElementById("keysource");
-const keyInput = document.getElementById("keyinput");
-const keyMsg = document.getElementById("keymsg");
-const keyClear = document.getElementById("keyclear");
-let keyProvider = "anthropic";
-let keyProviders = {};
 function showKey(info, providers) {
 	// Server sends { type:"auth", anthropic, providers }. Older shape: only anthropic.
-	if (providers) keyProviders = providers;
-	const currentInfo = providers?.[keyProvider] ?? info;
+	if (providers) appState.keyProviders = providers;
+	const currentInfo = providers?.[appState.keyProvider] ?? info;
 	const label = { browser: `entered in browser (${currentInfo.hint ?? ""})`, secret: "Docker secret", none: "none set" }[currentInfo.source] ?? currentInfo.source;
 	keySource.textContent = label;
 	keyClear.disabled = currentInfo.source !== "browser";
 	formStatus(keyMsg, "");
 	const sel = document.getElementById("keyprovider");
 	if (sel) {
-		sel.value = keyProvider;
-		sel.onchange = () => { keyProvider = sel.value; keyInput.placeholder = { anthropic: "sk-ant-…", openai: "sk-…", meta: "Meta API key…" }[keyProvider] ?? "API key…"; showKey(currentInfo, keyProviders); };
+		sel.value = appState.keyProvider;
+		sel.onchange = () => { appState.keyProvider = sel.value; keyInput.placeholder = { anthropic: "sk-ant-…", openai: "sk-…", meta: "Meta API key…" }[appState.keyProvider] ?? "API key…"; showKey(currentInfo, appState.keyProviders); };
 	}
 }
 document.getElementById("keyform").onsubmit = (e) => {
@@ -4018,25 +3820,17 @@ document.getElementById("keyform").onsubmit = (e) => {
 	const key = keyInput.value.trim();
 	if (!key) return formStatus(keyMsg, "Enter a key first.", "warn");
 	formStatus(keyMsg, "Saving…", "info");
-	void wsRequester.request({ type: "auth.set", key, provider: keyProvider }).catch(() => {});
+	void wsRequester.request({ type: "auth.set", key, provider: appState.keyProvider }).catch(() => {});
 	keyInput.value = "";
 };
 keyClear.onclick = async () => {
-	const provider = keyProvider;
+	const provider = appState.keyProvider;
 	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
 	void wsRequester.request({ type: "auth.clear", provider }).catch(() => {});
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
-const secretsList = document.getElementById("secretslist");
-const secretsForm = document.getElementById("secretsform");
 // ── Remote machines (SSH in the app) ─────────────────────────────────────────
-const portalMsg = document.getElementById("portalmsg");
-const portalStatusLine = document.getElementById("portalstatus");
-const portalHosts = document.getElementById("portalhosts");
-const portalAdd = document.getElementById("portaladd");
-const portalTestOut = document.getElementById("portaltestout");
-let portalScan = null;
 function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }
 document.getElementById("portalkeygen").onclick = async () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
@@ -4054,9 +3848,9 @@ document.getElementById("portalscanform").onsubmit = (e) => {
 };
 document.getElementById("portaladdform").onsubmit = (e) => {
 	e.preventDefault();
-	if (!portalScan) return;
+	if (!appState.portalScan) return;
 	portalSend({
-		type: "portal.host-add", scanId: portalScan.scanId,
+		type: "portal.host-add", scanId: appState.portalScan.scanId,
 		name: document.getElementById("portalname").value.trim(),
 		user: document.getElementById("portaluser").value.trim(),
 		confirmFingerprint: document.getElementById("portalconfirm").value.trim(),
@@ -4064,7 +3858,7 @@ document.getElementById("portaladdform").onsubmit = (e) => {
 };
 function showPortal(info) {
 	// Any portal reply means the last add/remove/keygen finished, so the pending scan is no longer valid.
-	portalScan = null;
+	appState.portalScan = null;
 	portalAdd.hidden = true;
 	const hasKey = info.keyPresent === true;
 	document.getElementById("portalpub").textContent = info.publicKey || "(no key yet)";
@@ -4110,18 +3904,13 @@ function showPortal(info) {
 	else formStatus(portalMsg, "");
 }
 function showPortalScan(scan) {
-	portalScan = scan;
+	appState.portalScan = scan;
 	portalAdd.hidden = false;
 	document.getElementById("portalscanresult").textContent =
 		`Host key of ${scan.host}${scan.port === 22 ? "" : ":" + scan.port} (${scan.keyType}): ${scan.fingerprint}. Compare with the server: run ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on it. Type the fingerprint below only if it matches.`;
 	document.getElementById("portalconfirm").value = "";
 	formStatus(portalMsg, "");
 }
-const secretsMsg = document.getElementById("secretsmsg");
-const secretsNote = document.getElementById("secretsnote");
-const grantList = document.getElementById("grantlist");
-const grantsBox = document.getElementById("grantsbox");
-const GRANT_SECRET = "github_repo_token";
 function renderGrants(info) {
 	grantList.replaceChildren();
 	const hasSecret = info.names.some((s) => s.name === GRANT_SECRET);
@@ -4184,13 +3973,9 @@ secretsForm.onsubmit = (e) => {
 };
 
 // MCP servers panel. Text is set with textContent only; server names and errors come from the server.
-const mcpList = document.getElementById("mcplist");
-const mcpErrors = document.getElementById("mcperrors");
-const mcpMsg = document.getElementById("mcpmsg");
-let mcpConfigs = {};
-let mcpEditing = null; // name of the server being edited, or null when adding
+ // name of the server being edited, or null when adding
 function setMcpEditing(name) {
-	mcpEditing = name;
+	appState.mcpEditing = name;
 	document.getElementById("mcpname").readOnly = !!name;
 	document.getElementById("mcpsubmit").textContent = name ? "Save changes" : "Add server";
 	document.getElementById("mcpcancel").hidden = !name;
@@ -4201,7 +3986,7 @@ function setMcpEditing(name) {
 }
 document.getElementById("mcpcancel").onclick = () => { setMcpEditing(null); formStatus(mcpMsg, ""); };
 function editMcp(name) {
-	const cfg = mcpConfigs[name] ?? {};
+	const cfg = appState.mcpConfigs[name] ?? {};
 	setMcpEditing(name);
 	document.getElementById("mcpname").value = name;
 	document.getElementById("mcptarget").value = cfg.url ?? cfg.command ?? "";
@@ -4211,7 +3996,7 @@ function editMcp(name) {
 	document.getElementById("mcptarget").focus();
 }
 function showMcp(info) {
-	mcpConfigs = info.configs ?? {};
+	appState.mcpConfigs = info.configs ?? {};
 	document.getElementById("mcpcount").textContent = info.servers.length ? `(${info.servers.length})` : "";
 	mcpList.replaceChildren();
 	for (const s of info.servers) {
@@ -4221,7 +4006,7 @@ function showMcp(info) {
 		const state = document.createElement("span");
 		state.className = "status-chip state-" + s.state;
 		state.textContent = s.state + (s.error ? `: ${s.error}` : "");
-		if (mcpConfigs[s.name]?.internet === true) text.textContent += "internet on · ";
+		if (appState.mcpConfigs[s.name]?.internet === true) text.textContent += "internet on · ";
 		// ssh-<host> entries follow the app's SSH host list, and built-in entries are managed here: neither can be edited or removed here.
 		const managed = s.kind === "ssh" || s.name === "portal";
 		const edit = document.createElement("button");
@@ -4258,16 +4043,16 @@ document.getElementById("mcpform").onsubmit = (e) => {
 	if (!name || !target) return formStatus(mcpMsg, "Enter a name and a URL or program.", "warn");
 	const isUrl = /^https?:\/\//.test(target);
 	// When editing, keep the other fields (headers, env, flags) and replace only the target and arguments.
-	const base = mcpEditing ? { ...(mcpConfigs[mcpEditing] ?? {}) } : {};
+	const base = appState.mcpEditing ? { ...(appState.mcpConfigs[appState.mcpEditing] ?? {}) } : {};
 	delete base.url; delete base.command; delete base.args; delete base.internet;
 	// Internet access applies to local programs only; it is stored per server in mcp.json.
 	const internet = document.getElementById("mcpinternet").checked && !isUrl;
 	const config = isUrl
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
-	formStatus(mcpMsg, mcpEditing ? "Saving…" : "Connecting…", "info");
-	void wsRequester.request({ type: mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(() => {});
-	if (mcpEditing) setMcpEditing(null);
+	formStatus(mcpMsg, appState.mcpEditing ? "Saving…" : "Connecting…", "info");
+	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(() => {});
+	if (appState.mcpEditing) setMcpEditing(null);
 	else {
 		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
 		document.getElementById("mcpinternet").checked = false;

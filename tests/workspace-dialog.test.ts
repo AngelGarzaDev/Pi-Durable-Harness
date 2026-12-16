@@ -8,6 +8,7 @@ const root = join(import.meta.dirname, "..");
 const html = readFileSync(join(root, "public/index.html"), "utf8");
 const css = readFileSync(join(root, "public/app.css"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
+const stateJs = readFileSync(join(root, "public/state.js"), "utf8"); // PR7-3: DOM decls moved to state.js
 
 // The Folders panel segment (Card 6C replaced the standalone #wsdlg dialog): from the folders
 // panel section to the about panel that follows it.
@@ -62,7 +63,8 @@ test("each control sits in its own section", () => {
 });
 
 test("pushes without asking: the checkbox loads from and saves to the folder config", () => {
-	assert.match(js, /wsPushAllow\s*=\s*document\.getElementById\("wspushallow"\)/);
+		// PR7-3 flip: declaration moved app.js -> state.js.
+	assert.match(stateJs, /wsPushAllow\s*=\s*document\.getElementById\("wspushallow"\)/);
 	assert.match(js, /wsPushAllow\.checked = cfg\.pushWithoutAsking === true/);
 	assert.match(js, /pushWithoutAsking: wsPushAllow\.checked/);
 	assert.match(panel, /Pushes without asking: every chat in this folder may push non-main branches without asking/);
@@ -72,7 +74,8 @@ test("codemode: the checkbox loads from and saves to the folder config, beside p
 	assert.equal([...html.matchAll(/id="wscodemode"/g)].length, 1, 'id="wscodemode" appears exactly once');
 	assert.ok(panel.indexOf('id="wspushallow"') < panel.indexOf('id="wscodemode"'), "#wscodemode sits immediately beside #wspushallow in Tools and access");
 	assert.doesNotMatch(panel.slice(panel.indexOf('id="wspushallow"'), panel.indexOf('id="wscodemode"')), /id="(?!wspushallow")/, "no other control sits between #wspushallow and #wscodemode");
-	assert.match(js, /wsCodemode\s*=\s*document\.getElementById\("wscodemode"\)/);
+		// PR7-3 flip: declaration moved app.js -> state.js.
+	assert.match(stateJs, /wsCodemode\s*=\s*document\.getElementById\("wscodemode"\)/);
 	assert.match(js, /wsCodemode\.checked = cfg\.codemode === true/);
 	assert.match(js, /codemode: wsCodemode\.checked/);
 	assert.match(panel, /Codemode: chats in this folder are offered only the codemode funnel/);

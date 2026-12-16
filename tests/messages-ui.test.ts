@@ -10,6 +10,7 @@ const root = join(import.meta.dirname, "..");
 const html = readFileSync(join(root, "public/index.html"), "utf8");
 const css = readFileSync(join(root, "public/app.css"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
+const stateJs = readFileSync(join(root, "public/state.js"), "utf8");
 
 const IDS = [
 	"newmsg", "unlockmsg", "settings-msg", "audiomsg2", "voicemsg", "keymsg", "gitremotemsg",
@@ -84,7 +85,8 @@ test("app.js writes the 17 spans only through formStatus", () => {
 });
 
 test("pending form-status texts are tracked and cleared on a generic error", () => {
-	assert.ok(js.includes("const pendingFormStatusEls = new Set();"), "pending form-status spans are tracked in a Set");
+	// PR7-3 flip: the Set declaration moved app.js -> state.js.
+	assert.ok(stateJs.includes("const pendingFormStatusEls = new Set();"), "pending form-status spans are tracked in a Set (state.js)");
 	const formStatusStart = js.indexOf('function formStatus(target, text, tone = "info")');
 	const clearStart = js.indexOf("function clearPendingFormStatuses()");
 	assert.ok(formStatusStart >= 0 && clearStart > formStatusStart, "formStatus is defined before clearPendingFormStatuses");
@@ -137,7 +139,8 @@ test("messages-ui PR3-4: the result kind branch routes push, answer and api-key 
 });
 
 test("messages-ui PR3-4: voice error routing accepts result replies (stt/tts/audio/retired)", () => {
-	for (const flag of ["retiredTtsGen !== null && retiredTtsGen === ttsGen", "sttPending", "ttsPending", "ttsLate && !ttsPending", "audioSaving"]) {
+	// PR7-3 flip: voice lets are appState.* now (bare single-name flags still match as substrings).
+	for (const flag of ["appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen", "appState.sttPending", "appState.ttsPending", "appState.ttsLate && !appState.ttsPending", "appState.audioSaving"]) {
 		assert.ok(js.includes(`(msg.type === "result" || msg.type === "error") && ${flag}`), "result accepted for " + flag);
 	}
 });
@@ -150,7 +153,8 @@ test("messages-ui PR3-4: deleted result-family consumer types are gone from app.
 
 test("messages-ui PR3-5: app.js builds the ws-request requester on the shared id generator", () => {
 	assert.ok(js.includes('from "./ws-request.js"'), "app.js imports the requester module");
-	assert.ok(js.includes("createWsRequester((data) => ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator");
+	// PR7-3 flip: ws is appState.ws now.
+	assert.ok(js.includes("createWsRequester((data) => appState.ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator");
 	assert.ok(js.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester");
 });
 

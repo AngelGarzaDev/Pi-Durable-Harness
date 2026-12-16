@@ -57,7 +57,7 @@ test("wiring: server confines by the effective folder, creates its folder on app
 	assert.match(bootstrap, /delete chatFolders\[id\]/, "deleting a chat drops only its folder-map entry");
 	assert.match(server, /cwd: folderPath\(folder\)/, "chats run in their effective folder");
 	const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
-	assert.match(app, /groupByFolder\(lastChats, mainChatId\)/, "sidebar ordering knows the main chat");
+	assert.match(app, /groupByFolder\(appState.lastChats, appState.mainChatId\)/, "sidebar ordering knows the main chat");
 	assert.match(app, /" chat-main"/, "main chat row gets the muted class");
 	const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 	const css = await readFile(new URL("../public/app.css", import.meta.url), "utf8");

@@ -184,7 +184,8 @@ test("protocol F3b: every ServerMessage discriminant has a producer in src/serve
 // a consumer. (Other .type === "..." comparisons in app.js are content-block checks, not msg.type.)
 const consumerStart = appBrowser.indexOf("function handleMessage(e)");
 assert.ok(consumerStart >= 0, "public/app.js must define handleMessage(e)");
-const consumerEnd = appBrowser.indexOf("\nconst input = ", consumerStart);
+// PR7-3 flip: const input moved app.js -> state.js; slice now ends at the next top-level declaration (growInput).
+const consumerEnd = appBrowser.indexOf("\nfunction growInput()", consumerStart);
 assert.ok(consumerEnd > consumerStart, "public/app.js handleMessage must end before the input wiring");
 const consumerBlock = appBrowser.slice(consumerStart, consumerEnd);
 const consumerDiscriminants = [...consumerBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]);

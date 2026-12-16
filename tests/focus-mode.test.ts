@@ -61,9 +61,9 @@ test("wiring: app.js toggles and restores focus mode, the exit dot follows the a
 	assert.match(js, /from "\.\/views\/focus-view\.js"/);
 	assert.match(js, /classList\.toggle\("focus-mode", on\)/);
 	assert.match(js, /localStorage\.setItem\(FOCUS_KEY, on \? "1" : "0"\)/, "the choice is saved in this browser only");
-	assert.match(js, /applyFocusMode\(savedFocusMode, false\)/, "a saved focus mode is restored on load");
+	assert.match(js, /applyFocusMode\(appState.savedFocusMode, false\)/, "a saved focus mode is restored on load");
 	assert.match(js, /e\.key === "\." && e\.ctrlKey/, "Ctrl+. toggles from anywhere (except an open dialog)");
-	assert.match(js, /backgroundWaitingCount\(attentionById, openId\)/);
+	assert.match(js, /backgroundWaitingCount\(appState.attentionById, appState.openId\)/);
 	assert.match(js, /updateFocusDot\(\);/, "renderChats refreshes the exit button's waiting dot");
 	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	assert.match(html, /id="focusbtn"/);

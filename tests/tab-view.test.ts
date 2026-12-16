@@ -249,18 +249,21 @@ test("tab-view.js is served (PUBLIC_FILES) and stays a pure, DOM-free module", (
 test("app.js wires the tab indicator: import, one-time base title, map hooks before early returns, view overlay", () => {
 	const root = join(import.meta.dirname, "..");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	const stateJs = readFileSync(join(root, "public", "state.js"), "utf8");
 
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
 	assert.match(app, /import \{ tabActivityState, tabTitle, iconHref \} from "\.\/views\/tab-view\.js";/, "app.js imports the tab helpers");
 	assert.equal(
-		(app.match(/const BASE_TITLE = document\.title\.trim\(\) \|\| "Pi Durable";/g) ?? []).length,
+		(stateJs.match(/const BASE_TITLE = document\.title\.trim\(\) \|\| "Pi Durable";/g) ?? []).length,
 		1,
 		"BASE_TITLE is captured from the static title exactly once",
 	);
-	const titleElIdx = app.indexOf('const titleEl = document.getElementById("title");');
-	const baseIdx = app.indexOf('const BASE_TITLE = document.title.trim() || "Pi Durable";');
-	assert.ok(titleElIdx > -1 && baseIdx > titleElIdx && baseIdx < app.indexOf("const crumbEl"), "BASE_TITLE is captured right at titleEl");
-	assert.match(app, /let tabOpenWorking;\nlet tabOpenEntry;/, "view overlays start undefined (no view yet)");
+	// PR7-3 flip (same-strength): titleEl/BASE_TITLE/crumbEl decls moved app.js -> state.js (order preserved there).
+	const titleElIdx = stateJs.indexOf('const titleEl = document.getElementById("title");');
+	const baseIdx = stateJs.indexOf('const BASE_TITLE = document.title.trim() || "Pi Durable";');
+	assert.ok(titleElIdx > -1 && baseIdx > titleElIdx && baseIdx < stateJs.indexOf("const crumbEl"), "BASE_TITLE is captured right at titleEl (state.js)");
+	// PR7-3 flip: overlay lets are appState entries in state.js now.
+	assert.match(stateJs, /tabOpenWorking: undefined,\n\ttabOpenEntry: undefined,/, "view overlays start undefined (no view yet)");
 
 	// updateTabIndicator is defined just before noteWorkingMap and called once immediately after.
 	const defIdx = app.indexOf("function updateTabIndicator() {");
@@ -272,25 +275,26 @@ test("app.js wires the tab indicator: import, one-time base title, map hooks bef
 	assert.doesNotMatch(app.slice(defEndIdx, noteWorkingIdx), /function /, "no other function wedged between updateTabIndicator and noteWorkingMap");
 
 	const body = app.slice(defIdx, defEndIdx);
-	assert.match(body, /tabActivityState\(\{[\s\S]*workingById,[\s\S]*attentionById,[\s\S]*openId,[\s\S]*openWorking: overlayForOpen \? tabOpenWorking : undefined,[\s\S]*openEntry: overlayForOpen \? tabOpenEntry : undefined,/);
+	// PR7-3 flip: lets are appState.* in the call now (same-strength).
+	assert.match(body, /tabActivityState\(\{[\s\S]*workingById: appState\.workingById,[\s\S]*attentionById: appState\.attentionById,[\s\S]*openId: appState\.openId,[\s\S]*openWorking: overlayForOpen \? appState\.tabOpenWorking : undefined,[\s\S]*openEntry: overlayForOpen \? appState\.tabOpenEntry : undefined,/);
 	assert.equal((body.match(/document\.title/g) ?? []).length, 1, "the indicator writes the title but never reads it back");
 	assert.match(body, /document\.title = tabTitle\(state, BASE_TITLE\);/);
 	assert.match(body, /document\.querySelector\('link\[rel="icon"\]'\)/, "existing favicon link is found");
 	assert.match(body, /document\.createElement\("link"\)/, "favicon link is created when missing");
-	assert.match(body, /tabIconEl\.rel = "icon";/);
-	assert.match(body, /tabIconEl\.type = "image\/svg\+xml";/);
-	assert.match(body, /document\.head\.appendChild\(tabIconEl\);/);
-	assert.match(body, /if \(href !== tabIconHref\) \{\s*tabIconHref = href;\s*tabIconEl\.href = href;\s*\}/, "href is assigned only when it changes");
+	assert.match(body, /appState.tabIconEl\.rel = "icon";/);
+	assert.match(body, /appState.tabIconEl\.type = "image\/svg\+xml";/);
+	assert.match(body, /document\.head\.appendChild\(appState\.tabIconEl\);/); // PR7-3 flip: tabIconEl is appState.* now
+	assert.match(body, /if \(href !== appState.tabIconHref\) \{\s*appState.tabIconHref = href;\s*appState.tabIconEl\.href = href;\s*\}/, "href is assigned only when it changes");
 	assert.doesNotMatch(body, /\.remove\(|removeChild/, "idle sets the idle SVG; the link is never removed");
 
 	// noteWorkingMap refreshes the tab right after adopting the new working map.
-	assert.match(app, /workingById = nextById \?\? \{\};\n\tupdateTabIndicator\(\);/, "noteWorkingMap updates after workingById assignment");
+	assert.match(app, /appState.workingById = nextById \?\? \{\};\n\tupdateTabIndicator\(\);/, "noteWorkingMap updates after appState.workingById assignment");
 
 	// noteAttentionMap refreshes immediately after adopting the attention map, before its early returns.
 	assert.match(
 		app,
-		/attentionById = next && typeof next === "object" && !Array\.isArray\(next\) \? next : \{\};\n\tupdateTabIndicator\(\);/,
-		"noteAttentionMap updates right after attentionById assignment",
+		/appState.attentionById = next && typeof next === "object" && !Array\.isArray\(next\) \? next : \{\};\n\tupdateTabIndicator\(\);/,
+		"noteAttentionMap updates right after appState.attentionById assignment",
 	);
 	const attFnIdx = app.indexOf("function noteAttentionMap(");
 	const attCallIdx = app.indexOf("updateTabIndicator();", attFnIdx);
@@ -302,20 +306,20 @@ test("app.js wires the tab indicator: import, one-time base title, map hooks bef
 	// the PREVIOUS open chat's map entries on every switch).
 	assert.doesNotMatch(app, /showWorking\(msg\.working\);\n\t\ttabOpenWorking/, "working overlay is not set early/non-atomically beside showWorking");
 	const viewIdx = app.indexOf('if (msg.type === "view")');
-	const lastPushesIdx = app.indexOf("lastPushes = msg.pushes", viewIdx);
-	const overlayIdx = app.indexOf("tabOpenConvId = msg.conversationId;", viewIdx);
-	const workingOverlayIdx = app.indexOf("tabOpenWorking = msg.working ?? null;", viewIdx);
-	const entryOverlayIdx = app.indexOf("tabOpenEntry = { questions: lastQuestions, pushes: lastPushes };", viewIdx);
+	const lastPushesIdx = app.indexOf("appState.lastPushes = msg.pushes", viewIdx);
+	const overlayIdx = app.indexOf("appState.tabOpenConvId = msg.conversationId;", viewIdx);
+	const workingOverlayIdx = app.indexOf("appState.tabOpenWorking = msg.working ?? null;", viewIdx);
+	const entryOverlayIdx = app.indexOf("appState.tabOpenEntry = { questions: appState.lastQuestions, pushes: appState.lastPushes };", viewIdx);
 	const viewCallIdx = app.indexOf("updateTabIndicator();", entryOverlayIdx);
-	assert.ok(viewIdx > -1 && lastPushesIdx > viewIdx && overlayIdx > lastPushesIdx && workingOverlayIdx > overlayIdx && entryOverlayIdx > workingOverlayIdx && viewCallIdx > entryOverlayIdx, "both overlays are tagged/set together and applied after lastPushes");
+	assert.ok(viewIdx > -1 && lastPushesIdx > viewIdx && overlayIdx > lastPushesIdx && workingOverlayIdx > overlayIdx && entryOverlayIdx > workingOverlayIdx && viewCallIdx > entryOverlayIdx, "both overlays are tagged/set together and applied after appState.lastPushes");
 	assert.ok(viewCallIdx < app.indexOf('else if (msg.type === "result" && msg.kind)', viewIdx), "the view-handler update stays inside the view branch");
-	assert.match(body, /const overlayForOpen = tabOpenConvId !== null && openId !== null && String\(tabOpenConvId\) === String\(openId\);/, "overlay applies only while its conversation is the open chat");
-	assert.match(body, /openWorking: overlayForOpen \? tabOpenWorking : undefined,/, "working overlay gated on overlayForOpen");
-	assert.match(body, /openEntry: overlayForOpen \? tabOpenEntry : undefined,/, "entry overlay gated on overlayForOpen");
+	assert.match(body, /const overlayForOpen = appState.tabOpenConvId !== null && appState.openId !== null && String\(appState.tabOpenConvId\) === String\(appState.openId\);/, "overlay applies only while its conversation is the open chat");
+	assert.match(body, /openWorking: overlayForOpen \? appState.tabOpenWorking : undefined,/, "working overlay gated on overlayForOpen");
+	assert.match(body, /openEntry: overlayForOpen \? appState.tabOpenEntry : undefined,/, "entry overlay gated on overlayForOpen");
 
 	// The open handler refreshes the tab right after openId changes, so a stored
 	// view-before-open overlay applies to the chat just opened (and never to the previous one).
-	assert.match(app, /\} else if \(msg\.type === "open"\) \{\n\t\topenId = msg\.conversationId;\n\t\tupdateTabIndicator\(\);/, "open handler updates the tab after openId assignment");
+	assert.match(app, /\} else if \(msg\.type === "open"\) \{\n\t\tappState.openId = msg\.conversationId;\n\t\tupdateTabIndicator\(\);/, "open handler updates the tab after appState.openId assignment");
 
 	assert.equal((app.match(/updateTabIndicator\(\);/g) ?? []).length, 5, "load, noteWorkingMap, noteAttentionMap, view handler, and open handler");
 });

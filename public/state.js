@@ -1,0 +1,280 @@
+// App state (Arch F PR7-3): DOM refs and constants exported verbatim from app.js, plus the mutable
+// appState container for what were top-level lets (importers cannot reassign imported bindings).
+// Initializers run in original declaration order; app.js imports these at module eval (module
+// scripts are deferred, so the DOM exists). Function-valued wiring consts stay in app.js.
+import { createBlockCache } from "./block-cache.js";
+import { LAST_CHAT_KEY, parseLastChatId } from "./last-chat.js";
+
+function readSavedLastChat() {
+	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
+}
+
+export const pageBuild = document.querySelector('meta[name="pdw-build"]')?.content ?? "";
+export const out = document.getElementById("transcript");
+export const status = document.getElementById("status");
+export const brandDot = document.getElementById("branddot");
+export const pendingFormStatusEls = new Set();
+export const titleEl = document.getElementById("title");
+export const BASE_TITLE = document.title.trim() || "Pi Durable";
+export const crumbEl = document.getElementById("crumb");
+export const panelEl = document.getElementById("chatpanel");
+export const panelBtn = document.getElementById("chatpanelbtn");
+export const panelCloseBtn = document.getElementById("chatpanelclose");
+export const phoneMq = window.matchMedia("(max-width: 760px)");
+export const chatsBtn = document.getElementById("chatsbtn");
+export const chatsClose = document.getElementById("chatsclose");
+export const tabButtons = [...document.querySelectorAll("[data-chattab]")];
+export const tabSections = [...document.querySelectorAll("[data-chatpanel]")];
+export const folderNoteEl = document.getElementById("foldernote");
+export const openFolderBtn = document.getElementById("openfoldersettings");
+export const schedCountEl = document.getElementById("schedcount");
+export const modelChipEl = document.getElementById("modelchip");
+export const ctxRingEl = document.getElementById("ctxring");
+export const ringFillEl = document.getElementById("ringfill");
+export const ctxPctEl = document.getElementById("ctxpcttext");
+export const usageListEl = document.getElementById("usagelist");
+export const workingElapsedEl = document.getElementById("workingelapsed");
+export const branchBtn = document.getElementById("branchchat");
+export const deleteBtn = document.getElementById("deletechat");
+export const chatList = document.getElementById("chatlist");
+export const chatSearch = document.getElementById("chatsearch");
+export const sideVersion = document.getElementById("sideversion");
+export const railBtn = document.getElementById("railbtn");
+export const railNew = document.getElementById("railnew");
+export const wsFolderNav = document.getElementById("wsfoldernav");
+export const wsFolderBody = document.getElementById("wsfolderbody");
+export const wsFolderEmpty = document.getElementById("wsfolderempty");
+export const dismissedNoticeKeys = new Set();
+export const answered = new Set();
+export const notifiedKeys = new Set();
+export const questionsEl = document.getElementById("questions");
+export const pushesEl = document.getElementById("pushes");
+export const dockEl = document.getElementById("dock");
+export const dockheadEl = document.getElementById("dockhead");
+export const dockAnnounceEl = document.getElementById("dockannounce");
+export const announcedDockKeys = new Set();
+export const queuedEl = document.getElementById("queued");
+export const subagentsEl = document.getElementById("subagents");
+export const subagentBannerEl = document.getElementById("subagentbanner");
+export const subagentBannerTextEl = document.getElementById("subagentbannertext");
+export const decided = new Set();
+export const openTools = new Set();
+export const runOpen = new Set();
+export const blockCache = createBlockCache();
+export const collapsedKey = "pdw-collapsed-folders";
+export const expandedKey = "pdw-expanded-folders";
+export const chatsEl = document.getElementById("chats");
+export const splitEl = document.getElementById("chatsplit");
+export const unreadKey = "pdw-unread-chats";
+export const debugMetricsBox = document.getElementById("debugmetrics");
+export const debugMetricsOut = document.getElementById("debugmetricsout");
+export const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };
+export const input = document.getElementById("msg");
+export const focusBtn = document.getElementById("focusbtn");
+export const focusExit = document.getElementById("focusexit");
+export const focusDot = document.getElementById("focusdot");
+export const convoBtn = document.getElementById("convo");
+export const audioMsg = document.getElementById("audiomsg");
+export const MIC_MAX_MS = 60000;
+export const CONVO_ADVANCE_DELAY_MS = 400;
+export const CONVO_THINKING_GRACE_MS = 3000;
+export const SPEAK_TIMEOUT_MS = 390_000;
+export const SPEECH_CHUNK_CHARS = 1000;
+export const SPEECH_CACHE_MAX_CHUNKS = 20;
+export const SPEECH_CACHE_MAX_BYTES = 10 * 1024 * 1024;
+export const notifyBox = document.getElementById("notify");
+export const notifyBar = document.getElementById("notifybar");
+export const notifyAllow = document.getElementById("notifyallow");
+export const notifyNotNow = document.getElementById("notifynotnow");
+export const MAX_FOLDER_BYTES = 2 * 1024 * 1024 * 1024;
+export const attachMenu = document.getElementById("attachmenu");
+export const wsUploadMsg = document.getElementById("wsuploadmsg");
+export const newFolder = document.getElementById("newfolder");
+export const newMsg = document.getElementById("newmsg");
+export const reviewBox = document.getElementById("review");
+export const reviewerSelect = document.getElementById("reviewer");
+export const chatModelSelect = document.getElementById("chatmodel");
+export const PROVIDER_LABELS = { anthropic: "Anthropic", openai: "OpenAI", meta: "Meta (Muse)" };
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+export const keepBox = document.getElementById("keepgoing");
+export const keepMax = document.getElementById("keepmax");
+export const bcBox = document.getElementById("billioncontext");
+export const delegatesBox = document.getElementById("delegates");
+export const thinkingChat = document.getElementById("thinkingchat");
+export const modelSelect = document.getElementById("model");
+export const limitInput = document.getElementById("limit");
+export const maxTurnsInput = document.getElementById("maxturns");
+export const maxSubagentsInput = document.getElementById("maxsubagents");
+export const settingsMsg = document.getElementById("settings-msg");
+export const globalDlg = document.getElementById("globaldlg");
+export const unlockBar = document.getElementById("unlockbar");
+export const unlockState = document.getElementById("unlockstate");
+export const unlockForm = document.getElementById("unlockform");
+export const unlockTokenInput = document.getElementById("unlocktoken");
+export const unlockMsg = document.getElementById("unlockmsg");
+export const unlockChip = document.getElementById("unlockchip");
+export const settingsNav = document.querySelectorAll(".settings-nav button[data-section]");
+export const gatedSettingsSections = new Set(["voice", "ai", "git", "machines", "mcp", "secrets", "folders"]);
+export const voiceKeys = document.getElementById("voicekeys");
+export const voiceForm = document.getElementById("voicekeyform");
+export const voiceLabel = document.getElementById("voicelabel");
+export const voiceMsg = document.getElementById("voicemsg");
+export const voiceNew = document.getElementById("voicenew");
+export const voiceKey = document.getElementById("voicekey");
+export const wsTitle = document.getElementById("wstitle");
+export const wsModel = document.getElementById("wsmodel");
+export const wsThinking = document.getElementById("wsthinking");
+export const wsLimit = document.getElementById("wslimit");
+export const wsMaxTurns = document.getElementById("wsmaxturns");
+export const wsMcp = document.getElementById("wsmcp");
+export const wsCfgMsg = document.getElementById("wscfgmsg");
+export const wsVoice = document.getElementById("wsvoice");
+export const wsScope = document.getElementById("wsscope");
+export const wsInternet = document.getElementById("wsinternet");
+export const wsPushAllow = document.getElementById("wspushallow");
+export const wsCodemode = document.getElementById("wscodemode");
+export const wsAgents = document.getElementById("wsagents");
+export const wsAgentsMsg = document.getElementById("wsagentsmsg");
+export const wsAgentsCount = document.getElementById("wsagentscount");
+export const wsDeleteMsg = document.getElementById("wsdeletemsg");
+export const wsDeleteHint = document.getElementById("wsdeletehint");
+export const wsRenameMsg = document.getElementById("wsrenamemsg");
+export const wsRenameHint = document.getElementById("wsrenamehint");
+export const wsNewName = document.getElementById("wsnewname");
+export const wsFooter = document.getElementById("wsfooter");
+export const wsDiscard = document.getElementById("wsdiscard");
+export const thinkingSelect = document.getElementById("thinking");
+export const instrText = document.getElementById("instrtext");
+export const instrMsg = document.getElementById("instrmsg");
+export const schedText = document.getElementById("schedtext");
+export const schedKind = document.getElementById("schedkind");
+export const schedMsg = document.getElementById("schedmsg");
+export const schedList = document.getElementById("schedlist");
+export const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const gitRemoteForm = document.getElementById("gitremote");
+export const gitRemoteInput = document.getElementById("gitremoteurl");
+export const gitRemoteMsg = document.getElementById("gitremotemsg");
+export const ttsUrlInput = document.getElementById("ttsurl");
+export const sttUrlInput = document.getElementById("stturl");
+export const ttsEmotionSelect = document.getElementById("ttsEmotion");
+export const audioUrlMsg = document.getElementById("audiomsg2");
+export const keySource = document.getElementById("keysource");
+export const keyInput = document.getElementById("keyinput");
+export const keyMsg = document.getElementById("keymsg");
+export const keyClear = document.getElementById("keyclear");
+export const secretsList = document.getElementById("secretslist");
+export const secretsForm = document.getElementById("secretsform");
+export const portalMsg = document.getElementById("portalmsg");
+export const portalStatusLine = document.getElementById("portalstatus");
+export const portalHosts = document.getElementById("portalhosts");
+export const portalAdd = document.getElementById("portaladd");
+export const portalTestOut = document.getElementById("portaltestout");
+export const secretsMsg = document.getElementById("secretsmsg");
+export const secretsNote = document.getElementById("secretsnote");
+export const grantList = document.getElementById("grantlist");
+export const grantsBox = document.getElementById("grantsbox");
+export const GRANT_SECRET = "github_repo_token";
+export const mcpList = document.getElementById("mcplist");
+export const mcpErrors = document.getElementById("mcperrors");
+export const mcpMsg = document.getElementById("mcpmsg");
+
+export const appState = {
+	ws: undefined,
+	requestSeq: 0,
+	retryMs: 1000,
+	tabOpenWorking: undefined,
+	tabOpenEntry: undefined,
+	tabOpenConvId: null,
+	lastBranchEntryId: null,
+	viewConvId: null,
+	openFolder: "",
+	wsFolder: null,
+	lastGroups: [],
+	openId: null,
+	mainChatId: null,
+	pendingRestoreId: readSavedLastChat(),
+	restorePending: pendingRestoreId !== null,
+	shownNoticeKey: null,
+	shownNoticeKind: null,
+	shownNoticeConversationId: null,
+	noticeTimer: null,
+	workingSince: null,
+	workingTimer: null,
+	lastWorkingDetail: null,
+	lastWorkingBusy: false,
+	workingDetailOpen: false,
+	lastQuestions: [],
+	liveQuestions: [],
+	lastQueued: [],
+	subagentParentId: null,
+	lastPushes: [],
+	follow: true,
+	lastTop: 0,
+	blockCacheConversationId: null,
+	collapsed: new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]")),
+	expanded: new Set(JSON.parse(localStorage.getItem(expandedKey) ?? "[]")),
+	railOn: false,
+	lastChats: [],
+	lastGranted: [],
+	lastPinned: [],
+	workingById: {},
+	attentionById: {},
+	failedById: {},
+	attentionOpenId: null,
+	deniedNotifyStatusSig: "",
+	unsupportedNotifyStatusSig: "",
+	dedupeNotifyStatusSig: "",
+	unreadById: {},
+	tabIconEl: null,
+	tabIconHref: "",
+	debugMetricsOn: false,
+	focusMode: false,
+	savedFocusMode: false,
+	sttPending: false,
+	ttsTimer: null,
+	ttsGen: 0,
+	ttsPending: false,
+	pendingText: null,
+	pendingSpeechTag: "",
+	ttsLate: false,
+	retiredTtsGen: null,
+	deferredAutoText: null,
+	speechSeqGen: 0,
+	speechSeqState: null,
+	deadSpeechChunks: null,
+	pendingBlockedPlay: null,
+	gestureResumeArmed: false,
+	micStop: null,
+	convoOn: false,
+	convoPhase: "off",
+	convoGen: 0,
+	convoStarting: false,
+	discardNextClip: false,
+	convoAdvanceTimer: null,
+	pendingAutoText: null,
+	convoThinkingGraceTimer: null,
+	convoSettledSeq: -1,
+	autoRead: { baseline: undefined },
+	audioEl: null,
+	audioUrl: null,
+	playSeq: 0,
+	cachedSpeech: null,
+	cachedSpeechKey: "",
+	replyEl: null,
+	silentUrl: null,
+	notifyPromptDismissed: false,
+	uploadCancelled: false,
+	savedRail: false,
+	lastChatModel: null,
+	unlockUntil: 0,
+	unlockWasOpen: false,
+	wsMcpNames: [],
+	wsFormSnapshot: null,
+	current: null,
+	audioSaving: false,
+	keyProvider: "anthropic",
+	keyProviders: {},
+	portalScan: null,
+	mcpConfigs: {},
+	mcpEditing: null,
+};

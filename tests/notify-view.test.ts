@@ -97,7 +97,7 @@ test("the wiring exists: opt-in checkbox, view-handler call, click-to-open, serv
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
 	assert.match(app, /views\/notify-view\.js/, "app.js imports the helper");
-	assert.match(app, /notifyPending\(lastQuestions, lastPushes/, "the view handler checks for new pending items");
+	assert.match(app, /notifyPending\(appState.lastQuestions, appState.lastPushes/, "the view handler checks for new pending items");
 	assert.match(app, /new Notification\(/, "notifications are actually shown");
 	assert.match(app, /pdw\.notify/, "the pref is localStorage-only");
 	assert.match(app, /requestPermission\(\)/, "permission is requested from the toggle gesture");

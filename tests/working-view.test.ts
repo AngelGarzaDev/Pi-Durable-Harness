@@ -67,7 +67,7 @@ test("folderHasWorking flags a group with any working chat (SWI folder dot)", ()
 	assert.equal(folderHasWorking(null, { "2": "Working…" }), false);
 });
 
-test("folderWorkingChats finds a working chat in a real groupByFolder group (collapsed-folder dot regression)", () => {
+test("folderWorkingChats finds a working chat in a real groupByFolder group (appState.collapsed-folder dot regression)", () => {
 	// groupByFolder carries [chat, isChild] pairs; the old folder-dot filter read .id off the pair
 	// (undefined) and found nothing, so a collapsed folder showed no activity indicator.
 	const chats = [
@@ -89,7 +89,7 @@ test("folderWorkingChats finds a working chat in a real groupByFolder group (col
 test("the sidebar renders the working marker and handles chats-working flips (SWI)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
-	assert.match(app, /workingLabelFor\(workingById, c\.id\)/, "chat rows read the working map");
+	assert.match(app, /workingLabelFor\(appState.workingById, c\.id\)/, "chat rows read the working map");
 	assert.match(app, /chat-working-dot/, "a working row gets the spinner dot");
 	assert.match(app, /folder-working-spinner/, "a folder with a working chat gets the single spinning header indicator");
 	assert.match(app, /folder-attention-dot/, "a folder with a chat waiting for input gets the blinking header dot");
@@ -144,17 +144,17 @@ test("folderActivityState aggregates one folder state: attention beats working, 
 test("the folder header shows ONE aggregated indicator right of the folder name (FSPIN1)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
-	assert.match(app, /const workingChats = folderWorkingChats\(group\.chats, workingById\)/, "folder working chats come from the pair-aware helper");
-	assert.match(app, /const waitingChats = folderAttentionChats\(group\.chats, attentionById\)/, "folder waiting chats come from the pair-aware helper (open chat included)");
-	assert.match(app, /const activityState = folderActivityState\(group\.chats, workingById, attentionById\)/, "one aggregated state drives the header indicator");
-	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
+	assert.match(app, /const workingChats = folderWorkingChats\(group\.chats, appState.workingById\)/, "folder working chats come from the pair-aware helper");
+	assert.match(app, /const waitingChats = folderAttentionChats\(group\.chats, appState.attentionById\)/, "folder waiting chats come from the pair-aware helper (open chat included)");
+	assert.match(app, /const activityState = folderActivityState\(group\.chats, appState.workingById, appState.attentionById\)/, "one aggregated state drives the header indicator");
+	assert.doesNotMatch(app, /group\.chats\.filter\(\(c\) => workingLabelFor\(appState.workingById, c\.id\)\)/, "the old filter read .id off [chat, child] pairs and never matched");
 	assert.doesNotMatch(app, /for \(const c of workingChats\)/, "no per-chat folder dots anymore (FOLD1 loop gone)");
 	assert.doesNotMatch(app, /folder-working-dot/, "old per-chat pulsing dot class is gone from app.js");
 	assert.match(app, /dot\.className = "folder-working-spinner"/, "a working folder gets the spinning ring");
 	assert.match(app, /dot\.className = "folder-attention-dot"/, "a folder waiting on input gets the blinking dot");
-	assert.match(app, /isCollapsed && activityState === "attention"/, "the folder attention dot only renders when the folder is collapsed");
-	assert.match(app, /isCollapsed && activityState === "working"/, "the folder spinning ring only renders when the folder is collapsed");
-	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("lastGranted.includes"), "indicator renders right after the folder name, before the grant badge");
+	assert.match(app, /isCollapsed && activityState === "attention"/, "the folder attention dot only renders when the folder is appState.collapsed");
+	assert.match(app, /isCollapsed && activityState === "working"/, "the folder spinning ring only renders when the folder is appState.collapsed");
+	assert.ok(app.indexOf("h.append(fname)") > -1 && app.indexOf("h.append(fname)") < app.indexOf("folder-attention-dot") && app.indexOf("folder-attention-dot") < app.indexOf("appState.lastGranted.includes"), "indicator renders right after the folder name, before the grant badge");
 	assert.doesNotMatch(app, /hasHiddenWorking/, "the old hidden-only single-dot gate stays gone");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	const css = readFileSync(join(dir, "app.css"), "utf8");
@@ -186,11 +186,12 @@ test("the sidebar renders a solid unread dot next to the chat name and clears it
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
 	assert.match(app, /chat-unread-dot/, "an unread chat row gets the solid dot");
-	assert.match(app, /else if \(unreadById\[String\(c\.id\)\] && c\.id !== openId\)/, "unread dot shows only when not working and not open");
+	assert.match(app, /else if \(appState.unreadById\[String\(c\.id\)\] && c\.id !== appState.openId\)/, "unread dot shows only when not working and not open");
 	assert.match(app, /noteWorkingMap\(workingByIdFromChats\(msg\.chats\)\)/, "chats messages feed flip detection");
 	assert.match(app, /noteWorkingMap\(msg\.working/, "chats-working flips feed flip detection");
-	assert.match(app, /delete unreadById\[String\(openId\)\]/, "opening a chat clears its unread dot");
-	assert.match(app, /pdw-unread-chats/, "unread state persists in localStorage");
+	assert.match(app, /delete appState.unreadById\[String\(appState.openId\)\]/, "opening a chat clears its unread dot");
+	// PR7-3 flip: unreadKey const moved app.js -> state.js.
+	assert.match(readFileSync(join(dir, "state.js"), "utf8"), /pdw-unread-chats/, "unread state persists in localStorage (state.js)");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	const css = readFileSync(join(dir, "app.css"), "utf8");
 	assert.match(css, /\.chat-unread-dot \{[^}]*flex: 0 0 auto[^}]*background: var\(--accent\)/, "unread dot is a solid filled flex item");
@@ -211,14 +212,14 @@ test("attentionLabelFor labels a pending question/push and ignores odd shapes (Q
 test("the sidebar blinks the solid dot for a chat awaiting the user, even the open one (QN1)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
-	assert.match(app, /attentionLabelFor\(attentionById, c\.id\)/, "row checks the attention map");
+	assert.match(app, /attentionLabelFor\(appState.attentionById, c\.id\)/, "row checks the attention map");
 	assert.match(app, /dot\.className = "chat-attention-dot"/, "awaiting chat gets the blinking dot");
-	assert.doesNotMatch(app, /if \(att && c\.id !== openId\)/, "the open (focused) waiting chat still blinks instead of falling through to the working spinner");
+	assert.doesNotMatch(app, /if \(att && c\.id !== appState.openId\)/, "the open (focused) waiting chat still blinks instead of falling through to the working spinner");
 	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-working-dot"), "blinking dot takes precedence over the working spinner");
 	assert.ok(app.indexOf("chat-attention-dot") < app.indexOf("chat-unread-dot"), "blinking dot takes precedence over the steady unread dot");
 	assert.match(app, /noteAttentionMap\(msg\.attention/, "both chats and chats-working feed the attention map");
 	assert.match(app, /isOpenChat: false/, "background-chat notifications are not suppressed by a focused tab");
-	assert.match(app, /attentionOpenId = openId/, "the open chat at the previous attention update is tracked (QN2)");
+	assert.match(app, /appState.attentionOpenId = appState.openId/, "the open chat at the previous attention update is tracked (QN2)");
 	assert.match(app, /String\(id\) === String\(wasOpenId\) \? \[\]/, "a chat that just stopped being open counts its pending items as newly appeared (QN2)");
 	assert.match(app, /notifyPromptNeeded/, "the permission-bar gate helper is consulted (QN3)");
 	assert.match(app, /maybeShowNotifyBar\(\)/, "a blocked background notification surfaces the permission bar (QN3)");
@@ -243,18 +244,18 @@ test("notification delivery failures surface and first-load titles resolve (QN6)
 	assert.match(app, /notification\.onerror/, "live alerts listen for post-creation delivery failure (QN6)");
 	assert.match(app, /console\.warn\("notification error:/, "onerror failures are surfaced, not swallowed (QN6)");
 	assert.match(app, /notifiedKeys\.delete\(n\.dedupeKey\)/, "a failed delivery releases its dedupe key so a later update can retry (QN6)");
-	assert.match(app, /notifyDeniedPendingSignature\(attentionById, openId\)/, "denied permission is reported for background pending chats (QN6)");
+	assert.match(app, /notifyDeniedPendingSignature\(appState.attentionById, appState.openId\)/, "denied permission is reported for background pending chats (QN6)");
 	assert.match(app, /blocked for this site/, "the denied toast tells the user to fix browser site settings (QN6)");
-	assert.ok(app.indexOf("lastChats = msg.chats") < app.indexOf("noteAttentionMap(msg.attention"), "the chats handler stores chat titles before handling attention, so first-load alerts use the chat name (QN6)");
+	assert.ok(app.indexOf("appState.lastChats = msg.chats") < app.indexOf("noteAttentionMap(msg.attention"), "the chats handler stores chat titles before handling attention, so first-load alerts use the chat name (QN6)");
 });
 
 test("the last silent notification gates are surfaced in a toast (QN7)", () => {
 	const dir = join(import.meta.dirname, "..", "public");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
-	assert.match(app, /backgroundPendingSignature\(attentionById, openId\)/, "unsupported-origin alerts are deduped by the background pending signature (QN7)");
+	assert.match(app, /backgroundPendingSignature\(appState.attentionById, appState.openId\)/, "unsupported-origin alerts are deduped by the background pending signature (QN7)");
 	assert.match(app, /not available on this origin/, "a missing Notification API (non-secure origin) is reported instead of staying silent (QN7)");
 	assert.match(app, /secure context \(HTTPS, or localhost\/127\.0\.0\.1\)/, "the unsupported toast names the origins that do get alerts (QN7)");
-	assert.match(app, /notifySuppressedByDedupeSignature\(\{ attention: attentionById, prev, wasOpenId, openId, alreadyNotified: notifiedKeys \}\)/, "dedupe-suppressed background items are detected from the pre-fire snapshot (QN7)");
+	assert.match(app, /notifySuppressedByDedupeSignature\(\{ attention: appState.attentionById, prev, wasOpenId, openId: appState.openId, alreadyNotified: notifiedKeys \}\)/, "dedupe-suppressed background items are detected from the pre-fire snapshot (QN7)");
 	assert.match(app, /already attempted this session, so no new alert was sent/, "the dedupe-suppressed toast explains why no alert arrived (QN7)");
 	assert.ok(
 		app.indexOf("notifySuppressedByDedupeSignature") < app.indexOf("fireNotifications(notificationsFor({", app.indexOf("function noteAttentionMap")),
@@ -309,7 +310,7 @@ test("the sidebar shows relative chat time and the red failed dot, below working
 	assert.match(app, /formatRelativeTime\(c\.updatedAt, Date\.now\(\)\)/, "chat rows render relative time from updatedAt");
 	assert.match(app, /className = "chat-time"/, "the time span carries the chat-time class");
 	assert.match(app, /time\.title = absTime/, "the time span title is the absolute date");
-	assert.match(app, /failedLabelFor\(failedById, c\.id\)/, "chat rows read the failed map");
+	assert.match(app, /failedLabelFor\(appState.failedById, c\.id\)/, "chat rows read the failed map");
 	assert.match(app, /chat-failed-dot/, "a failed chat row gets the red dot");
 	assert.match(app, /Last run failed/, "the failed dot is labelled");
 	assert.match(app, /noteFailedMap\(failedByIdFromChats\(msg\.chats\)\)/, "chats messages feed the failed map");
@@ -318,7 +319,7 @@ test("the sidebar shows relative chat time and the red failed dot, below working
 	assert.ok(app.indexOf("chat-working-dot") < app.indexOf("chat-failed-dot"), "working takes precedence over failed");
 	assert.ok(app.indexOf("chat-failed-dot") < app.indexOf("chat-unread-dot"), "failed takes precedence over unread");
 	// Rail rows use the same marker helper (trivial same-pattern branch).
-	assert.match(app, /failedLabelFor\(failedById, pair\[0\]\.id\)/, "rail rows read the failed map too");
+	assert.match(app, /failedLabelFor\(appState.failedById, pair\[0\]\.id\)/, "rail rows read the failed map too");
 	const css = readFileSync(join(dir, "app.css"), "utf8");
 	assert.match(css, /\.chat-time \{[^}]*color: var\(--muted\)/, "chat-time is muted");
 	assert.match(css, /\.chat-failed-dot \{[^}]*background: var\(--err\)/, "failed dot is red via --err");

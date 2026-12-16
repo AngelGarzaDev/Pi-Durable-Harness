@@ -52,13 +52,13 @@ test("app.js still makes folder rows draggable, and a drop keeps pin membership"
 	assert.match(js, /addEventListener\("drop"/);
 	// A drop saves the pinned folders plus the dragged one (pinned at its dropped rank), in order —
 	// not the whole visible order, which would pin every folder.
-	assert.match(js, /const order = visible\.filter\(\(f\) => f === dragged \|\| lastPinned\.includes\(f\)\)/);
+	assert.match(js, /const order = visible\.filter\(\(f\) => f === dragged \|\| appState.lastPinned\.includes\(f\)\)/);
 	assert.match(js, /type: "folder.order", folders: order/);
 });
 
 test("app.js takes the pinned list from the chats message and orders the sidebar with it", () => {
 	assert.match(js, /renderChats\(msg\.chats, msg\.granted, msg\.pinned\)/);
-	assert.match(js, /orderFolderGroups\(groupByFolder\(lastChats, mainChatId\), lastPinned\)/);
+	assert.match(js, /orderFolderGroups\(groupByFolder\(appState.lastChats, appState.mainChatId\), appState.lastPinned\)/);
 });
 
 test("the server accepts folder.pin, folder.move and folder.order and sends the pinned list", () => {

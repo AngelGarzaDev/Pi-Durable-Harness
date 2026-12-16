@@ -8,6 +8,7 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const html = readFileSync(join(root, "public/index.html"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
+const stateJs = readFileSync(join(root, "public/state.js"), "utf8"); // PR7-3: DOM decls moved to state.js
 
 // The text between <fieldset data-gated ...> and its </fieldset>, one per gated fieldset.
 function gatedBlocks(): string[] {
@@ -91,14 +92,15 @@ test("Card 4B: the header chip toggles the unlock bar, which starts hidden and i
 	const head = html.slice(html.indexOf('<div class="settings-head">'), html.indexOf('<p class="muted settings-intro">'));
 	assert.ok(head.includes('id="unlockchip"') && head.indexOf('id="unlockchip"') < head.indexOf('id="globalclose"'), "the chip sits in the Settings header, before Close");
 	for (const id of ["unlockbar", "unlockform", "unlocktoken", "unlockmsg"]) assert.match(html, new RegExp(`id="${id}"`), `#${id} is kept verbatim as the expanded form`);
-	assert.match(js, /const unlockChip = document\.getElementById\("unlockchip"\);/, "app.js wires the chip");
+		// PR7-3 flip: declaration moved app.js -> state.js.
+	assert.match(stateJs, /const unlockChip = document\.getElementById\("unlockchip"\);/, "state.js grabs the chip element app.js wires");
 	assert.match(js, /unlockChip\.onclick = \(\) => \{\s*unlockBar\.hidden = !unlockBar\.hidden;\s*unlockChip\.setAttribute\("aria-expanded", String\(!unlockBar\.hidden\)\);/, "the chip toggles the bar and syncs aria-expanded");
-	assert.match(js, /unlockChip\.textContent = open \? `Unlocked \$\{fmtLeft\(unlockUntil - Date\.now\(\)\)\}` : "Locked";/, "chip text: Locked, or Unlocked m:ss from the existing applyUnlock timer (no duplicate timer)");
+	assert.match(js, /unlockChip\.textContent = open \? `Unlocked \$\{fmtLeft\(appState.unlockUntil - Date\.now\(\)\)\}` : "Locked";/, "chip text: Locked, or Unlocked m:ss from the existing applyUnlock timer (no duplicate timer)");
 	assert.match(html, /<section id="unlockbar"[^>]*\bhidden>/, "#unlockbar starts hidden (collapsed until the chip or a gated section opens it)");
-	assert.match(js, /gatedSettingsSections = new Set\(\["voice", "ai", "git", "machines", "mcp", "secrets", "folders"\]\)/, "the gated set incl. folders (Card 6C: a pushes-without-asking change and folder delete need the token; unchanged by Card 4B)");
+	assert.match(stateJs, /gatedSettingsSections = new Set\(\["voice", "ai", "git", "machines", "mcp", "secrets", "folders"\]\)/, "the gated set incl. folders (Card 6C: a pushes-without-asking change and folder delete need the token; unchanged by Card 4B)"); // PR7-3 flip: decl in state.js
 	assert.match(js, /unlockBar\.hidden = !gatedSettingsSections\.has\(name\)/, "showSettingsSection still hides the bar on ungated sections (the chip itself stays visible)");
 	assert.match(js, /if \(msg\.reauth\) \{\s*unlockBar\.hidden = false;/, "a reauth error re-shows the bar");
-	assert.match(js, /settingsNav = document\.querySelectorAll\("\.settings-nav button\[data-section\]"\)/, "nav wiring must skip #logout so it cannot overwrite the Sign out handler");
+	assert.match(stateJs, /settingsNav = document\.querySelectorAll\("\.settings-nav button\[data-section\]"\)/, "nav wiring must skip #logout so it cannot overwrite the Sign out handler"); // PR7-3 flip: decl in state.js
 });
 
 test("PR8-2: settings-list row buttons carry btn classes, destructive ones are danger", () => {

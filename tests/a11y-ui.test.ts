@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
 const confirmJs = readFileSync(new URL("../public/views/confirm-view.js", import.meta.url), "utf8");
 
 const tagById = (id: string) => html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
@@ -73,8 +74,10 @@ test("PR8-3 (a) the dock announce live region is sr-only and renderDock announce
 	assert.ok(announceTag.includes('aria-live="polite"'), "#dockannounce announces politely");
 	assert.ok(html.indexOf('id="dockannounce"') < html.indexOf('<div id="dock" hidden>'), "#dockannounce sits immediately before #dock");
 	assert.ok(css.includes(".sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }"), "the one-line .sr-only rule exists");
-	assert.ok(js.includes('const dockAnnounceEl = document.getElementById("dockannounce");'), "app.js reads #dockannounce");
-	assert.ok(js.includes("const announcedDockKeys = new Set();"), "announced dock keys are tracked beside dockEl");
+		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
+	assert.ok(stateJs.includes('const dockAnnounceEl = document.getElementById("dockannounce");'), "state.js reads #dockannounce");
+		// PR7-3 flip: declaration moved app.js -> state.js.
+	assert.ok(stateJs.includes("const announcedDockKeys = new Set();"), "announced dock keys are tracked beside dockEl (state.js)");
 	assert.ok(js.includes("`q:${q.key}`"), "question keys are q:-prefixed");
 	assert.ok(js.includes("`p:${p.key}`"), "push keys are p:-prefixed");
 	assert.ok(js.includes("!answered.has(q.key)"), "answered questions are not pending");
