@@ -115,27 +115,33 @@ export const compressTool = defineTool({
 			const batch = new Set<string>();
 			const drafts: EntryDraft[] = [];
 			const lines: string[] = [];
+			let noop = 0;
 			// Protection scan computed once per call, not once per range (planFold's optional arg).
 			const knownProtected = protectedRefTools(entries);
 			for (const range of parsed.ranges) {
 				const plan = planFold(entries, range.startRef, range.endRef, range.summary, knownProtected);
 				if (!plan.ok) {
+					// P0a: a protected-only range is a no-op (nothing to do), not a failure — the
+					// model resubmitting it learns "already handled" instead of retrying differently.
+					if (plan.error.includes("no foldable entries")) noop++;
 					lines.push(`skipped ${range.startRef}–${range.endRef}: ${plan.error}`);
 					continue;
 				}
 				const clash = plan.refs.find((r) => alreadyFolded.has(r) || batch.has(r));
 				if (clash) {
+					if (plan.refs.every((r) => alreadyFolded.has(r) || batch.has(r))) noop++;
 					lines.push(`skipped ${range.startRef}–${range.endRef}: ${clash} is already folded or in this call`);
 					continue;
 				}
 				plan.refs.forEach((r) => batch.add(r));
 				drafts.push(plan.draft);
-				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)`);
+				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
 			}
 			for (const d of drafts) await tx.appendEntry(conversationId, d);
-			return { folded: drafts.length, lines };
+			return { folded: drafts.length, lines, noop };
 		}, context);
-		return text([...result.lines, ...dropped, result.folded === 0 ? "Nothing folded." : ""].filter(Boolean).join("\n"), result.folded === 0);
+		const noopOnly = result.folded === 0 && result.noop > 0;
+		return text([...result.lines, ...dropped, noopOnly ? "Nothing new folded (no-op success): those ranges are already folded or protected-only; resubmitting is safe — fold unfolder ranges for new savings." : result.folded === 0 ? "Nothing folded." : ""].filter(Boolean).join("\n"), result.folded === 0 && !noopOnly);
 	},
 });
 

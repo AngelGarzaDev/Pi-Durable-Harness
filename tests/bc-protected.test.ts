@@ -231,6 +231,30 @@ test("reviewer fix: an entry sandwiched between a kept call/result pair is kept 
 	if (plan.ok) assert.deepEqual(plan.refs, ["m00005"], "only the entry after the result folds");
 });
 
+test("P0a: a phantom end ref beyond the frontier snaps to the newest ref", () => {
+	const entries = [user(1), user(2), user(3)];
+	const plan = planFold(entries, "m00001", "m00099", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) {
+		assert.equal(plan.snappedEnd, "m00003");
+		assert.deepEqual(plan.refs, ["m00001", "m00002", "m00003"]);
+	}
+	const badStart = planFold(entries, "m00099", "m00100", "s");
+	assert.equal(badStart.ok, false, "a phantom START stays an error");
+});
+
+test("P1c: lone surrogates in a summary are scrubbed, valid pairs survive", () => {
+	const entries = [user(1), user(2)];
+	const plan = planFold(entries, "m00001", "m00002", "bad \ud800x lone \udc00 pair \ud83d\ude00 end");
+	assert.equal(plan.ok, true);
+	if (plan.ok) {
+		const summary = (plan.draft.data as any).summary as string;
+		assert.ok(summary.includes("�"), "lone surrogates replaced with U+FFFD");
+		assert.ok(summary.includes("\ud83d\ude00"), "valid surrogate pair intact");
+		assert.equal([...summary].some((ch) => { const c = ch.codePointAt(0)!; return c >= 0xd800 && c <= 0xdfff; }), false);
+	}
+});
+
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-protected-"));
 	const faux = fauxProvider();

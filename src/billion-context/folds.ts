@@ -3,7 +3,7 @@
 // and a fork keeps them. Durable applies the edits when it builds each request, so no request hook is needed.
 import type { EntryDraft, EntryRecord, ContextEdit } from "@earendil-works/pi-durable";
 import type { Message } from "@earendil-works/pi-ai";
-import { assignEntryRefs, refToIndex, validRefRange } from "./refs.js";
+import { assignEntryRefs, indexToRef, refToIndex, validRefRange } from "./refs.js";
 
 export const FOLD_KIND = "bc.fold";
 
@@ -15,13 +15,31 @@ export type FoldData = {
 	refs: string[];
 };
 
-export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[] } | { ok: false; error: string };
+export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[]; snappedEnd?: string } | { ok: false; error: string };
 
 /** Tools whose exchanges are protected from folding (Card 3), with upstream #4348 aging for compress: only the newest COMPRESS_EXCHANGE_KEEP_RECENT compress exchanges stay pinned; older compress exchanges are foldable like ordinary ones (their summaries live on in the fold replacements). acp_rule never ages. */
 const PROTECTED_TOOLS = new Set(["compress", "acp_rule"]);
 
 /** Newest compress exchanges that keep hard protection (upstream COMPRESS_EXCHANGE_KEEP_RECENT). */
 export const COMPRESS_EXCHANGE_KEEP_RECENT = 3;
+
+/** Replace lone UTF-16 surrogates with U+FFFD (P1c). Strict UTF-8 gateways reject lone surrogates on
+ *  every retry (upstream truncate.ts incident family); summaries are model text and can contain them. */
+export function scrubLoneSurrogates(text: string): string {
+	let out = "";
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		if (c >= 0xd800 && c <= 0xdbff) {
+			const n = text.charCodeAt(i + 1);
+			if (n >= 0xdc00 && n <= 0xdfff) {
+				out += text[i] + text[i + 1];
+				i++;
+			} else out += "�";
+		} else if (c >= 0xdc00 && c <= 0xdfff) out += "�";
+		else out += text[i];
+	}
+	return out;
+}
 
 /**
  * Protected refs mapped to the tool that protects them, scanning ALL messages/blocks in transcript
@@ -162,8 +180,12 @@ export function planFold(
 	const map = assignEntryRefs(entries);
 	const lo = Math.min(a, b);
 	const hi = Math.max(a, b);
-	const covered = map.ordered.slice(lo - 1, hi);
-	if (covered.length !== hi - lo + 1 || map.ordered.length < hi) return { ok: false, error: `ref out of range: ${startRef}..${endRef} (valid refs: ${validRefRange(map.ordered.length)})` };
+	// P0a boundary snapping (#4521): a phantom END ref beyond the frontier clamps to the newest
+	// ref instead of erroring (the model extrapolated past the transcript end); a phantom START
+	// stays an error (there is no sensible range to snap to). The caller is told via snappedEnd.
+	if (lo > map.ordered.length) return { ok: false, error: `ref out of range: ${startRef}..${endRef} (valid refs: ${validRefRange(map.ordered.length)})` };
+	const effectiveHi = Math.min(hi, map.ordered.length);
+	const covered = map.ordered.slice(lo - 1, effectiveHi);
 	// A tool result must come after the assistant message that calls it, inside the same range.
 	const first = covered[0]!;
 	const last = covered[covered.length - 1]!;
@@ -176,7 +198,7 @@ export function planFold(
 		const prevRef = prev ? map.refOf.get(prev.id) : undefined;
 		return { ok: false, error: `range starts at a tool result (${startRef}); include its tool call${prevRef ? ` — start at ${prevRef} instead` : ""}` };
 	}
-	const after = map.ordered[hi];
+	const after = map.ordered[effectiveHi];
 	if (after && after.model?.[0]?.role === "toolResult" && last.model?.at(-1)?.role === "assistant") {
 		const afterRef = map.refOf.get(after.id);
 		return { ok: false, error: `range ends at a tool call whose result follows (${endRef}); include the result${afterRef ? ` — end at ${afterRef} instead` : ""}` };
@@ -240,7 +262,8 @@ export function planFold(
 	// The model sees the range and how to restore it, so it can call decompress without being told the refs.
 	// CA3 lean suffix (was ~157 chars/fold): range + restore hint survive, wording trimmed.
 	// The `[billion-context] Folded X–Y ` marker is load-bearing: nudge.ts activeFolds regexes it.
-	const shown = `${summary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} entries) — decompress(ref: "${refs0(folded, map)}") restores; do not guess from the summary.`;
+	const cleanSummary = scrubLoneSurrogates(summary);
+	const shown = `${cleanSummary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} entries) — decompress(ref: "${refs0(folded, map)}") restores; do not guess from the summary.`;
 	const summaryMessage: Message = { role: "user", content: [{ type: "text", text: shown }], timestamp: Date.now() };
 	// First folded entry carries the summary (upstream anchors at the earliest surviving folded
 	// message); kept entries get no edit and stay visible verbatim between the folded ones.
@@ -256,8 +279,8 @@ export function planFold(
 		}
 	}
 	const refs = folded.map((e) => map.refOf.get(e.id)!);
-	const data: FoldData = { startRef: refs[0]!, endRef: refs[refs.length - 1]!, summary, refs };
-	return { ok: true, refs, draft: { kind: FOLD_KIND, data: data as unknown as EntryDraft["data"], edits } };
+	const data: FoldData = { startRef: refs[0]!, endRef: refs[refs.length - 1]!, summary: cleanSummary, refs };
+	return { ok: true, refs, snappedEnd: effectiveHi < hi ? indexToRef(effectiveHi) : undefined, draft: { kind: FOLD_KIND, data: data as unknown as EntryDraft["data"], edits } };
 }
 
 function refs0(covered: readonly EntryRecord[], map: ReturnType<typeof assignEntryRefs>): string {
