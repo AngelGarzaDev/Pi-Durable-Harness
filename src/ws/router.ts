@@ -103,7 +103,8 @@ function stampReply(payload: ServerMessage, requestId: string | undefined): Serv
 // Arch F PR2-6: the whole socket dispatch, moved from handleMessage in src/server.ts.
 // Parse failure answers "bad json"; a routed handler runs (an unusable submit keeps the
 // legacy fallthrough); anything unrouted answers "unknown message"; a throwing
-// handler answers publicError. Semantics byte-identical to the deleted server chain.
+// handler answers publicError. (PR3-1..3 layered the plain-object gate, structural
+// validation, legacy-alias normalization and requestId stamping on top of that move.)
 export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw: unknown): Promise<void> {
 	let parsed: unknown;
 	try {
@@ -114,15 +115,20 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 	}
 	let requestId: string | undefined;
 	try {
+		// Arch F PR3-2: optional correlation id; only a string of 1..128 chars stamps.
+		// Extracted before the gate below so a typeless object frame carrying a valid
+		// requestId still gets its "unknown message" reply stamped (review fix).
+		if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+			const rid = (parsed as { requestId?: unknown }).requestId;
+			requestId = typeof rid === "string" && rid.length >= 1 && rid.length <= 128 ? rid : undefined;
+		}
 		// Arch F PR3-1: plain-object + string-discriminant gate before lookup (nulls,
 		// arrays and primitives answer "unknown message"; nulls previously threw to publicError).
 		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || typeof (parsed as { type?: unknown }).type !== "string") {
-			socket.send({ type: "result", ok: false, error: "unknown message" });
+			socket.send(stampReply({ type: "result", ok: false, error: "unknown message" }, requestId));
 			return;
 		}
 		const msg = parsed as ClientMessage;
-		// Arch F PR3-2: optional correlation id; only a string of 1..128 chars stamps.
-		requestId = typeof msg.requestId === "string" && msg.requestId.length >= 1 && msg.requestId.length <= 128 ? msg.requestId : undefined;
 		// Own-property lookup only: a crafted type such as "constructor" must miss
 		// (inherited Object.prototype members are not routes) -> "unknown message".
 		// Arch F PR3-3: legacy inbound names normalize to canonical before lookup/validation

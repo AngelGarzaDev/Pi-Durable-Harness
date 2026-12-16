@@ -98,14 +98,13 @@ test("every client request goes through sendMsg, which stamps the requestId", ()
 	assert.ok(js.includes('typeof globalThis.crypto?.randomUUID === "function"'), "ids come from crypto.randomUUID when available");
 });
 
-test("stamped replies settle their pending request and a dead socket clears the registry", () => {
-	const handleStart = js.indexOf("function handleMessage(e) {");
-	const settleIdx = js.indexOf("pendingRequests.delete(msg.requestId)", handleStart);
-	assert.ok(handleStart >= 0 && settleIdx > handleStart, "handleMessage settles stamped replies");
-	const closeStart = js.indexOf("ws.onclose = () => {");
-	const clearIdx = js.indexOf("pendingRequests.clear()", closeStart);
-	assert.ok(closeStart >= 0 && clearIdx > closeStart, "onclose clears pending requests");
-	assert.ok(js.includes("pendingRequests.set(requestId, true)"), "sendMsg registers the pending id");
+test("sendMsg stamps ids and no write-only pending registry remains (review fix)", () => {
+	// Review flip (same strength): the PR3-2 pendingRequests Map was write-only (set/
+	// delete/clear, never read) and leaked one entry per no-reply request (submit/abort
+	// successes send no direct reply); it is removed. The wsRequester tests below pin
+	// the real pending tracking (settle in handleMessage, rejectAll on close).
+	assert.ok(!js.includes("pendingRequests"), "the dead registry is gone entirely");
+	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg still stamps the correlation id");
 });
 
 test("messages-ui PR3-3: app.js sends canonical names (chat.delete), legacy send literal gone", () => {
@@ -147,7 +146,7 @@ test("messages-ui PR3-5: app.js builds the ws-request requester on the shared id
 
 test("messages-ui PR3-5: handleMessage settles pending promises from stamped replies", () => {
 	assert.ok(js.includes("wsRequester.settle(msg)"), "every incoming reply settles its pending request");
-	assert.ok(js.includes("pendingRequests.delete(msg.requestId)"), "the PR3-2 registry settle stays");
+	assert.ok(!js.includes("pendingRequests.delete"), "review flip: the removed registry has no settle site either");
 });
 
 test("messages-ui PR3-5: socket close rejects all pending panel promises", () => {

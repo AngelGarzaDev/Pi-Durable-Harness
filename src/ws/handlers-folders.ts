@@ -114,8 +114,11 @@ export const handleWorkspaceConfig: WsHandler<"workspace.set-config"> = async (c
 	const pushChanged = "pushWithoutAsking" in checked.config && pushNow !== (ctx.workspaceConfigs[folder]?.pushWithoutAsking === true);
 	if (pushChanged && !socket.reauthed()) {
 		auditSecret(ctx.config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
-		socket.send(await socket.workspaceReply(folder));
-		return socket.send(socket.refusal("change folder push permissions"));
+		// Review fix: refusal FIRST, then the resent workspaceReply. Both are direct (stamped)
+		// replies carrying the same requestId, so sending the reply first settled the caller's
+		// wsRequester as success and the ok:false refusal could never reject it.
+		socket.send(socket.refusal("change folder push permissions"));
+		return socket.send(await socket.workspaceReply(folder));
 	}
 	if (Object.keys(checked.config).length > 0) ctx.workspaceConfigs[folder] = checked.config;
 	else delete ctx.workspaceConfigs[folder];

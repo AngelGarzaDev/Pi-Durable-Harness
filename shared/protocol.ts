@@ -12,8 +12,11 @@ export type ScheduleTiming =
 	| { kind: "daily"; time: string; timeZone: string }
 	| { kind: "weekly"; time: string; timeZone: string; weekdays: number[] }; // weekdays: 1=Mon..7=Sun
 
-// Optional per-request correlation id (Arch F PR3-2): a client may stamp any request
-// with requestId; direct replies of the stamped ServerMessage variants echo it.
+// Optional per-request correlation id (Arch F PR3-2 + review fix): a client may stamp
+// any request with requestId; the router echoes it on every DIRECT reply (any
+// ServerMessage type) via the scoped session — broadcasts/fan-out stay unstamped.
+// Only some ServerMessage variants declare the field (result); the echo on other
+// variants is an additive runtime field the client settle logic reads.
 export type RequestMeta = { requestId?: string };
 
 export type ClientMessage =

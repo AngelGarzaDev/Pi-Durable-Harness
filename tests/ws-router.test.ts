@@ -14,13 +14,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../src/app-context.ts";
 import { handleAbort, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
-import { handleScheduleAdd } from "../src/ws/handlers-schedules.ts";
+import { handleScheduleAdd, handleScheduleDelete, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
 import { handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
 import { handleAnswer, handleDelegateCancel, handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
-import { handleMcpReconnect, handlePortalScan } from "../src/ws/handlers-secrets.ts";
-import { dispatchWsMessage } from "../src/ws/router.ts";
+import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
 import { dispatchWsMessage } from "../src/ws/router.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
@@ -154,6 +153,48 @@ test("ws-router schedule-add: empty content is refused with an error and ctx.sch
 	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Schedule prompt must not be empty." }], "empty content sends the error reply");
 	assert.deepEqual(ctx.schedules, [existing], "ctx.schedules is unchanged");
 	assert.equal(broadcastCalls, 0, "no broadcast for a refused schedule");
+});
+
+test("ws-router schedule-toggle: success broadcasts AND sends a direct ok result so the caller's promise settles (review fix)", async () => {
+	const sent: ServerMessage[] = [];
+	let broadcastCalls = 0;
+	const rec = { id: "s1", title: "T", chatId: "7", content: "c", timing: { kind: "every", everySeconds: 3600 }, paused: false, createdAt: 1, nextRunAt: 2 };
+	const ctx = {
+		schedules: [rec],
+		config: { dataDir: mkdtempSync(join(tmpdir(), "pdw-ws-sched-toggle-")) },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		broadcastSchedules: () => {
+			broadcastCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleScheduleToggle(ctx, socket, { type: "schedule.toggle", id: "s1" });
+	assert.equal(rec.paused, true, "the toggle applied");
+	assert.equal(broadcastCalls, 1, "all clients still get the schedules broadcast (unstamped)");
+	assert.deepEqual(sent, [{ type: "result", ok: true }], "the sender also gets a direct ok result (stamped by dispatch, settling its wsRequester)");
+});
+
+test("ws-router schedule-delete: success broadcasts AND sends a direct ok result (review fix)", async () => {
+	const sent: ServerMessage[] = [];
+	let broadcastCalls = 0;
+	const rec = { id: "s1", title: "T", chatId: "7", content: "c", timing: { kind: "every", everySeconds: 3600 }, paused: false, createdAt: 1, nextRunAt: 2 };
+	const ctx = {
+		schedules: [rec],
+		config: { dataDir: mkdtempSync(join(tmpdir(), "pdw-ws-sched-delete-")) },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		broadcastSchedules: () => {
+			broadcastCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleScheduleDelete(ctx, socket, { type: "schedule.delete", id: "s1" });
+	assert.deepEqual(ctx.schedules, [], "the schedule was removed");
+	assert.equal(broadcastCalls, 1, "all clients still get the schedules broadcast (unstamped)");
+	assert.deepEqual(sent, [{ type: "result", ok: true }], "the sender also gets a direct ok result (stamped by dispatch, settling its wsRequester)");
 });
 
 test("ws-router push-decide: no open push in this chat is refused with result kind push ok:false", async () => {
@@ -430,6 +471,20 @@ test("ws-router dispatch: an object frame without a string type answers unknown 
 		{ type: "result", ok: false, error: "unknown message" },
 		{ type: "result", ok: false, error: "unknown message" },
 	], "missing or non-string discriminants never reach a handler");
+});
+
+test("ws-router dispatch: a typeless object frame carrying a valid requestId gets its unknown-message reply stamped (review fix)", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ requestId: "t1" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: 42, requestId: "t2" }));
+	assert.deepEqual(sent, [
+		{ type: "result", ok: false, error: "unknown message", requestId: "t1" },
+		{ type: "result", ok: false, error: "unknown message", requestId: "t2" },
+	], "requestId is extracted before the plain-object gate so the refusal can echo it");
 });
 
 test("ws-router dispatch alias: legacy folder-pin routes and the shared body sees the canonical type", async () => {

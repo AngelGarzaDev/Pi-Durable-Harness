@@ -15,6 +15,12 @@ export const handleSchedules: WsHandler<"schedule.list"> = async (ctx, socket, m
 	socket.send(socket.schedulesPayload());
 };
 
+// Review fix (Arch F PR3 full-branch review): success paths also send a direct
+// sendResult(socket, true) AFTER the broadcast. The broadcast carries the UI update to
+// every client but is unstamped raw JSON, so without a direct reply the sender's
+// wsRequester promise never settles and hangs to its 30s timeout (the same class as
+// the router stamp-all fix). The client routes an ok:true result with no error as a
+// no-op (settle at the head of handleMessage only).
 export const handleScheduleAdd: WsHandler<"schedule.add"> = async (ctx, socket, msg) => {
 	const content = typeof msg.content === "string" ? msg.content.trim() : "";
 	if (!content) return sendResult(socket, false, { error: "Schedule prompt must not be empty." });
@@ -28,12 +34,14 @@ export const handleScheduleAdd: WsHandler<"schedule.add"> = async (ctx, socket, 
 	ctx.schedules.push(rec);
 	saveSchedules(ctx.config.dataDir, ctx.schedules);
 	socket.broadcastSchedules();
+	sendResult(socket, true);
 };
 
 export const handleScheduleDelete: WsHandler<"schedule.delete"> = async (ctx, socket, msg) => {
 	ctx.schedules = ctx.schedules.filter((r) => r.id !== msg.id);
 	saveSchedules(ctx.config.dataDir, ctx.schedules);
 	socket.broadcastSchedules();
+	sendResult(socket, true);
 };
 
 export const handleScheduleToggle: WsHandler<"schedule.toggle"> = async (ctx, socket, msg) => {
@@ -44,6 +52,7 @@ export const handleScheduleToggle: WsHandler<"schedule.toggle"> = async (ctx, so
 	if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
 	saveSchedules(ctx.config.dataDir, ctx.schedules);
 	socket.broadcastSchedules();
+	sendResult(socket, true);
 };
 
 export const handleScheduleRun: WsHandler<"schedule.run"> = async (ctx, socket, msg) => {
@@ -53,4 +62,5 @@ export const handleScheduleRun: WsHandler<"schedule.run"> = async (ctx, socket, 
 	rec.lastRunAt = Date.now();
 	saveSchedules(ctx.config.dataDir, ctx.schedules);
 	socket.broadcastSchedules();
+	sendResult(socket, true);
 };

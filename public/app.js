@@ -39,17 +39,17 @@ import { attachCodeSelection } from "./code-selection.js";
 // current `ws`, so a new socket takes over without changes at the call sites.
 let ws;
 // Arch F PR3-2: every request goes through sendMsg, which stamps a correlation id the
-// server echoes on direct replies (error/*-result). pendingRequests settles when a
-// stamped reply arrives and clears on socket close; ids are additive, so a server
-// that ignores them (older build) changes nothing.
-const pendingRequests = new Map();
+// server echoes on direct replies. Ids are additive, so a server that ignores them
+// (older build) changes nothing. (Review fix: the write-only pending-request registry
+// that used to mirror these ids had no reader and leaked one entry per no-reply
+// request — submit/abort successes send no direct reply — so it was removed; the
+// wsRequester below owns real pending tracking for the panels it serves.)
 let requestSeq = 0;
 function makeRequestId() {
 	return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++requestSeq;
 }
 function sendMsg(obj) {
 	const requestId = makeRequestId();
-	pendingRequests.set(requestId, true);
 	ws.send(JSON.stringify({ ...obj, requestId }));
 }
 // Arch F PR3-5: promise-based requests for the opted-in panels (settings/secrets/
@@ -84,7 +84,7 @@ function connect() {
 		// The TTS watchdog state below is declared later in the file; this only runs on a socket
 		// event, after the whole script has been evaluated, so those bindings are initialised by then.
 		ttsGen++;
-		wsRequester.rejectAll(new Error("Connection closed.")); pendingRequests.clear(); // Arch F PR3-2 (PR3-5: pending promises reject too): no reply can arrive on a dead socket; reconnect stamps fresh ids
+		wsRequester.rejectAll(new Error("Connection closed.")); // PR3-5: pending promises reject: no reply can arrive on a dead socket; reconnect stamps fresh ids
 		if (ttsTimer) clearTimeout(ttsTimer);
 		ttsTimer = null;
 		const wasTtsPending = ttsPending;
@@ -1917,8 +1917,8 @@ updateDebugMetricsReadout();
 
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
-	// Arch F PR3-2: a stamped reply settles its pending request; per-type routing below is unchanged.
-	if (typeof msg.requestId === "string") pendingRequests.delete(msg.requestId);
+	// Arch F PR3-2/PR3-5: a stamped reply settles its pending panel promise (see the
+	// sendMsg comment for the removed registry); per-type routing below is unchanged.
 	wsRequester.settle(msg);
 	if (msg.type === "view") {
 		if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }
