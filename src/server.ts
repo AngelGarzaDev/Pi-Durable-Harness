@@ -29,6 +29,7 @@ import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus,
 import { SESSION_COOKIE, isAuthed, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
+import { RunnerClient, type RunnerRequestInit } from "./runner-client.js";
 import { scopeFor } from "./confine.js";
 import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./settings.js";
 import { checkRemoteUrl } from "./git-policy.js";
@@ -109,6 +110,7 @@ const opened = await openHarness(config, (id) => effectiveFolderOf(id), (id) => 
 // server-side after applyChat further down (fail-open, order preserved).
 const post = await bootstrapPostHarness(pre, opened);
 const { harness, root, models, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = opened;
+const runnerClient = new RunnerClient({ baseUrl: runnerUrl, token: runnerToken });
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
 	{
@@ -780,12 +782,12 @@ async function handleUpload(req: import("node:http").IncomingMessage, res: impor
 	req.on("error", () => limit.stream.destroy());
 	limit.stream.on("error", () => {});
 	try {
-		r = await fetch(`${runnerUrl}/v1/upload`, {
+		r = await runnerClient.request("/v1/upload", {
 			method: "POST",
 			duplex: "half",
-			headers: { authorization: `Bearer ${runnerToken}`, "x-upload-path": path, "x-upload-tries": String(tries), "content-type": "application/octet-stream" },
+			headers: { "x-upload-path": path, "x-upload-tries": String(tries), "content-type": "application/octet-stream" },
 			body: Readable.toWeb(limit.stream) as ReadableStream,
-		} as RequestInit & { duplex: "half" });
+		} as RunnerRequestInit);
 	} catch {
 		if (limit.exceeded()) return void res.writeHead(413, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ ok: false, error: "The file is larger than 1 GiB." }));
 		return void res.writeHead(502, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: "Could not reach the runner." }));
@@ -825,9 +827,8 @@ async function handleStage(req: import("node:http").IncomingMessage, res: import
 // Calls a staging route on the runner. Returns the runner's JSON, or a 502-style failure when it cannot be reached.
 async function runnerStage(route: string, body: unknown): Promise<{ ok: boolean; status?: number; error?: string; name?: string; path?: string }> {
 	try {
-		const r = await fetch(`${runnerUrl}${route}`, {
+		const r = await runnerClient.request(route, {
 			method: "POST",
-			headers: { authorization: `Bearer ${runnerToken}`, "content-type": "application/json" },
 			body: JSON.stringify(body),
 		});
 		const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean; status?: number; error?: string; name?: string; path?: string };
@@ -850,9 +851,8 @@ async function makeFolder(name: string): Promise<boolean> {
 // Deletes /workspace/<name> and everything in it on the runner. False when the runner refused or cannot be reached.
 async function deleteFolderOnRunner(name: string): Promise<boolean> {
 	try {
-		const r = await fetch(`${runnerUrl}/v1/folder/delete`, {
+		const r = await runnerClient.request("/v1/folder/delete", {
 			method: "POST",
-			headers: { authorization: `Bearer ${runnerToken}`, "content-type": "application/json" },
 			body: JSON.stringify({ folder: name }),
 		});
 		const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
@@ -865,9 +865,8 @@ async function deleteFolderOnRunner(name: string): Promise<boolean> {
 // Renames /workspace/<name> to /workspace/<newName> on the runner. False when the runner refused or cannot be reached.
 async function renameFolderOnRunner(name: string, newName: string): Promise<boolean> {
 	try {
-		const r = await fetch(`${runnerUrl}/v1/folder/rename`, {
+		const r = await runnerClient.request("/v1/folder/rename", {
 			method: "POST",
-			headers: { authorization: `Bearer ${runnerToken}`, "content-type": "application/json" },
 			body: JSON.stringify({ folder: name, newFolder: newName }),
 		});
 		const data = (await r.json().catch(() => ({ ok: false }))) as { ok?: boolean };
