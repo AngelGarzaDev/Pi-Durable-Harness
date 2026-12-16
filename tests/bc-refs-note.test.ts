@@ -26,11 +26,14 @@ test("validRefRange names the first and last valid ref", () => {
 	assert.equal(validRefRange(67), "m00001–m00067");
 });
 
-test("an out-of-range compress error names the valid refs", () => {
+test("an out-of-range compress error names the valid refs (phantom start; phantom end snaps, P0a)", () => {
 	const entries = [entry(1, "pi.user", "user"), entry(2, "pi.assistant", "assistant"), entry(3, "pi.user", "user")];
-	const plan = planFold(entries, "m00001", "m00200", "x");
+	const snapped = planFold(entries, "m00001", "m00200", "x");
+	assert.equal(snapped.ok, true, "phantom end ref snaps to the frontier instead of erroring");
+	if (snapped.ok) assert.equal(snapped.snappedEnd, "m00003");
+	const plan = planFold(entries, "m00200", "m00201", "x");
 	assert.equal(plan.ok, false);
-	assert.equal(plan.ok ? "" : plan.error, "ref out of range: m00001..m00200 (valid refs: m00001–m00003)");
+	assert.equal(plan.ok ? "" : plan.error, "ref out of range: m00200..m00201 (valid refs: m00001–m00003)");
 });
 
 test("acp_status reports the valid ref range on demand", () => {
@@ -91,4 +94,20 @@ test("when a compress nudge is present, the note also carries the valid ref rang
 	assert.match(JSON.stringify(seen[0]!.at(-1)), /\[billion-context\]/);
 	assert.match(JSON.stringify(seen[0]!.at(-1)), /Valid refs in this chat: m00001–m00001\./);
 	assert.match(JSON.stringify(seen[1]!.at(-1)), /Valid refs in this chat: m00001–m00003\./);
+});
+
+test("P1a statusOf suggests the largest foldable run, start-trimmed off a tool result", () => {
+	const entries = [entry(1, "test", "toolResult"), entry(2, "test", "user"), entry(3, "test", "user")];
+	const s = statusOf(entries);
+	assert.equal(s.suggestedFold?.startRef, "m00002");
+	assert.equal(s.suggestedFold?.endRef, "m00003");
+	assert.equal(s.suggestedFold?.entries, 2);
+});
+
+test("P1a statusOf suggestion skips folded refs", () => {
+	const fold = { id: 5, conversationId: 1, kind: "bc.fold", data: { startRef: "m00001", endRef: "m00002", summary: "s", refs: ["m00001", "m00002"] } } as unknown as EntryRecord;
+	const entries = [entry(1, "test", "user"), entry(2, "test", "user"), entry(3, "test", "user"), entry(4, "test", "user"), fold];
+	const s = statusOf(entries);
+	assert.equal(s.suggestedFold?.startRef, "m00003");
+	assert.equal(s.suggestedFold?.endRef, "m00004");
 });

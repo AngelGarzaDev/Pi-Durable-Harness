@@ -3,7 +3,7 @@
 // and a fork keeps them. Durable applies the edits when it builds each request, so no request hook is needed.
 import type { EntryDraft, EntryRecord, ContextEdit } from "@earendil-works/pi-durable";
 import type { Message } from "@earendil-works/pi-ai";
-import { assignEntryRefs, refToIndex, validRefRange } from "./refs.js";
+import { assignEntryRefs, indexToRef, refToIndex, validRefRange } from "./refs.js";
 
 export const FOLD_KIND = "bc.fold";
 
@@ -13,15 +13,52 @@ export type FoldData = {
 	summary: string;
 	/** Refs of every entry the fold actually folds, in order (carved protected entries excluded). */
 	refs: string[];
+	/** P1d tier: 1 for a first fold, +1 per refold generation it supersedes. Absent on pre-P1d folds (read as 1). */
+	tier?: number;
+	/** P1d: entry ids of the earlier folds this fold supersedes (fully contained folds whose summaries it distills). */
+	supersedes?: string[];
 };
 
-export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[] } | { ok: false; error: string };
-
-/** Tools whose exchanges are protected from folding (Card 3), with upstream #4348 aging for compress: only the newest COMPRESS_EXCHANGE_KEEP_RECENT compress exchanges stay pinned; older compress exchanges are foldable like ordinary ones (their summaries live on in the fold replacements). acp_rule never ages. */
-const PROTECTED_TOOLS = new Set(["compress", "acp_rule"]);
+export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[]; snappedEnd?: string } | { ok: false; error: string };
 
 /** Newest compress exchanges that keep hard protection (upstream COMPRESS_EXCHANGE_KEEP_RECENT). */
 export const COMPRESS_EXCHANGE_KEEP_RECENT = 3;
+
+/** P1b protection configuration (per chat, see settings.ts). Defaults preserve the shipped behaviour:
+ *  acp_rule always protected, compress protected for its newest exchanges then aged out. */
+export type ProtectionConfig = {
+	/** Additional tool names whose exchanges never age out (acp_rule is always in this set). */
+	protectedTools?: readonly string[];
+	/** Tool names protected only for their newest `compressKeepRecent` distinct-id exchanges (compress is always in this set unless also listed in protectedTools). */
+	protectedLatestTools?: readonly string[];
+	/** Aging window for compress and protectedLatestTools (default 3; 0 disables latest-protection). */
+	compressKeepRecent?: number;
+	/** Opt-in: user turn-anchor messages stay verbatim and are carved out of folds. */
+	turnAligned?: boolean;
+};
+
+function keepRecentWindow(config?: ProtectionConfig): number {
+	const n = config?.compressKeepRecent;
+	return typeof n === "number" && Number.isFinite(n) ? Math.min(1000, Math.max(0, Math.floor(n))) : COMPRESS_EXCHANGE_KEEP_RECENT;
+}
+
+/** Replace lone UTF-16 surrogates with U+FFFD (P1c). Strict UTF-8 gateways reject lone surrogates on
+ *  every retry (upstream truncate.ts incident family); summaries are model text and can contain them. */
+export function scrubLoneSurrogates(text: string): string {
+	let out = "";
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		if (c >= 0xd800 && c <= 0xdbff) {
+			const n = text.charCodeAt(i + 1);
+			if (n >= 0xdc00 && n <= 0xdfff) {
+				out += text[i] + text[i + 1];
+				i++;
+			} else out += "�";
+		} else if (c >= 0xdc00 && c <= 0xdfff) out += "�";
+		else out += text[i];
+	}
+	return out;
+}
 
 /**
  * Protected refs mapped to the tool that protects them, scanning ALL messages/blocks in transcript
@@ -108,40 +145,62 @@ function scanOccurrences(entries: readonly EntryRecord[]): {
 	return { map, calls, results };
 }
 
-export function protectedRefTools(entries: readonly EntryRecord[]): Map<string, string> {
-	const isProtected = (name: string, resultIsError: boolean | undefined): boolean =>
-		PROTECTED_TOOLS.has(name) && !(name === "compress" && resultIsError === true);
-	const { calls, results } = scanOccurrences(entries);
-	// Aged compress ids (#4348): distinct compress call ids in transcript order, newest
-	// COMPRESS_EXCHANGE_KEEP_RECENT kept recent; a repeat id moves to the newest end.
-	const recentCompressIds: string[] = [];
+export function protectedRefTools(entries: readonly EntryRecord[], config?: ProtectionConfig): Map<string, string> {
+	const keepN = keepRecentWindow(config);
+	const alwaysTools = new Set(["acp_rule", ...(config?.protectedTools ?? [])]);
+	const latestTools = new Set(["compress", ...(config?.protectedLatestTools ?? [])]);
+	const isProtectedName = (name: string, resultIsError: boolean | undefined): boolean => {
+		// A failed compress folded nothing (this port returns isError iff zero ranges folded), so it stays foldable.
+		if (name === "compress" && resultIsError === true) return false;
+		return alwaysTools.has(name) || latestTools.has(name);
+	};
+	const { map, calls, results } = scanOccurrences(entries);
+	// Aged latest-tool ids (#4348 generalized, P1b): per tool name, distinct call ids in transcript
+	// order, newest keepN kept recent; a repeat id moves to the newest end. compress is the default
+	// latest tool; protectedLatestTools adds more with the same window.
+	const recentByTool = new Map<string, string[]>();
 	for (const c of calls) {
-		if (c.name !== "compress" || c.id === undefined) continue;
-		const at = recentCompressIds.indexOf(c.id);
-		if (at >= 0) recentCompressIds.splice(at, 1);
-		recentCompressIds.push(c.id);
-		while (recentCompressIds.length > COMPRESS_EXCHANGE_KEEP_RECENT) recentCompressIds.shift();
+		if (!latestTools.has(c.name) || c.id === undefined) continue;
+		const recent = recentByTool.get(c.name) ?? [];
+		const at = recent.indexOf(c.id);
+		if (at >= 0) recent.splice(at, 1);
+		recent.push(c.id);
+		while (recent.length > keepN) recent.shift();
+		recentByTool.set(c.name, recent);
 	}
-	const agedCompressIds = new Set<string>();
+	const agedKey = (c: CallOcc): string => `${c.name}\0${c.id}`;
+	const agedIds = new Set<string>();
 	for (const c of calls) {
-		if (c.name === "compress" && c.id !== undefined && !recentCompressIds.includes(c.id)) agedCompressIds.add(c.id);
+		if (latestTools.has(c.name) && c.id !== undefined && !(recentByTool.get(c.name) ?? []).includes(c.id)) agedIds.add(agedKey(c));
 	}
-	const callProtected = (c: CallOcc): boolean =>
-		!(c.name === "compress" && c.id !== undefined && agedCompressIds.has(c.id)) &&
-		isProtected(c.name, c.paired ? c.resultIsError : undefined);
+	const callProtected = (c: CallOcc): boolean => {
+		if (!isProtectedName(c.name, c.paired ? c.resultIsError : undefined)) return false;
+		if (alwaysTools.has(c.name)) return true;
+		if (keepN === 0) return false;
+		if (latestTools.has(c.name) && c.id !== undefined && agedIds.has(agedKey(c))) return false;
+		return true;
+	};
 	const out = new Map<string, string>();
 	for (const c of calls) if (callProtected(c) && !out.has(c.ref)) out.set(c.ref, c.name);
 	for (const r of results) {
 		if (out.has(r.ref)) continue;
 		if (r.call) {
 			if (callProtected(r.call)) out.set(r.ref, r.call.name);
-		} else if (r.toolName && isProtected(r.toolName, r.isError)) out.set(r.ref, r.toolName);
+		} else if (r.toolName && isProtectedName(r.toolName, r.isError) && (alwaysTools.has(r.toolName) || keepN > 0)) out.set(r.ref, r.toolName);
+	}
+	// P1b turnAligned: user turn anchors stay verbatim (carved out of any fold that spans them).
+	if (config?.turnAligned) {
+		for (const entry of map.ordered) {
+			if (entry.model?.[0]?.role !== "user") continue;
+			const ref = map.refOf.get(entry.id)!;
+			if (!out.has(ref)) out.set(ref, "turn-anchor");
+		}
 	}
 	return out;
 }
 /** Refs that cannot be folded because they hold a protected exchange — acp_rule (always), the newest 3 compress exchanges, failed-compress exception aside (see protectedRefTools). */
-export function protectedRefs(entries: readonly EntryRecord[]): Set<string> {
-	return new Set(protectedRefTools(entries).keys());
+export function protectedRefs(entries: readonly EntryRecord[], config?: ProtectionConfig): Set<string> {
+	return new Set(protectedRefTools(entries, config).keys());
 }
 
 /** Plans a fold of the entries from startRef to endRef (inclusive). The first folded entry is replaced by the
@@ -153,6 +212,7 @@ export function planFold(
 	endRef: string,
 	summary: string,
 	knownProtected?: Map<string, string>,
+	config?: ProtectionConfig,
 ): FoldPlan {
 	const a = refToIndex(startRef);
 	const b = refToIndex(endRef);
@@ -162,8 +222,14 @@ export function planFold(
 	const map = assignEntryRefs(entries);
 	const lo = Math.min(a, b);
 	const hi = Math.max(a, b);
-	const covered = map.ordered.slice(lo - 1, hi);
-	if (covered.length !== hi - lo + 1 || map.ordered.length < hi) return { ok: false, error: `ref out of range: ${startRef}..${endRef} (valid refs: ${validRefRange(map.ordered.length)})` };
+	// P0a boundary snapping (#4521): a phantom END ref beyond the frontier clamps to the newest
+	// ref instead of erroring (the model extrapolated past the transcript end); a phantom START
+	// (as written) stays an error — checking `a`, not `lo`, so a reversed header like
+	// m00099–m00001 cannot smuggle a phantom start past the min/max normalization below.
+	// The caller is told via snappedEnd.
+	if (a > map.ordered.length) return { ok: false, error: `ref out of range: ${startRef}..${endRef} (valid refs: ${validRefRange(map.ordered.length)})` };
+	const effectiveHi = Math.min(hi, map.ordered.length);
+	const covered = map.ordered.slice(lo - 1, effectiveHi);
 	// A tool result must come after the assistant message that calls it, inside the same range.
 	const first = covered[0]!;
 	const last = covered[covered.length - 1]!;
@@ -176,7 +242,7 @@ export function planFold(
 		const prevRef = prev ? map.refOf.get(prev.id) : undefined;
 		return { ok: false, error: `range starts at a tool result (${startRef}); include its tool call${prevRef ? ` — start at ${prevRef} instead` : ""}` };
 	}
-	const after = map.ordered[hi];
+	const after = map.ordered[effectiveHi];
 	if (after && after.model?.[0]?.role === "toolResult" && last.model?.at(-1)?.role === "assistant") {
 		const afterRef = map.refOf.get(after.id);
 		return { ok: false, error: `range ends at a tool call whose result follows (${endRef}); include the result${afterRef ? ` — end at ${afterRef} instead` : ""}` };
@@ -185,7 +251,7 @@ export function planFold(
 	// visible untouched; the rest folds as one fold across them. This gates NEW folds only: a fold
 	// recorded before protection existed stays applied (decompress undoes it); rewriting history
 	// here would break the never-rewrite-transcript rule.
-	const protectedTools = knownProtected ?? protectedRefTools(entries);
+	const protectedTools = knownProtected ?? protectedRefTools(entries, config);
 	const coveredRefs = covered.map((e) => map.refOf.get(e.id)!);
 	const coveredSet = new Set(coveredRefs);
 	const kept = new Set(coveredRefs.filter((r) => protectedTools.has(r)));
@@ -240,7 +306,8 @@ export function planFold(
 	// The model sees the range and how to restore it, so it can call decompress without being told the refs.
 	// CA3 lean suffix (was ~157 chars/fold): range + restore hint survive, wording trimmed.
 	// The `[billion-context] Folded X–Y ` marker is load-bearing: nudge.ts activeFolds regexes it.
-	const shown = `${summary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} entries) — decompress(ref: "${refs0(folded, map)}") restores; do not guess from the summary.`;
+	const cleanSummary = scrubLoneSurrogates(summary);
+	const shown = `${cleanSummary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} entries) — decompress(ref: "${refs0(folded, map)}") restores; do not guess from the summary.`;
 	const summaryMessage: Message = { role: "user", content: [{ type: "text", text: shown }], timestamp: Date.now() };
 	// First folded entry carries the summary (upstream anchors at the earliest surviving folded
 	// message); kept entries get no edit and stay visible verbatim between the folded ones.
@@ -256,8 +323,8 @@ export function planFold(
 		}
 	}
 	const refs = folded.map((e) => map.refOf.get(e.id)!);
-	const data: FoldData = { startRef: refs[0]!, endRef: refs[refs.length - 1]!, summary, refs };
-	return { ok: true, refs, draft: { kind: FOLD_KIND, data: data as unknown as EntryDraft["data"], edits } };
+	const data: FoldData = { startRef: refs[0]!, endRef: refs[refs.length - 1]!, summary: cleanSummary, refs };
+	return { ok: true, refs, snappedEnd: effectiveHi < hi ? indexToRef(effectiveHi) : undefined, draft: { kind: FOLD_KIND, data: data as unknown as EntryDraft["data"], edits } };
 }
 
 function refs0(covered: readonly EntryRecord[], map: ReturnType<typeof assignEntryRefs>): string {

@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRegistry, Harness } from "@earendil-works/pi-durable";
+import { createRegistry, Harness, type EntryRecord } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
-import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME } from "../src/extensions/billion-context/tools.ts";
+import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, activeFolds, statusOf } from "../src/extensions/billion-context/tools.ts";
 
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-tools-"));
@@ -46,6 +46,31 @@ async function setup() {
 	};
 	return { faux, conv, seen, tool, say, send, transcript };
 }
+
+function bcMsg(id: number, role: "user" | "assistant", text: string): EntryRecord {
+	return { id, conversationId: 1, kind: "pi.message", model: [{ role, content: [{ type: "text", text }], timestamp: 0 }] } as unknown as EntryRecord;
+}
+function bcFold(id: number, refs: string[], extra: Record<string, unknown> = {}): EntryRecord {
+	return {
+		id,
+		conversationId: 1,
+		kind: "bc.fold",
+		data: { startRef: refs[0], endRef: refs.at(-1), summary: "s", refs, ...extra },
+	} as unknown as EntryRecord;
+}
+
+test("P1d: a later fold containing every ref of an earlier fold supersedes it; partial containment does not", () => {
+	const base = [bcMsg(1, "user", "one"), bcMsg(2, "assistant", "two"), bcMsg(3, "user", "three"), bcMsg(4, "assistant", "four")];
+	const superseding = [...base, bcFold(5, ["m00001", "m00002"]), bcFold(6, ["m00001", "m00002", "m00003", "m00004"], { tier: 2, supersedes: ["5"] })];
+	assert.deepEqual(activeFolds(superseding).map((f) => f.id), ["6"], "contained fold is superseded, not double-counted");
+	const s = statusOf(superseding);
+	assert.equal(s.folds, 1);
+	assert.equal(s.foldedRefs, 4);
+	const partial = [...base, bcFold(5, ["m00001", "m00002"]), bcFold(6, ["m00002", "m00003"])];
+	assert.deepEqual(activeFolds(partial).map((f) => f.id), ["5", "6"], "partial overlap supersedes nothing (read-side mirror; compress refuses to create it)");
+	const undone = [...superseding, { id: 7, conversationId: 1, kind: "bc.unfold", data: { fold: "6", refs: ["m00001"] } } as unknown as EntryRecord];
+	assert.deepEqual(activeFolds(undone).map((f) => f.id), [], "decompressing the superseding fold leaves the superseded one buried");
+});
 
 test("compress folds a range from the model's own tool call; the next request sees the summary, the transcript keeps the turn", async () => {
 	const h = await setup();

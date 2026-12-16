@@ -3,12 +3,14 @@
 // Scoring is the kernel's idea in small form: stemmed tokens, term overlap, ties broken by newer ref.
 // PORT: kernel search/index.ts uses a registered algorithm and role weights; this port uses one fixed scorer.
 import { defineTool, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
-import { obj, str } from "@earendil-works/pi-schema";
+import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { assignEntryRefs } from "./refs.js";
 import { activeFolds, allEntries } from "./tools.js";
 import { tokenize } from "./tokenizer.js";
 
 export const SEARCH_TOOL_NAME = "search_context";
+export const RETRIEVE_TOOL_NAME = "acp_retrieve";
+export const RETRIEVE_MAX_CHARS = 50000;
 export const SEARCH_LIMIT = 8;
 const SNIPPET = 160;
 
@@ -40,14 +42,20 @@ export function searchEntries(entries: readonly EntryRecord[], query: string, li
 	if (terms.size === 0) return [];
 	const refs = assignEntryRefs(entries);
 	const foldOf = new Map<string, string>();
+	const summaryOf = new Map<string, string>();
 	for (const f of activeFolds(entries)) {
 		const range = `${f.data.startRef}–${f.data.endRef}`;
 		for (const r of f.data.refs) foldOf.set(r, range);
+		// P1c/F: the fold summary is what the model actually sees for folded material, so index it at
+		// the fold's first ref (where the summary message lands in the request). A word that only made
+		// it into the summary still finds the fold; the originals stay searchable too.
+		if (f.data.refs[0] && f.data.summary) summaryOf.set(f.data.refs[0], f.data.summary);
 	}
 	const hits: SearchHit[] = [];
 	for (const entry of refs.ordered) {
 		const ref = refs.refOf.get(entry.id)!;
-		const text = textOf(entry);
+		const extra = summaryOf.get(ref);
+		const text = extra ? `${textOf(entry)}\n${extra}` : textOf(entry);
 		const tokens = tokenize(text, { stem: true });
 		const counts = new Map<string, number>();
 		for (const t of tokens) counts.set(t, (counts.get(t) ?? 0) + 1);
@@ -68,6 +76,33 @@ export function formatHits(hits: readonly SearchHit[]): string {
 		.map((h) => `${h.ref}${h.folded ? ` (folded in ${h.folded}, decompress to read)` : ""}: ${h.snippet}`)
 		.join("\n");
 }
+
+/** P1e CCR retrieve: full text of one entry by ref (originals always live in the transcript). */
+export function retrieveEntryText(entries: readonly EntryRecord[], ref: string, maxChars = RETRIEVE_MAX_CHARS, offset = 0): { text: string; totalChars: number; truncated: boolean; offset: number } | undefined {
+	const hit = assignEntryRefs(entries).entryOf.get(ref.trim().toLowerCase());
+	if (!hit) return undefined;
+	const full = textOf(hit) || JSON.stringify(hit.model ?? "");
+	const cap = Math.max(0, Math.floor(maxChars));
+	const start = Math.min(full.length, Math.max(0, Math.floor(offset)));
+	return { text: full.slice(start, start + cap), totalChars: full.length, truncated: full.length > start + cap, offset: start };
+}
+
+export const retrieveTool = defineTool({
+	name: RETRIEVE_TOOL_NAME,
+	description:
+		"Read one transcript entry's full text by ref (e.g. a large tool result elided in this request). Originals stay in the transcript; output is capped per call — pass offset to page through the rest.",
+	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }), offset: opt(num()) }),
+	replay: "safe",
+	async execute(args, api, context) {
+		const conversationId: ConversationId = api.conversationId;
+		const entries = await api.commit((tx: Tx) => allEntries(tx, conversationId), context);
+		const offset = typeof args.offset === "number" && Number.isFinite(args.offset) ? args.offset : 0;
+		const got = retrieveEntryText(entries, args.ref, RETRIEVE_MAX_CHARS, offset);
+		if (!got) return { output: [{ type: "text" as const, text: `No entry with ref ${args.ref}.` }], isError: true };
+		const note = got.truncated ? `\n…[truncated ${got.totalChars - (got.offset + got.text.length)} chars — call acp_retrieve(ref: "${args.ref}", offset: ${got.offset + got.text.length}) to continue]` : "";
+		return { output: [{ type: "text" as const, text: got.text + note }], isError: false };
+	},
+});
 
 export const searchTool = defineTool({
 	name: SEARCH_TOOL_NAME,

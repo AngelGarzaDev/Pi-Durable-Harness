@@ -70,8 +70,17 @@ export const handleReview: WsHandler<"settings.review"> = async (ctx, socket, ms
 
 export const handleBillionContext: WsHandler<"settings.billion-context"> = async (ctx, socket, msg) => {
 	// Per chat. Folding off gives the chat Pi Durable's compaction back (applySettings); takes effect on the next request.
-	if (typeof msg.on !== "boolean") return sendResult(socket, false, { error: "Billion-context switch needs on: true or false." });
-	const on = ctx.billionContext.update(socket.active.id, msg.on);
+	// P1b protection fields are optional: present fields merge into the chat's protection config
+	// (preserving `on`); a frame with neither `on` nor any protection field is refused as before.
+	const patch: { protectedTools?: string[]; protectedLatestTools?: string[]; compressKeepRecent?: number; turnAligned?: boolean } = {};
+	if (msg.protectedTools !== undefined) patch.protectedTools = msg.protectedTools;
+	if (msg.protectedLatestTools !== undefined) patch.protectedLatestTools = msg.protectedLatestTools;
+	if (msg.compressKeepRecent !== undefined) patch.compressKeepRecent = msg.compressKeepRecent;
+	if (msg.turnAligned !== undefined) patch.turnAligned = msg.turnAligned;
+	if (typeof msg.on !== "boolean" && Object.keys(patch).length === 0) return sendResult(socket, false, { error: "Billion-context switch needs on: true or false." });
+	if (typeof msg.on === "boolean") ctx.billionContext.update(socket.active.id, msg.on);
+	if (Object.keys(patch).length > 0) ctx.billionContext.updateProtection(socket.active.id, patch);
+	const on = ctx.billionContext.isOn(socket.active.id);
 	await socket.applyChat(socket.active, socket.active.id);
 	socket.send({ type: "billioncontext", conversationId: socket.active.id, on });
 };
