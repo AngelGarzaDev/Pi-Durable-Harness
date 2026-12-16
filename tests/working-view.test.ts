@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "../public/working-view.js";
+import { WORKING_FALLBACK, workingText, workingLabelFor, workingByIdFromChats, folderHasWorking, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "../public/views/working-view.js";
 import { groupByFolder } from "../public/chat-order.js";
 
 test("workingText shows a server label and hides when idle", () => {
@@ -25,7 +25,8 @@ test("the page has a working indicator above the composer and app.js drives it f
 	assert.ok(html.indexOf('id="working"') > html.indexOf('id="transcript"'), "indicator after transcript");
 	assert.ok(html.indexOf('id="working"') < html.indexOf('id="questions"'), "indicator before the composer area");
 	const app = readFileSync(join(dir, "app.js"), "utf8");
-	assert.match(app, /working-view\.js/);
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(app, /views\/working-view\.js/);
 	assert.match(app, /showWorking\(msg\.working\)/);
 	assert.match(app, /workingText\(label\)/);
 });

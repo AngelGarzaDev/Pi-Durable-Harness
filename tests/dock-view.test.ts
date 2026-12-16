@@ -1,10 +1,10 @@
-// Phase 3 dock: pure waiting-count/header helpers (public/dock-view.js). Waiting is questions +
+// Phase 3 dock: pure waiting-count/header helpers (public/views/dock-view.js). Waiting is questions +
 // pushes only — queued messages are already on their way and never inflate the header count.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { waitingCount, dockHeaderText } from "../public/dock-view.js";
+import { waitingCount, dockHeaderText } from "../public/views/dock-view.js";
 
 test("waitingCount counts questions + pushes only, queued excluded", () => {
 	assert.equal(waitingCount({ questions: [{}, {}], pushes: [{}] }), 3);
@@ -47,6 +47,6 @@ test("dock-view.js is served (PUBLIC_FILES) and stays a pure, DOM-free module", 
 	const root = join(import.meta.dirname, "..");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
-	const view = readFileSync(join(root, "public", "dock-view.js"), "utf8");
+	const view = readFileSync(join(root, "public", "views", "dock-view.js"), "utf8");
 	assert.doesNotMatch(view, /\bdocument\b|\bwindow\b/, "pure module: no DOM access");
 });

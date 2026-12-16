@@ -1,7 +1,7 @@
-// Browser voice helpers (public/voice-view.js): text cleaned for speech, auto-read decisions, WAV encoding.
+// Browser voice helpers (public/views/voice-view.js): text cleaned for speech, auto-read decisions, WAV encoding.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyEmotionTag, autoReadStep, cleanForSpeech, EMOTION_TAGS, encodeWav, speechCacheKey, splitSpeechChunks, stripEmotionTags, vadStep, VAD_RMS_THRESHOLD, VAD_ARM_MS, VAD_SILENCE_MS, VAD_POLL_MS } from "../public/voice-view.js";
+import { applyEmotionTag, autoReadStep, cleanForSpeech, EMOTION_TAGS, encodeWav, speechCacheKey, splitSpeechChunks, stripEmotionTags, vadStep, VAD_RMS_THRESHOLD, VAD_ARM_MS, VAD_SILENCE_MS, VAD_POLL_MS } from "../public/views/voice-view.js";
 
 test("cleanForSpeech drops code blocks and markdown marks", () => {
 	assert.equal(cleanForSpeech("Run **this**:\n```bash\nrm -rf /\n```\n- `ok`  # Title"), "Run this: code omitted - ok Title");

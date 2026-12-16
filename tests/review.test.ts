@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANSWER_REVIEW_KIND, REVIEW_MARK, ReviewSettings, answerText, buildReviewPrompt, continuationFor, parseVerdict, reviewExtension } from "../src/agent/review.ts";
-import { isReviewContinuation, reviewLine } from "../public/review-view.js";
+import { isReviewContinuation, reviewLine } from "../public/views/review-view.js";
 import { loadSettings, saveSettings } from "../src/chats/settings.ts";
 import { chatStateDbPath, openChatStateBackend } from "../src/chats/chat-state-db.ts";
 import { closeSharedChatStateBackend } from "../src/chats/chat-state-shared.ts";

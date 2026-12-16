@@ -52,7 +52,8 @@ test("renderQuestions cleanup stays scoped to #questions, so it cannot remove pu
 });
 
 test("renderDock heads the dock with the waiting count and hides it when all four strips are empty", () => {
-	assert.ok(app.includes('import { waitingCount, dockHeaderText } from "./dock-view.js";'), "app.js imports the dock helpers");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.ok(app.includes('import { waitingCount, dockHeaderText } from "./views/dock-view.js";'), "app.js imports the dock helpers");
 	const dock = segment("function renderDock(questions, pushes, queued, subagents)", "// Auto-scroll:");
 	assert.ok(dock.includes("dockHeaderText(waitingCount({ questions, pushes }))"), "the header counts questions + pushes only");
 	assert.ok(dock.includes("dockheadEl.hidden = header === null"), "the heading hides when nothing waits");

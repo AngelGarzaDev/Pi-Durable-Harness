@@ -109,10 +109,10 @@ test("final toast markup: aria-hidden pill plus polite/status and alert sr-only 
 	);
 });
 
-test("index.html has no inline event handlers and no top-level public/*.js calls a bare .show()", () => {
+test("index.html has no inline event handlers and no public/*.js calls a bare .show()", () => {
 	// Inline-handler scan is restricted to inside tags, so prose text in the page
-	// cannot false-positive. The .show() scan covers top-level public/*.js only
-	// (vendor/ bundles are third-party and out of scope), mirroring the
+	// cannot false-positive. The .show() scan covers public/*.js recursively
+	// (PR7-2 views/ included; vendor/ bundles are third-party and out of scope), mirroring the
 	// confirm/prompt sweep in tests/messages-ui.test.ts. The empty-argument
 	// pattern /\b\w+\.show\(\)/ deliberately does not match legitimate calls such
 	// as toastView.show(text, tone) or dialog.showModal().
@@ -123,11 +123,21 @@ test("index.html has no inline event handlers and no top-level public/*.js calls
 	assert.deepEqual(inlineHandlers, [], `no inline on*= handlers inside index.html tags; found: ${inlineHandlers.join(", ")}`);
 
 	const showCalls: string[] = [];
-	for (const name of readdirSync(publicDir).filter((n) => n.endsWith(".js")).sort()) {
+	const jsNames: string[] = [];
+	const collectJs = (d: string, prefix = ""): void => {
+		for (const e of readdirSync(d, { withFileTypes: true })) {
+			if (prefix === "" && e.name === "vendor") continue;
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			if (e.isDirectory()) collectJs(join(d, e.name), rel);
+			else if (e.isFile() && e.name.endsWith(".js")) jsNames.push(rel);
+		}
+	};
+	collectJs(publicDir);
+	for (const name of jsNames.sort()) {
 		const lines = readFileSync(join(publicDir, name), "utf8").split("\n");
 		lines.forEach((line, i) => {
 			if (/\b\w+\.show\(\)/.test(line)) showCalls.push(`${name}:${i + 1}: ${line.trim()}`);
 		});
 	}
-	assert.deepEqual(showCalls, [], `no bare .show() calls in top-level public/*.js; found: ${showCalls.join(", ")}`);
+	assert.deepEqual(showCalls, [], `no bare .show() calls in public/*.js; found: ${showCalls.join(", ")}`);
 });

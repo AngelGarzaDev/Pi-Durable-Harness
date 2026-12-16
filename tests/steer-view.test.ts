@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL, QUEUED_DELEGATE_HELD_LABEL } from "../public/steer-view.js";
+import { queuedLabel, queuedPreview, queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue, QUEUED_PREVIEW_MAX, QUEUED_STEER_LABEL, QUEUED_FOLLOWUP_LABEL, QUEUED_DELEGATE_REPORT_LABEL, QUEUED_DELEGATE_HELD_LABEL } from "../public/views/steer-view.js";
 
 test("queuedLabel distinguishes steer from followUp and rejects unknown kinds", () => {
 	assert.equal(queuedLabel("steer"), QUEUED_STEER_LABEL);
@@ -178,7 +178,8 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	assert.match(app, /queuedCards\(queued\)/, "renderQueued uses the pure helper");
 	assert.match(app, /msg\.queued/, "the view handler feeds msg.queued into the card");
 	assert.match(app, /queued-card/, "cards use the queued-card class");
-	assert.match(app, /steer-view\.js/, "app.js imports the helper module");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(app, /views\/steer-view\.js/, "app.js imports the helper module");
 	const html = readFileSync(join(root, "public", "index.html"), "utf8");
 	const css = readFileSync(join(root, "public", "app.css"), "utf8");
 	assert.match(html, /id="queued"/, "the queued container exists above the composer");

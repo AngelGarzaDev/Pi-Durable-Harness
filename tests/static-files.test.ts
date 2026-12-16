@@ -43,7 +43,8 @@ after(() => { child?.kill(); });
 
 test("markdown modules are served to a signed-in browser", async () => {
 	for (const [path, type] of [
-		["/markdown-view.js", "text/javascript"],
+	// PR7-2 flip: markdown-view.js moved to public/views/ (served path changes, same assertion).
+		["/views/markdown-view.js", "text/javascript"],
 		["/vendor/marked.esm.js", "text/javascript"],
 		["/vendor/purify.es.mjs", "text/javascript"],
 	] as const) {

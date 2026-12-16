@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { workingDetailText } from "../public/working-view.js";
+import { workingDetailText } from "../public/views/working-view.js";
 
 test("workingDetailText gives null for missing or unusable detail", () => {
 	assert.equal(workingDetailText(null), null);

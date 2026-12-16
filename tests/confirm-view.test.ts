@@ -1,10 +1,10 @@
-// Styled confirm dialog (PR1-3): fake-element tests for public/confirm-view.js plus
+// Styled confirm dialog (PR1-3): fake-element tests for public/views/confirm-view.js plus
 // source pins on the shell markup, CSS and PUBLIC_FILES registration. No browser, no jsdom.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { normalizeConfirmOptions, confirmEnabled, createConfirmAction } from "../public/confirm-view.js";
+import { normalizeConfirmOptions, confirmEnabled, createConfirmAction } from "../public/views/confirm-view.js";
 
 const root = join(import.meta.dirname, "..");
 
@@ -305,7 +305,7 @@ test("source: the confirm dialog markup sits after the settings dialog, CSS disp
 	const html = readFileSync(join(root, "public/index.html"), "utf8");
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	const server = readFileSync(join(root, "src/server.ts"), "utf8");
-	const view = readFileSync(join(root, "public/confirm-view.js"), "utf8");
+	const view = readFileSync(join(root, "public/views/confirm-view.js"), "utf8");
 
 	const settingsAt = html.indexOf('<dialog id="globaldlg"');
 	const settingsEnd = html.indexOf("</dialog>", settingsAt);

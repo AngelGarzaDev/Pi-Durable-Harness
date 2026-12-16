@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, truncateBody, NOTIFY_BODY_MAX, NOTIFY_DURATIONS_MS, NOTIFY_DEFAULT_DURATION_MS, durationForKind } from "../public/notify-view.js";
+import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, truncateBody, NOTIFY_BODY_MAX, NOTIFY_DURATIONS_MS, NOTIFY_DEFAULT_DURATION_MS, durationForKind } from "../public/views/notify-view.js";
 
 const base = {
 	prevQuestions: [], prevPushes: [], currQuestions: [], currPushes: [],
@@ -95,7 +95,8 @@ test("the wiring exists: opt-in checkbox, view-handler call, click-to-open, serv
 	assert.match(html, /id="notify"/, "the Settings opt-in checkbox exists");
 	assert.match(html, /Browser notifications/, "labelled for the user");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
-	assert.match(app, /notify-view\.js/, "app.js imports the helper");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(app, /views\/notify-view\.js/, "app.js imports the helper");
 	assert.match(app, /notifyPending\(lastQuestions, lastPushes/, "the view handler checks for new pending items");
 	assert.match(app, /new Notification\(/, "notifications are actually shown");
 	assert.match(app, /pdw\.notify/, "the pref is localStorage-only");

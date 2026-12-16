@@ -1,11 +1,11 @@
-// TAB1/TAB2: pure browser-tab indicator helpers (public/tab-view.js) plus its app.js/server wiring.
+// TAB1/TAB2: pure browser-tab indicator helpers (public/views/tab-view.js) plus its app.js/server wiring.
 // Attention (pending questions/push approvals) beats working beats idle; the open chat's view
 // overlays replace its map entries so it is never double-counted.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { tabActivityState, tabTitle, TAB_ICONS, iconHref } from "../public/tab-view.js";
+import { tabActivityState, tabTitle, TAB_ICONS, iconHref } from "../public/views/tab-view.js";
 
 const IDLE = { kind: "idle", attentionCount: 0, workingCount: 0, questionCount: 0, pushCount: 0, attentionKind: null };
 
@@ -242,7 +242,7 @@ test("tab-view.js is served (PUBLIC_FILES) and stays a pure, DOM-free module", (
 	const root = join(import.meta.dirname, "..");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
-	const view = readFileSync(join(root, "public", "tab-view.js"), "utf8");
+	const view = readFileSync(join(root, "public", "views", "tab-view.js"), "utf8");
 	assert.doesNotMatch(view, /\bdocument\b|\bwindow\b/, "pure module: no DOM access");
 });
 
@@ -250,7 +250,8 @@ test("app.js wires the tab indicator: import, one-time base title, map hooks bef
 	const root = join(import.meta.dirname, "..");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
 
-	assert.match(app, /import \{ tabActivityState, tabTitle, iconHref \} from "\.\/tab-view\.js";/, "app.js imports the tab helpers");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(app, /import \{ tabActivityState, tabTitle, iconHref \} from "\.\/views\/tab-view\.js";/, "app.js imports the tab helpers");
 	assert.equal(
 		(app.match(/const BASE_TITLE = document\.title\.trim\(\) \|\| "Pi Durable";/g) ?? []).length,
 		1,

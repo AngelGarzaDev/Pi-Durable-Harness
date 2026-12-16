@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-const confirmJs = readFileSync(new URL("../public/confirm-view.js", import.meta.url), "utf8");
+const confirmJs = readFileSync(new URL("../public/views/confirm-view.js", import.meta.url), "utf8");
 
 const tagById = (id: string) => html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
 

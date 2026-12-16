@@ -1,5 +1,5 @@
 // Chat stats footer: pi.usage ledger totals + anchored context estimate (src/chats/chat-stats.ts), Pi-style
-// formatting (public/chat-stats-view.js), and statics for the wiring (server payload, #chatstats span,
+// formatting (public/views/chat-stats-view.js), and statics for the wiring (server payload, #chatstats span,
 // view handler, PUBLIC_FILES entry).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { usageTotals, contextTokens, chatStats, lastOutputTps, type StatsEntry } from "../src/chats/chat-stats.ts";
 import { EMERGENCY_AT, GENTLE_AT, estimateTokens } from "../src/extensions/billion-context/nudge.ts";
-import { chatStatsText, formatTokens, formatTps, cacheHitRate, contextLevel } from "../public/chat-stats-view.js";
+import { chatStatsText, formatTokens, formatTps, cacheHitRate, contextLevel } from "../public/views/chat-stats-view.js";
 
 const usage = (over: Record<string, number> = {}) => ({
 	input: 1000, output: 200, cacheRead: 800, cacheWrite: 100, totalTokens: 2100,
@@ -274,7 +274,8 @@ test("wiring: span in the actions row, view handler, server payload and PUBLIC_F
 	assert.match(css, /#chatstats \.ctxpct-gentle \{ color: var\(--call-fg\)/);
 	assert.match(css, /#chatstats \.ctxpct-emergency \{ color: var\(--error-fg\)/);
 	const app = readFileSync(join(process.cwd(), "public/app.js"), "utf8");
-	assert.match(app, /chat-stats-view\.js/);
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(app, /views\/chat-stats-view\.js/);
 	assert.match(app, /showChatStats\(msg\.stats\)/);
 	assert.match(app, /ctxpct-\$\{seg\.level\}/, "app.js gives the pct span its level class");
 	assert.match(app, /dataset\.contextLevel = seg\.level/);
@@ -290,6 +291,6 @@ test("wiring: span in the actions row, view handler, server payload and PUBLIC_F
 	assert.match(stats, /import \{ EMERGENCY_AT, GENTLE_AT, estimateTokens \} from "\.\.\/extensions\/billion-context\/nudge\.js"/);
 	assert.match(stats, /nudgeGentle: GENTLE_AT/);
 	assert.match(stats, /nudgeEmergency: EMERGENCY_AT/);
-	const view = readFileSync(join(process.cwd(), "public/chat-stats-view.js"), "utf8");
+	const view = readFileSync(join(process.cwd(), "public/views/chat-stats-view.js"), "utf8");
 	assert.doesNotMatch(view, /0\.6|0\.85/, "no nudge threshold numbers hardcoded in the browser view");
 });

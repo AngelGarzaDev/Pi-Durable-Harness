@@ -390,7 +390,7 @@ test("Stop (root.abort) withdraws queued steer+followUp: both settled, queue emp
 
 // Card 3C helper: queuedSteerNowText returns the FULL server-side text for a queued submission id —
 // the text the server resubmits as a steer. The browser card preview is truncated to 280 chars
-// (public/steer-view.js), so a lookup returning the preview would silently lose the tail.
+// (public/views/steer-view.js), so a lookup returning the preview would silently lose the tail.
 test("queuedSteerNowText returns the full >280-char text by id and null for unknown/delegate/garbage", () => {
 	const long = "ZZSTEERNOW steer now please " + "x".repeat(300) + " ZZSTEERNOWTAIL";
 	assert.ok(long.length > 280 && long.endsWith("ZZSTEERNOWTAIL"), "fixture is a >280-char text ending in the tail marker");

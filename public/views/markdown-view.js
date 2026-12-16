@@ -1,7 +1,7 @@
 // Markdown for assistant messages: marked turns the text into HTML, DOMPurify removes anything unsafe.
 // Raw HTML in the answer is not trusted and is stripped; links open in a new tab without window.opener.
-import { marked } from "./vendor/marked.esm.js";
-import DOMPurify from "./vendor/purify.es.mjs";
+import { marked } from "../vendor/marked.esm.js";
+import DOMPurify from "../vendor/purify.es.mjs";
 
 marked.use({ gfm: true, breaks: true });
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {

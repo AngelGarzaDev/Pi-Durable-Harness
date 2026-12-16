@@ -55,9 +55,19 @@ test("the generic error handler no longer sprays its message into every form", (
 
 // PR1-3: the styled confirm dialog replaces every native dialog; no browser module may call one.
 test("no public/*.js file calls a native confirm or prompt dialog", () => {
-	// Scope: top-level public/*.js only (vendor/ bundles are third-party and out of scope).
+	// Scope: public/*.js recursively (PR7-2 views/ included; vendor/ bundles are third-party and out of scope).
 	const dir = join(root, "public");
-	for (const name of readdirSync(dir).filter((n) => n.endsWith(".js")).sort()) {
+	const names: string[] = [];
+	const collect = (d: string, prefix = ""): void => {
+		for (const e of readdirSync(d, { withFileTypes: true })) {
+			if (prefix === "" && e.name === "vendor") continue;
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			if (e.isDirectory()) collect(join(d, e.name), rel);
+			else if (e.isFile() && e.name.endsWith(".js")) names.push(rel);
+		}
+	};
+	collect(dir);
+	for (const name of names.sort()) {
 		const lines = readFileSync(join(dir, name), "utf8").split("\n");
 		lines.forEach((line, i) => {
 			assert.doesNotMatch(line, /\bconfirm\(|\bprompt\(/, `${name}:${i + 1}: native dialog call: ${line.trim()}`);
@@ -113,8 +123,8 @@ test("messages-ui PR3-3: app.js sends canonical names (chat.delete), legacy send
 });
 
 test("messages-ui PR3-3: builder modules return canonical message types", () => {
-	const ask = readFileSync(join(root, "public/ask-view.js"), "utf8");
-	const push = readFileSync(join(root, "public/push-view.js"), "utf8");
+	const ask = readFileSync(join(root, "public/views/ask-view.js"), "utf8");
+	const push = readFileSync(join(root, "public/views/push-view.js"), "utf8");
 	assert.ok(ask.includes('{ type: "question.answer"'), "ask-view answers with canonical question.answer");
 	assert.ok(push.includes('{ type: "push.decide"'), "push-view decides with canonical push.decide");
 });

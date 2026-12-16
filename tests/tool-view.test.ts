@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collapsePlan, expandLabel, COLLAPSE_MAX_LINES, COLLAPSE_MAX_CHARS } from "../public/tool-view.js";
+import { collapsePlan, expandLabel, COLLAPSE_MAX_LINES, COLLAPSE_MAX_CHARS } from "../public/views/tool-view.js";
 
 test("short text is shown in full", () => {
 	const plan = collapsePlan("hello\nworld");

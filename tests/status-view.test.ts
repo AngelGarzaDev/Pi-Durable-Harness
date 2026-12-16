@@ -1,7 +1,7 @@
 // Header connection status: the dot colour follows the explicit state, never the status text.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { statusState } from "../public/status-view.js";
+import { statusState } from "../public/views/status-view.js";
 
 test("ok and error states pass through", () => {
 	assert.equal(statusState("ok"), "ok");

@@ -13,7 +13,7 @@ import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-work
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { GitPushService } from "../src/git/git-push.ts";
 import { GITHUB_PUSH_TOOL, PushDecisionSignal, githubPushExtension, pendingPushes } from "../src/git/push-approval.ts";
-import { pushDecisionMessage, pushSummaryLine, PUSH_CHOICES } from "../public/push-view.js";
+import { pushDecisionMessage, pushSummaryLine, PUSH_CHOICES } from "../public/views/push-view.js";
 import { effectivePushAllowed, foldersToMigrate, isAllowed, loadAllowances, saveAllowances, withAllowance } from "../src/git/push-allowlist.ts";
 
 const ident = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"];
