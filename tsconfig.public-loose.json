@@ -1,0 +1,13 @@
+{
+	"compilerOptions": {
+		"target": "ES2022",
+		"module": "NodeNext",
+		"moduleResolution": "NodeNext",
+		"strict": false,
+		"checkJs": true,
+		"skipLibCheck": true,
+		"noEmit": true
+	},
+	"include": ["public/*.js", "public/views/*.js"],
+	"exclude": ["public/app.js", "public/ws-request.js", "public/vendor"]
+}

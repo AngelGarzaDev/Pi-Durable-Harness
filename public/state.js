@@ -9,7 +9,7 @@ function readSavedLastChat() {
 	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
 }
 
-export const pageBuild = document.querySelector('meta[name="pdw-build"]')?.content ?? "";
+export const pageBuild = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="pdw-build"]'))?.content ?? ""; // PR7-6 checkJs cast
 export const out = document.getElementById("transcript");
 export const status = document.getElementById("status");
 export const brandDot = document.getElementById("branddot");
@@ -178,6 +178,10 @@ export const mcpList = document.getElementById("mcplist");
 export const mcpErrors = document.getElementById("mcperrors");
 export const mcpMsg = document.getElementById("mcpmsg");
 
+// PR7-6 fix: pre-PR7 these were sequential lets (let pendingRestoreId = readSavedLastChat(); let restorePending = pendingRestoreId !== null);
+// inside the container literal the bare name no longer resolves, so the saved id is hoisted to one local read.
+const savedLastChatId = readSavedLastChat();
+
 export const appState = {
 	ws: undefined,
 	requestSeq: 0,
@@ -192,8 +196,8 @@ export const appState = {
 	lastGroups: [],
 	openId: null,
 	mainChatId: null,
-	pendingRestoreId: readSavedLastChat(),
-	restorePending: pendingRestoreId !== null,
+	pendingRestoreId: savedLastChatId,
+	restorePending: savedLastChatId !== null,
 	shownNoticeKey: null,
 	shownNoticeKind: null,
 	shownNoticeConversationId: null,

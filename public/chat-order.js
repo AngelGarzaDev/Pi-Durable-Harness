@@ -47,6 +47,6 @@ export function groupByFolder(chats, mainId) {
 	}
 	const newest = (list) => Math.max(...list.map((c) => c.id));
 	return [...groups.entries()]
-		.sort(([ka, la], [kb, lb]) => (ka === NO_FOLDER) - (kb === NO_FOLDER) || newest(lb) - newest(la))
+		.sort(([ka, la], [kb, lb]) => Number(ka === NO_FOLDER) - Number(kb === NO_FOLDER) || newest(lb) - newest(la)) // PR7-6 checkJs: Number(true)===1, identical order
 		.map(([folder, list]) => ({ folder, chats: orderChats(list, mainId) }));
 }

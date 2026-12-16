@@ -21,7 +21,8 @@ export function sendMsg(obj) {
 // reply and surfaces errors, so panel call sites only await completion here.
 export const wsRequester = createWsRequester((data) => appState.ws.send(data), makeRequestId);
 
-let onMessage = () => {};
+/** @type {(e: MessageEvent) => void} */
+let onMessage = () => {}; // PR7-6 checkJs: socket frames carry the event
 let onOpen = () => {};
 let onClose = () => {};
 export function initApi(handlers) {

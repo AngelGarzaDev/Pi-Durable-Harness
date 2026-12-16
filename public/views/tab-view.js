@@ -56,6 +56,11 @@ function entryCounts(entry) {
  * kind is "attention" > "working" > "idle" and attentionKind is "question" | "push" | "mixed" |
  * "generic" | null ("mixed" when more than one of questions/pushes/generic is present).
  */
+/** @typedef {{ workingById?: unknown, attentionById?: unknown, openId?: unknown, openWorking?: unknown, openEntry?: unknown }} TabActivityInput */
+
+/**
+ * @param {TabActivityInput} [input]
+ */
 export function tabActivityState(input = {}) {
 	const opts = input && typeof input === "object" ? input : {};
 	const workingById = opts.workingById;
