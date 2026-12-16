@@ -118,17 +118,19 @@ test("setup: a chat can be created in a new folder and the folder exists on the 
 	assert.equal(existsSync(join(workspace, "notes")), true);
 });
 
+// PR3-4 flip (same strength): request-scoped refusals now arrive as {type:"result", ok:false, error}
+// instead of {type:"error", message}; this suite is bwrap-skipped locally, so the flip only bites in CI.
 test("delete without re-auth is refused and nothing is deleted", { skip: SKIP_SANDBOX }, async () => {
-	const reply = await ask({ type: "folder-delete", folder: "notes" }, "error");
-	assert.match(reply.message, /Enter the app token again/);
+	const reply = await ask({ type: "folder-delete", folder: "notes" }, "result");
+	assert.match(reply.error, /Enter the app token again/);
 	assert.equal(existsSync(join(workspace, "notes")), true);
 });
 
 test("bad and unknown folders are refused", async () => {
-	const bad = await ask({ type: "folder-delete", folder: "a/b" }, "error");
-	assert.match(bad.message, /Folder must be/);
-	const unknown = await ask({ type: "folder-delete", folder: "ghost" }, "error");
-	assert.equal(unknown.message, "No chat uses that folder.");
+	const bad = await ask({ type: "folder-delete", folder: "a/b" }, "result");
+	assert.match(bad.error, /Folder must be/);
+	const unknown = await ask({ type: "folder-delete", folder: "ghost" }, "result");
+	assert.equal(unknown.error, "No chat uses that folder.");
 });
 
 test("delete with re-auth deletes files, hides chats and drops saved state", { skip: SKIP_SANDBOX }, async () => {
@@ -212,8 +214,8 @@ test("a runner failure leaves saved state unchanged", async () => {
 		};
 		const unlocked = await ask2({ type: "secrets-reauth", token: TOKEN }, "secrets");
 		assert.equal(unlocked.reauthed, true);
-		const reply = await ask2({ type: "folder-delete", folder: "ghost" }, "error");
-		assert.equal(reply.message, "Could not delete that folder on the runner.");
+		const reply = await ask2({ type: "folder-delete", folder: "ghost" }, "result");
+		assert.equal(reply.error, "Could not delete that folder on the runner.");
 		// B4c flip: folder state lives in the chat-state backend now, not chat-folders.json.
 		const foldersBackend = openChatStateBackend(chatStateDbPath(data2));
 		try {

@@ -127,9 +127,9 @@ test("WebSocket: an answer to a question that is not open is refused, not delive
 	const result = await new Promise<{ type: string; ok?: boolean; error?: string }>((resolve, reject) => {
 		const end = Date.now() + 5000;
 		const tick = () => {
-			const found = messages.find((m) => m.type === "answer-result");
+			const found = messages.find((m) => m.type === "result");
 			if (found) return resolve(found);
-			if (Date.now() > end) return reject(new Error("no answer-result"));
+			if (Date.now() > end) return reject(new Error("no result"));
 			setTimeout(tick, 20);
 		};
 		tick();
@@ -173,8 +173,8 @@ test("WebSocket: the Docker secret file is imported into the store at startup, a
 	assert.deepEqual(reply.anthropic, { source: "browser", hint: "…real" });
 
 	ws.send(JSON.stringify({ type: "auth-set", key: "not-a-key" }));
-	const bad = await next("error");
-	assert.match(String(bad.message), /sk-ant-/);
+	const bad = await next("result");
+	assert.match(String(bad.error), /sk-ant-/);
 
 	ws.send(JSON.stringify({ type: "auth-set", key: BROWSER_KEY }));
 	// The master store is on, so the key is stored encrypted and the reply carries only its last four.

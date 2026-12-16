@@ -141,9 +141,9 @@ test("one bad field is refused and the previously effective addresses are unchan
 	// The TTS field here is a different valid address: if it were saved before STT was validated,
 	// TTS would be rerouted to the STT server, so the routing checks below catch a partial save.
 	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: sttFake.url, sttUrl: "ftp://nope:21" }));
-	assert.match((await waitFor(app.messages, "error")).message, /must be http or https/);
+	assert.match((await waitFor(app.messages, "result")).error, /must be http or https/);
 	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: "ftp://nope:21", sttUrl: ttsFake.url }));
-	assert.match((await waitFor(app.messages, "error")).message, /must be http or https/);
+	assert.match((await waitFor(app.messages, "result")).error, /must be http or https/);
 	app.ws.send(JSON.stringify({ type: "voice-status" }));
 	const v = await waitFor(app.messages, "voice");
 	assert.equal(v.available, true);
@@ -171,7 +171,7 @@ test("clearing one address leaves the other service working with correct flags",
 	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
 	assert.equal((await waitFor(app.messages, "voice-text")).text, sttFake.text);
 	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-	assert.equal((await waitFor(app.messages, "error")).message, "Text-to-speech is not set up (the TTS voice server address is empty).");
+	assert.equal((await waitFor(app.messages, "result")).error, "Text-to-speech is not set up (the TTS voice server address is empty).");
 });
 
 test("a legacy AUDIO_URL-only app still serves both services from the one address", async () => {
@@ -228,7 +228,7 @@ test("saving a valid emotion persists it (settings echoes it) and a URL-only sav
 test("an invalid emotion is refused and neither the addresses nor the saved emotion change", async () => {
 	// The addresses here would reroute TTS to the STT server if saved before the tag was validated.
 	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: sttFake.url, sttUrl: sttFake.url, ttsEmotion: "bogus" }));
-	assert.match((await waitFor(app.messages, "error")).message, /voice style/);
+	assert.match((await waitFor(app.messages, "result")).error, /voice style/);
 	ttsFake.seen.length = 0;
 	sttFake.seen.length = 0;
 	app.ws.send(JSON.stringify({ type: "voice-tts", text: "[happy] Hello." }));
@@ -259,7 +259,7 @@ test("clearing both addresses turns voice off with the per-service errors", asyn
 	assert.equal(v.ttsAvailable, false);
 	assert.equal(v.sttAvailable, false);
 	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-	assert.equal((await waitFor(app.messages, "error")).message, "Text-to-speech is not set up (the TTS voice server address is empty).");
+	assert.equal((await waitFor(app.messages, "result")).error, "Text-to-speech is not set up (the TTS voice server address is empty).");
 	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
-	assert.equal((await waitFor(app.messages, "error")).message, "Speech-to-text is not set up (the STT voice server address is empty).");
+	assert.equal((await waitFor(app.messages, "result")).error, "Speech-to-text is not set up (the STT voice server address is empty).");
 });

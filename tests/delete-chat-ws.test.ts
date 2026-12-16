@@ -190,14 +190,14 @@ test("a new chat can be deleted; it leaves the sidebar and the socket moves to t
 
 test("the main chat cannot be deleted", async () => {
 	const list = await ask({ type: "list" }, "chats");
-	const err = await ask({ type: "delete", conversationId: list.mainId }, "error");
-	assert.match(String(err.message), /main chat cannot be deleted/);
+	const err = await ask({ type: "delete", conversationId: list.mainId }, "result");
+	assert.match(String(err.error), /main chat cannot be deleted/);
 	assert.equal((await ask({ type: "list" }, "chats")).chats.length, 1);
 });
 
 test("a bad chat id is refused", async () => {
-	const err = await ask({ type: "delete", conversationId: "../x" }, "error");
-	assert.match(String(err.message), /Chat not found/);
+	const err = await ask({ type: "delete", conversationId: "../x" }, "result");
+	assert.match(String(err.error), /Chat not found/);
 });
 
 test("deleting the open chat moves the socket to a visible chat", async () => {

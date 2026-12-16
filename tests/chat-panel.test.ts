@@ -60,7 +60,7 @@ test("app.js imports the header-view helpers and reads the Part B elements once,
 });
 
 test("the view fan-out drives the model chip, context ring and Usage tab beside the stats", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
 	const order = ["showThinking(msg.thinking, msg.model)", "showChatModel(msg.model)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all six header/stats calls are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage follow showChatStats");
@@ -108,7 +108,7 @@ test("showWorking stamps the elapsed timer on the idle->busy edge only and clear
 });
 
 test("conversation change (the view handler) resets the timer; the open handler leaves timer/branch state alone", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
 	assert.ok(view.includes("if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }"), "a view for a new conversation resets the elapsed timer");
 	const reset = segment("function resetWorkingTimer()", "function showWorking(label)");
 	assert.ok(reset.includes("workingSince = null;"), "the reset clears the timer stamp");
@@ -122,7 +122,7 @@ test("conversation change (the view handler) resets the timer; the open handler 
 });
 
 test("the footer Branch tracks the last per-entry-branchable entry and forks to it after the styled dialog", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
 	const guard = '(e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length';
 	assert.ok(view.includes("for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {"), "the view scans entries backwards for the last branchable one");
 	assert.ok(view.includes(`if (${guard}) { lastBranchEntryId = e.id; break; }`), "the footer guard mirrors the per-entry Branch guard exactly");
@@ -134,8 +134,8 @@ test("the footer Branch tracks the last per-entry-branchable entry and forks to 
 	assert.ok(branch.includes("if (lastBranchEntryId === null) return;"), "clicking with no target is a no-op");
 	assert.ok(branch.includes("const entryId = lastBranchEntryId;"), "the footer Branch captures the entry id before awaiting");
 	assert.ok(branch.includes('if (!(await confirmAction({ title: "Branch this chat?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" }))) return;'), "the footer Branch asks via the styled dialog");
-	assert.ok(branch.includes('ws.send(JSON.stringify({ type: "fork", entryId }));'), "the footer Branch forks to the captured entry");
-	assert.ok(app.includes('if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));'), "the per-entry Branch dialog and fork message replace the native confirm");
+	assert.ok(branch.includes('sendMsg({ type: "chat.fork", entryId });'), "the footer Branch forks to the captured entry");
+	assert.ok(app.includes('if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) sendMsg({ type: "chat.fork", entryId: e.id });'), "the per-entry Branch dialog and fork message replace the native confirm");
 });
 
 test("the footer Delete mirrors the sidebar delete and refreshes wherever openId/mainChatId change", () => {
@@ -147,7 +147,7 @@ test("the footer Delete mirrors the sidebar delete and refreshes wherever openId
 	assert.ok(del.includes("if (openId === null) return;"), "Delete with no open chat is a no-op");
 	assert.ok(del.includes("const id = openId;"), "the footer Delete captures the open chat id before awaiting");
 	assert.ok(del.includes('if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;'), "the footer Delete asks via the styled dialog");
-	assert.ok(del.includes('ws.send(JSON.stringify({ type: "delete", conversationId: id }));'), "the footer Delete sends the sidebar delete for the captured chat");
+	assert.ok(del.includes('sendMsg({ type: "chat.delete", conversationId: id });'), "the footer Delete sends the sidebar delete for the captured chat");
 	assert.ok(app.includes('if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;'), "the sidebar delete asks the same styled dialog");
 	const chats = segment('} else if (msg.type === "chats")', '} else if (msg.type === "chats-working")');
 	assert.ok(chats.includes("mainChatId = msg.mainId;"), "the chats handler records the main chat");

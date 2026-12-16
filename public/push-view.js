@@ -5,7 +5,7 @@
 export function pushDecisionMessage(push, approve, allowAlways = false) {
 	if (!push || typeof push.taskId !== "number" || typeof push.key !== "string") return null;
 	const ok = approve === true;
-	return { type: "push-decide", taskId: push.taskId, key: push.key, approve: ok, allowAlways: ok && allowAlways === true };
+	return { type: "push.decide", taskId: push.taskId, key: push.key, approve: ok, allowAlways: ok && allowAlways === true };
 }
 
 // The three choices on a push card. "Push and turn on Pushes without asking" is listed second and says what

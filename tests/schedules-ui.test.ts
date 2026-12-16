@@ -24,10 +24,10 @@ test("the schedules section is in the chat panel's Schedules tab", () => {
 test("the client sends schedule-add with built timing and renders the broadcast list", () => {
 	assert.match(js, /msg\.type === "schedules"/);
 	assert.match(js, /showSchedules\(msg\.schedules\)/);
-	assert.match(js, /type: "schedule-add", content, timing, chatId: openId/);
-	assert.match(js, /"schedule-toggle"/);
-	assert.match(js, /"schedule-run"/);
-	assert.match(js, /"schedule-delete"/);
+	assert.match(js, /type: "schedule\.add", content, timing, chatId: openId/);
+	assert.match(js, /"schedule\.toggle"/);
+	assert.match(js, /"schedule\.run"/);
+	assert.match(js, /"schedule\.delete"/);
 	assert.match(js, /schedKindRows\(\)/);
 });
 

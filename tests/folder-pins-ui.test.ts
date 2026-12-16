@@ -19,7 +19,7 @@ const handlersFolders = readFileSync(join(root, "src/ws/handlers-folders.ts"), "
 
 test("app.js renders a pin button per folder and no up/down move arrows", () => {
 	assert.match(js, /pin\.className = "folder-plus folder-pin"/);
-	assert.match(js, /type: "folder-pin", folder: group\.folder, pinned: !isPinned/);
+	assert.match(js, /type: "folder.pin", folder: group\.folder, pinned: !isPinned/);
 	assert.match(js, /pin\.setAttribute\("aria-pressed", String\(isPinned\)\)/);
 	// Card 4C deliberate flip: row appends the ⋯ wrap after pin/gear/+ (all three are hover/focus-only).
 	assert.match(js, /row\.append\(h, pin, gear, plus, moreWrap\)/);
@@ -30,10 +30,10 @@ test("Card 4C: the folder-row ⋯ menu wires the existing folder actions", () =>
 	assert.match(js, /more\.className = "folder-plus folder-more"/);
 	assert.match(js, /more\.setAttribute\("aria-haspopup", "menu"\)/);
 	assert.match(js, /folderMenuItem\("Folder settings", \(\) => openWorkspace\(group\.folder\)\)/);
-	assert.match(js, /folderMenuItem\("New chat", \(\) => \{ closeChatsDrawer\(false\); ws\.send\(JSON\.stringify\(\{ type: "new", folder: group\.folder \}\)\); \}\)/);
-	assert.match(js, /plus\.onclick = \(\) => \{ closeChatsDrawer\(false\); ws\.send\(JSON\.stringify\(\{ type: "new", folder: group\.folder \}\)\); \};/);
-	assert.match(js, /type: "folder-rename", folder: group\.folder, newFolder/);
-	assert.match(js, /type: "folder-delete", folder: group\.folder/);
+	assert.match(js, /folderMenuItem\("New chat", \(\) => \{ closeChatsDrawer\(false\); sendMsg\(\{ type: "chat.new", folder: group\.folder \}\); \}\)/);
+	assert.match(js, /plus\.onclick = \(\) => \{ closeChatsDrawer\(false\); sendMsg\(\{ type: "chat.new", folder: group\.folder \}\); \};/);
+	assert.match(js, /type: "folder.rename", folder: group\.folder, newFolder/);
+	assert.match(js, /type: "folder.delete", folder: group\.folder/);
 	assert.match(js, /closeOpenFolderMenu/);
 });
 
@@ -53,7 +53,7 @@ test("app.js still makes folder rows draggable, and a drop keeps pin membership"
 	// A drop saves the pinned folders plus the dragged one (pinned at its dropped rank), in order —
 	// not the whole visible order, which would pin every folder.
 	assert.match(js, /const order = visible\.filter\(\(f\) => f === dragged \|\| lastPinned\.includes\(f\)\)/);
-	assert.match(js, /type: "folder-order", folders: order/);
+	assert.match(js, /type: "folder.order", folders: order/);
 });
 
 test("app.js takes the pinned list from the chats message and orders the sidebar with it", () => {
@@ -61,12 +61,12 @@ test("app.js takes the pinned list from the chats message and orders the sidebar
 	assert.match(js, /orderFolderGroups\(groupByFolder\(lastChats, mainChatId\), lastPinned\)/);
 });
 
-test("the server accepts folder-pin, folder-move and folder-order and sends the pinned list", () => {
+test("the server accepts folder.pin, folder.move and folder.order and sends the pinned list", () => {
 	// PR2-4 flip: pin/move/order handlers moved to src/ws/handlers-folders.ts, routed in
-	// src/ws/router.ts (folder-pin and folder-move share one handler behind two route keys).
-	assert.match(router, /"folder-pin": handleFolderPin,/);
-	assert.match(router, /"folder-move": handleFolderMove,/);
-	assert.match(router, /"folder-order": handleFolderOrder,/);
+	// src/ws/router.ts (folder.pin and folder.move share one handler behind two route keys).
+	assert.match(router, /"folder.pin": handleFolderPin,/);
+	assert.match(router, /"folder.move": handleFolderMove,/);
+	assert.match(router, /"folder.order": handleFolderOrder,/);
 	// F5-2 flip: chatList reads the reassigned field as ctx.folderPins (no local snapshot alias).
 	assert.match(server, /pinned: ctx\.folderPins/);
 });

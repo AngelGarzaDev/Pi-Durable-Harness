@@ -126,25 +126,27 @@ test("setup: chats exist in two folders and notes holds a file", { skip: SKIP_SA
 	writeFileSync(join(workspace, "notes", "a.txt"), "hello");
 });
 
+// PR3-4 flip (same strength): refusals now arrive as {type:"result", ok:false, error} instead of
+// {type:"error", message}; bwrap-skipped locally, so this only runs (and previously failed) in CI.
 test("bad, same, in-use, reserved and unknown renames are refused and change nothing", { skip: SKIP_SANDBOX }, async () => {
-	const bad = await ask({ type: "folder-rename", folder: "notes", newFolder: "a/b" }, "error");
-	assert.match(bad.message, /Folder must be/);
-	const same = await ask({ type: "folder-rename", folder: "notes", newFolder: "notes" }, "error");
-	assert.match(same.message, /same as the current name/);
-	const inUse = await ask({ type: "folder-rename", folder: "notes", newFolder: "other" }, "error");
-	assert.match(inUse.message, /already uses that folder name/);
-	const reserved = await ask({ type: "folder-rename", folder: "notes", newFolder: "pdw-chat-123" }, "error");
-	assert.match(reserved.message, /reserved/);
-	const unknown = await ask({ type: "folder-rename", folder: "ghost", newFolder: "journal" }, "error");
-	assert.equal(unknown.message, "No chat uses that folder.");
+	const bad = await ask({ type: "folder-rename", folder: "notes", newFolder: "a/b" }, "result");
+	assert.match(bad.error, /Folder must be/);
+	const same = await ask({ type: "folder-rename", folder: "notes", newFolder: "notes" }, "result");
+	assert.match(same.error, /same as the current name/);
+	const inUse = await ask({ type: "folder-rename", folder: "notes", newFolder: "other" }, "result");
+	assert.match(inUse.error, /already uses that folder name/);
+	const reserved = await ask({ type: "folder-rename", folder: "notes", newFolder: "pdw-chat-123" }, "result");
+	assert.match(reserved.error, /reserved/);
+	const unknown = await ask({ type: "folder-rename", folder: "ghost", newFolder: "journal" }, "result");
+	assert.equal(unknown.error, "No chat uses that folder.");
 	assert.equal(existsSync(join(workspace, "notes")), true);
 	assert.equal(readFileSync(join(workspace, "notes", "a.txt"), "utf8"), "hello");
 });
 
 test("a name taken on the runner (but by no chat) is refused and saved state is unchanged", { skip: SKIP_SANDBOX }, async () => {
 	mkdirSync(join(workspace, "stray"));
-	const reply = await ask({ type: "folder-rename", folder: "notes", newFolder: "stray" }, "error");
-	assert.match(reply.message, /Could not rename/);
+	const reply = await ask({ type: "folder-rename", folder: "notes", newFolder: "stray" }, "result");
+	assert.match(reply.error, /Could not rename/);
 	assert.equal(existsSync(join(workspace, "notes")), true);
 	// B4c flip: was a chat-folders.json text assert; now fresh backend values.
 	const saved = backendFoldersFresh(dataDir);

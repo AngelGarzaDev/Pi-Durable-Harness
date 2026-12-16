@@ -45,9 +45,12 @@ test("the generic error handler no longer sprays its message into every form", (
 		assert.ok(!js.includes(`${v}.textContent = msg.message`), `no spray write to ${v}`);
 	}
 	// The toast stays the sink, and the two origin-known branches keep their form write.
-	assert.ok(js.includes('toast(msg.message, "error")'), "the generic error still toasts");
-	assert.ok(js.includes('formStatus(unlockMsg, msg.message, "error")'), "unlock problems still land on the unlock span");
-	assert.ok(js.includes('formStatus(audioUrlMsg, msg.message, "error")'), "a failed audio save still lands on audiomsg2");
+	// PR3-4 flip (same strength): direct failures now arrive as result replies; the generic
+	// branch derives errText (result error / fan-out message) and toasts/routes that.
+	assert.ok(js.includes('const errText = msg.type === "result" ? msg.error : msg.message;'), "the generic branch derives errText from result or fan-out error");
+	assert.ok(js.includes('toast(errText, "error")'), "the generic error still toasts");
+	assert.ok(js.includes('formStatus(unlockMsg, errText, "error")'), "unlock problems still land on the unlock span");
+	assert.ok(js.includes('formStatus(audioUrlMsg, msg.type === "result" ? msg.error : msg.message, "error")'), "a failed audio save still lands on audiomsg2");
 });
 
 // PR1-3: the styled confirm dialog replaces every native dialog; no browser module may call one.
@@ -81,8 +84,78 @@ test("pending form-status texts are tracked and cleared on a generic error", () 
 	assert.ok(formStatusSegment.includes("pendingFormStatusEls.delete(el)"), "a non-pending text untracks its span");
 	assert.ok(js.includes("function clearPendingFormStatuses()"), "the pending-clear helper exists");
 	assert.ok(js.includes('formStatus(el, "")'), "clearing a pending span goes through formStatus");
-	const toastIdx = js.indexOf('toast(msg.message, "error")');
+	const toastIdx = js.indexOf('toast(errText, "error")');
 	const clearCallIdx = js.indexOf("clearPendingFormStatuses();", toastIdx);
 	assert.ok(toastIdx >= 0, "the generic error still toasts");
 	assert.ok(clearCallIdx > toastIdx, "the generic error clears pending form statuses after toasting");
+});
+
+test("every client request goes through sendMsg, which stamps the requestId", () => {
+	assert.ok(js.includes("function sendMsg(obj) {"), "sendMsg is defined");
+	assert.equal([...js.matchAll(/ws\.send\(JSON\.stringify\(/g)].length, 1, "the only raw ws.send(JSON.stringify(...)) is inside sendMsg");
+	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg sends the stamped object");
+	assert.ok(!js.includes('ws.send(JSON.stringify({ type:'), "no call site sends a raw literal any more");
+	assert.ok(js.includes('typeof globalThis.crypto?.randomUUID === "function"'), "ids come from crypto.randomUUID when available");
+});
+
+test("sendMsg stamps ids and no write-only pending registry remains (review fix)", () => {
+	// Review flip (same strength): the PR3-2 pendingRequests Map was write-only (set/
+	// delete/clear, never read) and leaked one entry per no-reply request (submit/abort
+	// successes send no direct reply); it is removed. The wsRequester tests below pin
+	// the real pending tracking (settle in handleMessage, rejectAll on close).
+	assert.ok(!js.includes("pendingRequests"), "the dead registry is gone entirely");
+	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg still stamps the correlation id");
+});
+
+test("messages-ui PR3-3: app.js sends canonical names (chat.delete), legacy send literal gone", () => {
+	assert.ok(js.includes('sendMsg({ type: "chat.delete"'), "footer delete sends the canonical chat.delete");
+	assert.ok(!js.includes('sendMsg({ type: "delete"'), "no legacy delete send remains in app.js");
+});
+
+test("messages-ui PR3-3: builder modules return canonical message types", () => {
+	const ask = readFileSync(join(root, "public/ask-view.js"), "utf8");
+	const push = readFileSync(join(root, "public/push-view.js"), "utf8");
+	assert.ok(ask.includes('{ type: "question.answer"'), "ask-view answers with canonical question.answer");
+	assert.ok(push.includes('{ type: "push.decide"'), "push-view decides with canonical push.decide");
+});
+
+test("messages-ui PR3-4: the result kind branch routes push, answer and api-key failures", () => {
+	assert.ok(js.includes('msg.type === "result" && msg.kind'), "kind branch exists");
+	assert.ok(js.includes('msg.kind === "push" && !msg.ok'), "push routing");
+	assert.ok(js.includes('msg.kind === "answer" && !msg.ok'), "answer routing");
+	assert.ok(js.includes('msg.kind === "api-key" && !msg.ok'), "api-key routing");
+});
+
+test("messages-ui PR3-4: voice error routing accepts result replies (stt/tts/audio/retired)", () => {
+	for (const flag of ["retiredTtsGen !== null && retiredTtsGen === ttsGen", "sttPending", "ttsPending", "ttsLate && !ttsPending", "audioSaving"]) {
+		assert.ok(js.includes(`(msg.type === "result" || msg.type === "error") && ${flag}`), "result accepted for " + flag);
+	}
+});
+
+test("messages-ui PR3-4: deleted result-family consumer types are gone from app.js", () => {
+	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) {
+		assert.ok(!js.includes(`msg.type === "${gone}"`), gone + " has no consumer branch");
+	}
+});
+
+test("messages-ui PR3-5: app.js builds the ws-request requester on the shared id generator", () => {
+	assert.ok(js.includes('from "./ws-request.js"'), "app.js imports the requester module");
+	assert.ok(js.includes("createWsRequester((data) => ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator");
+	assert.ok(js.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester");
+});
+
+test("messages-ui PR3-5: handleMessage settles pending promises from stamped replies", () => {
+	assert.ok(js.includes("wsRequester.settle(msg)"), "every incoming reply settles its pending request");
+	assert.ok(!js.includes("pendingRequests.delete"), "review flip: the removed registry has no settle site either");
+});
+
+test("messages-ui PR3-5: socket close rejects all pending panel promises", () => {
+	assert.ok(js.includes('wsRequester.rejectAll(new Error("Connection closed."))'), "onclose rejects pending requests instead of leaving them hanging");
+});
+
+test("messages-ui PR3-5: opted-in panels send through wsRequester.request (fire-and-forget unchanged)", () => {
+	const converted = js.split("void wsRequester.request(").length - 1;
+	assert.ok(converted >= 30, "settings/secrets/portal/mcp/folders/schedules/voice-keys panels converted, got " + converted);
+	assert.ok(js.includes("function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }"), "the portal panel sends through the requester");
+	assert.ok(js.includes('sendMsg({ type: "chat.submit"'), "chat-core fire-and-forget sends untouched");
 });

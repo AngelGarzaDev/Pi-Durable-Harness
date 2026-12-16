@@ -21,6 +21,7 @@ import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, 
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { forgetDismissedFor, messageDuration, noticeAction, noticeKey } from "./message-view.js";
+import { createWsRequester } from "./ws-request.js";
 import { createToastView, normalizeMessage } from "./toast-view.js";
 import { createConfirmAction } from "./confirm-view.js";
 import { ICONS } from "./icons-view.js";
@@ -37,6 +38,25 @@ import { attachCodeSelection } from "./code-selection.js";
 // The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
 // current `ws`, so a new socket takes over without changes at the call sites.
 let ws;
+// Arch F PR3-2: every request goes through sendMsg, which stamps a correlation id the
+// server echoes on direct replies. Ids are additive, so a server that ignores them
+// (older build) changes nothing. (Review fix: the write-only pending-request registry
+// that used to mirror these ids had no reader and leaked one entry per no-reply
+// request — submit/abort successes send no direct reply — so it was removed; the
+// wsRequester below owns real pending tracking for the panels it serves.)
+let requestSeq = 0;
+function makeRequestId() {
+	return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++requestSeq;
+}
+function sendMsg(obj) {
+	const requestId = makeRequestId();
+	ws.send(JSON.stringify({ ...obj, requestId }));
+}
+// Arch F PR3-5: promise-based requests for the opted-in panels (settings/secrets/
+// portal/mcp/folders/schedules/voice-keys). The requester owns its pending map and
+// settles from the same stamped replies; the global handler still routes every
+// reply and surfaces errors, so panel call sites only await completion here.
+const wsRequester = createWsRequester((data) => ws.send(data), makeRequestId);
 let retryMs = 1000;
 // This page was loaded from one build; the server may now run another (a deploy). Show a bar so the user reloads.
 const pageBuild = document.querySelector('meta[name="pdw-build"]')?.content ?? "";
@@ -51,19 +71,20 @@ function connect() {
 	ws.onopen = () => {
 		retryMs = 1000;
 		setStatus("ok");
-		ws.send(JSON.stringify({ type: "build-status" }));
-		ws.send(JSON.stringify({ type: "auth-status" }));
-		ws.send(JSON.stringify({ type: "mcp-list" }));
-		ws.send(JSON.stringify({ type: "secrets-list" }));
-		ws.send(JSON.stringify({ type: "portal-status" }));
-		ws.send(JSON.stringify({ type: "voice-status" }));
+		sendMsg({ type: "build.status" });
+		sendMsg({ type: "auth.status" });
+		sendMsg({ type: "mcp.list" });
+		sendMsg({ type: "secrets.list" });
+		sendMsg({ type: "portal.status" });
+		sendMsg({ type: "voice.status" });
 		// Return to the chat that was open before the drop.
-		if (openId !== null) ws.send(JSON.stringify({ type: "open", conversationId: openId }));
+		if (openId !== null) sendMsg({ type: "chat.open", conversationId: openId });
 	};
 	ws.onclose = () => {
 		// The TTS watchdog state below is declared later in the file; this only runs on a socket
 		// event, after the whole script has been evaluated, so those bindings are initialised by then.
 		ttsGen++;
+		wsRequester.rejectAll(new Error("Connection closed.")); // PR3-5: pending promises reject: no reply can arrive on a dead socket; reconnect stamps fresh ids
 		if (ttsTimer) clearTimeout(ttsTimer);
 		ttsTimer = null;
 		const wasTtsPending = ttsPending;
@@ -288,13 +309,13 @@ branchBtn.onclick = async () => {
 	if (lastBranchEntryId === null) return;
 	const entryId = lastBranchEntryId;
 	if (!(await confirmAction({ title: "Branch this chat?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" }))) return;
-	ws.send(JSON.stringify({ type: "fork", entryId }));
+	sendMsg({ type: "chat.fork", entryId });
 };
 deleteBtn.onclick = async () => {
 	if (openId === null) return;
 	const id = openId;
 	if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;
-	ws.send(JSON.stringify({ type: "delete", conversationId: id }));
+	sendMsg({ type: "chat.delete", conversationId: id });
 };
 // Last open chat (this browser only): every server-confirmed open is saved, and on a page load the
 // saved chat is reopened once the first chat list confirms it still exists (public/last-chat.js).
@@ -630,7 +651,7 @@ const subagentBannerTextEl = document.getElementById("subagentbannertext");
 let subagentParentId = null;
 document.getElementById("subagentparent").onclick = () => {
 	const msg = openSubagentMessage(subagentParentId);
-	if (msg) ws.send(JSON.stringify(msg));
+	if (msg) sendMsg(msg);
 };
 // Approval cards for github_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
@@ -668,7 +689,7 @@ function renderPushes(pushes) {
 				const msg = pushDecisionMessage(p, approve, allowAlways);
 				if (!msg) return;
 				decided.add(p.key);
-				ws.send(JSON.stringify(msg));
+				sendMsg(msg);
 				renderPushes(lastPushes);
 			};
 			row.appendChild(b);
@@ -691,7 +712,7 @@ function fireNotifications(list, chatId) {
 			notification.onclick = () => {
 				clearTimeout(dismiss);
 				window.focus();
-				if (chatId != null && chatId !== openId) ws.send(JSON.stringify({ type: "open", conversationId: chatId }));
+				if (chatId != null && chatId !== openId) sendMsg({ type: "chat.open", conversationId: chatId });
 				notification.close();
 			};
 			// QN6: a failure after creation (browser/OS refuses display) fires onerror, not the
@@ -764,7 +785,7 @@ function renderSubagents(list, counts) {
 			open.className = "btn-ghost btn-sm";
 			open.textContent = "Open subagent";
 			open.title = `Open the subagent's chat (chat ${s.conversationId}). Reopen this chat from the sidebar.`;
-			open.onclick = () => ws.send(JSON.stringify(msg));
+			open.onclick = () => sendMsg(msg);
 			line.appendChild(open);
 		}
 		const cancelMsg = cancelSubagentMessage(s.conversationId);
@@ -774,7 +795,7 @@ function renderSubagents(list, counts) {
 			cancel.className = "btn btn-sm btn-danger";
 			cancel.textContent = "Cancel";
 			cancel.title = `Cancel this subagent (chat ${s.conversationId}).`;
-			cancel.onclick = () => { ws.send(JSON.stringify(cancelMsg)); cancel.disabled = true; cancel.textContent = "Cancelling…"; };
+			cancel.onclick = () => { sendMsg(cancelMsg); cancel.disabled = true; cancel.textContent = "Cancelling…"; };
 			line.appendChild(cancel);
 		}
 		subagentsEl.appendChild(line);
@@ -820,7 +841,7 @@ function renderQueued(queued) {
 				deliverBtn.onclick = () => {
 					deliverBtn.disabled = true;
 					deliverBtn.textContent = "Delivering…";
-					ws.send(JSON.stringify(deliverMsg));
+					sendMsg(deliverMsg);
 				};
 				deliverNow = deliverBtn;
 			}
@@ -835,7 +856,7 @@ function renderQueued(queued) {
 					steerBtn.disabled = true;
 					if (del) del.disabled = true;
 					steerBtn.textContent = "Steering…";
-					ws.send(JSON.stringify(steerNowMsg));
+					sendMsg(steerNowMsg);
 				};
 				steerNow = steerBtn;
 			}
@@ -850,7 +871,7 @@ function renderQueued(queued) {
 					delBtn.disabled = true;
 					delBtn.textContent = "Deleting…";
 					if (steerNow) steerNow.disabled = true;
-					ws.send(JSON.stringify(msg));
+					sendMsg(msg);
 				};
 				del = delBtn;
 			}
@@ -892,7 +913,7 @@ function renderQuestions(questions) {
 			const msg = answerMessage(q, text);
 			if (!msg) return;
 			answered.add(q.key);
-			ws.send(JSON.stringify(msg));
+			sendMsg(msg);
 			note.textContent = "Sent.";
 			card.classList.add("done");
 			for (const el of card.querySelectorAll("button, input")) el.disabled = true;
@@ -1015,7 +1036,7 @@ function renderToolRow(it) {
 		openBtn.onclick = (e) => {
 			e.preventDefault();
 			e.stopPropagation();
-			ws.send(JSON.stringify(openMsg));
+			sendMsg(openMsg);
 		};
 		headParts.push(openBtn);
 	}
@@ -1194,7 +1215,7 @@ function render(entries, conversationId) {
 				b.textContent = "Branch from here";
 				b.title = "Start a new chat with the history up to this message";
 				b.onclick = async () => {
-					if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));
+					if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) sendMsg({ type: "chat.fork", entryId: e.id });
 				};
 				actions.append(...copyButtons, ...speakButtons, b);
 				box.appendChild(actions);
@@ -1510,7 +1531,7 @@ function renderChats(chats, granted, pinned) {
 				btn.textContent = chatInitials(pair[0].title);
 				btn.title = pair[0].title;
 				btn.setAttribute("aria-label", pair[0].title);
-				btn.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: pair[0].id })); };
+				btn.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.open", conversationId: pair[0].id }); };
 				// Same marker precedence as a normal row: attention, then working, then failed, then unread.
 				const att = attentionLabelFor(attentionById, pair[0].id);
 				if (att) {
@@ -1634,7 +1655,7 @@ function renderChats(chats, granted, pinned) {
 				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
-				plus.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "new", folder: group.folder })); };
+				plus.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); };
 				// Pin: same place and look as the other row buttons. (Pin restored 2026-12-11 at the
 				// user's request; the up/down arrows were removed again 2026-12-12 at the user's
 				// request — dragging reorders the pinned list, and the server still accepts the
@@ -1647,7 +1668,7 @@ function renderChats(chats, granted, pinned) {
 				pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
 				pin.setAttribute("aria-label", pin.title);
 				pin.setAttribute("aria-pressed", String(isPinned));
-				pin.onclick = () => ws.send(JSON.stringify({ type: "folder-pin", folder: group.folder, pinned: !isPinned }));
+				pin.onclick = () => sendMsg({ type: "folder.pin", folder: group.folder, pinned: !isPinned });
 				// \u22ef menu (Card 4C): the pin/gear/+ buttons above are hover/focus-only; this menu repeats
 				// their two actions and adds the rename/delete prompts from the Folders panel.
 				const moreWrap = document.createElement("span");
@@ -1697,17 +1718,17 @@ function renderChats(chats, granted, pinned) {
 					return item;
 				};
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
-				folderMenuItem("New chat", () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "new", folder: group.folder })); });
+				folderMenuItem("New chat", () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); });
 				folderMenuItem("Rename folder\u2026", async () => {
 					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;
 					const newFolder = typed.trim();
 					if (!newFolder || newFolder === group.folder) return;
-					ws.send(JSON.stringify({ type: "folder-rename", folder: group.folder, newFolder }));
+					sendMsg({ type: "folder.rename", folder: group.folder, newFolder });
 				});
 				folderMenuItem("Delete folder\u2026", async () => {
 					if (!(await confirmAction({ title: `Delete folder "${group.folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: group.folder, inputLabel: `Type ${group.folder} to confirm` }))) return;
-					ws.send(JSON.stringify({ type: "folder-delete", folder: group.folder }));
+					sendMsg({ type: "folder.delete", folder: group.folder });
 				});
 				moreWrap.append(more, folderMenu);
 				row.append(h, pin, gear, plus, moreWrap);
@@ -1741,7 +1762,7 @@ function renderChats(chats, granted, pinned) {
 					// silently pin all of them and wipe the curated subset. If every folder is already pinned
 					// (an older full drag order), this is still the whole visible order.
 					const order = visible.filter((f) => f === dragged || lastPinned.includes(f));
-					ws.send(JSON.stringify({ type: "folder-order", folders: order }));
+					sendMsg({ type: "folder.order", folders: order });
 				});
 				chatList.appendChild(row);
 			}
@@ -1799,7 +1820,7 @@ function renderChats(chats, granted, pinned) {
 					b.append(time);
 				}
 				b.title = c.title;
-				b.onclick = () => { closeChatsDrawer(false); ws.send(JSON.stringify({ type: "open", conversationId: c.id })); };
+				b.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.open", conversationId: c.id }); };
 				row.appendChild(b);
 				// The main chat has no delete button (the server refuses it too).
 				if (c.id !== mainChatId) {
@@ -1812,7 +1833,7 @@ function renderChats(chats, granted, pinned) {
 					del.onclick = async (e) => {
 						e.stopPropagation();
 						if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;
-						ws.send(JSON.stringify({ type: "delete", conversationId: c.id }));
+						sendMsg({ type: "chat.delete", conversationId: c.id });
 					};
 					row.appendChild(del);
 				}
@@ -1858,7 +1879,7 @@ chatSearch.addEventListener("keydown", (e) => {
 		if (id !== null) {
 			e.preventDefault();
 			closeChatsDrawer(false);
-			ws.send(JSON.stringify({ type: "open", conversationId: id }));
+			sendMsg({ type: "chat.open", conversationId: id });
 		}
 	}
 });
@@ -1896,6 +1917,9 @@ updateDebugMetricsReadout();
 
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
+	// Arch F PR3-2/PR3-5: a stamped reply settles its pending panel promise (see the
+	// sendMsg comment for the removed registry); per-type routing below is unchanged.
+	wsRequester.settle(msg);
 	if (msg.type === "view") {
 		if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }
 		const renderStartedAt = performance.now();
@@ -1941,18 +1965,19 @@ function handleMessage(e) {
 		renderQueued(lastQueued);
 		renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 		renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? []);
-	} else if (msg.type === "push-result") {
-		if (!msg.ok) {
+	} else if (msg.type === "result" && msg.kind) {
+		// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
+		// routing; delegate-cancel results still have no consumer branch (settled by
+		// requestId at the head of handleMessage, exactly as before).
+		if (msg.kind === "push" && !msg.ok) {
 			decided.delete(msg.key);
 			toast(msg.error, "error");
 			renderPushes(lastPushes);
-		}
-	} else if (msg.type === "answer-result") {
-		if (!msg.ok) {
+		} else if (msg.kind === "answer" && !msg.ok) {
 			answered.delete(msg.key);
 			toast(msg.error, "error");
 			renderQuestions(lastQuestions);
-		}
+		} else if (msg.kind === "api-key" && !msg.ok) formStatus(voiceMsg, msg.error, "error");
 	} else if (msg.type === "review") {
 		showReview(msg);
 		formStatus(settingsMsg, msg.on ? "Review is on for this chat." : "Review is off for this chat.", "ok");
@@ -1998,8 +2023,8 @@ function handleMessage(e) {
 		setStatus("ok");
 		formStatus(newMsg, "");
 		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
-		ws.send(JSON.stringify({ type: "list" }));
-		ws.send(JSON.stringify({ type: "schedules" }));
+		sendMsg({ type: "chat.list" });
+		sendMsg({ type: "schedule.list" });
 	} else if (msg.type === "chats") {
 		mainChatId = msg.mainId;
 		refreshDeleteChatBtn();
@@ -2015,7 +2040,7 @@ function handleMessage(e) {
 			restorePending = false;
 			const decision = lastChatDecision(pendingRestoreId, openId, msg.mainId, msg.chats);
 			pendingRestoreId = null;
-			if (decision.action === "open") ws.send(JSON.stringify({ type: "open", conversationId: decision.id }));
+			if (decision.action === "open") sendMsg({ type: "chat.open", conversationId: decision.id });
 			else if (decision.action === "save-open") saveLastChat(openId);
 			else if (decision.action === "forget") forgetLastChat();
 		}
@@ -2099,11 +2124,11 @@ function handleMessage(e) {
 				handleSpeechAudio(msg.audio);
 			}
 		}
-	} else if (msg.type === "error" && retiredTtsGen !== null && retiredTtsGen === ttsGen) {
+	} else if ((msg.type === "result" || msg.type === "error") && retiredTtsGen !== null && retiredTtsGen === ttsGen) {
 		// A retired outstanding request errored: consume it quietly BEFORE the sttPending branch —
 		// no exit, no message overwrite, and never clear a new turn's STT wait.
 		consumeRetiredSpeech();
-	} else if (msg.type === "error" && sttPending) {
+	} else if ((msg.type === "result" || msg.type === "error") && sttPending) {
 		sttPending = false;
 		finishVoiceWait();
 		invalidateSpeechSequence();
@@ -2112,18 +2137,18 @@ function handleMessage(e) {
 		pendingSpeechTag = "";
 		ttsLate = false;
 		retiredTtsGen = null;
-		setVoiceMsg(msg.message);
+		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
 		if (convoOn) exitConversation();
-	} else if (msg.type === "error" && ttsPending) {
+	} else if ((msg.type === "result" || msg.type === "error") && ttsPending) {
 		finishVoiceWait();
 		invalidateSpeechSequence();
 		deadSpeechChunks = null;
 		pendingText = null;
 		pendingSpeechTag = "";
 		ttsLate = false;
-		setVoiceMsg(msg.message);
+		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
 		if (convoOn) exitConversation();
-	} else if (msg.type === "error" && ttsLate && !ttsPending) {
+	} else if ((msg.type === "result" || msg.type === "error") && ttsLate && !ttsPending) {
 		// The watchdog already told the user it took too long; a late error for that request is
 		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
 		ttsLate = false;
@@ -2132,11 +2157,13 @@ function handleMessage(e) {
 		retiredTtsGen = null;
 		deadSpeechChunks = null;
 		if (convoOn) exitConversation();
-	} else if (msg.type === "error" && audioSaving) {
+	} else if ((msg.type === "result" || msg.type === "error") && audioSaving) {
 		audioSaving = false;
-		formStatus(audioUrlMsg, msg.message, "error");
-	} else if (msg.type === "error") {
-		toast(msg.message, "error");
+		formStatus(audioUrlMsg, msg.type === "result" ? msg.error : msg.message, "error");
+	} else if (msg.type === "result" || msg.type === "error") {
+		// Arch F PR3-4: direct failures are result replies; fan-out errors still arrive as error.
+		const errText = msg.type === "result" ? msg.error : msg.message;
+		if (errText) toast(errText, "error");
 		clearPendingFormStatuses();
 		// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
 		// in the composer above anything typed since, and focus it so the user can resend it at once.
@@ -2146,15 +2173,15 @@ function handleMessage(e) {
 			input.focus();
 		}
 		// Unlock problems belong to the unlock bar only; other errors are shown by the toast above (a generic error carries no owning form).
-		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(msg.message);
+		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(errText ?? "");
 		if (unlockProblem) {
-			formStatus(unlockMsg, msg.message, "error");
+			formStatus(unlockMsg, errText, "error");
 			if (msg.reauth) {
 				unlockBar.hidden = false;
 				unlockChip.setAttribute("aria-expanded", "true");
 				// The window closed (or was never open): show the lock, and say so where the user is looking.
 				setUnlockLeft(0);
-				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.", "transient");
+				if (!globalDlg.open) showNotice(errText + " Open Settings to unlock.", "transient");
 			}
 		}
 	} else if (msg.type === "chat-instructions") {
@@ -2179,7 +2206,7 @@ function handleMessage(e) {
 	else if (msg.type === "auth") showKey(msg.anthropic, msg.providers);
 	else if (msg.type === "build") checkBuild(msg.id);
 	else if (msg.type === "mcp") showMcp(msg);
-	else if (msg.type === "secrets") { showSecrets(msg); portalSend({ type: "portal-status" }); }
+	else if (msg.type === "secrets") { showSecrets(msg); portalSend({ type: "portal.status" }); }
 	else if (msg.type === "portal") showPortal(msg);
 	else if (msg.type === "portal-scan") showPortalScan(msg);
 	else if (msg.type === "portal-test") {
@@ -2195,7 +2222,7 @@ function handleMessage(e) {
 		voiceNew.hidden = false;
 		voiceLabel.value = "";
 		formStatus(voiceMsg, "Key created.", "ok");
-	} else if (msg.type === "api-key-error") formStatus(voiceMsg, msg.message, "error");
+	}
 }
 
 const input = document.getElementById("msg");
@@ -2214,7 +2241,7 @@ input.onkeydown = (e) => {
 const send = (whenBusy) => {
 	const text = input.value.trim();
 	if (!text) return;
-	ws.send(JSON.stringify({ type: "submit", content: text, whenBusy }));
+	sendMsg({ type: "chat.submit", content: text, whenBusy });
 	input.value = "";
 	growInput();
 	follow = true; // sending is a clear sign the person wants to see the answer
@@ -2689,7 +2716,7 @@ function sendSpeechChunk(state, index) {
 	// once, and applyEmotionTag never stacks a second prefix, so the stored chunk stays single-tagged.
 	state.chunks[index] = applyEmotionTag(state.chunks[index], state.emotion);
 	try {
-		ws.send(JSON.stringify({ type: "voice-tts", text: state.chunks[index] }));
+		sendMsg({ type: "voice.tts", text: state.chunks[index] });
 	} catch {
 		ttsGen++;
 		if (ttsTimer) clearTimeout(ttsTimer);
@@ -3051,7 +3078,7 @@ async function startListening() {
 				audio = await clipToWavBase64(blob); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
 			}
 			if (gen !== convoGen) { sttPending = false; return; }
-			ws.send(JSON.stringify({ type: "voice-stt", audio, mime: "audio/wav" }));
+			sendMsg({ type: "voice.stt", audio, mime: "audio/wav" });
 		} catch {
 			sttPending = false;
 			setVoiceMsg("This recording could not be decoded in this browser.");
@@ -3357,13 +3384,13 @@ document.getElementById("new").onclick = async () => {
 	}
 	formStatus(newMsg, folder ? "Creating folder…" : "", "info");
 	closeChatsDrawer(false);
-	ws.send(JSON.stringify({ type: "new", folder }));
+	sendMsg({ type: "chat.new", folder });
 };
 document.getElementById("logout").onclick = async () => {
 	await fetch("/logout", { method: "POST" });
 	location.href = "/login";
 };
-document.getElementById("stop").onclick = () => ws.send(JSON.stringify({ type: "abort" }));
+document.getElementById("stop").onclick = () => sendMsg({ type: "chat.abort" });
 // Per-chat answer review: the checkbox turns it on, the dropdown picks the reviewer model ("" = the chat's model).
 const reviewBox = document.getElementById("review");
 const reviewerSelect = document.getElementById("reviewer");
@@ -3412,26 +3439,26 @@ function fillModelSelect(select, models, emptyLabel) {
 		select.appendChild(group);
 	}
 }
-reviewBox.onchange = () => ws.send(JSON.stringify({ type: "review", on: reviewBox.checked }));
+reviewBox.onchange = () => void wsRequester.request({ type: "settings.review", on: reviewBox.checked }).catch(() => {});
 reviewerSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(reviewerSelect.value);
-	ws.send(JSON.stringify({ type: "review", reviewerModel: modelId, reviewerProvider: provider }));
+	void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(() => {});
 };
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
 const keepBox = document.getElementById("keepgoing");
 const keepMax = document.getElementById("keepmax");
-keepBox.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", on: keepBox.checked }));
-keepMax.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", maxContinues: Number(keepMax.value) }));
+keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going", on: keepBox.checked }).catch(() => {});
+keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});
 // Billion-context folding: per chat, on by default (server sends billionContext with each view).
 const bcBox = document.getElementById("billioncontext");
-bcBox.onchange = () => ws.send(JSON.stringify({ type: "billioncontext", on: bcBox.checked }));
+bcBox.onchange = () => void wsRequester.request({ type: "settings.billion-context", on: bcBox.checked }).catch(() => {});
 function showBillionContext(on) {
 	bcBox.checked = on !== false;
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
 const delegatesBox = document.getElementById("delegates");
-delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));
+delegatesBox.onchange = () => void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
 }
@@ -3449,7 +3476,7 @@ function showThinking(th, model) {
 	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use default (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
-thinkingChat.onchange = () => ws.send(JSON.stringify({ type: "thinking", level: thinkingChat.value || null }));
+thinkingChat.onchange = () => void wsRequester.request({ type: "settings.thinking", level: thinkingChat.value || null }).catch(() => {});
 function showChatModel(model) {
 	if (!model) return;
 	lastChatModel = model;
@@ -3463,7 +3490,7 @@ function showChatModel(model) {
 }
 chatModelSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(chatModelSelect.value);
-	ws.send(JSON.stringify({ type: "chatmodel", provider, modelId }));
+	void wsRequester.request({ type: "settings.chat-model", provider, modelId }).catch(() => {});
 };
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
@@ -3490,7 +3517,7 @@ function openSettings() {
 	closeChatsDrawer(false);
 	if (!globalDlg.open) {
 		globalDlg.showModal();
-		ws.send(JSON.stringify({ type: "api-keys-get" }));
+		sendMsg({ type: "api-key.list" });
 	}
 	document.getElementById("globalclose")?.focus();
 }
@@ -3532,8 +3559,8 @@ function applyUnlock() {
 	}
 	// Row buttons outside the fieldsets depend on the unlock too: refresh them when it opens or closes.
 	if (open !== unlockWasOpen && ws?.readyState === 1) {
-		ws.send(JSON.stringify({ type: "mcp-list" }));
-		ws.send(JSON.stringify({ type: "portal-status" }));
+		sendMsg({ type: "mcp.list" });
+		sendMsg({ type: "portal.status" });
 	}
 	unlockWasOpen = open;
 }
@@ -3547,7 +3574,7 @@ unlockForm.onsubmit = (e) => {
 	const token = unlockTokenInput.value;
 	unlockTokenInput.value = "";
 	formStatus(unlockMsg, "Checking…", "info");
-	ws.send(JSON.stringify({ type: "secrets-reauth", token }));
+	void wsRequester.request({ type: "secrets.reauth", token }).catch(() => {});
 };
 
 // Settings sections: one panel shown at a time, chosen from the left column.
@@ -3588,7 +3615,7 @@ function showApiKeys(keys) {
 		revoke.textContent = "Revoke";
 		revoke.onclick = async () => {
 			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
-			ws.send(JSON.stringify({ type: "api-key-revoke", id: k.id }));
+			void wsRequester.request({ type: "api-key.revoke", id: k.id }).catch(() => {});
 		};
 		li.append(text, revoke);
 		voiceKeys.appendChild(li);
@@ -3597,7 +3624,7 @@ function showApiKeys(keys) {
 voiceForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(voiceMsg, "Creating…", "info");
-	ws.send(JSON.stringify({ type: "api-key-create", label: voiceLabel.value }));
+	void wsRequester.request({ type: "api-key.create", label: voiceLabel.value }).catch(() => {});
 };
 document.getElementById("voicecopy").onclick = () => {
 	voiceKey.select();
@@ -3672,8 +3699,8 @@ function loadWorkspace(folder) {
 	fillWsModels();
 	wsFolderBody.hidden = false;
 	wsFolderEmpty.hidden = true;
-	ws.send(JSON.stringify({ type: "workspace-get", folder }));
-	ws.send(JSON.stringify({ type: "workspace-agents-get", folder }));
+	void wsRequester.request({ type: "workspace.get", folder }).catch(() => {});
+	void wsRequester.request({ type: "workspace.agents-get", folder }).catch(() => {});
 }
 function openWorkspace(folder) {
 	openSettings();
@@ -3738,7 +3765,7 @@ document.getElementById("wsdelete").onclick = async () => {
 	const folder = wsFolder;
 	if (!(await confirmAction({ title: `Delete folder "${folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: folder, inputLabel: `Type ${folder} to confirm` }))) return;
 	formStatus(wsDeleteMsg, "Deleting…", "info");
-	ws.send(JSON.stringify({ type: "folder-delete", folder }));
+	void wsRequester.request({ type: "folder.delete", folder }).catch(() => {});
 };
 document.getElementById("wsrename").onclick = () => {
 	if (!wsFolder) return;
@@ -3747,7 +3774,7 @@ document.getElementById("wsrename").onclick = () => {
 	if (!newFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "Type the new folder name first.", "warn"); return; }
 	if (newFolder === wsFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "That is already the folder's name.", "warn"); return; }
 	if (wsRenameMsg) formStatus(wsRenameMsg, "Renaming…", "info");
-	ws.send(JSON.stringify({ type: "folder-rename", folder: wsFolder, newFolder }));
+	void wsRequester.request({ type: "folder.rename", folder: wsFolder, newFolder }).catch(() => {});
 };
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== wsFolder) return;
@@ -3781,12 +3808,12 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		codemode: wsCodemode.checked,
 	};
 	formStatus(wsCfgMsg, "Saving…", "info");
-	ws.send(JSON.stringify({ type: "workspace-config", folder: wsFolder, config }));
+	void wsRequester.request({ type: "workspace.set-config", folder: wsFolder, config }).catch(() => {});
 };
 document.getElementById("wsagentsform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(wsAgentsMsg, "Saving…", "info");
-	ws.send(JSON.stringify({ type: "workspace-agents-save", folder: wsFolder, text: wsAgents.value }));
+	void wsRequester.request({ type: "workspace.agents-save", folder: wsFolder, text: wsAgents.value }).catch(() => {});
 };
 let current = null;
 function showSettings(msg) {
@@ -3852,7 +3879,7 @@ const instrMsg = document.getElementById("instrmsg");
 document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(instrMsg, "Saving…", "info");
-	ws.send(JSON.stringify({ type: "chat-instructions", text: instrText.value }));
+	void wsRequester.request({ type: "settings.chat-instructions", text: instrText.value }).catch(() => {});
 };
 // Schedules for this chat (PLAN SE1). The server broadcasts the full list; this chat's rows are filtered by openId.
 const schedText = document.getElementById("schedtext");
@@ -3901,10 +3928,10 @@ function showSchedules(list) {
 			b.type = "button";
 			b.className = label === "Delete" ? "btn btn-sm btn-danger" : "btn btn-sm";
 			b.textContent = label;
-			b.onclick = () => ws.send(JSON.stringify({ type, id: s.id }));
+			b.onclick = () => void wsRequester.request({ type, id: s.id }).catch(() => {});
 			return b;
 		};
-		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule-toggle"), mk("Run now", "schedule-run"), mk("Delete", "schedule-delete"));
+		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule.toggle"), mk("Run now", "schedule.run"), mk("Delete", "schedule.delete"));
 		row.append(title, meta, actions);
 		schedList.appendChild(row);
 	}
@@ -3929,7 +3956,7 @@ document.getElementById("schedform").onsubmit = (e) => {
 		}
 	}
 	formStatus(schedMsg, "Adding…", "info");
-	ws.send(JSON.stringify({ type: "schedule-add", content, timing, chatId: openId }));
+	void wsRequester.request({ type: "schedule.add", content, timing, chatId: openId }).catch(() => {});
 	formStatus(schedMsg, "");
 	schedText.value = "";
 };
@@ -3940,7 +3967,7 @@ gitRemoteForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(gitRemoteMsg, "Saving…", "info");
 	gitRemoteInput.blur();
-	ws.send(JSON.stringify({ type: "git-remote", url: gitRemoteInput.value }));
+	void wsRequester.request({ type: "settings.git-remote", url: gitRemoteInput.value }).catch(() => {});
 };
 // Voice server addresses (GUI settings; AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL, are only
 // the defaults). The server answers with settings and voice status.
@@ -3956,13 +3983,13 @@ document.getElementById("audioform").onsubmit = (e) => {
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
 	if (ttsEmotionSelect) ttsEmotionSelect.blur();
-	ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }));
+	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch(() => {});
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(settingsMsg, "Applying…", "info");
 	const parsed = parseModelValue(modelSelect.value);
-	ws.send(JSON.stringify({ type: "settings", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }));
+	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }).catch(() => {});
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
@@ -3991,13 +4018,13 @@ document.getElementById("keyform").onsubmit = (e) => {
 	const key = keyInput.value.trim();
 	if (!key) return formStatus(keyMsg, "Enter a key first.", "warn");
 	formStatus(keyMsg, "Saving…", "info");
-	ws.send(JSON.stringify({ type: "auth-set", key, provider: keyProvider }));
+	void wsRequester.request({ type: "auth.set", key, provider: keyProvider }).catch(() => {});
 	keyInput.value = "";
 };
 keyClear.onclick = async () => {
 	const provider = keyProvider;
 	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
-	ws.send(JSON.stringify({ type: "auth-clear", provider }));
+	void wsRequester.request({ type: "auth.clear", provider }).catch(() => {});
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
@@ -4010,12 +4037,12 @@ const portalHosts = document.getElementById("portalhosts");
 const portalAdd = document.getElementById("portaladd");
 const portalTestOut = document.getElementById("portaltestout");
 let portalScan = null;
-function portalSend(payload) { ws.send(JSON.stringify(payload)); }
+function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }
 document.getElementById("portalkeygen").onclick = async () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
 	if (replacing && !(await confirmAction({ title: "Replace SSH key?", body: "Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.", confirmLabel: "Replace key", danger: true }))) return;
 	formStatus(portalMsg, "Creating key…", "info");
-	portalSend({ type: "portal-keygen", replace: replacing });
+	portalSend({ type: "portal.keygen", replace: replacing });
 };
 document.getElementById("portalreplace").onclick = () => document.getElementById("portalkeygen").click();
 document.getElementById("portalscanform").onsubmit = (e) => {
@@ -4023,13 +4050,13 @@ document.getElementById("portalscanform").onsubmit = (e) => {
 	const host = document.getElementById("portalscanhost").value.trim();
 	const port = Number(document.getElementById("portalscanport").value.trim() || "22");
 	formStatus(portalMsg, "Scanning…", "info");
-	portalSend({ type: "portal-scan", host, port });
+	portalSend({ type: "portal.scan", host, port });
 };
 document.getElementById("portaladdform").onsubmit = (e) => {
 	e.preventDefault();
 	if (!portalScan) return;
 	portalSend({
-		type: "portal-host-add", scanId: portalScan.scanId,
+		type: "portal.host-add", scanId: portalScan.scanId,
 		name: document.getElementById("portalname").value.trim(),
 		user: document.getElementById("portaluser").value.trim(),
 		confirmFingerprint: document.getElementById("portalconfirm").value.trim(),
@@ -4058,7 +4085,7 @@ function showPortal(info) {
 		test.type = "button";
 		test.className = "btn btn-sm";
 		test.textContent = "Test";
-		test.onclick = () => { formStatus(portalMsg, "Testing…", "info"); portalSend({ type: "portal-test", name: h.name }); };
+		test.onclick = () => { formStatus(portalMsg, "Testing…", "info"); portalSend({ type: "portal.test", name: h.name }); };
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.className = "btn btn-sm btn-danger";
@@ -4066,7 +4093,7 @@ function showPortal(info) {
 		remove.disabled = !info.reauthed;
 		remove.onclick = async () => {
 			if (!(await confirmAction({ title: `Remove host "${h.name}"?`, body: "The host and its saved SSH settings are removed from this app.", confirmLabel: "Remove host", danger: true }))) return;
-			portalSend({ type: "portal-host-remove", name: h.name });
+			portalSend({ type: "portal.host-remove", name: h.name });
 		};
 		li.append(test, " ", remove);
 		portalHosts.append(li);
@@ -4108,7 +4135,7 @@ function renderGrants(info) {
 		box.checked = (granted[folder] || []).includes(GRANT_SECRET);
 		box.disabled = !info.reauthed;
 		box.onchange = () => {
-			ws.send(JSON.stringify({ type: "secret-grant", name: GRANT_SECRET, folder, on: box.checked }));
+			void wsRequester.request({ type: "secrets.grant", name: GRANT_SECRET, folder, on: box.checked }).catch(() => {});
 		};
 		const label = document.createElement("label");
 		label.append(box, " ", folder === "" ? "workspace root" : folder);
@@ -4139,7 +4166,7 @@ function showSecrets(info) {
 		del.disabled = !info.reauthed;
 		del.onclick = async () => {
 			if (!(await confirmAction({ title: `Remove secret "${s.name}"?`, body: "The secret is deleted from the encrypted secret store.", confirmLabel: "Remove secret", danger: true }))) return;
-			ws.send(JSON.stringify({ type: "secrets-remove", name: s.name }));
+			void wsRequester.request({ type: "secrets.remove", name: s.name }).catch(() => {});
 		};
 		li.append(" ", del);
 		secretsList.append(li);
@@ -4153,7 +4180,7 @@ secretsForm.onsubmit = (e) => {
 	const value = document.getElementById("secretvalue").value;
 	document.getElementById("secretvalue").value = "";
 	formStatus(secretsMsg, "Saving…", "info");
-	ws.send(JSON.stringify({ type: "secrets-set", name, value }));
+	void wsRequester.request({ type: "secrets.set", name, value }).catch(() => {});
 };
 
 // MCP servers panel. Text is set with textContent only; server names and errors come from the server.
@@ -4206,13 +4233,13 @@ function showMcp(info) {
 		reconnect.type = "button";
 		reconnect.className = "btn btn-sm";
 		reconnect.textContent = "Reconnect";
-		reconnect.onclick = () => ws.send(JSON.stringify({ type: "mcp-reconnect", name: s.name }));
+		reconnect.onclick = () => void wsRequester.request({ type: "mcp.reconnect", name: s.name }).catch(() => {});
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.onclick = async () => {
-			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) ws.send(JSON.stringify({ type: "mcp-remove", name: s.name }));
+			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) void wsRequester.request({ type: "mcp.remove", name: s.name }).catch(() => {});
 		};
 		edit.disabled = remove.disabled = !isUnlocked();
 		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
@@ -4239,7 +4266,7 @@ document.getElementById("mcpform").onsubmit = (e) => {
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
 	formStatus(mcpMsg, mcpEditing ? "Saving…" : "Connecting…", "info");
-	ws.send(JSON.stringify({ type: mcpEditing ? "mcp-update" : "mcp-add", name, config }));
+	void wsRequester.request({ type: mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(() => {});
 	if (mcpEditing) setMcpEditing(null);
 	else {
 		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";

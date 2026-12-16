@@ -12,90 +12,97 @@ export type ScheduleTiming =
 	| { kind: "daily"; time: string; timeZone: string }
 	| { kind: "weekly"; time: string; timeZone: string; weekdays: number[] }; // weekdays: 1=Mon..7=Sun
 
+// Optional per-request correlation id (Arch F PR3-2 + review fix): a client may stamp
+// any request with requestId; the router echoes it on every DIRECT reply (any
+// ServerMessage type) via the scoped session — broadcasts/fan-out stay unstamped.
+// Only some ServerMessage variants declare the field (result); the echo on other
+// variants is an additive runtime field the client settle logic reads.
+export type RequestMeta = { requestId?: string };
+
 export type ClientMessage =
-	| { type: "submit"; content: string; whenBusy?: "steer" | "followUp" }
+	| { type: "chat.submit"; content: string; whenBusy?: "steer" | "followUp" } & RequestMeta
 	// Delete one queued steer/follow-up (its pi.inbox submission id, as sent in the view's `queued` list).
-	| { type: "queued-delete"; id: number }
+	| { type: "chat.queued-delete"; id: number } & RequestMeta
 	// Steer one queued message now: withdraw it and resubmit its full server-side text as a steer (Card 3C).
-	| { type: "queued-steer-now"; id: number }
+	| { type: "chat.queued-steer-now"; id: number } & RequestMeta
 	// Deliver a delegate report held behind an explicit Stop (bug E): chat-scoped, deliberately no id
 	// (reports carry none); the whole held inbox is delivered via a continue.
-	| { type: "queued-deliver-now" }
+	| { type: "chat.queued-deliver-now" } & RequestMeta
 	// Voice (audio.cpp). audio is base64 of the browser clip; text is the reply to read aloud.
-	| { type: "voice-status" }
-	| { type: "voice-stt"; audio: string; mime?: string }
-	| { type: "voice-tts"; text: string }
-	| { type: "audio-url"; ttsUrl: string; sttUrl: string; ttsEmotion?: string }
-	| { type: "abort" }
-	| { type: "fork"; entryId: number }
-	| { type: "delete"; conversationId: number | string }
-	| { type: "new"; folder?: string }
-	| { type: "list" }
+	| { type: "voice.status" } & RequestMeta
+	| { type: "voice.stt"; audio: string; mime?: string } & RequestMeta
+	| { type: "voice.tts"; text: string } & RequestMeta
+	| { type: "audio.url"; ttsUrl: string; sttUrl: string; ttsEmotion?: string } & RequestMeta
+	| { type: "chat.abort" } & RequestMeta
+	| { type: "chat.fork"; entryId: number } & RequestMeta
+	| { type: "chat.delete"; conversationId: number | string } & RequestMeta
+	| { type: "chat.new"; folder?: string } & RequestMeta
+	| { type: "chat.list" } & RequestMeta
 	// Scheduled and recurring events (PLAN SE1). Adding targets the active chat unless chatId is given.
-	| { type: "schedules" }
-	| { type: "schedule-add"; title?: string; content: string; chatId?: number | string; timing: ScheduleTiming }
-	| { type: "schedule-delete"; id: string }
-	| { type: "schedule-toggle"; id: string }
-	| { type: "schedule-run"; id: string }
-	| { type: "open"; conversationId: number }
-	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number }
-	| { type: "chat-instructions"; text: string }
+	| { type: "schedule.list" } & RequestMeta
+	| { type: "schedule.add"; title?: string; content: string; chatId?: number | string; timing: ScheduleTiming } & RequestMeta
+	| { type: "schedule.delete"; id: string } & RequestMeta
+	| { type: "schedule.toggle"; id: string } & RequestMeta
+	| { type: "schedule.run"; id: string } & RequestMeta
+	| { type: "chat.open"; conversationId: number } & RequestMeta
+	| { type: "settings.set"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number } & RequestMeta
+	| { type: "settings.chat-instructions"; text: string } & RequestMeta
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
-	| { type: "api-keys-get" }
-	| { type: "api-key-create"; label: string }
-	| { type: "api-key-revoke"; id: string }
+	| { type: "api-key.list" } & RequestMeta
+	| { type: "api-key.create"; label: string } & RequestMeta
+	| { type: "api-key.revoke"; id: string } & RequestMeta
 	// Workspace (folder) settings. The folder's rules are its AGENTS.md; the folder must be one a chat uses.
-	| { type: "workspace-get"; folder: string }
-	| { type: "workspace-config"; folder: string; config: unknown }
+	| { type: "workspace.get"; folder: string } & RequestMeta
+	| { type: "workspace.set-config"; folder: string; config: unknown } & RequestMeta
 	// Pinned folders (sidebar): pin or unpin one folder, or move a pinned folder up/down.
-	| { type: "folder-pin"; folder: string; pinned: boolean }
-	| { type: "folder-move"; folder: string; dir: number }
+	| { type: "folder.pin"; folder: string; pinned: boolean } & RequestMeta
+	| { type: "folder.move"; folder: string; dir: number } & RequestMeta
 	// Full folder order after a drag (sidebar). The saved list is the order shown; folders not listed keep newest-first after it.
-	| { type: "folder-order"; folders: string[] }
-	| { type: "workspace-agents-get"; folder: string }
-	| { type: "workspace-agents-save"; folder: string; text: string }
+	| { type: "folder.order"; folders: string[] } & RequestMeta
+	| { type: "workspace.agents-get"; folder: string } & RequestMeta
+	| { type: "workspace.agents-save"; folder: string; text: string } & RequestMeta
 	// Delete one workspace folder: its files on the runner, its chats hidden, its saved settings dropped. Needs re-auth.
-	| { type: "folder-delete"; folder: string }
+	| { type: "folder.delete"; folder: string } & RequestMeta
 	// Rename one workspace folder: the directory moves on the runner and every saved setting follows. Reversible, so no re-auth.
-	| { type: "folder-rename"; folder: string; newFolder: string }
-	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
-	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
-	| { type: "billioncontext"; on?: boolean }
-	| { type: "delegates"; on?: boolean }
+	| { type: "folder.rename"; folder: string; newFolder: string } & RequestMeta
+	| { type: "settings.review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string } & RequestMeta
+	| { type: "settings.keep-going"; on?: boolean; maxContinues?: number | null } & RequestMeta
+	| { type: "settings.billion-context"; on?: boolean } & RequestMeta
+	| { type: "settings.delegates"; on?: boolean } & RequestMeta
 	// Per-chat model override: provider + modelId, or empty/missing modelId to inherit the default (workspace, then global).
-	| { type: "chatmodel"; provider?: string; modelId?: string }
+	| { type: "settings.chat-model"; provider?: string; modelId?: string } & RequestMeta
 	// Per-chat thinking override: a level, or null/""/absent to inherit the default (workspace, then global).
-	| { type: "thinking"; level?: string | null }
+	| { type: "settings.thinking"; level?: string | null } & RequestMeta
 	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
-	| { type: "answer"; taskId: number; key: string; text: string }
-	| { type: "delegate-cancel"; conversationId: number }
-	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
+	| { type: "question.answer"; taskId: number; key: string; text: string } & RequestMeta
+	| { type: "delegate.cancel"; conversationId: number } & RequestMeta
+	| { type: "push.decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean } & RequestMeta
 	// Allow always for pushes (src/push-allowlist.ts). Changing or removing one needs the app token again, like secrets.
-	| { type: "push-allow-set"; on: boolean }
+	| { type: "push.allow-set"; on: boolean } & RequestMeta
 	// Provider keys from the browser (Anthropic, OpenAI, Meta Muse). The key is only ever sent TO the server; no message returns it.
-	| { type: "auth-status" }
-	| { type: "build-status" }
-	| { type: "auth-set"; key: string; provider?: string }
-	| { type: "auth-clear"; provider?: string }
+	| { type: "auth.status" } & RequestMeta
+	| { type: "build.status" } & RequestMeta
+	| { type: "auth.set"; key: string; provider?: string } & RequestMeta
+	| { type: "auth.clear"; provider?: string } & RequestMeta
 	// MCP servers (goal 8). mcp-add takes one entry in Pi's mcpServers shape; a name already in use is refused.
-	| { type: "mcp-list" }
-	| { type: "mcp-add"; name: string; config: Record<string, unknown> }
-	| { type: "mcp-update"; name: string; config: Record<string, unknown> }
-	| { type: "mcp-remove"; name: string }
-	| { type: "mcp-reconnect"; name: string }
+	| { type: "mcp.list" } & RequestMeta
+	| { type: "mcp.add"; name: string; config: Record<string, unknown> } & RequestMeta
+	| { type: "mcp.update"; name: string; config: Record<string, unknown> } & RequestMeta
+	| { type: "mcp.remove"; name: string } & RequestMeta
+	| { type: "mcp.reconnect"; name: string } & RequestMeta
 	// Remote machines (portal-mcp-server). Keygen, add and remove need the app token again, like secrets.
-	| { type: "portal-status" }
-	| { type: "portal-keygen"; replace?: boolean }
-	| { type: "portal-scan"; host: string; port?: number }
-	| { type: "portal-host-add"; scanId: string; name: string; user: string; confirmFingerprint: string }
-	| { type: "portal-host-remove"; name: string }
-	| { type: "portal-test"; name: string }
-	| { type: "git-remote"; url: string }
-	| { type: "secrets-list" }
-	| { type: "secrets-reauth"; token: string }
-	| { type: "secrets-set"; name: string; value: string }
-	| { type: "secrets-remove"; name: string }
-	| { type: "secret-grant"; name: string; folder: string; on: boolean };
+	| { type: "portal.status" } & RequestMeta
+	| { type: "portal.keygen"; replace?: boolean } & RequestMeta
+	| { type: "portal.scan"; host: string; port?: number } & RequestMeta
+	| { type: "portal.host-add"; scanId: string; name: string; user: string; confirmFingerprint: string } & RequestMeta
+	| { type: "portal.host-remove"; name: string } & RequestMeta
+	| { type: "portal.test"; name: string } & RequestMeta
+	| { type: "settings.git-remote"; url: string } & RequestMeta
+	| { type: "secrets.list" } & RequestMeta
+	| { type: "secrets.reauth"; token: string } & RequestMeta
+	| { type: "secrets.set"; name: string; value: string } & RequestMeta
+	| { type: "secrets.remove"; name: string } & RequestMeta
+	| { type: "secrets.grant"; name: string; folder: string; on: boolean } & RequestMeta;
 
 export type ViewMessage = {
 	type: "view";
@@ -130,7 +137,8 @@ export type ViewMessage = {
 
 export type ServerMessage =
 	| ViewMessage
-	| { type: "error"; message: string; reauth?: true; restoreText?: string }
+	| { type: "error"; message: string }
+	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
 	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; ttsUrl: string; sttUrl: string; ttsEmotion: string; version: string; gitSha: string }
 	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; mainId: number; attention: unknown }
@@ -141,7 +149,6 @@ export type ServerMessage =
 	| { type: "chat-instructions"; conversationId: number; instructions: string }
 	| { type: "api-keys"; keys: { id: string; label: string; createdAt: string }[] }
 	| { type: "api-key-created"; key: string; record: { id: string; label: string; createdAt: string } }
-	| { type: "api-key-error"; message: string }
 	| { type: "folder-deleted"; folder: string }
 	| { type: "folder-renamed"; folder: string; newFolder: string }
 	| { type: "review"; conversationId: number; on: boolean; reviewerModel?: string; reviewerProvider?: string }
@@ -150,9 +157,6 @@ export type ServerMessage =
 	| { type: "chatmodel"; conversationId: number; model: { provider: string; modelId: string; default: { provider: string; modelId: string } } }
 	| { type: "thinking"; conversationId: number; level: string | null; global: string }
 	| { type: "keepgoing"; conversationId: number; on: boolean; maxContinues?: number }
-	| { type: "answer-result"; ok: boolean; taskId: number; key: string; error?: string }
-	| { type: "delegate-cancel-result"; ok: boolean; conversationId: number }
-	| { type: "push-result"; ok: boolean; taskId: number; key: string; error?: string; approve?: boolean; allowAlways?: boolean }
 	| { type: "push-allow"; conversationId: string; on: boolean }
 	| { type: "build"; id: string }
 	| { type: "auth"; anthropic: unknown; providers: Record<string, unknown> }

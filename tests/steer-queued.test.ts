@@ -527,7 +527,7 @@ test("server queued-steer-now handler resubmits the full server-side text as a s
 	// PR2-2 flip: the branch moved verbatim to handleQueuedSteerNow in src/ws/handlers-chat.ts, so
 	// the segment anchors are the handler function names and the receivers are socket./ctx.
 	const protocol = readFileSync(join(import.meta.dirname, "..", "shared", "protocol.ts"), "utf8");
-	assert.match(protocol, /\| \{ type: "queued-steer-now"; id: number \}/, "the WS union carries queued-steer-now beside queued-delete");
+	assert.match(protocol, /\| \{ type: "chat\.queued-steer-now"; id: number \}/, "the WS union carries chat.queued-steer-now beside chat.queued-delete");
 	const start = handlers.indexOf("handleQueuedSteerNow");
 	assert.ok(start >= 0, "the queued-steer-now handler exists");
 	const end = handlers.indexOf("handleQueuedDeliverNow", start);
@@ -567,12 +567,12 @@ test("server steer-now catch returns restoreText with the full text, and app.js 
 	assert.match(segment, /result !== "aborted"/, "settled/not_found stays a silent no-op before the try");
 	assert.match(segment, /Steer now could not be sent — your message has been restored in the composer below\./, "the catch sends the restore message");
 	assert.match(segment, /restoreText: text/, "the catch returns the full server-side text as restoreText");
-	assert.match(segment, /type: "error"/, "the catch sends a plain error message");
+	assert.match(segment, /sendResult\(socket, false, \{ error:/, "the catch sends a plain result message");
 	assert.doesNotMatch(segment, /queuedPreview/, "the truncated client preview is never restored");
 
 	const app = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
 	assert.match(app, /restoredComposerValue/, "app.js imports/uses the merge helper");
-	const errStart = app.indexOf('} else if (msg.type === "error") {');
+	const errStart = app.indexOf('} else if (msg.type === "result" || msg.type === "error") {');
 	assert.ok(errStart >= 0, "the generic error branch exists");
 	const errEnd = app.indexOf('} else if (msg.type === "chat-instructions")', errStart);
 	assert.ok(errEnd > errStart, "the generic error branch ends before chat-instructions");
@@ -741,7 +741,7 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	assert.match(bootstrap, /import \{ ExplicitStopSettings \} from "\.\/explicit-stop\.js"/, "the store is imported (bootstrap.ts)");
 	// B3b flip: the server now passes the shared chat-state backend as the second constructor argument (one backend per dataDir, opened+migrated before any settings class), so the pin expects the two-argument form.
 	assert.match(bootstrap, /new ExplicitStopSettings\(config\.dataDir, backend\)/, "the store is instantiated on config.dataDir + the shared backend (bootstrapPostHarness)");
-	assert.match(protocol, /\| \{ type: "queued-deliver-now" \}/, "the WS union carries queued-deliver-now beside queued-steer-now");
+	assert.match(protocol, /\| \{ type: "chat\.queued-deliver-now" \}/, "the WS union carries chat.queued-deliver-now beside chat.queued-steer-now");
 
 	// Abort segment: the marker is set BEFORE the abort is awaited (the store never throws, so the
 	// abort always proceeds — and a view racing the abort already sees the gate up).

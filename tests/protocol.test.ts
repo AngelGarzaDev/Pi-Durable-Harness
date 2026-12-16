@@ -21,27 +21,27 @@ const nextExport = protocol.indexOf("\n\nexport ", start + 1);
 const block = (nextExport >= 0 ? protocol.slice(start, nextExport) : protocol.slice(start)).trimEnd();
 const discriminants = [...block.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
 
-test("protocol: ClientMessage has exactly 64 unique client discriminants, folder-move included", () => {
+test("protocol: ClientMessage has exactly 64 unique client discriminants, folder.move included", () => {
 	assert.equal(discriminants.length, 64, "expected 64 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));
 	assert.equal(new Set(discriminants).size, discriminants.length, "ClientMessage discriminants must be unique");
-	assert.ok(discriminants.includes("folder-move"), "folder-move stays in ClientMessage (compat-accepted)");
-	assert.ok(discriminants.includes("schedule-add"), "schedule-add carries ScheduleTiming");
+	assert.ok(discriminants.includes("folder.move"), "folder.move stays in ClientMessage (compat-accepted)");
+	assert.ok(discriminants.includes("schedule.add"), "schedule.add carries ScheduleTiming");
 	assert.ok(block.endsWith(";"), "ClientMessage block ends with its terminating semicolon");
 });
 
-test("protocol: no client build variant, but build-status is present", () => {
-	// Exact-quote regex: "build" must not match inside "build-status".
+test("protocol: no client build variant, but build.status is present", () => {
+	// Exact-quote regex: "build" must not match inside "build.status".
 	assert.ok(!discriminants.includes("build"), "the server-reply build variant must not be a ClientMessage");
 	assert.ok(!/type:\s*"build"/.test(block), "no exact build variant in the ClientMessage block");
-	assert.ok(discriminants.includes("build-status"), "build-status (sent by public/) stays a ClientMessage");
-	assert.match(block, /type:\s*"build-status"/);
+	assert.ok(discriminants.includes("build.status"), "build.status (sent by public/) stays a ClientMessage");
+	assert.match(block, /type:\s*"build.status"/);
 });
 
-test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming (F1)", () => {
+test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming + RequestMeta (F1 + PR3-2)", () => {
 	assert.ok(!/^\s*import\s/m.test(protocol), "shared/protocol.ts must import nothing");
 	assert.ok(!protocol.includes("../src/"), "shared/protocol.ts must not import from src/");
 	const exportedTypes = [...protocol.matchAll(/^export type\s+(\w+)/gm)].map((m) => m[1]).sort();
-	assert.deepEqual(exportedTypes, ["ClientMessage", "ScheduleTiming", "ServerMessage", "ViewMessage"]);
+	assert.deepEqual(exportedTypes, ["ClientMessage", "RequestMeta", "ScheduleTiming", "ServerMessage", "ViewMessage"]);
 });
 
 test("protocol: ScheduleTiming is defined in shared/protocol.ts with the original shape", () => {
@@ -65,11 +65,11 @@ test("protocol: src/server.ts imports ClientMessage type-only and defines no loc
 	assert.ok(!/\bScheduleTiming\b/.test(server), "src/server.ts no longer needs the ScheduleTiming import");
 });
 
-test("protocol: routed build-status reply is unchanged (no client build handler)", () => {
-	// PR2-5 flip (deliberate, same strength): build-status moved behind the router table;
+test("protocol: routed build.status reply is unchanged (no client build handler)", () => {
+	// PR2-5 flip (deliberate, same strength): build.status moved behind the router table;
 	// the {type:"build"} reply literal now lives in src/ws/handlers-system.ts. Invariant
 	// unchanged: the route key exists in the table and no client "build" handler was added.
-	assert.match(router, /"build-status": handleBuildStatus,/);
+	assert.match(router, /"build.status": handleBuildStatus,/);
 	const handlersSystem = readFileSync(join(root, "src", "ws", "handlers-system.ts"), "utf8");
 	assert.match(handlersSystem, /\{ type: "build", id: socket\.buildId \}/);
 	assert.ok(!/msg\.type === "build"/.test(server), "no client handler for the server-reply build message was added");
@@ -109,12 +109,44 @@ assert.ok(!/msg\.type ===/.test(handleBlock), "no legacy msg.type comparisons re
 const router = readFileSync(join(root, "src", "ws", "router.ts"), "utf8");
 const routeKeys = [...router.matchAll(/^\s*"([^"]+)":/gm)].map((m) => m[1]);
 const allHandledDiscriminants = [...routeKeys];
+// PR3-3 flip (deliberate, same strength or stronger): canonical discriminants are the
+// route keys; the one-release inbound aliases are a disjoint 64-entry old->canonical
+// table whose values are exactly the canonical set (exactly-one: every old name lands
+// on exactly one route, no canonical name is also an alias key).
+const aliasLine = router.split("\n").find((l) => l.startsWith("export const legacyAliases")) || "";
+assert.ok(aliasLine.length > 0, "src/ws/router.ts must export legacyAliases on one line");
+const aliasKeys = [...aliasLine.matchAll(/"([^"]+)":/g)].map((m) => m[1]);
+const aliasValues = [...aliasLine.matchAll(/:\s*"([^"]+)"/g)].map((m) => m[1]);
 
-test("protocol F3a: ClientMessage discriminants exactly match the router route keys", () => {
+test("protocol F3a: ClientMessage discriminants exactly match the router route keys (canonical; legacy aliases disjoint)", () => {
 	assert.equal(discriminants.length, 64, "expected 64 ClientMessage discriminants, got " + discriminants.length);
 	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
 	assert.equal(sortedUnique(allHandledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
+	assert.equal(aliasKeys.length, new Set(aliasKeys).size, "duplicate legacy alias key in src/ws/router.ts: " + aliasKeys.join(", "));
+	assert.equal(aliasKeys.length, 64, "expected 64 legacy aliases, got " + aliasKeys.length + ": " + aliasKeys.join(", "));
+	assert.deepEqual(sortedUnique(aliasValues), sortedUnique(routeKeys), "every legacy alias must target a canonical route key");
+	assert.deepEqual(aliasKeys.filter((k) => routeKeys.includes(k)), [], "legacy alias keys must be disjoint from canonical route keys (exactly-one)");
+});
+
+test("protocol PR3-2: every ClientMessage variant carries optional requestId; stamped reply variants declare it", () => {
+	const clientBlock = protocolBlock("export type ClientMessage");
+	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 64, "all 64 ClientMessage variants intersect RequestMeta");
+	assert.ok(protocol.includes("export type RequestMeta = { requestId?: string };"), "RequestMeta is the { requestId?: string } shape");
+	// Reviewer MED-2 flip (same strength): the router now stamps ALL direct replies
+	// when a valid requestId is present (no stampedReplyTypes gate); the result
+	// variant still declares requestId and fan-out-only error declares none.
+	assert.ok(router.includes("stampReply"), "router stampReply helper stamps direct replies");
+	assert.ok(!router.includes("stampedReplyTypes"), "no stamped-types gate remains (MED-2 stamp-all)");
+	const stampedLine = protocol.split("\n").find((l) => l.includes(`{ type: "result";`));
+	assert.ok(stampedLine && stampedLine.includes("requestId?: string"), "ServerMessage result declares optional requestId");
+	const errorLine = protocol.split("\n").find((l) => l.includes(`{ type: "error";`));
+	assert.ok(errorLine && !errorLine.includes("requestId"), "ServerMessage error (fan-out only) declares no requestId");
+});
+test("protocol PR3-3: ClientMessage discriminants are canonical area.verb names", () => {
+	for (const d of discriminants) assert.match(d, /^[a-z][a-z-]*\.[a-z][a-z-]*$/, "discriminant " + d + " must be kebab area.verb");
+	assert.ok(discriminants.includes("folder.move"), "sender-less folder.move compat type renamed to folder.move");
+	assert.ok(!discriminants.includes("billioncontext") && discriminants.includes("settings.billion-context"), "no-separator names are split");
 });
 
 // ServerMessage discriminants: the union block PLUS "view" — ViewMessage is a member of the
@@ -127,18 +159,20 @@ const serverMessageDiscriminants = [...typeDiscriminants(protocolBlock("export t
 // those are pi harness payloads, never socket wire messages, so they are not ServerMessage
 // discriminants. PR2-2 flip (deliberate, same strength): the moved chat replies (error sends)
 // now live in the handlers, so the producer source is server.ts + handlers-chat.ts concatenated;
-// the exact-bijection assertion (35 unique, deep-equal sets) is unchanged.
+// the exact-bijection assertion (32 unique, deep-equal sets after the PR3-4 flip) is unchanged.
 // PR2-3 flip (same strength): producer source extended to handlers-schedules.ts + handlers-settings.ts.
 // PR2-4 flip (same strength): producer source extended to handlers-folders.ts.
 // PR2-6 flip (same strength): the producer source is now src/server.ts plus EVERY
 // src/ws/*.ts file (handlers-*, router.ts, session.ts), read from the directory so a
 // new handler module can never be silently left out of the bijection.
+// PR3-4 flip (same strength): answer/push/delegate-cancel/api-key-error variants deleted,
+// unified result added (35 -> 32 discriminants); producer literals converted mechanically.
 const wsSources = readdirSync(join(root, "src", "ws")).filter((f) => f.endsWith(".ts")).sort().map((f) => readFileSync(join(root, "src", "ws", f), "utf8"));
 const producerDiscriminants = typeDiscriminants(server + "\n" + wsSources.join("\n")).filter((d) => d !== "input" && d !== "continue");
 
 test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/*.ts (exact bijection)", () => {
-	assert.equal(sortedUnique(serverMessageDiscriminants).length, 35, "expected 35 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
-	assert.equal(sortedUnique(producerDiscriminants).length, 35, "producer literals in src/server.ts + src/ws/handlers-*.ts: " + [...new Set(producerDiscriminants)].join(", "));
+	assert.equal(sortedUnique(serverMessageDiscriminants).length, 32, "expected 32 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
+	assert.equal(sortedUnique(producerDiscriminants).length, 32, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", ")); 
 	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
 });
 
@@ -160,21 +194,54 @@ const consumerDiscriminants = [...consumerBlock.matchAll(/msg\.type === "([^"]+)
 // - delegates: state rides the view payload — the view branch calls showDelegates(msg.delegates)
 //   (public/app.js:1845; "server sends delegates with each view", public/app.js:3366). The
 //   standalone ack the server sends after applyChat has no branch.
-// - delegate-cancel-result: ack only. The cancel button sends delegate-cancel via
-//   cancelSubagentMessage (public/delegate-view.js) and its effect re-renders from the view's
-//   subagents list, not from this result.
+// - delegate-cancel-result was the third exception until PR3-4 deleted the variant: its
+//   ack now arrives as kind:"delegate-cancel" on the result branch, still with no
+//   dedicated consumer logic (the ack only settles the requestId registry).
 // - push-allow: broadcast ack with no branch. The "pushes without asking" checkbox state is
 //   driven by the workspace message's config (cfg.pushWithoutAsking in showWorkspace,
 //   public/app.js:3652), not by this broadcast.
-const consumerExceptions = ["delegates", "delegate-cancel-result", "push-allow"];
+const consumerExceptions = ["delegates", "push-allow"];
 
 test("protocol F3c: every ServerMessage discriminant except the documented view/open exceptions has an app.js consumer branch", () => {
 	const expected = sortedUnique(serverMessageDiscriminants).filter((d) => !consumerExceptions.includes(d));
 	const consumers = sortedUnique(consumerDiscriminants);
-	assert.equal(consumers.length, 32, "app.js consumer discriminants: " + consumers.join(", "));
+	assert.equal(consumers.length, 30, "app.js consumer discriminants: " + consumers.join(", "));
 	assert.deepEqual(consumers.filter((d) => !expected.includes(d)), [], "app.js msg.type branches with no ServerMessage discriminant");
 	assert.deepEqual(expected.filter((d) => !consumers.includes(d)), [], "ServerMessage discriminants with no app.js consumer branch");
 	for (const exception of consumerExceptions) {
 		assert.ok(!consumers.includes(exception), exception + " must stay branch-less in app.js (documented exception) - update the F3 exception list if a branch is added");
 	}
+});
+
+test("protocol PR3-6: legacy alias sunset pin — 64 old names, disjoint from canonical, bijecting onto the route keys", () => {
+	const aliasLine = router.split("\n").find((l) => l.includes("export const legacyAliases"));
+	assert.ok(aliasLine, "src/ws/router.ts exports legacyAliases (one-release inbound aliases; removal is a deliberate later card — see PLAN PR3-6)");
+	const pairs = [...aliasLine.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map((m) => [m[1], m[2]] as const);
+	assert.equal(pairs.length, 64, "legacyAliases must stay complete (64 old names) until the recorded sunset");
+	const olds = pairs.map((p) => p[0]);
+	const news = pairs.map((p) => p[1]);
+	assert.equal(new Set(olds).size, 64, "duplicate legacy alias name in " + olds.join(", "));
+	const canonical = new Set(routeKeys);
+	for (const old of olds) assert.ok(!canonical.has(old), "legacy alias " + old + " collides with a canonical route name");
+	for (const name of news) assert.ok(canonical.has(name), "legacy alias target " + name + " is not a canonical route");
+	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys), "aliases biject onto the 64 canonical routes");
+});
+
+test("protocol PR3-4: unified result variant carries ok and the preserved context fields", () => {
+	const line = protocol.split("\n").find((l) => l.includes(`{ type: "result";`));
+	assert.ok(line, "ServerMessage declares a result variant");
+	for (const field of ["ok: boolean", "error?: string", "kind?:", "taskId?: number", "key?: string", "conversationId?: number", "reauth?: true", "restoreText?: string", "requestId?: string"]) {
+		assert.ok(line.includes(field), "result variant declares " + field);
+	}
+	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) {
+		assert.ok(!protocol.includes(`{ type: "${gone}";`), gone + " variant deleted");
+	}
+	const errorLine = protocol.split("\n").find((l) => l.includes(`{ type: "error";`));
+	assert.equal(errorLine?.trim(), `| { type: "error"; message: string }`, "fan-out error variant is the minimal {type,message} shape");
+});
+
+test("protocol PR3-4: ServerMessage is 32 discriminants with result in and the deleted four out", () => {
+	assert.equal(serverMessageDiscriminants.length, 35 - 4 + 1, "32 = 35 - 4 deleted + result");
+	assert.ok(serverMessageDiscriminants.includes("result") && serverMessageDiscriminants.includes("error"), "result and fan-out error both present");
+	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) assert.ok(!serverMessageDiscriminants.includes(gone), gone + " absent");
 });

@@ -204,8 +204,8 @@ test("a new chat with a folder creates it on the runner and opens in it", async 
 
 test("a bad folder name is refused and nothing is created", async () => {
 	runnerCalls = [];
-	const reply = await ask({ type: "new", folder: "../etc" }, "error");
-	assert.match(reply.message, /Folder must be/);
+	const reply = await ask({ type: "new", folder: "../etc" }, "result");
+	assert.match(reply.error, /Folder must be/);
 	assert.equal(runnerCalls.length, 0);
 });
 
@@ -213,8 +213,8 @@ test("a runner failure leaves no chat behind", async () => {
 	runnerCalls = [];
 	runnerFail = true;
 	try {
-		const reply = await ask({ type: "new", folder: "broken" }, "error");
-		assert.equal(reply.message, "Could not create that folder on the runner.");
+		const reply = await ask({ type: "new", folder: "broken" }, "result");
+		assert.equal(reply.error, "Could not create that folder on the runner.");
 	} finally {
 		runnerFail = false;
 	}

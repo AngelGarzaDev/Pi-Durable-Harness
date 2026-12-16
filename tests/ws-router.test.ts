@@ -14,10 +14,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../src/app-context.ts";
 import { handleAbort, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
-import { handleScheduleAdd } from "../src/ws/handlers-schedules.ts";
+import { handleScheduleAdd, handleScheduleDelete, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
 import { handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
-import { handlePushDecide } from "../src/ws/handlers-interactions.ts";
+import { handleAnswer, handleDelegateCancel, handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
 import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
 import { dispatchWsMessage } from "../src/ws/router.ts";
@@ -42,7 +42,7 @@ test("ws-router abort: the explicit-stop marker is set BEFORE active.abort() run
 		},
 		send: () => order.push("send"),
 	} as unknown as WsSession;
-	await handleAbort(ctx, socket, { type: "abort" });
+	await handleAbort(ctx, socket, { type: "chat.abort" });
 	assert.deepEqual(order, ["set:7", "abort"], "marker set first, then the abort call");
 });
 
@@ -70,7 +70,7 @@ test("ws-router queued-steer-now: a settled/aborted-elsewhere withdrawal does no
 		currentDocs: () => ({ "pi.inbox": { items: [{ id: 5, mode: "steer", content: "full" }] } }),
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleQueuedSteerNow(ctx, socket, { type: "queued-steer-now", id: 5 });
+	await handleQueuedSteerNow(ctx, socket, { type: "chat.queued-steer-now", id: 5 });
 	assert.equal(abortArgs.length, 1, "the withdrawal was attempted exactly once");
 	assert.equal(abortArgs[0][0], 5, "scoped to the queued submission id from msg");
 	assert.equal(abortArgs[0][2], 7, "scoped to the chat open on this socket");
@@ -97,11 +97,12 @@ test("ws-router queued-steer-now: a throwing resubmit sends restoreText with the
 		currentDocs: () => ({ "pi.inbox": { items: [{ id: 5, mode: "steer", content: "full" }] } }),
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleQueuedSteerNow(ctx, socket, { type: "queued-steer-now", id: 5 });
+	await handleQueuedSteerNow(ctx, socket, { type: "chat.queued-steer-now", id: 5 });
 	assert.deepEqual(sent, [
 		{
-			type: "error",
-			message: "Steer now could not be sent — your message has been restored in the composer below.",
+			type: "result",
+			ok: false,
+			error: "Steer now could not be sent — your message has been restored in the composer below.",
 			restoreText: "full",
 		},
 	], "the catch sends the full server-side text back as restoreText for the composer");
@@ -126,8 +127,8 @@ test("ws-router thinking: an invalid level is refused with an error and no store
 		},
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleThinking(ctx, socket, { type: "thinking", level: "bogus" });
-	assert.deepEqual(sent, [{ type: "error", message: "Unknown thinking level." }], "invalid level sends the error reply");
+	await handleThinking(ctx, socket, { type: "settings.thinking", level: "bogus" });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Unknown thinking level." }], "invalid level sends the error reply");
 	assert.equal(updateCalls, 0, "the thinking store is not mutated for an invalid level");
 	assert.equal(applyCalls, 0, "applyChat is not reached for an invalid level");
 });
@@ -148,13 +149,55 @@ test("ws-router schedule-add: empty content is refused with an error and ctx.sch
 		},
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleScheduleAdd(ctx, socket, { type: "schedule-add", content: "   ", timing: { kind: "every", everySeconds: 3600 } });
-	assert.deepEqual(sent, [{ type: "error", message: "Schedule prompt must not be empty." }], "empty content sends the error reply");
+	await handleScheduleAdd(ctx, socket, { type: "schedule.add", content: "   ", timing: { kind: "every", everySeconds: 3600 } });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Schedule prompt must not be empty." }], "empty content sends the error reply");
 	assert.deepEqual(ctx.schedules, [existing], "ctx.schedules is unchanged");
 	assert.equal(broadcastCalls, 0, "no broadcast for a refused schedule");
 });
 
-test("ws-router push-decide: no open push in this chat is refused with push-result ok:false", async () => {
+test("ws-router schedule-toggle: success broadcasts AND sends a direct ok result so the caller's promise settles (review fix)", async () => {
+	const sent: ServerMessage[] = [];
+	let broadcastCalls = 0;
+	const rec = { id: "s1", title: "T", chatId: "7", content: "c", timing: { kind: "every", everySeconds: 3600 }, paused: false, createdAt: 1, nextRunAt: 2 };
+	const ctx = {
+		schedules: [rec],
+		config: { dataDir: mkdtempSync(join(tmpdir(), "pdw-ws-sched-toggle-")) },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		broadcastSchedules: () => {
+			broadcastCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleScheduleToggle(ctx, socket, { type: "schedule.toggle", id: "s1" });
+	assert.equal(rec.paused, true, "the toggle applied");
+	assert.equal(broadcastCalls, 1, "all clients still get the schedules broadcast (unstamped)");
+	assert.deepEqual(sent, [{ type: "result", ok: true }], "the sender also gets a direct ok result (stamped by dispatch, settling its wsRequester)");
+});
+
+test("ws-router schedule-delete: success broadcasts AND sends a direct ok result (review fix)", async () => {
+	const sent: ServerMessage[] = [];
+	let broadcastCalls = 0;
+	const rec = { id: "s1", title: "T", chatId: "7", content: "c", timing: { kind: "every", everySeconds: 3600 }, paused: false, createdAt: 1, nextRunAt: 2 };
+	const ctx = {
+		schedules: [rec],
+		config: { dataDir: mkdtempSync(join(tmpdir(), "pdw-ws-sched-delete-")) },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		broadcastSchedules: () => {
+			broadcastCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleScheduleDelete(ctx, socket, { type: "schedule.delete", id: "s1" });
+	assert.deepEqual(ctx.schedules, [], "the schedule was removed");
+	assert.equal(broadcastCalls, 1, "all clients still get the schedules broadcast (unstamped)");
+	assert.deepEqual(sent, [{ type: "result", ok: true }], "the sender also gets a direct ok result (stamped by dispatch, settling its wsRequester)");
+});
+
+test("ws-router push-decide: no open push in this chat is refused with result kind push ok:false", async () => {
 	const sent: ServerMessage[] = [];
 	const ctx = {
 		config: { dataDir: "/nonexistent" },
@@ -163,8 +206,8 @@ test("ws-router push-decide: no open push in this chat is refused with push-resu
 		currentDocs: () => ({}),
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handlePushDecide(ctx, socket, { type: "push-decide", taskId: "task-1", key: "push-1", approve: true });
-	assert.deepEqual(sent, [{ type: "push-result", ok: false, taskId: "task-1", key: "push-1", error: "That push is no longer waiting for approval." }], "no open push sends push-result ok:false");
+	await handlePushDecide(ctx, socket, { type: "push.decide", taskId: "task-1", key: "push-1", approve: true });
+	assert.deepEqual(sent, [{ type: "result", ok: false, kind: "push", taskId: "task-1", key: "push-1", error: "That push is no longer waiting for approval." }], "no open push sends result kind push ok:false");
 });
 
 test("ws-router voice-tts: a non-string text is refused with an error and nothing is spoken", async () => {
@@ -181,8 +224,8 @@ test("ws-router voice-tts: a non-string text is refused with an error and nothin
 	const socket = {
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleVoiceTts(ctx, socket, { type: "voice-tts", text: 42 as unknown as string });
-	assert.deepEqual(sent, [{ type: "error", message: "Nothing to read." }], "non-string text sends the error reply");
+	await handleVoiceTts(ctx, socket, { type: "voice.tts", text: 42 as unknown as string });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Nothing to read." }], "non-string text sends the error reply");
 	assert.equal(speakCalls, 0, "the voice client is not called for a refused utterance");
 });
 
@@ -193,7 +236,7 @@ test("ws-router build-status: replies with the session build id", async () => {
 		buildId: "test-build-42",
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleBuildStatus(ctx, socket, { type: "build-status" });
+	await handleBuildStatus(ctx, socket, { type: "build.status" });
 	assert.deepEqual(sent, [{ type: "build", id: "test-build-42" }], "build reply carries socket.buildId");
 });
 
@@ -207,8 +250,8 @@ test("ws-router folder-pin: a folder no chat uses is refused with an error and p
 		chatRows: () => [{ folder: "a" }],
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleFolderPin(ctx, socket, { type: "folder-pin", folder: "nope", pinned: true });
-	assert.deepEqual(sent, [{ type: "error", message: "No chat uses that folder." }], "unused folder sends the error reply");
+	await handleFolderPin(ctx, socket, { type: "folder.pin", folder: "nope", pinned: true });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "No chat uses that folder." }], "unused folder sends the error reply");
 	assert.deepEqual(ctx.folderPins, ["a"], "pins unchanged for a refused pin");
 });
 
@@ -225,7 +268,7 @@ test("ws-router folder-order: folders no chat uses are filtered out before savin
 		chatList: async () => chatsPayload,
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleFolderOrder(ctx, socket, { type: "folder-order", folders: ["b", "nope", "a", ""] });
+	await handleFolderOrder(ctx, socket, { type: "folder.order", folders: ["b", "nope", "a", ""] });
 	assert.deepEqual(ctx.folderPins, ["b", "a"], "only folders a chat uses survive, order preserved");
 	assert.deepEqual(sent, [chatsPayload], "the refreshed chat list is sent once");
 });
@@ -247,9 +290,81 @@ test("ws-router mcp-reconnect: reconnecting through ctx.mcp replies with the ses
 		mcpReply: () => reply,
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await handleMcpReconnect(ctx, socket, { type: "mcp-reconnect", name: "srv-1" });
+	await handleMcpReconnect(ctx, socket, { type: "mcp.reconnect", name: "srv-1" });
 	assert.equal(reconnected, "srv-1", "ctx.mcp.reconnect called with the message name");
 	assert.deepEqual(sent, [reply], "the session mcpReply is sent after a successful reconnect");
+});
+
+test("ws-router dispatch stamps a valid requestId onto a direct result reply", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		currentDocs: () => ({}),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "push.decide", taskId: 1, key: "k", approve: true, requestId: "abc-1" }));
+	assert.equal(sent.length, 1, "one reply sent");
+	assert.equal(sent[0].type, "result", "the refusal is a unified result");
+	assert.equal((sent[0] as { kind?: string }).kind, "push", "the refusal carries kind push");
+	assert.equal((sent[0] as { requestId?: string }).requestId, "abc-1", "the requestId is echoed on the direct reply");
+});
+
+test("ws-router dispatch ignores malformed requestIds (number, empty, over 128 chars)", async () => {
+	for (const bad of [42, "", "x".repeat(129)]) {
+		const sent: ServerMessage[] = [];
+		const socket = {
+			currentDocs: () => ({}),
+			send: (payload: ServerMessage) => sent.push(payload),
+		} as unknown as WsSession;
+		await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "push.decide", taskId: 1, key: "k", approve: true, requestId: bad }));
+		assert.equal(sent.length, 1, "one reply for malformed requestId case");
+		assert.ok(!("requestId" in sent[0]), "malformed requestId is never stamped");
+	}
+});
+
+test("ws-router dispatch stamps direct replies of every type when requestId present (build, MED-2)", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		buildId: "b1",
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "build.status", requestId: "abc-1" }));
+	assert.equal(sent.length, 1, "one reply sent");
+	assert.equal(sent[0].type, "build", "the build reply type is unchanged");
+	assert.equal((sent[0] as { id?: string }).id, "b1", "its id field still carries the build id");
+	assert.equal((sent[0] as { requestId?: string }).requestId, "abc-1", "direct replies are stamped with the requestId (MED-2 stamp-all)");
+});
+
+test("ws-router dispatch stamps its own unknown-message reply when the frame carried a valid requestId", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = { send: (payload: ServerMessage) => sent.push(payload) } as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "no-such-type", requestId: "u1" }));
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "unknown message", requestId: "u1" }], "router own reply is stamped");
+});
+
+test("ws-router dispatch stamps its validation refusal when the frame carried a valid requestId", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = { send: (payload: ServerMessage) => sent.push(payload) } as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "mcp.add", name: "x", config: 5, requestId: "v1" }));
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "config must be an object", requestId: "v1" }], "validation refusal is stamped");
+});
+
+test("ws-router dispatch stamps the direct refusal but never the broadcastToChat push-allow resend", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts: { chatId: string; payload: ServerMessage }[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-push-allow-"));
+	const ctx = { config: { dataDir } } as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		effectiveFolderOf: () => "fold",
+		reauthed: () => false,
+		pushAllowState: () => false,
+		refusal: (what: string) => ({ type: "result", ok: false, error: "refused: " + what }),
+		broadcastToChat: (chatId: string, payload: ServerMessage) => broadcasts.push({ chatId, payload }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "push.allow-set", on: true, requestId: "b1" }));
+	assert.deepEqual(broadcasts, [{ chatId: "7", payload: { type: "push-allow", conversationId: "7", on: false } }], "the broadcast resend is unstamped");
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "refused: change push permissions", requestId: "b1" }], "the direct refusal reply is stamped");
 });
 
 // Reviewer LOW-1/2/3 (PR #430 review): dispatchWsMessage itself, exercised end to end.
@@ -265,13 +380,13 @@ test("ws-router dispatch: bad json and unknown types (including prototype keys) 
 	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "constructor" }));
 	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "toString" }));
 	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "__proto__" }));
-	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "build-status" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "build.status" }));
 	assert.deepEqual(sent, [
-		{ type: "error", message: "bad json" },
-		{ type: "error", message: "unknown message" },
-		{ type: "error", message: "unknown message" },
-		{ type: "error", message: "unknown message" },
-		{ type: "error", message: "unknown message" },
+		{ type: "result", ok: false, error: "bad json" },
+		{ type: "result", ok: false, error: "unknown message" },
+		{ type: "result", ok: false, error: "unknown message" },
+		{ type: "result", ok: false, error: "unknown message" },
+		{ type: "result", ok: false, error: "unknown message" },
 		{ type: "build", id: "test-build-9" },
 	], "bad json, unrouted and prototype-key types are refused; a routed type runs its handler");
 });
@@ -285,11 +400,11 @@ test("ws-router dispatch: empty, whitespace-only and non-string submits fall thr
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
 	for (const content of ["", "   ", 123, null, undefined]) {
-		await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "submit", content }));
+		await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "chat.submit", content }));
 	}
 	assert.equal(submitCalls, 0, "no unusable submit reaches the harness");
 	assert.equal(sent.length, 5, "one reply per unusable submit");
-	assert.ok(sent.every((m) => m.type === "error" && (m as { message?: string }).message === "unknown message"), "every unusable submit answers unknown message");
+	assert.ok(sent.every((m) => m.type === "result" && (m as { ok?: boolean }).ok === false && (m as { error?: string }).error === "unknown message"), "every unusable submit answers unknown message");
 });
 
 test("ws-router dispatch: a throwing handler is answered with the publicError reply", async () => {
@@ -298,8 +413,215 @@ test("ws-router dispatch: a throwing handler is answered with the publicError re
 	const socket = {
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "voice-tts", text: "hi" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "voice.tts", text: "hi" }));
 	assert.equal(sent.length, 1, "one reply for the throwing handler");
-	assert.equal(sent[0].type, "error", "the reply is an error");
-	assert.match((sent[0] as { message?: string }).message ?? "", /^Something went wrong \(ref /, "the reply is the generic publicError text");
+	assert.equal(sent[0].type, "result", "the reply is a unified result");
+	assert.match((sent[0] as { error?: string }).error ?? "", /^Something went wrong \(ref /, "the reply is the generic publicError text");
+});
+
+// Arch F PR3-1: the plain-object gate and validateClientMessage inside dispatch.
+test("ws-router dispatch: a structurally invalid frame is refused by validation before the handler runs (PR3-1)", async () => {
+	const sent: ServerMessage[] = [];
+	let addCalls = 0;
+	const ctx = {
+		mcp: {
+			add: async () => {
+				addCalls++;
+				return undefined;
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => false,
+		refusal: (what: string) => ({ type: "result", ok: false, error: `refused:${what}` }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "mcp.add", name: "srv", config: 5 }));
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "config must be an object" }], "validation refuses with the handler-identical message (not the reauth refusal)");
+	assert.equal(addCalls, 0, "the MCP handler never ran");
+});
+
+test("ws-router dispatch: null, array and primitive frames answer unknown message (PR3-1 gate)", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, "null");
+	await dispatchWsMessage(ctx, socket, "[1,2]");
+	await dispatchWsMessage(ctx, socket, "\"hello\"");
+	await dispatchWsMessage(ctx, socket, "42");
+	assert.deepEqual(sent, [
+		{ type: "result", ok: false, error: "unknown message" },
+		{ type: "result", ok: false, error: "unknown message" },
+		{ type: "result", ok: false, error: "unknown message" },
+		{ type: "result", ok: false, error: "unknown message" },
+	], "non-object frames never reach a handler");
+});
+
+test("ws-router dispatch: an object frame without a string type answers unknown message (PR3-1 gate)", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, "{}");
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: 42 }));
+	assert.deepEqual(sent, [
+		{ type: "result", ok: false, error: "unknown message" },
+		{ type: "result", ok: false, error: "unknown message" },
+	], "missing or non-string discriminants never reach a handler");
+});
+
+test("ws-router dispatch: a typeless object frame carrying a valid requestId gets its unknown-message reply stamped (review fix)", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ requestId: "t1" }));
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: 42, requestId: "t2" }));
+	assert.deepEqual(sent, [
+		{ type: "result", ok: false, error: "unknown message", requestId: "t1" },
+		{ type: "result", ok: false, error: "unknown message", requestId: "t2" },
+	], "requestId is extracted before the plain-object gate so the refusal can echo it");
+});
+
+test("ws-router dispatch alias: legacy folder-pin routes and the shared body sees the canonical type", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-alias-pin-"));
+	const chatsPayload = { type: "chats" } as unknown as ServerMessage;
+	const ctx = {
+		config: { dataDir },
+		folderPins: [] as string[],
+	} as unknown as AppContext;
+	const socket = {
+		chatRows: () => [{ folder: "a" }],
+		chatList: async () => chatsPayload,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "folder-pin", folder: "a", pinned: true }));
+	assert.deepEqual(ctx.folderPins, ["a"], "legacy name normalized to folder.pin before the shared body ran");
+	assert.deepEqual(sent, [chatsPayload], "the refreshed chat list is sent once");
+});
+
+test("ws-router dispatch canonical: mcp.reconnect routes directly (no alias needed)", async () => {
+	const sent: ServerMessage[] = [];
+	const reply = { type: "mcp", servers: [], configs: {}, configErrors: [] } as unknown as ServerMessage;
+	let reconnected: string | undefined;
+	const ctx = {
+		mcp: {
+			reconnect: async (name: string) => {
+				reconnected = name;
+				return undefined;
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => false,
+		mcpReply: () => reply,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "mcp.reconnect", name: "srv-2" }));
+	assert.equal(reconnected, "srv-2", "canonical name reaches ctx.mcp.reconnect");
+	assert.deepEqual(sent, [reply], "the session mcpReply is sent after a successful reconnect");
+});
+
+test("ws-router dispatch alias: legacy mcp-add normalizes before validation (handler never runs)", async () => {
+	const sent: ServerMessage[] = [];
+	let addCalls = 0;
+	const ctx = {
+		mcp: {
+			add: async () => {
+				addCalls += 1;
+				return undefined;
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "mcp-add", name: "x", config: 5 }));
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "config must be an object" }], "validator refuses the normalized frame");
+	assert.equal(addCalls, 0, "handler never runs on a validation failure");
+});
+
+test("ws-router dispatch alias: legacy push-decide reply still stamps requestId", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		currentDocs: () => ({}),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "push-decide", taskId: 1, key: "k", approve: true, requestId: "alias-1" }));
+	assert.equal(sent.length, 1, "one reply sent");
+	assert.equal(sent[0].type, "result", "the refusal is a unified result");
+	assert.equal((sent[0] as { kind?: string }).kind, "push", "the refusal carries kind push");
+	assert.equal((sent[0] as { requestId?: string }).requestId, "alias-1", "the requestId is echoed through the alias");
+});
+
+test("ws-router dispatch PR3-6: legacy names normalize across families before validation and handlers", async () => {
+	// Validation family: the alias must rewrite before the validator sees the type, so a
+	// shape fault answers the canonical handler's refusal, not "unknown message".
+	const sentThinking: ServerMessage[] = [];
+	await dispatchWsMessage({} as unknown as AppContext, { send: (p: ServerMessage) => sentThinking.push(p) } as unknown as WsSession, JSON.stringify({ type: "thinking", level: "bogus" }));
+	assert.deepEqual(sentThinking, [{ type: "result", ok: false, error: "Unknown thinking level." }], "legacy thinking reaches the settings.thinking validator");
+	const sentTts: ServerMessage[] = [];
+	await dispatchWsMessage({} as unknown as AppContext, { send: (p: ServerMessage) => sentTts.push(p) } as unknown as WsSession, JSON.stringify({ type: "voice-tts", text: 42 }));
+	assert.deepEqual(sentTts, [{ type: "result", ok: false, error: "Nothing to read." }], "legacy voice-tts reaches the voice.tts validator");
+	// Handler family: the alias must rewrite before routing, so the canonical secrets
+	// handler runs its re-auth refusal (temp dataDir for the audit append).
+	const sentSecrets: ServerMessage[] = [];
+	const socket = {
+		reauthed: () => false,
+		send: (p: ServerMessage) => sentSecrets.push(p),
+	} as unknown as WsSession;
+	const ctx = { config: { dataDir: mkdtempSync(join(tmpdir(), "pdw-ws-alias-")) } } as unknown as AppContext;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "secrets-set", name: "good_name", value: "x" }));
+	assert.deepEqual(sentSecrets, [{ type: "result", ok: false, error: "Enter the app token again to change secrets." }], "legacy secrets-set reaches the canonical handler refusal");
+});
+
+test("ws-router dispatch PR3-4: a push failure arrives as a stamped result with kind push", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		currentDocs: () => ({}),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "push.decide", taskId: 1, key: "k", approve: true, requestId: "r-1" }));
+	assert.deepEqual(sent, [{ type: "result", ok: false, kind: "push", taskId: 1, key: "k", error: "That push is no longer waiting for approval.", requestId: "r-1" }], "stamped unified result with push context");
+});
+
+test("ws-router dispatch PR3-4: bad json answers an unstamped result", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = { send: (payload: ServerMessage) => sent.push(payload) } as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, "not json {");
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "bad json" }], "bad json is a result with no requestId");
+});
+
+test("ws-router dispatch PR3-4: the portal-scan refusal arrives as a reauth result", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		reauthed: () => false,
+		refusal: (what: string) => ({ type: "result", ok: false, reauth: true, error: `Enter the app token again to ${what}.` }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "portal.scan", host: "example.test" }));
+	assert.deepEqual(sent, [{ type: "result", ok: false, reauth: true, error: "Enter the app token again to scan a host for its key." }], "refusal is a reauth result");
+});
+
+test("ws-router PR3-4: delegate-cancel with an invalid id answers result kind delegate-cancel", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = { send: (payload: ServerMessage) => sent.push(payload) } as unknown as WsSession;
+	await handleDelegateCancel({} as unknown as AppContext, socket, { type: "delegate.cancel", conversationId: -1 });
+	assert.deepEqual(sent, [{ type: "result", ok: false, kind: "delegate-cancel", conversationId: -1 }], "invalid cancel id is a delegate-cancel result");
+});
+
+test("ws-router PR3-4: answer with no open question answers result kind answer", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		currentDocs: () => ({}),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleAnswer({} as unknown as AppContext, socket, { type: "question.answer", taskId: 7, key: "q1", text: "hi" });
+	assert.deepEqual(sent, [{ type: "result", ok: false, kind: "answer", taskId: 7, key: "q1", error: "That question is no longer open." }], "no open question is an answer result");
 });

@@ -79,7 +79,7 @@ test("message-view.js is pure: no document, window or setTimeout", () => {
 test("app.js imports the message view and feeds it failure, reauth and dismiss clicks", () => {
 	assert.ok(appJs.includes('from "./message-view.js"'), "app.js imports from ./message-view.js");
 	assert.ok(appJs.includes('showNotice(msg.notice, "failure", msg.conversationId)'), "view failures show for 60s");
-	assert.ok(appJs.includes('showNotice(msg.message + " Open Settings to unlock.", "transient")'), "reauth shows transiently");
+	assert.ok(appJs.includes('showNotice(errText + " Open Settings to unlock.", "transient")'), "reauth shows transiently");
 	assert.ok(appJs.includes('addEventListener("click", dismissNotice)'), "click dismisses the notice");
 	assert.ok(appJs.includes("messageDuration(kind)"), "showNotice arms its timer from messageDuration(kind)");
 });

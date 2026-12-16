@@ -31,7 +31,7 @@ test("a fire submits into the schedule's chat as followUp with a per-occurrence 
 });
 
 test("CRUD messages: list, add (validated, targets a chat), delete, pause/resume, run now", () => {
-	for (const t of ["schedules", "schedule-add", "schedule-delete", "schedule-toggle", "schedule-run"]) assert.ok(protocol.includes(`type: "${t}"`), `missing ${t}`);
+	for (const t of ["schedule.list", "schedule.add", "schedule.delete", "schedule.toggle", "schedule.run"]) assert.ok(protocol.includes(`type: "${t}"`), `missing ${t}`);
 	assert.match(handlersSchedules, /checkTiming\(msg\.timing\)/);
 	assert.match(handlersSchedules, /makeSchedule\(\{/);
 	assert.match(handlersSchedules, /rec\.nextRunAt = nextRunAfter\(rec\.timing, rec\.createdAt, Date\.now\(\)\)/);

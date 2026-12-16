@@ -73,17 +73,17 @@ test("secrets-list starts empty, locked, with the store on", async () => {
 });
 
 test("a change before re-authentication is refused and stores nothing", async () => {
-	const reply = await ask({ type: "secrets-set", name: "github_token", value: SECRET_VALUE }, "error");
-	assert.match(reply.message, /Enter the app token again/);
+	const reply = await ask({ type: "secrets-set", name: "github_token", value: SECRET_VALUE }, "result");
+	assert.match(reply.error, /Enter the app token again/);
 	const list = await ask({ type: "secrets-list" }, "secrets");
 	assert.deepEqual(list.names, []);
 });
 
 test("a wrong app token does not unlock changes", async () => {
-	const reply = await ask({ type: "secrets-reauth", token: "x".repeat(40) }, "error");
-	assert.equal(reply.message, "That is not the app token.");
-	const again = await ask({ type: "secrets-set", name: "github_token", value: SECRET_VALUE }, "error");
-	assert.match(again.message, /Enter the app token again/);
+	const reply = await ask({ type: "secrets-reauth", token: "x".repeat(40) }, "result");
+	assert.equal(reply.error, "That is not the app token.");
+	const again = await ask({ type: "secrets-set", name: "github_token", value: SECRET_VALUE }, "result");
+	assert.match(again.error, /Enter the app token again/);
 });
 
 test("the correct app token opens the window; set stores the value and the list shows only the name", async () => {
@@ -96,10 +96,10 @@ test("the correct app token opens the window; set stores the value and the list 
 });
 
 test("invalid names and empty values are refused", async () => {
-	const badName = await ask({ type: "secrets-set", name: "Bad Name", value: "abc" }, "error");
-	assert.match(badName.message, /Name must be/);
-	const empty = await ask({ type: "secrets-set", name: "good_name", value: "" }, "error");
-	assert.equal(empty.message, "Enter a value.");
+	const badName = await ask({ type: "secrets-set", name: "Bad Name", value: "abc" }, "result");
+	assert.match(badName.error, /Name must be/);
+	const empty = await ask({ type: "secrets-set", name: "good_name", value: "" }, "result");
+	assert.equal(empty.error, "Enter a value.");
 });
 
 test("the value is not on disk in plaintext", () => {
@@ -111,8 +111,8 @@ test("the value is not on disk in plaintext", () => {
 test("remove deletes the secret; removing an unknown name is an error", async () => {
 	const removed = await ask({ type: "secrets-remove", name: "github_token" }, "secrets");
 	assert.deepEqual(removed.names, []);
-	const missing = await ask({ type: "secrets-remove", name: "github_token" }, "error");
-	assert.equal(missing.message, "No secret with that name.");
+	const missing = await ask({ type: "secrets-remove", name: "github_token" }, "result");
+	assert.equal(missing.error, "No secret with that name.");
 });
 
 test("the audit log records each attempt with no values", () => {
@@ -130,10 +130,10 @@ test("the audit log records each attempt with no values", () => {
 const ANTHROPIC_KEY = "sk-ant-test-ws-key-9999";
 
 test("the generic secret panel refuses the reserved Anthropic name", async () => {
-	const set = await ask({ type: "secrets-set", name: "anthropic_api_key", value: "x".repeat(20) }, "error");
-	assert.match(set.message, /provider key section/);
-	const removed = await ask({ type: "secrets-remove", name: "anthropic_api_key" }, "error");
-	assert.match(removed.message, /provider key section/);
+	const set = await ask({ type: "secrets-set", name: "anthropic_api_key", value: "x".repeat(20) }, "result");
+	assert.match(set.error, /provider key section/);
+	const removed = await ask({ type: "secrets-remove", name: "anthropic_api_key" }, "result");
+	assert.match(removed.error, /provider key section/);
 });
 
 test("saving the Anthropic key stores it encrypted, hides it from the panel, and clearing removes it", async () => {
@@ -161,15 +161,15 @@ test("the audit log records Anthropic key changes without the key", () => {
 
 // Per-folder grants for github_repo_token (docs/DESIGN.md). The window opened by the earlier tests is still open.
 test("a grant needs the GitHub token to exist and a valid folder name", async () => {
-	const missing = await ask({ type: "secret-grant", name: "github_repo_token", folder: "proj", on: true }, "error");
-	assert.match(missing.message, /Save github_repo_token in Secrets/);
+	const missing = await ask({ type: "secret-grant", name: "github_repo_token", folder: "proj", on: true }, "result");
+	assert.match(missing.error, /Save github_repo_token in Secrets/);
 	await ask({ type: "secrets-set", name: "github_repo_token", value: SECRET_VALUE }, "secrets");
-	const other = await ask({ type: "secret-grant", name: "other_name", folder: "proj", on: true }, "error");
-	assert.match(other.message, /Only github_repo_token/);
-	const bad = await ask({ type: "secret-grant", name: "github_repo_token", folder: "../etc", on: true }, "error");
-	assert.ok(bad.message.length > 0);
-	const root = await ask({ type: "secret-grant", name: "github_repo_token", folder: "", on: true }, "error");
-	assert.match(root.message, /no workspace-wide grant/, "the retired root folder refuses new grants");
+	const other = await ask({ type: "secret-grant", name: "other_name", folder: "proj", on: true }, "result");
+	assert.match(other.error, /Only github_repo_token/);
+	const bad = await ask({ type: "secret-grant", name: "github_repo_token", folder: "../etc", on: true }, "result");
+	assert.ok(bad.error.length > 0);
+	const root = await ask({ type: "secret-grant", name: "github_repo_token", folder: "", on: true }, "result");
+	assert.match(root.error, /no workspace-wide grant/, "the retired root folder refuses new grants");
 });
 
 test("granting a folder shows it in the grants list and only that folder; revoke removes it", async () => {

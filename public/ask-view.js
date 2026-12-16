@@ -4,7 +4,7 @@
 export function answerMessage(question, text) {
 	const clean = typeof text === "string" ? text.trim() : "";
 	if (!question || !clean) return null;
-	return { type: "answer", taskId: question.taskId, key: question.key, text: clean };
+	return { type: "question.answer", taskId: question.taskId, key: question.key, text: clean };
 }
 
 // Option text for a number key ("1"-"3", or numeric 1-3) on a question with options, else null.

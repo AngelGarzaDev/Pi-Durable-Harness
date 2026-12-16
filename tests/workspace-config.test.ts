@@ -203,14 +203,14 @@ async function ask(payload: Record<string, unknown>, type: string): Promise<Reco
 }
 
 test("a folder no chat uses cannot get defaults", async () => {
-	const reply = await ask({ type: "workspace-config", folder: "nobody", config: { maxTurns: 3 } }, "error");
-	assert.equal(reply.message, "No chat uses that folder.");
+	const reply = await ask({ type: "workspace-config", folder: "nobody", config: { maxTurns: 3 } }, "result");
+	assert.equal(reply.error, "No chat uses that folder.");
 });
 
 test("bad defaults are refused and nothing is saved", async () => {
 	await ask({ type: "new", folder: "cfgws" }, "open");
-	const reply = await ask({ type: "workspace-config", folder: "cfgws", config: { maxTurns: 0 } }, "error");
-	assert.match(reply.message, /Max tool rounds/);
+	const reply = await ask({ type: "workspace-config", folder: "cfgws", config: { maxTurns: 0 } }, "result");
+	assert.match(reply.error, /Max tool rounds/);
 	// The folder was created by its first chat, which starts with no MCP servers on. The bad defaults were not saved.
 	assert.deepEqual(loadWorkspaceConfigs(join(dataDir, "data")).cfgws, { enabledMcp: [] });
 });
@@ -232,8 +232,8 @@ test("empty defaults clear the folder back to global", async () => {
 });
 
 test("AGENTS.md save: refused for a folder no chat uses, written to the folder with no length limit", async () => {
-	const unknown = await ask({ type: "workspace-agents-save", folder: "nochatagents", text: "x" }, "error");
-	assert.equal(unknown.message, "No chat uses that folder.");
+	const unknown = await ask({ type: "workspace-agents-save", folder: "nochatagents", text: "x" }, "result");
+	assert.equal(unknown.error, "No chat uses that folder.");
 
 	await ask({ type: "new", folder: "agentsws" }, "open");
 	const long = "a".repeat(9000); // past the old 8000-character cap: must save in full
@@ -276,8 +276,8 @@ test("pushes without asking: changing the folder switch needs reauth, then every
 		assert.equal(open2.pushAllow, false, "folder default is off");
 
 		// Locked: turning the folder switch on is refused whole, with a reauth error, and nothing is saved.
-		const refused = await ask({ type: "workspace-config", folder: "pushws", config: { pushWithoutAsking: true, enabledMcp: [] } }, "error");
-		assert.deepEqual(refused, { type: "error", reauth: true, message: "Enter the app token again to change folder push permissions." });
+		const refused = await ask({ type: "workspace-config", folder: "pushws", config: { pushWithoutAsking: true, enabledMcp: [] } }, "result");
+		assert.deepEqual(refused, { type: "result", ok: false, reauth: true, error: "Enter the app token again to change folder push permissions." });
 		assert.notEqual(loadWorkspaceConfigs(join(dataDir, "data")).pushws?.pushWithoutAsking, true, "refused save saved nothing");
 
 		// Unlocked: the save lands, and BOTH chats in the folder are told the inherited state.
