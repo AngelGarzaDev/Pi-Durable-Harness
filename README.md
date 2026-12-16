@@ -265,7 +265,7 @@ Two settings matter: the env file the updater reads must itself carry `PDW_IMAGE
 and it passes no `--profile` flag, so set `COMPOSE_PROFILES=browser,…` in that env file (plus
 `PDW_WITH_ANDROID=1` for the Android runner). Updates are applied by hand — there is no in-app
 update check and no automatic timer. Design: [docs/AUTO-UPDATE.md](docs/AUTO-UPDATE.md); the
-operator runbook (the soak checklist, rollback drill, disk pruning) is in [docs/UPGRADING.md](docs/UPGRADING.md).
+operator runbook (rollback drill, disk pruning) is in [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ### If bash says the bubblewrap sandbox is unavailable
 
