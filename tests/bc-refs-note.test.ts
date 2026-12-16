@@ -15,10 +15,15 @@ import { validRefRange } from "../src/extensions/billion-context/refs.ts";
 import { planFold } from "../src/extensions/billion-context/folds.ts";
 import { statusOf } from "../src/extensions/billion-context/tools.ts";
 import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
+import { refNoteText } from "../src/extensions/billion-context/nudge.ts";
 
 function entry(id: number, kind: string, role: string): EntryRecord {
 	return { id, conversationId: 1, kind, model: [{ role, content: "x", timestamp: 0 }] } as unknown as EntryRecord;
 }
+
+test("refNoteText names acp_retrieve alongside compress/decompress (P1e)", () => {
+	assert.equal(refNoteText("m00001–m00009"), "Valid refs in this chat: m00001–m00009. Use only these refs with compress, decompress and acp_retrieve.");
+});
 
 test("validRefRange names the first and last valid ref", () => {
 	assert.equal(validRefRange(0), "none (no entries yet)");
