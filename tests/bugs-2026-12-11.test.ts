@@ -209,6 +209,15 @@ test("BUG-14: a corrupt secrets file starts an empty store; an unknown version s
 	assert.throws(() => new SecretStore(dir, key), /unknown format/);
 });
 
+test("PR3-5: ws-request.js is served (PUBLIC_FILES) and checkJs-scoped (tsconfig.public.json)", () => {
+	assert.ok(server.includes('"ws-request.js"'), "ws-request.js is in PUBLIC_FILES so the browser import does not 404");
+	const cfg = JSON.parse(read("../tsconfig.public.json")) as { compilerOptions: { checkJs?: boolean }; include?: string[] };
+	assert.equal(cfg.compilerOptions.checkJs, true, "checkJs is on for the public config");
+	assert.deepEqual(cfg.include, ["public/ws-request.js"], "checkJs is scoped to ws-request.js only");
+	const pkg = JSON.parse(read("../package.json")) as { scripts: Record<string, string> };
+	assert.ok(pkg.scripts.typecheck.includes("tsconfig.public.json"), "npm run typecheck runs the public checkJs pass");
+});
+
 test("PR3-4: handlers send failures via sendResult and the refusal factory returns a result", () => {
 	const sources = [server, handlersChat, handlersSettings, handlersFolders, handlersSystem, read("../src/ws/handlers-schedules.ts"), read("../src/ws/handlers-interactions.ts"), read("../src/ws/handlers-secrets.ts")];
 	const conversions = sources.reduce((n, s) => n + (s.match(/sendResult\(socket/g) || []).length, 0);

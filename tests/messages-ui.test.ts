@@ -138,3 +138,25 @@ test("messages-ui PR3-4: deleted result-family consumer types are gone from app.
 		assert.ok(!js.includes(`msg.type === "${gone}"`), gone + " has no consumer branch");
 	}
 });
+
+test("messages-ui PR3-5: app.js builds the ws-request requester on the shared id generator", () => {
+	assert.ok(js.includes('from "./ws-request.js"'), "app.js imports the requester module");
+	assert.ok(js.includes("createWsRequester((data) => ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator");
+	assert.ok(js.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester");
+});
+
+test("messages-ui PR3-5: handleMessage settles pending promises from stamped replies", () => {
+	assert.ok(js.includes("wsRequester.settle(msg)"), "every incoming reply settles its pending request");
+	assert.ok(js.includes("pendingRequests.delete(msg.requestId)"), "the PR3-2 registry settle stays");
+});
+
+test("messages-ui PR3-5: socket close rejects all pending panel promises", () => {
+	assert.ok(js.includes('wsRequester.rejectAll(new Error("Connection closed."))'), "onclose rejects pending requests instead of leaving them hanging");
+});
+
+test("messages-ui PR3-5: opted-in panels send through wsRequester.request (fire-and-forget unchanged)", () => {
+	const converted = js.split("void wsRequester.request(").length - 1;
+	assert.ok(converted >= 30, "settings/secrets/portal/mcp/folders/schedules/voice-keys panels converted, got " + converted);
+	assert.ok(js.includes("function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }"), "the portal panel sends through the requester");
+	assert.ok(js.includes('sendMsg({ type: "chat.submit"'), "chat-core fire-and-forget sends untouched");
+});

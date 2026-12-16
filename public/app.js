@@ -21,6 +21,7 @@ import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, 
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
 import { forgetDismissedFor, messageDuration, noticeAction, noticeKey } from "./message-view.js";
+import { createWsRequester } from "./ws-request.js";
 import { createToastView, normalizeMessage } from "./toast-view.js";
 import { createConfirmAction } from "./confirm-view.js";
 import { ICONS } from "./icons-view.js";
@@ -43,11 +44,19 @@ let ws;
 // that ignores them (older build) changes nothing.
 const pendingRequests = new Map();
 let requestSeq = 0;
+function makeRequestId() {
+	return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++requestSeq;
+}
 function sendMsg(obj) {
-	const requestId = typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++requestSeq;
+	const requestId = makeRequestId();
 	pendingRequests.set(requestId, true);
 	ws.send(JSON.stringify({ ...obj, requestId }));
 }
+// Arch F PR3-5: promise-based requests for the opted-in panels (settings/secrets/
+// portal/mcp/folders/schedules/voice-keys). The requester owns its pending map and
+// settles from the same stamped replies; the global handler still routes every
+// reply and surfaces errors, so panel call sites only await completion here.
+const wsRequester = createWsRequester((data) => ws.send(data), makeRequestId);
 let retryMs = 1000;
 // This page was loaded from one build; the server may now run another (a deploy). Show a bar so the user reloads.
 const pageBuild = document.querySelector('meta[name="pdw-build"]')?.content ?? "";
@@ -75,7 +84,7 @@ function connect() {
 		// The TTS watchdog state below is declared later in the file; this only runs on a socket
 		// event, after the whole script has been evaluated, so those bindings are initialised by then.
 		ttsGen++;
-		pendingRequests.clear(); // Arch F PR3-2: no reply can arrive on a dead socket; reconnect stamps fresh ids
+		wsRequester.rejectAll(new Error("Connection closed.")); pendingRequests.clear(); // Arch F PR3-2 (PR3-5: pending promises reject too): no reply can arrive on a dead socket; reconnect stamps fresh ids
 		if (ttsTimer) clearTimeout(ttsTimer);
 		ttsTimer = null;
 		const wasTtsPending = ttsPending;
@@ -1910,6 +1919,7 @@ function handleMessage(e) {
 	const msg = JSON.parse(e.data);
 	// Arch F PR3-2: a stamped reply settles its pending request; per-type routing below is unchanged.
 	if (typeof msg.requestId === "string") pendingRequests.delete(msg.requestId);
+	wsRequester.settle(msg);
 	if (msg.type === "view") {
 		if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }
 		const renderStartedAt = performance.now();
@@ -3429,26 +3439,26 @@ function fillModelSelect(select, models, emptyLabel) {
 		select.appendChild(group);
 	}
 }
-reviewBox.onchange = () => sendMsg({ type: "settings.review", on: reviewBox.checked });
+reviewBox.onchange = () => void wsRequester.request({ type: "settings.review", on: reviewBox.checked }).catch(() => {});
 reviewerSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(reviewerSelect.value);
-	sendMsg({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider });
+	void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(() => {});
 };
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
 const keepBox = document.getElementById("keepgoing");
 const keepMax = document.getElementById("keepmax");
-keepBox.onchange = () => sendMsg({ type: "settings.keep-going", on: keepBox.checked });
-keepMax.onchange = () => sendMsg({ type: "settings.keep-going", maxContinues: Number(keepMax.value) });
+keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going", on: keepBox.checked }).catch(() => {});
+keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});
 // Billion-context folding: per chat, on by default (server sends billionContext with each view).
 const bcBox = document.getElementById("billioncontext");
-bcBox.onchange = () => sendMsg({ type: "settings.billion-context", on: bcBox.checked });
+bcBox.onchange = () => void wsRequester.request({ type: "settings.billion-context", on: bcBox.checked }).catch(() => {});
 function showBillionContext(on) {
 	bcBox.checked = on !== false;
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
 const delegatesBox = document.getElementById("delegates");
-delegatesBox.onchange = () => sendMsg({ type: "settings.delegates", on: delegatesBox.checked });
+delegatesBox.onchange = () => void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
 }
@@ -3466,7 +3476,7 @@ function showThinking(th, model) {
 	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use default (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
-thinkingChat.onchange = () => sendMsg({ type: "settings.thinking", level: thinkingChat.value || null });
+thinkingChat.onchange = () => void wsRequester.request({ type: "settings.thinking", level: thinkingChat.value || null }).catch(() => {});
 function showChatModel(model) {
 	if (!model) return;
 	lastChatModel = model;
@@ -3480,7 +3490,7 @@ function showChatModel(model) {
 }
 chatModelSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(chatModelSelect.value);
-	sendMsg({ type: "settings.chat-model", provider, modelId });
+	void wsRequester.request({ type: "settings.chat-model", provider, modelId }).catch(() => {});
 };
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
@@ -3564,7 +3574,7 @@ unlockForm.onsubmit = (e) => {
 	const token = unlockTokenInput.value;
 	unlockTokenInput.value = "";
 	formStatus(unlockMsg, "Checking…", "info");
-	sendMsg({ type: "secrets.reauth", token });
+	void wsRequester.request({ type: "secrets.reauth", token }).catch(() => {});
 };
 
 // Settings sections: one panel shown at a time, chosen from the left column.
@@ -3605,7 +3615,7 @@ function showApiKeys(keys) {
 		revoke.textContent = "Revoke";
 		revoke.onclick = async () => {
 			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
-			sendMsg({ type: "api-key.revoke", id: k.id });
+			void wsRequester.request({ type: "api-key.revoke", id: k.id }).catch(() => {});
 		};
 		li.append(text, revoke);
 		voiceKeys.appendChild(li);
@@ -3614,7 +3624,7 @@ function showApiKeys(keys) {
 voiceForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(voiceMsg, "Creating…", "info");
-	sendMsg({ type: "api-key.create", label: voiceLabel.value });
+	void wsRequester.request({ type: "api-key.create", label: voiceLabel.value }).catch(() => {});
 };
 document.getElementById("voicecopy").onclick = () => {
 	voiceKey.select();
@@ -3689,8 +3699,8 @@ function loadWorkspace(folder) {
 	fillWsModels();
 	wsFolderBody.hidden = false;
 	wsFolderEmpty.hidden = true;
-	sendMsg({ type: "workspace.get", folder });
-	sendMsg({ type: "workspace.agents-get", folder });
+	void wsRequester.request({ type: "workspace.get", folder }).catch(() => {});
+	void wsRequester.request({ type: "workspace.agents-get", folder }).catch(() => {});
 }
 function openWorkspace(folder) {
 	openSettings();
@@ -3755,7 +3765,7 @@ document.getElementById("wsdelete").onclick = async () => {
 	const folder = wsFolder;
 	if (!(await confirmAction({ title: `Delete folder "${folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: folder, inputLabel: `Type ${folder} to confirm` }))) return;
 	formStatus(wsDeleteMsg, "Deleting…", "info");
-	sendMsg({ type: "folder.delete", folder });
+	void wsRequester.request({ type: "folder.delete", folder }).catch(() => {});
 };
 document.getElementById("wsrename").onclick = () => {
 	if (!wsFolder) return;
@@ -3764,7 +3774,7 @@ document.getElementById("wsrename").onclick = () => {
 	if (!newFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "Type the new folder name first.", "warn"); return; }
 	if (newFolder === wsFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "That is already the folder's name.", "warn"); return; }
 	if (wsRenameMsg) formStatus(wsRenameMsg, "Renaming…", "info");
-	sendMsg({ type: "folder.rename", folder: wsFolder, newFolder });
+	void wsRequester.request({ type: "folder.rename", folder: wsFolder, newFolder }).catch(() => {});
 };
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== wsFolder) return;
@@ -3798,12 +3808,12 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		codemode: wsCodemode.checked,
 	};
 	formStatus(wsCfgMsg, "Saving…", "info");
-	sendMsg({ type: "workspace.set-config", folder: wsFolder, config });
+	void wsRequester.request({ type: "workspace.set-config", folder: wsFolder, config }).catch(() => {});
 };
 document.getElementById("wsagentsform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(wsAgentsMsg, "Saving…", "info");
-	sendMsg({ type: "workspace.agents-save", folder: wsFolder, text: wsAgents.value });
+	void wsRequester.request({ type: "workspace.agents-save", folder: wsFolder, text: wsAgents.value }).catch(() => {});
 };
 let current = null;
 function showSettings(msg) {
@@ -3869,7 +3879,7 @@ const instrMsg = document.getElementById("instrmsg");
 document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(instrMsg, "Saving…", "info");
-	sendMsg({ type: "settings.chat-instructions", text: instrText.value });
+	void wsRequester.request({ type: "settings.chat-instructions", text: instrText.value }).catch(() => {});
 };
 // Schedules for this chat (PLAN SE1). The server broadcasts the full list; this chat's rows are filtered by openId.
 const schedText = document.getElementById("schedtext");
@@ -3918,7 +3928,7 @@ function showSchedules(list) {
 			b.type = "button";
 			b.className = label === "Delete" ? "btn btn-sm btn-danger" : "btn btn-sm";
 			b.textContent = label;
-			b.onclick = () => sendMsg({ type, id: s.id });
+			b.onclick = () => void wsRequester.request({ type, id: s.id }).catch(() => {});
 			return b;
 		};
 		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule-toggle"), mk("Run now", "schedule-run"), mk("Delete", "schedule-delete"));
@@ -3946,7 +3956,7 @@ document.getElementById("schedform").onsubmit = (e) => {
 		}
 	}
 	formStatus(schedMsg, "Adding…", "info");
-	sendMsg({ type: "schedule.add", content, timing, chatId: openId });
+	void wsRequester.request({ type: "schedule.add", content, timing, chatId: openId }).catch(() => {});
 	formStatus(schedMsg, "");
 	schedText.value = "";
 };
@@ -3957,7 +3967,7 @@ gitRemoteForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(gitRemoteMsg, "Saving…", "info");
 	gitRemoteInput.blur();
-	sendMsg({ type: "settings.git-remote", url: gitRemoteInput.value });
+	void wsRequester.request({ type: "settings.git-remote", url: gitRemoteInput.value }).catch(() => {});
 };
 // Voice server addresses (GUI settings; AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL, are only
 // the defaults). The server answers with settings and voice status.
@@ -3973,13 +3983,13 @@ document.getElementById("audioform").onsubmit = (e) => {
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
 	if (ttsEmotionSelect) ttsEmotionSelect.blur();
-	sendMsg({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" });
+	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch(() => {});
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(settingsMsg, "Applying…", "info");
 	const parsed = parseModelValue(modelSelect.value);
-	sendMsg({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) });
+	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }).catch(() => {});
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
@@ -4008,13 +4018,13 @@ document.getElementById("keyform").onsubmit = (e) => {
 	const key = keyInput.value.trim();
 	if (!key) return formStatus(keyMsg, "Enter a key first.", "warn");
 	formStatus(keyMsg, "Saving…", "info");
-	sendMsg({ type: "auth.set", key, provider: keyProvider });
+	void wsRequester.request({ type: "auth.set", key, provider: keyProvider }).catch(() => {});
 	keyInput.value = "";
 };
 keyClear.onclick = async () => {
 	const provider = keyProvider;
 	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
-	sendMsg({ type: "auth.clear", provider });
+	void wsRequester.request({ type: "auth.clear", provider }).catch(() => {});
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
@@ -4027,7 +4037,7 @@ const portalHosts = document.getElementById("portalhosts");
 const portalAdd = document.getElementById("portaladd");
 const portalTestOut = document.getElementById("portaltestout");
 let portalScan = null;
-function portalSend(payload) { sendMsg(payload); }
+function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }
 document.getElementById("portalkeygen").onclick = async () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
 	if (replacing && !(await confirmAction({ title: "Replace SSH key?", body: "Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.", confirmLabel: "Replace key", danger: true }))) return;
@@ -4125,7 +4135,7 @@ function renderGrants(info) {
 		box.checked = (granted[folder] || []).includes(GRANT_SECRET);
 		box.disabled = !info.reauthed;
 		box.onchange = () => {
-			sendMsg({ type: "secrets.grant", name: GRANT_SECRET, folder, on: box.checked });
+			void wsRequester.request({ type: "secrets.grant", name: GRANT_SECRET, folder, on: box.checked }).catch(() => {});
 		};
 		const label = document.createElement("label");
 		label.append(box, " ", folder === "" ? "workspace root" : folder);
@@ -4156,7 +4166,7 @@ function showSecrets(info) {
 		del.disabled = !info.reauthed;
 		del.onclick = async () => {
 			if (!(await confirmAction({ title: `Remove secret "${s.name}"?`, body: "The secret is deleted from the encrypted secret store.", confirmLabel: "Remove secret", danger: true }))) return;
-			sendMsg({ type: "secrets.remove", name: s.name });
+			void wsRequester.request({ type: "secrets.remove", name: s.name }).catch(() => {});
 		};
 		li.append(" ", del);
 		secretsList.append(li);
@@ -4170,7 +4180,7 @@ secretsForm.onsubmit = (e) => {
 	const value = document.getElementById("secretvalue").value;
 	document.getElementById("secretvalue").value = "";
 	formStatus(secretsMsg, "Saving…", "info");
-	sendMsg({ type: "secrets.set", name, value });
+	void wsRequester.request({ type: "secrets.set", name, value }).catch(() => {});
 };
 
 // MCP servers panel. Text is set with textContent only; server names and errors come from the server.
@@ -4223,13 +4233,13 @@ function showMcp(info) {
 		reconnect.type = "button";
 		reconnect.className = "btn btn-sm";
 		reconnect.textContent = "Reconnect";
-		reconnect.onclick = () => sendMsg({ type: "mcp.reconnect", name: s.name });
+		reconnect.onclick = () => void wsRequester.request({ type: "mcp.reconnect", name: s.name }).catch(() => {});
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.onclick = async () => {
-			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) sendMsg({ type: "mcp.remove", name: s.name });
+			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) void wsRequester.request({ type: "mcp.remove", name: s.name }).catch(() => {});
 		};
 		edit.disabled = remove.disabled = !isUnlocked();
 		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
@@ -4256,7 +4266,7 @@ document.getElementById("mcpform").onsubmit = (e) => {
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
 	formStatus(mcpMsg, mcpEditing ? "Saving…" : "Connecting…", "info");
-	sendMsg({ type: mcpEditing ? "mcp-update" : "mcp-add", name, config });
+	void wsRequester.request({ type: mcpEditing ? "mcp-update" : "mcp-add", name, config }).catch(() => {});
 	if (mcpEditing) setMcpEditing(null);
 	else {
 		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";

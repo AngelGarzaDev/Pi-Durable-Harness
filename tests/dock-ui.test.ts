@@ -122,11 +122,11 @@ test("composer quick chips are gone; the panel switches still sync and send", ()
 	assert.ok(keepGoing.includes("keepBox.checked = !!k?.on;"), "showKeepGoing still assigns #keepgoing");
 	assert.ok(keepGoing.includes("keepMax.value = String(k?.maxContinues ?? 1);"), "showKeepGoing still assigns the cap select");
 	assert.ok(segment("function showDelegates(on)", "function showKeepGoing").includes("delegatesBox.checked = on !== false;"), "showDelegates still assigns #delegates");
-	assert.ok(app.includes('reviewBox.onchange = () => sendMsg({ type: "settings.review", on: reviewBox.checked });'), "#review onchange still sends review");
-	assert.ok(app.includes('sendMsg({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider });'), "reviewer onchange still sends review");
-	assert.ok(app.includes('keepBox.onchange = () => sendMsg({ type: "settings.keep-going", on: keepBox.checked });'), "#keepgoing onchange still sends keepgoing");
-	assert.ok(app.includes('keepMax.onchange = () => sendMsg({ type: "settings.keep-going", maxContinues: Number(keepMax.value) });'), "#keepmax onchange still sends keepgoing");
-	assert.ok(app.includes('sendMsg({ type: "settings.delegates", on: delegatesBox.checked });'), "#delegates onchange still sends delegates");
+	assert.ok(app.includes('reviewBox.onchange = () => void wsRequester.request({ type: "settings.review", on: reviewBox.checked }).catch(() => {});'), "#review onchange still sends review");
+	assert.ok(app.includes('void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(() => {});'), "reviewer onchange still sends review");
+	assert.ok(app.includes('keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going", on: keepBox.checked }).catch(() => {});'), "#keepgoing onchange still sends keepgoing");
+	assert.ok(app.includes('void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});'), "#keepmax onchange still sends keepgoing");
+	assert.ok(app.includes('void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});'), "#delegates onchange still sends delegates");
 });
 
 test("PR3-1: dock roots and buttons carry the additive card/btn parts", () => {
