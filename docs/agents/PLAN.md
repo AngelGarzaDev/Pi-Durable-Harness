@@ -709,7 +709,7 @@ Source: independent read-only review (findings numbered as in that review; full 
 
 ## Goal 5: documentation audit
 - [x] 5.1 Every progress item has a NOTES entry, PLAN tick and STATE update (2026-11-22).
-- [ ] 5.2 Second real host user check (needs a second account; not possible on this host).
+- [x] 5.2 Second real host user check — done 2026-12-16 by agent_a on htpc: temporary second instance (project pi-durable-web-a-seconduser, 127.0.0.1:8799) deployed from the agent_a slot checkout reusing the same `secrets/app_token`; healthz ok on both instances, unauthed `/` 302, wrong token 401 on both, correct token 200 + authed `/` 200 on both (the same session cookie is accepted on the primary too — one shared secret, no per-user accounts), and fully separate `<project>_app-data` volumes (second instance fresh `session.sqlite` only vs primary's existing chats). Temporary stack, volumes and tagged images removed afterwards; primary `pi-durable-web-a` untouched and healthy. UI PR4 closed by owner the same day (not needed).
 
 ## Goal 6: ask the user a question (started 2026-11-22)
 User request: the harness presents a question; the user clicks an answer or types their own.
