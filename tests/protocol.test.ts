@@ -122,10 +122,12 @@ const serverMessageDiscriminants = [...typeDiscriminants(protocolBlock("export t
 // now live in the handlers, so the producer source is server.ts + handlers-chat.ts concatenated;
 // the exact-bijection assertion (35 unique, deep-equal sets) is unchanged.
 // PR2-3 flip (same strength): producer source extended to handlers-schedules.ts + handlers-settings.ts.
+// PR2-4 flip (same strength): producer source extended to handlers-folders.ts.
 const handlersChat = readFileSync(join(root, "src", "ws", "handlers-chat.ts"), "utf8");
 const handlersSchedules = readFileSync(join(root, "src", "ws", "handlers-schedules.ts"), "utf8");
 const handlersSettings = readFileSync(join(root, "src", "ws", "handlers-settings.ts"), "utf8");
-const producerDiscriminants = typeDiscriminants(server + "\n" + handlersChat + "\n" + handlersSchedules + "\n" + handlersSettings).filter((d) => d !== "input" && d !== "continue");
+const handlersFolders = readFileSync(join(root, "src", "ws", "handlers-folders.ts"), "utf8");
+const producerDiscriminants = typeDiscriminants(server + "\n" + handlersChat + "\n" + handlersSchedules + "\n" + handlersSettings + "\n" + handlersFolders).filter((d) => d !== "input" && d !== "continue");
 
 test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/handlers-*.ts (exact bijection)", () => {
 	assert.equal(sortedUnique(serverMessageDiscriminants).length, 35, "expected 35 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));

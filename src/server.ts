@@ -1303,6 +1303,14 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		refusal: reauthRefusal,
 		settingsFor,
 		modelPayloadFor,
+		chatRows,
+		workspaceReply,
+		chatUsesFolder,
+		readAgents,
+		writeAgents,
+		deleteFolderOnRunner,
+		renameFolderOnRunner,
+		broadcastPushAllow,
 	};
 
 	const handleMessage = async (raw: unknown) => {
@@ -1323,160 +1331,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				await (route as WsHandler<ClientMessage["type"]>)(ctx, session, msg);
 				return;
 			}
-			if (msg.type === "workspace-agents-get") {
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const read = await readAgents(folder);
-				if ("error" in read) return send({ type: "error", message: read.error });
-				// Without AGENTS.md, a folder that still has old workspace text shows that text (it moves over on save).
-				send({ type: "workspace-agents", folder, found: read.found, text: read.found ? read.text : (folderRules.legacyText(folder) ?? "") });
-			} else if (msg.type === "workspace-agents-save") {
-				// Writes the folder's AGENTS.md on the runner. Every chat in the folder gets the new rules now.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const text = typeof msg.text === "string" ? msg.text : undefined;
-				if (text === undefined) return send({ type: "error", message: "AGENTS.md must be text." });
-				if (!(await writeAgents(folder, text))) return send({ type: "error", message: "The runner refused to write AGENTS.md." });
-				folderRules.set(folder, text);
-				folderRules.forgetLegacy(folder);
-				await applyFolder(folder);
-				send({ type: "workspace-agents", folder, found: true, text });
-			} else if (msg.type === "api-keys-get") {
-				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
-			} else if (msg.type === "api-key-create") {
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("create a Home Assistant voice key"));
-				const problem = checkLabel(msg.label);
-				if (problem) return send({ type: "api-key-error", message: problem });
-				const created = createApiKey(config.dataDir, msg.label);
-				send({ type: "api-key-created", key: created.key, record: { id: created.record.id, label: created.record.label, createdAt: created.record.createdAt } });
-				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
-			} else if (msg.type === "api-key-revoke") {
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("revoke a Home Assistant voice key"));
-				if (!revokeApiKey(config.dataDir, String(msg.id))) return send({ type: "api-key-error", message: "No key with that id." });
-				send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(config.dataDir)) });
-			} else if (msg.type === "workspace-get") {
-				// Read-only: config, effective values and MCP servers for the dialog. Rules are read with workspace-agents-get.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				send(await workspaceReply(folder));
-			} else if (msg.type === "folder-order") {
-				// Drag reorder: save the whole visible folder order (only folders a chat actually uses,
-				// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
-				// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
-				const used = new Set(chatRows().map((c) => c.folder).filter((f) => typeof f === "string" && f !== ""));
-				ctx.folderPins = (Array.isArray(msg.folders) ? msg.folders : []).filter((f): f is string => typeof f === "string" && used.has(f));
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				send(await chatList());
-			} else if (msg.type === "folder-pin" || msg.type === "folder-move") {
-				// Sidebar pins. The folder must be one a chat uses; that includes Unfiled chat-<id>
-				// folders (pinned by their real name, labelled "Unfiled" in the sidebar), which
-				// chatUsesFolder/knownFolders deliberately excludes as workspace-dialog targets.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const used = new Set(chatRows().map((c) => c.folder));
-				if (!folder || !used.has(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				if (msg.type === "folder-pin") ctx.folderPins = pinnedSet(ctx.folderPins, folder, msg.pinned === true);
-				else if (ctx.folderPins.includes(folder)) ctx.folderPins = pinnedMove(ctx.folderPins, folder, msg.dir === -1 ? -1 : 1);
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				send(await chatList());
-			} else if (msg.type === "workspace-config") {
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				const checked = checkWorkspaceConfig(msg.config, ctx.settings, (m, prov) => modelInfo(models, m, prov));
-				if ("error" in checked) return send({ type: "error", message: checked.error });
-				// Changing "Pushes without asking" needs the app token window, like the per-chat toggle: a locked save
-				// that changes it is refused whole (nothing saved) and the dialog is resent so the box reverts. An
-				// absent field (older clients, partial saves) reads as off and is not gated: turning off is safe.
-				const pushNow = checked.config.pushWithoutAsking === true;
-				const pushChanged = "pushWithoutAsking" in checked.config && pushNow !== (workspaceConfigs[folder]?.pushWithoutAsking === true);
-				if (pushChanged && !isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
-					send(await workspaceReply(folder));
-					return send(reauthRefusal("change folder push permissions"));
-				}
-				if (Object.keys(checked.config).length > 0) workspaceConfigs[folder] = checked.config;
-				else delete workspaceConfigs[folder];
-				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				if (pushChanged) {
-					auditSecret(config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${pushNow ? "on" : "off"} for folder ${folder} (folder settings)` });
-					broadcastPushAllow(folder, pushNow);
-				}
-				await applyFolder(folder);
-				send(await workspaceReply(folder));
-			} else if (msg.type === "folder-delete") {
-				// Deletes a workspace folder: files on the runner first, then chats hidden and settings dropped (src/folder-delete.ts).
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const problem = checkFolderName(folder);
-				if (problem) return send({ type: "error", message: problem });
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal("delete a folder"));
-				}
-				if (!(await deleteFolderOnRunner(folder))) return send({ type: "error", message: "Could not delete that folder on the runner." });
-				const plan = planFolderDelete({ folder, chatFolders, workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(config.dataDir), voiceChats: ctx.voiceChats });
-				for (const id of plan.chatIds) { hiddenChats.add(id); }
-				saveHiddenChats(config.dataDir, hiddenChats, backend);
-				delete workspaceConfigs[folder];
-				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				ctx.folderPins = plan.folderPins;
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
-				delete ctx.voiceChats[folder];
-				saveVoiceChats(config.dataDir, ctx.voiceChats, backend);
-				removeSchedulesFor(new Set(plan.chatIds));
-				pruneChatMapsFor(ctx, new Set(plan.chatIds.map((chatId) => String(chatId))));
-				folderRules.set(folder, "");
-				folderRules.forgetLegacy(folder);
-				auditSecret(config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
-				if (plan.chatIds.includes(String(active.id))) {
-					// Same index query/predicate as the chat-delete fallback above (task-owned
-					// included, hidden excluded, ascending); folder chats are hidden+tombstoned already.
-					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
-					const next = nextVisibleChat(visible, String(active.id));
-					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) {
-						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
-						if (chosen) conversationIndex.add(chosen);
-						await openChat(target);
-					} else {
-						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
-						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
-						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles, backend);
-						await applyChat(conv, conv.id);
-						await openChat(conv);
-					}
-				}
-				send({ type: "folder-deleted", folder });
-				send(await chatList());
-			} else if (msg.type === "folder-rename") {
-				// Renames a workspace folder: the directory moves on the runner first, then every saved setting
-				// follows to the new name (src/folder-rename.ts). Chats keep ids, history and grants. No re-auth:
-				// unlike delete this is reversible by renaming back.
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const newFolder = typeof msg.newFolder === "string" ? msg.newFolder.trim() : "";
-				const problem = checkFolderName(folder) ?? checkFolderName(newFolder);
-				if (problem) return send({ type: "error", message: problem });
-				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
-				if (newFolder === folder) return send({ type: "error", message: "The new name is the same as the current name." });
-				if (Object.values(chatFolders).includes(newFolder)) return send({ type: "error", message: "Another chat already uses that folder name." });
-				if (!(await renameFolderOnRunner(folder, newFolder))) return send({ type: "error", message: "Could not rename that folder on the runner. The new name may already exist there." });
-				const plan = planFolderRename({ folder, newFolder, chatFolders, workspaceConfigs, folderPins: ctx.folderPins, grants: loadGrants(config.dataDir), voiceChats: ctx.voiceChats });
-				for (const id of plan.chatIds) chatFolders[id] = newFolder;
-				saveChatFolders(config.dataDir, chatFolders, backend);
-				delete workspaceConfigs[folder];
-				if (plan.workspaceConfigs[newFolder] !== undefined) workspaceConfigs[newFolder] = plan.workspaceConfigs[newFolder];
-				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				ctx.folderPins = plan.folderPins;
-				saveFolderPins(config.dataDir, ctx.folderPins);
-				if (loadGrants(config.dataDir)[folder] !== undefined) saveGrants(config.dataDir, plan.grants);
-				ctx.voiceChats = plan.voiceChats;
-				saveVoiceChats(config.dataDir, ctx.voiceChats, backend);
-				folderRules.renameFolder(folder, newFolder);
-				await applyFolder(newFolder);
-				send({ type: "folder-renamed", folder, newFolder });
-				send(await chatList());
-			} else if (msg.type === "answer") {
+			if (msg.type === "answer") {
 				// Only a question that is open in the chat on this socket can be answered. The answer goes to the parked tool call.
 				const open = pendingQuestions(currentDocs());
 				const question = open.find((q) => q.taskId === msg.taskId && q.key === msg.key);

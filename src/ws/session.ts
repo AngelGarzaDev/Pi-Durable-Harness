@@ -15,6 +15,7 @@
 // chatmodel/thinking bodies call, added here with their exact signatures (their bodies
 // stay in src/server.ts, never moved in this card).
 import type { Conversation } from "@earendil-works/pi-durable";
+import type { AgentsRead } from "../agents-md.js";
 import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
 import type { AppContext } from "../app-context.js";
 import type { ScheduleRecord } from "../schedule.js";
@@ -46,6 +47,17 @@ export interface WsSession {
 	refusal: (what: string) => ServerMessage;
 	settingsFor: (id: unknown, global?: ChatSettings, includeChatModel?: boolean) => ChatSettings & { warning?: string };
 	modelPayloadFor: (id: unknown, eff: ChatSettings) => { provider: ProviderId; modelId: string; default: { provider: ProviderId; modelId: string } };
+	// PR2-4 folder/workspace helpers the moved bodies call (exact server signatures;
+	// knownFolders/pushAllowState/setFolderPushAllow/secretsReply are not called by
+	// these bodies and stay server-side until their own tranches).
+	chatRows: () => { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[];
+	workspaceReply: (folder: string) => Promise<ServerMessage>;
+	chatUsesFolder: (folder: string) => boolean;
+	readAgents: (name: string) => Promise<AgentsRead>;
+	writeAgents: (name: string, text: string) => Promise<boolean>;
+	deleteFolderOnRunner: (name: string) => Promise<boolean>;
+	renameFolderOnRunner: (name: string, newName: string) => Promise<boolean>;
+	broadcastPushAllow: (folder: string, on: boolean) => void;
 }
 
 export type WsHandler<K extends ClientMessage["type"]> = (ctx: AppContext, socket: WsSession, msg: Extract<ClientMessage, { type: K }>) => Promise<void>;

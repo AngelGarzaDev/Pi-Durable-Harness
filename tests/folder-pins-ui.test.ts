@@ -14,6 +14,8 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
 const server = readFileSync(join(root, "src/server.ts"), "utf8");
+const router = readFileSync(join(root, "src/ws/router.ts"), "utf8");
+const handlersFolders = readFileSync(join(root, "src/ws/handlers-folders.ts"), "utf8");
 
 test("app.js renders a pin button per folder and no up/down move arrows", () => {
 	assert.match(js, /pin\.className = "folder-plus folder-pin"/);
@@ -60,8 +62,11 @@ test("app.js takes the pinned list from the chats message and orders the sidebar
 });
 
 test("the server accepts folder-pin, folder-move and folder-order and sends the pinned list", () => {
-	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"/);
-	assert.match(server, /msg\.type === "folder-order"/);
+	// PR2-4 flip: pin/move/order handlers moved to src/ws/handlers-folders.ts, routed in
+	// src/ws/router.ts (folder-pin and folder-move share one handler behind two route keys).
+	assert.match(router, /"folder-pin": handleFolderPin,/);
+	assert.match(router, /"folder-move": handleFolderMove,/);
+	assert.match(router, /"folder-order": handleFolderOrder,/);
 	// F5-2 flip: chatList reads the reassigned field as ctx.folderPins (no local snapshot alias).
 	assert.match(server, /pinned: ctx\.folderPins/);
 });
@@ -77,7 +82,9 @@ test("the server pin/order handlers accept folders chats actually use, including
 	// targets, so pinning must not gate on it — the handlers derive the used set from the
 	// visible chats. Pin flip (Arch C C1): the used set now comes from the sync chatRows()
 	// helper instead of a first await chatList(), so each handler sends chatList only once.
-	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"\) \{[\s\S]{0,600}chatRows\(\)/);
-	assert.match(server, /const used = new Set\(chatRows\(\)\.map\(\(c\) => c\.folder\)\)/);
-	assert.match(server, /msg\.type === "folder-order"\) \{[\s\S]{0,600}chatRows\(\)/);
+	// PR2-4 flip: handlers moved to src/ws/handlers-folders.ts (socket.chatRows receivers);
+	// the used-set derivation and its placement at each handler's head are unchanged.
+	assert.match(handlersFolders, /handleFolderPinMove[\s\S]{0,600}socket\.chatRows\(\)/);
+	assert.match(handlersFolders, /const used = new Set\(socket\.chatRows\(\)\.map\(\(c\) => c\.folder\)\)/);
+	assert.match(handlersFolders, /handleFolderOrder[\s\S]{0,600}socket\.chatRows\(\)/);
 });

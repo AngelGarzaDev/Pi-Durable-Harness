@@ -4,12 +4,17 @@
 // fields each handler body actually touches are stubbed, and the stubs record call order/args.
 // Arch F PR2-3 adds two fake tests for the moved schedules/settings handlers (thinking,
 // schedule-add), same style.
+// Arch F PR2-4 adds two fake tests for the moved folder handlers (folder-pin, folder-order).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AppContext } from "../src/app-context.ts";
 import { handleAbort, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
 import { handleScheduleAdd } from "../src/ws/handlers-schedules.ts";
 import { handleThinking } from "../src/ws/handlers-settings.ts";
+import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 
@@ -141,4 +146,37 @@ test("ws-router schedule-add: empty content is refused with an error and ctx.sch
 	assert.deepEqual(sent, [{ type: "error", message: "Schedule prompt must not be empty." }], "empty content sends the error reply");
 	assert.deepEqual(ctx.schedules, [existing], "ctx.schedules is unchanged");
 	assert.equal(broadcastCalls, 0, "no broadcast for a refused schedule");
+});
+
+test("ws-router folder-pin: a folder no chat uses is refused with an error and pins are unchanged", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: "/nonexistent" },
+		folderPins: ["a"],
+	} as unknown as AppContext;
+	const socket = {
+		chatRows: () => [{ folder: "a" }],
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleFolderPin(ctx, socket, { type: "folder-pin", folder: "nope", pinned: true });
+	assert.deepEqual(sent, [{ type: "error", message: "No chat uses that folder." }], "unused folder sends the error reply");
+	assert.deepEqual(ctx.folderPins, ["a"], "pins unchanged for a refused pin");
+});
+
+test("ws-router folder-order: folders no chat uses are filtered out before saving and the chat list is sent", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-folder-order-"));
+	const chatsPayload = { type: "chats" } as unknown as ServerMessage;
+	const ctx = {
+		config: { dataDir },
+		folderPins: [] as string[],
+	} as unknown as AppContext;
+	const socket = {
+		chatRows: () => [{ folder: "a" }, { folder: "b" }, { folder: "" }],
+		chatList: async () => chatsPayload,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleFolderOrder(ctx, socket, { type: "folder-order", folders: ["b", "nope", "a", ""] });
+	assert.deepEqual(ctx.folderPins, ["b", "a"], "only folders a chat uses survive, order preserved");
+	assert.deepEqual(sent, [chatsPayload], "the refreshed chat list is sent once");
 });
