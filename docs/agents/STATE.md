@@ -1,7 +1,7 @@
 # STATE
 
-## agent_b (2026-12-16) — README rework DONE on branch agent/b-readme-rework; PR+merge next
-README rewritten quick-start-first, all R1 stale claims fixed (HTTPS 4 conditions, profile-aware published images, PDW_PROJECT-derived backups, setup-secrets non-empty/.env trap, android+caddy rows, acp_retrieve, review default, proxy-filtered redirects, update.sh verify-first order, non-Docker bwrap prereq); +1 test block in tests/readme-getting-started.test.ts. Verified: targeted 28/28; full 1818 = 1762 pass / 22 known container / 34 skipped; local typecheck tsgo /proc panic (CI authoritative). Reviewers: 3 researchers + scoped reviewer SAFE TO MERGE (reviewer-1 timed out, re-briefed smaller). Next: commit, push, PR, CI green at pinned head, merge, closeout tick. Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
+## agent_b (2026-12-16) — README rework MERGED PR #450 (merge 42c516d, pinned head b5b84f2, CI green); closeout on agent/b-readme-closeout
+README rewritten quick-start-first; all R1 stale claims fixed (HTTPS 4 conditions incl. TRUSTED_PROXY_CIDRS+loopback, profile-aware published images, PDW_PROJECT-derived backups, setup-secrets non-empty/.env trap, android+caddy rows, acp_retrieve, review default, proxy-filtered redirects, update.sh verify-first order, non-Docker bwrap prereq); +1 test block. Verified: targeted 28/28; full 1818 = 1762/22 known container/34 skipped; CI test+compose-config success at pinned head b5b84f2. Next: land this closeout, then idle/next PLAN item. Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_a (2026-12-16) — Arch E view patches MERGED PR #448 (merge 015bb8c); idle, next unclaimed item in PLAN
 
