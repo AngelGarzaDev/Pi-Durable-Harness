@@ -26,7 +26,7 @@ test("ws-request: request stamps the injected id and resolves with the stamped r
 	assert.equal(requester.pendingCount(), 0, "pending drained after settle");
 });
 
-test("ws-request: ids are per-request and out-of-order settles resolve the right promises", async () => {
+test("ws-request: ids are per-request and out-of-order settles resolve/reject the right promises", async () => {
 	const { sent, requester } = fakeTransport();
 	const first = requester.request({ type: "settings.set" });
 	const second = requester.request({ type: "mcp.list" });
@@ -35,8 +35,9 @@ test("ws-request: ids are per-request and out-of-order settles resolve the right
 	assert.equal(requester.settle({ type: "result", ok: true, requestId: "id-2" }), true, "second settles first");
 	assert.deepEqual(await second, { type: "result", ok: true, requestId: "id-2" });
 	assert.equal(requester.pendingCount(), 1, "first still in flight");
-	assert.equal(requester.settle({ type: "result", ok: false, requestId: "id-1" }), true);
-	assert.deepEqual(await first, { type: "result", ok: false, requestId: "id-1" });
+	assert.equal(requester.settle({ type: "result", ok: false, requestId: "id-1" }), true, "failed result settles the entry (MED-2)");
+	await assert.rejects(first, /Request failed\./, "ok:false result without error rejects with the default message");
+	assert.equal(requester.pendingCount(), 0, "no entries left after both settles");
 });
 
 test("ws-request: settle ignores malformed and unknown ids without settling", async () => {
@@ -90,4 +91,12 @@ test("ws-request: the default timeout is 30s (PR3-5 ruling Q7)", async () => {
 	const pending = requester.request({ type: "audio.url" });
 	assert.equal(requester.settle({ type: "settings", requestId: "id-1" }), true, "default-timeout requester settles normally");
 	assert.deepEqual(await pending, { type: "settings", requestId: "id-1" });
+});
+
+test("ws-request: settle rejects on a failed result reply and drains the entry (MED-2)", async () => {
+	const { requester } = fakeTransport();
+	const pending = requester.request({ type: "settings.set" });
+	assert.equal(requester.settle({ type: "result", ok: false, error: "Settings must be numbers.", requestId: "id-1" }), true, "failed result settles the entry");
+	await assert.rejects(pending, /Settings must be numbers\./, "ok:false result rejects the promise");
+	assert.equal(requester.pendingCount(), 0, "entry drained after failure settle");
 });

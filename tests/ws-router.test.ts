@@ -280,14 +280,17 @@ test("ws-router dispatch ignores malformed requestIds (number, empty, over 128 c
 	}
 });
 
-test("ws-router dispatch does not stamp reply types outside the stamped set (build)", async () => {
+test("ws-router dispatch stamps direct replies of every type when requestId present (build, MED-2)", async () => {
 	const sent: ServerMessage[] = [];
 	const socket = {
 		buildId: "b1",
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
 	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "build.status", requestId: "abc-1" }));
-	assert.deepEqual(sent, [{ type: "build", id: "b1" }], "the build reply carries no requestId echo (its id is the build id)");
+	assert.equal(sent.length, 1, "one reply sent");
+	assert.equal(sent[0].type, "build", "the build reply type is unchanged");
+	assert.equal((sent[0] as { id?: string }).id, "b1", "its id field still carries the build id");
+	assert.equal((sent[0] as { requestId?: string }).requestId, "abc-1", "direct replies are stamped with the requestId (MED-2 stamp-all)");
 });
 
 test("ws-router dispatch stamps its own unknown-message reply when the frame carried a valid requestId", async () => {

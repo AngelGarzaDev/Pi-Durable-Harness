@@ -133,8 +133,11 @@ test("protocol PR3-2: every ClientMessage variant carries optional requestId; st
 	const clientBlock = protocolBlock("export type ClientMessage");
 	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 64, "all 64 ClientMessage variants intersect RequestMeta");
 	assert.ok(protocol.includes("export type RequestMeta = { requestId?: string };"), "RequestMeta is the { requestId?: string } shape");
-	// PR3-4 flip (same strength): the unified result variant is now the only stamped
-	// ServerMessage variant; the fan-out-only error variant declares no requestId.
+	// Reviewer MED-2 flip (same strength): the router now stamps ALL direct replies
+	// when a valid requestId is present (no stampedReplyTypes gate); the result
+	// variant still declares requestId and fan-out-only error declares none.
+	assert.ok(router.includes("stampReply"), "router stampReply helper stamps direct replies");
+	assert.ok(!router.includes("stampedReplyTypes"), "no stamped-types gate remains (MED-2 stamp-all)");
 	const stampedLine = protocol.split("\n").find((l) => l.includes(`{ type: "result";`));
 	assert.ok(stampedLine && stampedLine.includes("requestId?: string"), "ServerMessage result declares optional requestId");
 	const errorLine = protocol.split("\n").find((l) => l.includes(`{ type: "error";`));

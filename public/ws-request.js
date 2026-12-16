@@ -2,8 +2,9 @@
 // (PR3-2). Pure helper with the transport injected, so tests can load this file
 // without a browser. request() resolves with the direct reply carrying the same
 // requestId (any ServerMessage type; the global handler in app.js still routes
-// every reply, so panels only await completion), rejects after the timeout, when
-// the socket closes (rejectAll), or when the transport throws. Replies without a
+// every reply, so panels only await completion), rejects on a {type:"result",
+// ok:false} reply, after the timeout, when the socket closes (rejectAll), or
+// when the transport throws. Replies without a
 // recognised id settle nothing.
 
 /** @typedef {Record<string, unknown>} WireMessage */
@@ -56,7 +57,8 @@ export function createWsRequester(sendRaw, makeId, timeoutMs = REQUEST_TIMEOUT_M
 		if (!entry) return false;
 		pending.delete(requestId);
 		clearTimeout(entry.timer);
-		entry.resolve(msg);
+		if (msg.type === "result" && msg.ok === false) entry.reject(new Error(typeof msg.error === "string" && msg.error ? msg.error : "Request failed."));
+		else entry.resolve(msg);
 		return true;
 	}
 

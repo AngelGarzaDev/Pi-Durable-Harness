@@ -93,12 +93,11 @@ export const legacyAliases: Readonly<Record<string, string>> = { "submit": "chat
 
 export { publicError, userMessage };
 
-// Arch F PR3-2: direct replies of these variants echo a valid requestId; every other
-// payload (broadcasts, watch fan-out, other reply types) passes through unstamped.
-const stampedReplyTypes: ReadonlySet<string> = new Set(["result"]);
-
+// Arch F PR3-2 + reviewer MED-2: direct replies echo a valid requestId regardless of
+// type (success payloads included), so requesters and the sendMsg registry always
+// drain; broadcasts/watch fan-out bypass the scoped socket and stay unstamped.
 function stampReply(payload: ServerMessage, requestId: string | undefined): ServerMessage {
-	return requestId !== undefined && stampedReplyTypes.has(payload.type) ? ({ ...payload, requestId } as ServerMessage) : payload;
+	return requestId !== undefined ? ({ ...payload, requestId } as ServerMessage) : payload;
 }
 
 // Arch F PR2-6: the whole socket dispatch, moved from handleMessage in src/server.ts.

@@ -3931,7 +3931,7 @@ function showSchedules(list) {
 			b.onclick = () => void wsRequester.request({ type, id: s.id }).catch(() => {});
 			return b;
 		};
-		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule-toggle"), mk("Run now", "schedule-run"), mk("Delete", "schedule-delete"));
+		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule.toggle"), mk("Run now", "schedule.run"), mk("Delete", "schedule.delete"));
 		row.append(title, meta, actions);
 		schedList.appendChild(row);
 	}
@@ -4266,7 +4266,7 @@ document.getElementById("mcpform").onsubmit = (e) => {
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
 	formStatus(mcpMsg, mcpEditing ? "Saving…" : "Connecting…", "info");
-	void wsRequester.request({ type: mcpEditing ? "mcp-update" : "mcp-add", name, config }).catch(() => {});
+	void wsRequester.request({ type: mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(() => {});
 	if (mcpEditing) setMcpEditing(null);
 	else {
 		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
