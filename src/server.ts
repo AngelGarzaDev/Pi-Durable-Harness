@@ -84,7 +84,12 @@ const keepGoing = pre.keepGoing;
 const billionContext = pre.billionContext;
 const delegates = pre.delegates;
 const conversationIndex = pre.conversationIndex;
-const opened = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
+const opened = await openHarness({
+		config,
+		folderOf: (id) => effectiveFolderOf(id),
+		scopeOf: (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)),
+		browserOf: (id) => internetOn(effectiveFolderOf(id)),
+		registerChildFolder: (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
 		// parent's files are), so the child works where the parent works.
@@ -103,7 +108,9 @@ const opened = await openHarness(config, (id) => effectiveFolderOf(id), (id) => 
 		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
-	}, pre.harnessSettings);
+		},
+		harnessSettings: pre.harnessSettings,
+	});
 // Arch F5-2 (src/bootstrap.ts): the post-harness stores/loads run only after openHarness has
 // returned (its resume closures above capture pre only, never ctx — the F5-1 TDZ rule). ctx is
 // assembled here, before applyChat(root) below; the startup prune + conversationIndex fill stays
