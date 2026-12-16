@@ -1,5 +1,8 @@
 # STATE
 
+## agent_b (2026-12-16) — README rework IN FLIGHT on agent/b-readme-rework (off origin/main 0f1d43d)
+R1 audit DONE (3 researchers): core quick-start/config mostly correct; fix list — HTTPS needs APP_BIND=127.0.0.1 + TRUSTED_PROXY_CIDRS; published-image cmds need --profile browser + --wait; backup volume name must derive from PDW_PROJECT; setup-secrets: non-empty only, .env rewritten every run; add android profile + APP_PORT etc; hardening sentence false for caddy; arch table missing runner-android/caddy; fold tools add acp_retrieve; answer-review default = chat own model; browser redirects ARE proxy-filtered; update.sh order cosign-first. Next: R2 rewrite README (keep pinned strings), update pins, reviewer, PR+merge. Verify: npm run typecheck && npm test (baseline on main 1817 = 1761/22 known/34 skipped). Friction: repo nested at Pi-Durable-Harness/ not workspace root. Needs the user: none. Production 8787/8790 untouched.
+
 ## agent_a (2026-12-16) — Arch E view patches MERGED PR #448 (merge 015bb8c); idle, next unclaimed item in PLAN
 
 Arch E complete: E1 pure builder+store (4246ef9), E2 wiring (91a0c50), E3 acceptance+measurement (5b77b22), branch-review fixes (a8a6ff8, CI green at pinned head). Patch flat 480 B at N=200 vs full 50,858 B. E4 deferred -> PLAN Arch E-followup; server-wiring seam tests -> Arch E-followup2. Detail in NOTES Arch E entries.
