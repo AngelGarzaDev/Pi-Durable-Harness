@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GitPushService, NO_TOKEN } from "../src/git-push.ts";
@@ -26,6 +26,16 @@ function bundleFetch(repo: string, extraRefs: string[] = []): typeof fetch {
 		const { readFileSync } = await import("node:fs");
 		return new Response(readFileSync(file), { status: 200 });
 	};
+}
+
+// Like bundleFetch, but records each request body so tests can assert what the service sent the runner.
+function bundleFetchCapture(repo: string, bodies: Record<string, unknown>[]) {
+	return (async (_url: unknown, init?: { body?: unknown }) => {
+		bodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+		const file = join(mkdtempSync(join(tmpdir(), "pdw-test-bundle-")), "b.bundle");
+		git(repo, ["bundle", "create", file, "refs/heads/main"]);
+		return new Response(readFileSync(file), { status: 200 });
+	}) as typeof fetch;
 }
 
 function setup() {
@@ -233,7 +243,7 @@ test("remote source: the bundle is fetched from the host, the proposal names it,
 		asked.push(`${host}|${path}|${branch}`);
 		return remoteBundleOf(s.work)(host, path, branch);
 	});
-	const proposed = await svc.propose(ID, "main", "", { host: "truenas", path: "/home/piagent/checkout" });
+	const proposed = await svc.propose(ID, "main", "", "", { host: "truenas", path: "/home/piagent/checkout" });
 	assert.equal(proposed.ok, true);
 	if (!proposed.ok) return;
 	assert.deepEqual(asked, ["truenas|/home/piagent/checkout|main"]);
@@ -247,7 +257,7 @@ test("remote source: refused when remote hosts are not configured, and the runne
 	const s = setup();
 	commit(s.work, "a.txt", "one", "first");
 	const svc = remoteService(s.dataDir, s.origin, s.work);
-	const proposed = await svc.propose(ID, "main", "", { host: "truenas", path: "/home/piagent/checkout" });
+	const proposed = await svc.propose(ID, "main", "", "", { host: "truenas", path: "/home/piagent/checkout" });
 	assert.equal(proposed.ok, false);
 	if (proposed.ok) return;
 	assert.match(proposed.error, /remote hosts are not configured/);
@@ -264,7 +274,7 @@ test("remote source: a half-given or malformed source is refused before anything
 		{ host: "TrueNAS", path: "/srv/work" },
 		{ host: "truenas", path: "relative/work" },
 	]) {
-		const proposed = await svc.propose(ID, "main", "", remote);
+		const proposed = await svc.propose(ID, "main", "", "", remote);
 		assert.equal(proposed.ok, false, JSON.stringify(remote));
 	}
 	assert.equal(called, false, "no bundle was requested for a bad source");
@@ -276,9 +286,67 @@ test("remote source: a bundling failure on the host is the proposal error, and n
 	const svc = remoteService(s.dataDir, s.origin, s.work, async () => {
 		throw new Error("Bundling on the remote host failed (exit 128): fatal: no branch (host truenas, path /srv/work)");
 	});
-	const proposed = await svc.propose(ID, "main", "", { host: "truenas", path: "/srv/work" });
+	const proposed = await svc.propose(ID, "main", "", "", { host: "truenas", path: "/srv/work" });
 	assert.equal(proposed.ok, false);
 	if (proposed.ok) return;
 	assert.match(proposed.error, /Bundling on the remote host failed/);
 	assert.equal(git(s.origin, ["for-each-ref", "--format=%(refname)"]), "");
+});
+
+// GP-2 directory: a repo in a subfolder of the chat folder is proposed via the runner body directory;
+// a root proposal sends no directory key (today's wire shape); invalid directories and a directory
+// combined with a remote source are refused before anything is fetched or bundled.
+test("directory: nested repo is proposed and pushed, and the runner body carries directory", async () => {
+	const s = setup();
+	commit(s.work, "root.txt", "root", "root commit");
+	const nested = join(s.work, "subrepo");
+	mkdirSync(nested, { recursive: true });
+	git(nested, ["init", "-q", "-b", "main"]);
+	const nestedTip = commit(nested, "nested.md", "nested", "nested commit");
+	const bodies: Record<string, unknown>[] = [];
+	const svc = service(s.dataDir, s.origin, bundleFetchCapture(nested, bodies));
+	const proposed = await svc.propose(ID, "main", "", "subrepo");
+	assert.equal(proposed.ok, true);
+	if (!proposed.ok) return;
+	assert.equal(proposed.proposal.directory, "subrepo");
+	assert.equal(proposed.proposal.tip, nestedTip);
+	assert.equal(bodies[0].directory, "subrepo");
+	assert.equal((await svc.push(ID)).ok, true);
+	assert.equal(git(s.origin, ["rev-parse", "main"]), nestedTip);
+});
+
+test("directory: a root proposal sends no directory key and records directory \"\"", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const bodies: Record<string, unknown>[] = [];
+	const svc = service(s.dataDir, s.origin, bundleFetchCapture(s.work, bodies));
+	const proposed = await svc.propose(ID, "main");
+	assert.equal(proposed.ok, true);
+	if (!proposed.ok) return;
+	assert.equal(proposed.proposal.directory, "");
+	assert.equal("directory" in bodies[0], false, "root wire shape unchanged");
+});
+
+test("directory: an invalid directory is refused with fetch NOT called", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	const bodies: Record<string, unknown>[] = [];
+	const svc = service(s.dataDir, s.origin, bundleFetchCapture(s.work, bodies));
+	for (const bad of ["../evil", "/abs", "a\\b", "x/../y"]) {
+		const proposed = await svc.propose(ID, "main", "", bad);
+		assert.equal(proposed.ok, false, bad);
+		if (!proposed.ok) assert.match(proposed.error, /relative path inside the chat folder/, bad);
+	}
+	assert.equal(bodies.length, 0, "the runner was never asked");
+});
+
+test("directory: combined with a remote source is refused with remoteBundle NOT called", async () => {
+	const s = setup();
+	commit(s.work, "a.txt", "one", "first");
+	let called = false;
+	const svc = remoteService(s.dataDir, s.origin, s.work, async () => ((called = true), Buffer.alloc(0)));
+	const proposed = await svc.propose(ID, "main", "", "subrepo", { host: "truenas", path: "/srv/work" });
+	assert.equal(proposed.ok, false);
+	if (!proposed.ok) assert.match(proposed.error, /directory cannot be used with a remote/);
+	assert.equal(called, false, "no bundle was requested");
 });

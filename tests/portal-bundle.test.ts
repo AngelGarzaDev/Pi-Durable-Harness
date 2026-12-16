@@ -1,4 +1,4 @@
-// The SSH bundle transport for git_push (src/portal-bundle.ts): command construction, source validation and
+// The SSH bundle transport for github_push (src/portal-bundle.ts): command construction, source validation and
 // result parsing, against stubbed portal replies. The command itself is exercised for real in git-push.test.ts
 // style setups only insofar as git is available; here the exact remote command string is pinned.
 import { test } from "node:test";

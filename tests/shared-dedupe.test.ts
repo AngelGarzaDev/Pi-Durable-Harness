@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { FOLDER_RE, scopeFor, validScope } from "../shared/confine.ts";
+import { FOLDER_RE, normalizeRepoDirectory, scopeFor, validScope } from "../shared/confine.ts";
 import { AGENT_BRANCH, MAX_BRANCH_LENGTH, PUSH_BRANCH, PUSH_BRANCH_OK, isPushBranch } from "../shared/git-branch.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -69,4 +69,21 @@ test("no FOLDER_RE / push-branch regex literal is redefined in src/ or runner/",
 		}
 	}
 	assert.deepEqual(offenders, [], "duplicate shared regex definition(s) outside shared/:\n" + offenders.join("\n"));
+});
+
+test("normalizeRepoDirectory: root forms, normalization, and refusals (GP-2)", () => {
+	assert.equal(typeof normalizeRepoDirectory, "function");
+	for (const root of [undefined, null, "", ".", "./", "././"]) {
+		assert.equal(normalizeRepoDirectory(root), "", JSON.stringify(root));
+	}
+	assert.equal(normalizeRepoDirectory("Pi-Durable-Harness"), "Pi-Durable-Harness");
+	assert.equal(normalizeRepoDirectory("./x/"), "x");
+	assert.equal(normalizeRepoDirectory("./a/b/"), "a/b");
+	assert.equal(normalizeRepoDirectory("a..b"), "a..b", "a segment merely containing dots is legal");
+	assert.equal(normalizeRepoDirectory("my repo/sub dir"), "my repo/sub dir", "spaces are legal (structural, not FOLDER_RE)");
+	assert.equal(normalizeRepoDirectory(".hidden/inner"), ".hidden/inner", "leading-dot names are legal");
+	assert.equal(normalizeRepoDirectory("x".repeat(500)), "x".repeat(500));
+	for (const bad of ["../x", "x/../y", "..", "x/./y", "/abs", "//abs", "~/x", "~x", "C:/x", "C:x", "a\\b", "x//y", "x\ty", "x".repeat(501), 123, true, {}, ["x"]]) {
+		assert.equal(normalizeRepoDirectory(bad), undefined, JSON.stringify(bad));
+	}
 });

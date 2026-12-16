@@ -11,7 +11,7 @@ import { sandboxArgv, sandboxArgvForDir, sandboxHint, type EgressSetup } from ".
 import { startEgressRelay } from "./egress.js";
 import { execFileSync } from "node:child_process";
 import { makeBranchBundle, PUSH_BRANCH_OK } from "./git-bundle.js";
-import { FOLDER_RE } from "../shared/confine.js";
+import { FOLDER_RE, normalizeRepoDirectory } from "../shared/confine.js";
 import { STAGE_MAX_AGE_MS, UPLOAD_TMP_MAX_AGE_MS } from "./staging.js";
 import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "./file-worker-client.js";
 import { callTool, listTools, startServer, stopServer, stopAll, MCP_SANDBOX_UNAVAILABLE } from "./mcp.js";
@@ -311,9 +311,9 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 // Approval-gated push: a bundle of a branch (main or agent/<name>-<task>) for the app to check and, after approval, push.
 // folder is the chat folder under the workspace; a real folder is required (no workspace-root repo).
-// Only a plain folder name is accepted, so the repo is always WORKSPACE/<folder>, never a path outside it.
+// Only a plain folder name is accepted, so the repo is always WORKSPACE/<folder>[/<directory>], never a path outside it.
 const FOLDER_OK = FOLDER_RE;
-async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res: ServerResponse) {
+async function handleGitBundle(body: { branch?: unknown; folder?: unknown; directory?: unknown }, res: ServerResponse) {
 	if (typeof body?.branch !== "string" || !PUSH_BRANCH_OK.test(body.branch)) {
 		return send(res, 400, { ok: false, error: "Only main or an agent/<name>-<task> branch can be pushed." });
 	}
@@ -321,6 +321,10 @@ async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res
 	const folder = body.folder;
 	if (typeof folder !== "string" || !FOLDER_OK.test(folder) || folder.includes("..")) {
 		return send(res, 400, { ok: false, error: "Folder must be a plain folder name under the workspace." });
+	}
+	const directory = normalizeRepoDirectory(body.directory);
+	if (directory === undefined) {
+		return send(res, 400, { ok: false, error: "Directory must be a relative path inside the chat folder (for example \"Pi-Durable-Harness\"), with no absolute path or \"..\" segments." });
 	}
 	const repo = join(ROOT, folder);
 	// Phase 2: the bundle runs inside the sandbox (one execution path) and the bytes come back on stdout,
@@ -331,12 +335,12 @@ async function handleGitBundle(body: { branch?: unknown; folder?: unknown }, res
 	// Only a folder with its own .git directory is a repo; never fall back to a parent repository (BUG-03:
 	// a .git file/symlink pointing elsewhere is refused). Checked inside the sandbox by the file worker
 	// (Phase 5): the runner process does not open workspace files itself.
-	const repoOkR = await workerCall("repoOk", {}, { bindDir: repo, mount: `${VIRTUAL_ROOT}/${folder}` });
+	const repoOkR = await workerCall("repoOk", { directory }, { bindDir: repo, mount: `${VIRTUAL_ROOT}/${folder}` });
 	if (!repoOkR?.ok) {
 		return send(res, 422, { ok: false, error: `Could not make a bundle: the workspace has no repository or no ${branch} branch.` });
 	}
 	const scope: Scope = { folder, orchestrator: false };
-	const repoInside = `${VIRTUAL_ROOT}/${folder}`;
+	const repoInside = directory ? `${VIRTUAL_ROOT}/${folder}/${directory}` : `${VIRTUAL_ROOT}/${folder}`;
 	const made = await makeBranchBundle(repoInside, branch, {
 		argvFor: (program, args) => sandboxArgv(ROOT, scope, program, args, BWRAP_BIN, VIRTUAL_ROOT)!,
 	});

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bundleGitArgv, makeBranchBundle, repoGitDirOk } from "../runner/git-bundle.ts";
+import { bundleGitArgv, makeBranchBundle, repoDirOk, repoGitDirOk } from "../runner/git-bundle.ts";
 
 let gitOk = true;
 try {
@@ -86,4 +86,29 @@ test("makeBranchBundle refuses a repo whose .git is a file", { skip: !gitOk && "
 	const r = await makeBranchBundle(repo, "main", passthroughSandbox, repo);
 	assert.equal(r.ok, false);
 	assert.equal(r.ok === false && r.status, 422);
+});
+
+test("repoDirOk: nested repo ok, .git file refused, symlink-out refused, symlink-in allowed", () => {
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "pdw-repodir-")));
+	const mount = join(base, "folder");
+	mkdirSync(join(mount, ".git"), { recursive: true });
+	mkdirSync(join(mount, "nested", ".git"), { recursive: true });
+	assert.equal(repoDirOk(mount, ""), true, "root");
+	assert.equal(repoDirOk(mount, "nested"), true);
+	assert.equal(repoDirOk(mount, "./nested/"), true, "normalizes like the shared rule");
+	assert.equal(repoDirOk(mount, undefined), true, "omitted = root");
+	const withFile = join(mount, "withfile");
+	mkdirSync(withFile, { recursive: true });
+	writeFileSync(join(withFile, ".git"), "gitdir: /etc\n");
+	assert.equal(repoDirOk(mount, "withfile"), false, "a .git file is refused (BUG-03)");
+	const outside = join(base, "outside");
+	mkdirSync(join(outside, ".git"), { recursive: true });
+	symlinkSync(outside, join(mount, "linkout"));
+	assert.equal(repoDirOk(mount, "linkout"), false, "a symlink resolving outside the mount is refused");
+	symlinkSync(join(mount, "nested"), join(mount, "linkin"));
+	assert.equal(repoDirOk(mount, "linkin"), true, "a symlink resolving inside the mount is allowed");
+	assert.equal(repoDirOk(mount, "../outside"), false);
+	assert.equal(repoDirOk(mount, "/abs"), false);
+	assert.equal(repoDirOk(mount, 123), false, "a non-string directory is refused");
+	assert.equal(repoDirOk(mount, "missing"), false);
 });

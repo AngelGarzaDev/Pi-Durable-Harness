@@ -262,3 +262,44 @@ test("git bundle: a chat folder's own repo is bundled; a folder without .git, a 
 	assert.equal((await ask({ branch: "main", folder: "a/b" })).status, 400);
 	assert.equal((await ask({ branch: "main", folder: 7 })).status, 400);
 });
+
+test("git bundle: directory bundles a nested repo over the root tip; bad directories are refused", { skip: SKIP_SANDBOX }, async () => {
+	const auth = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
+	const ask = (body: unknown) => fetch(`${BASE}/v1/git/bundle`, { method: "POST", headers: auth, body: JSON.stringify(body) });
+	const { execFileSync } = await import("node:child_process");
+	const { mkdirSync: mk } = await import("node:fs");
+	const repo = join(workspace, "dirrepo");
+	mk(repo, { recursive: true });
+	const g = (cwd: string, args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@e", "-c", "init.defaultBranch=main", ...args], { cwd, encoding: "utf8" }).trim();
+	g(repo, ["init", "-q", "-b", "main"]);
+	writeFileSync(join(repo, "root.txt"), "root");
+	g(repo, ["add", "root.txt"]);
+	g(repo, ["commit", "-q", "-m", "root commit"]);
+	const rootTip = g(repo, ["rev-parse", "HEAD"]);
+	const nested = join(repo, "subrepo");
+	mk(nested, { recursive: true });
+	g(nested, ["init", "-q", "-b", "main"]);
+	writeFileSync(join(nested, "nested.txt"), "nested");
+	g(nested, ["add", "nested.txt"]);
+	g(nested, ["commit", "-q", "-m", "nested commit"]);
+	const nestedTip = g(nested, ["rev-parse", "HEAD"]);
+	const headsOf = async (body: unknown) => {
+		const r = await ask(body);
+		assert.equal(r.status, 200, JSON.stringify(body));
+		const dir = mkdtempSync(join(tmpdir(), "bundle-"));
+		const file = join(dir, "b.bundle");
+		writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+		const heads = execFileSync("git", ["bundle", "list-heads", file], { encoding: "utf8" }).trim();
+		rmSync(dir, { recursive: true, force: true });
+		return heads;
+	};
+	assert.equal(await headsOf({ branch: "main", folder: "dirrepo" }), `${rootTip} refs/heads/main`, "omitted directory = root repo");
+	assert.equal(await headsOf({ branch: "main", folder: "dirrepo", directory: "." }), `${rootTip} refs/heads/main`, "'.' = root repo");
+	assert.equal(await headsOf({ branch: "main", folder: "dirrepo", directory: "subrepo" }), `${nestedTip} refs/heads/main`, "the nested tip wins over the root tip");
+	assert.equal(await headsOf({ branch: "main", folder: "dirrepo", directory: "./subrepo/" }), `${nestedTip} refs/heads/main`, "leading ./ and trailing / normalize");
+	for (const bad of ["../x", "/abs", "subrepo/../subrepo", 123]) {
+		assert.equal((await ask({ branch: "main", folder: "dirrepo", directory: bad })).status, 400, JSON.stringify(bad));
+	}
+	mk(join(repo, "plaindir"), { recursive: true });
+	assert.equal((await ask({ branch: "main", folder: "dirrepo", directory: "plaindir" })).status, 422, "a subdir without .git is refused, no parent fallback");
+});

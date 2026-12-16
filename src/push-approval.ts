@@ -1,4 +1,4 @@
-// The git_push tool: the model asks to push main, or an agent/<name>-<task> branch, to origin. The app makes a proposal (commits and file names), parks the
+// The github_push tool: the model asks to push main, or an agent/<name>-<task> branch, to origin. The app makes a proposal (commits and file names), parks the
 // call on an approval signal, and pushes only when the person clicks Approve. Reject, expiry or a failed check push nothing.
 import { defineExtension, defineSignal, defineTool } from "@earendil-works/pi-durable";
 import { bool, obj, opt, str } from "@earendil-works/pi-schema";
@@ -7,7 +7,7 @@ import type { CommitLine, NameStatus } from "./git-policy.js";
 import { GITHUB_TOKEN_SECRET, GitPushService, NO_TOKEN } from "./git-push.js";
 import { noGrantMessage } from "./secret-grants.js";
 
-export const PUSH_TOOL = "git_push";
+export const GITHUB_PUSH_TOOL = "github_push";
 export const MAX_LISTED_FILES = 300;
 
 // The person's decision, delivered under the approval id.
@@ -20,6 +20,8 @@ export const PushDecisionSignal = defineSignal({
 const PushParameters = obj({
 	reason: opt(str({ minLength: 1, maxLength: 500 })),
 	branch: opt(str({ minLength: 1, maxLength: 80 })),
+	// Optional repo subfolder inside the chat folder (relative, e.g. "Pi-Durable-Harness"); omit for a repo at the folder root.
+	directory: opt(str({ minLength: 1, maxLength: 500 })),
 	// Remote SSH source: both or neither (the service refuses a half-given pair). See the tool description.
 	host: opt(str({ minLength: 1, maxLength: 63 })),
 	remotePath: opt(str({ minLength: 1, maxLength: 500 })),
@@ -32,6 +34,8 @@ export type PushDetails = {
 	id: string;
 	reason: string;
 	folder: string;
+	// Repo subfolder inside folder ("" = the folder root; also "" for a remote source). Absent only on legacy cards.
+	directory: string;
 	// "<host>:<path>" when the bundle came from a remote SSH checkout; absent for the local workspace.
 	source?: string;
 	branch: string;
@@ -45,14 +49,15 @@ export type PushDetails = {
 
 // granted(conversationId) says whether the chat's folder may use the GitHub token; without it nothing is proposed or pushed.
 // folderOf maps the conversation to its chat folder, which is the repo the push is made from.
-export function gitPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false) {
+export function githubPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false) {
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
-		name: PUSH_TOOL,
+		name: GITHUB_PUSH_TOOL,
 		description:
 			"Push a branch of this chat's workspace repository to GitHub (origin). branch defaults to main; for review, use a branch named " +
 			"agent/<name>-<task>, never main unless the person asks. Use this tool, not bash, whenever the person asks to push, publish " +
 			"or upload commits to GitHub. Bash cannot push: it has no GitHub token. The person must approve the exact commits and files " +
 			"in the chat first; nothing is pushed without that approval. Give a short reason the person can read. " +
+			"If the repository is in a subfolder of this chat's folder, pass directory (a relative path from the chat folder root, e.g. \"Pi-Durable-Harness\"); omit it for a repository at the folder root. directory cannot be combined with host/remotePath. " +
 			"If the commits were made and tested in a checkout on a remote host reachable over SSH (the ssh-<host> remote_exec tools), pass " +
 			"host (the portal host name, without the ssh- prefix) and remotePath (that checkout's absolute path on the host, or ~/...): the app " +
 			"bundles the branch there and the same approval card applies — the token never leaves the app and the remote host needs no GitHub " +
@@ -83,7 +88,7 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			const branch = args.branch ?? "main";
 			// Both or neither: a half-given pair is passed through so the service can refuse it with the reason.
 			const remote = args.host !== undefined || args.remotePath !== undefined ? { host: args.host ?? "", path: args.remotePath ?? "" } : undefined;
-			const proposed = await service.propose(id, branch, folderOf(String(api.conversationId)), remote);
+			const proposed = await service.propose(id, branch, folderOf(String(api.conversationId)), args.directory ?? "", remote);
 			if (!proposed.ok) return text(proposed.error === NO_TOKEN ? proposed.error : `Cannot propose a push: ${proposed.error}`, true);
 			const p = proposed.proposal;
 			// Allow always: the folder setting (every chat in the folder inherits it) approves a push to a non-main branch without a card. The same checks run
@@ -98,6 +103,7 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 				id,
 				reason: args.reason ?? "",
 				folder: folderOf(String(api.conversationId)),
+				directory: p.directory ?? "",
 				...(p.source ? { source: p.source } : {}),
 				branch: p.branch,
 				tip: p.tip,
@@ -116,10 +122,10 @@ export function gitPushExtension(service: GitPushService, granted: (conversation
 			};
 		},
 	});
-	return defineExtension({ name: "git-push", tools: [tool] });
+	return defineExtension({ name: "github-push", tools: [tool] });
 }
 
-// Approval cards for the browser: parked git_push calls with their details. Same rule as ask_user: only "sleeping" slots.
+// Approval cards for the browser: parked github_push calls with their details. Same rule as ask_user: only "sleeping" slots.
 export type PendingPush = PushDetails & { taskId: number; key: string };
 export function pendingPushes(docs: Record<string, unknown> | undefined): PendingPush[] {
 	const slots = (docs?.["pi.live"] as { tools?: unknown[] } | undefined)?.tools;
@@ -127,7 +133,7 @@ export function pendingPushes(docs: Record<string, unknown> | undefined): Pendin
 	const out: PendingPush[] = [];
 	for (const slot of slots) {
 		const s = slot as { name?: unknown; status?: unknown; taskId?: unknown; details?: unknown };
-		if (s.name !== PUSH_TOOL || s.status !== "sleeping" || typeof s.taskId !== "number") continue;
+		if (s.name !== GITHUB_PUSH_TOOL || s.status !== "sleeping" || typeof s.taskId !== "number") continue;
 		const d = s.details as Partial<PushDetails> | undefined;
 		if (!d || typeof d.id !== "string" || typeof d.tip !== "string") continue;
 		out.push({ ...(d as PushDetails), taskId: s.taskId, key: d.id });

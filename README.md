@@ -154,7 +154,7 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | `RUNNER_URL` / `RUNNER_HOST` / `RUNNER_PORT` | `http://127.0.0.1:7000` / `0.0.0.0` / `7000` | Runner address as seen by the app (Compose: `http://runner:7000`), listen address and port. |
 | `WORKSPACE_DIR` | `/workspace` | Directory the runner's tools may use. |
 | `BROWSER_URL` / `BROWSER_TOKEN_FILE` | `http://browser:7000` / `/run/secrets/browser_token` | Browser container URL (does not resolve outside Docker) and runner↔browser token. |
-| `GIT_REMOTE_URL` | empty | Repository `git_push` pushes to; empty disables pushing. |
+| `GIT_REMOTE_URL` | empty | Repository `github_push` pushes to; empty disables pushing. |
 | `AUDIO_TTS_URL` | empty | Text-to-speech server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
 | `AUDIO_STT_URL` | empty | Speech-to-text server default (until saved in Settings); else the legacy `AUDIO_URL` default applies to this service too. |
 | `AUDIO_URL` / `AUDIO_STT_MODEL` / `AUDIO_TTS_MODEL` | empty / `citrinet-asr` / `chatterbox-turbo` | Legacy voice server default for both services (a per-service saved value, then `AUDIO_TTS_URL`/`AUDIO_STT_URL`, wins over it) and model names. |

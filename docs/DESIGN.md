@@ -219,7 +219,7 @@ Known gaps:
 
 Status: implemented (`src/git-push.ts`, `src/push-approval.ts`, wired in `src/harness.ts`). The app is reachable only on the LAN.
 
-- The runner gets a `git_push` tool and never sees a credential. It runs `git bundle create` over the requested refs in
+- The runner gets a `github_push` tool and never sees a credential. It runs `git bundle create` over the requested refs in
   `/workspace`, and sends the bundle to the app over the internal `tools` network.
 - The app holds the GitHub token (in the secret store), has `git`, and has egress through `edge`. It does not mount
   `/workspace`. The bundle is the only thing that crosses the boundary.
@@ -272,7 +272,7 @@ Status: implemented (`src/secret-grants.ts`; re-auth + audit enforced when grant
 
 ## Decided (user m01478): grants for app-side GitHub tools
 - B: refuse, do not hide. Tool stays visible; a call without a grant returns "This folder has no access to <secret>. Ask the user to grant it under Secrets."
-- Scope: GitHub only. Tools: github_read (reads, no approval), git_push (existing, approval card), github_write later (approval card).
+- Scope: GitHub only. Tools: github_read (reads, no approval), github_push (existing, approval card), github_write later (approval card).
 - Badge: a folder with grants shows a small list of active tools in the chat header or folder info.
 - Bash and model-visible secrets: NOT built (user m01460).
 - Tool gets folder via api.conversationId (pi-durable types.d.ts:233) -> chatFolders.

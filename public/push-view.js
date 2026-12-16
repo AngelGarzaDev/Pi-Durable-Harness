@@ -1,4 +1,4 @@
-// Approval card for git_push. Pure functions, so tests can load this file without a browser.
+// Approval card for github_push. Pure functions, so tests can load this file without a browser.
 
 // The WebSocket message that decides a push. Returns null when the push has no id to decide.
 // allowAlways only counts with an approval: a rejection never saves a standing permission.
@@ -18,13 +18,14 @@ export const PUSH_CHOICES = [
 
 // Heading line: what is pushed, how many commits, and how many files, with the cut-off noted. A push bundled from a
 // remote SSH checkout names its source ("<host>:<path>") so the card shows where the commits come from.
+// A nested local push (directory inside the chat folder) names its /workspace/<folder>/<directory> path.
 export function pushSummaryLine(push) {
 	const commits = push.commitCount === 1 ? "1 commit" : `${push.commitCount} commits`;
 	const total = push.filesTotal ?? (push.files ?? []).length;
 	const files = total === 1 ? "1 file" : `${total} files`;
 	const shown = (push.files ?? []).length;
 	const cut = total > shown ? ` (first ${shown} shown)` : "";
-	const from = push.source ? ` from ${push.source}` : "";
+	const from = push.source ? ` from ${push.source}` : (typeof push.directory === "string" && push.directory && typeof push.folder === "string" && push.folder ? ` from /workspace/${push.folder}/${push.directory}` : "");
 	return `Push ${push.branch ?? "main"} to origin${from}: ${commits}, ${files}${cut}.`;
 }
 

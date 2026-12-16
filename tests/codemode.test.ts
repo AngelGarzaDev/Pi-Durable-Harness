@@ -2,8 +2,8 @@
 // a real Harness driven by the faux provider as anthropic claude-haiku-5-5, offered sets replayed from the
 // toolsAdded/toolsRemoved system messages in each request. Local registry: coding tools + tool_search +
 // codemode (models:false) + ask_user. The funnel used here is the [codemode, ask_user] subset (the full 6
-// names when `withParked` installs git_push + the delegate bundle); production openHarness (src/harness.ts)
-// resolves 6 names: codemode, ask_user, git_push, delegate, delegate_wait, delegate_cancel. Case (iv) uses
+// names when `withParked` installs github_push + the delegate bundle); production openHarness (src/harness.ts)
+// resolves 6 names: codemode, ask_user, github_push, delegate, delegate_wait, delegate_cancel. Case (iv) uses
 // the faithful technique: a deferred tool loaded via tool_search through a minimal in-process HTTP
 // McpManager fixture (copied from tool-search.test.ts), not the pi.agent watch-doc shortcut.
 // Phase 2B cases (vii)-(x) emit real codemode script calls (tool param `code`, per pi-durable's
@@ -32,7 +32,7 @@ import { McpManager } from "../src/mcp.ts";
 import { applySettings, codemodeStub, modelInfo } from "../src/harness.ts";
 import { defaultSettings } from "../src/settings.ts";
 import { ASK_TOOL, askExtension, pendingQuestions } from "../src/ask.ts";
-import { PUSH_TOOL, gitPushExtension } from "../src/push-approval.ts";
+import { GITHUB_PUSH_TOOL, githubPushExtension } from "../src/push-approval.ts";
 import { DELEGATE_CANCEL_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, delegateExtension } from "../src/delegate/extension.ts";
 
 const CODING_TOOLS = ["read", "write", "edit", "bash"];
@@ -96,7 +96,7 @@ type SetupOptions = { withDeferredMcp?: boolean; withDirectMcp?: boolean; withPa
 // Builds (or, when existingConvId is given, reopens) one fixture harness in `dir`: fresh registry,
 // sandbox and McpManager every call, persistent sqlite. `withEnv` gives the coding tools a local
 // NodeExecutionEnv rooted at the temp dir (production uses RemoteExecutionEnv; here bash/read only
-// ever touch `dir`). `withParked` installs git_push (stub service that must never be called) and the
+// ever touch `dir`). `withParked` installs github_push (stub service that must never be called) and the
 // delegate bundle, and widens the local funnel to the production 6 names.
 async function openFixture(dir: string, options: SetupOptions = {}, existingConvId?: string) {
 	// Faux provider registered as anthropic/claude-haiku-5-5, so the real applySettings (which resolves
@@ -118,7 +118,7 @@ async function openFixture(dir: string, options: SetupOptions = {}, existingConv
 			push: async () => { pushCalls.push++; throw new Error("stub git-push service: push must not be called"); },
 			discard: () => {},
 		} as never;
-		registry.install(gitPushExtension(fakePushService, () => true, () => dir));
+		registry.install(githubPushExtension(fakePushService, () => true, () => dir));
 		registry.install(delegateExtension({ onChildCreated: (childId) => childIds.push(childId) }));
 	}
 	let mcp: McpManager | undefined;
@@ -134,7 +134,7 @@ async function openFixture(dir: string, options: SetupOptions = {}, existingConv
 	}
 	// Local funnel: [codemode, ask_user], or the production 6 names with the parked bundle installed.
 	const funnelNames = options.withParked
-		? [CODEMODE_TOOL_NAME, ASK_TOOL, PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME]
+		? [CODEMODE_TOOL_NAME, ASK_TOOL, GITHUB_PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME]
 		: [CODEMODE_TOOL_NAME, ASK_TOOL];
 	const funnel = registry.snapshot().tools()
 		.filter(({ tool }) => funnelNames.includes(tool.name))
@@ -399,7 +399,7 @@ test("(vii) script calls the direct stub MCP tool flat and nested-namespace, plu
 	}
 });
 
-test("(viii) parked tools are unreachable from scripts: discovery lists the stub MCP tool, never ask_user/git_push/delegate", async () => {
+test("(viii) parked tools are unreachable from scripts: discovery lists the stub MCP tool, never ask_user/github_push/delegate", async () => {
 	const h = await setup({ withDirectMcp: true, withParked: true });
 	try {
 		await h.apply({ codemode: true, codemodeFunnel: h.funnel });
@@ -407,7 +407,7 @@ test("(viii) parked tools are unreachable from scripts: discovery lists the stub
 			"const out = [];",
 			"const attempts = [",
 			'  ["ask", async () => await tools.ask_user({question:"hi?"})],',
-			'  ["push", async () => await tools.git_push({reason:"x"})],',
+			'  ["push", async () => await tools.github_push({reason:"x"})],',
 			'  ["delegate", async () => await tools.delegate({agent:"researcher", task:"x"})],',
 			'  ["wait", async () => await tools.delegate_wait({runId:"run-x"})],',
 			'  ["cancel", async () => await tools.delegate_cancel({runId:"run-x"})],',
@@ -427,7 +427,7 @@ test("(viii) parked tools are unreachable from scripts: discovery lists the stub
 		await h.send("try the parked tools from a script");
 		const result = lastScriptResult(h);
 		const text = result.text;
-		for (const [label, name] of [["ask", "ask_user"], ["push", "git_push"], ["delegate", "delegate"], ["wait", "delegate_wait"], ["cancel", "delegate_cancel"]] as const) {
+		for (const [label, name] of [["ask", "ask_user"], ["push", "github_push"], ["delegate", "delegate"], ["wait", "delegate_wait"], ["cancel", "delegate_cancel"]] as const) {
 			assert.ok(text.includes(`${label}:ERR:tools.${name} does not exist`), `${name} is not in the script catalog`);
 		}
 		const apiStubSection = text.slice(text.indexOf("apiStub:"));
