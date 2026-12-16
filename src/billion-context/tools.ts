@@ -34,13 +34,32 @@ export async function allEntries(tx: Tx, conversationId: ConversationId): Promis
 	}
 }
 
-/** Folds still in force: a fold is undone when an unfold entry names it. */
+/** Folds still in force, replayed in transcript order: a fold dies when an unfold entry names it, and is
+ *  superseded (P1d) when a later fold contains every ref it folded — Durable keeps the last edit per
+ *  target, so the later fold's edits already bury the earlier summaries; listing the earlier fold as
+ *  active would double-count its refs and misdirect decompress. Dead folds never reactivate:
+ *  decompressing the superseding fold restores the originals through its own unfold edits and leaves the
+ *  superseded fold buried. Partial containment does not supersede (compress refuses to create partial
+ *  overlaps; this is only the read-side mirror for hand-made transcripts). */
 export function activeFolds(entries: readonly EntryRecord[]): { id: string; data: FoldData }[] {
-	const undone = new Set<string>();
-	for (const e of entries) if (e.kind === UNFOLD_KIND && e.data) undone.add((e.data as unknown as UnfoldData).fold);
-	return entries
-		.filter((e) => e.kind === FOLD_KIND && e.data && !undone.has(String(e.id)))
-		.map((e) => ({ id: String(e.id), data: e.data as unknown as FoldData }));
+	const active: { id: string; data: FoldData }[] = [];
+	for (const e of entries) {
+		if (e.kind === UNFOLD_KIND && e.data) {
+			const foldId = (e.data as unknown as UnfoldData).fold;
+			const at = active.findIndex((f) => f.id === foldId);
+			if (at >= 0) active.splice(at, 1);
+			continue;
+		}
+		if (e.kind !== FOLD_KIND || !e.data) continue;
+		const fold = { id: String(e.id), data: e.data as unknown as FoldData };
+		const refs = new Set(fold.data.refs ?? []);
+		for (let i = active.length - 1; i >= 0; i--) {
+			const earlierRefs = active[i]!.data.refs ?? [];
+			if (earlierRefs.length > 0 && earlierRefs.every((r) => refs.has(r))) active.splice(i, 1);
+		}
+		active.push(fold);
+	}
+	return active;
 }
 
 export type SuggestedFold = { startRef: string; endRef: string; entries: number; approxTokens: number };
@@ -144,7 +163,8 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
 		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
 		"Call acp_status first if you need the valid ref range; an out-of-range call returns it. " +
-		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. acp_rule exchanges and the newest compress exchanges cannot be folded by default (per-chat protection can add tools, change that window, or pin turn anchors; acp_status reports the protected count); older compress exchanges can be folded like ordinary ones.",
+		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. acp_rule exchanges and the newest compress exchanges cannot be folded by default (per-chat protection can add tools, change that window, or pin turn anchors; acp_status reports the protected count); older compress exchanges can be folded like ordinary ones. " +
+		"Refolding: a range that fully contains an earlier fold supersedes it with your new distilled summary (tiers); a range that only partially overlaps a fold is skipped — include the whole fold or decompress it first.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
 		const parsed = parseCompressArgs({ content: args.content });
@@ -161,7 +181,8 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 		const result = await api.commit(async (tx) => {
 			const entries = await allEntries(tx, conversationId);
 			const refs = assignEntryRefs(entries);
-			const alreadyFolded = new Set(activeFolds(entries).flatMap((f) => f.data.refs));
+			const active = activeFolds(entries);
+			const alreadyFolded = new Set(active.flatMap((f) => f.data.refs));
 			const batch = new Set<string>();
 			const drafts: EntryDraft[] = [];
 			const lines: string[] = [];
@@ -178,15 +199,35 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 					lines.push(`skipped ${range.startRef}–${range.endRef}: ${plan.error}`);
 					continue;
 				}
-				const clash = plan.refs.find((r) => alreadyFolded.has(r) || batch.has(r));
-				if (clash) {
-					if (plan.refs.every((r) => alreadyFolded.has(r) || batch.has(r))) noop++;
-					lines.push(`skipped ${range.startRef}–${range.endRef}: ${clash} is already folded or in this call`);
+				const planSet = new Set(plan.refs);
+				const batchClash = plan.refs.find((r) => batch.has(r));
+				if (batchClash) {
+					lines.push(`skipped ${range.startRef}–${range.endRef}: ${batchClash} is already folded in this call`);
 					continue;
+				}
+				// P1d refold containment: a range may supersede earlier folds it fully contains (tier
+				// distillation — the new fold's edits bury the old summaries, last edit per target wins).
+				// A range that only partially overlaps a fold is skipped: folding half of a fold would
+				// strand the other half under a summary that no longer describes it. Fully contained
+				// partials where every planned ref is already folded stay no-op successes (P0a).
+				const overlapped = active.filter((f) => f.data.refs.length > 0 && f.data.refs.some((r) => planSet.has(r)));
+				const partial = overlapped.find((f) => !f.data.refs.every((r) => planSet.has(r)));
+				if (partial) {
+					if (plan.refs.every((r) => alreadyFolded.has(r))) noop++;
+					lines.push(`skipped ${range.startRef}–${range.endRef}: range partially overlaps fold ${partial.data.startRef}–${partial.data.endRef} — include the whole fold (refold) or decompress it first`);
+					continue;
+				}
+				let tierLabel = "";
+				if (overlapped.length > 0) {
+					const data = plan.draft.data as unknown as FoldData;
+					const tier = 1 + Math.max(...overlapped.map((f) => f.data.tier ?? 1));
+					data.tier = tier;
+					data.supersedes = overlapped.map((f) => f.id);
+					tierLabel = ` (refold: supersedes ${overlapped.length} fold${overlapped.length === 1 ? "" : "s"}, tier ${tier})`;
 				}
 				plan.refs.forEach((r) => batch.add(r));
 				drafts.push(plan.draft);
-				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
+				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)${tierLabel}${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
 			}
 			for (const d of drafts) await tx.appendEntry(conversationId, d);
 			return { folded: drafts.length, lines, noop };
@@ -202,7 +243,7 @@ export const compressTool = makeCompressTool();
 export const decompressTool = defineTool({
 	name: DECOMPRESS_TOOL_NAME,
 	description:
-		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150). Use search before decompressing to find the right ref. Call acp_status first if you need the valid ref range.",
+		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150), including a range that was later refolded (the newest fold holding it is restored; superseded summaries stay buried). Use search before decompressing to find the right ref. Call acp_status first if you need the valid ref range.",
 	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }) }),
 	async execute(args, api, context) {
 		const conversationId = api.conversationId;

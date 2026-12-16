@@ -320,7 +320,7 @@ async function setup() {
 	return { faux, conv, seen, tool, say, send, transcript };
 }
 
-test("faux: a successful compress cannot be folded by a later compress; originals stay visible", async () => {
+test("faux: a later compress refolds (supersedes tier-1) a range containing an earlier fold; protected compress pair stays visible", async () => {
 	const h = await setup();
 	h.faux.setResponses([
 		h.say("answer one"),
@@ -334,12 +334,20 @@ test("faux: a successful compress cannot be folded by a later compress; original
 	await h.send("SECOND-QUESTION-TEXT");
 	await h.send("THIRD-QUESTION-TEXT");
 	const t = await h.transcript();
-	assert.ok(t.includes("skipped m00001"), "the second compress reports the skipped range");
-	assert.ok(t.includes("is already folded or in this call"), "CA2: the skip is now the already-folded clash (the protected pair itself would carve)");
+	// P1d tier semantics replace the pre-tier clash skip: the second range fully contains the first
+	// fold, so it refolds it — SUMMARY-TWO supersedes SUMMARY-ONE in view. The newest-3 compress
+	// protection (CA1) still carves the c1 exchange itself out of the fold.
+	assert.ok(t.includes("supersedes 1 fold"), "the second compress reports the refold/supersession");
+	assert.ok(t.includes("tier 2"), "the refold is recorded as tier 2");
+	assert.ok(t.includes("SUMMARY-ONE"), "the transcript keeps the superseded summary entry (never rewritten)");
 	await h.send("FOURTH-QUESTION-TEXT");
 	const last = h.seen.at(-1)!.join("\n");
-	assert.ok(last.includes("SUMMARY-ONE"), "the first fold summary is still in view (not folded away by the second compress)");
-	assert.ok(last.includes("m00001–m00002"), "the original compress call is still in view");
+	assert.ok(last.includes("SUMMARY-TWO"), "the distilled summary is in view");
+	// The c1 toolCall arguments contain the literal text SUMMARY-ONE and stay visible (protected
+	// carve), so burying is asserted on the summary-message marker only tier-1's message carried.
+	assert.ok(last.includes("Folded m00001–m00006"), "the tier-2 summary message carries the new fold marker");
+	assert.ok(!last.includes("Folded m00001–m00002 (2 entries)"), "the superseded tier-1 summary message is buried in view");
+	assert.ok(last.includes("c1"), "the original (protected) compress exchange is still in view");
 });
 
 test("faux: a failed compress exchange can be folded by a later compress", async () => {

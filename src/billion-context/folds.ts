@@ -13,6 +13,10 @@ export type FoldData = {
 	summary: string;
 	/** Refs of every entry the fold actually folds, in order (carved protected entries excluded). */
 	refs: string[];
+	/** P1d tier: 1 for a first fold, +1 per refold generation it supersedes. Absent on pre-P1d folds (read as 1). */
+	tier?: number;
+	/** P1d: entry ids of the earlier folds this fold supersedes (fully contained folds whose summaries it distills). */
+	supersedes?: string[];
 };
 
 export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[]; snappedEnd?: string } | { ok: false; error: string };
