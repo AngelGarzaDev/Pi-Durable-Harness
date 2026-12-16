@@ -202,7 +202,7 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "the chunk decode failure settles and exits Conversation via failSpeechSequence");
 	const playBytes = fnBody("playBytes");
 	assert.ok([...playBytes.matchAll(/if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/g)].length >= 2, "both playBytes failure exits are wired (object-URL catch and failure report)");
-	const voiceErr = segment('msg.type === "voice-audio"', 'msg.type === "error" && audioSaving');
+	const voiceErr = segment('msg.type === "voice-audio"', 'msg.type === "error") && audioSaving');
 	// FLIP (conversation dead-end fix, Card 1): the blanket ">=3 exitConversation() in the voice segment"
 	// pin is replaced by per-branch asserts — retired branches must NOT exit, the others still do.
 	const retiredAudioAt = voiceErr.indexOf("if (retired) {");
@@ -220,18 +220,18 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	const lateAudio = voiceErr.slice(lateAudioAt, voiceErr.indexOf("handleSpeechAudio(msg.audio)", lateAudioAt));
 	assert.match(lateAudio, /lateChunks === 1\) \{\s*cachedSpeech\s*=\s*\{ text: lateText, bytes: \[bytes\] \}/, "watchdog-late audio from a single-chunk sequence is cached (bytes[] shape) as before; a multi-chunk late chunk is discarded, never a partial cache");
 	assert.match(lateAudio, /if\s*\(convoOn\)\s*exitConversation\(\);/, "non-retired watchdog-late audio still exits Conversation (existing behavior kept)");
-	const retiredErrAt = voiceErr.indexOf('msg.type === "error" && retiredTtsGen');
-	const sttErrAt = voiceErr.indexOf('msg.type === "error" && sttPending', retiredErrAt);
+	const retiredErrAt = voiceErr.indexOf('msg.type === "error") && retiredTtsGen');
+	const sttErrAt = voiceErr.indexOf('msg.type === "error") && sttPending', retiredErrAt);
 	assert.ok(retiredErrAt >= 0 && sttErrAt > retiredErrAt, "the retired error branch comes before the sttPending error branch");
 	const retiredErr = voiceErr.slice(retiredErrAt, sttErrAt);
 	assert.match(retiredErr, /consumeRetiredSpeech\(\);/, "a retired-outstanding error is consumed via consumeRetiredSpeech");
 	assert.doesNotMatch(retiredErr, /exitConversation\(\)/, "a retired-outstanding error never exits Conversation");
 	assert.doesNotMatch(retiredErr, /sttPending\s*=\s*false/, "a retired-outstanding error never clears a new turn's STT wait");
-	const ttsErrAt = voiceErr.indexOf('msg.type === "error" && ttsPending', sttErrAt);
+	const ttsErrAt = voiceErr.indexOf('msg.type === "error") && ttsPending', sttErrAt);
 	const sttErr = voiceErr.slice(sttErrAt, ttsErrAt);
 	assert.match(sttErr, /sttPending\s*=\s*false;/, "the STT error branch clears sttPending");
 	assert.match(sttErr, /if\s*\(convoOn\)\s*exitConversation\(\);/, "the STT error branch still exits Conversation");
-	const ttsErr = voiceErr.slice(ttsErrAt, voiceErr.indexOf('msg.type === "error" && ttsLate', ttsErrAt));
+	const ttsErr = voiceErr.slice(ttsErrAt, voiceErr.indexOf('msg.type === "error") && ttsLate', ttsErrAt));
 	assert.match(ttsErr, /finishVoiceWait\(\);/, "a pending-TTS error still finishes the TTS wait (the old voiceBusy branch, split by wait kind)");
 	assert.match(ttsErr, /if\s*\(convoOn\)\s*exitConversation\(\);/, "the pending-TTS error branch still exits Conversation");
 	const reset = fnBody("resetWorkingTimer");

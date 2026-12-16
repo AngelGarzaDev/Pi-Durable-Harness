@@ -1253,7 +1253,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	// Re-entering the app token opens a 5 minute window for secret changes. It is per socket, so a new login starts closed.
 	let reauthAt: number | undefined;
 	// Refusal for a change that needs the app token again. reauth:true tells the browser to show the unlock prompt.
-	const reauthRefusal = (what: string): ServerMessage => ({ type: "error", reauth: true, message: `Enter the app token again to ${what}.` });
+	const reauthRefusal = (what: string): ServerMessage => ({ type: "result", ok: false, reauth: true, error: `Enter the app token again to ${what}.` });
 	// folders: every known chat folder, and any folder that still holds a grant, so it can be revoked.
 	const secretsReply = (): ServerMessage => {
 		const grants = loadGrants(config.dataDir);
@@ -1328,7 +1328,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	// switch atomic with respect to this socket's other messages.
 	let messageQueue: Promise<void> = Promise.resolve();
 	socket.on("message", (raw) => {
-		messageQueue = messageQueue.then(() => handleMessage(raw)).catch((error) => send({ type: "error", message: publicError(error) }));
+		messageQueue = messageQueue.then(() => handleMessage(raw)).catch((error) => send({ type: "result", ok: false, error: publicError(error) }));
 	});
 
 	// Keepalive: a reverse proxy (nginx proxy manager) closes sockets that stay silent too long. Ping every 25 s;

@@ -11,19 +11,20 @@ import { checkRemoteUrl } from "../git-policy.js";
 import { modelInfo } from "../harness.js";
 import { clampMaxContinues } from "../keep-going.js";
 import { checkSettings, isThinkingLevel, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "../settings.js";
+import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 
 export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg) => {
 	// A missing provider keeps the historical anthropic default (only the review handler falls
 	// back to the saved reviewer provider, BUG-13); an unrecognised one is refused.
 	const provider = socket.providerOfMsg(msg.provider) ?? "anthropic";
-	if (provider === "__invalid__") return socket.send({ type: "error", message: "Unknown provider." });
+	if (provider === "__invalid__") return sendResult(socket, false, { error: "Unknown provider." });
 	const info = modelInfo(ctx.models, String(msg.modelId), provider);
-	if (!info) return socket.send({ type: "error", message: "Unknown model." });
-	if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return socket.send({ type: "error", message: "Settings must be numbers." });
+	if (!info) return sendResult(socket, false, { error: "Unknown model." });
+	if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return sendResult(socket, false, { error: "Settings must be numbers." });
 	const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}) };
 	const problem = checkSettings(next, info);
-	if (problem) return socket.send({ type: "error", message: problem });
+	if (problem) return sendResult(socket, false, { error: problem });
 	await socket.applyToAll(next);
 	saveSettings(ctx.config.dataDir, next);
 	ctx.settings = next;
@@ -34,7 +35,7 @@ export const handleGitRemote: WsHandler<"settings.git-remote"> = async (ctx, soc
 	// The push target. Saved with the other settings; changing it needs no re-entry of the app token (it is not a secret).
 	if (!socket.reauthed()) return socket.send(socket.refusal("change the git remote"));
 	const checked = checkRemoteUrl(msg.url);
-	if (!checked.ok) return socket.send({ type: "error", message: checked.error });
+	if (!checked.ok) return sendResult(socket, false, { error: checked.error });
 	saveGitRemote(ctx.config.dataDir, checked.url);
 	socket.send(socket.settingsPayload());
 };
@@ -42,7 +43,7 @@ export const handleGitRemote: WsHandler<"settings.git-remote"> = async (ctx, soc
 export const handleChatInstructions: WsHandler<"settings.chat-instructions"> = async (ctx, socket, msg) => {
 	// Extra instructions for this chat only. Applied from its next request.
 	const problem = checkChatInstructions(msg.text);
-	if (problem) return socket.send({ type: "error", message: problem });
+	if (problem) return sendResult(socket, false, { error: problem });
 	const text = (msg.text as string).trim();
 	const key = String(socket.active.id);
 	if (text) ctx.chatInstructions[key] = text;
@@ -59,8 +60,8 @@ export const handleReview: WsHandler<"settings.review"> = async (ctx, socket, ms
 	if (msg.reviewerModel !== undefined) {
 		const id = String(msg.reviewerModel);
 		const rProvider = socket.providerOfMsg(msg.reviewerProvider) ?? providerOf(ctx.settings);
-		if (rProvider === "__invalid__") return socket.send({ type: "error", message: "Unknown provider." });
-		if (id !== "" && !modelInfo(ctx.models, id, rProvider)) return socket.send({ type: "error", message: "Unknown reviewer model." });
+		if (rProvider === "__invalid__") return sendResult(socket, false, { error: "Unknown provider." });
+		if (id !== "" && !modelInfo(ctx.models, id, rProvider)) return sendResult(socket, false, { error: "Unknown reviewer model." });
 		patch.reviewerModel = id === "" ? null : id;
 		patch.reviewerProvider = id === "" ? null : rProvider;
 	}
@@ -69,7 +70,7 @@ export const handleReview: WsHandler<"settings.review"> = async (ctx, socket, ms
 
 export const handleBillionContext: WsHandler<"settings.billion-context"> = async (ctx, socket, msg) => {
 	// Per chat. Folding off gives the chat Pi Durable's compaction back (applySettings); takes effect on the next request.
-	if (typeof msg.on !== "boolean") return socket.send({ type: "error", message: "Billion-context switch needs on: true or false." });
+	if (typeof msg.on !== "boolean") return sendResult(socket, false, { error: "Billion-context switch needs on: true or false." });
 	const on = ctx.billionContext.update(socket.active.id, msg.on);
 	await socket.applyChat(socket.active, socket.active.id);
 	socket.send({ type: "billioncontext", conversationId: socket.active.id, on });
@@ -77,7 +78,7 @@ export const handleBillionContext: WsHandler<"settings.billion-context"> = async
 
 export const handleDelegates: WsHandler<"settings.delegates"> = async (ctx, socket, msg) => {
 	// Per chat, on by default: a delegate call costs a full child run on top of the parent's (applyChat applies it).
-	if (typeof msg.on !== "boolean") return socket.send({ type: "error", message: "Delegates switch needs on: true or false." });
+	if (typeof msg.on !== "boolean") return sendResult(socket, false, { error: "Delegates switch needs on: true or false." });
 	const on = ctx.delegates.update(socket.active.id, msg.on);
 	await socket.applyChat(socket.active, socket.active.id);
 	socket.send({ type: "delegates", conversationId: socket.active.id, on });
@@ -91,7 +92,7 @@ export const handleChatModel: WsHandler<"settings.chat-model"> = async (ctx, soc
 	} else {
 		const modelId = msg.modelId;
 		const provider = socket.providerOfMsg(msg.provider) ?? providerOf(ctx.settings);
-		if (provider === "__invalid__" || !modelInfo(ctx.models, modelId, provider)) return socket.send({ type: "error", message: "Unknown model." });
+		if (provider === "__invalid__" || !modelInfo(ctx.models, modelId, provider)) return sendResult(socket, false, { error: "Unknown model." });
 		ctx.chatModels.update(socket.active.id, { provider, modelId });
 	}
 	await socket.applyChat(socket.active, socket.active.id);
@@ -101,7 +102,7 @@ export const handleChatModel: WsHandler<"settings.chat-model"> = async (ctx, soc
 export const handleThinking: WsHandler<"settings.thinking"> = async (ctx, socket, msg) => {
 	// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
 	const raw = msg.level;
-	if (raw !== undefined && raw !== null && raw !== "" && !isThinkingLevel(raw)) return socket.send({ type: "error", message: "Unknown thinking level." });
+	if (raw !== undefined && raw !== null && raw !== "" && !isThinkingLevel(raw)) return sendResult(socket, false, { error: "Unknown thinking level." });
 	const level = ctx.thinking.update(socket.active.id, isThinkingLevel(raw) ? raw : null);
 	await socket.applyChat(socket.active, socket.active.id);
 	socket.send({ type: "thinking", conversationId: socket.active.id, level, global: socket.settingsFor(socket.active.id).thinkingLevel ?? "off" });

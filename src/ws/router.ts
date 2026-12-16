@@ -95,7 +95,7 @@ export { publicError, userMessage };
 
 // Arch F PR3-2: direct replies of these variants echo a valid requestId; every other
 // payload (broadcasts, watch fan-out, other reply types) passes through unstamped.
-const stampedReplyTypes: ReadonlySet<string> = new Set(["error", "answer-result", "push-result", "delegate-cancel-result"]);
+const stampedReplyTypes: ReadonlySet<string> = new Set(["result"]);
 
 function stampReply(payload: ServerMessage, requestId: string | undefined): ServerMessage {
 	return requestId !== undefined && stampedReplyTypes.has(payload.type) ? ({ ...payload, requestId } as ServerMessage) : payload;
@@ -110,7 +110,7 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 	try {
 		parsed = JSON.parse(String(raw)) as unknown;
 	} catch {
-		socket.send({ type: "error", message: "bad json" });
+		socket.send({ type: "result", ok: false, error: "bad json" });
 		return;
 	}
 	let requestId: string | undefined;
@@ -118,7 +118,7 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 		// Arch F PR3-1: plain-object + string-discriminant gate before lookup (nulls,
 		// arrays and primitives answer "unknown message"; nulls previously threw to publicError).
 		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || typeof (parsed as { type?: unknown }).type !== "string") {
-			socket.send({ type: "error", message: "unknown message" });
+			socket.send({ type: "result", ok: false, error: "unknown message" });
 			return;
 		}
 		const msg = parsed as ClientMessage;
@@ -136,7 +136,7 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 			// Arch F PR3-1: structural validation; handlers keep semantic checks and coercions.
 			const problem = validateClientMessage(msg);
 			if (problem) {
-				socket.send(stampReply({ type: "error", message: problem }, requestId));
+				socket.send(stampReply({ type: "result", ok: false, error: problem }, requestId));
 				return;
 			}
 			// Cast: `route` is the handler for msg.type (looked up by that key), but TS cannot
@@ -148,8 +148,8 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 			await (route as WsHandler<ClientMessage["type"]>)(ctx, handlerSocket, msg);
 			return;
 		}
-		socket.send(stampReply({ type: "error", message: "unknown message" }, requestId));
+		socket.send(stampReply({ type: "result", ok: false, error: "unknown message" }, requestId));
 	} catch (error) {
-		socket.send(stampReply({ type: "error", message: publicError(error) }, requestId));
+		socket.send(stampReply({ type: "result", ok: false, error: publicError(error) }, requestId));
 	}
 }

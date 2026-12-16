@@ -98,12 +98,12 @@ test("mcp-add connects an http server and lists its tool", async () => {
 });
 
 test("mcp-add refuses a duplicate name and an entry with both command and url", async () => {
-	const dup = await ask({ type: "mcp-add", name: "pong", config: { url: fixtureUrl } }, "error");
-	assert.match(String(dup.message), /already exists/);
-	const both = await ask({ type: "mcp-add", name: "both", config: { command: "x", url: fixtureUrl } }, "error");
-	assert.match(String(both.message), /exactly one/);
-	const badName = await ask({ type: "mcp-add", name: "bad name!", config: { url: fixtureUrl } }, "error");
-	assert.match(String(badName.message), /letters, digits/);
+	const dup = await ask({ type: "mcp-add", name: "pong", config: { url: fixtureUrl } }, "result");
+	assert.match(String(dup.error), /already exists/);
+	const both = await ask({ type: "mcp-add", name: "both", config: { command: "x", url: fixtureUrl } }, "result");
+	assert.match(String(both.error), /exactly one/);
+	const badName = await ask({ type: "mcp-add", name: "bad name!", config: { url: fixtureUrl } }, "result");
+	assert.match(String(badName.error), /letters, digits/);
 });
 
 test("mcp-reconnect restarts a server and keeps it ready", async () => {
@@ -117,13 +117,13 @@ test("mcp-update replaces a server's config and reconnects it; an unknown name i
 	assert.equal(pong.state, "ready", pong.error);
 	assert.equal(reply.configs.pong.url, fixtureUrl);
 	assert.deepEqual(reply.configs.pong.headers, { "x-test": "1" });
-	const missing = await ask({ type: "mcp-update", name: "nope", config: { url: fixtureUrl } }, "error");
-	assert.match(String(missing.message), /No server named/);
+	const missing = await ask({ type: "mcp-update", name: "nope", config: { url: fixtureUrl } }, "result");
+	assert.match(String(missing.error), /No server named/);
 });
 
 test("mcp-remove takes the server away; removing again is refused", async () => {
 	const reply = await ask({ type: "mcp-remove", name: "pong" }, "mcp");
 	assert.deepEqual(reply.servers.filter((s: any) => s.kind !== "builtin" && s.name !== "rea" && s.name !== "android" && s.name !== "web"), []); // rea/android/web are runner builtins (kind stdio)
-	const again = await ask({ type: "mcp-remove", name: "pong" }, "error");
-	assert.match(String(again.message), /No server named/);
+	const again = await ask({ type: "mcp-remove", name: "pong" }, "result");
+	assert.match(String(again.error), /No server named/);
 });

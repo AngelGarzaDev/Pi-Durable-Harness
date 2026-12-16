@@ -133,10 +133,12 @@ test("protocol PR3-2: every ClientMessage variant carries optional requestId; st
 	const clientBlock = protocolBlock("export type ClientMessage");
 	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 64, "all 64 ClientMessage variants intersect RequestMeta");
 	assert.ok(protocol.includes("export type RequestMeta = { requestId?: string };"), "RequestMeta is the { requestId?: string } shape");
-	for (const t of ["error", "answer-result", "push-result", "delegate-cancel-result"]) {
-		const line = protocol.split("\n").find((l) => l.includes(`{ type: "${t}";`));
-		assert.ok(line && line.includes("requestId?: string"), `ServerMessage ${t} declares optional requestId`);
-	}
+	// PR3-4 flip (same strength): the unified result variant is now the only stamped
+	// ServerMessage variant; the fan-out-only error variant declares no requestId.
+	const stampedLine = protocol.split("\n").find((l) => l.includes(`{ type: "result";`));
+	assert.ok(stampedLine && stampedLine.includes("requestId?: string"), "ServerMessage result declares optional requestId");
+	const errorLine = protocol.split("\n").find((l) => l.includes(`{ type: "error";`));
+	assert.ok(errorLine && !errorLine.includes("requestId"), "ServerMessage error (fan-out only) declares no requestId");
 });
 test("protocol PR3-3: ClientMessage discriminants are canonical area.verb names", () => {
 	for (const d of discriminants) assert.match(d, /^[a-z][a-z-]*\.[a-z][a-z-]*$/, "discriminant " + d + " must be kebab area.verb");
@@ -154,18 +156,20 @@ const serverMessageDiscriminants = [...typeDiscriminants(protocolBlock("export t
 // those are pi harness payloads, never socket wire messages, so they are not ServerMessage
 // discriminants. PR2-2 flip (deliberate, same strength): the moved chat replies (error sends)
 // now live in the handlers, so the producer source is server.ts + handlers-chat.ts concatenated;
-// the exact-bijection assertion (35 unique, deep-equal sets) is unchanged.
+// the exact-bijection assertion (32 unique, deep-equal sets after the PR3-4 flip) is unchanged.
 // PR2-3 flip (same strength): producer source extended to handlers-schedules.ts + handlers-settings.ts.
 // PR2-4 flip (same strength): producer source extended to handlers-folders.ts.
 // PR2-6 flip (same strength): the producer source is now src/server.ts plus EVERY
 // src/ws/*.ts file (handlers-*, router.ts, session.ts), read from the directory so a
 // new handler module can never be silently left out of the bijection.
+// PR3-4 flip (same strength): answer/push/delegate-cancel/api-key-error variants deleted,
+// unified result added (35 -> 32 discriminants); producer literals converted mechanically.
 const wsSources = readdirSync(join(root, "src", "ws")).filter((f) => f.endsWith(".ts")).sort().map((f) => readFileSync(join(root, "src", "ws", f), "utf8"));
 const producerDiscriminants = typeDiscriminants(server + "\n" + wsSources.join("\n")).filter((d) => d !== "input" && d !== "continue");
 
 test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/*.ts (exact bijection)", () => {
-	assert.equal(sortedUnique(serverMessageDiscriminants).length, 35, "expected 35 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
-	assert.equal(sortedUnique(producerDiscriminants).length, 35, "producer literals in src/server.ts + src/ws/handlers-*.ts: " + [...new Set(producerDiscriminants)].join(", "));
+	assert.equal(sortedUnique(serverMessageDiscriminants).length, 32, "expected 32 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
+	assert.equal(sortedUnique(producerDiscriminants).length, 32, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", ")); 
 	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
 });
 
@@ -187,21 +191,40 @@ const consumerDiscriminants = [...consumerBlock.matchAll(/msg\.type === "([^"]+)
 // - delegates: state rides the view payload — the view branch calls showDelegates(msg.delegates)
 //   (public/app.js:1845; "server sends delegates with each view", public/app.js:3366). The
 //   standalone ack the server sends after applyChat has no branch.
-// - delegate-cancel-result: ack only. The cancel button sends delegate-cancel via
-//   cancelSubagentMessage (public/delegate-view.js) and its effect re-renders from the view's
-//   subagents list, not from this result.
+// - delegate-cancel-result was the third exception until PR3-4 deleted the variant: its
+//   ack now arrives as kind:"delegate-cancel" on the result branch, still with no
+//   dedicated consumer logic (the ack only settles the requestId registry).
 // - push-allow: broadcast ack with no branch. The "pushes without asking" checkbox state is
 //   driven by the workspace message's config (cfg.pushWithoutAsking in showWorkspace,
 //   public/app.js:3652), not by this broadcast.
-const consumerExceptions = ["delegates", "delegate-cancel-result", "push-allow"];
+const consumerExceptions = ["delegates", "push-allow"];
 
 test("protocol F3c: every ServerMessage discriminant except the documented view/open exceptions has an app.js consumer branch", () => {
 	const expected = sortedUnique(serverMessageDiscriminants).filter((d) => !consumerExceptions.includes(d));
 	const consumers = sortedUnique(consumerDiscriminants);
-	assert.equal(consumers.length, 32, "app.js consumer discriminants: " + consumers.join(", "));
+	assert.equal(consumers.length, 30, "app.js consumer discriminants: " + consumers.join(", "));
 	assert.deepEqual(consumers.filter((d) => !expected.includes(d)), [], "app.js msg.type branches with no ServerMessage discriminant");
 	assert.deepEqual(expected.filter((d) => !consumers.includes(d)), [], "ServerMessage discriminants with no app.js consumer branch");
 	for (const exception of consumerExceptions) {
 		assert.ok(!consumers.includes(exception), exception + " must stay branch-less in app.js (documented exception) - update the F3 exception list if a branch is added");
 	}
+});
+
+test("protocol PR3-4: unified result variant carries ok and the preserved context fields", () => {
+	const line = protocol.split("\n").find((l) => l.includes(`{ type: "result";`));
+	assert.ok(line, "ServerMessage declares a result variant");
+	for (const field of ["ok: boolean", "error?: string", "kind?:", "taskId?: number", "key?: string", "conversationId?: number", "reauth?: true", "restoreText?: string", "requestId?: string"]) {
+		assert.ok(line.includes(field), "result variant declares " + field);
+	}
+	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) {
+		assert.ok(!protocol.includes(`{ type: "${gone}";`), gone + " variant deleted");
+	}
+	const errorLine = protocol.split("\n").find((l) => l.includes(`{ type: "error";`));
+	assert.equal(errorLine?.trim(), `| { type: "error"; message: string }`, "fan-out error variant is the minimal {type,message} shape");
+});
+
+test("protocol PR3-4: ServerMessage is 32 discriminants with result in and the deleted four out", () => {
+	assert.equal(serverMessageDiscriminants.length, 35 - 4 + 1, "32 = 35 - 4 deleted + result");
+	assert.ok(serverMessageDiscriminants.includes("result") && serverMessageDiscriminants.includes("error"), "result and fan-out error both present");
+	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) assert.ok(!serverMessageDiscriminants.includes(gone), gone + " absent");
 });

@@ -60,7 +60,7 @@ test("app.js imports the header-view helpers and reads the Part B elements once,
 });
 
 test("the view fan-out drives the model chip, context ring and Usage tab beside the stats", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
 	const order = ["showThinking(msg.thinking, msg.model)", "showChatModel(msg.model)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all six header/stats calls are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage follow showChatStats");
@@ -108,7 +108,7 @@ test("showWorking stamps the elapsed timer on the idle->busy edge only and clear
 });
 
 test("conversation change (the view handler) resets the timer; the open handler leaves timer/branch state alone", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
 	assert.ok(view.includes("if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }"), "a view for a new conversation resets the elapsed timer");
 	const reset = segment("function resetWorkingTimer()", "function showWorking(label)");
 	assert.ok(reset.includes("workingSince = null;"), "the reset clears the timer stamp");
@@ -122,7 +122,7 @@ test("conversation change (the view handler) resets the timer; the open handler 
 });
 
 test("the footer Branch tracks the last per-entry-branchable entry and forks to it after the styled dialog", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "push-result")');
+	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
 	const guard = '(e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length';
 	assert.ok(view.includes("for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {"), "the view scans entries backwards for the last branchable one");
 	assert.ok(view.includes(`if (${guard}) { lastBranchEntryId = e.id; break; }`), "the footer guard mirrors the per-entry Branch guard exactly");

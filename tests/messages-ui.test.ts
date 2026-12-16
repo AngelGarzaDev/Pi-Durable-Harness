@@ -45,9 +45,12 @@ test("the generic error handler no longer sprays its message into every form", (
 		assert.ok(!js.includes(`${v}.textContent = msg.message`), `no spray write to ${v}`);
 	}
 	// The toast stays the sink, and the two origin-known branches keep their form write.
-	assert.ok(js.includes('toast(msg.message, "error")'), "the generic error still toasts");
-	assert.ok(js.includes('formStatus(unlockMsg, msg.message, "error")'), "unlock problems still land on the unlock span");
-	assert.ok(js.includes('formStatus(audioUrlMsg, msg.message, "error")'), "a failed audio save still lands on audiomsg2");
+	// PR3-4 flip (same strength): direct failures now arrive as result replies; the generic
+	// branch derives errText (result error / fan-out message) and toasts/routes that.
+	assert.ok(js.includes('const errText = msg.type === "result" ? msg.error : msg.message;'), "the generic branch derives errText from result or fan-out error");
+	assert.ok(js.includes('toast(errText, "error")'), "the generic error still toasts");
+	assert.ok(js.includes('formStatus(unlockMsg, errText, "error")'), "unlock problems still land on the unlock span");
+	assert.ok(js.includes('formStatus(audioUrlMsg, msg.type === "result" ? msg.error : msg.message, "error")'), "a failed audio save still lands on audiomsg2");
 });
 
 // PR1-3: the styled confirm dialog replaces every native dialog; no browser module may call one.
@@ -81,7 +84,7 @@ test("pending form-status texts are tracked and cleared on a generic error", () 
 	assert.ok(formStatusSegment.includes("pendingFormStatusEls.delete(el)"), "a non-pending text untracks its span");
 	assert.ok(js.includes("function clearPendingFormStatuses()"), "the pending-clear helper exists");
 	assert.ok(js.includes('formStatus(el, "")'), "clearing a pending span goes through formStatus");
-	const toastIdx = js.indexOf('toast(msg.message, "error")');
+	const toastIdx = js.indexOf('toast(errText, "error")');
 	const clearCallIdx = js.indexOf("clearPendingFormStatuses();", toastIdx);
 	assert.ok(toastIdx >= 0, "the generic error still toasts");
 	assert.ok(clearCallIdx > toastIdx, "the generic error clears pending form statuses after toasting");
@@ -115,4 +118,23 @@ test("messages-ui PR3-3: builder modules return canonical message types", () => 
 	const push = readFileSync(join(root, "public/push-view.js"), "utf8");
 	assert.ok(ask.includes('{ type: "question.answer"'), "ask-view answers with canonical question.answer");
 	assert.ok(push.includes('{ type: "push.decide"'), "push-view decides with canonical push.decide");
+});
+
+test("messages-ui PR3-4: the result kind branch routes push, answer and api-key failures", () => {
+	assert.ok(js.includes('msg.type === "result" && msg.kind'), "kind branch exists");
+	assert.ok(js.includes('msg.kind === "push" && !msg.ok'), "push routing");
+	assert.ok(js.includes('msg.kind === "answer" && !msg.ok'), "answer routing");
+	assert.ok(js.includes('msg.kind === "api-key" && !msg.ok'), "api-key routing");
+});
+
+test("messages-ui PR3-4: voice error routing accepts result replies (stt/tts/audio/retired)", () => {
+	for (const flag of ["retiredTtsGen !== null && retiredTtsGen === ttsGen", "sttPending", "ttsPending", "ttsLate && !ttsPending", "audioSaving"]) {
+		assert.ok(js.includes(`(msg.type === "result" || msg.type === "error") && ${flag}`), "result accepted for " + flag);
+	}
+});
+
+test("messages-ui PR3-4: deleted result-family consumer types are gone from app.js", () => {
+	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) {
+		assert.ok(!js.includes(`msg.type === "${gone}"`), gone + " has no consumer branch");
+	}
 });

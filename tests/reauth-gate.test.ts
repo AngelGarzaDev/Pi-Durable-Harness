@@ -64,7 +64,7 @@ async function waitFor(messages: Record<string, any>[], type: string): Promise<R
 async function errorFor(app: App, msg: object): Promise<Record<string, any>> {
 	app.messages.length = 0;
 	app.ws.send(JSON.stringify(msg));
-	return waitFor(app.messages, "error");
+	return waitFor(app.messages, "result");
 }
 
 const GATED: object[] = [
@@ -95,7 +95,7 @@ test("each change needs the app token again: refused with reauth:true", async ()
 	for (const msg of GATED) {
 		const err = await errorFor(app, msg);
 		assert.equal(err.reauth, true, (msg as { type: string }).type);
-		assert.match(err.message, /^Enter the app token again to /);
+		assert.match(err.error, /^Enter the app token again to /);
 	}
 });
 
@@ -121,10 +121,10 @@ test("after the token is re-entered, the gated change goes through", async () =>
 test("wrong re-entries are limited: the sixth try in a row is refused without checking the token", async () => {
 	for (let i = 0; i < 5; i++) {
 		const err = await errorFor(limited, { type: "secrets-reauth", token: "wrong-" + i });
-		assert.equal(err.message, "That is not the app token.");
+		assert.equal(err.error, "That is not the app token.");
 	}
 	const locked = await errorFor(limited, { type: "secrets-reauth", token: TOKEN });
-	assert.match(locked.message, /^Too many tries\. Wait \d+ seconds/);
+	assert.match(locked.error, /^Too many tries\. Wait \d+ seconds/);
 	const still = await errorFor(limited, { type: "api-key-create", label: "nope" });
 	assert.equal(still.reauth, true, "the right token is refused while locked, so the lock holds");
 });

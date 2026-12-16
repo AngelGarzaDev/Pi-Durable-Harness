@@ -149,8 +149,8 @@ test("a failing speech server gives a clear message", async () => {
 	ttsFake.statusBody = "{}";
 	try {
 		split.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-		const r = await waitFor(split.messages, "error");
-		assert.equal(r.message, "The speech server answered 500.");
+		const r = await waitFor(split.messages, "result");
+		assert.equal(r.error, "The speech server answered 500.");
 	} finally {
 		ttsFake.status = 200;
 	}
@@ -161,8 +161,8 @@ test("a failing speech server with JSON detail surfaces that detail", async () =
 	ttsFake.statusBody = JSON.stringify({ error: { message: "model exploded" } });
 	try {
 		split.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-		const r = await waitFor(split.messages, "error");
-		assert.equal(r.message, "The speech server answered 500: model exploded");
+		const r = await waitFor(split.messages, "result");
+		assert.equal(r.error, "The speech server answered 500: model exploded");
 	} finally {
 		ttsFake.status = 200;
 		ttsFake.statusBody = "{}";
@@ -173,11 +173,11 @@ test("oversized or missing audio is refused before any request", async () => {
 	ttsFake.seen.length = 0;
 	sttFake.seen.length = 0;
 	split.ws.send(JSON.stringify({ type: "voice-stt", audio: "A".repeat(14.5 * 1024 * 1024) }));
-	const r = await waitFor(split.messages, "error");
-	assert.equal(r.message, "The recording is too large.");
+	const r = await waitFor(split.messages, "result");
+	assert.equal(r.error, "The recording is too large.");
 	split.ws.send(JSON.stringify({ type: "voice-stt", audio: 42 }));
-	const bad = await waitFor(split.messages, "error");
-	assert.equal(bad.message, "No recording was sent.");
+	const bad = await waitFor(split.messages, "result");
+	assert.equal(bad.error, "No recording was sent.");
 	assert.equal(ttsFake.seen.length, 0);
 	assert.equal(sttFake.seen.length, 0);
 });
@@ -203,7 +203,7 @@ test("with every voice address empty, voice is off and each service says so", as
 	assert.equal(v.ttsAvailable, false);
 	assert.equal(v.sttAvailable, false);
 	off.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-	assert.equal((await waitFor(off.messages, "error")).message, "Text-to-speech is not set up (the TTS voice server address is empty).");
+	assert.equal((await waitFor(off.messages, "result")).error, "Text-to-speech is not set up (the TTS voice server address is empty).");
 	off.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
-	assert.equal((await waitFor(off.messages, "error")).message, "Speech-to-text is not set up (the STT voice server address is empty).");
+	assert.equal((await waitFor(off.messages, "result")).error, "Speech-to-text is not set up (the STT voice server address is empty).");
 });

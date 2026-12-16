@@ -16,6 +16,7 @@ import { context } from "../harness.js";
 import { nextVisibleChat, saveHiddenChats } from "../hidden-chats.js";
 import { queuedMessages, queuedSteerNowText } from "../steer.js";
 import { saveWorkspaceConfigs } from "../workspace-config.js";
+import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 
 export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) => {
@@ -25,7 +26,7 @@ export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) =
 	const folder = socket.folderOf(socket.active.id);
 	if (folder) {
 		const refreshed = await ctx.folderRules.refresh(folder);
-		if (refreshed.error) socket.send({ type: "error", message: refreshed.error });
+		if (refreshed.error) sendResult(socket, false, { error: refreshed.error });
 		if (refreshed.changed) await socket.applyChat(socket.active, socket.active.id);
 	}
 	ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content: msg.content, whenBusy }, context));
@@ -45,7 +46,7 @@ export const handleQueuedDelete: WsHandler<"chat.queued-delete"> = async (ctx, s
 	// to that chat, so a stale or foreign id can never withdraw another chat's message. An id that
 	// landed between the card rendering and the click is a quiet no-op: the next view shows the
 	// message in the transcript instead. Removal is server-side only; the watch view drops the card.
-	if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return socket.send({ type: "error", message: "That queued message cannot be deleted." });
+	if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return sendResult(socket, false, { error: "That queued message cannot be deleted." });
 	const open = queuedMessages(socket.currentDocs());
 	if (!open.some((q) => q.id === msg.id)) return;
 	await ctx.harness.abortSubmission(msg.id as unknown as SubmissionId, context, socket.active.id);
@@ -66,7 +67,7 @@ export const handleQueuedSteerNow: WsHandler<"chat.queued-steer-now"> = async (c
 	// losing it. Unlike the submit handler above, there is deliberately
 	// no folder-rules refresh or title side effect here: the payload is an existing queued user
 	// message already admitted to this chat, not new user text typed at the composer.
-	if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return socket.send({ type: "error", message: "That queued message cannot be steered now." });
+	if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return sendResult(socket, false, { error: "That queued message cannot be steered now." });
 	const text = queuedSteerNowText(queuedMessages(socket.currentDocs()), msg.id);
 	if (text === null) return;
 	const result = await ctx.harness.abortSubmission(msg.id as unknown as SubmissionId, context, socket.active.id);
@@ -75,7 +76,7 @@ export const handleQueuedSteerNow: WsHandler<"chat.queued-steer-now"> = async (c
 		ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
 		ctx.explicitStops.clear(socket.active.id);
 	} catch {
-		return socket.send({ type: "error", message: "Steer now could not be sent — your message has been restored in the composer below.", restoreText: text });
+		return sendResult(socket, false, { error: "Steer now could not be sent — your message has been restored in the composer below.", restoreText: text });
 	}
 };
 
@@ -127,16 +128,16 @@ export const handleNew: WsHandler<"chat.new"> = async (ctx, socket, msg) => {
 	const folder = typeof msg.folder === "string" ? msg.folder.trim() : "";
 	if (folder) {
 		const problem = checkFolderName(folder);
-		if (problem) return socket.send({ type: "error", message: problem });
-		if (!(await socket.makeFolder(folder))) return socket.send({ type: "error", message: "Could not create that folder on the runner." });
+		if (problem) return sendResult(socket, false, { error: problem });
+		if (!(await socket.makeFolder(folder))) return sendResult(socket, false, { error: "Could not create that folder on the runner." });
 	}
 	// A folder's AGENTS.md is read before the chat exists, so a refusal leaves no chat behind.
 	// A folder with no AGENTS.md gets one that names the workspace location (an existing file is left alone).
 	if (folder) {
 		// Old workspace text (legacy) moves into AGENTS.md inside refresh, so the autofill only runs without it.
-		if (ctx.folderRules.legacyText(folder) === undefined && !(await socket.ensureAgentsFile(folder))) return socket.send({ type: "error", message: "Could not create AGENTS.md in that folder on the runner." });
+		if (ctx.folderRules.legacyText(folder) === undefined && !(await socket.ensureAgentsFile(folder))) return sendResult(socket, false, { error: "Could not create AGENTS.md in that folder on the runner." });
 		const problem = await socket.refreshFolder(folder);
-		if (problem) return socket.send({ type: "error", message: problem });
+		if (problem) return sendResult(socket, false, { error: problem });
 	}
 	// A new folder starts with no MCP servers on. Existing folders keep their settings.
 	if (folder && !Object.values(ctx.chatFolders).includes(folder) && !ctx.workspaceConfigs[folder]) {
@@ -167,7 +168,7 @@ export const handleNew: WsHandler<"chat.new"> = async (ctx, socket, msg) => {
 
 export const handleOpen: WsHandler<"chat.open"> = async (ctx, socket, msg) => {
 	const conv = await ctx.harness.conversation(msg.conversationId as unknown as ConversationId, context);
-	if (!conv) return socket.send({ type: "error", message: "Chat not found." });
+	if (!conv) return sendResult(socket, false, { error: "Chat not found." });
 	await socket.openChat(conv);
 	socket.send(await socket.chatList());
 };
@@ -176,8 +177,8 @@ export const handleDelete: WsHandler<"chat.delete"> = async (ctx, socket, msg) =
 	// Hides a chat from the sidebar. History stays in storage. The socket moves to another visible chat,
 	// or a new one is created when none is left.
 	const id = String(msg.conversationId);
-	if (!/^\d+$/.test(id)) return socket.send({ type: "error", message: "Chat not found." });
-	if (id === String(ctx.root.id)) return socket.send({ type: "error", message: "The main chat cannot be deleted." });
+	if (!/^\d+$/.test(id)) return sendResult(socket, false, { error: "Chat not found." });
+	if (id === String(ctx.root.id)) return sendResult(socket, false, { error: "The main chat cannot be deleted." });
 	ctx.hiddenChats.add(id);
 	saveHiddenChats(ctx.config.dataDir, ctx.hiddenChats, ctx.backend);
 	// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.

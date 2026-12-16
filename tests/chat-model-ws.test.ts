@@ -92,11 +92,11 @@ test("setting a valid model echoes the effective model with its default, and per
 });
 
 test("an invalid model or provider is refused and nothing is persisted", async () => {
-	const badModel = await ask({ type: "chatmodel", provider: "anthropic", modelId: "no-such-model-xyz" }, "error");
-	assert.equal(badModel.message, "Unknown model.");
+	const badModel = await ask({ type: "chatmodel", provider: "anthropic", modelId: "no-such-model-xyz" }, "result");
+	assert.equal(badModel.error, "Unknown model.");
 	assert.deepEqual(savedChatModels()[rootChatId], CHAT_MODEL, "the saved entry is untouched");
-	const badProvider = await ask({ type: "chatmodel", provider: "bogus", modelId: CHAT_MODEL.modelId }, "error");
-	assert.equal(badProvider.message, "Unknown model.");
+	const badProvider = await ask({ type: "chatmodel", provider: "bogus", modelId: CHAT_MODEL.modelId }, "result");
+	assert.equal(badProvider.error, "Unknown model.");
 	assert.deepEqual(savedChatModels()[rootChatId], CHAT_MODEL, "the saved entry is still untouched");
 });
 

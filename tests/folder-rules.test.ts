@@ -259,8 +259,8 @@ test("a folder with no AGENTS.md gets the autofilled file on a new chat; the dia
 });
 
 test("the rules dialog refuses a folder no chat uses (no AGENTS.md is read for it)", async () => {
-	const reply = await ask({ type: "workspace-agents-get", folder: "neverused" }, "error");
-	assert.match(reply.message, /No chat uses that folder/);
+	const reply = await ask({ type: "workspace-agents-get", folder: "neverused" }, "result");
+	assert.match(reply.error, /No chat uses that folder/);
 });
 
 test("old workspace text is moved into AGENTS.md the first time the folder is used", async () => {

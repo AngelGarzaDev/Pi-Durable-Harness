@@ -567,12 +567,12 @@ test("server steer-now catch returns restoreText with the full text, and app.js 
 	assert.match(segment, /result !== "aborted"/, "settled/not_found stays a silent no-op before the try");
 	assert.match(segment, /Steer now could not be sent — your message has been restored in the composer below\./, "the catch sends the restore message");
 	assert.match(segment, /restoreText: text/, "the catch returns the full server-side text as restoreText");
-	assert.match(segment, /type: "error"/, "the catch sends a plain error message");
+	assert.match(segment, /sendResult\(socket, false, \{ error:/, "the catch sends a plain result message");
 	assert.doesNotMatch(segment, /queuedPreview/, "the truncated client preview is never restored");
 
 	const app = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
 	assert.match(app, /restoredComposerValue/, "app.js imports/uses the merge helper");
-	const errStart = app.indexOf('} else if (msg.type === "error") {');
+	const errStart = app.indexOf('} else if (msg.type === "result" || msg.type === "error") {');
 	assert.ok(errStart >= 0, "the generic error branch exists");
 	const errEnd = app.indexOf('} else if (msg.type === "chat-instructions")', errStart);
 	assert.ok(errEnd > errStart, "the generic error branch ends before chat-instructions");

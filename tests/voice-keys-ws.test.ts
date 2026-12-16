@@ -100,8 +100,8 @@ test("creating a key returns the plain key once, and the list shows no hash", as
 });
 
 test("a blank label is refused and nothing is created", async () => {
-	const reply = await ask({ type: "api-key-create", label: "   " }, "api-key-error");
-	assert.match(reply.message, /label/);
+	const reply = await ask({ type: "api-key-create", label: "   " }, "result");
+	assert.match(reply.error, /label/);
 	const list = await ask({ type: "api-keys-get" }, "api-keys");
 	assert.equal(list.keys.length, 1);
 });
@@ -116,6 +116,6 @@ test("revoking a key removes it and it stops working", async () => {
 });
 
 test("revoking an unknown id is an error", async () => {
-	const reply = await ask({ type: "api-key-revoke", id: "nope" }, "api-key-error");
-	assert.match(reply.message, /No key/);
+	const reply = await ask({ type: "api-key-revoke", id: "nope" }, "result");
+	assert.match(reply.error, /No key/);
 });

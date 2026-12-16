@@ -21,7 +21,7 @@ import { readMcpConfig } from "../mcp-config.js";
 import { loadGrants, saveGrants, withGrant } from "../secret-grants.js";
 import { auditSecret, PROVIDER_SECRET_NAMES } from "../secret-store.js";
 import type { AppContext } from "../app-context.js";
-import { userMessage } from "./errors.js";
+import { sendResult, userMessage } from "./errors.js";
 import type { WsHandler, WsSession } from "./session.js";
 
 export const handleSecretsList: WsHandler<"secrets.list"> = async (ctx, socket, msg) => {
@@ -31,11 +31,11 @@ export const handleSecretsList: WsHandler<"secrets.list"> = async (ctx, socket, 
 export const handleSecretsReauth: WsHandler<"secrets.reauth"> = async (ctx, socket, msg) => {
 	// Same per-address limit as the login form, so the app token cannot be guessed over the socket.
 	const wait = socket.limitReauth();
-	if (wait > 0) return socket.send({ type: "error", message: `Too many tries. Wait ${wait} seconds and try again.` });
+	if (wait > 0) return sendResult(socket, false, { error: `Too many tries. Wait ${wait} seconds and try again.` });
 	const given = typeof msg.token === "string" ? msg.token.trim() : "";
 	if (!tokenMatches(given, ctx.accessToken)) {
 		auditSecret(ctx.config.dataDir, { action: "reauth", outcome: "refused" });
-		return socket.send({ type: "error", message: "That is not the app token." });
+		return sendResult(socket, false, { error: "That is not the app token." });
 	}
 	socket.markReauthed();
 	socket.succeededReauth();
@@ -45,18 +45,18 @@ export const handleSecretsReauth: WsHandler<"secrets.reauth"> = async (ctx, sock
 
 async function handleSecretsSetRemove(ctx: AppContext, socket: WsSession, msg: Parameters<WsHandler<"secrets.set">>[2] | Parameters<WsHandler<"secrets.remove">>[2]): Promise<void> {
 	const name = typeof msg.name === "string" ? msg.name : "";
-	if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return socket.send({ type: "error", message: "A provider key is changed in its provider key section, not here." });
+	if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return sendResult(socket, false, { error: "A provider key is changed in its provider key section, not here." });
 	if (!socket.reauthed()) {
 		auditSecret(ctx.config.dataDir, { action: msg.type === "secrets.set" ? "set" : "remove", name, outcome: "refused", detail: "not re-authenticated" });
-		return socket.send({ type: "error", message: "Enter the app token again to change secrets." });
+		return sendResult(socket, false, { error: "Enter the app token again to change secrets." });
 	}
 	try {
 		if (msg.type === "secrets.set") ctx.secretStore.set(name, typeof msg.value === "string" ? msg.value : "");
-		else if (!ctx.secretStore.remove(name)) return socket.send({ type: "error", message: "No secret with that name." });
+		else if (!ctx.secretStore.remove(name)) return sendResult(socket, false, { error: "No secret with that name." });
 		auditSecret(ctx.config.dataDir, { action: msg.type === "secrets.set" ? "set" : "remove", name, outcome: "ok" });
 	} catch (error) {
 		auditSecret(ctx.config.dataDir, { action: msg.type === "secrets.set" ? "set" : "remove", name, outcome: "refused", detail: error instanceof Error ? error.message : "error" });
-		return socket.send({ type: "error", message: error instanceof Error ? error.message : "Could not save the secret." });
+		return sendResult(socket, false, { error: error instanceof Error ? error.message : "Could not save the secret." });
 	}
 	socket.send(socket.secretsReply());
 }
@@ -70,18 +70,18 @@ export const handleSecretGrant: WsHandler<"secrets.grant"> = async (ctx, socket,
 	const name = typeof msg.name === "string" ? msg.name : "";
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	const on = msg.on === true;
-	if (name !== GITHUB_TOKEN_SECRET) return socket.send({ type: "error", message: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
-	if (on && !ctx.secretStore.list().some((x) => x.name === name)) return socket.send({ type: "error", message: `Save ${name} in Secrets before granting it to a folder.` });
+	if (name !== GITHUB_TOKEN_SECRET) return sendResult(socket, false, { error: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
+	if (on && !ctx.secretStore.list().some((x) => x.name === name)) return sendResult(socket, false, { error: `Save ${name} in Secrets before granting it to a folder.` });
 	if (!socket.reauthed()) {
 		auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
-		return socket.send({ type: "error", message: "Enter the app token again to change secrets." });
+		return sendResult(socket, false, { error: "Enter the app token again to change secrets." });
 	}
 	if (folder === "") {
 		auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "workspace-root grant refused" });
-		return socket.send({ type: "error", message: "Secrets are granted per folder; there is no workspace-wide grant." });
+		return sendResult(socket, false, { error: "Secrets are granted per folder; there is no workspace-wide grant." });
 	}
 	const problem = checkFolderName(folder);
-	if (problem) return socket.send({ type: "error", message: problem });
+	if (problem) return sendResult(socket, false, { error: problem });
 	saveGrants(ctx.config.dataDir, withGrant(loadGrants(ctx.config.dataDir), folder, name, on));
 	auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: `folder ${folder}` });
 	socket.send(socket.secretsReply());
@@ -93,7 +93,7 @@ export const handlePortalStatus: WsHandler<"portal.status"> = async (ctx, socket
 };
 
 async function handlePortalChange(ctx: AppContext, socket: WsSession, msg: Parameters<WsHandler<"portal.keygen">>[2] | Parameters<WsHandler<"portal.host-add">>[2] | Parameters<WsHandler<"portal.host-remove">>[2]): Promise<void> {
-	if (!socket.reauthed()) return socket.send({ type: "error", message: "Enter the app token again to change remote access." });
+	if (!socket.reauthed()) return sendResult(socket, false, { error: "Enter the app token again to change remote access." });
 	try {
 		if (msg.type === "portal.keygen") {
 			const made = await ctx.portalStore.keygen(msg.replace === true);
@@ -102,15 +102,15 @@ async function handlePortalChange(ctx: AppContext, socket: WsSession, msg: Param
 		else if (msg.type === "portal.host-add") {
 			const added = await ctx.portalStore.addHost({ scanId: String(msg.scanId ?? ""), name: String(msg.name ?? ""), user: String(msg.user ?? ""), confirmFingerprint: String(msg.confirmFingerprint ?? "") });
 			socket.auditPortal(ctx.config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
-			if (added.warning) socket.send({ type: "error", message: `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.` });
+			if (added.warning) sendResult(socket, false, { error: `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.` });
 		} else {
 			const removed = await ctx.portalStore.removeHost(String(msg.name ?? ""));
 			socket.auditPortal(ctx.config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
-			if (removed.warning) socket.send({ type: "error", message: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
+			if (removed.warning) sendResult(socket, false, { error: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
 		}
 		await ctx.mcp.refreshHosts();
 	} catch (error) {
-		return socket.send({ type: "error", message: userMessage(error) });
+		return sendResult(socket, false, { error: userMessage(error) });
 	}
 	socket.send(await socket.portalReply(socket.reauthed()));
 }
@@ -127,7 +127,7 @@ export const handlePortalScan: WsHandler<"portal.scan"> = async (ctx, socket, ms
 		const scan = await ctx.portalStore.scan(String(msg.host ?? ""), msg.port === undefined ? 22 : Number(msg.port));
 		socket.send({ type: "portal-scan", ...scan });
 	} catch (error) {
-		socket.send({ type: "error", message: userMessage(error) });
+		sendResult(socket, false, { error: userMessage(error) });
 	}
 };
 
@@ -156,7 +156,7 @@ async function handleMcpChange(ctx: AppContext, socket: WsSession, msg: Paramete
 		else problem = await ctx.mcp.add(name, msg.config, true);
 	} else if (msg.type === "mcp.remove") problem = await ctx.mcp.remove(name);
 	else problem = await ctx.mcp.reconnect(name);
-	if (problem) return socket.send({ type: "error", message: problem });
+	if (problem) return sendResult(socket, false, { error: problem });
 	socket.send(socket.mcpReply());
 }
 

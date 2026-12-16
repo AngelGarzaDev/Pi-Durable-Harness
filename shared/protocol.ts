@@ -134,7 +134,8 @@ export type ViewMessage = {
 
 export type ServerMessage =
 	| ViewMessage
-	| { type: "error"; message: string; reauth?: true; restoreText?: string; requestId?: string }
+	| { type: "error"; message: string }
+	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
 	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; ttsUrl: string; sttUrl: string; ttsEmotion: string; version: string; gitSha: string }
 	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; mainId: number; attention: unknown }
@@ -145,7 +146,6 @@ export type ServerMessage =
 	| { type: "chat-instructions"; conversationId: number; instructions: string }
 	| { type: "api-keys"; keys: { id: string; label: string; createdAt: string }[] }
 	| { type: "api-key-created"; key: string; record: { id: string; label: string; createdAt: string } }
-	| { type: "api-key-error"; message: string }
 	| { type: "folder-deleted"; folder: string }
 	| { type: "folder-renamed"; folder: string; newFolder: string }
 	| { type: "review"; conversationId: number; on: boolean; reviewerModel?: string; reviewerProvider?: string }
@@ -154,9 +154,6 @@ export type ServerMessage =
 	| { type: "chatmodel"; conversationId: number; model: { provider: string; modelId: string; default: { provider: string; modelId: string } } }
 	| { type: "thinking"; conversationId: number; level: string | null; global: string }
 	| { type: "keepgoing"; conversationId: number; on: boolean; maxContinues?: number }
-	| { type: "answer-result"; ok: boolean; taskId: number; key: string; error?: string; requestId?: string }
-	| { type: "delegate-cancel-result"; ok: boolean; conversationId: number; requestId?: string }
-	| { type: "push-result"; ok: boolean; taskId: number; key: string; error?: string; approve?: boolean; allowAlways?: boolean; requestId?: string }
 	| { type: "push-allow"; conversationId: string; on: boolean }
 	| { type: "build"; id: string }
 	| { type: "auth"; anthropic: unknown; providers: Record<string, unknown> }

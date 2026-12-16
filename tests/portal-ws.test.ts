@@ -71,8 +71,8 @@ test("portal-status shows the empty local store (no key, no hosts) and no secret
 });
 
 test("keygen needs the app token again; nothing is created", async () => {
-	const reply = await ask({ type: "portal-keygen" }, "error");
-	assert.match(reply.message, /Enter the app token again/);
+	const reply = await ask({ type: "portal-keygen" }, "result");
+	assert.match(reply.error, /Enter the app token again/);
 	const status = await ask({ type: "portal-status" }, "portal");
 	assert.equal(status.keyPresent, false);
 });
@@ -97,12 +97,12 @@ test("testing an unknown host fails readably", async () => {
 });
 
 test("a host-remove for an unknown host is refused with a readable message", async () => {
-	const reply = await ask({ type: "portal-host-remove", name: "ghost" }, "error");
-	assert.match(reply.message, /No host named "ghost"/);
+	const reply = await ask({ type: "portal-host-remove", name: "ghost" }, "result");
+	assert.match(reply.error, /No host named "ghost"/);
 });
 
 test("a scan of an invalid host fails with a readable message, not a generic error", async () => {
-	const reply = await ask({ type: "portal-scan", host: "-oProxyCommand=evil", port: 22 }, "error");
-	assert.match(reply.message, /Enter a hostname or IP address/);
-	assert.doesNotMatch(reply.message, /Something went wrong/);
+	const reply = await ask({ type: "portal-scan", host: "-oProxyCommand=evil", port: 22 }, "result");
+	assert.match(reply.error, /Enter a hostname or IP address/);
+	assert.doesNotMatch(reply.error, /Something went wrong/);
 });

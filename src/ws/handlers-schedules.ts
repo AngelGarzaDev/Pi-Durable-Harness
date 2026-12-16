@@ -8,6 +8,7 @@ import type { ConversationId } from "@earendil-works/pi-durable";
 import { titleFrom } from "../chats.js";
 import { context } from "../harness.js";
 import { checkTiming, makeSchedule, newScheduleId, nextRunAfter, saveSchedules } from "../schedule.js";
+import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 
 export const handleSchedules: WsHandler<"schedule.list"> = async (ctx, socket, msg) => {
@@ -16,12 +17,12 @@ export const handleSchedules: WsHandler<"schedule.list"> = async (ctx, socket, m
 
 export const handleScheduleAdd: WsHandler<"schedule.add"> = async (ctx, socket, msg) => {
 	const content = typeof msg.content === "string" ? msg.content.trim() : "";
-	if (!content) return socket.send({ type: "error", message: "Schedule prompt must not be empty." });
+	if (!content) return sendResult(socket, false, { error: "Schedule prompt must not be empty." });
 	const problem = msg.timing ? checkTiming(msg.timing) : "Schedule timing is missing.";
-	if (problem) return socket.send({ type: "error", message: problem });
+	if (problem) return sendResult(socket, false, { error: problem });
 	const chatId = msg.chatId !== undefined ? String(msg.chatId) : String(socket.active.id);
 	const conv = await ctx.harness.conversation(chatId as unknown as ConversationId, context);
-	if (!conv) return socket.send({ type: "error", message: "Chat not found." });
+	if (!conv) return sendResult(socket, false, { error: "Chat not found." });
 	const now = Date.now();
 	const rec = makeSchedule({ id: newScheduleId(now), title: typeof msg.title === "string" && msg.title.trim() ? msg.title.trim().slice(0, 80) : titleFrom(content), chatId, content, timing: msg.timing }, now);
 	ctx.schedules.push(rec);
@@ -37,7 +38,7 @@ export const handleScheduleDelete: WsHandler<"schedule.delete"> = async (ctx, so
 
 export const handleScheduleToggle: WsHandler<"schedule.toggle"> = async (ctx, socket, msg) => {
 	const rec = ctx.schedules.find((r) => r.id === msg.id);
-	if (!rec) return socket.send({ type: "error", message: "Schedule not found." });
+	if (!rec) return sendResult(socket, false, { error: "Schedule not found." });
 	rec.paused = !rec.paused;
 	// Resuming skips stale occurrences: the next run is the first one after now.
 	if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
@@ -47,7 +48,7 @@ export const handleScheduleToggle: WsHandler<"schedule.toggle"> = async (ctx, so
 
 export const handleScheduleRun: WsHandler<"schedule.run"> = async (ctx, socket, msg) => {
 	const rec = ctx.schedules.find((r) => r.id === msg.id);
-	if (!rec) return socket.send({ type: "error", message: "Schedule not found." });
+	if (!rec) return sendResult(socket, false, { error: "Schedule not found." });
 	rec.lastOutcome = await socket.submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
 	rec.lastRunAt = Date.now();
 	saveSchedules(ctx.config.dataDir, ctx.schedules);

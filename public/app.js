@@ -1955,18 +1955,19 @@ function handleMessage(e) {
 		renderQueued(lastQueued);
 		renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 		renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? []);
-	} else if (msg.type === "push-result") {
-		if (!msg.ok) {
+	} else if (msg.type === "result" && msg.kind) {
+		// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
+		// routing; delegate-cancel results still have no consumer branch (settled by
+		// requestId at the head of handleMessage, exactly as before).
+		if (msg.kind === "push" && !msg.ok) {
 			decided.delete(msg.key);
 			toast(msg.error, "error");
 			renderPushes(lastPushes);
-		}
-	} else if (msg.type === "answer-result") {
-		if (!msg.ok) {
+		} else if (msg.kind === "answer" && !msg.ok) {
 			answered.delete(msg.key);
 			toast(msg.error, "error");
 			renderQuestions(lastQuestions);
-		}
+		} else if (msg.kind === "api-key" && !msg.ok) formStatus(voiceMsg, msg.error, "error");
 	} else if (msg.type === "review") {
 		showReview(msg);
 		formStatus(settingsMsg, msg.on ? "Review is on for this chat." : "Review is off for this chat.", "ok");
@@ -2113,11 +2114,11 @@ function handleMessage(e) {
 				handleSpeechAudio(msg.audio);
 			}
 		}
-	} else if (msg.type === "error" && retiredTtsGen !== null && retiredTtsGen === ttsGen) {
+	} else if ((msg.type === "result" || msg.type === "error") && retiredTtsGen !== null && retiredTtsGen === ttsGen) {
 		// A retired outstanding request errored: consume it quietly BEFORE the sttPending branch —
 		// no exit, no message overwrite, and never clear a new turn's STT wait.
 		consumeRetiredSpeech();
-	} else if (msg.type === "error" && sttPending) {
+	} else if ((msg.type === "result" || msg.type === "error") && sttPending) {
 		sttPending = false;
 		finishVoiceWait();
 		invalidateSpeechSequence();
@@ -2126,18 +2127,18 @@ function handleMessage(e) {
 		pendingSpeechTag = "";
 		ttsLate = false;
 		retiredTtsGen = null;
-		setVoiceMsg(msg.message);
+		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
 		if (convoOn) exitConversation();
-	} else if (msg.type === "error" && ttsPending) {
+	} else if ((msg.type === "result" || msg.type === "error") && ttsPending) {
 		finishVoiceWait();
 		invalidateSpeechSequence();
 		deadSpeechChunks = null;
 		pendingText = null;
 		pendingSpeechTag = "";
 		ttsLate = false;
-		setVoiceMsg(msg.message);
+		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
 		if (convoOn) exitConversation();
-	} else if (msg.type === "error" && ttsLate && !ttsPending) {
+	} else if ((msg.type === "result" || msg.type === "error") && ttsLate && !ttsPending) {
 		// The watchdog already told the user it took too long; a late error for that request is
 		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
 		ttsLate = false;
@@ -2146,11 +2147,13 @@ function handleMessage(e) {
 		retiredTtsGen = null;
 		deadSpeechChunks = null;
 		if (convoOn) exitConversation();
-	} else if (msg.type === "error" && audioSaving) {
+	} else if ((msg.type === "result" || msg.type === "error") && audioSaving) {
 		audioSaving = false;
-		formStatus(audioUrlMsg, msg.message, "error");
-	} else if (msg.type === "error") {
-		toast(msg.message, "error");
+		formStatus(audioUrlMsg, msg.type === "result" ? msg.error : msg.message, "error");
+	} else if (msg.type === "result" || msg.type === "error") {
+		// Arch F PR3-4: direct failures are result replies; fan-out errors still arrive as error.
+		const errText = msg.type === "result" ? msg.error : msg.message;
+		if (errText) toast(errText, "error");
 		clearPendingFormStatuses();
 		// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
 		// in the composer above anything typed since, and focus it so the user can resend it at once.
@@ -2160,15 +2163,15 @@ function handleMessage(e) {
 			input.focus();
 		}
 		// Unlock problems belong to the unlock bar only; other errors are shown by the toast above (a generic error carries no owning form).
-		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(msg.message);
+		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(errText ?? "");
 		if (unlockProblem) {
-			formStatus(unlockMsg, msg.message, "error");
+			formStatus(unlockMsg, errText, "error");
 			if (msg.reauth) {
 				unlockBar.hidden = false;
 				unlockChip.setAttribute("aria-expanded", "true");
 				// The window closed (or was never open): show the lock, and say so where the user is looking.
 				setUnlockLeft(0);
-				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.", "transient");
+				if (!globalDlg.open) showNotice(errText + " Open Settings to unlock.", "transient");
 			}
 		}
 	} else if (msg.type === "chat-instructions") {
@@ -2209,7 +2212,7 @@ function handleMessage(e) {
 		voiceNew.hidden = false;
 		voiceLabel.value = "";
 		formStatus(voiceMsg, "Key created.", "ok");
-	} else if (msg.type === "api-key-error") formStatus(voiceMsg, msg.message, "error");
+	}
 }
 
 const input = document.getElementById("msg");

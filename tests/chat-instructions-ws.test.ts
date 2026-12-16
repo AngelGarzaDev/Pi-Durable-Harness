@@ -79,8 +79,8 @@ test("saving instructions for the open chat is acknowledged and stored", async (
 });
 
 test("text over the limit is refused and nothing is saved", async () => {
-	const reply = await ask({ type: "chat-instructions", text: "x".repeat(8001) }, "error");
-	assert.match(reply.message, /longer than 8000/);
+	const reply = await ask({ type: "chat-instructions", text: "x".repeat(8001) }, "result");
+	assert.match(reply.error, /longer than 8000/);
 	assert.deepEqual(Object.values(savedInstructions()), ["Answer in French."]);
 });
 
