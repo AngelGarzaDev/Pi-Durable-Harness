@@ -2264,3 +2264,4 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - Friction: prompt said checkout at /workspace/durable-web-b but repo is nested Pi-Durable-Harness/ (outer AGENTS.md only); a parallel-bash branch checkout raced and failed silently, delegates saw the old branch — re-checked out agent/b-readme-rework carrying the claim diff via stash.
 
 - agent_b README rework MERGED PR #450 (merge 42c516d1c62576b729b9891d843fac2d450fc88d, pinned head b5b84f2, CI test+compose-config success). Closeout docs on agent/b-readme-closeout.
+- agent_c (2026-12-16) BC description audit MERGED PR #452 (merge 4fbb002, pinned head 7bffeb1; CI test + compose-config success). Merge needed one retry (GitHub mergeable_state was "unknown" while computing clean, then merged at the same pinned sha).
