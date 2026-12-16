@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeJsonAtomic } from "./json-file.js";
+import type { ScheduleTiming } from "../shared/protocol.js";
 
 // Scheduled and recurring agent events (PLAN SE1).
 //
@@ -12,12 +13,9 @@ import { writeJsonAtomic } from "./json-file.js";
 // into a chat. All next-run maths here is pure and clock-injectable so it
 // can be unit-tested with a fake clock.
 
-// A schedule fires with one of these timings. v1 kinds: every / daily /
-// weekly; full cron expressions are deferred (PLAN SE1).
-export type ScheduleTiming =
-	| { kind: "every"; everySeconds: number }
-	| { kind: "daily"; time: string; timeZone: string }
-	| { kind: "weekly"; time: string; timeZone: string; weekdays: number[] }; // weekdays: 1=Mon..7=Sun
+// ScheduleTiming is defined once in shared/protocol.ts (its schedule-add variant carries it);
+// re-exported here so existing importers keep working (src/confine.ts precedent).
+export type { ScheduleTiming };
 
 export type ScheduleRecord = {
 	id: string;

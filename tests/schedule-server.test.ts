@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const server = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/server.ts"), "utf8");
+// F1 flip: the ClientMessage union moved verbatim to shared/protocol.ts (build variant excluded to F2 ServerMessage), so union pins read that file; handler/wiring pins below stay on src/server.ts.
+const protocol = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../shared/protocol.ts"), "utf8");
 
 test("the server loads schedules and runs a 30s tick, with an early first tick after start", () => {
 	assert.match(server, /loadSchedules\(config\.dataDir\)/);
@@ -23,7 +25,7 @@ test("a fire submits into the schedule's chat as followUp with a per-occurrence 
 });
 
 test("CRUD messages: list, add (validated, targets a chat), delete, pause/resume, run now", () => {
-	for (const t of ["schedules", "schedule-add", "schedule-delete", "schedule-toggle", "schedule-run"]) assert.ok(server.includes(`type: "${t}"`), `missing ${t}`);
+	for (const t of ["schedules", "schedule-add", "schedule-delete", "schedule-toggle", "schedule-run"]) assert.ok(protocol.includes(`type: "${t}"`), `missing ${t}`);
 	assert.match(server, /checkTiming\(msg\.timing\)/);
 	assert.match(server, /makeSchedule\(\{/);
 	assert.match(server, /rec\.nextRunAt = nextRunAfter\(rec\.timing, rec\.createdAt, Date\.now\(\)\)/);

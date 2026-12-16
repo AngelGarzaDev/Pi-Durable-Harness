@@ -115,7 +115,9 @@ test("Card 4F: the Cancel button and delegateCounts are wired end to end (static
 	assert.match(app, /renderSubagents\(msg\.subagents \?\? \[\], msg\.delegateCounts\)/, "the view handler passes delegateCounts to the strip");
 	assert.match(app, /subagentCountsText\(counts\)/, "the counts line uses the pure helper");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
-	assert.match(server, /type: "delegate-cancel"/, "the server accepts delegate-cancel");
+	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
+	const protocol = readFileSync(join(root, "shared", "protocol.ts"), "utf8");
+	assert.match(protocol, /type: "delegate-cancel"/, "the WS union carries delegate-cancel");
 	assert.match(server, /delegateCounts: delegateCounts\(\)/, "every view payload carries delegateCounts");
 	assert.match(server, /DelegateCancelledSignal, foregroundCancelKey\(row\.taskId\)/, "foreground rows are signalled on their tool task");
 });

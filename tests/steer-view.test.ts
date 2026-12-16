@@ -184,6 +184,8 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	assert.match(html, /id="queued"/, "the queued container exists above the composer");
 	assert.match(css, /\.queued-card/, "queued card CSS exists");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
+	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
+	const protocol = readFileSync(join(root, "shared", "protocol.ts"), "utf8");
 	assert.match(server, /queued: queuedMessages\(/, "the server sends server-derived queued items on view");
 	assert.match(server, /"steer-view\.js"/, "steer-view.js is in PUBLIC_FILES so the browser import does not 404");
 	// Deleting a queued message: the card's Delete button sends queued-delete, and the server withdraws
@@ -191,7 +193,7 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	assert.match(app, /queuedDeleteMessage\(card\.id\)/, "renderQueued builds the delete message from the card's submission id");
 	assert.match(app, /queued-delete/, "the Delete button uses the queued-delete class");
 	assert.match(app, /Delete this queued message/, "the Delete button is labelled for assistive tech");
-	assert.match(server, /type: "queued-delete"/, "the WS union carries queued-delete");
+	assert.match(protocol, /type: "queued-delete"/, "the WS union carries queued-delete");
 	assert.match(server, /abortSubmission\(msg\.id as unknown as SubmissionId, context, active\.id\)/, "the server withdraws the submission scoped to the open chat");
 	assert.match(server, /q\.id === msg\.id/, "only a still-queued id of the open chat is deleted");
 	assert.match(css, /\.btn-sm \{/, "queued delete button is sized by the shared .btn-sm rule (queued-trio rule deleted in PR8-1)");
