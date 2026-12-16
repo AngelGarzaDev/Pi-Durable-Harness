@@ -32,7 +32,7 @@ export function bcStandingPrompt(config?: ProtectionConfig): string {
 		"When context fills, compress finished ranges with ONE compress call holding several blocks: each block is a header line 'm00001–m00120 topic' followed by that range's summary as one plain string.",
 		"Summaries must be self-contained: preserve decisions, user instructions (quote key wording verbatim), file paths, ids, error strings, and open threads; say what was done and what remains. Do not merely mention that a topic came up.",
 		"Use only refs in the valid range (acp_status shows it; messages may carry <acp ref=\"...\"/> tags). Never invent or extrapolate refs.",
-		`A range must not START at a tool-result ref and must not END at a tool-call ref whose result follows. ${protectedText} Protected entries inside a range are carved out automatically, and re-submitting an already-folded range with the same summary is a safe no-op (a changed summary refolds it).`,
+		`A range must not START at a tool-result ref and must not END at a tool-call ref whose result follows. ${protectedText} Protected entries inside a range are carved out automatically, and re-submitting an already-folded range with the same summary is a safe no-op (a changed summary refolds it); a failed compress exchange is foldable.`,
 		"Use decompress to restore exact earlier wording and search_context to find folded material (originals stay in the transcript). Prefer one well-planned compress call over many retries.",
 	].join("\n");
 }

@@ -566,7 +566,7 @@ function parseLineEntry(
     // stray note line about an already-folded range, and a block rewrite
     // written as refs — so the model fixes the entry instead of resending it
     // verbatim (each resend was a full failed round-trip).
-    return { reason: "line entry: missing summary (every entry needs refs THEN its summary text — on the line after the refs header, or after the refs on the header line itself; a note about an already-folded range does not belong in the batch — drop it; to rewrite an existing block use a bN..bM block-id header entry)" };
+    return { reason: "line entry: missing summary (every entry needs refs THEN its summary text — on the line after the refs header, or after the refs on the header line itself; a note about an already-folded range does not belong in the batch — drop it; to redo an already-folded range, include the whole fold in a ref range with a new summary)" };
   const explicitTopic = salvagedSameLine ? "" : head.slice(afterRefs).trim();
   const range: CompressRangeSpec = {
     startRef,

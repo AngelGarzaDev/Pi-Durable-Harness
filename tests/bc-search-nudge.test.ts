@@ -234,4 +234,5 @@ test("P0b: the extension installs a standing billion-context section", async () 
 	const text = await ext.sections[0].render({ conversationId: 1, agent: { tools: [] }, shown: {}, read: undefined }, undefined);
 	assert.match(text, /compress finished ranges/);
 	assert.match(text, /Never invent or extrapolate refs/);
+	assert.match(text, /failed compress exchange is foldable/, "standing section states the failed-compress exception");
 });

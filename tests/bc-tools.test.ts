@@ -10,7 +10,23 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
-import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, activeFolds, statusOf } from "../src/extensions/billion-context/tools.ts";
+import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, acpStatusTool, activeFolds, compressTool, statusOf } from "../src/extensions/billion-context/tools.ts";
+
+test("tool descriptions carry the current semantics (carve/failed/snap, status fields)", () => {
+	// PR437 CA2 carve + PR441 P0a snap/P1b config: the compress description must not imply a
+	// protected-containing range is refused, and must disclose the failed-compress exception.
+	const d = compressTool.description;
+	assert.ok(d.includes("carved out and stay visible"), "compress description states the CA2 carve");
+	assert.ok(d.includes("failed compress exchange is foldable"), "compress description states the failed-compress exception");
+	assert.ok(d.includes("an end ref past the newest ref snaps to it"), "compress description states P0a end-snapping");
+	assert.ok(d.includes("A boundary error names the exact ref"), "compress description qualifies which errors name a ref");
+	assert.equal(d.includes("A rejected block's error names"), false, "compress description no longer overclaims for non-boundary errors");
+	assert.equal(d.includes("an out-of-range call returns it"), false, "compress description no longer claims phantom ends error (they snap)");
+	const sd = acpStatusTool.description;
+	assert.ok(sd.includes("suggested next fold"), "acp_status description lists the P1a suggested-fold field");
+	assert.ok(sd.includes("first unfolded ref outside fold spans"), "acp_status description matches its output label");
+	assert.ok(sd.includes("protected-ref and rule counts"), "acp_status description lists protected/rule counts");
+});
 
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-tools-"));
@@ -110,7 +126,7 @@ test("decompress restores a folded range, and acp_status reports folds", async (
 	assert.ok(h.seen.some((s) => s.includes("Active folds: 1")), "acp_status reports the fold");
 	// BC13: status also carries the fold-boundary anchors/rule (2026-12-10 bug: acp_status gave
 	// no way to construct a valid range).
-	assert.ok(h.seen.some((s) => s.includes("First unfolded ref:")), "acp_status names the first unfolded ref");
+	assert.ok(h.seen.some((s) => s.includes("First unfolded ref outside fold spans:")), "acp_status names the first unfolded ref outside fold spans (carved gaps inside a span are visible but not the frontier)");
 	assert.ok(h.seen.some((s) => s.includes("must not start at a tool-result ref")), "acp_status documents the boundary rule");
 	await h.send("FOURTH-QUESTION-TEXT");
 	const last = h.seen.at(-1)!;

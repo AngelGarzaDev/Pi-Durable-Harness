@@ -10,8 +10,8 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { planFold, protectedRefs } from "../src/extensions/billion-context/folds.ts";
-import { ACP_RULE_TOOL_NAME, ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME } from "../src/extensions/billion-context/tools.ts";
+import { foldSpanKeptCount, planFold, protectedRefs } from "../src/extensions/billion-context/folds.ts";
+import { ACP_RULE_TOOL_NAME, ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME } from "../src/extensions/billion-context/tools.ts";
 import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 type Msg = Record<string, unknown>;
@@ -39,7 +39,32 @@ test("CA2: a protected compress pair inside a range is carved out; the rest fold
 			[1, 4],
 			"protected entries get no edit and stay visible verbatim",
 		);
+		const summaryText = (plan.draft.edits?.find((e) => e.action === "replace")?.messages?.[0] as { content?: { text?: string }[] })?.content?.[0]?.text ?? "";
+		assert.ok(summaryText.includes("(2 entries; 2 kept entries inside the span)"), `fold suffix discloses the carved gap: ${summaryText}`);
 	}
+});
+
+test("foldSpanKeptCount: contiguous/single/unparseable spans keep 0, middle gaps count", () => {
+	assert.equal(foldSpanKeptCount([]), 0);
+	assert.equal(foldSpanKeptCount(["m00001"]), 0);
+	assert.equal(foldSpanKeptCount(["m00001", "m00002", "m00003"]), 0);
+	assert.equal(foldSpanKeptCount(["m00001", "m00004"]), 2);
+	assert.equal(foldSpanKeptCount(["nope", "m00004"]), 0, "unparseable refs do not guess");
+	assert.equal(foldSpanKeptCount(["m00004", "m00001"]), 0, "reversed refs clamp to 0, never negative");
+});
+
+test("CA2: a range kept only by pair closure refuses with the generic all-kept error (no protected ref to name)", () => {
+	// Burst entry holds an unprotected bash call plus a user message; its bash result sits just
+	// outside the range, so pair closure keeps the burst entry (folding it would orphan the result)
+	// even though nothing in the range is itself protected — the generic error branch.
+	const burstLone = entry(2, [
+		{ role: "assistant", content: [{ type: "toolCall", id: "b1", name: "bash", arguments: {} }], timestamp: 0 },
+		{ role: "user", content: "x", timestamp: 0 },
+	]);
+	const entries = [user(1), burstLone, result(3, "b1", "bash", false)];
+	const plan = planFold(entries, "m00002", "m00002", "s");
+	assert.equal(plan.ok, false);
+	if (!plan.ok) assert.match(plan.error, /every entry is protected, paired with a visible or protected entry, or sandwiched between a kept tool pair/);
 });
 
 test("a failed (isError) compress exchange is foldable", () => {
@@ -405,6 +430,27 @@ test("faux: a failed compress exchange can be folded by a later compress", async
 	const last = h.seen.at(-1)!.join("\n");
 	assert.ok(last.includes('"text":"SUMMARY-ALL'), "the new summary replaces the range in the request");
 	assert.equal(last.includes("FIRST-QUESTION-TEXT"), false, "folded originals are gone from the request");
+});
+
+test("faux: compress/decompress span lines disclose carved entries inside the span", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE" }, "c1"),
+		h.say("compressed"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00003–m00006 around the protected pair\nSUMMARY-AROUND" }, "c2"),
+		h.say("second attempt done"),
+		h.tool(DECOMPRESS_TOOL_NAME, { ref: "m00003" }, "d1"),
+		h.say("restored"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	await h.send("THIRD-QUESTION-TEXT");
+	let t = await h.transcript();
+	assert.ok(t.includes("folded m00003–m00006 (2 entries; 2 kept entries inside the span)"), `compress result line discloses the carve: ${t.slice(t.indexOf("folded m00003"), t.indexOf("folded m00003") + 140)}`);
+	await h.send("FOURTH-QUESTION-TEXT");
+	t = await h.transcript();
+	assert.ok(t.includes("Restored m00003–m00006 (2 entries; 2 kept entries inside the span)"), `decompress result line discloses the carve: ${t.slice(t.indexOf("Restored m00003"), t.indexOf("Restored m00003") + 140)}`);
 });
 
 test("faux: acp_status reports protected-ref and rule counts", async () => {
