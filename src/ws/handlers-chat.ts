@@ -166,6 +166,14 @@ export const handleNew: WsHandler<"chat.new"> = async (ctx, socket, msg) => {
 	socket.send(await socket.chatList());
 };
 
+// Arch E2: the client hit a gap in the view-patch sequence (missed/skipped patch) and asks
+// for a full resync of the chat open on its socket. The full rebuild + baseline reset live
+// in the server connection closure (session.resyncView owns buildViewPayload and the watch
+// entry), so this handler is only the route.
+export const handleResync: WsHandler<"chat.resync"> = async (_ctx, socket) => {
+	socket.resyncView();
+};
+
 export const handleOpen: WsHandler<"chat.open"> = async (ctx, socket, msg) => {
 	const conv = await ctx.harness.conversation(msg.conversationId as unknown as ConversationId, context);
 	if (!conv) return sendResult(socket, false, { error: "Chat not found." });

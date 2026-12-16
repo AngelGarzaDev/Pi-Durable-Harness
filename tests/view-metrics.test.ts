@@ -85,7 +85,7 @@ test("wiring: server times both view builds and records sent bytes in the send h
 	assert.equal(server.split("viewMetrics.recordBuild(").length - 1, 2, "recordBuild at both view-send sites");
 	// Arch C3b flip: the streaming fan-out records sent bytes once per update in the registry
 	// deliver adapter, in addition to the per-socket send helper used for the initial build.
-	assert.equal(server.split("viewMetrics.recordSent(").length - 1, 2, "recordSent in the send helper and the shared-watch fan-out");
+	assert.equal(server.split("viewMetrics.recordSent(").length - 1, 3, "recordSent in the send helper, the shared-watch fan-out and its full-fallback send (Arch E2)");
 	assert.ok(server.includes("Buffer.byteLength(text)"), "sent bytes are the byte length of the stringified text");
 	assert.ok(server.includes("const text = JSON.stringify(payload);"), "the send helper stringifies once into a local");
 	assert.ok(server.includes("socket.send(text);"), "the send helper sends that local");
@@ -102,7 +102,9 @@ test("wiring: server logs one view-metrics line per chat per minute, then resets
 });
 
 test("wiring: browser render() call is untouched and timed under the pdw.debug toggle", () => {
-	assert.ok(app.includes("render(msg.view.entries, msg.conversationId);"), "the pinned render statement is byte-identical");
+	// Arch E2 flip (same-strength): the pinned statement is now the renderViewEntries call over patch-store entries (renderViewEntries itself times render(entries, conversationId)).
+	assert.ok(app.includes("renderViewEntries(applied.entries, msg.conversationId);"), "the pinned render-via-helper statement is byte-identical");
+	assert.equal(app.split("render(entries, conversationId);").length - 1, 1, "renderViewEntries holds the single inner render call (Arch E2 strengthening)");
 	assert.ok(stateJs.includes("const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };"), "render aggregates in module vars (state.js)");
 	assert.ok(app.includes('localStorage.getItem("pdw.debug") === "1"'), "debug state is read from pdw.debug at startup");
 	assert.ok(app.includes('localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");'), "the toggle persists pdw.debug");

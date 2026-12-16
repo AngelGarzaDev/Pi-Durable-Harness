@@ -45,6 +45,7 @@ export type ClientMessage =
 	| { type: "schedule.toggle"; id: string } & RequestMeta
 	| { type: "schedule.run"; id: string } & RequestMeta
 	| { type: "chat.open"; conversationId: number } & RequestMeta
+	| { type: "chat.resync" } & RequestMeta
 	| { type: "settings.set"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number } & RequestMeta
 	| { type: "settings.chat-instructions"; text: string } & RequestMeta
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
@@ -108,6 +109,7 @@ export type ViewMessage = {
 	type: "view";
 	view: unknown;
 	conversationId: number;
+	seq: number;
 	notice: string | undefined;
 	working: string | null;
 	workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null;
@@ -140,11 +142,16 @@ export type BillionContextViewConfig = {
 // map, schedules, and the MCP/portal/workspace payloads) stay unknown here and their strict
 // sub-types stay in their src modules, so this file never duplicates them and cannot drift.
 // ViewMessage above is the buildViewPayload reply, also a ServerMessage member. Its
-// view/stats/questions/queued/pushes/subagents fields are opaque unknown for now; Arch E
-// (patch/resync messages) tightens them.
+// view/stats/questions/queued/pushes/subagents fields are opaque unknown here. Arch E2:
+// seq (per-chat broadcast sequence minted in src/ws/view-patch.ts) rides every full view,
+// and the view-patch variant below carries streaming deltas against it (appended/dropped
+// entries plus volatile fields verbatim; settings fields only where changed since the last
+// broadcast). A client gap on baseSeq/seq sends chat.resync and the server answers with a
+// fresh full view to that socket only.
 
 export type ServerMessage =
 	| ViewMessage
+	| { type: "view-patch"; conversationId: number; seq: number; baseSeq: number; entries: unknown[]; droppedIds: string[]; notice: string | undefined; working: string | null; workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null; review?: { on: boolean; reviewerModel?: string; reviewerProvider?: string }; keepGoing?: { on: boolean; maxContinues?: number }; billionContext?: BillionContextViewConfig; delegates?: boolean; internet?: { on: boolean; inherited: boolean }; thinking?: { level: string | null; global: string }; model?: { provider: string; modelId: string; default: { provider: string; modelId: string } }; questions: unknown; queued: unknown; pushes: unknown; subagents: unknown; delegateCounts: { running: number; max: number }; stats: unknown }
 	| { type: "error"; message: string }
 	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
