@@ -87,3 +87,16 @@ test("F5-2: pruneChatMapsFor with a fake ctx prunes every per-chat map, tombston
 	pruneChatMapsFor(ctx, new Set());
 	assert.deepEqual(forgotten, ["7"], "empty delete set is a no-op");
 });
+
+test("PR2-1 (F5-3): ctx.runtime is assembled after the registry and before listen; shutdown reads ctx.runtime", () => {
+	const assignAt = server.indexOf("ctx.runtime = {");
+	const listenAt = server.indexOf("ctx.runtime.server.listen(");
+	assert.ok(assignAt > 0 && listenAt > assignAt, "runtime assignment precedes listen");
+	const shutdownAt = server.indexOf("const shutdown = async");
+	assert.ok(shutdownAt > listenAt, "shutdown defined after listen");
+	const shutdownBody = server.slice(shutdownAt, server.indexOf('process.on("SIGTERM", shutdown);', shutdownAt));
+	assert.ok(shutdownBody.includes("ctx.runtime.wss.clients"), "shutdown closes sockets via ctx.runtime");
+	assert.ok(shutdownBody.includes("ctx.runtime.server.close()"), "shutdown closes server via ctx.runtime");
+	assert.ok(shutdownBody.includes("ctx.runtime.workingTracker.stopAll()"), "shutdown stops tracker via ctx.runtime");
+	assert.ok(shutdownBody.includes("ctx.runtime.sharedChatWatches.stopAll()"), "shutdown stops registry via ctx.runtime");
+});

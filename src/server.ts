@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
 import { audioUrlsNow, bootstrapPostHarness, bootstrapPreHarness, makeVoice, pruneChatMapsFor } from "./bootstrap.js";
-import type { OpenedAppContext } from "./app-context.js";
+import type { AppContext, AppRuntime, OpenedAppContext } from "./app-context.js";
 import { clampMaxContinues } from "./keep-going.js";
 import { latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
@@ -117,7 +117,7 @@ const folderRules = new FolderRules(
 	loadLegacyRules(config.dataDir),
 	(map) => saveLegacyRules(config.dataDir, map),
 );
-const ctx: OpenedAppContext = {
+const ctx: AppContext = {
 	config: pre.config,
 	accessToken: pre.accessToken,
 	backend: pre.backend,
@@ -160,6 +160,10 @@ const ctx: OpenedAppContext = {
 	billionContext: pre.billionContext,
 	delegates: pre.delegates,
 	conversationIndex: pre.conversationIndex,
+	// F5-3 placeholder: filled with the real runtime singletons right after the
+	// shared-chat-watch registry is constructed below (nothing reads ctx.runtime before
+	// then — WorkingTracker/registry ctors fire no callbacks; see the assignment site).
+	runtime: undefined as unknown as AppRuntime,
 };
 // In-place-mutated maps/objects (never reassigned) may alias the ctx fields, so existing read
 // sites keep reading the same live objects. The reassigned fields (settings, schedules,
@@ -1116,9 +1120,13 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 		console.error(`shared chat watch ${chatId} failed:`, error);
 	},
 });
+// F5-3 (PR2-1): assemble the runtime singletons into ctx now that every construction above
+// exists. Nothing fires before this line (both ctors store deps only; first callbacks need a
+// connection), and everything after reads ctx.runtime.* at fire/use time.
+ctx.runtime = { server, wss, workingTracker, sharedChatWatches, chatSockets, viewMetrics, watchConversations, fanoutStringifyMs };
 function broadcastSchedules(): void {
 	const payload = JSON.stringify(schedulesPayload());
-	for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
+	for (const client of ctx.runtime.wss.clients) if (client.readyState === client.OPEN) client.send(payload);
 }
 // Drops every schedule for the given chats (BUG-07): a deleted/hidden chat's schedules must not keep
 // firing (the tick submits into the hidden chat and spends tokens nobody sees). Persists + notifies.
@@ -1993,7 +2001,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	});
 });
 
-server.listen(config.port, config.host, () => {
+ctx.runtime.server.listen(config.port, config.host, () => {
 	console.log(`pi-durable-web listening on http://${config.host}:${config.port}`);
 });
 
@@ -2033,10 +2041,10 @@ function mcpReply(): ServerMessage {
 const shutdown = async () => {
 	const force = setTimeout(() => process.exit(1), 10_000);
 	force.unref();
-	for (const client of wss.clients) client.terminate();
-	server.close();
-	await workingTracker.stopAll().catch(() => {});
-	await sharedChatWatches.stopAll().catch((error) => console.error("shared chat watch stop-all failed:", error));
+	for (const client of ctx.runtime.wss.clients) client.terminate();
+	ctx.runtime.server.close();
+	await ctx.runtime.workingTracker.stopAll().catch(() => {});
+	await ctx.runtime.sharedChatWatches.stopAll().catch((error) => console.error("shared chat watch stop-all failed:", error));
 	await mcp.stopAll().catch(() => {});
 	try {
 		await codemodeSandbox.close();
