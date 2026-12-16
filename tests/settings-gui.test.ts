@@ -37,7 +37,7 @@ test("each settings section button has a panel with the same name", () => {
 
 test("the unlock bar has the token form, the state line and the message line", () => {
 	for (const id of ["unlockbar", "unlockstate", "unlockform", "unlocktoken", "unlockmsg"]) assert.match(html, new RegExp(`id="${id}"`));
-	assert.match(js, /ws\.send\(JSON\.stringify\(\{ type: "secrets-reauth", token \}\)\)/);
+	assert.match(js, /sendMsg\(\{ type: "secrets-reauth", token \}\)/);
 });
 
 test("every control that needs the app token sits inside a gated fieldset", () => {

@@ -134,8 +134,8 @@ test("the footer Branch tracks the last per-entry-branchable entry and forks to 
 	assert.ok(branch.includes("if (lastBranchEntryId === null) return;"), "clicking with no target is a no-op");
 	assert.ok(branch.includes("const entryId = lastBranchEntryId;"), "the footer Branch captures the entry id before awaiting");
 	assert.ok(branch.includes('if (!(await confirmAction({ title: "Branch this chat?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" }))) return;'), "the footer Branch asks via the styled dialog");
-	assert.ok(branch.includes('ws.send(JSON.stringify({ type: "fork", entryId }));'), "the footer Branch forks to the captured entry");
-	assert.ok(app.includes('if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) ws.send(JSON.stringify({ type: "fork", entryId: e.id }));'), "the per-entry Branch dialog and fork message replace the native confirm");
+	assert.ok(branch.includes('sendMsg({ type: "fork", entryId });'), "the footer Branch forks to the captured entry");
+	assert.ok(app.includes('if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) sendMsg({ type: "fork", entryId: e.id });'), "the per-entry Branch dialog and fork message replace the native confirm");
 });
 
 test("the footer Delete mirrors the sidebar delete and refreshes wherever openId/mainChatId change", () => {
@@ -147,7 +147,7 @@ test("the footer Delete mirrors the sidebar delete and refreshes wherever openId
 	assert.ok(del.includes("if (openId === null) return;"), "Delete with no open chat is a no-op");
 	assert.ok(del.includes("const id = openId;"), "the footer Delete captures the open chat id before awaiting");
 	assert.ok(del.includes('if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;'), "the footer Delete asks via the styled dialog");
-	assert.ok(del.includes('ws.send(JSON.stringify({ type: "delete", conversationId: id }));'), "the footer Delete sends the sidebar delete for the captured chat");
+	assert.ok(del.includes('sendMsg({ type: "delete", conversationId: id });'), "the footer Delete sends the sidebar delete for the captured chat");
 	assert.ok(app.includes('if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;'), "the sidebar delete asks the same styled dialog");
 	const chats = segment('} else if (msg.type === "chats")', '} else if (msg.type === "chats-working")');
 	assert.ok(chats.includes("mainChatId = msg.mainId;"), "the chats handler records the main chat");

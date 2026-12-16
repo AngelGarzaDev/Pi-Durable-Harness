@@ -18,12 +18,12 @@ test("the standalone workspace dialog is gone from public/", () => {
 });
 
 test("openWorkspace opens Settings at the Folders panel through the guarded openSettings seam", () => {
-	assert.match(js, /function openSettings\(\) \{\s*closeChatsDrawer\(false\);\s*if \(!globalDlg\.open\) \{\s*globalDlg\.showModal\(\);\s*ws\.send\(JSON\.stringify\(\{ type: "api-keys-get" \}\)\);/, "openSettings closes the chats drawer first (PR7-2)");
+	assert.match(js, /function openSettings\(\) \{\s*closeChatsDrawer\(false\);\s*if \(!globalDlg\.open\) \{\s*globalDlg\.showModal\(\);\s*sendMsg\(\{ type: "api-keys-get" \}\);/, "openSettings closes the chats drawer first (PR7-2)");
 	assert.match(js, /document\.getElementById\("globalbtn"\)\.onclick = \(\) => openSettings\(\);/, "the sidebar Settings buttons uses the same guarded seam");
 	assert.match(js, /function openWorkspace\(folder\) \{\s*openSettings\(\);\s*showSettingsSection\("folders"\);/);
 	assert.match(js, /function loadWorkspace\(folder\) \{[\s\S]*?wsFolderBody\.hidden = false;/, "loading a folder shows the panel body");
-	assert.match(js, /ws\.send\(JSON\.stringify\(\{ type: "workspace-get", folder \}\)\);/);
-	assert.match(js, /ws\.send\(JSON\.stringify\(\{ type: "workspace-agents-get", folder \}\)\);/);
+	assert.match(js, /sendMsg\(\{ type: "workspace-get", folder \}\);/);
+	assert.match(js, /sendMsg\(\{ type: "workspace-agents-get", folder \}\);/);
 	assert.match(js, /btn\.onclick = \(\) => \{ wsFolder = folder; showSettingsSection\("folders"\); loadWorkspace\(folder\); \};/, "a per-folder nav button loads its folder without reopening anything (Card 4C)");
 	assert.match(js, /\[\.\.\.document\.querySelectorAll\("\.settings-nav button\[data-folder\]"\)\]\.find\(\(b\) => b\.dataset\.folder === folder\)\?\.focus\(\);/, "openWorkspace focuses the folder's nav button");
 	assert.doesNotMatch(js, /wsfolderselect|wsFolderSelect/, "the #wsfolderselect picker is gone (Card 4C)");

@@ -72,7 +72,7 @@ test("a queued follow-up card gets Steer now beside Delete, wired to queued-stee
 	assert.ok(queued.includes('card.kind === "followUp" ? queuedSteerNowMessage(card.id) : null'), "Steer now is offered follow-ups only, by server id");
 	assert.ok(queued.includes('steerBtn.textContent = "Steer now"'), "the button reads Steer now");
 	assert.ok(queued.includes('steerBtn.textContent = "Steering…"'), "clicking it confirms with Steering…");
-	assert.ok(queued.includes("ws.send(JSON.stringify(steerNowMsg))"), "clicking it sends the queued-steer-now message");
+	assert.ok(queued.includes("sendMsg(steerNowMsg)"), "clicking it sends the queued-steer-now message");
 	// PR8-1: the queued-trio rule (byte-identical to .btn-sm) is deleted; Steer now styling comes from .btn-sm.
 	assert.match(css, /^\.btn-sm \{ padding: \.2rem \.55rem; font-size: var\(--fs-sm\); \}/m, "the Steer now button styling comes from .btn-sm");
 	assert.doesNotMatch(css, /\.queued-steer-now, \.queued-deliver-now \{/, "the queued-trio rule is gone");
@@ -83,7 +83,7 @@ test("a held delegate card gets Deliver now first in the row, wired to queued-de
 	assert.ok(queued.includes("queuedDeliverNowMessage(card)"), "Deliver now is offered only for a held card, via the pure helper");
 	assert.ok(queued.includes('"Deliver now"'), "the button reads Deliver now");
 	assert.ok(queued.includes('"Delivering…"'), "clicking it confirms with Delivering…");
-	assert.ok(queued.includes("ws.send(JSON.stringify(deliverMsg))"), "clicking it sends the queued-deliver-now message");
+	assert.ok(queued.includes("sendMsg(deliverMsg)"), "clicking it sends the queued-deliver-now message");
 	const deliverAppend = queued.indexOf("row.appendChild(deliverNow)");
 	assert.ok(deliverAppend >= 0 && deliverAppend < queued.indexOf("row.appendChild(steerNow)"), "Deliver now is appended first in the actions row");
 	assert.match(css, /^\.btn-sm \{ padding: \.2rem \.55rem; font-size: var\(--fs-sm\); \}/m, "the Deliver now button styling comes from .btn-sm (PR8-1)");
@@ -122,11 +122,11 @@ test("composer quick chips are gone; the panel switches still sync and send", ()
 	assert.ok(keepGoing.includes("keepBox.checked = !!k?.on;"), "showKeepGoing still assigns #keepgoing");
 	assert.ok(keepGoing.includes("keepMax.value = String(k?.maxContinues ?? 1);"), "showKeepGoing still assigns the cap select");
 	assert.ok(segment("function showDelegates(on)", "function showKeepGoing").includes("delegatesBox.checked = on !== false;"), "showDelegates still assigns #delegates");
-	assert.ok(app.includes('reviewBox.onchange = () => ws.send(JSON.stringify({ type: "review", on: reviewBox.checked }));'), "#review onchange still sends review");
-	assert.ok(app.includes('ws.send(JSON.stringify({ type: "review", reviewerModel: modelId, reviewerProvider: provider }));'), "reviewer onchange still sends review");
-	assert.ok(app.includes('keepBox.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", on: keepBox.checked }));'), "#keepgoing onchange still sends keepgoing");
-	assert.ok(app.includes('keepMax.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", maxContinues: Number(keepMax.value) }));'), "#keepmax onchange still sends keepgoing");
-	assert.ok(app.includes('delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));'), "#delegates onchange still sends delegates");
+	assert.ok(app.includes('reviewBox.onchange = () => sendMsg({ type: "review", on: reviewBox.checked });'), "#review onchange still sends review");
+	assert.ok(app.includes('sendMsg({ type: "review", reviewerModel: modelId, reviewerProvider: provider });'), "reviewer onchange still sends review");
+	assert.ok(app.includes('keepBox.onchange = () => sendMsg({ type: "keepgoing", on: keepBox.checked });'), "#keepgoing onchange still sends keepgoing");
+	assert.ok(app.includes('keepMax.onchange = () => sendMsg({ type: "keepgoing", maxContinues: Number(keepMax.value) });'), "#keepmax onchange still sends keepgoing");
+	assert.ok(app.includes('sendMsg({ type: "delegates", on: delegatesBox.checked });'), "#delegates onchange still sends delegates");
 });
 
 test("PR3-1: dock roots and buttons carry the additive card/btn parts", () => {

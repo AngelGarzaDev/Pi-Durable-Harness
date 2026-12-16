@@ -86,3 +86,21 @@ test("pending form-status texts are tracked and cleared on a generic error", () 
 	assert.ok(toastIdx >= 0, "the generic error still toasts");
 	assert.ok(clearCallIdx > toastIdx, "the generic error clears pending form statuses after toasting");
 });
+
+test("every client request goes through sendMsg, which stamps the requestId", () => {
+	assert.ok(js.includes("function sendMsg(obj) {"), "sendMsg is defined");
+	assert.equal([...js.matchAll(/ws\.send\(JSON\.stringify\(/g)].length, 1, "the only raw ws.send(JSON.stringify(...)) is inside sendMsg");
+	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg sends the stamped object");
+	assert.ok(!js.includes('ws.send(JSON.stringify({ type:'), "no call site sends a raw literal any more");
+	assert.ok(js.includes('typeof globalThis.crypto?.randomUUID === "function"'), "ids come from crypto.randomUUID when available");
+});
+
+test("stamped replies settle their pending request and a dead socket clears the registry", () => {
+	const handleStart = js.indexOf("function handleMessage(e) {");
+	const settleIdx = js.indexOf("pendingRequests.delete(msg.requestId)", handleStart);
+	assert.ok(handleStart >= 0 && settleIdx > handleStart, "handleMessage settles stamped replies");
+	const closeStart = js.indexOf("ws.onclose = () => {");
+	const clearIdx = js.indexOf("pendingRequests.clear()", closeStart);
+	assert.ok(closeStart >= 0 && clearIdx > closeStart, "onclose clears pending requests");
+	assert.ok(js.includes("pendingRequests.set(requestId, true)"), "sendMsg registers the pending id");
+});

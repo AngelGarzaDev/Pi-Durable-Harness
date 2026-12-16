@@ -21,6 +21,7 @@ import { handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
 import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
 import { dispatchWsMessage } from "../src/ws/router.ts";
+import { dispatchWsMessage } from "../src/ws/router.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 
@@ -250,6 +251,74 @@ test("ws-router mcp-reconnect: reconnecting through ctx.mcp replies with the ses
 	await handleMcpReconnect(ctx, socket, { type: "mcp-reconnect", name: "srv-1" });
 	assert.equal(reconnected, "srv-1", "ctx.mcp.reconnect called with the message name");
 	assert.deepEqual(sent, [reply], "the session mcpReply is sent after a successful reconnect");
+});
+
+test("ws-router dispatch stamps a valid requestId onto a direct push-result reply", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		currentDocs: () => ({}),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "push-decide", taskId: 1, key: "k", approve: true, requestId: "abc-1" }));
+	assert.equal(sent.length, 1, "one reply sent");
+	assert.equal(sent[0].type, "push-result", "the refusal is a push-result");
+	assert.equal((sent[0] as { requestId?: string }).requestId, "abc-1", "the requestId is echoed on the direct reply");
+});
+
+test("ws-router dispatch ignores malformed requestIds (number, empty, over 128 chars)", async () => {
+	for (const bad of [42, "", "x".repeat(129)]) {
+		const sent: ServerMessage[] = [];
+		const socket = {
+			currentDocs: () => ({}),
+			send: (payload: ServerMessage) => sent.push(payload),
+		} as unknown as WsSession;
+		await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "push-decide", taskId: 1, key: "k", approve: true, requestId: bad }));
+		assert.equal(sent.length, 1, "one reply for malformed requestId case");
+		assert.ok(!("requestId" in sent[0]), "malformed requestId is never stamped");
+	}
+});
+
+test("ws-router dispatch does not stamp reply types outside the stamped set (build)", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		buildId: "b1",
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "build-status", requestId: "abc-1" }));
+	assert.deepEqual(sent, [{ type: "build", id: "b1" }], "the build reply carries no requestId echo (its id is the build id)");
+});
+
+test("ws-router dispatch stamps its own unknown-message reply when the frame carried a valid requestId", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = { send: (payload: ServerMessage) => sent.push(payload) } as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "no-such-type", requestId: "u1" }));
+	assert.deepEqual(sent, [{ type: "error", message: "unknown message", requestId: "u1" }], "router own reply is stamped");
+});
+
+test("ws-router dispatch stamps its validation refusal when the frame carried a valid requestId", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = { send: (payload: ServerMessage) => sent.push(payload) } as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "mcp-add", name: "x", config: 5, requestId: "v1" }));
+	assert.deepEqual(sent, [{ type: "error", message: "config must be an object", requestId: "v1" }], "validation refusal is stamped");
+});
+
+test("ws-router dispatch stamps the direct refusal but never the broadcastToChat push-allow resend", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts: { chatId: string; payload: ServerMessage }[] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-push-allow-"));
+	const ctx = { config: { dataDir } } as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		effectiveFolderOf: () => "fold",
+		reauthed: () => false,
+		pushAllowState: () => false,
+		refusal: (what: string) => ({ type: "error", message: "refused: " + what }),
+		broadcastToChat: (chatId: string, payload: ServerMessage) => broadcasts.push({ chatId, payload }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "push-allow-set", on: true, requestId: "b1" }));
+	assert.deepEqual(broadcasts, [{ chatId: "7", payload: { type: "push-allow", conversationId: "7", on: false } }], "the broadcast resend is unstamped");
+	assert.deepEqual(sent, [{ type: "error", message: "refused: change push permissions", requestId: "b1" }], "the direct refusal reply is stamped");
 });
 
 // Reviewer LOW-1/2/3 (PR #430 review): dispatchWsMessage itself, exercised end to end.

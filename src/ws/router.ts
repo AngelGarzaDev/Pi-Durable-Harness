@@ -7,7 +7,7 @@
 // userMessage moved verbatim from src/server.ts into ./errors.ts (re-exported below) so
 // handlers-secrets.ts can share them without an import cycle.
 import { publicError, userMessage } from "./errors.js";
-import type { ClientMessage } from "../../shared/protocol.js";
+import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
 import { handleAbort, handleDelete, handleFork, handleList, handleNew, handleOpen, handleQueuedDelete, handleQueuedDeliverNow, handleQueuedSteerNow, handleSubmit } from "./handlers-chat.js";
 import { handleApiKeyCreate, handleApiKeyRevoke, handleApiKeysGet, handleFolderDelete, handleFolderMove, handleFolderOrder, handleFolderPin, handleFolderRename, handleWorkspaceAgentsGet, handleWorkspaceAgentsSave, handleWorkspaceConfig, handleWorkspaceGet } from "./handlers-folders.js";
 import { handleAnswer, handleDelegateCancel, handlePushAllowSet, handlePushDecide } from "./handlers-interactions.js";
@@ -88,6 +88,14 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 
 export { publicError, userMessage };
 
+// Arch F PR3-2: direct replies of these variants echo a valid requestId; every other
+// payload (broadcasts, watch fan-out, other reply types) passes through unstamped.
+const stampedReplyTypes: ReadonlySet<string> = new Set(["error", "answer-result", "push-result", "delegate-cancel-result"]);
+
+function stampReply(payload: ServerMessage, requestId: string | undefined): ServerMessage {
+	return requestId !== undefined && stampedReplyTypes.has(payload.type) ? ({ ...payload, requestId } as ServerMessage) : payload;
+}
+
 // Arch F PR2-6: the whole socket dispatch, moved from handleMessage in src/server.ts.
 // Parse failure answers "bad json"; a routed handler runs (an unusable submit keeps the
 // legacy fallthrough); anything unrouted answers "unknown message"; a throwing
@@ -100,6 +108,7 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 		socket.send({ type: "error", message: "bad json" });
 		return;
 	}
+	let requestId: string | undefined;
 	try {
 		// Arch F PR3-1: plain-object + string-discriminant gate before lookup (nulls,
 		// arrays and primitives answer "unknown message"; nulls previously threw to publicError).
@@ -108,6 +117,8 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 			return;
 		}
 		const msg = parsed as ClientMessage;
+		// Arch F PR3-2: optional correlation id; only a string of 1..128 chars stamps.
+		requestId = typeof msg.requestId === "string" && msg.requestId.length >= 1 && msg.requestId.length <= 128 ? msg.requestId : undefined;
 		// Own-property lookup only: a crafted type such as "constructor" must miss
 		// (inherited Object.prototype members are not routes) -> "unknown message".
 		const route = Object.prototype.hasOwnProperty.call(routes, msg.type) ? routes[msg.type] : undefined;
@@ -117,17 +128,20 @@ export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw:
 			// Arch F PR3-1: structural validation; handlers keep semantic checks and coercions.
 			const problem = validateClientMessage(msg);
 			if (problem) {
-				socket.send({ type: "error", message: problem });
+				socket.send(stampReply({ type: "error", message: problem }, requestId));
 				return;
 			}
 			// Cast: `route` is the handler for msg.type (looked up by that key), but TS cannot
 			// narrow a union of WsHandler<K> by the lookup, so widen to WsHandler over all
 			// discriminants (Extract over the full union is ClientMessage itself).
-			await (route as WsHandler<ClientMessage["type"]>)(ctx, socket, msg);
+			const handlerSocket: WsSession = requestId === undefined ? socket : Object.assign(Object.create(socket), {
+				send: (payload: ServerMessage) => socket.send(stampReply(payload, requestId)),
+			});
+			await (route as WsHandler<ClientMessage["type"]>)(ctx, handlerSocket, msg);
 			return;
 		}
-		socket.send({ type: "error", message: "unknown message" });
+		socket.send(stampReply({ type: "error", message: "unknown message" }, requestId));
 	} catch (error) {
-		socket.send({ type: "error", message: publicError(error) });
+		socket.send(stampReply({ type: "error", message: publicError(error) }, requestId));
 	}
 }

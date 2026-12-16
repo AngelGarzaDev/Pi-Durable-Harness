@@ -37,11 +37,11 @@ test("protocol: no client build variant, but build-status is present", () => {
 	assert.match(block, /type:\s*"build-status"/);
 });
 
-test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming (F1)", () => {
+test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming + RequestMeta (F1 + PR3-2)", () => {
 	assert.ok(!/^\s*import\s/m.test(protocol), "shared/protocol.ts must import nothing");
 	assert.ok(!protocol.includes("../src/"), "shared/protocol.ts must not import from src/");
 	const exportedTypes = [...protocol.matchAll(/^export type\s+(\w+)/gm)].map((m) => m[1]).sort();
-	assert.deepEqual(exportedTypes, ["ClientMessage", "ScheduleTiming", "ServerMessage", "ViewMessage"]);
+	assert.deepEqual(exportedTypes, ["ClientMessage", "RequestMeta", "ScheduleTiming", "ServerMessage", "ViewMessage"]);
 });
 
 test("protocol: ScheduleTiming is defined in shared/protocol.ts with the original shape", () => {
@@ -115,6 +115,16 @@ test("protocol F3a: ClientMessage discriminants exactly match the router route k
 	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
 	assert.equal(sortedUnique(allHandledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
+});
+
+test("protocol PR3-2: every ClientMessage variant carries optional requestId; stamped reply variants declare it", () => {
+	const clientBlock = protocolBlock("export type ClientMessage");
+	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 64, "all 64 ClientMessage variants intersect RequestMeta");
+	assert.ok(protocol.includes("export type RequestMeta = { requestId?: string };"), "RequestMeta is the { requestId?: string } shape");
+	for (const t of ["error", "answer-result", "push-result", "delegate-cancel-result"]) {
+		const line = protocol.split("\n").find((l) => l.includes(`{ type: "${t}";`));
+		assert.ok(line && line.includes("requestId?: string"), `ServerMessage ${t} declares optional requestId`);
+	}
 });
 
 // ServerMessage discriminants: the union block PLUS "view" — ViewMessage is a member of the
