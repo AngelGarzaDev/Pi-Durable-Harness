@@ -11,10 +11,10 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { GitPushService } from "../src/git-push.ts";
-import { GITHUB_PUSH_TOOL, PushDecisionSignal, githubPushExtension, pendingPushes } from "../src/push-approval.ts";
+import { GitPushService } from "../src/git/git-push.ts";
+import { GITHUB_PUSH_TOOL, PushDecisionSignal, githubPushExtension, pendingPushes } from "../src/git/push-approval.ts";
 import { pushDecisionMessage, pushSummaryLine, PUSH_CHOICES } from "../public/push-view.js";
-import { effectivePushAllowed, foldersToMigrate, isAllowed, loadAllowances, saveAllowances, withAllowance } from "../src/push-allowlist.ts";
+import { effectivePushAllowed, foldersToMigrate, isAllowed, loadAllowances, saveAllowances, withAllowance } from "../src/git/push-allowlist.ts";
 
 const ident = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"];
 const git = (cwd: string, args: string[]) => execFileSync("git", [...ident, ...args], { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim();

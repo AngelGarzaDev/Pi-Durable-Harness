@@ -276,7 +276,7 @@ async function handleStageDiscard(body: { path?: unknown }) {
 	if (!path.startsWith(VIRTUAL_ROOT + "/") || !insideWorkspace(path)) return { ok: false, status: 400, error: "path is outside the workspace" };
 	return workerCall("stageDiscard", { path });
 }
-// Deletes one workspace folder and everything in it (runner/folder-delete.ts, executed by the file worker on
+// Deletes one workspace folder and everything in it (runner/folders/delete.ts, executed by the file worker on
 // the whole-workspace bind). No confinement scope applies here: the app only calls this after the person
 // re-entered the app token, for a folder a chat uses.
 async function handleFolderDelete(body: { folder?: unknown }) {
@@ -284,7 +284,7 @@ async function handleFolderDelete(body: { folder?: unknown }) {
 	if (result?.error?.kind) return { ok: false, status: 500, error: result.error.message };
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
-// Renames one workspace folder (runner/folder-rename.ts, executed by the file worker). Same scope note as
+// Renames one workspace folder (runner/folders/rename.ts, executed by the file worker). Same scope note as
 // delete: the app only calls this for a folder a chat uses, with a new name no chat uses, and a rename is
 // reversible.
 async function handleFolderRename(body: { folder?: unknown; newFolder?: unknown }) {
@@ -293,7 +293,7 @@ async function handleFolderRename(body: { folder?: unknown; newFolder?: unknown 
 	return result.ok ? { ok: true } : { ok: false, status: result.status, error: result.error };
 }
 // Adopts retired pdw-chat-<id> folders into chat-<id> at app start-up, batched in one call
-// (runner/folder-adopt.ts, executed by the file worker — the runner process no longer renames
+// (runner/folders/adopt.ts, executed by the file worker — the runner process no longer renames
 // workspace folders itself). Same scope note as delete/rename: the app only calls this for numeric
 // ids the start-up migration assigned chat-<id>. Mirrors handleFolderDelete: a worker error kind
 // (e.g. sandbox unavailable) surfaces as a 500, otherwise the plain batch object passes through.

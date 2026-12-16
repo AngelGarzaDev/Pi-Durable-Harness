@@ -3,8 +3,8 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { scopeFor } from "../src/confine.js";
-import { RemoteExecutionEnv } from "../src/tools/remote-env.js";
+import { scopeFor } from "../shared/confine.js";
+import { RemoteExecutionEnv } from "../src/lib/remote-env.js";
 import type { Context } from "@earendil-works/chord/context";
 
 let server: Server;

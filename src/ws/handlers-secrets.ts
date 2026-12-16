@@ -14,12 +14,12 @@
 // cycle-free). Shared bodies type their message parameter as the union of the
 // per-type WsHandler parameters (Parameters<WsHandler<...>>[2]) rather than an
 // inline discriminant object. This module never imports src/server.ts.
-import { tokenMatches } from "../auth.js";
-import { checkFolderName } from "../chat-folder.js";
-import { GITHUB_TOKEN_SECRET } from "../git-push.js";
-import { readMcpConfig } from "../mcp-config.js";
-import { loadGrants, saveGrants, withGrant } from "../secret-grants.js";
-import { auditSecret, PROVIDER_SECRET_NAMES } from "../secret-store.js";
+import { tokenMatches } from "../http/auth.js";
+import { checkFolderName } from "../folders/chat-folder.js";
+import { GITHUB_TOKEN_SECRET } from "../git/git-push.js";
+import { readMcpConfig } from "../integrations/mcp-config.js";
+import { loadGrants, saveGrants, withGrant } from "../secrets/secret-grants.js";
+import { auditSecret, PROVIDER_SECRET_NAMES } from "../secrets/secret-store.js";
 import type { AppContext } from "../app-context.js";
 import { sendResult, userMessage } from "./errors.js";
 import type { WsHandler, WsSession } from "./session.js";

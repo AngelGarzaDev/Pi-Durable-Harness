@@ -1,6 +1,6 @@
 // Arch F1: ClientMessage (and ScheduleTiming, which its schedule-add variant carries) live once
 // in shared/protocol.ts (zero imports, no src/ dependency). src/server.ts imports the type only;
-// src/schedule.ts imports + re-exports ScheduleTiming so existing importers keep working.
+// src/chats/schedule.ts imports + re-exports ScheduleTiming so existing importers keep working.
 // The pre-move union had 65 members; the 'build' variant is excluded (a server reply, F2
 // ServerMessage will carry it), leaving 64 client discriminants. Source pin only - wire behaviour
 // is covered by the WS suites.
@@ -12,7 +12,7 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const protocol = readFileSync(join(root, "shared", "protocol.ts"), "utf8");
 const server = readFileSync(join(root, "src", "server.ts"), "utf8");
-const schedule = readFileSync(join(root, "src", "schedule.ts"), "utf8");
+const schedule = readFileSync(join(root, "src", "chats", "schedule.ts"), "utf8");
 
 // Slice the ClientMessage block: from its export to the next top-level export (or EOF).
 const start = protocol.indexOf("export type ClientMessage");
@@ -53,10 +53,11 @@ test("protocol: ScheduleTiming is defined in shared/protocol.ts with the origina
 	assert.match(protocol, /weekdays:\s*number\[\]/);
 });
 
-test("protocol: src/schedule.ts imports and re-exports ScheduleTiming from shared/protocol", () => {
-	assert.match(schedule, /import\s+type\s*\{\s*ScheduleTiming\s*\}\s*from\s*"\.\.\/shared\/protocol\.js"/);
+test("protocol: src/chats/schedule.ts imports and re-exports ScheduleTiming from shared/protocol", () => {
+	// PR6 flip (same-strength): schedule.ts moved src/ -> src/chats/, relative spec gains one ../.
+	assert.match(schedule, /import\s+type\s*\{\s*ScheduleTiming\s*\}\s*from\s*"\.\.\/\.\.\/shared\/protocol\.js"/);
 	assert.match(schedule, /export\s+type\s*\{\s*ScheduleTiming\s*\}/);
-	assert.ok(!/export type ScheduleTiming\s*=/.test(schedule), "src/schedule.ts must not define ScheduleTiming locally");
+	assert.ok(!/export type ScheduleTiming\s*=/.test(schedule), "src/chats/schedule.ts must not define ScheduleTiming locally");
 });
 
 test("protocol: src/server.ts imports ClientMessage type-only and defines no local union", () => {

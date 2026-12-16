@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "../src/guard.js";
+import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "../src/lib/guard.js";
 
 test("originAllowed: same origin as Host is accepted, others refused", () => {
 	assert.equal(originAllowed("http://127.0.0.1:8787", "127.0.0.1:8787"), true);

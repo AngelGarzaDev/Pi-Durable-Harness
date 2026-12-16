@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkAudioUrl, checkTtsEmotion, isTtsEmotionTag, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls, TTS_EMOTION_TAGS, type AudioUrlEnv, type SavedAudioUrls } from "../src/audio-settings.ts";
+import { checkAudioUrl, checkTtsEmotion, isTtsEmotionTag, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls, TTS_EMOTION_TAGS, type AudioUrlEnv, type SavedAudioUrls } from "../src/integrations/audio-settings.ts";
 
 test("empty address is allowed and means voice off", () => {
 	assert.deepEqual(checkAudioUrl(""), { ok: true, url: "" });
@@ -130,7 +130,7 @@ test("saved addresses are read back; never saved means undefined (env defaults a
 });
 
 test("legacy audioUrl is read until the per-service keys are saved; non-string values count as never saved", async () => {
-	const { writeSettingsFile } = await import("../src/settings.ts");
+	const { writeSettingsFile } = await import("../src/chats/settings.ts");
 	const dir = mkdtempSync(join(tmpdir(), "pdw-audio-legacy-"));
 	writeSettingsFile(dir, { audioUrl: "http://10.0.0.7:8085" });
 	assert.deepEqual(loadSavedAudioUrls(dir), { tts: undefined, stt: undefined, legacy: "http://10.0.0.7:8085", ttsEmotion: undefined });
@@ -139,7 +139,7 @@ test("legacy audioUrl is read until the per-service keys are saved; non-string v
 });
 
 test("saving writes both keys, deletes the legacy key, and keeps the other settings.json keys", async () => {
-	const { readSettingsFile, writeSettingsFile } = await import("../src/settings.ts");
+	const { readSettingsFile, writeSettingsFile } = await import("../src/chats/settings.ts");
 	const dir = mkdtempSync(join(tmpdir(), "pdw-audio-keep-"));
 	writeSettingsFile(dir, { gitRemoteUrl: "https://github.com/o/r.git", audioUrl: "http://10.0.0.9:8085" });
 	saveAudioUrls(dir, "http://10.0.0.6:8085", "http://10.0.0.6:8086");
@@ -152,7 +152,7 @@ test("saving writes both keys, deletes the legacy key, and keeps the other setti
 });
 
 test("the saved emotion round-trips and neither save half wipes the other", async () => {
-	const { readSettingsFile, writeSettingsFile } = await import("../src/settings.ts");
+	const { readSettingsFile, writeSettingsFile } = await import("../src/chats/settings.ts");
 	const dir = mkdtempSync(join(tmpdir(), "pdw-audio-emotion-"));
 	writeSettingsFile(dir, { gitRemoteUrl: "https://github.com/o/r.git" });
 	saveAudioUrls(dir, "http://10.0.0.5:8085", "http://10.0.0.6:8086", "happy");

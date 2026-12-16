@@ -5,8 +5,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GitPushService } from "../src/git-push.ts";
-import { checkBranch, checkBundleHeads } from "../src/git-policy.ts";
+import { GitPushService } from "../src/git/git-push.ts";
+import { checkBranch, checkBundleHeads } from "../src/git/git-policy.ts";
 
 const ident = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"];
 const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" };

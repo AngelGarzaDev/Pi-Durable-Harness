@@ -5,9 +5,9 @@
 // for the server locals that alias AppContext fields (harness/config -> ctx.<field>); imports
 // from the owning modules keep their identical names. This module never imports src/server.ts.
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { titleFrom } from "../chats.js";
-import { context } from "../harness.js";
-import { checkTiming, makeSchedule, newScheduleId, nextRunAfter, saveSchedules } from "../schedule.js";
+import { titleFrom } from "../chats/chats.js";
+import { context } from "../agent/harness.js";
+import { checkTiming, makeSchedule, newScheduleId, nextRunAfter, saveSchedules } from "../chats/schedule.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 

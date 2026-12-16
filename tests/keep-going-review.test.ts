@@ -13,8 +13,8 @@ import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { registerApiProvider, unregisterApiProviders } from "@earendil-works/pi-ai/compat";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { KeepGoingSettings, keepGoingExtension } from "../src/keep-going-hook.ts";
-import { ReviewSettings, reviewExtension } from "../src/review.ts";
+import { KeepGoingSettings, keepGoingExtension } from "../src/agent/keep-going-hook.ts";
+import { ReviewSettings, reviewExtension } from "../src/agent/review.ts";
 
 async function waitFor(read: () => unknown, ms = 15000, what = "thing"): Promise<void> {
 	const end = Date.now() + ms;
@@ -44,7 +44,7 @@ async function runOnce(opts: { review: boolean; keepGoing: boolean; responses: s
 		api: { stream: core.stream, streamSimple: core.streamSimple, fetchDeferred: core.fetchDeferred, cancelDeferred: core.cancelDeferred },
 	}));
 	const registry = createRegistry();
-	// Same install order as src/harness.ts: review first, handing it the keep-going settings.
+	// Same install order as src/agent/harness.ts: review first, handing it the keep-going settings.
 	registry.install(reviewExtension(reviews, kg));
 	registry.install(keepGoingExtension(kg));
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));

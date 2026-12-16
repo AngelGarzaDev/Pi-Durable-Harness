@@ -5,16 +5,16 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatStateStore } from "../src/chat-state.ts";
-import { ChatModelSettings } from "../src/chat-model.ts";
-import { ThinkingSettings } from "../src/thinking.ts";
-import { ReviewSettings } from "../src/review.ts";
-import { KeepGoingSettings } from "../src/keep-going-hook.ts";
-import { BillionContextSettings } from "../src/billion-context/settings.ts";
-import { DelegateSettings } from "../src/delegate/settings.ts";
-import { ExplicitStopSettings } from "../src/explicit-stop.ts";
-import { CodemodeNarrowedSettings } from "../src/codemode-narrowed.ts";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { ChatStateStore } from "../src/chats/chat-state.ts";
+import { ChatModelSettings } from "../src/chats/chat-model.ts";
+import { ThinkingSettings } from "../src/chats/thinking.ts";
+import { ReviewSettings } from "../src/agent/review.ts";
+import { KeepGoingSettings } from "../src/agent/keep-going-hook.ts";
+import { BillionContextSettings } from "../src/extensions/billion-context/settings.ts";
+import { DelegateSettings } from "../src/extensions/delegate/settings.ts";
+import { ExplicitStopSettings } from "../src/chats/explicit-stop.ts";
+import { CodemodeNarrowedSettings } from "../src/chats/codemode-narrowed.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 function makeStore(dir: string) {
 	// One shared backend instance passed explicitly to all 8 classes AND the store (9th arg).

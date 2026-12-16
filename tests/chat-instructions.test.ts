@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkChatInstructions, composeInstructions, loadChatInstructions, MAX_CHAT_INSTRUCTIONS, saveChatInstructions } from "../src/chat-instructions.js";
-import { INSTRUCTIONS } from "../src/prompt.js";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { checkChatInstructions, composeInstructions, loadChatInstructions, MAX_CHAT_INSTRUCTIONS, saveChatInstructions } from "../src/chats/chat-instructions.js";
+import { INSTRUCTIONS } from "../src/agent/prompt.js";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 test("no extra text sends exactly the base prompt", () => {
 	assert.equal(composeInstructions(undefined), INSTRUCTIONS);

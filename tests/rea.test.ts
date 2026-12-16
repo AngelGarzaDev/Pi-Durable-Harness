@@ -1,4 +1,4 @@
-// REA (rea-agents) built-in: a runner stdio server named "rea" with a 14-tool JS allowlist (see src/rea.ts).
+// REA (rea-agents) built-in: a runner stdio server named "rea" with a 14-tool JS allowlist (see src/integrations/rea.ts).
 // The allowlist must only hold names the real MCP server advertises: `analyze` and `capabilities` are
 // CLI-only (a live tools/list does not include them), so they were dropped 2026-12-08.
 // No real REA needed: a fake runner answers /v1/mcp/start with allowed + disallowed tools, and the manager
@@ -10,8 +10,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { McpManager } from "../src/mcp.ts";
-import { reaServer, REA_SERVER, REA_VERSION, REA_SCRIPT, REA_TIMEOUT_MS, REA_ALLOWED_TOOLS, REA_INSTRUCTIONS } from "../src/rea.ts";
+import { McpManager } from "../src/integrations/mcp.ts";
+import { reaServer, REA_SERVER, REA_VERSION, REA_SCRIPT, REA_TIMEOUT_MS, REA_ALLOWED_TOOLS, REA_INSTRUCTIONS } from "../src/integrations/rea.ts";
 import { extractEvidenceId } from "../public/tool-view.js";
 
 const toolNames = (r: ReturnType<typeof createRegistry>) => r.snapshot().tools().map((x) => x.tool.name);

@@ -15,7 +15,7 @@ import {
 	saveSchedules,
 	type ScheduleRecord,
 	type ScheduleTiming,
-} from "../src/schedule.ts";
+} from "../src/chats/schedule.ts";
 
 const EVERY_HOUR: ScheduleTiming = { kind: "every", everySeconds: 3600 };
 const DAILY_9AM_LONDON: ScheduleTiming = { kind: "daily", time: "09:00", timeZone: "Europe/London" };

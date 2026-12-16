@@ -9,9 +9,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { assignEntryRefs, indexToRef, refToIndex } from "../src/billion-context/refs.ts";
-import { FOLD_KIND, foldsOf, planFold } from "../src/billion-context/folds.ts";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { assignEntryRefs, indexToRef, refToIndex } from "../src/extensions/billion-context/refs.ts";
+import { FOLD_KIND, foldsOf, planFold } from "../src/extensions/billion-context/folds.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 function entry(id: number, kind: string, role?: string, withModel = true): EntryRecord {
 	const model = withModel && role ? [{ role, content: "x", timestamp: 0 }] : undefined;
@@ -140,7 +140,8 @@ test("the fold summary names its range and the decompress ref", () => {
 });
 
 test("CA3: the per-request fold list caps at the newest 8 ranges plus an older count", async () => {
-	const { formatFoldList } = await import("../src/billion-context/nudge.ts");
+	// PR6 path flip: billion-context moved src/ -> src/extensions/ (import added by PR #437 on the old path, merged in).
+	const { formatFoldList } = await import("../src/extensions/billion-context/nudge.ts");
 	const mk = (n: number) => Array.from({ length: n }, (_, i) => ({ first: `m${String(i + 1).padStart(5, "0")}`, last: "m00009" }));
 	assert.equal(formatFoldList(mk(3)), "m00001–m00009, m00002–m00009, m00003–m00009");
 	const capped = formatFoldList(mk(11));
@@ -149,7 +150,7 @@ test("CA3: the per-request fold list caps at the newest 8 ranges plus an older c
 });
 
 test("the per-request note lists active folds found in the request", async () => {
-	const { activeFolds } = await import("../src/billion-context/nudge.ts");
+	const { activeFolds } = await import("../src/extensions/billion-context/nudge.ts");
 	const msgs = [
 		{ role: "user", content: [{ type: "text", text: "S\n\n[billion-context] Folded m00001–m00004 (4 entries). To see the exact original wording, call decompress(ref: \"m00001\") first." }], timestamp: 0 },
 		{ role: "user", content: [{ type: "text", text: "S2\n\n[billion-context] Folded m00005–m00009 (5 entries) — decompress(ref: \"m00005\") restores; do not guess from the summary." }], timestamp: 0 },

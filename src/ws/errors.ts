@@ -2,8 +2,8 @@
 // so both the dispatch in src/ws/router.ts and the handlers that catch store
 // errors (handlers-secrets.ts) share one implementation without an import cycle.
 // publicError logs the full error under a reference id; the client sees only the id.
-import { errorRef } from "../guard.js";
-import { PortalConfigError } from "../portal-keys.js";
+import { errorRef } from "../lib/guard.js";
+import { PortalConfigError } from "../secrets/portal-keys.js";
 import type { WsSession } from "./session.js";
 
 /** Message for the browser. Config errors (PortalConfigError) are safe to show; anything else gets a generic reference. */

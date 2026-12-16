@@ -9,13 +9,13 @@
 // imports src/server.ts.
 import type { ConversationId, EntryId, SubmissionId } from "@earendil-works/pi-durable";
 import { pruneChatMapsFor } from "../bootstrap.js";
-import { saveTitles, titleFrom } from "../chats.js";
-import { checkFolderName, defaultFolderFor, saveChatFolders } from "../chat-folder.js";
-import { saveChatInstructions } from "../chat-instructions.js";
-import { context } from "../harness.js";
-import { nextVisibleChat, saveHiddenChats } from "../hidden-chats.js";
-import { queuedMessages, queuedSteerNowText } from "../steer.js";
-import { saveWorkspaceConfigs } from "../workspace-config.js";
+import { saveTitles, titleFrom } from "../chats/chats.js";
+import { checkFolderName, defaultFolderFor, saveChatFolders } from "../folders/chat-folder.js";
+import { saveChatInstructions } from "../chats/chat-instructions.js";
+import { context } from "../agent/harness.js";
+import { nextVisibleChat, saveHiddenChats } from "../chats/hidden-chats.js";
+import { queuedMessages, queuedSteerNowText } from "../agent/steer.js";
+import { saveWorkspaceConfigs } from "../folders/workspace-config.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 

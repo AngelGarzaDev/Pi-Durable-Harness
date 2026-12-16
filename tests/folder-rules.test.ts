@@ -8,9 +8,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { AGENTS_HEADER, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/agents-md.js";
-import { FolderRules, loadLegacyRules, type LegacyRules } from "../src/folder-rules.js";
-import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
+import { AGENTS_HEADER, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/folders/agents-md.js";
+import { FolderRules, loadLegacyRules, type LegacyRules } from "../src/folders/folder-rules.js";
+import { KEEP_GOING_PROMPT } from "../src/agent/keep-going.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 // ---- unit ----

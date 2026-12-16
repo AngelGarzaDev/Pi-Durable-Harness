@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DelegateSettings } from "../src/delegate/settings.ts";
-import { closeSharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { DelegateSettings } from "../src/extensions/delegate/settings.ts";
+import { closeSharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 test("delegates are on for every chat by default (no entry = on)", () => {
 	const d = new DelegateSettings(mkdtempSync(join(tmpdir(), "delegates-")));

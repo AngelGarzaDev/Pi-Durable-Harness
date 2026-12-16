@@ -2,7 +2,7 @@
 // The guard drops them from assistant turns before the last system message. Pure function, no network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropThinkingBeforeToolChange } from "../src/message-threads.ts";
+import { dropThinkingBeforeToolChange } from "../src/agent/message-threads.ts";
 
 const think = { type: "thinking", thinking: "t", thinkingSignature: "sig" };
 const text = { type: "text", text: "hi" };

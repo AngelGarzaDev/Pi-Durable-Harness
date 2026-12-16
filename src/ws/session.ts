@@ -15,12 +15,12 @@
 // chatmodel/thinking bodies call, added here with their exact signatures (their bodies
 // stay in src/server.ts, never moved in this card).
 import type { Conversation } from "@earendil-works/pi-durable";
-import type { AgentsRead } from "../agents-md.js";
+import type { AgentsRead } from "../folders/agents-md.js";
 import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
 import type { AppContext } from "../app-context.js";
-import type { ScheduleRecord } from "../schedule.js";
-import type { ChatSettings, ProviderId } from "../settings.js";
-import type { AttentionMap } from "../working-watch.js";
+import type { ScheduleRecord } from "../chats/schedule.js";
+import type { ChatSettings, ProviderId } from "../chats/settings.js";
+import type { AttentionMap } from "../agent/working-watch.js";
 
 export interface WsSession {
 	send: (payload: ServerMessage) => void;

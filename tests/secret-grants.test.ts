@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hasGrant, hasGrantForFolder, loadGrants, migrateRootGrants, noGrantMessage, saveGrants, withGrant, grantsFile } from "../src/secret-grants.ts";
+import { hasGrant, hasGrantForFolder, loadGrants, migrateRootGrants, noGrantMessage, saveGrants, withGrant, grantsFile } from "../src/secrets/secret-grants.ts";
 
 test("a folder starts with no grants", () => {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-grants-"));

@@ -11,12 +11,12 @@ import { createModels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { metaProvider } from "@earendil-works/pi-ai/providers/meta";
-import { checkProviderKeyFormat, isProviderId, PROVIDER_SECRET_BY_ID } from "../src/credentials.ts";
-import { FileCredentialStore, LayeredCredentialStore } from "../src/credentials.ts";
-import { SecretStore } from "../src/secret-store.ts";
-import { providerOf, loadSettings, saveSettings } from "../src/settings.ts";
-import { modelInfo, listModels } from "../src/harness.ts";
-import { checkWorkspaceConfig, resolveSettings } from "../src/workspace-config.ts";
+import { checkProviderKeyFormat, isProviderId, PROVIDER_SECRET_BY_ID } from "../src/secrets/credentials.ts";
+import { FileCredentialStore, LayeredCredentialStore } from "../src/secrets/credentials.ts";
+import { SecretStore } from "../src/secrets/secret-store.ts";
+import { providerOf, loadSettings, saveSettings } from "../src/chats/settings.ts";
+import { modelInfo, listModels } from "../src/agent/harness.ts";
+import { checkWorkspaceConfig, resolveSettings } from "../src/folders/workspace-config.ts";
 
 function models() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-multi-"));

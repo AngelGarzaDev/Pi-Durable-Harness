@@ -5,7 +5,7 @@ import {
 	type SharedChatEntry,
 	type SharedChatWatchDeps,
 	type SharedWatchHandle,
-} from "../src/shared-chat-watch.ts";
+} from "../src/ws/shared-chat-watch.ts";
 
 interface Deferred {
 	promise: Promise<void>;

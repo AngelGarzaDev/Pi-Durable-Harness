@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { failureNotice } from "../src/notice.ts";
+import { failureNotice } from "../src/chats/notice.ts";
 
 test("no notice when the newest run has no failure", () => {
 	assert.equal(failureNotice(undefined), undefined);

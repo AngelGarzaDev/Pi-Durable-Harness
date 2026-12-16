@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkSettings, compactionFor, defaultSettings, loadSettings, saveSettings, migrateLegacyDefaultContextLimit, maxContextLimit, maxSubagentsOf, ANSWER_ROOM, LEGACY_DEFAULT_CONTEXT_LIMIT, DEFAULT_MAX_TURNS, DEFAULT_MAX_SUBAGENTS, MAX_SUBAGENTS_CAP } from "../src/settings.ts";
+import { checkSettings, compactionFor, defaultSettings, loadSettings, saveSettings, migrateLegacyDefaultContextLimit, maxContextLimit, maxSubagentsOf, ANSWER_ROOM, LEGACY_DEFAULT_CONTEXT_LIMIT, DEFAULT_MAX_TURNS, DEFAULT_MAX_SUBAGENTS, MAX_SUBAGENTS_CAP } from "../src/chats/settings.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

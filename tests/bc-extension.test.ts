@@ -8,9 +8,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { BillionContextSettings } from "../src/billion-context/settings.ts";
-import { closeSharedChatStateBackend } from "../src/chat-state-shared.ts";
-import { BILLION_CONTEXT_EXTENSION, billionContextExtension, billionContextOffStub } from "../src/billion-context/extension.ts";
+import { BillionContextSettings } from "../src/extensions/billion-context/settings.ts";
+import { closeSharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
+import { BILLION_CONTEXT_EXTENSION, billionContextExtension, billionContextOffStub } from "../src/extensions/billion-context/extension.ts";
 
 test("billion-context is on for every chat by default", () => {
 	const bc = new BillionContextSettings(mkdtempSync(join(tmpdir(), "bc-")));

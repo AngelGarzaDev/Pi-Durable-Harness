@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatStateCorruptError, chatStateDbPath } from "../src/chat-state-db.ts";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { ChatStateCorruptError, chatStateDbPath } from "../src/chats/chat-state-db.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 function tempDir(prefix = "chat-state-shared-"): string {
 	return mkdtempSync(join(tmpdir(), prefix));

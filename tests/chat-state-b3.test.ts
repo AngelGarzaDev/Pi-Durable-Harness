@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModelSettings } from "../src/chat-model.ts";
-import { ThinkingSettings } from "../src/thinking.ts";
-import { ReviewSettings } from "../src/review.ts";
-import { ExplicitStopSettings } from "../src/explicit-stop.ts";
-import { CodemodeNarrowedSettings } from "../src/codemode-narrowed.ts";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { ChatModelSettings } from "../src/chats/chat-model.ts";
+import { ThinkingSettings } from "../src/chats/thinking.ts";
+import { ReviewSettings } from "../src/agent/review.ts";
+import { ExplicitStopSettings } from "../src/chats/explicit-stop.ts";
+import { CodemodeNarrowedSettings } from "../src/chats/codemode-narrowed.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 test("seeded settings.json values are read from the shared backend and survive garbage overwrites of settings.json", () => {
 	const dir = mkdtempSync(join(tmpdir(), "chat-state-b3-"));

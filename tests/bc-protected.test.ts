@@ -10,9 +10,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { planFold, protectedRefs } from "../src/billion-context/folds.ts";
-import { ACP_RULE_TOOL_NAME, ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME } from "../src/billion-context/tools.ts";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { planFold, protectedRefs } from "../src/extensions/billion-context/folds.ts";
+import { ACP_RULE_TOOL_NAME, ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME } from "../src/extensions/billion-context/tools.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 type Msg = Record<string, unknown>;
 function entry(id: number, model: Msg[]): EntryRecord {

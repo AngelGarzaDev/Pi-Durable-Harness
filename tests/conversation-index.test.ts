@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ConversationIndex } from "../src/conversation-index.ts";
+import { ConversationIndex } from "../src/chats/conversation-index.ts";
 
 test("fillFromRecords sorts numerically ascending, not lexicographically", () => {
 	const index = new ConversationIndex();

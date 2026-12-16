@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
-import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS, STT_TIMEOUT_MS } from "../src/voice.ts";
+import { VoiceClient, VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS, DEFAULT_TIMEOUT_MS, STT_TIMEOUT_MS } from "../src/integrations/voice.ts";
 
 const wavStub = Buffer.from("RIFF0000WAVEfmt ", "ascii");
 

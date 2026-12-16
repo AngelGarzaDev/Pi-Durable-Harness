@@ -9,9 +9,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { searchEntries, formatHits } from "../src/billion-context/search.ts";
-import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT } from "../src/billion-context/nudge.ts";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { searchEntries, formatHits } from "../src/extensions/billion-context/search.ts";
+import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT } from "../src/extensions/billion-context/nudge.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 function msg(id: number, kind: string, role: "user" | "assistant", text: string): EntryRecord {
 	return { id, conversationId: 1, kind, model: [{ role, content: [{ type: "text", text }], timestamp: 0 }] } as unknown as EntryRecord;

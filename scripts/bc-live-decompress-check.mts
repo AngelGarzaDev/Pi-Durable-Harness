@@ -11,7 +11,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 import { defineExtension, GenerationTask, hook } from "@earendil-works/pi-durable";
 const payloads: string[] = [];
 const recorder = defineExtension({ name: "payload-recorder", hooks: [hook(GenerationTask, { beforeProviderRequest: (req: any) => { payloads.push(JSON.stringify(req.payload)); return undefined; } })] });

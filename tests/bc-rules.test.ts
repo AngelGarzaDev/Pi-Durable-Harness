@@ -9,10 +9,10 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { assignEntryRefs } from "../src/billion-context/refs.ts";
-import { formatRulesForPrompt, rulesState, validateRuleText, RULE_KIND, RULE_REMOVE_KIND } from "../src/billion-context/rules.ts";
-import { ACP_RULE_TOOL_NAME } from "../src/billion-context/tools.ts";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { assignEntryRefs } from "../src/extensions/billion-context/refs.ts";
+import { formatRulesForPrompt, rulesState, validateRuleText, RULE_KIND, RULE_REMOVE_KIND } from "../src/extensions/billion-context/rules.ts";
+import { ACP_RULE_TOOL_NAME } from "../src/extensions/billion-context/tools.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 function ruleEntry(id: number, ruleId: string, text: string): EntryRecord {
 	return { id, conversationId: 1, kind: RULE_KIND, data: { id: ruleId, text } } as unknown as EntryRecord;
