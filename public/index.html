@@ -388,6 +388,22 @@
         <span>Fold context</span><input type="checkbox" id="billioncontext" checked>
         <span class="opt-help">Folds older finished ranges with the compress tool, and warns the model as the context fills. On by default; when off, Pi Durable's compaction is used instead. Only this chat.</span>
       </label>
+      <label class="opt opt-sub" title="Extra tool names (comma separated) whose exchanges never age out of folding protection. Only this chat; applies when Fold context is on.">
+        <span>Always protect tools</span><input type="text" id="bcprotected" autocomplete="off" placeholder="e.g. bash, read">
+        <span class="opt-help">Extra tool names (comma separated) whose exchanges never age out of folding protection. Only this chat; applies when Fold context is on.</span>
+      </label>
+      <label class="opt opt-sub" title="Tool names (comma separated) protected only for their newest exchanges, in the same recent window as compressKeepRecent below. Only this chat; applies when Fold context is on.">
+        <span>Protect latest tools</span><input type="text" id="bclatest" autocomplete="off" placeholder="e.g. search_context">
+        <span class="opt-help">Tool names (comma separated) protected only for their newest exchanges, in the same recent window as compressKeepRecent below. Only this chat; applies when Fold context is on.</span>
+      </label>
+      <label class="opt opt-sub" title="How many newest compress/latest-tool exchanges stay protected. Default 3. Only this chat; applies when Fold context is on.">
+        <span>Keep recent folds</span><input type="number" id="bckeeprecent" min="0" step="1" value="3">
+        <span class="opt-help">How many newest compress/latest-tool exchanges stay protected. Default 3. Only this chat; applies when Fold context is on.</span>
+      </label>
+      <label class="opt opt-sub" title="Keeps your turn-anchor messages verbatim and carves them out of folds. Off by default. Only this chat; applies when Fold context is on.">
+        <span>Turn-aligned folds</span><input type="checkbox" id="bcturnaligned">
+        <span class="opt-help">Keeps your turn-anchor messages verbatim and carves them out of folds. Off by default. Only this chat; applies when Fold context is on.</span>
+      </label>
       <label class="opt" title="Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.">
         <span>Delegates</span><input type="checkbox" id="delegates" checked>
         <span class="opt-help">Lets this chat delegate a self-contained task to a subagent (reviewer, researcher, planner or oracle) in a fresh child conversation and get its answer back. Subagents inherit this chat's permissions, except they cannot create subagents of their own. On by default: each delegate call costs a full extra run, so turn it off here if you do not want that. Only this chat.</span>

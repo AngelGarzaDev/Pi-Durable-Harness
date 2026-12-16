@@ -199,7 +199,9 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	const answers = group("Answers", "Context &amp; agents");
 	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "keepgoing", "keepmax"]) assert.ok(answers.includes(`id="${id}"`), `#${id} in Answers`);
 	const context = group("Context &amp; agents", "Git");
-	for (const id of ["billioncontext", "delegates"]) assert.ok(context.includes(`id="${id}"`), `#${id} in Context & agents`);
+	// BCUI-1 flip: the four Fold-context protection rows (bcprotected/bclatest/bckeeprecent/bcturnaligned)
+	// joined Context & agents after the Fold context switch.
+	for (const id of ["billioncontext", "bcprotected", "bclatest", "bckeeprecent", "bcturnaligned", "delegates"]) assert.ok(context.includes(`id="${id}"`), `#${id} in Context & agents`);
 	const git = group("Git", "This browser");
 	assert.ok(!git.includes('id="pushallow"'), "#pushallow is gone from Git (PR4-3: Folder settings only)");
 	const browser = group("This browser");
@@ -208,16 +210,16 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	for (const id of ["notify"]) assert.ok(browser.includes(`id="${id}"`), `#${id} in This browser`);
 	assert.ok(!browser.includes('id="readaloud"'), "#readaloud is gone from This browser (conversation mode replaced it)");
 	// Every control id exactly once in the whole shell (list derived from the pre-Card-4A HTML, minus #readaloud and, per PR4-3, #pushallow/#pushallowlabel).
-	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "delegates", "notify"]) {
+	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "keepgoing", "keepmax", "billioncontext", "bcprotected", "bclatest", "bckeeprecent", "bcturnaligned", "delegates", "notify"]) {
 		assert.equal([...html.matchAll(new RegExp(`id="${id}"`, "g"))].length, 1, `#${id} appears exactly once`);
 	}
 	// One visible help line per switch, text verbatim from that switch's title tooltip.
 	const labels = [...opts.matchAll(/<label class="opt[^"]*"[^>]*title="([^"]*)"[^>]*>([\s\S]*?)<\/label>/g)];
-	assert.equal(labels.length, 9, "all nine switch rows carry a title tooltip");
+	assert.equal(labels.length, 13, "all thirteen switch rows carry a title tooltip (9 pre-BCUI-1 + 4 protection rows)");
 	for (const [, title, inner] of labels) {
 		assert.ok(inner.includes(`<span class="opt-help">${title}</span>`), `help span repeats the tooltip verbatim: ${title.slice(0, 40)}...`);
 	}
-	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 9, "exactly one opt-help span per switch");
+	assert.equal([...opts.matchAll(/<span class="opt-help">/g)].length, 13, "exactly one opt-help span per switch");
 	// PR4-3: the Chat-panel Pushes row is gone (Folder settings #wspushallow is the one home), so no
 	// lock tag remains for applyUnlock to toggle.
 	assert.ok(!html.includes('id="pushallow"'), "#pushallow is absent from index.html");

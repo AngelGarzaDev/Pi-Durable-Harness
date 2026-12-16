@@ -15,7 +15,7 @@ import { join } from "node:path";
 import type { AppContext } from "../src/app-context.ts";
 import { handleAbort, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
-import { handleThinking } from "../src/ws/handlers-settings.ts";
+import { handleBillionContext, handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
 import { handleAnswer, handleDelegateCancel, handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
@@ -131,6 +131,35 @@ test("ws-router thinking: an invalid level is refused with an error and no store
 	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Unknown thinking level." }], "invalid level sends the error reply");
 	assert.equal(updateCalls, 0, "the thinking store is not mutated for an invalid level");
 	assert.equal(applyCalls, 0, "applyChat is not reached for an invalid level");
+});
+
+test("ws-router billion-context BCUI-1: a protection-only frame merges, applies, and replies with on + config", async () => {
+	const sent: ServerMessage[] = [];
+	const patches: unknown[] = [];
+	let updateCalls = 0;
+	let stored: Record<string, unknown> = { on: true };
+	const ctx = {
+		billionContext: {
+			update: () => {
+				updateCalls++;
+			},
+			updateProtection: (_id: number, patch: Record<string, unknown>) => {
+				patches.push(patch);
+				stored = { ...stored, ...patch };
+				return stored;
+			},
+			configFor: () => ({ ...stored }),
+		},
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		applyChat: async () => {},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleBillionContext(ctx, socket, { type: "settings.billion-context", protectedTools: ["bash"], compressKeepRecent: 5, turnAligned: true });
+	assert.deepEqual(patches, [{ protectedTools: ["bash"], compressKeepRecent: 5, turnAligned: true }], "the protection patch is merged, not the switch");
+	assert.equal(updateCalls, 0, "a protection-only frame does not touch `on`");
+	assert.deepEqual(sent, [{ type: "billioncontext", conversationId: 7, on: true, config: { on: true, protectedTools: ["bash"], compressKeepRecent: 5, turnAligned: true } }], "the reply keeps on and adds the full config");
 });
 
 test("ws-router schedule-add: empty content is refused with an error and ctx.schedules is unchanged", async () => {
