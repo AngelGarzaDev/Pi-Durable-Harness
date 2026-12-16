@@ -217,7 +217,7 @@ function folderNavButton(folder, foldersShown) {
 function syncFolderNav() {
 	if (!wsFolderNav) return;
 	const folders = settingsFolderOptions(appState.lastGroups);
-	const foldersShown = document.querySelector('.settings-panel[data-panel="folders"]')?.hidden === false;
+	const foldersShown = /** @type {HTMLElement | null} */ (document.querySelector('.settings-panel[data-panel="folders"]'))?.hidden === false;
 	wsFolderNav.textContent = "";
 	if (folders.length === 0) appState.wsFolder = null;
 	for (const folder of folders) wsFolderNav.appendChild(folderNavButton(folder, foldersShown));
@@ -241,10 +241,10 @@ function syncFolderNav() {
 // chat panel's outside-click/Esc handling further down) closes whichever row menu is open; the
 // menu toggle/item handlers in renderChats open and close their own row's menu.
 function closeOpenFolderMenu(restoreFocus = false) {
-	const menu = document.querySelector(".folder-menu:not([hidden])");
+	const menu = /** @type {HTMLElement | null} */ (document.querySelector(".folder-menu:not([hidden])"));
 	if (!menu) return;
 	menu.hidden = true;
-	const btn = menu.closest(".folder-morewrap")?.querySelector(".folder-more");
+	const btn = /** @type {HTMLElement | null} */ (menu.closest(".folder-morewrap")?.querySelector(".folder-more"));
 	btn?.setAttribute("aria-expanded", "false");
 	if (restoreFocus) btn?.focus();
 }
@@ -301,6 +301,7 @@ function codemodeCallLines(details) {
 }
 
 // Each entry holds zero or more messages. One display item per message part.
+/** @returns {any[]} */
 function items(entry) {
 	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry) || isTurnLimitContinuation(entry)) return [];
 	const pill = pillFor(entry);
@@ -469,7 +470,7 @@ function showWorking(label) {
 	if (text) document.getElementById("workingtext").textContent = text;
 }
 function renderWorkingDetail() {
-	const button = document.getElementById("workingtext");
+	const button = /** @type {HTMLButtonElement} */ (document.getElementById("workingtext"));
 	const pre = document.getElementById("workingdetail");
 	const text = workingDetailText(appState.lastWorkingDetail);
 	const enabled = appState.lastWorkingBusy && text !== null;
@@ -835,7 +836,7 @@ function renderQuestions(questions) {
 			sendMsg(msg);
 			note.textContent = "Sent.";
 			card.classList.add("done");
-			for (const el of card.querySelectorAll("button, input")) el.disabled = true;
+			for (const el of /** @type {NodeListOf<HTMLButtonElement | HTMLInputElement>} */ (card.querySelectorAll("button, input"))) el.disabled = true;
 		};
 		const optionButtons = [];
 		const keyPrefixes = ["1 · ", "2 · ", "3 · "];
@@ -855,7 +856,7 @@ function renderQuestions(questions) {
 		card.append(text, hint, choices, field, note);
 		if (answered.has(q.key)) {
 			card.classList.add("done");
-			for (const el of card.querySelectorAll("button, input")) el.disabled = true;
+			for (const el of /** @type {NodeListOf<HTMLButtonElement | HTMLInputElement>} */ (card.querySelectorAll("button, input"))) el.disabled = true;
 			note.textContent = "Sent.";
 		} else {
 			appState.liveQuestions.push({ question: q, optionButtons });
@@ -872,7 +873,7 @@ document.addEventListener("keydown", (e) => {
 	if (document.querySelector("dialog[open]")) return;
 	if (!["1", "2", "3"].includes(e.key)) return;
 	const target = e.target;
-	if (target instanceof Element && (target.closest("input, textarea, select, [contenteditable]") || target.isContentEditable)) return;
+	if (target instanceof Element && (target.closest("input, textarea, select, [contenteditable]") || (/** @type {HTMLElement} */ (target)).isContentEditable)) return;
 	const live = appState.liveQuestions.find((entry) => !answered.has(entry.question.key));
 	if (!live || optionForKey(live.question, e.key) === null) return;
 	const button = live.optionButtons[Number(e.key) - 1];
@@ -1580,9 +1581,9 @@ function renderChats(chats, granted, pinned) {
 				folderMenu.setAttribute("aria-label", "Folder actions");
 				folderMenu.addEventListener("keydown", (e) => {
 					if (e.key === "Tab") { closeOpenFolderMenu(false); return; }
-					const items = [...folderMenu.querySelectorAll(".folder-menu-item")];
+					const items = [.../** @type {NodeListOf<HTMLElement>} */ (folderMenu.querySelectorAll(".folder-menu-item"))];
 					if (!items.length) return;
-					const current = items.indexOf(document.activeElement);
+					const current = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
 					let nextIndex = null;
 					if (e.key === "ArrowDown") nextIndex = current < 0 ? 0 : (current + 1) % items.length;
 					else if (e.key === "ArrowUp") nextIndex = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
@@ -1597,7 +1598,7 @@ function renderChats(chats, granted, pinned) {
 					if (opening) closeOpenFolderMenu(false);
 					folderMenu.hidden = !opening;
 					more.setAttribute("aria-expanded", String(opening));
-					if (opening) folderMenu.querySelector(".folder-menu-item")?.focus();
+					if (opening) (/** @type {HTMLElement | null} */ (folderMenu.querySelector(".folder-menu-item")))?.focus();
 				};
 				const folderMenuItem = (label, onclick) => {
 					const item = document.createElement("button");
@@ -1777,7 +1778,7 @@ chatSearch.addEventListener("keydown", (e) => {
 });
 
 document.getElementById("workingtext").addEventListener("click", () => {
-	const button = document.getElementById("workingtext");
+	const button = /** @type {HTMLButtonElement} */ (document.getElementById("workingtext"));
 	if (button.disabled) return;
 	appState.workingDetailOpen = !appState.workingDetailOpen;
 	renderWorkingDetail();
@@ -2245,7 +2246,7 @@ input.addEventListener("input", growInput);
 input.onkeydown = (e) => {
 	if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
 		e.preventDefault();
-		document.getElementById("f").requestSubmit();
+		(/** @type {HTMLFormElement} */ (document.getElementById("f"))).requestSubmit();
 	}
 };
 const send = (whenBusy) => {
@@ -2320,7 +2321,7 @@ document.addEventListener("keydown", (e) => {
 		}
 		return;
 	}
-	if (appState.focusMode && escapeExitsFocus({ key: e.key, tagName: document.activeElement?.tagName, contentEditable: document.activeElement?.isContentEditable, dialogOpen })) applyFocusMode(false);
+	if (appState.focusMode && escapeExitsFocus({ key: e.key, tagName: document.activeElement?.tagName, contentEditable: (/** @type {HTMLElement | null} */ (document.activeElement))?.isContentEditable, dialogOpen })) applyFocusMode(false);
 });
 try { appState.savedFocusMode = parseFocusMode(localStorage.getItem(FOCUS_KEY)); } catch { appState.savedFocusMode = false; }
 applyFocusMode(appState.savedFocusMode, false);
@@ -3209,9 +3210,9 @@ function advanceConversation() {
 function cancelUpload() {
 	appState.uploadCancelled = true;
 }
-for (const b of document.querySelectorAll(".uploadcancel")) b.onclick = cancelUpload;
+for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".uploadcancel"))) b.onclick = cancelUpload;
 function setUploadBusy(busy) {
-	for (const b of document.querySelectorAll(".uploadcancel")) b.hidden = !busy;
+	for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".uploadcancel"))) b.hidden = !busy;
 }
 // rel: the file's path inside a picked folder (sent as x-relative-path so the server creates the folders).
 // stageId: when set, the file goes into the folder's staging area instead of its final place (see uploadFolder).
@@ -3287,13 +3288,13 @@ document.getElementById("attach").onclick = () => {
 	attachMenu.hidden = !attachMenu.hidden;
 	document.getElementById("attach").setAttribute("aria-expanded", String(!attachMenu.hidden));
 };
-document.addEventListener("click", (e) => { if (!attachMenu.hidden && !e.target.closest(".attachwrap")) closeAttachMenu(); });
+document.addEventListener("click", (e) => { if (!attachMenu.hidden && !(/** @type {Element} */ (e.target)).closest(".attachwrap")) closeAttachMenu(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !attachMenu.hidden) { closeAttachMenu(); document.getElementById("attach").focus(); } });
 document.getElementById("attachfiles").onclick = () => { closeAttachMenu(); document.getElementById("attachfile").click(); };
 document.getElementById("attachfolder").onclick = () => { closeAttachMenu(); document.getElementById("attachdirpick").click(); };
 document.getElementById("attachfile").onchange = async (e) => {
-	const files = Array.from(e.target.files);
-	e.target.value = "";
+	const files = Array.from(/** @type {HTMLInputElement} */ (e.target).files);
+	(/** @type {HTMLInputElement} */ (e.target)).value = "";
 	if (!files.length) return;
 	if (appState.openId === null) return showNotice("Open a chat before uploading a file.");
 	const paths = [];
@@ -3309,8 +3310,8 @@ document.getElementById("attachfile").onchange = async (e) => {
 	input.focus();
 };
 document.getElementById("attachdirpick").onchange = async (e) => {
-	const files = e.target.files;
-	e.target.value = "";
+	const files = /** @type {HTMLInputElement} */ (e.target).files;
+	(/** @type {HTMLInputElement} */ (e.target)).value = "";
 	if (!files || !files.length) return;
 	if (appState.openId === null) return showNotice("Open a chat before uploading a folder.");
 	const res = await uploadFolder(files, "chat=" + appState.openId, (n, total) => showNotice("Uploading folder: " + n + " of " + total + "…"));
@@ -3320,8 +3321,8 @@ document.getElementById("attachdirpick").onchange = async (e) => {
 	input.focus();
 };
 document.getElementById("wsupload").onchange = async (e) => {
-	const files = Array.from(e.target.files);
-	e.target.value = "";
+	const files = Array.from(/** @type {HTMLInputElement} */ (e.target).files);
+	(/** @type {HTMLInputElement} */ (e.target)).value = "";
 	if (!files.length || !appState.wsFolder) return;
 	const saved = [];
 	const failed = [];
@@ -3334,8 +3335,8 @@ document.getElementById("wsupload").onchange = async (e) => {
 	formStatus(wsUploadMsg, failed.length ? failed.join(" ") : "Saved " + saved.length + " file(s).", failed.length ? "error" : "ok");
 };
 document.getElementById("wsuploaddir").onchange = async (e) => {
-	const files = e.target.files;
-	e.target.value = "";
+	const files = /** @type {HTMLInputElement} */ (e.target).files;
+	(/** @type {HTMLInputElement} */ (e.target)).value = "";
 	if (!files || !files.length || !appState.wsFolder) return;
 	const res = await uploadFolder(files, "folder=" + encodeURIComponent(appState.wsFolder), (n, total) => {
 		formStatus(wsUploadMsg, "Uploading folder: " + n + " of " + total + "…", "info");
@@ -3475,8 +3476,8 @@ function showReview(r) {
 // (the panel button toggles it separately, and its contains check here keeps that click from
 // re-closing it). Escape is handled first in the focus-mode keydown handler above.
 document.addEventListener("click", (e) => {
-	if (!panelEl.hidden && !panelEl.contains(e.target) && !panelBtn.contains(e.target) && !modelChipEl.contains(e.target) && !ctxRingEl.contains(e.target) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatPanel(false);
-	if (document.body.classList.contains("chats-open") && !chatsEl.contains(e.target) && e.target !== chatsBtn && !chatsBtn.contains(e.target) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatsDrawer(false);
+	if (!panelEl.hidden && !panelEl.contains(/** @type {Node} */ (e.target)) && !panelBtn.contains(/** @type {Node} */ (e.target)) && !modelChipEl.contains(/** @type {Node} */ (e.target)) && !ctxRingEl.contains(/** @type {Node} */ (e.target)) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatPanel(false);
+	if (document.body.classList.contains("chats-open") && !chatsEl.contains(/** @type {Node} */ (e.target)) && e.target !== chatsBtn && !chatsBtn.contains(/** @type {Node} */ (e.target)) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatsDrawer(false);
 });
 
 // Settings bar: model and context limit, applied to every chat. The limit is in tokens; the server checks it.
@@ -3511,7 +3512,7 @@ function setUnlockLeft(leftMs) {
 }
 function applyUnlock() {
 	const open = isUnlocked();
-	for (const fs of document.querySelectorAll("fieldset[data-gated]")) fs.disabled = !open;
+	for (const fs of /** @type {NodeListOf<HTMLFieldSetElement>} */ (document.querySelectorAll("fieldset[data-gated]"))) fs.disabled = !open;
 	unlockBar.classList.toggle("open", open);
 	unlockForm.hidden = open;
 	unlockState.textContent = open ? `Unlocked. ${fmtLeft(appState.unlockUntil - Date.now())} left.` : "Locked. Enter your app token to change keys, servers, hosts or secrets.";
@@ -3545,9 +3546,9 @@ function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
 	// Per-folder nav buttons (Card 4C, generated by syncFolderNav): the current folder's button
 	// is the active one for the Folders section, instead of the generic Folders button.
-	for (const b of document.querySelectorAll(".settings-nav button[data-folder]")) b.classList.toggle("active", name === "folders" && b.dataset.folder === appState.wsFolder);
+	for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-nav button[data-folder]"))) b.classList.toggle("active", name === "folders" && b.dataset.folder === appState.wsFolder);
 	if (name === "folders" && appState.wsFolder) for (const b of settingsNav) if (b.dataset.section === "folders" && !b.dataset.folder) b.classList.remove("active");
-	for (const p of document.querySelectorAll(".settings-panel")) p.hidden = p.dataset.panel !== name;
+	for (const p of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-panel"))) p.hidden = p.dataset.panel !== name;
 	unlockBar.hidden = !gatedSettingsSections.has(name);
 	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
 }
@@ -3602,7 +3603,7 @@ wsAgents.addEventListener("input", updateAgentsCount);
 // showWorkspaceAgents re-snapshot, which clears dirty). One delegated listener on #wsfolderbody
 // recomputes dirty -> #wsfooter.dirty + #wsdiscard; Discard reloads from the server (no new message).
 function wsFormValues() {
-	return JSON.stringify([...document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea")].map((el) => [el.name || el.id, el.value, el.checked]));
+	return JSON.stringify([.../** @type {NodeListOf<HTMLElement & { name: string; value: string; checked?: boolean }>} */ (document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"))].map((el) => [el.name || el.id, el.value, el.checked]));
 }
 function updateWsDirty() {
 	const dirty = appState.wsFormSnapshot !== null && wsFormValues() !== appState.wsFormSnapshot;
@@ -3647,7 +3648,7 @@ function openWorkspace(folder) {
 		syncFolderNav();
 	}
 	document.querySelector(".settings-panels").scrollTop = 0;
-	[...document.querySelectorAll(".settings-nav button[data-folder]")].find((b) => b.dataset.folder === folder)?.focus();
+	[.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-nav button[data-folder]"))].find((b) => b.dataset.folder === folder)?.focus();
 }
 function fillWsModels() {
 	fillModelSelect(wsModel, appState.current?.models ?? [], "Use global");
@@ -3715,13 +3716,13 @@ function showWorkspaceAgents(msg) {
 }
 document.getElementById("wsclose").onclick = () => globalDlg.close();
 document.getElementById("wssaveall").onclick = () => {
-	document.getElementById("wscfgform").requestSubmit();
-	document.getElementById("wsagentsform").requestSubmit();
+	(/** @type {HTMLFormElement} */ (document.getElementById("wscfgform"))).requestSubmit();
+	(/** @type {HTMLFormElement} */ (document.getElementById("wsagentsform"))).requestSubmit();
 };
 document.getElementById("wscfgform").onsubmit = (e) => {
 	e.preventDefault();
 	// Saves an allowlist (enabledMcp) and clears the legacy disabledMcp list.
-	const enabledMcp = [...wsMcp.querySelectorAll("input[type=checkbox]")].filter((b) => b.checked).map((b) => b.value);
+	const enabledMcp = [.../** @type {NodeListOf<HTMLInputElement>} */ (wsMcp.querySelectorAll("input[type=checkbox]"))].filter((b) => b.checked).map((b) => b.value);
 	const wsParsed = parseModelValue(wsModel.value);
 	const config = {
 		provider: wsModel.value ? wsParsed.provider : null,
@@ -3796,7 +3797,7 @@ modelSelect.onchange = () => {
 	if (thinkingSelect.selectedOptions[0]?.disabled) thinkingSelect.value = "off";
 	const parsed = parseModelValue(modelSelect.value);
 	const m = appState.current?.models.find((x) => x.id === parsed.modelId && (x.provider ?? "anthropic") === parsed.provider);
-	if (m) limitInput.value = m.contextWindow - 16384;
+	if (m) limitInput.value = String(m.contextWindow - 16384);
 	formStatus(settingsMsg, "Not applied yet.", "warn");
 };
 limitInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "warn"));
@@ -3811,8 +3812,8 @@ document.getElementById("instrform").onsubmit = (e) => {
 function schedKindRows() {
 	const kind = schedKind.value;
 	document.getElementById("sched-every-row").hidden = kind !== "every";
-	for (const row of document.querySelectorAll(".sched-when-row")) row.hidden = kind === "every";
-	for (const row of document.querySelectorAll(".sched-wd-row")) row.hidden = kind !== "weekly";
+	for (const row of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".sched-when-row"))) row.hidden = kind === "every";
+	for (const row of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".sched-wd-row"))) row.hidden = kind !== "weekly";
 }
 schedKind.onchange = schedKindRows;
 schedKindRows();
@@ -3864,14 +3865,14 @@ document.getElementById("schedform").onsubmit = (e) => {
 	const kind = schedKind.value;
 	let timing;
 	if (kind === "every") {
-		const mins = Math.max(1, Math.floor(Number(document.getElementById("schedminutes").value) || 0));
+		const mins = Math.max(1, Math.floor(Number((/** @type {HTMLInputElement} */ (document.getElementById("schedminutes"))).value) || 0));
 		timing = { kind: "every", everySeconds: mins * 60 };
 	} else {
-		const time = document.getElementById("schedtime").value || "09:00";
-		const timeZone = document.getElementById("schedtz").value.trim() || localTz;
+		const time = (/** @type {HTMLInputElement} */ (document.getElementById("schedtime"))).value || "09:00";
+		const timeZone = (/** @type {HTMLInputElement} */ (document.getElementById("schedtz"))).value.trim() || localTz;
 		if (kind === "daily") timing = { kind: "daily", time, timeZone };
 		else {
-			const weekdays = [...document.querySelectorAll(".schedwd:checked")].map((c) => Number(c.value));
+			const weekdays = [.../** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll(".schedwd:checked"))].map((c) => Number(c.value));
 			if (weekdays.length === 0) { formStatus(schedMsg, "Pick at least one day.", "warn"); return; }
 			timing = { kind: "weekly", time, timeZone, weekdays };
 		}
@@ -3914,7 +3915,7 @@ function showKey(info, providers) {
 	keySource.textContent = label;
 	keyClear.disabled = currentInfo.source !== "browser";
 	formStatus(keyMsg, "");
-	const sel = document.getElementById("keyprovider");
+	const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById("keyprovider"));
 	if (sel) {
 		sel.value = appState.keyProvider;
 		sel.onchange = () => { appState.keyProvider = sel.value; keyInput.placeholder = { anthropic: "sk-ant-…", openai: "sk-…", meta: "Meta API key…" }[appState.keyProvider] ?? "API key…"; showKey(currentInfo, appState.keyProviders); };
@@ -3946,8 +3947,8 @@ document.getElementById("portalkeygen").onclick = async () => {
 document.getElementById("portalreplace").onclick = () => document.getElementById("portalkeygen").click();
 document.getElementById("portalscanform").onsubmit = (e) => {
 	e.preventDefault();
-	const host = document.getElementById("portalscanhost").value.trim();
-	const port = Number(document.getElementById("portalscanport").value.trim() || "22");
+	const host = (/** @type {HTMLInputElement} */ (document.getElementById("portalscanhost"))).value.trim();
+	const port = Number((/** @type {HTMLInputElement} */ (document.getElementById("portalscanport"))).value.trim() || "22");
 	formStatus(portalMsg, "Scanning…", "info");
 	portalSend({ type: "portal.scan", host, port });
 };
@@ -3956,9 +3957,9 @@ document.getElementById("portaladdform").onsubmit = (e) => {
 	if (!appState.portalScan) return;
 	portalSend({
 		type: "portal.host-add", scanId: appState.portalScan.scanId,
-		name: document.getElementById("portalname").value.trim(),
-		user: document.getElementById("portaluser").value.trim(),
-		confirmFingerprint: document.getElementById("portalconfirm").value.trim(),
+		name: (/** @type {HTMLInputElement} */ (document.getElementById("portalname"))).value.trim(),
+		user: (/** @type {HTMLInputElement} */ (document.getElementById("portaluser"))).value.trim(),
+		confirmFingerprint: (/** @type {HTMLInputElement} */ (document.getElementById("portalconfirm"))).value.trim(),
 	});
 };
 function showPortal(info) {
@@ -3969,9 +3970,9 @@ function showPortal(info) {
 	document.getElementById("portalpub").textContent = info.publicKey || "(no key yet)";
 	document.getElementById("portalfp").textContent = info.fingerprint || "";
 	document.getElementById("portalkeygen").hidden = hasKey;
-	document.getElementById("portalkeygen").disabled = !info.reauthed;
+	(/** @type {HTMLButtonElement} */ (document.getElementById("portalkeygen"))).disabled = !info.reauthed;
 	document.getElementById("portalreplace").hidden = !hasKey;
-	document.getElementById("portalreplace").disabled = !info.reauthed;
+	(/** @type {HTMLButtonElement} */ (document.getElementById("portalreplace"))).disabled = !info.reauthed;
 	const parts = [];
 	parts.push(info.configured ? (info.connected ? "SSH connected" : "SSH not connected") : "SSH not configured");
 	if (info.error) parts.push(info.error);
@@ -4003,8 +4004,8 @@ function showPortal(info) {
 		li.textContent = "No hosts yet.";
 		portalHosts.append(li);
 	}
-	document.getElementById("portalscanform").querySelector("button").disabled = !hasKey;
-	document.getElementById("portaladdsubmit").disabled = !info.reauthed;
+	(/** @type {HTMLButtonElement} */ (document.getElementById("portalscanform").querySelector("button"))).disabled = !hasKey;
+	(/** @type {HTMLButtonElement} */ (document.getElementById("portaladdsubmit"))).disabled = !info.reauthed;
 	if (!info.reauthed) formStatus(portalMsg, "Creating a key, scanning, adding or removing a host needs the app token. Unlock at the top of Settings.", "warn");
 	else formStatus(portalMsg, "");
 }
@@ -4013,7 +4014,7 @@ function showPortalScan(scan) {
 	portalAdd.hidden = false;
 	document.getElementById("portalscanresult").textContent =
 		`Host key of ${scan.host}${scan.port === 22 ? "" : ":" + scan.port} (${scan.keyType}): ${scan.fingerprint}. Compare with the server: run ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on it. Type the fingerprint below only if it matches.`;
-	document.getElementById("portalconfirm").value = "";
+	(/** @type {HTMLInputElement} */ (document.getElementById("portalconfirm"))).value = "";
 	formStatus(portalMsg, "");
 }
 function renderGrants(info) {
@@ -4070,9 +4071,9 @@ function showSecrets(info) {
 }
 secretsForm.onsubmit = (e) => {
 	e.preventDefault();
-	const name = document.getElementById("secretname").value.trim();
-	const value = document.getElementById("secretvalue").value;
-	document.getElementById("secretvalue").value = "";
+	const name = (/** @type {HTMLInputElement} */ (document.getElementById("secretname"))).value.trim();
+	const value = (/** @type {HTMLInputElement} */ (document.getElementById("secretvalue"))).value;
+	(/** @type {HTMLInputElement} */ (document.getElementById("secretvalue"))).value = "";
 	formStatus(secretsMsg, "Saving…", "info");
 	void wsRequester.request({ type: "secrets.set", name, value }).catch(() => {});
 };
@@ -4081,22 +4082,22 @@ secretsForm.onsubmit = (e) => {
  // name of the server being edited, or null when adding
 function setMcpEditing(name) {
 	appState.mcpEditing = name;
-	document.getElementById("mcpname").readOnly = !!name;
+	(/** @type {HTMLInputElement} */ (document.getElementById("mcpname"))).readOnly = !!name;
 	document.getElementById("mcpsubmit").textContent = name ? "Save changes" : "Add server";
 	document.getElementById("mcpcancel").hidden = !name;
 	if (!name) {
-		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
-		document.getElementById("mcpinternet").checked = false;
+		for (const id of ["mcpname", "mcptarget", "mcpargs"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
+		(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = false;
 	}
 }
 document.getElementById("mcpcancel").onclick = () => { setMcpEditing(null); formStatus(mcpMsg, ""); };
 function editMcp(name) {
 	const cfg = appState.mcpConfigs[name] ?? {};
 	setMcpEditing(name);
-	document.getElementById("mcpname").value = name;
-	document.getElementById("mcptarget").value = cfg.url ?? cfg.command ?? "";
-	document.getElementById("mcpargs").value = Array.isArray(cfg.args) ? cfg.args.join(" ") : "";
-	document.getElementById("mcpinternet").checked = cfg.internet === true;
+	(/** @type {HTMLInputElement} */ (document.getElementById("mcpname"))).value = name;
+	(/** @type {HTMLInputElement} */ (document.getElementById("mcptarget"))).value = cfg.url ?? cfg.command ?? "";
+	(/** @type {HTMLInputElement} */ (document.getElementById("mcpargs"))).value = Array.isArray(cfg.args) ? cfg.args.join(" ") : "";
+	(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = cfg.internet === true;
 	formStatus(mcpMsg, "Editing. Headers and env are kept as they are.", "info");
 	document.getElementById("mcptarget").focus();
 }
@@ -4142,16 +4143,16 @@ function showMcp(info) {
 }
 document.getElementById("mcpform").onsubmit = (e) => {
 	e.preventDefault();
-	const name = document.getElementById("mcpname").value.trim();
-	const target = document.getElementById("mcptarget").value.trim();
-	const args = document.getElementById("mcpargs").value.trim();
+	const name = (/** @type {HTMLInputElement} */ (document.getElementById("mcpname"))).value.trim();
+	const target = (/** @type {HTMLInputElement} */ (document.getElementById("mcptarget"))).value.trim();
+	const args = (/** @type {HTMLInputElement} */ (document.getElementById("mcpargs"))).value.trim();
 	if (!name || !target) return formStatus(mcpMsg, "Enter a name and a URL or program.", "warn");
 	const isUrl = /^https?:\/\//.test(target);
 	// When editing, keep the other fields (headers, env, flags) and replace only the target and arguments.
 	const base = appState.mcpEditing ? { ...(appState.mcpConfigs[appState.mcpEditing] ?? {}) } : {};
 	delete base.url; delete base.command; delete base.args; delete base.internet;
 	// Internet access applies to local programs only; it is stored per server in mcp.json.
-	const internet = document.getElementById("mcpinternet").checked && !isUrl;
+	const internet = (/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked && !isUrl;
 	const config = isUrl
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
@@ -4159,7 +4160,7 @@ document.getElementById("mcpform").onsubmit = (e) => {
 	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(() => {});
 	if (appState.mcpEditing) setMcpEditing(null);
 	else {
-		for (const id of ["mcpname", "mcptarget", "mcpargs"]) document.getElementById(id).value = "";
-		document.getElementById("mcpinternet").checked = false;
+		for (const id of ["mcpname", "mcptarget", "mcpargs"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
+		(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = false;
 	}
 };

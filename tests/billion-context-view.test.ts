@@ -53,7 +53,7 @@ test("BCUI-1: panel protection controls exist, are exported, send one frame, and
 		assert.ok(html.includes(`type="${type}" id="${id}"`), `#${id} is a ${type} control`);
 	}
 	const state = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
-	for (const name of ["bcProtected", "bcLatest", "bcKeepRecent", "bcTurnAligned"]) assert.ok(state.includes(`export const ${name} = document.getElementById(`), `state.js exports ${name}`);
+	for (const name of ["bcProtected", "bcLatest", "bcKeepRecent", "bcTurnAligned"]) assert.ok(state.includes(`export const ${name} = /** @type {HTMLInputElement | null} */ (document.getElementById(`), `state.js exports ${name}`);
 	const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 	assert.ok(app.includes("function sendBcProtection()"), "app.js defines sendBcProtection");
 	assert.ok(app.includes("protectedTools: list(bcProtected.value)"), "sendBcProtection sends protectedTools");

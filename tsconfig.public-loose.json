@@ -9,5 +9,5 @@
 		"noEmit": true
 	},
 	"include": ["public/*.js", "public/views/*.js"],
-	"exclude": ["public/app.js", "public/ws-request.js", "public/vendor"]
+	"exclude": ["public/ws-request.js", "public/vendor"]
 }

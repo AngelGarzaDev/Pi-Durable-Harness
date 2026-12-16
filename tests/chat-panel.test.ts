@@ -56,7 +56,9 @@ test("app.js imports the header-view helpers and reads the Part B elements once,
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
 	assert.ok(app.includes('import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./views/header-view.js";'), "the Part B helpers join folderLabelText in one import");
 	for (const [name, id] of [["modelChipEl", "modelchip"], ["ctxRingEl", "ctxring"], ["ringFillEl", "ringfill"], ["ctxPctEl", "ctxpcttext"], ["usageListEl", "usagelist"], ["workingElapsedEl", "workingelapsed"], ["branchBtn", "branchchat"], ["deleteBtn", "deletechat"]] as const) {
-		assert.ok(stateJs.includes(`const ${name} = document.getElementById("${id}");`), `${name} reads #${id} (state.js)`);
+		// checkJs CJ1 flip (same-strength): branchBtn carries the JSDoc HTMLButtonElement cast in state.js.
+		const expected = name === "branchBtn" ? `const branchBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("branchchat"));` : `const ${name} = document.getElementById("${id}");`;
+		assert.ok(stateJs.includes(expected), `${name} reads #${id} (state.js)`);
 	}
 	assert.ok(app.includes('ringFillEl.setAttribute("pathLength", "1");'), "the ring fill uses pathLength=1 so the dasharray is a plain fraction");
 	assert.ok(stateJs.includes("workingSince: null,") && stateJs.includes("workingTimer: null,"), "the elapsed timer state is module-level (appState container)");
@@ -168,7 +170,8 @@ test("the Schedules tab count rides on showSchedules (Part A)", () => {
 });
 
 test("reviewer fixes: shortcuts are exempt from outside-click, branch/timer reset on view conversation change (not open), rename refreshes the crumb, Delete waits for appState.mainChatId", () => {
-	assert.ok(app.includes("!modelChipEl.contains(e.target) && !ctxRingEl.contains(e.target)"), "chip/ring clicks that open the panel are not re-closed by the outside-click handler");
+	// checkJs CJ2 flip (same-strength): contains() args carry the Node cast (EventTarget -> Node).
+	assert.ok(app.includes("!modelChipEl.contains(/** @type {Node} */ (e.target)) && !ctxRingEl.contains(/** @type {Node} */ (e.target))"), "chip/ring clicks that open the panel are not re-closed by the outside-click handler");
 	assert.ok(app.includes('if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }'), "elapsed resets on view conversation change");
 	const open = segment("function onOpenMessage(msg)", "titleEl.textContent = msg.title;"); // PR7-5 flip: fn anchor
 	assert.ok(!open.includes("appState.lastBranchEntryId = null"), "the open handler does not wipe branch state set by the preceding initial view");

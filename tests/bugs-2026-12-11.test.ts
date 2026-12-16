@@ -214,13 +214,15 @@ test("PR3-5: ws-request.js is served (PUBLIC_FILES) and checkJs-scoped (tsconfig
 	const cfg = JSON.parse(read("../tsconfig.public.json")) as { compilerOptions: { checkJs?: boolean }; include?: string[] };
 	assert.equal(cfg.compilerOptions.checkJs, true, "checkJs is on for the public config");
 	assert.deepEqual(cfg.include, ["public/ws-request.js"], "the STRICT public config stays scoped to ws-request.js only");
-	// PR7-6 flip (same-strength): the rest of public/ is gated by a second, strict-off config (app.js excluded:
-	// 229 strict-off probe errors, over the card budget -- deviation + follow-up item recorded in PLAN.md).
+	// PR7-6 flip (same-strength): the rest of public/ is gated by a second, strict-off config.
+	// CJ3 flip (same-strength): app.js joined the loose gate after CJ1/CJ2 typed-DOM casts took the
+	// loose+app.js probe from 237 errors to 0; ws-request.js stays in the strict config only.
 	const loose = JSON.parse(read("../tsconfig.public-loose.json")) as { compilerOptions: { checkJs?: boolean; strict?: boolean }; include?: string[]; exclude?: string[] };
 	assert.equal(loose.compilerOptions.checkJs, true, "loose config runs checkJs");
 	assert.equal(loose.compilerOptions.strict, false, "loose config is strict-off (ws-request keeps the strict config)");
 	assert.deepEqual(loose.include, ["public/*.js", "public/views/*.js"], "loose config covers helpers + views + state/api/login");
-	for (const ex of ["public/app.js", "public/ws-request.js", "public/vendor"]) assert.ok(loose.exclude?.includes(ex), `${ex} excluded from the loose gate`);
+	for (const ex of ["public/ws-request.js", "public/vendor"]) assert.ok(loose.exclude?.includes(ex), `${ex} excluded from the loose gate`);
+	assert.ok(!loose.exclude?.includes("public/app.js"), "app.js is inside the loose gate (CJ3 flip)");
 	const pkg = JSON.parse(read("../package.json")) as { scripts: Record<string, string> };
 	assert.ok(pkg.scripts.typecheck.includes("tsconfig.public.json"), "npm run typecheck runs the public checkJs pass");
 	assert.ok(pkg.scripts.typecheck.includes("tsconfig.public-loose.json"), "npm run typecheck runs the loose public checkJs pass");

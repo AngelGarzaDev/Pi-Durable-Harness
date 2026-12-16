@@ -109,7 +109,7 @@ test("PR8-3 (c) the folder menu is keyboard navigable from a single creation-sit
 	assert.ok(js.includes('e.key === "End"'), "End jumps to the last item");
 	assert.ok(js.includes("folderMenu.querySelectorAll(\".folder-menu-item\")"), "items are queried fresh each event");
 	assert.ok(js.includes('if (e.key === "Tab") { closeOpenFolderMenu(false); return; }'), "Tab closes via the existing path without preventing default");
-	assert.ok(js.includes('if (opening) folderMenu.querySelector(".folder-menu-item")?.focus();'), "opening the menu focuses the first item");
+	assert.ok(js.includes('if (opening) (/** @type {HTMLElement | null} */ (folderMenu.querySelector(".folder-menu-item")))?.focus();'), "opening the menu focuses the first item (CJ2 flip: selector result JSDoc-cast)");
 });
 
 test("PR8-3 (d) chat-panel tabs use a roving tabindex with arrow/Home/End keys", () => {

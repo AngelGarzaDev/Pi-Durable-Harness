@@ -64,7 +64,7 @@ test("each control sits in its own section", () => {
 
 test("pushes without asking: the checkbox loads from and saves to the folder config", () => {
 		// PR7-3 flip: declaration moved app.js -> state.js.
-	assert.match(stateJs, /wsPushAllow\s*=\s*document\.getElementById\("wspushallow"\)/);
+	assert.match(stateJs, /wsPushAllow\s*=\s*\/\*\* @type \{HTMLInputElement \| null\} \*\/ \(document\.getElementById\("wspushallow"\)\)/);
 	assert.match(js, /wsPushAllow\.checked = cfg\.pushWithoutAsking === true/);
 	assert.match(js, /pushWithoutAsking: wsPushAllow\.checked/);
 	assert.match(panel, /Pushes without asking: every chat in this folder may push non-main branches without asking/);
@@ -75,7 +75,7 @@ test("codemode: the checkbox loads from and saves to the folder config, beside p
 	assert.ok(panel.indexOf('id="wspushallow"') < panel.indexOf('id="wscodemode"'), "#wscodemode sits immediately beside #wspushallow in Tools and access");
 	assert.doesNotMatch(panel.slice(panel.indexOf('id="wspushallow"'), panel.indexOf('id="wscodemode"')), /id="(?!wspushallow")/, "no other control sits between #wspushallow and #wscodemode");
 		// PR7-3 flip: declaration moved app.js -> state.js.
-	assert.match(stateJs, /wsCodemode\s*=\s*document\.getElementById\("wscodemode"\)/);
+	assert.match(stateJs, /wsCodemode\s*=\s*\/\*\* @type \{HTMLInputElement \| null\} \*\/ \(document\.getElementById\("wscodemode"\)\)/);
 	assert.match(js, /wsCodemode\.checked = cfg\.codemode === true/);
 	assert.match(js, /codemode: wsCodemode\.checked/);
 	assert.match(panel, /Codemode: chats in this folder are offered only the codemode funnel/);
@@ -99,8 +99,8 @@ test("the count updates live as the user types and when the file loads", () => {
 });
 
 test("Save still submits both forms, and the footer says uploads are not saved by Save", () => {
-	assert.match(js, /getElementById\("wscfgform"\)\.requestSubmit\(\)/);
-	assert.match(js, /getElementById\("wsagentsform"\)\.requestSubmit\(\)/);
+	assert.match(js, /\/\*\* @type \{HTMLFormElement\} \*\/ \(document\.getElementById\("wscfgform"\)\)\)\.requestSubmit\(\)/);
+	assert.match(js, /\/\*\* @type \{HTMLFormElement\} \*\/ \(document\.getElementById\("wsagentsform"\)\)\)\.requestSubmit\(\)/);
 	assert.match(panel, /Save applies the settings and AGENTS\.md above\. Uploads start as soon as you choose a file\./);
 });
 
