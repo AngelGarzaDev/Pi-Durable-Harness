@@ -80,9 +80,10 @@ export const handleBillionContext: WsHandler<"settings.billion-context"> = async
 	if (typeof msg.on !== "boolean" && Object.keys(patch).length === 0) return sendResult(socket, false, { error: "Billion-context switch needs on: true or false." });
 	if (typeof msg.on === "boolean") ctx.billionContext.update(socket.active.id, msg.on);
 	if (Object.keys(patch).length > 0) ctx.billionContext.updateProtection(socket.active.id, patch);
-	const on = ctx.billionContext.isOn(socket.active.id);
+	const config = ctx.billionContext.configFor(socket.active.id);
+	const on = config.on !== false;
 	await socket.applyChat(socket.active, socket.active.id);
-	socket.send({ type: "billioncontext", conversationId: socket.active.id, on });
+	socket.send({ type: "billioncontext", conversationId: socket.active.id, on, config });
 };
 
 export const handleDelegates: WsHandler<"settings.delegates"> = async (ctx, socket, msg) => {

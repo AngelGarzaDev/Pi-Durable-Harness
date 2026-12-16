@@ -38,9 +38,35 @@ test("the credit line names billion-context with its link", () => {
 });
 
 // Regression: the ws "billioncontext" reply passed the whole message to showBillionContext(on), so the box
-// was always checked (an object is never === false). The reply must pass the boolean msg.on.
-test("the switch reply passes the boolean on, not the message", () => {
+// was always checked (an object is never === false). BCUI-1 flip: the reply now carries the full config,
+// so the handler passes msg.config (the tested values ride on it), still never the whole message.
+test("the switch reply passes msg.config, not the message", () => {
 	const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-	assert.ok(app.includes("showBillionContext(msg.on)"), "app.js passes msg.on to showBillionContext");
+	assert.ok(app.includes("showBillionContext(msg.config)"), "app.js passes msg.config to showBillionContext");
+	assert.ok(!app.includes("showBillionContext(msg.on)"), "app.js does not pass only msg.on (protection fields would never fill)");
 	assert.ok(!app.includes("showBillionContext(msg);"), "app.js does not pass the whole message");
+});
+
+test("BCUI-1: panel protection controls exist, are exported, send one frame, and are clobber-guarded", () => {
+	const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+	for (const [id, type] of [["bcprotected", "text"], ["bclatest", "text"], ["bckeeprecent", "number"], ["bcturnaligned", "checkbox"]] as const) {
+		assert.ok(html.includes(`type="${type}" id="${id}"`), `#${id} is a ${type} control`);
+	}
+	const state = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
+	for (const name of ["bcProtected", "bcLatest", "bcKeepRecent", "bcTurnAligned"]) assert.ok(state.includes(`export const ${name} = document.getElementById(`), `state.js exports ${name}`);
+	const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+	assert.ok(app.includes("function sendBcProtection()"), "app.js defines sendBcProtection");
+	assert.ok(app.includes("protectedTools: list(bcProtected.value)"), "sendBcProtection sends protectedTools");
+	assert.ok(app.includes("protectedLatestTools: list(bcLatest.value)"), "sendBcProtection sends protectedLatestTools");
+	assert.ok(app.includes("compressKeepRecent: Number(bcKeepRecent.value || 3)"), "sendBcProtection sends compressKeepRecent (empty defaults to 3)");
+	assert.ok(app.includes("turnAligned: bcTurnAligned.checked"), "sendBcProtection sends turnAligned");
+	for (const el of ["bcProtected", "bcLatest", "bcKeepRecent", "bcTurnAligned"]) assert.ok(app.includes(`${el}.onchange = () => void sendBcProtection()`), `${el} onchange sends the protection frame`);
+	// Views stream constantly: text/number fills must never clobber the field being edited.
+	for (const el of ["bcProtected", "bcLatest", "bcKeepRecent"]) assert.ok(app.includes(`document.activeElement !== ${el}`), `${el} fill is activeElement-guarded`);
+	assert.ok(app.includes("bcTurnAligned.checked = !!c.turnAligned"), "turnAligned checkbox fills unguarded");
+	const protocol = readFileSync(new URL("../shared/protocol.ts", import.meta.url), "utf8");
+	assert.ok(protocol.includes("billionContext: BillionContextViewConfig"), "ViewMessage.billionContext is the config type");
+	assert.ok(protocol.includes('{ type: "billioncontext"; conversationId: number; on: boolean; config: BillionContextViewConfig }'), "billioncontext reply carries config");
+	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
+	assert.ok(server.includes("billionContext: billionContext.configFor(conv.id)"), "view payload sends the full config");
 });

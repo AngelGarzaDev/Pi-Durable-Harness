@@ -113,7 +113,7 @@ export type ViewMessage = {
 	workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null;
 	review: { on: boolean; reviewerModel?: string; reviewerProvider?: string };
 	keepGoing: { on: boolean; maxContinues?: number };
-	billionContext: boolean;
+	billionContext: BillionContextViewConfig;
 	delegates: boolean;
 	internet: { on: boolean; inherited: boolean };
 	thinking: { level: string | null; global: string };
@@ -124,6 +124,14 @@ export type ViewMessage = {
 	subagents: unknown;
 	delegateCounts: { running: number; max: number };
 	stats: unknown;
+};
+
+export type BillionContextViewConfig = {
+	on?: boolean;
+	protectedTools?: string[];
+	protectedLatestTools?: string[];
+	compressKeepRecent?: number;
+	turnAligned?: boolean;
 };
 
 // Server replies (Arch F2): every message src/server.ts sends back over the socket. Envelope-lite:
@@ -152,7 +160,7 @@ export type ServerMessage =
 	| { type: "folder-deleted"; folder: string }
 	| { type: "folder-renamed"; folder: string; newFolder: string }
 	| { type: "review"; conversationId: number; on: boolean; reviewerModel?: string; reviewerProvider?: string }
-	| { type: "billioncontext"; conversationId: number; on: boolean }
+	| { type: "billioncontext"; conversationId: number; on: boolean; config: BillionContextViewConfig }
 	| { type: "delegates"; conversationId: number; on: boolean }
 	| { type: "chatmodel"; conversationId: number; model: { provider: string; modelId: string; default: { provider: string; modelId: string } } }
 	| { type: "thinking"; conversationId: number; level: string | null; global: string }

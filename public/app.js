@@ -51,7 +51,7 @@ import {
 	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
 	MAX_FOLDER_BYTES, attachMenu, wsUploadMsg, newFolder, newMsg, reviewBox,
 	reviewerSelect, chatModelSelect, PROVIDER_LABELS, THINKING_LEVELS, keepBox, keepMax,
-	bcBox, delegatesBox, thinkingChat, modelSelect, limitInput, maxTurnsInput,
+	bcBox, bcProtected, bcLatest, bcKeepRecent, bcTurnAligned, delegatesBox, thinkingChat, modelSelect, limitInput, maxTurnsInput,
 	maxSubagentsInput, settingsMsg, globalDlg, unlockBar, unlockState, unlockForm,
 	unlockTokenInput, unlockMsg, unlockChip, settingsNav, gatedSettingsSections, voiceKeys,
 	voiceForm, voiceLabel, voiceMsg, voiceNew, voiceKey, wsTitle,
@@ -1869,7 +1869,7 @@ function onReviewMessage(msg) {
 	formStatus(settingsMsg, msg.on ? "Review is on for this chat." : "Review is off for this chat.", "ok");
 }
 function onBillionContextMessage(msg) {
-	showBillionContext(msg.on);
+	showBillionContext(msg.config);
 	formStatus(settingsMsg, msg.on ? "Fold context is on for this chat." : "Fold context is off for this chat (compaction is on).", "ok");
 }
 function onThinkingMessage(msg) {
@@ -3377,8 +3377,21 @@ keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going",
 keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});
 // Billion-context folding: per chat, on by default (server sends billionContext with each view).
 bcBox.onchange = () => void wsRequester.request({ type: "settings.billion-context", on: bcBox.checked }).catch(() => {});
-function showBillionContext(on) {
-	bcBox.checked = on !== false;
+function sendBcProtection() {
+	const list = (value) => value.split(",").map((name) => name.trim()).filter(Boolean);
+	return wsRequester.request({ type: "settings.billion-context", protectedTools: list(bcProtected.value), protectedLatestTools: list(bcLatest.value), compressKeepRecent: Number(bcKeepRecent.value || 3), turnAligned: bcTurnAligned.checked }).catch(() => {});
+}
+bcProtected.onchange = () => void sendBcProtection();
+bcLatest.onchange = () => void sendBcProtection();
+bcKeepRecent.onchange = () => void sendBcProtection();
+bcTurnAligned.onchange = () => void sendBcProtection();
+function showBillionContext(cfg) {
+	const c = cfg && typeof cfg === "object" ? cfg : {};
+	bcBox.checked = typeof cfg === "boolean" ? cfg : c.on !== false;
+	if (document.activeElement !== bcProtected) bcProtected.value = (c.protectedTools ?? []).join(", ");
+	if (document.activeElement !== bcLatest) bcLatest.value = (c.protectedLatestTools ?? []).join(", ");
+	if (document.activeElement !== bcKeepRecent) bcKeepRecent.value = String(c.compressKeepRecent ?? 3);
+	bcTurnAligned.checked = !!c.turnAligned;
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
 delegatesBox.onchange = () => void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});

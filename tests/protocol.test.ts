@@ -37,11 +37,13 @@ test("protocol: no client build variant, but build.status is present", () => {
 	assert.match(block, /type:\s*"build.status"/);
 });
 
-test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming + RequestMeta (F1 + PR3-2)", () => {
+// BCUI-1 flip: BillionContextViewConfig joined the export list (the view/reply config shape);
+// the zero-import rule and the exact-list strength are unchanged.
+test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming + RequestMeta (F1 + PR3-2) + BillionContextViewConfig (BCUI-1)", () => {
 	assert.ok(!/^\s*import\s/m.test(protocol), "shared/protocol.ts must import nothing");
 	assert.ok(!protocol.includes("../src/"), "shared/protocol.ts must not import from src/");
 	const exportedTypes = [...protocol.matchAll(/^export type\s+(\w+)/gm)].map((m) => m[1]).sort();
-	assert.deepEqual(exportedTypes, ["ClientMessage", "RequestMeta", "ScheduleTiming", "ServerMessage", "ViewMessage"]);
+	assert.deepEqual(exportedTypes, ["BillionContextViewConfig", "ClientMessage", "RequestMeta", "ScheduleTiming", "ServerMessage", "ViewMessage"]);
 });
 
 test("protocol: ScheduleTiming is defined in shared/protocol.ts with the original shape", () => {
