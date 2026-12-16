@@ -141,8 +141,8 @@ export function githubMergeExtension(opts: GithubMergeOptions) {
 		description:
 			"Merge a pull request in the GitHub repository in the Git remote setting (into main), with a merge commit. " +
 			"Only for open, non-draft pull requests from a branch of this repository (not a fork) whose head is an agent/<name>-<task> branch, " +
-			"and only when GitHub reports the merge as clean. sha is required: the head commit sha you checked; if the head has moved, the merge is refused. " +
-			"Needs a grant for the GitHub token in this folder; without one it says so. Only merge after typecheck and tests pass.",
+			"and only when GitHub reports mergeable=true and mergeable_state=clean. sha is required: the 40-hex-char head sha you checked; if the head has moved, the merge is refused. " +
+			"Needs a grant for the GitHub token in this folder; without one it says so. Only merge after typecheck and tests pass (advisory: this tool does not run or verify them).",
 		parameters: obj({
 			number: str({ minLength: 1, maxLength: 10 }),
 			sha: str({ minLength: 40, maxLength: 40 }),

@@ -22,7 +22,7 @@ function entry(id: number, kind: string, role: string): EntryRecord {
 }
 
 test("refNoteText names acp_retrieve alongside compress/decompress (P1e)", () => {
-	assert.equal(refNoteText("m00001–m00009"), "Valid refs in this chat: m00001–m00009. Use only these refs with compress, decompress and acp_retrieve.");
+	assert.equal(refNoteText("m00001–m00009"), "Valid refs in this chat: m00001–m00009. Use only these refs with compress, decompress and acp_retrieve (a compress end ref past the newest snaps to it).");
 });
 
 test("validRefRange names the first and last valid ref", () => {

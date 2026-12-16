@@ -73,7 +73,7 @@ export function githubOpenExtension(opts: GithubOpenOptions) {
 		name: GITHUB_OPEN_TOOL,
 		description:
 			"Open an issue or a pull request in the GitHub repository in the Git remote setting. kind is issue or pull. " +
-			"For a pull, head must be an agent/<name>-<task> branch that is already on GitHub, and the base is main. " +
+			"For a pull, head (required) must be an agent/<name>-<task> branch that is already on GitHub and base must be omitted or main; head/base are ignored for issues. If GitHub's reply is not JSON the item may have been created — check the repository before retrying. " +
 			"Needs a grant for the GitHub token in this folder; without one it says so. Nothing is merged by this tool.",
 		parameters: obj({
 			kind: str({ minLength: 1, maxLength: 5 }),

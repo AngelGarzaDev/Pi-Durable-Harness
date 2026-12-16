@@ -54,13 +54,13 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 		name: GITHUB_PUSH_TOOL,
 		description:
 			"Push a branch of this chat's workspace repository to GitHub (origin). branch defaults to main; for review, use a branch named " +
-			"agent/<name>-<task>, never main unless the person asks. Use this tool, not bash, whenever the person asks to push, publish " +
-			"or upload commits to GitHub. Bash cannot push: it has no GitHub token. The person must approve the exact commits and files " +
-			"in the chat first; nothing is pushed without that approval. Give a short reason the person can read. " +
+			"agent/<name>-<task>, never main unless the person asks. Only main and agent/<name>-<task> branches (max 80 chars) can be pushed, and only as fast-forwards; rewritten or diverged history is refused. Use this tool, not bash, whenever the person asks to push, publish " +
+			"or upload commits to GitHub. Bash cannot push: it has no GitHub token. Needs the folder's GitHub-token grant. The person must normally approve the exact commits and files " +
+			"in the chat first; exception: if the folder's Allow always (documented in settings as Pushes without asking) is on, a push to a non-main branch is sent with no card (main always asks). The approval card shows the tip and counts, at most the first 200 commits and 300 files, and expires after 24 hours. Give a short reason the person can read. " +
 			"If the repository is in a subfolder of this chat's folder, pass directory (a relative path from the chat folder root, e.g. \"Pi-Durable-Harness\"); omit it for a repository at the folder root. directory cannot be combined with host/remotePath. " +
 			"If the commits were made and tested in a checkout on a remote host reachable over SSH (the ssh-<host> remote_exec tools), pass " +
 			"host (the portal host name, without the ssh- prefix) and remotePath (that checkout's absolute path on the host, or ~/...): the app " +
-			"bundles the branch there and the same approval card applies — the token never leaves the app and the remote host needs no GitHub " +
+			"bundles the branch there and the same approval applies (including the Allow always exception for non-main branches) — the token never leaves the app and the remote host needs no GitHub " +
 			"credential. The commits must already be made in that checkout; uncommitted changes are not included.",
 		parameters: PushParameters,
 		// Phase 2 codemode: parked tools are model-only, so scripts cannot reach them (a nested parked
