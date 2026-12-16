@@ -7,6 +7,7 @@ import { defineExtension, defineTool, type Registry } from "@earendil-works/pi-d
 import { unsafe } from "@earendil-works/pi-schema";
 import { readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
 import type { SshExecOptions, SshExecResult } from "./ssh-exec.js";
+import { RunnerClient } from "./runner-client.js";
 
 export type ServerState = "connecting" | "ready" | "error" | "stopped";
 // Built-in servers are configured in code, not mcp.json. Their names are reserved.
@@ -62,6 +63,7 @@ type RunnerReply = { ok: boolean; tools?: Tool[]; content?: unknown[]; isError?:
 export class McpManager {
 	private live = new Map<string, Live>();
 	private readonly builtin = new Map<string, BuiltinServer>();
+	private readonly client: RunnerClient;
 	// Runs when the set of servers changes (a server or portal host added, removed or connected), so chats can be re-applied.
 	onChange?: () => void;
 	constructor(
@@ -71,7 +73,9 @@ export class McpManager {
 		private readonly runnerToken: string,
 		builtins: BuiltinServer[] = [],
 		private readonly portal?: PortalConfig,
+		fetchImpl?: typeof fetch,
 	) {
+		this.client = new RunnerClient({ baseUrl: runnerUrl, token: runnerToken, fetchImpl });
 		for (const b of builtins) this.builtin.set(b.name, b);
 	}
 
@@ -315,7 +319,7 @@ export class McpManager {
 	}
 
 	private async runner(op: string, body: unknown, timeoutMs?: number): Promise<RunnerReply> {
-		const res = await fetch(`${this.runnerUrl}/v1/mcp/${op}`, {
+		const res = await this.client.request(`/v1/mcp/${op}`, {
 			method: "POST",
 			headers: { "content-type": "application/json", authorization: `Bearer ${this.runnerToken}` },
 			body: JSON.stringify(body),

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { checkBranch, checkBundleHeads, tokenGitConfig, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, refFor, type CommitLine, type NameStatus } from "./git-policy.js";
 import { checkRemoteSource, type RemoteSource } from "./portal-bundle.js";
 import { normalizeRepoDirectory } from "../shared/confine.js";
+import { RunnerClient } from "./runner-client.js";
 
 export const GITHUB_TOKEN_SECRET = "github_repo_token";
 export const NO_TOKEN = `No GitHub token is set. Add it in Secrets as ${GITHUB_TOKEN_SECRET}.`;
@@ -34,7 +35,7 @@ export type PushServiceOptions = {
 export class GitPushService {
 	private readonly dir: string;
 	private readonly mirror: string;
-	private readonly fetchImpl: typeof fetch;
+	private readonly client: RunnerClient;
 	// Serialises mirror mutations (propose/push). Concurrent calls would race on the shared mirror:
 	// ensureMirror re-points origin, and each proposal fetches into refs/bundles/<id> and then deletes it.
 	private queue: Promise<unknown> = Promise.resolve();
@@ -52,7 +53,7 @@ export class GitPushService {
 	constructor(private readonly opts: PushServiceOptions) {
 		this.dir = join(opts.dataDir, "pushes");
 		this.mirror = join(opts.dataDir, "git-mirror.git");
-		this.fetchImpl = opts.fetchImpl ?? fetch;
+		this.client = new RunnerClient({ baseUrl: opts.runnerUrl, token: opts.runnerToken, fetchImpl: opts.fetchImpl });
 	}
 
 	// Asks the runner (or, with `remote`, a checkout on a remote SSH host) for a bundle, checks it and lists what it
@@ -91,7 +92,7 @@ export class GitPushService {
 		} else {
 			let r: Response;
 			try {
-				r = await this.fetchImpl(`${this.opts.runnerUrl}/v1/git/bundle`, {
+				r = await this.client.request("/v1/git/bundle", {
 					method: "POST",
 					headers: { authorization: `Bearer ${this.opts.runnerToken}`, "content-type": "application/json" },
 					body: JSON.stringify({ branch: name, folder, ...(dir ? { directory: dir } : {}) }),
