@@ -139,3 +139,10 @@ test("Phase 5: default runner stage has no JDK/Android/REA installs; the android
 	assert.match(android, /rea-agents@/, "runner-android adds REA");
 	assert.match(android, /adb-mcp/, "runner-android adds adb-mcp");
 });
+
+test("browser stage drops build-time curl/unzip after the Chrome download (no runtime use)", () => {
+	const browser = stageBlock("browser");
+	assert.match(browser, /apt-get remove -y curl unzip/, "curl/unzip removed after build-time downloads");
+	assert.match(browser, /apt-get autoremove -y/, "orphaned deps autoremoved");
+	assert.match(browser, /libnss3/, "Chrome runtime libs stay");
+});

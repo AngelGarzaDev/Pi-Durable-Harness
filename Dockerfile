@@ -150,7 +150,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 	&& unzip -q /tmp/chrome.zip -d /tmp/chrome && cp -r /tmp/chrome/chrome-linux64/. /opt/chrome/ \
 	&& chmod 755 /opt/chrome/chrome \
 	&& rm -rf /tmp/ab.tgz /tmp/package /tmp/chrome.zip /tmp/chrome \
-	&& /opt/agent-browser/agent-browser --version && /opt/chrome/chrome --version
+	&& /opt/agent-browser/agent-browser --version && /opt/chrome/chrome --version \
+	&& apt-get remove -y curl unzip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 USER ${APP_UID}:${APP_GID}
 EXPOSE 7000
 CMD ["node", "--import", "tsx", "browser/server.ts"]
