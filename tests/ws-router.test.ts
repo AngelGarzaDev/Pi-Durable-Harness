@@ -5,6 +5,8 @@
 // Arch F PR2-3 adds two fake tests for the moved schedules/settings handlers (thinking,
 // schedule-add), same style.
 // Arch F PR2-4 adds two fake tests for the moved folder handlers (folder-pin, folder-order).
+// Arch F PR2-5 adds three fake tests for the moved interactions/system handlers
+// (push-decide, voice-tts, build-status).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -15,6 +17,8 @@ import { handleAbort, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
 import { handleScheduleAdd } from "../src/ws/handlers-schedules.ts";
 import { handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
+import { handlePushDecide } from "../src/ws/handlers-interactions.ts";
+import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 
@@ -146,6 +150,49 @@ test("ws-router schedule-add: empty content is refused with an error and ctx.sch
 	assert.deepEqual(sent, [{ type: "error", message: "Schedule prompt must not be empty." }], "empty content sends the error reply");
 	assert.deepEqual(ctx.schedules, [existing], "ctx.schedules is unchanged");
 	assert.equal(broadcastCalls, 0, "no broadcast for a refused schedule");
+});
+
+test("ws-router push-decide: no open push in this chat is refused with push-result ok:false", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: "/nonexistent" },
+	} as unknown as AppContext;
+	const socket = {
+		currentDocs: () => ({}),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePushDecide(ctx, socket, { type: "push-decide", taskId: "task-1", key: "push-1", approve: true });
+	assert.deepEqual(sent, [{ type: "push-result", ok: false, taskId: "task-1", key: "push-1", error: "That push is no longer waiting for approval." }], "no open push sends push-result ok:false");
+});
+
+test("ws-router voice-tts: a non-string text is refused with an error and nothing is spoken", async () => {
+	const sent: ServerMessage[] = [];
+	let speakCalls = 0;
+	const ctx = {
+		voice: {
+			speak: async () => {
+				speakCalls++;
+				return Buffer.alloc(0);
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleVoiceTts(ctx, socket, { type: "voice-tts", text: 42 as unknown as string });
+	assert.deepEqual(sent, [{ type: "error", message: "Nothing to read." }], "non-string text sends the error reply");
+	assert.equal(speakCalls, 0, "the voice client is not called for a refused utterance");
+});
+
+test("ws-router build-status: replies with the session build id", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		buildId: "test-build-42",
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleBuildStatus(ctx, socket, { type: "build-status" });
+	assert.deepEqual(sent, [{ type: "build", id: "test-build-42" }], "build reply carries socket.buildId");
 });
 
 test("ws-router folder-pin: a folder no chat uses is refused with an error and pins are unchanged", async () => {

@@ -1311,6 +1311,13 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		deleteFolderOnRunner,
 		renameFolderOnRunner,
 		broadcastPushAllow,
+		authPayload,
+		voiceMessage,
+		effectiveFolderOf,
+		pushAllowState,
+		setFolderPushAllow,
+		broadcastToChat,
+		publicError,
 	};
 
 	const handleMessage = async (raw: unknown) => {
@@ -1331,100 +1338,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				await (route as WsHandler<ClientMessage["type"]>)(ctx, session, msg);
 				return;
 			}
-			if (msg.type === "answer") {
-				// Only a question that is open in the chat on this socket can be answered. The answer goes to the parked tool call.
-				const open = pendingQuestions(currentDocs());
-				const question = open.find((q) => q.taskId === msg.taskId && q.key === msg.key);
-				if (!question) return send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That question is no longer open." });
-				const checked = checkAnswer(msg.text);
-				if (!checked.ok) return send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: checked.error });
-				const result = await harness.signal(msg.taskId as unknown as TaskId, AnswerSignal, msg.key, { text: checked.text }, context);
-				if (result === "delivered") send({ type: "answer-result", ok: true, taskId: msg.taskId, key: msg.key });
-				else send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The question was already answered or has closed." });
-			} else if (msg.type === "delegate-cancel") {
-				// Cancel a running subagent shown in the open chat: a foreground parked delegate is
-				// signalled on its tool task; otherwise fall back to the background anchor by child id.
-				if (!Number.isInteger(msg.conversationId) || msg.conversationId <= 0) return send({ type: "delegate-cancel-result", ok: false, conversationId: msg.conversationId });
-				const row = runningSubagents(currentDocs()).find((s) => Number(s.conversationId) === msg.conversationId);
-				if (row) {
-					const result = await harness.signal(row.taskId as unknown as TaskId, DelegateCancelledSignal, foregroundCancelKey(row.taskId), { runId: foregroundCancelKey(row.taskId) }, context);
-					return send({ type: "delegate-cancel-result", ok: result === "delivered" || result === "duplicate", conversationId: msg.conversationId });
-				}
-				const outcome = await requestDelegateCancel({ conversationId: active.id, commit: (change, ctx) => active.commit(change, ctx) }, context, { conversationId: msg.conversationId });
-				send({ type: "delegate-cancel-result", ok: outcome.outcome === "cancelling", conversationId: msg.conversationId });
-			} else if (msg.type === "push-decide") {
-				// Only a push that is waiting for approval in this chat can be decided. The app pushes; the runner never does.
-				const open = pendingPushes(currentDocs());
-				const push = open.find((p) => p.taskId === msg.taskId && p.key === msg.key);
-				if (!push) return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "That push is no longer waiting for approval." });
-				// Allow always turns on this folder's setting (every chat in the folder inherits it). It is saved only with an approval, needs the app token window,
-				// and is audited. A rejection never turns it on.
-				// Allow always never covers main: pushes to main always get a card.
-				const approve = msg.approve === true;
-				const requested = msg.allowAlways === true;
-				// Refusal check: would this decision grant (if delivered) and is the app token window open?
-				if (grantAfterDecision(push, approve, requested, true) && !isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
-					return send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "Enter the app token again to allow pushes always." });
-				}
-				const result = await harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve }, context);
-				// The grant is saved only after the decision is delivered, so a stale card cannot turn it on.
-				const allowAlways = grantAfterDecision(push, approve, requested, result === "delivered");
-				if (allowAlways) {
-					const folder = effectiveFolderOf(active.id);
-					setFolderPushAllow(folder, true);
-					auditSecret(config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for folder ${folder} (chat ${active.id}), branch ${push.branch}` });
-					broadcastPushAllow(folder, true);
-				}
-				if (result === "delivered") send({ type: "push-result", ok: true, taskId: msg.taskId, key: msg.key, approve, allowAlways });
-				else send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
-			} else if (msg.type === "push-allow-set") {
-				// The folder's Allow always setting for the open chat's folder (every chat in the folder inherits it),
-				// changed from the chat. Needs the app token window, like secret changes.
-				const on = msg.on === true;
-				const folder = effectiveFolderOf(active.id);
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
-					// Resend the real state so the checkbox goes back to what is saved.
-					broadcastToChat(String(active.id), { type: "push-allow", conversationId: String(active.id), on: pushAllowState(active.id) });
-					return send(reauthRefusal("change push permissions"));
-				}
-				setFolderPushAllow(folder, on);
-				// A legacy per-chat entry for this chat (not yet migrated) would keep it on; drop it so off really is off.
-				if (!on && isAllowed(loadAllowances(config.dataDir), String(active.id))) saveAllowances(config.dataDir, withAllowance(loadAllowances(config.dataDir), String(active.id), false));
-				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for folder ${folder} (chat ${active.id})` });
-				broadcastPushAllow(folder, on);
-			} else if (msg.type === "build-status") {
-				send({ type: "build", id: BUILD_ID });
-			} else if (msg.type === "auth-status") {
-				send(await authPayload());
-			} else if (msg.type === "auth-set") {
-				const provider = providerOfMsg(msg.provider) ?? "anthropic";
-				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal(`change the ${provider} key`));
-				}
-				const key = typeof msg.key === "string" ? msg.key.trim() : "";
-				const problem = checkProviderKeyFormat(provider, key);
-				if (problem) return send({ type: "error", message: problem });
-				// D4: a browser-entered key is only stored encrypted (the mandatory secret store).
-				await setProviderKey(models, provider, key);
-				auditSecret(config.dataDir, { action: "set", name: secretName, outcome: "ok" });
-				send(await authPayload());
-			} else if (msg.type === "auth-clear") {
-				const provider = providerOfMsg(msg.provider) ?? "anthropic";
-				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-				const secretName = PROVIDER_SECRET_BY_ID[provider]!;
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: "remove", name: secretName, outcome: "refused", detail: "not re-authenticated" });
-					return send(reauthRefusal(`remove the ${provider} key`));
-				}
-				await clearProviderKey(models, provider);
-				auditSecret(config.dataDir, { action: "remove", name: secretName, outcome: "ok" });
-				send(await authPayload());
-			} else if (msg.type === "secrets-list") {
+			if (msg.type === "secrets-list") {
 				send(secretsReply());
 			} else if (msg.type === "secrets-reauth") {
 				// Same per-address limit as the login form, so the app token cannot be guessed over the socket.
@@ -1530,39 +1444,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				else problem = await mcp.reconnect(name);
 				if (problem) return send({ type: "error", message: problem });
 				send(mcpReply());
-			} else if (msg.type === "audio-url") {
-				// The voice server addresses (and the optional TTS emotion tag). Everything is validated
-				// before anything is saved, so a bad address or tag changes nothing; a client that sends no
-				// ttsEmotion keeps the saved tag while its addresses are saved. The voice client is rebuilt
-				// at once after a good save.
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the voice server address"));
-				const checkedTts = checkAudioUrl(msg.ttsUrl);
-				if (!checkedTts.ok) return send({ type: "error", message: checkedTts.error });
-				const checkedStt = checkAudioUrl(msg.sttUrl);
-				if (!checkedStt.ok) return send({ type: "error", message: checkedStt.error });
-				let checkedEmotion: string | undefined;
-				if (msg.ttsEmotion !== undefined) {
-					const checked = checkTtsEmotion(msg.ttsEmotion);
-					if (!checked.ok) return send({ type: "error", message: checked.error });
-					checkedEmotion = checked.emotion;
-				}
-				saveAudioUrls(config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion);
-				ctx.voice = makeVoice(config);
-				send(settingsPayload());
-				send(voiceMessage());
-			} else if (msg.type === "voice-status") {
-				send(voiceMessage());
-			} else if (msg.type === "voice-stt") {
-				// Base64 grows the clip by a third, so a string longer than this cannot be under the byte limit.
-				if (typeof msg.audio !== "string" || !msg.audio) return send({ type: "error", message: "No recording was sent." });
-				if (msg.audio.length > Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4) return send({ type: "error", message: "The recording is too large." });
-				const audio = Buffer.from(msg.audio, "base64");
-				const text = await ctx.voice.transcribe(audio, typeof msg.mime === "string" ? msg.mime.slice(0, 100) : "", "en").catch(voiceFailure);
-				if (text !== undefined) send({ type: "voice-text", text });
-			} else if (msg.type === "voice-tts") {
-				if (typeof msg.text !== "string") return send({ type: "error", message: "Nothing to read." });
-				const wav = await ctx.voice.speak(msg.text).catch(voiceFailure);
-				if (wav !== undefined) send({ type: "voice-audio", audio: wav.toString("base64"), mime: "audio/wav" });
 			} else {
 				send({ type: "error", message: "unknown message" });
 			}

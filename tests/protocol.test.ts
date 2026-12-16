@@ -65,8 +65,12 @@ test("protocol: src/server.ts imports ClientMessage type-only and defines no loc
 	assert.ok(!/\bScheduleTiming\b/.test(server), "src/server.ts no longer needs the ScheduleTiming import");
 });
 
-test("protocol: server dispatch for build-status is unchanged (no client build handler)", () => {
-	assert.match(server, /msg\.type === "build-status"/);
+test("protocol: routed build-status reply is unchanged (no client build handler)", () => {
+	// PR2-5 flip (deliberate, same strength): build-status moved behind the router table;
+	// the {type:"build"} reply literal now lives in src/ws/handlers-system.ts. Invariant
+	// unchanged: the route key exists in the table and no client "build" handler was added.
+	assert.match(router, /"build-status": handleBuildStatus,/);
+	assert.match(handlersSystem, /\{ type: "build", id: socket\.buildId \}/);
 	assert.ok(!/msg\.type === "build"/.test(server), "no client handler for the server-reply build message was added");
 });
 
@@ -127,7 +131,9 @@ const handlersChat = readFileSync(join(root, "src", "ws", "handlers-chat.ts"), "
 const handlersSchedules = readFileSync(join(root, "src", "ws", "handlers-schedules.ts"), "utf8");
 const handlersSettings = readFileSync(join(root, "src", "ws", "handlers-settings.ts"), "utf8");
 const handlersFolders = readFileSync(join(root, "src", "ws", "handlers-folders.ts"), "utf8");
-const producerDiscriminants = typeDiscriminants(server + "\n" + handlersChat + "\n" + handlersSchedules + "\n" + handlersSettings + "\n" + handlersFolders).filter((d) => d !== "input" && d !== "continue");
+const handlersInteractions = readFileSync(join(root, "src", "ws", "handlers-interactions.ts"), "utf8");
+const handlersSystem = readFileSync(join(root, "src", "ws", "handlers-system.ts"), "utf8");
+const producerDiscriminants = typeDiscriminants(server + "\n" + handlersChat + "\n" + handlersSchedules + "\n" + handlersSettings + "\n" + handlersFolders + "\n" + handlersInteractions + "\n" + handlersSystem).filter((d) => d !== "input" && d !== "continue");
 
 test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/handlers-*.ts (exact bijection)", () => {
 	assert.equal(sortedUnique(serverMessageDiscriminants).length, 35, "expected 35 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));

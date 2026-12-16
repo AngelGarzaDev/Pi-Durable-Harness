@@ -58,6 +58,16 @@ export interface WsSession {
 	deleteFolderOnRunner: (name: string) => Promise<boolean>;
 	renameFolderOnRunner: (name: string, newName: string) => Promise<boolean>;
 	broadcastPushAllow: (folder: string, on: boolean) => void;
+	// PR2-5 interactions/system helpers the moved bodies call (exact server signatures;
+	// publicError stays server-local until PR2-6 moves it into router.ts; secretsReply
+	// is not called by these bodies and lands with the PR2-6 secrets tranche).
+	authPayload: () => Promise<ServerMessage>;
+	voiceMessage: () => ServerMessage;
+	effectiveFolderOf: (id: unknown) => string;
+	pushAllowState: (id: unknown) => boolean;
+	setFolderPushAllow: (folder: string, on: boolean) => void;
+	broadcastToChat: (conversationId: string, payload: ServerMessage) => void;
+	publicError: (error: unknown) => string;
 }
 
 export type WsHandler<K extends ClientMessage["type"]> = (ctx: AppContext, socket: WsSession, msg: Extract<ClientMessage, { type: K }>) => Promise<void>;

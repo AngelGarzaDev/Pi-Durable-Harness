@@ -18,6 +18,7 @@ const server = read("../src/server.ts");
 const handlersChat = read("../src/ws/handlers-chat.ts");
 const handlersSettings = read("../src/ws/handlers-settings.ts");
 const handlersFolders = read("../src/ws/handlers-folders.ts");
+const handlersSystem = read("../src/ws/handlers-system.ts");
 const bootstrap = read("../src/bootstrap.ts");
 const voiceChatsSrc = read("../src/voice-chats.ts");
 const harness = read("../src/harness.ts");
@@ -95,9 +96,10 @@ test("BUG-13: a missing provider stays undefined so callers can fall back", () =
 	assert.match(server, /function providerOfMsg\(v: unknown\): string \| undefined/);
 	// F5-2 flip: the reviewer fallback reads ctx.settings directly (no local snapshot alias).
 	// PR2-3 flip: review/settings handlers moved to src/ws/handlers-settings.ts (socket. receivers);
-	// definition + auth-set/auth-clear sites stay in src/server.ts. Invariant unchanged.
+	// definition stays in src/server.ts. PR2-5 flip: auth-set/auth-clear moved to
+	// src/ws/handlers-system.ts (socket.providerOfMsg). Invariant unchanged.
 	assert.match(handlersSettings, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(ctx\.settings\)/);
-	assert.equal([...(server + handlersSettings).matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
+	assert.equal([...(server + handlersSettings + handlersSystem).matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
 });
 
 test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {

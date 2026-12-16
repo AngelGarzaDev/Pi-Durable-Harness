@@ -5,8 +5,10 @@
 import type { ClientMessage } from "../../shared/protocol.js";
 import { handleAbort, handleDelete, handleFork, handleList, handleNew, handleOpen, handleQueuedDelete, handleQueuedDeliverNow, handleQueuedSteerNow, handleSubmit } from "./handlers-chat.js";
 import { handleApiKeyCreate, handleApiKeyRevoke, handleApiKeysGet, handleFolderDelete, handleFolderMove, handleFolderOrder, handleFolderPin, handleFolderRename, handleWorkspaceAgentsGet, handleWorkspaceAgentsSave, handleWorkspaceConfig, handleWorkspaceGet } from "./handlers-folders.js";
+import { handleAnswer, handleDelegateCancel, handlePushAllowSet, handlePushDecide } from "./handlers-interactions.js";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle, handleSchedules } from "./handlers-schedules.js";
 import { handleBillionContext, handleChatInstructions, handleChatModel, handleDelegates, handleGitRemote, handleKeepGoing, handleReview, handleSettings, handleThinking } from "./handlers-settings.js";
+import { handleAudioUrl, handleAuthClear, handleAuthSet, handleAuthStatus, handleBuildStatus, handleVoiceStatus, handleVoiceStt, handleVoiceTts } from "./handlers-system.js";
 import type { WsHandler } from "./session.js";
 
 export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
@@ -46,4 +48,16 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 	"workspace-config": handleWorkspaceConfig,
 	"folder-delete": handleFolderDelete,
 	"folder-rename": handleFolderRename,
+	"answer": handleAnswer,
+	"delegate-cancel": handleDelegateCancel,
+	"push-decide": handlePushDecide,
+	"push-allow-set": handlePushAllowSet,
+	"build-status": handleBuildStatus,
+	"auth-status": handleAuthStatus,
+	"auth-set": handleAuthSet,
+	"auth-clear": handleAuthClear,
+	"audio-url": handleAudioUrl,
+	"voice-status": handleVoiceStatus,
+	"voice-stt": handleVoiceStt,
+	"voice-tts": handleVoiceTts,
 };
