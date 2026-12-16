@@ -3,6 +3,7 @@
 ## agent_a (2026-12-16) — app.js checkJs gate CLAIMED on agent/a-checkjs-gate (PLAN L56); re-probe next
 
 Top open PLAN item: (found while working) app.js checkJs gate — tsconfig.public-loose.json excludes public/app.js (229 strict-off errors at filing probe, local tsc 5.9.3). Plan: re-probe loose count, typed DOM accessors in state.js (JSDoc casts at const sites), inline remainder, add app.js to loose include, flip bugs-2026-12-11 exclude pin same-strength. ws-request.js stays excluded (outside item scope). Next after this: Arch E-followup (L90), Arch E-followup2 (L91). Arch F ticked [x]; its full-PR3/PR4 [~] sub-claims look stale/superseded by the lite slices — not resumed.
+In flight: background researcher mapping state.js DOM consts + app.js local const sites to element types (run-call_01a2805776d17376a57c722f9f2dfc11); probe re-run at claim: 237 loose errors, all public/app.js.
 How to run/test: `npm run typecheck && npm test` (baseline 1817 = 1761 pass / 22 known container fails / 34 skipped).
 Needs the user: nothing.
 
