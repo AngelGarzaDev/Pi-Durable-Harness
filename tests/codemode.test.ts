@@ -109,7 +109,7 @@ async function openFixture(dir: string, options: SetupOptions = {}, existingConv
 	registry.install(createToolSearchExtension());
 	const sandbox = new CodemodeSandbox();
 	registry.install(createCodemodeExtension({ sandbox, models: false }));
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const childIds: string[] = [];
 	const pushCalls = { propose: 0, push: 0 };
 	if (options.withParked) {

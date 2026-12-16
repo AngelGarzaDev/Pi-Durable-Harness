@@ -63,7 +63,10 @@ export const askTool = defineTool<typeof AskParameters, AskDetails, AskCheckpoin
 	},
 });
 
-export const askExtension = defineExtension({ name: "ask-user", tools: [askTool] });
+// Factory (xExtension convention, PR6-3): name string "ask-user" is frozen persisted identity.
+export function askExtension() {
+	return defineExtension({ name: "ask-user", tools: [askTool] });
+}
 
 // Question cards for the browser. Reads the live tool slots of a view: an ask_user call that is parked (sleeping) and
 // has its details. Answered or finished calls are not "sleeping", so they drop out.

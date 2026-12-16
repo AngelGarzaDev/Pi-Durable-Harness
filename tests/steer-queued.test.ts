@@ -129,7 +129,7 @@ test("a queued steer deleted by id never joins the run; the follow-up behind it 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -204,7 +204,7 @@ test("a queued steer and follow-up are visible in pi.inbox while parked, then le
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -263,7 +263,7 @@ test("a user follow-up stranded by a failed run drains on a continue", async () 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -325,7 +325,7 @@ test("Stop (root.abort) withdraws queued steer+followUp: both settled, queue emp
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -433,7 +433,7 @@ test("steer-now promotes a queued follow-up once with its full text; a second pr
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -656,7 +656,7 @@ test("Stop keeps a queued delegate report held (not drained); simulated deliver 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();

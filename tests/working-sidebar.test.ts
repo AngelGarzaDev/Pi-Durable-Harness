@@ -30,7 +30,7 @@ test("tracker marks a busy non-open chat, flips on/off, and clears when the run 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();

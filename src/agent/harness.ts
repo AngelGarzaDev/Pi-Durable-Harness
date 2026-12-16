@@ -136,7 +136,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const contextLimits = new Map<number, number>();
 	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id) }));
 	// ask_user: the model asks the person a question; the browser answers (see src/ask.ts).
-	registry.install(askExtension);
+	registry.install(askExtension());
 	// browser: drives Chromium in the runner (see src/browser.ts). Installed for all chats but removed by
 	// applySettings unless the chat's folder has Browser and Orchestrator on; browserOf is the per-chat check too.
 	registry.install(browserExtension({ runnerUrl: config.runnerUrl, runnerToken, enabled: browserOf, scopeOf }));
