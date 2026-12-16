@@ -9,8 +9,8 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { searchEntries, formatHits } from "../src/billion-context/search.ts";
-import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT } from "../src/billion-context/nudge.ts";
+import { searchEntries, formatHits, retrieveEntryText } from "../src/billion-context/search.ts";
+import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT, tagMessageRefs, elideLargeToolResults, emergencyTruncate } from "../src/billion-context/nudge.ts";
 import { billionContextExtension } from "../src/billion-context/extension.ts";
 
 function msg(id: number, kind: string, role: "user" | "assistant", text: string): EntryRecord {
@@ -122,6 +122,57 @@ test("P0b nudge: anchored emergency is percent-free/count-free and carries the s
 	const t = nudgeText(950, 1000, { anchored: true, suggestion: "m00001–m00010 (10 entries, ~100 tokens)" });
 	assert.ok(t?.includes("Suggested next fold: m00001–m00010"), t);
 	assert.ok(!t!.includes("950"), "no token counts in the emergency voice");
+});
+
+const cloneMsg = (e: EntryRecord): any => JSON.parse(JSON.stringify(e.model![0]));
+
+test("P0c: user/assistant text messages get stable ref tags; tool results and tool-call-only messages stay untouched", () => {
+	const entries = [
+		msg(1, "pi.user", "user", "hello there"),
+		msg(2, "pi.assistant", "assistant", "an answer"),
+		{ id: 3, conversationId: 1, kind: "pi.assistant", model: [{ role: "assistant", content: [{ type: "toolCall", id: "t1", name: "bash", arguments: {} }], timestamp: 0 }] } as unknown as EntryRecord,
+		{ id: 4, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName: "bash", content: [{ type: "text", text: "out" }], timestamp: 0 }] } as unknown as EntryRecord,
+	];
+	const messages = entries.map(cloneMsg);
+	const tagged: any[] = tagMessageRefs(messages, entries) as any[];
+	assert.ok(tagged[0].content[0].text.startsWith('<acp ref="m00001"/>'), "user tagged m00001");
+	assert.ok(tagged[1].content[0].text.startsWith('<acp ref="m00002"/>'), "assistant tagged m00002");
+	assert.deepEqual(tagged[2], messages[2], "tool-call-only assistant untouched");
+	assert.deepEqual(tagged[3], messages[3], "tool result untouched by tagging");
+	const twice: any[] = tagMessageRefs(tagged, entries) as any[];
+	assert.equal(twice[0].content[0].text.split("<acp ref=").length - 1, 1, "no double tag on a second pass");
+});
+
+test("P0c: tagging aligns by entry after a fold (later messages keep their true refs)", () => {
+	const entries = [msg(1, "pi.user", "user", "folded away"), msg(2, "pi.assistant", "assistant", "also folded"), msg(3, "pi.user", "user", "current turn")];
+	const tagged: any[] = tagMessageRefs([cloneMsg(entries[2]!)], entries) as any[];
+	assert.ok(tagged[0].content[0].text.startsWith('<acp ref="m00003"/>'), "current turn is m00003, not renumbered");
+});
+
+test("P1e: large tool results elide to an acp_retrieve placeholder; acp_retrieve reads them back; retrieve results are exempt", () => {
+	const big = "x".repeat(13000);
+	const mk = (toolName: string) => [{ id: 1, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName, content: [{ type: "text", text: big }], timestamp: 0 }] } as unknown as EntryRecord];
+	const bash = mk("bash");
+	const elided: any[] = elideLargeToolResults([cloneMsg(bash[0]!)], bash) as any[];
+	assert.ok(elided[0].content[0].text.includes('acp_retrieve(ref: "m00001")'), "placeholder names the retrieve call");
+	assert.ok(elided[0].content[0].text.includes("13000 chars"));
+	assert.ok(!elided[0].content[0].text.includes("x".repeat(100)), "bulk gone from the request view");
+	assert.equal(retrieveEntryText(bash, "m00001")!.text.length, 13000, "retrieve returns the original text");
+	assert.equal(retrieveEntryText(bash, "m00099"), undefined);
+	const own = mk("acp_retrieve");
+	const kept: any[] = elideLargeToolResults([cloneMsg(own[0]!)], own) as any[];
+	assert.equal(kept[0].content[0].text.length, 13000, "acp_retrieve results are never re-elided");
+});
+
+test("P1c valve: emergency truncation fires only at/over the limit and spares the newest messages", () => {
+	const entries = Array.from({ length: 12 }, (_, i) => msg(i + 1, "pi.user", "user", `${i}:` + "x".repeat(5000)));
+	const messages = entries.map(cloneMsg);
+	const calm: any[] = emergencyTruncate(messages, entries, 10_000_000) as any[];
+	assert.ok(!JSON.stringify(calm).includes("Emergency truncation"), "under the limit nothing is truncated");
+	const out: any[] = emergencyTruncate(messages, entries, 10000) as any[];
+	assert.ok(out[0].content[0].text.includes("Emergency truncation"), "oldest bulky message elided");
+	assert.ok(out[0].content[0].text.includes("m00001"));
+	assert.ok(out[11].content[0].text.includes("x".repeat(100)), "newest message untouched");
 });
 
 test("P0b: the extension installs a standing billion-context section", async () => {

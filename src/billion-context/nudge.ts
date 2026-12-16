@@ -118,6 +118,124 @@ export function formatFoldList(folds: readonly { first: string; last: string }[]
 	return older > 0 ? `…+${older} older · ${list}` : list;
 }
 
+/** P0c/P1e request-shaping helpers (view-only; the transcript is never rewritten). */
+export const CCR_ELIDE_CHARS = 12000;
+export const EMERGENCY_TRUNCATE_MIN_CHARS = 4000;
+
+function stableStringify(value: unknown): string {
+	if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "undefined";
+	if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+	const rec = value as Record<string, unknown>;
+	return `{${Object.keys(rec).sort().map((k) => `${JSON.stringify(k)}:${stableStringify(rec[k])}`).join(",")}}`;
+}
+
+function stripRefTag(text: string): string {
+	return text.replace(/^\s*<acp ref="m\d+"\/>\s*\n?/, "");
+}
+
+/** Match key ignoring a leading ref tag, so already-tagged copies still match their entry. */
+function matchKey(m: Message): string {
+	const clone: any = { ...m };
+	if (typeof clone.content === "string") clone.content = stripRefTag(clone.content);
+	else if (Array.isArray(clone.content)) {
+		let stripped = false;
+		clone.content = clone.content.map((b: any) => {
+			if (!stripped && b?.type === "text" && typeof b.text === "string") {
+				stripped = true;
+				return { ...b, text: stripRefTag(b.text) };
+			}
+			return b;
+		});
+	}
+	return stableStringify(clone);
+}
+
+type MatchedEntry = { ref: string; entry: EntryRecord };
+
+/** Align request messages to transcript entries by exact (tag-insensitive) content, queue order for duplicates. */
+function matchEntries(messages: readonly Message[], entries: readonly EntryRecord[]): (MatchedEntry | undefined)[] {
+	const refs = assignEntryRefs(entries);
+	const queues = new Map<string, MatchedEntry[]>();
+	for (const entry of refs.ordered) {
+		const ref = refs.refOf.get(entry.id)!;
+		for (const m of entry.model ?? []) {
+			const key = matchKey(m as Message);
+			const q = queues.get(key) ?? [];
+			q.push({ ref, entry });
+			queues.set(key, q);
+		}
+	}
+	return messages.map((m) => queues.get(matchKey(m))?.shift());
+}
+
+export function messageText(m: Message): string {
+	const c = (m as { content?: unknown }).content;
+	if (typeof c === "string") return c;
+	if (!Array.isArray(c)) return "";
+	const out: string[] = [];
+	for (const b of c as any[]) {
+		if (b?.type === "text" && typeof b.text === "string") out.push(b.text);
+		else if (b?.type === "toolCall") out.push(JSON.stringify(b.arguments ?? {}));
+	}
+	return out.join("\n");
+}
+
+/** P0c: prefix matched user/assistant text messages with their stable `<acp ref="…"/>` tag.
+ *  Tool results and tool-call-only assistant messages stay untouched (provider-sensitive). */
+export function tagMessageRefs(messages: readonly Message[], entries: readonly EntryRecord[]): Message[] {
+	const hits = matchEntries(messages, entries);
+	return messages.map((m, i) => {
+		const hit = hits[i];
+		if (!hit || (m.role !== "user" && m.role !== "assistant")) return m;
+		const tag = `<acp ref="${hit.ref}"/>`;
+		if (typeof m.content === "string") return m.content.startsWith(tag) ? m : { ...m, content: `${tag}\n${m.content}` };
+		if (!Array.isArray(m.content)) return m;
+		const blocks = [...(m.content as any[])];
+		const at = blocks.findIndex((b) => b?.type === "text" && typeof b.text === "string");
+		if (at >= 0) {
+			if (blocks[at].text.startsWith(tag)) return m;
+			blocks[at] = { ...blocks[at], text: `${tag}\n${blocks[at].text}` };
+			return { ...m, content: blocks };
+		}
+		if (m.role === "user") return { ...m, content: [{ type: "text", text: tag }, ...blocks] };
+		return m;
+	});
+}
+
+/** P1e CCR: replace matched oversized tool results with a retrieve placeholder (view-only). */
+export function elideLargeToolResults(messages: readonly Message[], entries: readonly EntryRecord[], threshold = CCR_ELIDE_CHARS): Message[] {
+	const hits = matchEntries(messages, entries);
+	return messages.map((m, i) => {
+		const hit = hits[i];
+		if (!hit || m.role !== "toolResult") return m;
+		const toolName = (m as any).toolName ?? (hit.entry.model?.[0] as any)?.toolName;
+		if (toolName === "acp_retrieve") return m;
+		const len = messageText(m).length;
+		if (len <= threshold) return m;
+		const placeholder = `[billion-context] Large tool result elided in this request (${hit.ref}, ${toolName ?? "tool"}, ${len} chars). Call acp_retrieve(ref: "${hit.ref}") to read it; the transcript keeps the original.`;
+		return { ...m, content: typeof m.content === "string" ? placeholder : [{ type: "text", text: placeholder }] } as Message;
+	});
+}
+
+/** Emergency truncate valve: at/over the limit only, elide the bulkiest older matched messages
+ *  (view-only, newest 8 untouched) so the provider call can still go through. */
+export function emergencyTruncate(messages: readonly Message[], entries: readonly EntryRecord[], limit: number): Message[] {
+	if (!(limit > 0) || anchoredEstimate(messages).tokens < limit) return [...messages];
+	const hits = matchEntries(messages, entries);
+	const recentStart = Math.max(0, messages.length - 8);
+	const candidates = messages
+		.map((m, i) => ({ m, i, hit: hits[i], len: messageText(m).length }))
+		.filter((c) => c.hit && c.i < recentStart && c.len > EMERGENCY_TRUNCATE_MIN_CHARS)
+		.sort((a, b) => b.len - a.len);
+	if (candidates.length === 0) return [...messages];
+	const out = [...messages];
+	for (const c of candidates) {
+		const placeholder = `[billion-context] Emergency truncation in this request (${c.hit!.ref}, ${c.len} chars elided to relieve context pressure). Use search_context, decompress, or acp_retrieve(ref: "${c.hit!.ref}") to recover; the transcript keeps the original.`;
+		out[c.i] = { ...c.m, content: typeof c.m.content === "string" ? placeholder : [{ type: "text", text: placeholder }] } as Message;
+	}
+	return out;
+}
+
 export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined, resolveProtection?: ProtectionResolver) {
 	return [
 		hook(GenerationTask, {
@@ -125,6 +243,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				const parts: string[] = [];
 				const entries = await allEntriesVia(api, context);
 				const refs = assignEntryRefs(entries);
+				let prepared = elideLargeToolResults(tagMessageRefs(request.messages, entries), entries);
 				const folds = activeFolds(request.messages);
 				// The ref-range note is gated on a fold reminder or a compress nudge only (see below);
 				// a rules-only note must never drag in ref bookkeeping.
@@ -140,6 +259,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				if (rules.length) parts.push(formatRulesForPrompt(rules));
 				const limit = contextLimit(Number(api.conversationId));
 				if (limit !== undefined && limit > 0) {
+					prepared = emergencyTruncate(prepared, entries, limit);
 					const est = anchoredEstimate(request.messages);
 					let sinceFoldEntries: number | undefined;
 					for (const e of entries) {
@@ -154,11 +274,12 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 						parts.push(text);
 					}
 				}
-				if (parts.length === 0) return undefined;
+				const changed = prepared.some((m, i) => m !== request.messages[i]);
+				if (parts.length === 0) return changed ? { messages: prepared } : undefined;
 				// Only now (a fold reminder or a nudge is present) is the ref range relevant to this request.
 				if (foldOrNudge && refs.ordered.length > 0) parts.push(refNoteText(validRefRange(refs.ordered.length)));
 				const note: Message = { role: "user", content: [{ type: "text", text: `[billion-context] ${parts.join(" ")}` }], timestamp: Date.now() };
-				return { messages: [...request.messages, note] };
+				return { messages: [...prepared, note] };
 			},
 		}),
 	];

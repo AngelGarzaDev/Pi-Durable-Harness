@@ -9,6 +9,8 @@ import { activeFolds, allEntries } from "./tools.js";
 import { tokenize } from "./tokenizer.js";
 
 export const SEARCH_TOOL_NAME = "search_context";
+export const RETRIEVE_TOOL_NAME = "acp_retrieve";
+export const RETRIEVE_MAX_CHARS = 50000;
 export const SEARCH_LIMIT = 8;
 const SNIPPET = 160;
 
@@ -68,6 +70,31 @@ export function formatHits(hits: readonly SearchHit[]): string {
 		.map((h) => `${h.ref}${h.folded ? ` (folded in ${h.folded}, decompress to read)` : ""}: ${h.snippet}`)
 		.join("\n");
 }
+
+/** P1e CCR retrieve: full text of one entry by ref (originals always live in the transcript). */
+export function retrieveEntryText(entries: readonly EntryRecord[], ref: string, maxChars = RETRIEVE_MAX_CHARS): { text: string; totalChars: number; truncated: boolean } | undefined {
+	const hit = assignEntryRefs(entries).entryOf.get(ref.trim().toLowerCase());
+	if (!hit) return undefined;
+	const full = textOf(hit) || JSON.stringify(hit.model ?? "");
+	const cap = Math.max(0, Math.floor(maxChars));
+	return { text: full.slice(0, cap), totalChars: full.length, truncated: full.length > cap };
+}
+
+export const retrieveTool = defineTool({
+	name: RETRIEVE_TOOL_NAME,
+	description:
+		"Read one transcript entry's full text by ref (e.g. a large tool result elided in this request). Originals stay in the transcript; output is capped, use search_context snippets for the rest.",
+	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }) }),
+	replay: "safe",
+	async execute(args, api, context) {
+		const conversationId: ConversationId = api.conversationId;
+		const entries = await api.commit((tx: Tx) => allEntries(tx, conversationId), context);
+		const got = retrieveEntryText(entries, args.ref);
+		if (!got) return { output: [{ type: "text" as const, text: `No entry with ref ${args.ref}.` }], isError: true };
+		const note = got.truncated ? `\n…[truncated ${got.totalChars - got.text.length} chars — use search_context or decompress to read more]` : "";
+		return { output: [{ type: "text" as const, text: got.text + note }], isError: false };
+	},
+});
 
 export const searchTool = defineTool({
 	name: SEARCH_TOOL_NAME,

@@ -3,7 +3,7 @@
 // Folds reach the model through Durable's context edits (BC4).
 import { defineExtension, section } from "@earendil-works/pi-durable";
 import { acpRuleTool, decompressTool, makeAcpStatusTool, makeCompressTool, type ProtectionResolver } from "./tools.js";
-import { searchTool } from "./search.js";
+import { retrieveTool, searchTool } from "./search.js";
 import { billionContextHooks } from "./nudge.js";
 import { COMPRESS_EXCHANGE_KEEP_RECENT, type ProtectionConfig } from "./folds.js";
 
@@ -23,7 +23,7 @@ export function bcStandingPrompt(config?: ProtectionConfig): string {
 		(config?.turnAligned ? "; user turn anchors also stay verbatim" : "") +
 		"; older compress exchanges can.";
 	return [
-		"You fold this conversation with the billion-context tools (compress, decompress, search_context, acp_status, acp_rule).",
+		"You fold this conversation with the billion-context tools (compress, decompress, search_context, acp_status, acp_rule, acp_retrieve). Large tool results may be elided in a request with a placeholder naming their ref; call acp_retrieve(ref) to read one back.",
 		"When context fills, compress finished ranges with ONE compress call holding several blocks: each block is a header line 'm00001–m00120 topic' followed by that range's summary as one plain string.",
 		"Summaries must be self-contained: preserve decisions, user instructions (quote key wording verbatim), file paths, ids, error strings, and open threads; say what was done and what remains. Do not merely mention that a topic came up.",
 		"Use only refs in the valid range (acp_status shows it; messages may carry <acp ref=\"...\"/> tags). Never invent or extrapolate refs.",
@@ -44,7 +44,7 @@ export interface BillionContextOptions {
 export function billionContextExtension(options: BillionContextOptions = {}) {
 	return defineExtension({
 		name: BILLION_CONTEXT_EXTENSION,
-		tools: [makeCompressTool(options.protection), decompressTool, makeAcpStatusTool(options.protection), acpRuleTool, searchTool],
+		tools: [makeCompressTool(options.protection), decompressTool, makeAcpStatusTool(options.protection), acpRuleTool, searchTool, retrieveTool],
 		sections: [section(BILLION_CONTEXT_EXTENSION, (input) => bcStandingPrompt(options.protection?.(Number(input.conversationId))))],
 		hooks: billionContextHooks(options.contextLimit ?? (() => undefined), options.protection),
 	});
