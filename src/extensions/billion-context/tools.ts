@@ -162,9 +162,9 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 		"Replace consumed conversation ranges with self-contained summaries you write, identified by their refs. " +
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
 		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
-		"Call acp_status first if you need the valid ref range; a phantom start ref returns it as an error. " +
-		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length, and an end ref past the newest ref snaps to it. A boundary error names the exact ref to use instead. Ranges may include acp_rule entries and entries from the newest compress exchanges: those entries, their tool partners, and any entries between a kept pair are carved out and stay visible, and the rest of the range folds. Older compress exchanges fold like ordinary ones, and a failed compress exchange is foldable too (per-chat protection can add tools, change that newest window, or pin turn anchors; acp_status reports the protected count). " +
-		"Refolding: a range that fully contains an earlier fold supersedes it with your new distilled summary (tiers); a range that only partially overlaps a fold is skipped — include the whole fold or decompress it first.",
+		"Call acp_status first if you need the valid ref range; a phantom start ref is reported per-block (the call errors only if nothing folds and it is not no-op-only). " +
+		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — start the next block at the following tool call. There is no maximum ref-span (content is capped at 200,000 chars), and an end ref past the newest ref snaps to it. A boundary error usually names a candidate ref to use instead. Ranges may include acp_rule entries and entries from the newest compress exchanges: those entries, their tool partners, and any entries between a kept pair are carved out and stay visible, and the rest of the range folds. Older compress exchanges fold like ordinary ones, and a failed compress exchange is foldable too (per-chat protection can add tools, change that newest window, or pin turn anchors; acp_status reports the protected count). " +
+		"Refolding: a range that fully contains an earlier fold supersedes it with your new distilled summary (tiers); a range that only partially overlaps a fold is skipped on its planned refs — if every planned ref is already folded that is a no-op success even with a new summary; otherwise include the whole fold or decompress it first. Resubmitting exactly the same refs and summary for one fold is also a no-op.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
 		const parsed = parseCompressArgs({ content: args.content });
@@ -260,7 +260,7 @@ export const compressTool = makeCompressTool();
 export const decompressTool = defineTool({
 	name: DECOMPRESS_TOOL_NAME,
 	description:
-		"Restore the originals of a folded range. ref is any ref inside the fold (e.g. m00150), including a range that was later refolded (the newest fold holding it is restored; superseded summaries stay buried). Use search before decompressing to find the right ref. Call acp_status first if you need the valid ref range.",
+		"Restore the originals of a folded range. ref is any folded ref or any ref between the fold's first and last folded refs, including carved kept entries inside the span (e.g. m00150), including a range that was later refolded (the newest fold holding it is restored; superseded summaries stay buried). Use search before decompressing to find the right ref. Call acp_status first if you need the valid ref range.",
 	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }) }),
 	async execute(args, api, context) {
 		const conversationId = api.conversationId;
@@ -295,7 +295,7 @@ export const decompressTool = defineTool({
 export const acpRuleTool = defineTool({
 	name: ACP_RULE_TOOL_NAME,
 	description:
-		"Manage persistent rules that are shown to you in every request. Pass text to add a rule, id to remove a rule, or neither to list the active rules. Rules have ids like rule1 and are never renumbered.",
+		"Manage persistent rules that are shown to you in every request. Pass text to add a rule, id to remove a rule, or neither to list the active rules. Rules have ids like rule1 and are never renumbered. Text is trimmed and must be 1–300 chars; at most 50 active rules; re-adding identical active text returns the existing id. Pass only one of text/id; removing an unknown id errors.",
 	parameters: obj({ text: opt(str()), id: opt(str()) }),
 	async execute(args, api, context) {
 		const conversationId = api.conversationId;
@@ -331,7 +331,7 @@ export const acpRuleTool = defineTool({
 export function makeAcpStatusTool(resolveProtection?: ProtectionResolver) {
 	return defineTool({
 	name: ACP_STATUS_TOOL_NAME,
-	description: "Show how many transcript entries have refs, how many folds are active and refs are folded, the newest ref, the first unfolded ref outside fold spans, the newest tool-result ref, protected-ref and rule counts, a suggested next fold, and the valid ref range.",
+	description: "Show how many transcript entries have refs, how many folds are active and refs are folded, the newest ref, the first unfolded ref outside fold spans, the newest tool-result ref, protected-ref and rule counts, when one exists a suggested next fold, the valid ref range, and a repeat of the compress boundary and end-snapping guidance.",
 	parameters: obj({}),
 	replay: "safe",
 	async execute(_args, api, context) {
@@ -340,7 +340,7 @@ export function makeAcpStatusTool(resolveProtection?: ProtectionResolver) {
 		return text(
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
 				`First unfolded ref outside fold spans: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
-				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length. An end ref past the newest ref snaps to it. ` +
+				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — start the next block at the following tool call. There is no maximum ref-span (content is capped at 200,000 chars). An end ref past the newest ref snaps to it. ` +
 				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : ""),
 		);
 	},

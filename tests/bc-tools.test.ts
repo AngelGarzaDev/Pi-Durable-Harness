@@ -10,7 +10,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
-import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, acpStatusTool, activeFolds, compressTool, statusOf } from "../src/extensions/billion-context/tools.ts";
+import { ACP_STATUS_TOOL_NAME, acpRuleTool, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, acpStatusTool, activeFolds, compressTool, decompressTool, statusOf } from "../src/extensions/billion-context/tools.ts";
 
 test("tool descriptions carry the current semantics (carve/failed/snap, status fields)", () => {
 	// PR437 CA2 carve + PR441 P0a snap/P1b config: the compress description must not imply a
@@ -19,7 +19,11 @@ test("tool descriptions carry the current semantics (carve/failed/snap, status f
 	assert.ok(d.includes("carved out and stay visible"), "compress description states the CA2 carve");
 	assert.ok(d.includes("failed compress exchange is foldable"), "compress description states the failed-compress exception");
 	assert.ok(d.includes("an end ref past the newest ref snaps to it"), "compress description states P0a end-snapping");
-	assert.ok(d.includes("A boundary error names the exact ref"), "compress description qualifies which errors name a ref");
+	assert.ok(d.includes("A boundary error usually names a candidate ref"), "compress description qualifies which errors name a ref");
+	assert.ok(d.includes("content is capped at 200,000 chars"), "compress description states the content cap, not an unbounded block");
+	assert.ok(d.includes("no-op success even with a new summary"), "compress description states the partial-overlap no-op semantics");
+	assert.ok(decompressTool.description.includes("between the fold's first and last folded refs"), "decompress description covers carved refs inside the span");
+	assert.ok(acpRuleTool.description.includes("must be 1–300 chars; at most 50 active rules"), "acp_rule description states its limits");
 	assert.equal(d.includes("A rejected block's error names"), false, "compress description no longer overclaims for non-boundary errors");
 	assert.equal(d.includes("an out-of-range call returns it"), false, "compress description no longer claims phantom ends error (they snap)");
 	const sd = acpStatusTool.description;

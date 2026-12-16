@@ -32,8 +32,8 @@ export type RemoteExecCall = (host: string, command: string, timeoutS: number) =
 // The path is shell-quoted before use, so spaces and quotes are fine; only newlines etc. are refused outright.
 export function checkRemoteSource(host: string, path: string): { ok: true; source: RemoteSource } | { ok: false; error: string } {
 	if (!host && !path) return { ok: false, error: "Pass host and remotePath together to push from a remote SSH checkout." };
-	if (!host) return { ok: false, error: "host was given without remotePath: pass host and remotePath together to push from a remote SSH checkout." };
-	if (!path) return { ok: false, error: "remotePath was given without host: pass host and remotePath together to push from a remote SSH checkout." };
+	if (!host) return { ok: false, error: "remotePath was given without host: pass host and remotePath together to push from a remote SSH checkout." };
+	if (!path) return { ok: false, error: "host was given without remotePath: pass host and remotePath together to push from a remote SSH checkout." };
 	if (!SSH_HOST_RE.test(host)) return { ok: false, error: `"${host}" is not a portal host name. Use the host's name from Remote access (without the ssh- prefix).` };
 	if (path.length > 500 || /[\u0000-\u001f\u007f]/.test(path)) return { ok: false, error: "remotePath is too long or contains control characters." };
 	if (path !== "~" && !path.startsWith("/") && !path.startsWith("~/")) {
