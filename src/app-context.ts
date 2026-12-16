@@ -1,4 +1,4 @@
-// Arch F5-2 (docs/PLAN.md) — AppContext data fields (types only, no runtime values).
+// Arch F5-2 (docs/agents/PLAN.md) — AppContext data fields (types only, no runtime values).
 // OpenedAppContext is assembled in src/server.ts after openHarness + bootstrapPostHarness:
 // pre-harness fields (constructed before openHarness by bootstrapPreHarness), opened-harness
 // fields (Awaited<ReturnType<typeof openHarness>> below) and post-harness fields

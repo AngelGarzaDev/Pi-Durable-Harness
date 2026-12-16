@@ -1,4 +1,4 @@
-// Arch F5-1 (docs/PLAN.md) — pre-harness bootstrap extraction. Everything here must be fully
+// Arch F5-1 (docs/agents/PLAN.md) — pre-harness bootstrap extraction. Everything here must be fully
 // constructed before server.ts calls openHarness: harness.resume() fires DURING openHarness, and
 // the delegate onChildCreated wiring can run then too, so the closures passed to openHarness
 // (folderOf/scopeOf/browserOf/registerChildFolder in server.ts) read these objects while

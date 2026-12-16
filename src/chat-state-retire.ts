@@ -1,4 +1,4 @@
-// Arch B6a/B6b (docs/PLAN.md B6) — legacy retirement for chat state.
+// Arch B6a/B6b (docs/agents/PLAN.md B6) — legacy retirement for chat state.
 // Wired in src/server.ts after migrateFolderlessChats, env-gated (B6b). This module verifies the SQLite migration before deleting the
 // legacy sources, backs every source up, commits the retired:chatState meta
 // as the commit point, then strips the 8 settings.json section keys and
