@@ -189,6 +189,18 @@ test("seq mints monotonically across a full -> patch -> patch chain", () => {
 // Arch E3 roundtrip: builder patches fed into the client store (append, then drop-front
 // splice) reconstruct exactly the entries a fresh full view carries — the reconnect
 // equality property at the seam where server and client meet.
+// Branch-review LOW: an unreadable baseline (entryIds [] from a degrade) must not
+// vacuously prefix-match the next readable diff into a patch — clients could keep
+// ghost entries. The readable diff goes full, and only then rebaselines to patching.
+test("an unreadable baseline stays full when entries become readable, then patches", () => {
+	const unreadable = diffView(createViewPatchState(), fullView([{ kind: "pi.user", data: { text: "no id" } }]));
+	assert.equal(unreadable.kind, "full");
+	const next = diffView(unreadable.state, fullView(makeEntries(0, 3)));
+	assert.equal(next.kind, "full");
+	const after = diffView(next.state, fullView(makeEntries(0, 4)));
+	assert.equal(after.kind, "patch");
+});
+
 test("builder patch chain feeds the client store to the same entries as a fresh full view", () => {
 	const store = createViewPatchStore();
 	let diff = diffView(createViewPatchState(), fullView(makeEntries(0, 10)));

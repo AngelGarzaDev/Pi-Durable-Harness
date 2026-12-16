@@ -219,7 +219,8 @@ export const appState = {
 	subagentParentId: null,
 	lastPushes: [],
 	viewSettings: {},
-	lastViewResyncAt: 0,
+	// -10000 so a gap in the first second after load still resyncs immediately (performance.now origin).
+	lastViewResyncAt: -10000,
 	follow: true,
 	lastTop: 0,
 	blockCacheConversationId: null,

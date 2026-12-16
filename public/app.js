@@ -102,7 +102,7 @@ function resetSocketState() {
 	invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
 	viewPatchStore.reset();
 	appState.viewSettings = {};
-	appState.lastViewResyncAt = 0;
+	appState.lastViewResyncAt = -10000;
 	appState.deadSpeechChunks = null;
 	exitConversation();
 	setStatus("off", "disconnected, reconnecting…");

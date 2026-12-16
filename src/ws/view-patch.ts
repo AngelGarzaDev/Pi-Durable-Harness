@@ -1,7 +1,7 @@
 // View patches (Arch E1): pure diff between the last broadcast view and the next full
 // ViewMessage, so streaming updates can send only new entries plus changed settings
-// instead of the whole transcript on every flush. Unwired in E1; E2 connects it to the
-// shared-watch fan-out and the client store in public/view-patch.js.
+// instead of the whole transcript on every flush. Wired in E2: src/server.ts buildText
+// diffs through here; the client store in public/view-patch.js applies the result.
 //
 // Why id alone is a sufficient entry version: pi-durable entries are immutable and
 // append-only (EntryRecord {id, kind, model?, data?, ...} carries no rev, and the only
@@ -51,10 +51,15 @@ export interface ViewPatchState {
 	seq: number;
 	entryIds: string[];
 	settings: ViewPatchSettings;
+	// True when the baseline degraded unreadable (non-array / id-less / duplicate ids).
+	// The next diff must go full even if entries are readable again — an empty entryIds
+	// list would otherwise vacuously prefix-match and patch, stranding ghost entries on
+	// clients. False for a legitimately empty transcript, whose appends patch correctly.
+	baselineUnreadable?: boolean;
 }
 
-// The patch payload (no wire discriminant yet — E2 adds the view-patch variant to
-// shared/protocol.ts when it wires this up). Flat like ViewMessage: volatile fields
+// The patch payload before its wire discriminant: src/server.ts stamps it as the
+// view-patch ServerMessage variant (shared/protocol.ts). Flat like ViewMessage: volatile fields
 // verbatim, settings fields only where changed, plus the entry delta.
 export type ViewPatchPayload = ViewPatchVolatile &
 	ViewPatchSettings & {
@@ -73,7 +78,7 @@ export const VIEW_PATCH_SETTINGS_FIELDS = ["review", "keepGoing", "billionContex
 const SETTINGS_FIELDS = VIEW_PATCH_SETTINGS_FIELDS;
 
 export function createViewPatchState(): ViewPatchState {
-	return { seq: 0, entryIds: [], settings: {} };
+	return { seq: 0, entryIds: [], settings: {}, baselineUnreadable: false };
 }
 
 function entryKey(entry: unknown): string | undefined {
@@ -107,17 +112,18 @@ export function diffView(state: ViewPatchState, full: ViewMessage): ViewDiff {
 	// Unreadable entries (non-array, id-less, duplicated) can never form a baseline:
 	// degrade to full with an empty baseline so later diffs degrade too, until a
 	// readable full view rebaselines.
-	if (!Array.isArray(rawEntries)) return { kind: "full", seq, state: { seq, entryIds: [], settings } };
+	if (!Array.isArray(rawEntries)) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true } };
 	const ids: string[] = [];
 	for (const entry of rawEntries) {
 		const key = entryKey(entry);
-		if (key === undefined) return { kind: "full", seq, state: { seq, entryIds: [], settings } };
+		if (key === undefined) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true } };
 		ids.push(key);
 	}
-	if (new Set(ids).size !== ids.length) return { kind: "full", seq, state: { seq, entryIds: [], settings } };
-	const nextState: ViewPatchState = { seq, entryIds: ids, settings };
+	if (new Set(ids).size !== ids.length) return { kind: "full", seq, state: { seq, entryIds: [], settings, baselineUnreadable: true } };
+	const nextState: ViewPatchState = { seq, entryIds: ids, settings, baselineUnreadable: false };
 	// First broadcast for the chat: the caller sends the full message itself.
 	if (state.seq === 0) return { kind: "full", seq, state: nextState };
+	if (state.baselineUnreadable) return { kind: "full", seq, state: nextState };
 	const newIds = new Set(ids);
 	const kept = state.entryIds.filter((id) => newIds.has(id));
 	const droppedIds = state.entryIds.filter((id) => !newIds.has(id));

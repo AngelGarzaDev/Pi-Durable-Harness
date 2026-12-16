@@ -10,8 +10,8 @@
 //
 // Any discontinuity (wrong conversation, patch before a full baseline, baseSeq/seq
 // mismatch, id-less patch entry) is a gap: the store marks itself stale and refuses
-// further patches until applyFull resyncs it. The caller sends one resync request on
-// the stale transition and skips rendering until the full view lands.
+// further patches until applyFull resyncs it. The caller sends throttled resync requests while
+// stale and skips rendering until the full view lands.
 
 function entryKey(entry) {
 	if (typeof entry !== "object" || entry === null) return undefined;
