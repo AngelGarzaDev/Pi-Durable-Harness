@@ -22,7 +22,7 @@ test("the folder dialog has a Scope select that defaults to this folder only", (
 
 test("app.js loads the scope select and saves it with the folder config", () => {
 		// PR7-3 flip: declaration moved app.js -> state.js.
-	assert.match(stateJs, /wsScope\s*=\s*document\.getElementById\("wsscope"\)/);
+	assert.match(stateJs, /wsScope\s*=\s*\/\*\* @type \{HTMLSelectElement \| null\} \*\/ \(document\.getElementById\("wsscope"\)\)/);
 	assert.match(js, /wsScope\.value\s*=\s*msg\.scope \?\? cfg\.scope \?\? "folder"/);
 	assert.match(js, /scope:\s*wsScope\.value/);
 	assert.doesNotMatch(js, /wsorch|wbrowser|wsOrch|wsBrowser/, "old Orchestrator/Browser checkboxes are gone");
@@ -41,7 +41,7 @@ test("the folder dialog has an Internet switch that is off by default", () => {
 
 test("app.js loads the internet switch and saves it with the folder config", () => {
 		// PR7-3 flip: declaration moved app.js -> state.js.
-	assert.match(stateJs, /wsInternet\s*=\s*document\.getElementById\("wsinternet"\)/);
+	assert.match(stateJs, /wsInternet\s*=\s*\/\*\* @type \{HTMLInputElement \| null\} \*\/ \(document\.getElementById\("wsinternet"\)\)/);
 	assert.match(js, /wsInternet\.checked\s*=\s*\(msg\.internet \?\? cfg\.internet\) === true/);
 	assert.match(js, /internet:\s*wsInternet\.checked/);
 });

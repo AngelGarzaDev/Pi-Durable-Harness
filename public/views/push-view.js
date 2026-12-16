@@ -10,6 +10,7 @@ export function pushDecisionMessage(push, approve, allowAlways = false) {
 
 // The three choices on a push card. "Push and turn on Pushes without asking" is listed second and says what
 // it covers: it turns on the folder setting, so every chat in this folder inherits it.
+/** @type {ReadonlyArray<readonly [string, boolean, boolean]>} */
 export const PUSH_CHOICES = [
 	["Push", true, false],
 	["Push and turn on Pushes without asking", true, true],
