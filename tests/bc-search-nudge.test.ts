@@ -99,9 +99,35 @@ test("with a small context limit the model's next request carries the nudge; the
 	]);
 	const s = await conv.submit({ type: "input", content: "PADDING ".repeat(200) }, BACKGROUND_CONTEXT);
 	await s.wait(BACKGROUND_CONTEXT);
-	assert.match(seen[0]!, /\[billion-context\] The context is nearly full/);
+	assert.match(seen[0]!, /\[billion-context\] The context looks nearly full \(estimated .*no provider usage sample yet/);
 	const watch = await conv.watch(BACKGROUND_CONTEXT);
 	watch.start(() => {});
 	await new Promise((r) => setTimeout(r, 100));
 	assert.equal(JSON.stringify(watch.value.entries).includes("[billion-context]"), false, "the nudge is not stored");
+});
+
+test("P1a nudge: phantom pressure (no usage anchor) never uses the emergency voice", () => {
+	const t = nudgeText(950, 1000, { anchored: false });
+	assert.ok(t?.includes("no provider usage sample"), t);
+	assert.ok(t?.includes("Compress older ranges now"), t);
+});
+
+test("P1a nudge: gentle cadence suppresses right after a fold; emergency still fires", () => {
+	assert.equal(nudgeText(850, 1000, { anchored: true, sinceFoldEntries: 2 }), undefined);
+	assert.ok(nudgeText(850, 1000, { anchored: true, sinceFoldEntries: 9 })?.includes("filling up"));
+	assert.ok(nudgeText(950, 1000, { anchored: true, sinceFoldEntries: 0 })?.includes("nearly full"));
+});
+
+test("P0b nudge: anchored emergency is percent-free/count-free and carries the suggestion", () => {
+	const t = nudgeText(950, 1000, { anchored: true, suggestion: "m00001–m00010 (10 entries, ~100 tokens)" });
+	assert.ok(t?.includes("Suggested next fold: m00001–m00010"), t);
+	assert.ok(!t!.includes("950"), "no token counts in the emergency voice");
+});
+
+test("P0b: the extension installs a standing billion-context section", async () => {
+	const ext = billionContextExtension() as any;
+	assert.equal(ext.sections.length, 1);
+	const text = await ext.sections[0].render({ conversationId: 1, agent: { tools: [] }, shown: {}, read: undefined }, undefined);
+	assert.match(text, /compress finished ranges/);
+	assert.match(text, /Never invent or extrapolate refs/);
 });

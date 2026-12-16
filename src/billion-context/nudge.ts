@@ -14,6 +14,8 @@ import type { Context } from "@earendil-works/chord/context";
 import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
+import { FOLD_KIND } from "./folds.js";
+import { statusOf } from "./tools.js";
 import { formatRulesForPrompt, rulesState } from "./rules.js";
 
 /** Every committed entry of the conversation, oldest first, read through the hook API (paged).
@@ -50,20 +52,43 @@ export const EMERGENCY_AT = 0.9;
  * a request. With no usable usage anchor yet (e.g. the first request of a chat) pi-ai falls back to
  * summing the message contents, which omits the system prompt/tool definitions until the first response.
  */
-export function estimateTokens(messages: readonly Message[]): number {
+/** Token estimate plus whether it is anchored on a real provider usage sample (P1a phantom-
+ *  pressure hold: with no anchor the estimate omits system/tools and understates the true size,
+ *  so emergency wording must not fire on it alone). */
+export function anchoredEstimate(messages: readonly Message[]): { tokens: number; anchored: boolean } {
 	try {
-		return estimateContextTokens(messages).tokens;
+		const est = estimateContextTokens(messages);
+		return { tokens: est.tokens, anchored: est.lastUsageIndex !== null };
 	} catch {
-		return Math.ceil(JSON.stringify(messages).length / 4);
+		return { tokens: Math.ceil(JSON.stringify(messages).length / 4), anchored: false };
 	}
 }
 
-export function nudgeText(estimate: number, limit: number): string | undefined {
+export function estimateTokens(messages: readonly Message[]): number {
+	return anchoredEstimate(messages).tokens;
+}
+
+export function nudgeText(
+	estimate: number,
+	limit: number,
+	opts: { anchored?: boolean; sinceFoldEntries?: number; suggestion?: string } = {},
+): string | undefined {
 	const ratio = estimate / limit;
-	if (ratio >= EMERGENCY_AT)
-		return `The context is nearly full (about ${estimate} of ${limit} tokens). Compress older ranges now with the compress tool, before answering.`;
-	if (ratio >= GENTLE_AT)
-		return `The context is filling up (about ${estimate} of ${limit} tokens). Consider compressing older, finished ranges with the compress tool.`;
+	const suggestion = opts.suggestion ? ` Suggested next fold: ${opts.suggestion}.` : "";
+	if (ratio >= EMERGENCY_AT) {
+		// P1a phantom-pressure hold: an unanchored estimate understates reality (no system/tools
+		// counted yet), so it must not trigger the emergency voice — urgent but honest wording.
+		if (opts.anchored === false)
+			return `The context looks nearly full (estimated ${estimate} of ${limit} tokens, but there is no provider usage sample yet, so treat the size as approximate). Compress older ranges now with the compress tool, before answering.${suggestion}`;
+		// P0b percent-free emergency voice (upstream #8153): counts invite parroting; the command stands alone.
+		return `The context is nearly full. Compress older ranges now with the compress tool, before answering.${suggestion}`;
+	}
+	if (ratio >= GENTLE_AT) {
+		// P1a cadence: a fold just landed — do not nag again until more conversation accrues.
+		// (The emergency voice above is never suppressed by cadence.)
+		if (opts.sinceFoldEntries !== undefined && opts.sinceFoldEntries < 5) return undefined;
+		return `The context is filling up (about ${estimate} of ${limit} tokens). Consider compressing older, finished ranges with the compress tool.${suggestion}`;
+	}
 	return undefined;
 }
 
@@ -115,7 +140,15 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				if (rules.length) parts.push(formatRulesForPrompt(rules));
 				const limit = contextLimit(Number(api.conversationId));
 				if (limit !== undefined && limit > 0) {
-					const text = nudgeText(estimateTokens(request.messages), limit);
+					const est = anchoredEstimate(request.messages);
+					let sinceFoldEntries: number | undefined;
+					for (const e of entries) {
+						if (e.kind === FOLD_KIND) sinceFoldEntries = 0;
+						else if (sinceFoldEntries !== undefined && e.model?.length && e.kind !== "pi.system") sinceFoldEntries++;
+					}
+					const sug = est.tokens / limit >= GENTLE_AT ? statusOf(entries).suggestedFold : undefined;
+					const suggestion = sug ? `${sug.startRef}–${sug.endRef} (${sug.entries} entries, ~${sug.approxTokens} tokens)` : undefined;
+					const text = nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldEntries, suggestion });
 					if (text !== undefined) {
 						foldOrNudge = true;
 						parts.push(text);

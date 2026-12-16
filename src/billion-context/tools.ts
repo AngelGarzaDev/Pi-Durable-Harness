@@ -40,6 +40,8 @@ export function activeFolds(entries: readonly EntryRecord[]): { id: string; data
 		.map((e) => ({ id: String(e.id), data: e.data as unknown as FoldData }));
 }
 
+export type SuggestedFold = { startRef: string; endRef: string; entries: number; approxTokens: number };
+
 export type StatusSummary = {
 	modelEntries: number;
 	lastRef: string | undefined;
@@ -54,7 +56,48 @@ export type StatusSummary = {
 	protectedCount: number;
 	/** Card 2: active acp_rule rules. */
 	ruleCount: number;
+	/** P1a: largest foldable unfolded run (the recommendation acp_status/nudge surface). */
+	suggestedFold: SuggestedFold | undefined;
 };
+
+/** P1a recommendation: the unfolded, unprotected run worth the most tokens, boundary-trimmed
+ *  (never starts at a tool result, never ends at a tool call whose result follows), at least 2
+ *  entries. Token sizes are the JSON/4 estimate, for ranking only. */
+export function suggestFold(
+	ordered: readonly EntryRecord[],
+	refs: ReturnType<typeof assignEntryRefs>,
+	foldedRefs: ReadonlySet<string>,
+	protectedSet: ReadonlySet<string>,
+): SuggestedFold | undefined {
+	const role0 = (e: EntryRecord) => e.model?.[0]?.role;
+	const roleLast = (e: EntryRecord) => e.model?.at(-1)?.role;
+	let best: SuggestedFold | undefined;
+	let i = 0;
+	while (i < ordered.length) {
+		const r0 = refs.refOf.get(ordered[i]!.id)!;
+		if (foldedRefs.has(r0) || protectedSet.has(r0)) {
+			i++;
+			continue;
+		}
+		let s = i;
+		while (i < ordered.length) {
+			const r = refs.refOf.get(ordered[i]!.id)!;
+			if (foldedRefs.has(r) || protectedSet.has(r)) break;
+			i++;
+		}
+		let e = i - 1;
+		while (s <= e && role0(ordered[s]!) === "toolResult") s++;
+		while (s <= e && e + 1 < ordered.length && role0(ordered[e + 1]!) === "toolResult" && roleLast(ordered[e]!) === "assistant") e--;
+		const count = e - s + 1;
+		if (count >= 2) {
+			let approxTokens = 0;
+			for (let j = s; j <= e; j++) approxTokens += Math.ceil(JSON.stringify(ordered[j]!.model ?? "").length / 4);
+			const cand: SuggestedFold = { startRef: refs.refOf.get(ordered[s]!.id)!, endRef: refs.refOf.get(ordered[e]!.id)!, entries: count, approxTokens };
+			if (!best || cand.approxTokens > best.approxTokens) best = cand;
+		}
+	}
+	return best;
+}
 
 export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 	const refs = assignEntryRefs(entries);
@@ -70,6 +113,8 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 		return idx === null || !foldSpans.some(([lo, hi]) => lo !== null && hi !== null && idx >= lo && idx <= hi);
 	});
 	const newestResult = [...refs.ordered].reverse().find((e) => e.model?.[0]?.role === "toolResult");
+	const protectedSet = protectedRefs(entries);
+	const suggestedFold = suggestFold(refs.ordered, refs, foldedRefs, protectedSet);
 	return {
 		modelEntries: refs.ordered.length,
 		lastRef: last ? refs.refOf.get(last.id) : undefined,
@@ -78,7 +123,8 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 		foldedRefs: foldedRefs.size,
 		firstUnfoldedRef: firstUnfolded ? refs.refOf.get(firstUnfolded.id) : undefined,
 		newestToolResultRef: newestResult ? refs.refOf.get(newestResult.id) : undefined,
-		protectedCount: protectedRefs(entries).size,
+		protectedCount: protectedSet.size,
+		suggestedFold,
 		ruleCount: rulesState(entries).rules.length,
 	};
 }
@@ -228,7 +274,7 @@ export const acpStatusTool = defineTool({
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
 				`First unfolded ref: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
 				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length. ` +
-				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.`,
+				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : ""),
 		);
 	},
 });
