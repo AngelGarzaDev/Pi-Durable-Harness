@@ -1,4 +1,4 @@
-// The turn-limit host loop (src/turn-limit.ts) against a fake conversation and a faux judge model:
+// The turn-limit host loop (src/agent/turn-limit.ts) against a fake conversation and a faux judge model:
 // a run settling unanswered at the turn limit is resumed only when the evidence/judge say progressing,
 // counts against the shared keep-going budget, and every outcome is recorded before any resume.
 import { test } from "node:test";
@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createModels, createProvider } from "@earendil-works/pi-ai/models";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { registerApiProvider, unregisterApiProviders } from "@earendil-works/pi-ai/compat";
-import { createTurnLimitWatcher } from "../src/turn-limit.ts";
+import { createTurnLimitWatcher } from "../src/agent/turn-limit.ts";
 
 async function waitFor(read: () => unknown, ms = 15000, what = "thing"): Promise<void> {
 	const end = Date.now() + ms;

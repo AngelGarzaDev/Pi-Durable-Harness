@@ -8,10 +8,10 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders } from "../src/chat-folder.js";
-import { KEEP_GOING_PROMPT } from "../src/keep-going.ts";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
-import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+import { checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders } from "../src/folders/chat-folder.js";
+import { KEEP_GOING_PROMPT } from "../src/agent/keep-going.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chats/chat-state-db.ts";
 
 // B4c flip: post-boot folder reads come from a fresh backend connection (the server child
 // owns the shared one), never from chat-folders.json.

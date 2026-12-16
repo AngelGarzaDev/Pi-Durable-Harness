@@ -13,7 +13,7 @@ export const FOLDER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // workspace. `internet` (absent = off) lets a sandboxed command reach the internet through the filtered
 // proxy; it has no effect on an orchestrator, which is not sandboxed.
 export type Scope = { folder: string; orchestrator: boolean; internet?: boolean };
-// The app-side name for the same shape (src/confine.ts re-exports it as ConfineScope).
+// The app-side name for the same shape (app code imports it as ConfineScope from this file).
 export type ConfineScope = Scope;
 
 // The scope for one chat, as the app builds it: its folder and the folder's switches. Folderless chats

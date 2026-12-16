@@ -1,4 +1,4 @@
-// The browser tool (src/browser.ts): the folder switch check, the runner call, and an end-to-end run with a
+// The browser tool (src/integrations/browser.ts): the folder switch check, the runner call, and an end-to-end run with a
 // scripted (faux) model where the runner is a fake fetch. No real browser, runner or model call.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,8 +10,8 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { BROWSER_TOOL, browserExtension, browserRun } from "../src/browser.ts";
-import { checkWorkspaceConfig } from "../src/workspace-config.ts";
+import { BROWSER_TOOL, browserExtension, browserRun } from "../src/integrations/browser.ts";
+import { checkWorkspaceConfig } from "../src/folders/workspace-config.ts";
 
 test("browserRun: with the switch off it refuses without calling the runner", async () => {
 	let calls = 0;

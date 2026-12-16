@@ -10,7 +10,7 @@ import {
 	countContinues,
 	decideKeepGoing,
 	endsWithDone,
-} from "../src/keep-going.ts";
+} from "../src/agent/keep-going.ts";
 
 test("DONE must be the last non-empty line, alone as a word", () => {
 	assert.equal(endsWithDone("All steps finished.\nDONE"), true);

@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CodemodeNarrowedSettings } from "../src/codemode-narrowed.ts";
-import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+import { CodemodeNarrowedSettings } from "../src/chats/codemode-narrowed.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chats/chat-state-db.ts";
 
 const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as Record<string, any>;
 

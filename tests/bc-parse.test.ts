@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCompressArgs } from "../src/billion-context/parse-compress-input.ts";
+import { parseCompressArgs } from "../src/extensions/billion-context/parse-compress-input.ts";
 
 const ok = { content: [{ startRef: "m00001", endRef: "m00004", summary: "Did X." }] };
 

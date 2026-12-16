@@ -7,8 +7,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { loadAllowances } from "../src/push-allowlist.ts";
-import { loadWorkspaceConfigs } from "../src/workspace-config.ts";
+import { loadAllowances } from "../src/git/push-allowlist.ts";
+import { loadWorkspaceConfigs } from "../src/folders/workspace-config.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 const PORT = await freePort();

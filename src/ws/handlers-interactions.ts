@@ -8,12 +8,12 @@
 // from the owning modules keep their identical names. This module never imports
 // src/server.ts.
 import type { TaskId } from "@earendil-works/pi-durable";
-import { AnswerSignal, checkAnswer, pendingQuestions } from "../ask.js";
-import { DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../delegate/tool.js";
-import { context } from "../harness.js";
-import { PushDecisionSignal, pendingPushes } from "../push-approval.js";
-import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "../push-allowlist.js";
-import { auditSecret } from "../secret-store.js";
+import { AnswerSignal, checkAnswer, pendingQuestions } from "../agent/ask.js";
+import { DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../extensions/delegate/tool.js";
+import { context } from "../agent/harness.js";
+import { PushDecisionSignal, pendingPushes } from "../git/push-approval.js";
+import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "../git/push-allowlist.js";
+import { auditSecret } from "../secrets/secret-store.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 

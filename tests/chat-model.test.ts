@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatModelSettings, withChatModel, type ChatModel } from "../src/chat-model.ts";
-import { closeSharedChatStateBackend } from "../src/chat-state-shared.ts";
-import { readSettingsFile, writeSettingsFile, type ChatSettings, type ModelInfo } from "../src/settings.ts";
+import { ChatModelSettings, withChatModel, type ChatModel } from "../src/chats/chat-model.ts";
+import { closeSharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
+import { readSettingsFile, writeSettingsFile, type ChatSettings, type ModelInfo } from "../src/chats/settings.ts";
 
 function tempDir(prefix: string): string {
 	return mkdtempSync(join(tmpdir(), prefix));

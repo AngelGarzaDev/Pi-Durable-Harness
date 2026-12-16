@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "../src/hidden-chats.ts";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "../src/chats/hidden-chats.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 
 function tempDir(): string {
 	return mkdtempSync(join(tmpdir(), "pdw-hidden-"));

@@ -6,11 +6,11 @@
 // receivers for the server locals that alias AppContext fields (models/harness stores/
 // chatInstructions/backend/config -> ctx.<field>); imports from the owning modules keep
 // their identical names. This module never imports src/server.ts.
-import { checkChatInstructions, saveChatInstructions } from "../chat-instructions.js";
-import { checkRemoteUrl } from "../git-policy.js";
-import { modelInfo } from "../harness.js";
-import { clampMaxContinues } from "../keep-going.js";
-import { checkSettings, isThinkingLevel, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "../settings.js";
+import { checkChatInstructions, saveChatInstructions } from "../chats/chat-instructions.js";
+import { checkRemoteUrl } from "../git/git-policy.js";
+import { modelInfo } from "../agent/harness.js";
+import { clampMaxContinues } from "../agent/keep-going.js";
+import { checkSettings, isThinkingLevel, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "../chats/settings.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 

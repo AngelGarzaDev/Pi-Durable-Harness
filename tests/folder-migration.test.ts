@@ -1,4 +1,4 @@
-// Phase 3 start-up migration (src/folder-migration.ts): folderless chats move from their private
+// Phase 3 start-up migration (src/folders/folder-migration.ts): folderless chats move from their private
 // pdw-chat-<id> folders into real chat-<id> folders, per-chat internet overrides fold into the
 // folder's workspace config, and legacy "" secret grants copy to newly assigned folders only.
 // Temp dirs only; a second run must change nothing.
@@ -7,8 +7,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { migrateFolderlessChats } from "../src/folder-migration.js";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.js";
+import { migrateFolderlessChats } from "../src/folders/folder-migration.js";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.js";
 
 function layout() {
 	const root = mkdtempSync(join(tmpdir(), "pdw-folder-migration-"));

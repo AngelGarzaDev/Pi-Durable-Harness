@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { titleFrom, saveTitles, loadTitles } from "../src/chats.ts";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
+import { titleFrom, saveTitles, loadTitles } from "../src/chats/chats.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

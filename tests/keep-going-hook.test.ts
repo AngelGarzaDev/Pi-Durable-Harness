@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeepGoingSettings, collectUserTextsNewestFirst, keepGoingYield } from "../src/keep-going-hook.ts";
-import { KEEP_GOING_TEXT, countContinues } from "../src/keep-going.ts";
+import { KeepGoingSettings, collectUserTextsNewestFirst, keepGoingYield } from "../src/agent/keep-going-hook.ts";
+import { KEEP_GOING_TEXT, countContinues } from "../src/agent/keep-going.ts";
 
 test("keep-going is on by default for 1 round and saved per chat under keepGoing", () => {
 	const dir = mkdtempSync(join(tmpdir(), "kg-"));

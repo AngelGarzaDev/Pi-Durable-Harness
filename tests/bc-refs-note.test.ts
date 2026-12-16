@@ -11,10 +11,10 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { validRefRange } from "../src/billion-context/refs.ts";
-import { planFold } from "../src/billion-context/folds.ts";
-import { statusOf } from "../src/billion-context/tools.ts";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { validRefRange } from "../src/extensions/billion-context/refs.ts";
+import { planFold } from "../src/extensions/billion-context/folds.ts";
+import { statusOf } from "../src/extensions/billion-context/tools.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 function entry(id: number, kind: string, role: string): EntryRecord {
 	return { id, conversationId: 1, kind, model: [{ role, content: "x", timestamp: 0 }] } as unknown as EntryRecord;

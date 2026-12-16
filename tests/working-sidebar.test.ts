@@ -11,8 +11,8 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/ask.ts";
-import { WorkingTracker } from "../src/working-watch.ts";
+import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/agent/ask.ts";
+import { WorkingTracker } from "../src/agent/working-watch.ts";
 
 async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 	const end = Date.now() + ms;
@@ -30,7 +30,7 @@ test("tracker marks a busy non-open chat, flips on/off, and clears when the run 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();

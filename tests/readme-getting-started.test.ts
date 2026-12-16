@@ -57,7 +57,7 @@ test("Published images still need the checkout, backup, preflight, and a rollbac
 // processes are up — the startup bwrap probe can have failed (runner/server.ts logs
 // "bubblewrap sandbox unavailable") while healthz prints ok;
 // (3) three master_key sentences still promised a plaintext/no-store fallback that
-// src/secret-store.ts readMasterKey removed (mandatory fail-closed, PR #313).
+// src/secrets/secret-store.ts readMasterKey removed (mandatory fail-closed, PR #313).
 test("Quick start waits for healthy, verifies the bwrap probe, and master_key is mandatory everywhere", () => {
 	assert.ok(readme.includes("docker compose --profile browser up -d --build --wait --wait-timeout 300"), "quick start/update wait for healthy instead of racing the health curl");
 	assert.ok(readme.includes("Verify the sandbox, not just health."), "quick start verifies the sandbox probe, not only healthz");

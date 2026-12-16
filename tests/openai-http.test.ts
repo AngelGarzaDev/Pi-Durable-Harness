@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { createApiKey } from "../src/api-keys.js";
+import { createApiKey } from "../src/secrets/api-keys.js";
 import { freePort } from "./helpers/free-port.ts";
 
 const PORT = await freePort();

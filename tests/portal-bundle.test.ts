@@ -1,9 +1,9 @@
-// The SSH bundle transport for github_push (src/portal-bundle.ts): command construction, source validation and
+// The SSH bundle transport for github_push (src/secrets/portal-bundle.ts): command construction, source validation and
 // result parsing, against stubbed portal replies. The command itself is exercised for real in git-push.test.ts
 // style setups only insofar as git is available; here the exact remote command string is pinned.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUNDLE_START_MARKER, bundleCommandFor, checkRemoteSource, fetchRemoteBundle, MAX_REMOTE_BUNDLE_OUTPUT_BYTES, parseBundleResult, remoteBundleExec, remotePathArg, shellQuote } from "../src/portal-bundle.ts";
+import { BUNDLE_START_MARKER, bundleCommandFor, checkRemoteSource, fetchRemoteBundle, MAX_REMOTE_BUNDLE_OUTPUT_BYTES, parseBundleResult, remoteBundleExec, remotePathArg, shellQuote } from "../src/secrets/portal-bundle.ts";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 // What bundleCommandFor now emits on stdout: the start-marker line, then the base64 payload.

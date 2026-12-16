@@ -42,7 +42,7 @@ async function makeFake(wav: string, text: string): Promise<Fake> {
 let ttsFake: Fake;
 let sttFake: Fake;
 let bothFake: Fake;
-// Minimal valid WAV stub: "RIFF" at 0-3 and "WAVE" at 8-11, as src/voice.ts speak() now requires.
+// Minimal valid WAV stub: "RIFF" at 0-3 and "WAVE" at 8-11, as src/integrations/voice.ts speak() now requires.
 const fakeWav = "RIFF0000WAVEfmt ";
 
 async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string }): Promise<{ child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] }> {

@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { McpManager } from "../src/mcp.ts";
+import { McpManager } from "../src/integrations/mcp.ts";
 
 const TOOLS = [
 	{ name: "shout", description: "Upper-cases text", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },

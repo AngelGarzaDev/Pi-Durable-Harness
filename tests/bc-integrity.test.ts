@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { CoreMessage } from "../src/billion-context/kernel-types.ts";
-import { adjustBoundariesForToolPairs, buildToolPairExtremes } from "../src/billion-context/tool-pairs.ts";
-import { computeTurnGroups, computeIntegrityWithdrawals } from "../src/billion-context/turn-integrity.ts";
+import type { CoreMessage } from "../src/extensions/billion-context/kernel-types.ts";
+import { adjustBoundariesForToolPairs, buildToolPairExtremes } from "../src/extensions/billion-context/tool-pairs.ts";
+import { computeTurnGroups, computeIntegrityWithdrawals } from "../src/extensions/billion-context/turn-integrity.ts";
 
 const m = (id: string, role: CoreMessage["role"], contentType: CoreMessage["contentType"], extra: Partial<CoreMessage> = {}): CoreMessage =>
   ({ id, role, contentType, ...extra });

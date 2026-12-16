@@ -1,10 +1,10 @@
-// Pinned folders: storage (src/folder-pins.ts) and the sidebar ordering helpers (public/folder-pins.js).
+// Pinned folders: storage (src/folders/folder-pins.ts) and the sidebar ordering helpers (public/folder-pins.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanPins, loadFolderPins, MAX_PINNED, pinnedMove, pinnedSet, saveFolderPins } from "../src/folder-pins.js";
+import { cleanPins, loadFolderPins, MAX_PINNED, pinnedMove, pinnedSet, saveFolderPins } from "../src/folders/folder-pins.js";
 import { movePinned, orderFolderGroups, setPinned } from "../public/folder-pins.js";
 import { groupByFolder } from "../public/chat-order.js";
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { GithubClient } from "../src/github-client.js";
+import { GithubClient } from "../src/git/github-client.js";
 
 type Captured = { url: string; init: RequestInit };
 

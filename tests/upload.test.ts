@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { candidateName, sanitizeRelativePath, sanitizeUploadName, newStageId, STAGE_ID_RE, uploadLimit } from "../src/uploads.ts";
+import { candidateName, sanitizeRelativePath, sanitizeUploadName, newStageId, STAGE_ID_RE, uploadLimit } from "../src/http/uploads.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 const PORT = await freePort();

@@ -15,7 +15,7 @@ import {
 	validateHost,
 	writeHostFiles,
 	writeKeypair,
-} from "../src/portal-keys.ts";
+} from "../src/secrets/portal-keys.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "pdw-portal-"));
 const hasSshKeygen = spawnSync("ssh-keygen", ["-?"], { encoding: "utf8" }).error === undefined;

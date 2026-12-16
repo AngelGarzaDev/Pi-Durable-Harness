@@ -1,4 +1,4 @@
-// Android (adb-mcp) built-in: a runner stdio server named "android" with a 14-tool Gradle build/test allowlist (see src/android.ts).
+// Android (adb-mcp) built-in: a runner stdio server named "android" with a 14-tool Gradle build/test allowlist (see src/integrations/android.ts).
 // The allowlist must only hold names the real MCP server advertises: adb-mcp v0.25.0 advertises 81 tools (verified
 // by a tools/list spike, 2026-12-09); device/emulator/ADB tools are excluded because v1 is build-only.
 // No real adb-mcp needed: a fake runner answers /v1/mcp/start with allowed + disallowed tools, and the manager
@@ -11,8 +11,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { McpManager } from "../src/mcp.ts";
-import { androidServer, ANDROID_SERVER, ANDROID_MCP_VERSION, ADB_MCP_BIN, ANDROID_HOME, ANDROID_TIMEOUT_MS, ANDROID_ALLOWED_TOOLS, ANDROID_INSTRUCTIONS } from "../src/android.ts";
+import { McpManager } from "../src/integrations/mcp.ts";
+import { androidServer, ANDROID_SERVER, ANDROID_MCP_VERSION, ADB_MCP_BIN, ANDROID_HOME, ANDROID_TIMEOUT_MS, ANDROID_ALLOWED_TOOLS, ANDROID_INSTRUCTIONS } from "../src/integrations/android.ts";
 
 const toolNames = (r: ReturnType<typeof createRegistry>) => r.snapshot().tools().map((x) => x.tool.name);
 let server: Server;

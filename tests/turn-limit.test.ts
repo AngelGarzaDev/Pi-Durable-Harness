@@ -1,9 +1,9 @@
-// Pure decisions for the turn-limit progress check (src/turn-limit.ts): deterministic stuck evidence,
+// Pure decisions for the turn-limit progress check (src/agent/turn-limit.ts): deterministic stuck evidence,
 // judge verdict parsing (fail-closed), continuation text, and the shared continue budget counting.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assessEvidence, buildJudgePrompt, continuationText, latestTurnLimitCheck, parseJudgeVerdict, TURN_LIMIT_CHECK_KIND } from "../src/turn-limit.ts";
-import { countContinues, KEEP_GOING_TEXT, TURN_LIMIT_MARK } from "../src/keep-going.ts";
+import { assessEvidence, buildJudgePrompt, continuationText, latestTurnLimitCheck, parseJudgeVerdict, TURN_LIMIT_CHECK_KIND } from "../src/agent/turn-limit.ts";
+import { countContinues, KEEP_GOING_TEXT, TURN_LIMIT_MARK } from "../src/agent/keep-going.ts";
 
 const call = (name: string, args: unknown): any => ({ role: "assistant", content: [{ type: "toolCall", id: "c1", name, arguments: args }] });
 const result = (ok: boolean, text = "ok"): any => ({ role: "toolResult", toolCallId: "c1", toolName: "bash", content: [{ type: "text", text }], isError: !ok, timestamp: 0 });

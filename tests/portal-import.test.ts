@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PortalStore, SSH_PRIVATE_KEY_SECRET, SSH_PUBLIC_KEY_SECRET } from "../src/portal.ts";
-import { fingerprintSha256, renderHostsYaml } from "../src/portal-keys.ts";
-import type { SecretStore } from "../src/secret-store.ts";
+import { PortalStore, SSH_PRIVATE_KEY_SECRET, SSH_PUBLIC_KEY_SECRET } from "../src/secrets/portal.ts";
+import { fingerprintSha256, renderHostsYaml } from "../src/secrets/portal-keys.ts";
+import type { SecretStore } from "../src/secrets/secret-store.ts";
 
 const PEM = "-----BEGIN OPENSSH PRIVATE KEY-----\nfake\n-----END OPENSSH PRIVATE KEY-----\n";
 const PUB = "ssh-ed25519 AAAAfake comment";

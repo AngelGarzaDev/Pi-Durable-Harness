@@ -9,8 +9,8 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
-import { COMPRESS_TOOL_NAME } from "../src/billion-context/tools.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
+import { COMPRESS_TOOL_NAME } from "../src/extensions/billion-context/tools.ts";
 
 const MODEL = "claude-haiku-5-5";
 if (!process.env.ANTHROPIC_API_KEY) throw new Error("set ANTHROPIC_API_KEY (see the comment at the top)");

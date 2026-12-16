@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { FileCredentialStore, anthropicStatus, checkKeyFormat, clearAnthropicKey, setAnthropicKey } from "../src/credentials.ts";
+import { FileCredentialStore, anthropicStatus, checkKeyFormat, clearAnthropicKey, setAnthropicKey } from "../src/secrets/credentials.ts";
 
 const KEY = "sk-ant-test-browser-key-0000";
 const SECRET = "sk-ant-test-docker-secret-1111";

@@ -9,9 +9,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { apiKeysFile, loadApiKeys } from "../src/api-keys.ts";
-import { loadConfig, proxyClientKey } from "../src/config.ts";
-import { SecretStore, secretsFile } from "../src/secret-store.ts";
+import { apiKeysFile, loadApiKeys } from "../src/secrets/api-keys.ts";
+import { loadConfig, proxyClientKey } from "../src/lib/config.ts";
+import { SecretStore, secretsFile } from "../src/secrets/secret-store.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const server = read("../src/server.ts");
@@ -20,9 +20,9 @@ const handlersSettings = read("../src/ws/handlers-settings.ts");
 const handlersFolders = read("../src/ws/handlers-folders.ts");
 const handlersSystem = read("../src/ws/handlers-system.ts");
 const bootstrap = read("../src/bootstrap.ts");
-const voiceChatsSrc = read("../src/voice-chats.ts");
-const harness = read("../src/harness.ts");
-const config = read("../src/config.ts");
+const voiceChatsSrc = read("../src/chats/voice-chats.ts");
+const harness = read("../src/agent/harness.ts");
+const config = read("../src/lib/config.ts");
 const runnerServer = read("../runner/server.ts");
 
 test("BUG-01: a delegate child is stored under the parent's effective folder; a folderless parent's folder is chat-<parentId>", () => {
@@ -103,7 +103,7 @@ test("BUG-13: a missing provider stays undefined so callers can fall back", () =
 });
 
 test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {
-	// Loader extracted verbatim to src/voice-chats.ts (consistency PR1-2); server.ts still calls it at startup.
+	// Loader extracted verbatim to src/chats/voice-chats.ts (consistency PR1-2); server.ts still calls it at startup.
 	// B4c flip: the file-path loader is now loadVoiceChatsLegacy (migration only); the public
 	// loader takes (dataDir, backend?) and the server passes its shared backend explicitly.
 	// F5-2 flip: the startup load moved to bootstrapPostHarness (src/bootstrap.ts); pin targets bootstrap.ts.

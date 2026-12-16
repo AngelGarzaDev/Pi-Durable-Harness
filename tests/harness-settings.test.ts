@@ -6,13 +6,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../src/config.ts";
-import { context, openHarness } from "../src/harness.ts";
-import { ReviewSettings } from "../src/review.ts";
-import { ThinkingSettings } from "../src/thinking.ts";
-import { KeepGoingSettings } from "../src/keep-going-hook.ts";
-import { BillionContextSettings } from "../src/billion-context/settings.ts";
-import { DelegateSettings } from "../src/delegate/settings.ts";
+import { loadConfig } from "../src/lib/config.ts";
+import { context, openHarness } from "../src/agent/harness.ts";
+import { ReviewSettings } from "../src/agent/review.ts";
+import { ThinkingSettings } from "../src/chats/thinking.ts";
+import { KeepGoingSettings } from "../src/agent/keep-going-hook.ts";
+import { BillionContextSettings } from "../src/extensions/billion-context/settings.ts";
+import { DelegateSettings } from "../src/extensions/delegate/settings.ts";
 
 function makeConfig(prefix: string) {
 	const root = mkdtempSync(join(tmpdir(), prefix));

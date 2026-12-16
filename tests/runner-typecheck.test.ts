@@ -29,8 +29,14 @@ test("tsconfig.runner.json includes runner/, browser/, egress/ and shared/ and s
 });
 
 test("runner and browser imports use NodeNext .js specifiers, not .ts", () => {
+	// PR6-2: runner/folders/ landed nested, so the walk is recursive (was top-level readdir, which
+	// would silently stop pinning nested files — same-strength strengthening, not a weakening).
+	const walk = (dir: string, prefix: string): string[] =>
+		readdirSync(join(repoRoot, dir, prefix), { withFileTypes: true }).flatMap((e) =>
+			e.isDirectory() ? walk(dir, `${prefix}/${e.name}`) : e.name.endsWith(".ts") ? [`${prefix}/${e.name}`] : [],
+		);
 	for (const dir of ["runner", "browser"]) {
-		for (const file of readdirSync(join(repoRoot, dir)).filter((f) => f.endsWith(".ts"))) {
+		for (const file of walk(dir, ".")) {
 			const src = readFileSync(join(repoRoot, dir, file), "utf8");
 			assert.doesNotMatch(src, /from\s+["'][^"']*\.ts["']/, `${dir}/${file}: no .ts import specifier`);
 		}

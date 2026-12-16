@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { pruneChatMapsFor } from "../src/bootstrap.ts";
-import { ConversationIndex } from "../src/conversation-index.ts";
+import { ConversationIndex } from "../src/chats/conversation-index.ts";
 import type { OpenedAppContext } from "../src/app-context.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");

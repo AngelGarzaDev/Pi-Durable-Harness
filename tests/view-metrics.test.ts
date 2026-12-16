@@ -1,10 +1,10 @@
-// Arch A view measurements: pure collector units (src/view-metrics.ts) plus source
+// Arch A view measurements: pure collector units (src/ws/view-metrics.ts) plus source
 // pins for the server wiring (build timing at both view sites, single-stringify
 // send, per-minute log) and the browser debug toggle (render timing, pdw.debug).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ViewMetrics } from "../src/view-metrics.ts";
+import { ViewMetrics } from "../src/ws/view-metrics.ts";
 
 const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");

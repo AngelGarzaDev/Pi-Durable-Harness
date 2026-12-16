@@ -7,15 +7,15 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadTitles, saveTitles } from "../src/chats.ts";
-import { loadChatInstructions, saveChatInstructions } from "../src/chat-instructions.ts";
-import { loadHiddenChats, saveHiddenChats } from "../src/hidden-chats.ts";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chat-state-shared.ts";
-import { loadChatActivity, pruneChatActivity, removeChatActivity, saveChatActivity, stampChatActivity } from "../src/chat-activity.ts";
-import { loadSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents } from "../src/subagent-parents.ts";
-import { loadChatFolders, saveChatFolders } from "../src/chat-folder.ts";
-import { loadVoiceChats, saveVoiceChats } from "../src/voice-chats.ts";
-import { migrateFolderlessChats } from "../src/folder-migration.ts";
+import { loadTitles, saveTitles } from "../src/chats/chats.ts";
+import { loadChatInstructions, saveChatInstructions } from "../src/chats/chat-instructions.ts";
+import { loadHiddenChats, saveHiddenChats } from "../src/chats/hidden-chats.ts";
+import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
+import { loadChatActivity, pruneChatActivity, removeChatActivity, saveChatActivity, stampChatActivity } from "../src/chats/chat-activity.ts";
+import { loadSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents } from "../src/chats/subagent-parents.ts";
+import { loadChatFolders, saveChatFolders } from "../src/folders/chat-folder.ts";
+import { loadVoiceChats, saveVoiceChats } from "../src/chats/voice-chats.ts";
+import { migrateFolderlessChats } from "../src/folders/folder-migration.ts";
 
 test("legacy titles/instructions/hidden chats migrate verbatim-cleaned, then backend saves survive garbage legacy overwrites", () => {
 	const dir = mkdtempSync(join(tmpdir(), "chat-state-b4-"));

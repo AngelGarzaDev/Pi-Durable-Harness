@@ -8,8 +8,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "../src/workspace-config.js";
-import type { ModelInfo } from "../src/settings.js";
+import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "../src/folders/workspace-config.js";
+import type { ModelInfo } from "../src/chats/settings.js";
 import { freePort } from "./helpers/free-port.ts";
 
 const models: Record<string, ModelInfo> = {

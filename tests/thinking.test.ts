@@ -8,12 +8,12 @@ import { randomBytes } from "node:crypto";
 import { clampThinkingLevel, createModels, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
-import { FileCredentialStore, LayeredCredentialStore } from "../src/credentials.ts";
-import { SecretStore } from "../src/secret-store.ts";
-import { DEFAULT_THINKING, isThinkingLevel, loadSettings, saveSettings } from "../src/settings.ts";
-import { modelInfo } from "../src/harness.ts";
-import { ThinkingSettings } from "../src/thinking.ts";
-import { checkWorkspaceConfig, resolveSettings } from "../src/workspace-config.ts";
+import { FileCredentialStore, LayeredCredentialStore } from "../src/secrets/credentials.ts";
+import { SecretStore } from "../src/secrets/secret-store.ts";
+import { DEFAULT_THINKING, isThinkingLevel, loadSettings, saveSettings } from "../src/chats/settings.ts";
+import { modelInfo } from "../src/agent/harness.ts";
+import { ThinkingSettings } from "../src/chats/thinking.ts";
+import { checkWorkspaceConfig, resolveSettings } from "../src/folders/workspace-config.ts";
 
 function models() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-thinking-"));

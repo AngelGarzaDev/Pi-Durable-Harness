@@ -1,7 +1,7 @@
 // github_merge: refuses without a grant (no network call), refuses forks, unpinned or unclean pulls, merges with a merge commit pinned to the checked head, redacts the token.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { githubMerge, checkPullForMerge, parsePullNumber, parseExpectedSha, commitTitle, type GithubMergeOptions } from "../src/github-merge.ts";
+import { githubMerge, checkPullForMerge, parsePullNumber, parseExpectedSha, commitTitle, type GithubMergeOptions } from "../src/git/github-merge.ts";
 
 const TOKEN = "ghp_mergetoken1234567890";
 const SHA = "abc123abc123abc123abc123abc123abc123abcd";

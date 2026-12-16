@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { completionBody, folderForModel, latestAnswer, lastUserText, modelList, parseChatRequest } from "../src/openai-api.js";
+import { completionBody, folderForModel, latestAnswer, lastUserText, modelList, parseChatRequest } from "../src/integrations/openai-api.js";
 
 test("model names map to folders", () => {
 	assert.equal(folderForModel("pi/notes"), "notes");

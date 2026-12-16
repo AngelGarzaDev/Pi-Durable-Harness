@@ -9,8 +9,8 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
-import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, activeFolds, statusOf } from "../src/billion-context/tools.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
+import { ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, activeFolds, statusOf } from "../src/extensions/billion-context/tools.ts";
 
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-tools-"));

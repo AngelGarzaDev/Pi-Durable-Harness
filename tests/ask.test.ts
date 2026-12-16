@@ -10,7 +10,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { ASK_TOOL, AnswerSignal, askExtension, checkAnswer, pendingQuestions, MAX_ANSWER } from "../src/ask.ts";
+import { ASK_TOOL, AnswerSignal, askExtension, checkAnswer, pendingQuestions, MAX_ANSWER } from "../src/agent/ask.ts";
 import { answerMessage, questionHint, optionForKey } from "../public/ask-view.js";
 
 test("pendingQuestions lists only parked ask_user calls with details", () => {
@@ -87,7 +87,7 @@ test("end to end: the run parks on the question, the answer is delivered, and th
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();

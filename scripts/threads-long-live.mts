@@ -10,7 +10,7 @@
 // Transcript file: /tmp/threads-long-live.json (no key). Costs roughly 0.1 USD (about 20 requests of 4-6k input tokens).
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { streamSimple } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { dropThinkingBeforeToolChange } from "../src/message-threads.ts";
+import { dropThinkingBeforeToolChange } from "../src/agent/message-threads.ts";
 
 if (!process.env.ANTHROPIC_API_KEY) throw new Error("set ANTHROPIC_API_KEY (see the comment at the top)");
 const apiKey = process.env.ANTHROPIC_API_KEY;

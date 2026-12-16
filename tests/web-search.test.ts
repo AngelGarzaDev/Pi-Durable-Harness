@@ -1,5 +1,5 @@
 // The web search built-in: Pi's pi-web-access run by the RUNNER as an MCP server named "web" (see
-// src/web-search.ts, Phase 2). The app no longer spawns it beside the master key: the definition is a
+// src/integrations/web-search.ts, Phase 2). The app no longer spawns it beside the master key: the definition is a
 // runner builtin (runner:true, internet:true) with the "pi-web-access" sentinel command the runner
 // resolves to its installed package. These tests check that definition shape and the manager's reserved-
 // name rules; the tools themselves are covered in tests/runner-mcp.test.ts (runner side, inside bwrap).
@@ -9,8 +9,8 @@ import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { McpManager } from "../src/mcp.ts";
-import { webSearchServer, WEB_SEARCH_SERVER } from "../src/web-search.ts";
+import { McpManager } from "../src/integrations/mcp.ts";
+import { webSearchServer, WEB_SEARCH_SERVER } from "../src/integrations/web-search.ts";
 
 test("the web built-in is a runner builtin: sentinel command, internet, sandbox home, no inherited secrets", () => {
 	const b = webSearchServer();

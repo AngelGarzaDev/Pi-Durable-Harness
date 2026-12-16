@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { streamSimple } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { messageThreadsEnabled, withMessageThreadsSetting } from "../src/message-threads.ts";
+import { messageThreadsEnabled, withMessageThreadsSetting } from "../src/agent/message-threads.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 type Body = Record<string, any>;

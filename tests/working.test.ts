@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isWorking, workingLabel } from "../src/working.ts";
-import { WorkingTracker } from "../src/working-watch.ts";
+import { isWorking, workingLabel } from "../src/agent/working.ts";
+import { WorkingTracker } from "../src/agent/working-watch.ts";
 
 test("idle when there is no live run", () => {
 	assert.equal(isWorking(undefined), false);

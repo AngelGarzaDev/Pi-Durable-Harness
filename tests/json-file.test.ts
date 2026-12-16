@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readJsonFile, writeFileAtomic, writeJsonAtomic } from "../src/json-file.ts";
+import { readJsonFile, writeFileAtomic, writeJsonAtomic } from "../src/lib/json-file.ts";
 
 function tempDir(): string {
 	return mkdtempSync(join(tmpdir(), "pdw-json-file-"));

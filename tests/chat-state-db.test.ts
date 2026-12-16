@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ChatStateCorruptError, chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+import { ChatStateCorruptError, chatStateDbPath, openChatStateBackend } from "../src/chats/chat-state-db.ts";
 
 test("round-trip: put two kinds, loadKind deep-equal, persists across reopen", () => {
 	const dir = mkdtempSync(join(tmpdir(), "chat-state-db-"));

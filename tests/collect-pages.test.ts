@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collectPages } from "../src/chats.ts";
+import { collectPages } from "../src/chats/chats.ts";
 
 // 450 rows served 200 at a time, like scanConversations with limit 200.
 const ROWS = Array.from({ length: 450 }, (_, i) => i);

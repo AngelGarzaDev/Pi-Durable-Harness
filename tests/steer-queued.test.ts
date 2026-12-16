@@ -10,9 +10,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/ask.ts";
-import { DELEGATE_REPORT_PREFIX, hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText, type QueuedMessage } from "../src/steer.ts";
-import { ExplicitStopSettings } from "../src/explicit-stop.ts";
+import { ASK_TOOL, AnswerSignal, askExtension, pendingQuestions } from "../src/agent/ask.ts";
+import { DELEGATE_REPORT_PREFIX, hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText, type QueuedMessage } from "../src/agent/steer.ts";
+import { ExplicitStopSettings } from "../src/chats/explicit-stop.ts";
 
 const docs = (inbox: unknown) => ({ "pi.inbox": inbox }) as Record<string, unknown>;
 
@@ -31,7 +31,7 @@ test("queuedMessages reads steer and followUp items in order, with numeric ids",
 	);
 });
 
-// A background delegate's reporter post (delegateReportText in src/delegate/tool.ts) is tagged
+// A background delegate's reporter post (delegateReportText in src/extensions/delegate/tool.ts) is tagged
 // delegateReport and its submission id is withheld, so the browser card says "subagent response"
 // and offers no Delete — deleting would withdraw the answer before the parent agent receives it.
 // Ordinary user messages keep their id and no tag, even ones mentioning subagents mid-text.
@@ -129,7 +129,7 @@ test("a queued steer deleted by id never joins the run; the follow-up behind it 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -204,7 +204,7 @@ test("a queued steer and follow-up are visible in pi.inbox while parked, then le
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -263,7 +263,7 @@ test("a user follow-up stranded by a failed run drains on a continue", async () 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -314,7 +314,7 @@ test("a user follow-up stranded by a failed run drains on a continue", async () 
 // Card 2E (bug 6): Stop must not let the stranded-queue drain restart a run on messages the
 // user queued during the run it just stopped. The server's Stop handler is `active.abort(context)`
 // (src/server.ts, msg.type === "abort"), mirrored here as root.abort(BACKGROUND_CONTEXT). Ordinary
-// user inputs carry no onAbort:"keep" (only delegate reports do, src/delegate/tool.ts), so pi-durable
+// user inputs carry no onAbort:"keep" (only delegate reports do, src/extensions/delegate/tool.ts), so pi-durable
 // withdraws them on abort: both submissions settle unanswered/aborted, the inbox empties,
 // hasStrandedQueuedMessage stays false (no drain/continue fires), and neither marker reaches the
 // transcript. If queued items SURVIVE the abort instead, this test fails by design — that outcome
@@ -325,7 +325,7 @@ test("Stop (root.abort) withdraws queued steer+followUp: both settled, queue emp
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -433,7 +433,7 @@ test("steer-now promotes a queued follow-up once with its full text; a second pr
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -645,7 +645,7 @@ test("queuedMessages held=true tags only delegate reports; held=false/absent kee
 
 // Bug E harness simulation, mirroring the server steps at harness level (ExplicitStopSettings +
 // root.abort + the gated predicate + a simulated Deliver now = clear + continue): a delegate report
-// admitted with onAbort:"keep" (exactly the reporter shape in src/delegate/tool.ts) survives the
+// admitted with onAbort:"keep" (exactly the reporter shape in src/extensions/delegate/tool.ts) survives the
 // Stop in pi.inbox, is stranded by the bare predicate but held by the gated one, shows held:true
 // with no id, and a deliver places it exactly once while the parent answers.
 test("Stop keeps a queued delegate report held (not drained); simulated deliver places it exactly once", async () => {
@@ -656,7 +656,7 @@ test("Stop keeps a queued delegate report held (not drained); simulated deliver 
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(askExtension);
+	registry.install(askExtension());
 	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -738,7 +738,8 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	const protocol = readFileSync(join(import.meta.dirname, "..", "shared", "protocol.ts"), "utf8");
 	const bootstrap = readFileSync(join(import.meta.dirname, "..", "src", "bootstrap.ts"), "utf8");
 	// F5-2 flip: the store import + instantiation moved verbatim to src/bootstrap.ts (bootstrapPostHarness); server reads the instance via the ctx.explicitStops alias.
-	assert.match(bootstrap, /import \{ ExplicitStopSettings \} from "\.\/explicit-stop\.js"/, "the store is imported (bootstrap.ts)");
+	// PR6 flip (same-strength): explicit-stop.ts moved src/ -> src/chats/, bootstrap spec becomes ./chats/explicit-stop.js.
+	assert.match(bootstrap, /import \{ ExplicitStopSettings \} from "\.\/chats\/explicit-stop\.js"/, "the store is imported (bootstrap.ts)");
 	// B3b flip: the server now passes the shared chat-state backend as the second constructor argument (one backend per dataDir, opened+migrated before any settings class), so the pin expects the two-argument form.
 	assert.match(bootstrap, /new ExplicitStopSettings\(config\.dataDir, backend\)/, "the store is instantiated on config.dataDir + the shared backend (bootstrapPostHarness)");
 	assert.match(protocol, /\| \{ type: "chat\.queued-deliver-now" \}/, "the WS union carries chat.queued-deliver-now beside chat.queued-steer-now");

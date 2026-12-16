@@ -1,4 +1,4 @@
-// The push service (src/git-push.ts) against a real git repo on disk. The runner is replaced by a fetch stub that
+// The push service (src/git/git-push.ts) against a real git repo on disk. The runner is replaced by a fetch stub that
 // returns a real `git bundle` of a local repo, so the bundle checks, the fast-forward check and the push are real.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GitPushService, NO_TOKEN } from "../src/git-push.ts";
+import { GitPushService, NO_TOKEN } from "../src/git/git-push.ts";
 
 const ident = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "init.defaultBranch=main"];
 function git(cwd: string, args: string[]): string {
