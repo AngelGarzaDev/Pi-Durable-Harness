@@ -548,11 +548,6 @@ form.bar:focus-within { border-color: var(--composer-focus-border); box-shadow: 
 #msg:focus { outline: none; border: 0; box-shadow: none; }
 #msg::placeholder { color: var(--faint); }
 .bar-tools { display: flex; align-items: center; gap: .3rem; }
-/* Composer quick chips (Phase 3): toggle the per-chat Review / Keep going / Delegates switches; aria-pressed mirrors the checkbox. */
-.chips { display: flex; flex-wrap: wrap; gap: .3rem; }
-.chips .chip { height: 1.7rem; padding: 0 .65rem; font-size: var(--fs-sm); background: none; color: var(--muted); }
-.chips .chip:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--ghost-hover); color: var(--text); }
-.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .bar-gap { flex: 1; }
 #f button { height: 2.1rem; padding: 0 .75rem; border-radius: var(--r-pill); font-size: var(--fs-md); }
 #f .icon { width: 2.1rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
@@ -632,7 +627,7 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   #top .ghost, #chatsbtn, #chatsclose, #chatsearch, #newfolder, #new, #notifybar button,
   #chats button.chat, #chats button.folder, #chats button.chat-more,
   #chats button.folder-pin, #chats button.folder-plus,
-  #sidefoot #globalbtn, #f button, .chips .chip, #dock button, .settings-nav button:not(.linkish),
+  #sidefoot #globalbtn, #f button, #dock button, .settings-nav button:not(.linkish),
   .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
   .settings-form button, .settings-form input:not([type="checkbox"]), .settings-form select,
   #unlockchip, #wsfooter button, #confirmdlg button, #instrform button, #schedform button,

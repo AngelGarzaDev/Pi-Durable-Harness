@@ -62,7 +62,6 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		"#chats button.folder-pin",
 		"#sidefoot #globalbtn",
 		"#f button",
-		".chips .chip",
 		"#dock button",
 		".settings-nav button:not(.linkish)",
 		".chatpanel-tabs button",
