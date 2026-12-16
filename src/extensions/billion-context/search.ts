@@ -90,7 +90,7 @@ export function retrieveEntryText(entries: readonly EntryRecord[], ref: string, 
 export const retrieveTool = defineTool({
 	name: RETRIEVE_TOOL_NAME,
 	description:
-		"Read one transcript entry's full text by ref (e.g. a large tool result elided in this request). Originals stay in the transcript; output is capped per call — pass offset to page through the rest.",
+		"Read one transcript entry's extracted text by its canonical padded ref (e.g. m00001, for a large tool result elided in this request): extracted string/text/toolCall content, with JSON only when that extraction is empty. Works on folded entries without decompressing. Originals stay in the transcript; output is capped at 50,000 chars per call — pass offset (a character offset) to page through the rest.",
 	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }), offset: opt(num()) }),
 	replay: "safe",
 	async execute(args, api, context) {
@@ -106,7 +106,7 @@ export const retrieveTool = defineTool({
 
 export const searchTool = defineTool({
 	name: SEARCH_TOOL_NAME,
-	description: "Search the conversation by words. Returns refs with snippets; folded refs say which fold holds them.",
+	description: "Stemmed keyword search (not exact-phrase) over ref-bearing entries, including folded originals and fold summaries. Returns up to 8 ranked refs with 160-char snippets; folded refs say which fold holds them.",
 	parameters: obj({ query: str({ minLength: 1, maxLength: 300 }) }),
 	replay: "safe",
 	async execute(args, api, context) {
