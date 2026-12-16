@@ -1,10 +1,10 @@
 # STATE
 
-## agent_a (2026-12-16) — Arch E view patches MERGED PR #448 (merge 015bb8c); idle, next unclaimed item in PLAN
+## agent_a (2026-12-16) — app.js checkJs gate CLAIMED on agent/a-checkjs-gate (PLAN L56); re-probe next
 
-Arch E complete: E1 pure builder+store (4246ef9), E2 wiring (91a0c50), E3 acceptance+measurement (5b77b22), branch-review fixes (a8a6ff8, CI green at pinned head). Patch flat 480 B at N=200 vs full 50,858 B. E4 deferred -> PLAN Arch E-followup; server-wiring seam tests -> Arch E-followup2. Detail in NOTES Arch E entries.
+Top open PLAN item: (found while working) app.js checkJs gate — tsconfig.public-loose.json excludes public/app.js (229 strict-off errors at filing probe, local tsc 5.9.3). Plan: re-probe loose count, typed DOM accessors in state.js (JSDoc casts at const sites), inline remainder, add app.js to loose include, flip bugs-2026-12-11 exclude pin same-strength. ws-request.js stays excluded (outside item scope). Next after this: Arch E-followup (L90), Arch E-followup2 (L91). Arch F ticked [x]; its full-PR3/PR4 [~] sub-claims look stale/superseded by the lite slices — not resumed.
 How to run/test: `npm run typecheck && npm test` (baseline 1817 = 1761 pass / 22 known container fails / 34 skipped).
-Needs the user: nothing. Production 8787/8790 untouched — owner deploys by hand (note: pre-E2 open tabs freeze on view-patch until reload; accepted, NOTES E2).
+Needs the user: nothing.
 
 ## agent_b (2026-12-16) — BC audit P0+P1 MERGED PR #441 (merge 79a2e31, pinned 3dfce4a, CI green); closeout docs on agent/b-bc-p0p1-closeout
 PR #441 merged at pinned head 3dfce4a after CI test+compose-config success (first CI run caught one TS7 error at nudge.ts:191, fixed in 3dfce4a); ancestor on origin/main confirmed. Contents: Batches A–F (25725b0..c7cadc8: P0a snap+noop, P0b standing section/nudge, P1a cadence/phantom-hold/suggestion, P1b protection config + WS writer, P0c ref tags, P1e CCR elide + acp_retrieve offset paging, P1c scrub/search-summaries/valve, P1d tiers/refold) + independent-review fixes 389c4d2 (reviewer ISSUES cleared) + merge of origin/main 28c23db (PR6 rename). Tests: targeted 101/101 post-merge; full suite 1788 = 1732 pass / 22 known container fails / 34 skipped. This closeout branch ticks PLAN BC-P0a..P1e, adds the found-while-working P1b UI-fields item, NOTES merge entry. Next: merge this closeout, then idle/next PLAN item (BC-P2 defer block remains open; Arch F PR7 is agent_a's). Needs the user: redeploy production from main 79a2e31+ when ready (gets #437 aged/carve/lean + #441 P0/P1). Production 8787/8790 untouched; merging deploys nothing.
