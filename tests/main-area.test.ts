@@ -32,8 +32,8 @@ test("the chat panel holds the per-chat switches and the instructions box", () =
 	for (const id of ["instrform", "instrtext", "instrmsg"]) assert.ok(options.includes(`id="${id}"`), `#${id} is in the chat panel`);
 	assert.ok(!options.includes('id="pushallow"'), "#pushallow left the chat panel (PR4-3: Folder settings only)");
 	assert.ok(!html.includes('<details id="instr">'), "the separate Chat instructions panel is gone");
-	assert.ok(app.includes("!panelEl.contains(e.target)"), "a click outside closes the chat panel");
-	assert.ok(app.includes("!panelBtn.contains(e.target)"), "the panel button itself is exempt, so its toggle is not undone");
+	assert.ok(app.includes("!panelEl.contains(/** @type {Node} */ (e.target))"), "a click outside closes the chat panel (CJ2 flip: e.target Node-casts)");
+	assert.ok(app.includes("!panelBtn.contains(/** @type {Node} */ (e.target))"), "the panel button itself is exempt, so its toggle is not undone (CJ2 flip: Node-cast)");
 	assert.ok(app.includes("closeChatPanel(false)"), "an outside click closes without stealing focus");
 });
 

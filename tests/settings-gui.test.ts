@@ -100,7 +100,7 @@ test("Card 4B: the header chip toggles the unlock bar, which starts hidden and i
 	assert.match(stateJs, /gatedSettingsSections = new Set\(\["voice", "ai", "git", "machines", "mcp", "secrets", "folders"\]\)/, "the gated set incl. folders (Card 6C: a pushes-without-asking change and folder delete need the token; unchanged by Card 4B)"); // PR7-3 flip: decl in state.js
 	assert.match(js, /unlockBar\.hidden = !gatedSettingsSections\.has\(name\)/, "showSettingsSection still hides the bar on ungated sections (the chip itself stays visible)");
 	assert.match(js, /if \(msg\.reauth\) \{\s*unlockBar\.hidden = false;/, "a reauth error re-shows the bar");
-	assert.match(stateJs, /settingsNav = document\.querySelectorAll\("\.settings-nav button\[data-section\]"\)/, "nav wiring must skip #logout so it cannot overwrite the Sign out handler"); // PR7-3 flip: decl in state.js
+	assert.match(stateJs, /settingsNav = \/\*\* @type \{NodeListOf<HTMLButtonElement>\} \*\/ \(document\.querySelectorAll\("\.settings-nav button\[data-section\]"\)\)/, "nav wiring must skip #logout so it cannot overwrite the Sign out handler"); // PR7-3 flip: decl in state.js
 });
 
 test("PR8-2: settings-list row buttons carry btn classes, destructive ones are danger", () => {

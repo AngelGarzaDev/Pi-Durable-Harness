@@ -26,7 +26,7 @@ test("openWorkspace opens Settings at the Folders panel through the guarded open
 	assert.match(js, /void wsRequester\.request\(\{ type: "workspace\.get", folder \}\)\.catch\(\(\) => \{\}\);/);
 	assert.match(js, /void wsRequester\.request\(\{ type: "workspace\.agents-get", folder \}\)\.catch\(\(\) => \{\}\);/);
 	assert.match(js, /btn\.onclick = \(\) => \{ appState.wsFolder = folder; showSettingsSection\("folders"\); loadWorkspace\(folder\); \};/, "a per-folder nav button loads its folder without reopening anything (Card 4C)");
-	assert.match(js, /\[\.\.\.document\.querySelectorAll\("\.settings-nav button\[data-folder\]"\)\]\.find\(\(b\) => b\.dataset\.folder === folder\)\?\.focus\(\);/, "openWorkspace focuses the folder's nav button");
+	assert.match(js, /\[\.\.\.\/\*\* @type \{NodeListOf<HTMLElement>\} \*\/ \(document\.querySelectorAll\("\.settings-nav button\[data-folder\]"\)\)\]\.find\(\(b\) => b\.dataset\.folder === folder\)\?\.focus\(\);/, "openWorkspace focuses the folder's nav button");
 	assert.doesNotMatch(js, /wsfolderselect|wsFolderSelect/, "the #wsfolderselect picker is gone (Card 4C)");
 	assert.doesNotMatch(html, /wsfolderselect/, "no wsfolderselect in index.html either");
 });
@@ -99,7 +99,7 @@ test("Card 4B: folder forms snapshot on fill, dirty shows Discard, Discard reloa
 	assert.match(html, /<button id="wsdiscard" type="button" class="btn" hidden>Discard<\/button>/, "#wsdiscard exists, hidden until dirty");
 	const footer = html.slice(html.indexOf('<div id="wsfooter">'), html.indexOf('id="wssaveall"'));
 	assert.ok(footer.indexOf('id="wsdiscard"') >= 0 && footer.indexOf('id="wsdiscard"') >= 0 && html.indexOf('id="wsdiscard"') < html.indexOf('id="wssaveall"'), "#wsdiscard sits in #wsfooter before Save");
-	assert.match(js, /function wsFormValues\(\) \{\s*return JSON\.stringify\(\[\.\.\.document\.querySelectorAll\("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"\)\]\.map\(\(el\) => \[el\.name \|\| el\.id, el\.value, el\.checked\]\)\);/, "snapshot = JSON of [field name, value, checked] over inputs/selects/textareas");
+	assert.match(js, /function wsFormValues\(\) \{\s*return JSON\.stringify\(\[\.\.\.\/\*\* @type \{NodeListOf<HTMLElement & \{ name: string; value: string; checked: boolean \}>\} \*\/ \(document\.querySelectorAll\("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"\)\)\]\.map\(\(el\) => \[el\.name \|\| el\.id, el\.value, el\.checked\]\)\);/, "snapshot = JSON of [field name, value, checked] over inputs/selects/textareas");
 	const fillSlice = (from: string, to: string) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
 	assert.ok(fillSlice("function showWorkspace(msg)", 'document.getElementById("wsdelete")').includes("snapshotWsForms();"), "showWorkspace re-snapshots (clears dirty)");
 	assert.ok(fillSlice("function showWorkspaceAgents(msg)", 'document.getElementById("wsclose")').includes("snapshotWsForms();"), "showWorkspaceAgents re-snapshots (clears dirty)");

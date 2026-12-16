@@ -39,7 +39,7 @@ test("PR8-2: portal host row buttons carry btn classes, Remove is danger", () =>
 });
 
 test("the key and host controls are disabled until re-authentication", () => {
-	assert.match(js, /portalkeygen"\)\.disabled = !info\.reauthed/);
+	assert.match(js, /\/\*\* @type \{HTMLButtonElement\} \*\/ \(document\.getElementById\("portalkeygen"\)\)\)\.disabled = !info\.reauthed/);
 	assert.match(js, /remove\.disabled = !info\.reauthed/);
-	assert.match(js, /portaladdsubmit"\)\.disabled = !info\.reauthed/);
+	assert.match(js, /\/\*\* @type \{HTMLButtonElement\} \*\/ \(document\.getElementById\("portaladdsubmit"\)\)\)\.disabled = !info\.reauthed/);
 });

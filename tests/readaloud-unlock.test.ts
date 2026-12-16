@@ -248,7 +248,7 @@ test("Card 4 gesture-resume listeners: registered once near unlockAudio, capture
 	// PR7-3 flip: notifyBox const moved to state.js (evaluated before app.js by import order), so the
 	// cross-file ordering pin becomes: registration call after unlockAudio in app.js + notifyBox in state.js.
 	assert.ok(unlockAt >= 0 && armCallAt > unlockAt, "the registration call sits immediately by unlockAudio");
-	assert.ok(stateJs.includes('const notifyBox = document.getElementById("notify");'), "notification elements are grabbed in state.js");
+	assert.ok(stateJs.includes('export const notifyBox = /** @type {HTMLInputElement | null} */ (document.getElementById("notify"));'), "notification elements are grabbed in state.js (CJ1 flip: typed cast)");
 	const handler = fnBody("resumeBlockedPlayOnGesture");
 	assert.ok(handler.startsWith('function resumeBlockedPlayOnGesture(e) {\n\tif (e?.target instanceof Element && e.target.closest("#convo")) return;'), "the handler's literal first statement ignores #convo-targeted gestures (Element-guarded closest), so a Conversation tap never resumes or clears a retained block");
 	const convoExclusionAt = handler.indexOf('e.target.closest("#convo")');
