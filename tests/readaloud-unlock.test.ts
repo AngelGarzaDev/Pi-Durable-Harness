@@ -145,9 +145,10 @@ test("resetSocketState (dead socket) clears the speak watchdog timer and resets 
 // startListening no longer refuses during playback/TTS — it stops speech and retires the
 // outstanding TTS, then listens (barge-in at entry too).
 test("the voice-text handler clears only appState.sttPending, and startListening retires speech instead of refusing during one", () => {
-	const vtStart = src.indexOf('msg.type === "voice-text"');
+	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
+	const vtStart = src.indexOf("function onVoiceTextMessage(msg)");
 	assert.ok(vtStart >= 0, "voice-text handler exists");
-	const vtNext = src.indexOf('msg.type === "voice-audio"', vtStart);
+	const vtNext = src.indexOf("function onVoiceAudioMessage(msg)", vtStart);
 	const vtBody = src.slice(vtStart, vtNext < 0 ? undefined : vtNext);
 	assert.doesNotMatch(vtBody, /finishVoiceWait\(\);/, "voice-text must not retire the TTS watchdog/pending state");
 	assert.match(vtBody, /appState.sttPending = false;/, "voice-text clears the STT wait (appState.sttPending) unconditionally");
@@ -198,9 +199,9 @@ test("voiceOn takes both per-service flags and toggles voice-on/tts-on/stt-on", 
 });
 
 test("saving a new voice address clears the cached clip, ordinary voice status does not", () => {
-	const start = src.indexOf('msg.type === "voice"');
+	const start = src.indexOf("function onVoiceMessage(msg)");
 	assert.ok(start >= 0, "voice status branch exists");
-	const next = src.indexOf('msg.type === "voice-text"', start);
+	const next = src.indexOf("function onVoiceTextMessage(msg)", start);
 	const body = src.slice(start, next < 0 ? undefined : next);
 	assert.match(body, /voiceOn\(msg\.ttsAvailable, msg\.sttAvailable\);/, "the voice handler passes both per-service flags to voiceOn");
 	// FLIP (review finding 1): the save-complete clear now stops speech first (mirroring voiceOn's TTS-off

@@ -1800,314 +1800,400 @@ if (debugMetricsBox) {
 }
 updateDebugMetricsReadout();
 
+// Incoming dispatch (PR7-5): per-type handlers extracted verbatim from the former if/else chain
+// (same order below). handleMessage first runs the state-guarded result/error cascade (those
+// arms are discriminated by appState flags, not by type, so they stay a cascade in the original
+// order), then the HANDLERS table by msg.type; an unguarded result/error falls to the generic arm.
+function onViewMessage(msg) {
+	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
+	const renderStartedAt = performance.now();
+	render(msg.view.entries, msg.conversationId);
+	const renderMs = performance.now() - renderStartedAt;
+	renderMetrics.count += 1;
+	renderMetrics.sum += renderMs;
+	if (renderMs > renderMetrics.max) renderMetrics.max = renderMs;
+	renderMetrics.lastEntries = msg.view.entries?.length ?? 0;
+	if (appState.debugMetricsOn) updateDebugMetricsReadout();
+	showNotice(msg.notice, "failure", msg.conversationId);
+	showWorking(msg.working);
+	showWorkingDetail(msg.workingDetail, !!workingText(msg.working));
+	showReview(msg.review);
+	showKeepGoing(msg.keepGoing);
+	showBillionContext(msg.billionContext);
+	showDelegates(msg.delegates);
+	showThinking(msg.thinking, msg.model);
+	showChatModel(msg.model);
+	showModelChip(msg.model, msg.thinking);
+	showChatStats(msg.stats);
+	showContextRing(msg.stats);
+	renderUsage(msg.stats);
+	// Footer Branch (Phase 4 D10): track the last entry the per-entry Branch button is offered on
+	// (the same guard as in render() below) so the footer forks up to and including it.
+	appState.lastBranchEntryId = null;
+	for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {
+		const e = msg.view.entries[i];
+		if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) { appState.lastBranchEntryId = e.id; break; }
+	}
+	branchBtn.disabled = appState.lastBranchEntryId === null;
+	maybeReadAloud(msg.view.entries);
+	notifyPending(appState.lastQuestions, appState.lastPushes, msg.questions ?? [], msg.pushes ?? []);
+	appState.lastQuestions = msg.questions ?? [];
+	renderQuestions(appState.lastQuestions);
+	appState.lastPushes = msg.pushes ?? [];
+	renderPushes(appState.lastPushes);
+	appState.tabOpenConvId = msg.conversationId;
+	appState.tabOpenWorking = msg.working ?? null;
+	appState.tabOpenEntry = { questions: appState.lastQuestions, pushes: appState.lastPushes };
+	updateTabIndicator();
+	appState.lastQueued = msg.queued ?? [];
+	renderQueued(appState.lastQueued);
+	renderSubagents(msg.subagents ?? [], msg.delegateCounts);
+	renderDock(appState.lastQuestions, appState.lastPushes, appState.lastQueued, msg.subagents ?? []);
+}
+function onResultKind(msg) {
+	// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
+	// routing; delegate-cancel results still have no consumer branch (settled by
+	// requestId at the head of handleMessage, exactly as before).
+	if (msg.kind === "push" && !msg.ok) {
+		decided.delete(msg.key);
+		toast(msg.error, "error");
+		renderPushes(appState.lastPushes);
+	} else if (msg.kind === "answer" && !msg.ok) {
+		answered.delete(msg.key);
+		toast(msg.error, "error");
+		renderQuestions(appState.lastQuestions);
+	} else if (msg.kind === "api-key" && !msg.ok) formStatus(voiceMsg, msg.error, "error");
+}
+function onReviewMessage(msg) {
+	showReview(msg);
+	formStatus(settingsMsg, msg.on ? "Review is on for this chat." : "Review is off for this chat.", "ok");
+}
+function onBillionContextMessage(msg) {
+	showBillionContext(msg.on);
+	formStatus(settingsMsg, msg.on ? "Fold context is on for this chat." : "Fold context is off for this chat (compaction is on).", "ok");
+}
+function onThinkingMessage(msg) {
+	showThinking(msg);
+	formStatus(settingsMsg, msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`, "ok");
+}
+function onChatModelMessage(msg) {
+	showChatModel(msg.model);
+}
+function onKeepGoingMessage(msg) {
+	showKeepGoing(msg);
+	formStatus(settingsMsg, msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.", "ok");
+}
+function onOpenMessage(msg) {
+	appState.openId = msg.conversationId;
+	updateTabIndicator(); // a stored view-before-open overlay now applies to this chat (TAB review fix)
+	// Branch-entry/elapsed state intentionally NOT reset here: the server sends the initial view
+	// before open, and the view handler resets both on conversation change (see resetWorkingTimer).
+	refreshDeleteChatBtn();
+	if (appState.unreadById[String(appState.openId)]) { delete appState.unreadById[String(appState.openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
+	if (!appState.restorePending) saveLastChat(appState.openId); // remember as the last open chat (see restorePending above)
+	appState.follow = true; // a newly opened chat starts at its newest message
+	appState.autoRead = { baseline: undefined };
+	exitConversation(); // opening a (possibly different) chat ends any voice conversation
+	// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
+	if (msg.folder && appState.collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
+	titleEl.textContent = msg.title;
+	if (msg.subagent && msg.subagent.parentId) {
+		appState.subagentParentId = msg.subagent.parentId;
+		subagentBannerTextEl.textContent = `Subagent chat — ${msg.subagent.role}`;
+		subagentBannerEl.hidden = false;
+	} else {
+		appState.subagentParentId = null;
+		subagentBannerEl.hidden = true;
+	}
+	instrText.value = msg.instructions ?? "";
+	formStatus(instrMsg, "");
+	appState.openFolder = typeof msg.folder === "string" ? msg.folder : "";
+	crumbEl.textContent = folderLabelText(appState.openFolder) ?? "";
+	crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : "";
+	folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
+	setStatus("ok");
+	formStatus(newMsg, "");
+	input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
+	sendMsg({ type: "chat.list" });
+	sendMsg({ type: "schedule.list" });
+}
+function onChatsMessage(msg) {
+	appState.mainChatId = msg.mainId;
+	refreshDeleteChatBtn();
+	// QN6: store the chat list before handling attention, or a first-load notification
+	// for a background chat finds no title yet and falls back to "Pi Durable".
+	if (Array.isArray(msg.chats)) appState.lastChats = msg.chats;
+	noteWorkingMap(workingByIdFromChats(msg.chats));
+	noteFailedMap(failedByIdFromChats(msg.chats));
+	noteAttentionMap(msg.attention ?? {});
+	renderChats(msg.chats, msg.granted, msg.pinned);
+	// First chat list after a load: reopen the last open chat if it is still there.
+	if (appState.restorePending) {
+		appState.restorePending = false;
+		const decision = lastChatDecision(appState.pendingRestoreId, appState.openId, msg.mainId, msg.chats);
+		appState.pendingRestoreId = null;
+		if (decision.action === "open") sendMsg({ type: "chat.open", conversationId: decision.id });
+		else if (decision.action === "save-open") saveLastChat(appState.openId);
+		else if (decision.action === "forget") forgetLastChat();
+	}
+}
+function onChatsWorkingMessage(msg) {
+	// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
+	noteWorkingMap(msg.working ?? {});
+	noteFailedMap(msg.failed ?? {});
+	noteAttentionMap(msg.attention ?? {});
+	if (appState.lastChats.length) renderChats();
+}
+function onVoiceMessage(msg) {
+	voiceOn(msg.ttsAvailable, msg.sttAvailable);
+	if (appState.audioSaving) {
+		appState.audioSaving = false;
+		if (msg.ttsAvailable) { stopSpeech(); appState.cachedSpeech = null; } // a saved voice address ends any in-flight sequence before the replay cache is dropped, so no later chunk is sent to the new server mid-reply or re-stored as a mixed-voice cache entry
+		formStatus(audioUrlMsg, `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`, "ok");
+	}
+}
+function onVoiceTextMessage(msg) {
+	appState.sttPending = false; // an STT response resolves the STT wait only; it never touches a TTS wait
+	if (appState.convoOn && appState.convoPhase === "transcribing") {
+		if (!msg.text || !msg.text.trim()) {
+			setVoiceMsg("Didn't catch that — listening again. Click Conversation to stop.");
+			appState.convoPhase = "listening";
+			refreshConvoBtn();
+			startListening().then((started) => { if (!started && appState.convoOn && appState.convoPhase === "listening") exitConversation(); });
+		} else {
+			input.value = msg.text;
+			growInput();
+			appState.convoPhase = "thinking";
+			refreshConvoBtn();
+			armConvoThinkingGrace(); // entering thinking arms the strand-recovery grace
+			send("followUp");
+		}
+	} else {
+		setVoiceMsg("");
+		input.value = msg.text;
+		growInput();
+		input.focus();
+	}
+}
+function onVoiceAudioMessage(msg) {
+	const retired = appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen;
+	const late = appState.ttsLate && !appState.ttsPending;
+	if (retired) {
+		// A retired outstanding chunk (retirePendingSpeech) answered late: a single-chunk sequence's
+		// bytes are cached under pendingText exactly like the watchdog-late branch below, but consume
+		// it quietly — never exit Conversation and never overwrite the phase message while Conversation
+		// is on. A multi-chunk chunk is discarded instead: a partial sequence is never cached. This
+		// runs before the TTS wait is finished, so it cannot clear a new turn's STT wait (sttPending).
+		const lateText = appState.pendingText;
+		const retiredChunks = appState.deadSpeechChunks;
+		try {
+			const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
+			if (retiredChunks === 1 && lateText) appState.cachedSpeech = { text: lateText, bytes: [bytes] };
+			if (retiredChunks === 1 && lateText) appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
+			if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+		} catch {
+			if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
+		}
+		consumeRetiredSpeech();
+	} else {
+		finishVoiceWait();
+		if (late && appState.pendingText) {
+			const lateText = appState.pendingText;
+			const lateChunks = appState.deadSpeechChunks;
+			try {
+				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
+				if (lateChunks === 1) {
+					appState.cachedSpeech = { text: lateText, bytes: [bytes] };
+					appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
+					setVoiceMsg("Audio is ready — click Read aloud again to play it.");
+				}
+			} catch {
+				if (lateChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
+			}
+			appState.pendingText = null;
+			appState.pendingSpeechTag = "";
+			appState.ttsLate = false;
+			appState.deadSpeechChunks = null;
+			if (appState.convoOn) exitConversation(); // late audio is handled above, never played, and ends a conversation
+		} else {
+			handleSpeechAudio(msg.audio);
+		}
+	}
+}
+function onResultErrorRetired(msg) {
+	// A retired outstanding request errored: consume it quietly BEFORE the sttPending branch —
+	// no exit, no message overwrite, and never clear a new turn's STT wait.
+	consumeRetiredSpeech();
+}
+function onResultErrorStt(msg) {
+	appState.sttPending = false;
+	finishVoiceWait();
+	invalidateSpeechSequence();
+	appState.deadSpeechChunks = null;
+	appState.pendingText = null;
+	appState.pendingSpeechTag = "";
+	appState.ttsLate = false;
+	appState.retiredTtsGen = null;
+	setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
+	if (appState.convoOn) exitConversation();
+}
+function onResultErrorTts(msg) {
+	finishVoiceWait();
+	invalidateSpeechSequence();
+	appState.deadSpeechChunks = null;
+	appState.pendingText = null;
+	appState.pendingSpeechTag = "";
+	appState.ttsLate = false;
+	setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
+	if (appState.convoOn) exitConversation();
+}
+function onResultErrorLate(msg) {
+	// The watchdog already told the user it took too long; a late error for that request is
+	// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
+	appState.ttsLate = false;
+	appState.pendingText = null;
+	appState.pendingSpeechTag = "";
+	appState.retiredTtsGen = null;
+	appState.deadSpeechChunks = null;
+	if (appState.convoOn) exitConversation();
+}
+function onResultErrorAudioSaving(msg) {
+	appState.audioSaving = false;
+	formStatus(audioUrlMsg, msg.type === "result" ? msg.error : msg.message, "error");
+}
+function onGenericResultError(msg) {
+	// Arch F PR3-4: direct failures are result replies; fan-out errors still arrive as error.
+	const errText = msg.type === "result" ? msg.error : msg.message;
+	if (errText) toast(errText, "error");
+	clearPendingFormStatuses();
+	// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
+	// in the composer above anything typed since, and focus it so the user can resend it at once.
+	if (typeof msg.restoreText === "string" && msg.restoreText) {
+		input.value = restoredComposerValue(input.value, msg.restoreText);
+		growInput();
+		input.focus();
+	}
+	// Unlock problems belong to the unlock bar only; other errors are shown by the toast above (a generic error carries no owning form).
+	const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(errText ?? "");
+	if (unlockProblem) {
+		formStatus(unlockMsg, errText, "error");
+		if (msg.reauth) {
+			unlockBar.hidden = false;
+			unlockChip.setAttribute("aria-expanded", "true");
+			// The window closed (or was never open): show the lock, and say so where the user is looking.
+			setUnlockLeft(0);
+			if (!globalDlg.open) showNotice(errText + " Open Settings to unlock.", "transient");
+		}
+	}
+}
+function onChatInstructionsMessage(msg) {
+	instrText.value = msg.instructions ?? "";
+	formStatus(instrMsg, msg.instructions ? "Saved. Applies from the next request." : "Cleared for this chat.", "ok");
+}
+function onSchedulesMessage(msg) {
+	showSchedules(msg.schedules);
+}
+function onFolderDeletedMessage(msg) {
+	if (msg.folder === appState.wsFolder) { appState.wsFolder = null; syncFolderNav(); }
+	formStatus(newMsg, "Deleted folder " + msg.folder + ".", "ok");
+	setStatus("ok");
+}
+function onFolderRenamedMessage(msg) {
+	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
+	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
+	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed])); }
+	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded])); }
+	formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");
+	setStatus("ok");
+}
+function onWorkspaceMessage(msg) {
+showWorkspace(msg);
+}
+function onWorkspaceAgentsMessage(msg) {
+showWorkspaceAgents(msg);
+}
+function onSettingsMessage(msg) {
+showSettings(msg);
+}
+function onAuthMessage(msg) {
+showKey(msg.anthropic, msg.providers);
+}
+function onBuildMessage(msg) {
+checkBuild(msg.id);
+}
+function onMcpMessage(msg) {
+showMcp(msg);
+}
+function onSecretsMessage(msg) {
+ showSecrets(msg); portalSend({ type: "portal.status" }); 
+}
+function onPortalMessage(msg) {
+showPortal(msg);
+}
+function onPortalScanMessage(msg) {
+showPortalScan(msg);
+}
+function onPortalTestMessage(msg) {
+	portalTestOut.hidden = false;
+	portalTestOut.textContent = `${msg.name}: ${msg.ok ? "ok" : "failed"}\n${msg.output || ""}`;
+	formStatus(portalMsg, "");
+}
+function onApiKeysMessage(msg) {
+	showApiKeys(msg.keys);
+	formStatus(voiceMsg, "");
+}
+function onApiKeyCreatedMessage(msg) {
+	voiceKey.value = msg.key;
+	voiceNew.hidden = false;
+	voiceLabel.value = "";
+	formStatus(voiceMsg, "Key created.", "ok");
+}
+
+const HANDLERS = {
+	"view": onViewMessage,
+	"review": onReviewMessage,
+	"billioncontext": onBillionContextMessage,
+	"thinking": onThinkingMessage,
+	"chatmodel": onChatModelMessage,
+	"keepgoing": onKeepGoingMessage,
+	"open": onOpenMessage,
+	"chats": onChatsMessage,
+	"chats-working": onChatsWorkingMessage,
+	"voice": onVoiceMessage,
+	"voice-text": onVoiceTextMessage,
+	"voice-audio": onVoiceAudioMessage,
+	"chat-instructions": onChatInstructionsMessage,
+	"schedules": onSchedulesMessage,
+	"folder-deleted": onFolderDeletedMessage,
+	"folder-renamed": onFolderRenamedMessage,
+	"workspace": onWorkspaceMessage,
+	"workspace-agents": onWorkspaceAgentsMessage,
+	"settings": onSettingsMessage,
+	"auth": onAuthMessage,
+	"build": onBuildMessage,
+	"mcp": onMcpMessage,
+	"secrets": onSecretsMessage,
+	"portal": onPortalMessage,
+	"portal-scan": onPortalScanMessage,
+	"portal-test": onPortalTestMessage,
+	"api-keys": onApiKeysMessage,
+	"api-key-created": onApiKeyCreatedMessage,
+};
+
 function handleMessage(e) {
 	const msg = JSON.parse(e.data);
 	// Arch F PR3-2/PR3-5: a stamped reply settles its pending panel promise (see the
 	// sendMsg comment for the removed registry); per-type routing below is unchanged.
 	wsRequester.settle(msg);
-	if (msg.type === "view") {
-		if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
-		const renderStartedAt = performance.now();
-		render(msg.view.entries, msg.conversationId);
-		const renderMs = performance.now() - renderStartedAt;
-		renderMetrics.count += 1;
-		renderMetrics.sum += renderMs;
-		if (renderMs > renderMetrics.max) renderMetrics.max = renderMs;
-		renderMetrics.lastEntries = msg.view.entries?.length ?? 0;
-		if (appState.debugMetricsOn) updateDebugMetricsReadout();
-		showNotice(msg.notice, "failure", msg.conversationId);
-		showWorking(msg.working);
-		showWorkingDetail(msg.workingDetail, !!workingText(msg.working));
-		showReview(msg.review);
-		showKeepGoing(msg.keepGoing);
-		showBillionContext(msg.billionContext);
-		showDelegates(msg.delegates);
-		showThinking(msg.thinking, msg.model);
-		showChatModel(msg.model);
-		showModelChip(msg.model, msg.thinking);
-		showChatStats(msg.stats);
-		showContextRing(msg.stats);
-		renderUsage(msg.stats);
-		// Footer Branch (Phase 4 D10): track the last entry the per-entry Branch button is offered on
-		// (the same guard as in render() below) so the footer forks up to and including it.
-		appState.lastBranchEntryId = null;
-		for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {
-			const e = msg.view.entries[i];
-			if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) { appState.lastBranchEntryId = e.id; break; }
-		}
-		branchBtn.disabled = appState.lastBranchEntryId === null;
-		maybeReadAloud(msg.view.entries);
-		notifyPending(appState.lastQuestions, appState.lastPushes, msg.questions ?? [], msg.pushes ?? []);
-		appState.lastQuestions = msg.questions ?? [];
-		renderQuestions(appState.lastQuestions);
-		appState.lastPushes = msg.pushes ?? [];
-		renderPushes(appState.lastPushes);
-		appState.tabOpenConvId = msg.conversationId;
-		appState.tabOpenWorking = msg.working ?? null;
-		appState.tabOpenEntry = { questions: appState.lastQuestions, pushes: appState.lastPushes };
-		updateTabIndicator();
-		appState.lastQueued = msg.queued ?? [];
-		renderQueued(appState.lastQueued);
-		renderSubagents(msg.subagents ?? [], msg.delegateCounts);
-		renderDock(appState.lastQuestions, appState.lastPushes, appState.lastQueued, msg.subagents ?? []);
-	} else if (msg.type === "result" && msg.kind) {
-		// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
-		// routing; delegate-cancel results still have no consumer branch (settled by
-		// requestId at the head of handleMessage, exactly as before).
-		if (msg.kind === "push" && !msg.ok) {
-			decided.delete(msg.key);
-			toast(msg.error, "error");
-			renderPushes(appState.lastPushes);
-		} else if (msg.kind === "answer" && !msg.ok) {
-			answered.delete(msg.key);
-			toast(msg.error, "error");
-			renderQuestions(appState.lastQuestions);
-		} else if (msg.kind === "api-key" && !msg.ok) formStatus(voiceMsg, msg.error, "error");
-	} else if (msg.type === "review") {
-		showReview(msg);
-		formStatus(settingsMsg, msg.on ? "Review is on for this chat." : "Review is off for this chat.", "ok");
-	} else if (msg.type === "billioncontext") {
-		showBillionContext(msg.on);
-		formStatus(settingsMsg, msg.on ? "Fold context is on for this chat." : "Fold context is off for this chat (compaction is on).", "ok");
-	} else if (msg.type === "thinking") {
-		showThinking(msg);
-		formStatus(settingsMsg, msg.level ? `Thinking is ${msg.level} for this chat.` : `Thinking follows the default (${msg.global ?? "off"}) for this chat.`, "ok");
-	} else if (msg.type === "chatmodel") {
-		showChatModel(msg.model);
-	} else if (msg.type === "keepgoing") {
-		showKeepGoing(msg);
-		formStatus(settingsMsg, msg.on ? "Keep going is on for this chat." : "Keep going is off for this chat.", "ok");
-	} else if (msg.type === "open") {
-		appState.openId = msg.conversationId;
-		updateTabIndicator(); // a stored view-before-open overlay now applies to this chat (TAB review fix)
-		// Branch-entry/elapsed state intentionally NOT reset here: the server sends the initial view
-		// before open, and the view handler resets both on conversation change (see resetWorkingTimer).
-		refreshDeleteChatBtn();
-		if (appState.unreadById[String(appState.openId)]) { delete appState.unreadById[String(appState.openId)]; saveUnread(); } // opening clears its unread dot (UNREAD1)
-		if (!appState.restorePending) saveLastChat(appState.openId); // remember as the last open chat (see restorePending above)
-		appState.follow = true; // a newly opened chat starts at its newest message
-		appState.autoRead = { baseline: undefined };
-		exitConversation(); // opening a (possibly different) chat ends any voice conversation
-		// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
-		if (msg.folder && appState.collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
-		titleEl.textContent = msg.title;
-		if (msg.subagent && msg.subagent.parentId) {
-			appState.subagentParentId = msg.subagent.parentId;
-			subagentBannerTextEl.textContent = `Subagent chat — ${msg.subagent.role}`;
-			subagentBannerEl.hidden = false;
-		} else {
-			appState.subagentParentId = null;
-			subagentBannerEl.hidden = true;
-		}
-		instrText.value = msg.instructions ?? "";
-		formStatus(instrMsg, "");
-		appState.openFolder = typeof msg.folder === "string" ? msg.folder : "";
-		crumbEl.textContent = folderLabelText(appState.openFolder) ?? "";
-		crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : "";
-		folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
-		setStatus("ok");
-		formStatus(newMsg, "");
-		input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
-		sendMsg({ type: "chat.list" });
-		sendMsg({ type: "schedule.list" });
-	} else if (msg.type === "chats") {
-		appState.mainChatId = msg.mainId;
-		refreshDeleteChatBtn();
-		// QN6: store the chat list before handling attention, or a first-load notification
-		// for a background chat finds no title yet and falls back to "Pi Durable".
-		if (Array.isArray(msg.chats)) appState.lastChats = msg.chats;
-		noteWorkingMap(workingByIdFromChats(msg.chats));
-		noteFailedMap(failedByIdFromChats(msg.chats));
-		noteAttentionMap(msg.attention ?? {});
-		renderChats(msg.chats, msg.granted, msg.pinned);
-		// First chat list after a load: reopen the last open chat if it is still there.
-		if (appState.restorePending) {
-			appState.restorePending = false;
-			const decision = lastChatDecision(appState.pendingRestoreId, appState.openId, msg.mainId, msg.chats);
-			appState.pendingRestoreId = null;
-			if (decision.action === "open") sendMsg({ type: "chat.open", conversationId: decision.id });
-			else if (decision.action === "save-open") saveLastChat(appState.openId);
-			else if (decision.action === "forget") forgetLastChat();
-		}
-	} else if (msg.type === "chats-working") {
-		// A chat started or stopped working (tracked server-side from pi.live). Re-render the sidebar rows.
-		noteWorkingMap(msg.working ?? {});
-		noteFailedMap(msg.failed ?? {});
-		noteAttentionMap(msg.attention ?? {});
-		if (appState.lastChats.length) renderChats();
-	}
-	else if (msg.type === "voice") {
-		voiceOn(msg.ttsAvailable, msg.sttAvailable);
-		if (appState.audioSaving) {
-			appState.audioSaving = false;
-			if (msg.ttsAvailable) { stopSpeech(); appState.cachedSpeech = null; } // a saved voice address ends any in-flight sequence before the replay cache is dropped, so no later chunk is sent to the new server mid-reply or re-stored as a mixed-voice cache entry
-			formStatus(audioUrlMsg, `Saved. Text-to-speech ${msg.ttsAvailable ? "on" : "off"}, speech-to-text ${msg.sttAvailable ? "on" : "off"}.`, "ok");
-		}
-	} else if (msg.type === "voice-text") {
-		appState.sttPending = false; // an STT response resolves the STT wait only; it never touches a TTS wait
-		if (appState.convoOn && appState.convoPhase === "transcribing") {
-			if (!msg.text || !msg.text.trim()) {
-				setVoiceMsg("Didn't catch that — listening again. Click Conversation to stop.");
-				appState.convoPhase = "listening";
-				refreshConvoBtn();
-				startListening().then((started) => { if (!started && appState.convoOn && appState.convoPhase === "listening") exitConversation(); });
-			} else {
-				input.value = msg.text;
-				growInput();
-				appState.convoPhase = "thinking";
-				refreshConvoBtn();
-				armConvoThinkingGrace(); // entering thinking arms the strand-recovery grace
-				send("followUp");
-			}
-		} else {
-			setVoiceMsg("");
-			input.value = msg.text;
-			growInput();
-			input.focus();
-		}
-	} else if (msg.type === "voice-audio") {
-		const retired = appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen;
-		const late = appState.ttsLate && !appState.ttsPending;
-		if (retired) {
-			// A retired outstanding chunk (retirePendingSpeech) answered late: a single-chunk sequence's
-			// bytes are cached under pendingText exactly like the watchdog-late branch below, but consume
-			// it quietly — never exit Conversation and never overwrite the phase message while Conversation
-			// is on. A multi-chunk chunk is discarded instead: a partial sequence is never cached. This
-			// runs before the TTS wait is finished, so it cannot clear a new turn's STT wait (sttPending).
-			const lateText = appState.pendingText;
-			const retiredChunks = appState.deadSpeechChunks;
-			try {
-				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
-				if (retiredChunks === 1 && lateText) appState.cachedSpeech = { text: lateText, bytes: [bytes] };
-				if (retiredChunks === 1 && lateText) appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
-				if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
-			} catch {
-				if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
-			}
-			consumeRetiredSpeech();
-		} else {
-			finishVoiceWait();
-			if (late && appState.pendingText) {
-				const lateText = appState.pendingText;
-				const lateChunks = appState.deadSpeechChunks;
-				try {
-					const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
-					if (lateChunks === 1) {
-						appState.cachedSpeech = { text: lateText, bytes: [bytes] };
-						appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
-						setVoiceMsg("Audio is ready — click Read aloud again to play it.");
-					}
-				} catch {
-					if (lateChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
-				}
-				appState.pendingText = null;
-				appState.pendingSpeechTag = "";
-				appState.ttsLate = false;
-				appState.deadSpeechChunks = null;
-				if (appState.convoOn) exitConversation(); // late audio is handled above, never played, and ends a conversation
-			} else {
-				handleSpeechAudio(msg.audio);
-			}
-		}
-	} else if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) {
-		// A retired outstanding request errored: consume it quietly BEFORE the sttPending branch —
-		// no exit, no message overwrite, and never clear a new turn's STT wait.
-		consumeRetiredSpeech();
-	} else if ((msg.type === "result" || msg.type === "error") && appState.sttPending) {
-		appState.sttPending = false;
-		finishVoiceWait();
-		invalidateSpeechSequence();
-		appState.deadSpeechChunks = null;
-		appState.pendingText = null;
-		appState.pendingSpeechTag = "";
-		appState.ttsLate = false;
-		appState.retiredTtsGen = null;
-		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
-		if (appState.convoOn) exitConversation();
-	} else if ((msg.type === "result" || msg.type === "error") && appState.ttsPending) {
-		finishVoiceWait();
-		invalidateSpeechSequence();
-		appState.deadSpeechChunks = null;
-		appState.pendingText = null;
-		appState.pendingSpeechTag = "";
-		appState.ttsLate = false;
-		setVoiceMsg(msg.type === "result" ? msg.error : msg.message);
-		if (appState.convoOn) exitConversation();
-	} else if ((msg.type === "result" || msg.type === "error") && appState.ttsLate && !appState.ttsPending) {
-		// The watchdog already told the user it took too long; a late error for that request is
-		// consumed quietly instead of overwriting the timeout message or falling to the generic branch.
-		appState.ttsLate = false;
-		appState.pendingText = null;
-		appState.pendingSpeechTag = "";
-		appState.retiredTtsGen = null;
-		appState.deadSpeechChunks = null;
-		if (appState.convoOn) exitConversation();
-	} else if ((msg.type === "result" || msg.type === "error") && appState.audioSaving) {
-		appState.audioSaving = false;
-		formStatus(audioUrlMsg, msg.type === "result" ? msg.error : msg.message, "error");
-	} else if (msg.type === "result" || msg.type === "error") {
-		// Arch F PR3-4: direct failures are result replies; fan-out errors still arrive as error.
-		const errText = msg.type === "result" ? msg.error : msg.message;
-		if (errText) toast(errText, "error");
-		clearPendingFormStatuses();
-		// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
-		// in the composer above anything typed since, and focus it so the user can resend it at once.
-		if (typeof msg.restoreText === "string" && msg.restoreText) {
-			input.value = restoredComposerValue(input.value, msg.restoreText);
-			growInput();
-			input.focus();
-		}
-		// Unlock problems belong to the unlock bar only; other errors are shown by the toast above (a generic error carries no owning form).
-		const unlockProblem = msg.reauth || /^(Enter the app token|That is not|Too many tries)/.test(errText ?? "");
-		if (unlockProblem) {
-			formStatus(unlockMsg, errText, "error");
-			if (msg.reauth) {
-				unlockBar.hidden = false;
-				unlockChip.setAttribute("aria-expanded", "true");
-				// The window closed (or was never open): show the lock, and say so where the user is looking.
-				setUnlockLeft(0);
-				if (!globalDlg.open) showNotice(errText + " Open Settings to unlock.", "transient");
-			}
-		}
-	} else if (msg.type === "chat-instructions") {
-		instrText.value = msg.instructions ?? "";
-		formStatus(instrMsg, msg.instructions ? "Saved. Applies from the next request." : "Cleared for this chat.", "ok");
-	} else if (msg.type === "schedules") {
-		showSchedules(msg.schedules);
-	} else if (msg.type === "folder-deleted") {
-		if (msg.folder === appState.wsFolder) { appState.wsFolder = null; syncFolderNav(); }
-		formStatus(newMsg, "Deleted folder " + msg.folder + ".", "ok");
-		setStatus("ok");
-	} else if (msg.type === "folder-renamed") {
-		if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
-		if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
-		if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed])); }
-		if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded])); }
-		formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");
-		setStatus("ok");
-	} else if (msg.type === "workspace") showWorkspace(msg);
-	else if (msg.type === "workspace-agents") showWorkspaceAgents(msg);
-	else if (msg.type === "settings") showSettings(msg);
-	else if (msg.type === "auth") showKey(msg.anthropic, msg.providers);
-	else if (msg.type === "build") checkBuild(msg.id);
-	else if (msg.type === "mcp") showMcp(msg);
-	else if (msg.type === "secrets") { showSecrets(msg); portalSend({ type: "portal.status" }); }
-	else if (msg.type === "portal") showPortal(msg);
-	else if (msg.type === "portal-scan") showPortalScan(msg);
-	else if (msg.type === "portal-test") {
-		portalTestOut.hidden = false;
-		portalTestOut.textContent = `${msg.name}: ${msg.ok ? "ok" : "failed"}\n${msg.output || ""}`;
-		formStatus(portalMsg, "");
-	}
-	else if (msg.type === "api-keys") {
-		showApiKeys(msg.keys);
-		formStatus(voiceMsg, "");
-	} else if (msg.type === "api-key-created") {
-		voiceKey.value = msg.key;
-		voiceNew.hidden = false;
-		voiceLabel.value = "";
-		formStatus(voiceMsg, "Key created.", "ok");
-	}
+	if (msg.type === "result" && msg.kind) { onResultKind(msg); return; }
+	if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) { onResultErrorRetired(msg); return; }
+	if ((msg.type === "result" || msg.type === "error") && appState.sttPending) { onResultErrorStt(msg); return; }
+	if ((msg.type === "result" || msg.type === "error") && appState.ttsPending) { onResultErrorTts(msg); return; }
+	if ((msg.type === "result" || msg.type === "error") && appState.ttsLate && !appState.ttsPending) { onResultErrorLate(msg); return; }
+	if ((msg.type === "result" || msg.type === "error") && appState.audioSaving) { onResultErrorAudioSaving(msg); return; }
+	const handler = HANDLERS[msg.type];
+	if (handler) { handler(msg); return; }
+	if (msg.type === "result" || msg.type === "error") onGenericResultError(msg);
 }
 
 // The chat box is a textarea: Enter sends, Shift+Enter starts a new line. It grows with the text (capped by CSS max-height).

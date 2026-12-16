@@ -98,7 +98,8 @@ test("startListening keeps the mic/STT/socket guards before getUserMedia and ret
 });
 
 test("the voice-text handler in the transcribing phase re-listens on an empty transcript, or sends a appState.follow-up", () => {
-	const vt = segment('msg.type === "voice-text"', 'msg.type === "voice-audio"');
+	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
+	const vt = segment("function onVoiceTextMessage(msg)", "function onVoiceAudioMessage(msg)");
 	assert.match(vt, /appState.convoOn\s*&&\s*appState.convoPhase\s*===\s*"transcribing"/, "the Conversation branch keys on the transcribing phase");
 	assert.ok(vt.includes('setVoiceMsg("Didn\'t catch that \u2014 listening again. Click Conversation to stop.");'), "an empty transcript gets the re-listen message");
 	assert.match(vt, /appState.convoPhase\s*=\s*"listening";[\s\S]*?startListening\(\)\.then\(\(started\)\s*=>\s*\{[^}]*exitConversation\(\);/, "the empty branch goes back to listening and exits if that fails");
@@ -164,7 +165,7 @@ test("settle/advance/exit wiring: onended advances, failures and the watchdog ex
 	// PR7-4 flip: onclose body is resetSocketState in app.js now (api.js calls it via initApi onClose).
 	const onclose = segment("function resetSocketState() {", "initApi({");
 	assert.ok(onclose.includes("exitConversation();"), "appState.ws.onclose exits Conversation");
-	const open = segment('msg.type === "open"', 'msg.type === "chats"');
+	const open = segment("function onOpenMessage(msg)", "function onChatsMessage(msg)");
 	assert.ok(open.includes("exitConversation();"), "opening a chat exits Conversation");
 	const exit = fnBody("exitConversation");
 	assert.match(exit, /if\s*\(wasOn\)\s*retirePendingSpeech\(\);/, "exitConversation retires a pending speak through the retirePendingSpeech helper");
@@ -205,7 +206,7 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "the chunk decode failure settles and exits Conversation via failSpeechSequence");
 	const playBytes = fnBody("playBytes");
 	assert.ok([...playBytes.matchAll(/if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/g)].length >= 2, "both playBytes failure exits are wired (object-URL catch and failure report)");
-	const voiceErr = segment('msg.type === "voice-audio"', 'msg.type === "error") && appState.audioSaving');
+	const voiceErr = segment("function onVoiceAudioMessage(msg)", "function handleMessage(e)");
 	// FLIP (conversation dead-end fix, Card 1): the blanket ">=3 exitConversation() in the voice segment"
 	// pin is replaced by per-branch asserts — retired branches must NOT exit, the others still do.
 	const retiredAudioAt = voiceErr.indexOf("if (retired) {");
@@ -223,18 +224,19 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	const lateAudio = voiceErr.slice(lateAudioAt, voiceErr.indexOf("handleSpeechAudio(msg.audio)", lateAudioAt));
 	assert.match(lateAudio, /lateChunks === 1\) \{\s*appState.cachedSpeech\s*=\s*\{ text: lateText, bytes: \[bytes\] \}/, "watchdog-late audio from a single-chunk sequence is cached (bytes[] shape) as before; a multi-chunk late chunk is discarded, never a partial cache");
 	assert.match(lateAudio, /if\s*\(appState.convoOn\)\s*exitConversation\(\);/, "non-retired watchdog-late audio still exits Conversation (existing behavior kept)");
-	const retiredErrAt = voiceErr.indexOf('msg.type === "error") && appState.retiredTtsGen');
-	const sttErrAt = voiceErr.indexOf('msg.type === "error") && appState.sttPending', retiredErrAt);
+	// PR7-5 flip: cascade bodies are named fns now; ordering pin reads the guard conditions in
+	// handleMessage (same order), body asserts read the named cascade fns (same-strength).
+	const retiredErrAt = src.indexOf('msg.type === "error") && appState.retiredTtsGen');
+	const sttErrAt = src.indexOf('msg.type === "error") && appState.sttPending', retiredErrAt);
 	assert.ok(retiredErrAt >= 0 && sttErrAt > retiredErrAt, "the retired error branch comes before the appState.sttPending error branch");
-	const retiredErr = voiceErr.slice(retiredErrAt, sttErrAt);
+	const retiredErr = fnBody("onResultErrorRetired");
 	assert.match(retiredErr, /consumeRetiredSpeech\(\);/, "a retired-outstanding error is consumed via consumeRetiredSpeech");
-	assert.doesNotMatch(retiredErr, /exitConversation\(\)/, "a retired-outstanding error never exits Conversation");
+	assert.doesNotMatch(retiredErr, /exitConversation\(\);/, "a retired-outstanding error never exits Conversation");
 	assert.doesNotMatch(retiredErr, /appState.sttPending\s*=\s*false/, "a retired-outstanding error never clears a new turn's STT wait");
-	const ttsErrAt = voiceErr.indexOf('msg.type === "error") && appState.ttsPending', sttErrAt);
-	const sttErr = voiceErr.slice(sttErrAt, ttsErrAt);
+	const sttErr = fnBody("onResultErrorStt");
 	assert.match(sttErr, /appState.sttPending\s*=\s*false;/, "the STT error branch clears appState.sttPending");
 	assert.match(sttErr, /if\s*\(appState.convoOn\)\s*exitConversation\(\);/, "the STT error branch still exits Conversation");
-	const ttsErr = voiceErr.slice(ttsErrAt, voiceErr.indexOf('msg.type === "error") && appState.ttsLate', ttsErrAt));
+	const ttsErr = fnBody("onResultErrorTts");
 	assert.match(ttsErr, /finishVoiceWait\(\);/, "a pending-TTS error still finishes the TTS wait (the old voiceBusy branch, split by wait kind)");
 	assert.match(ttsErr, /if\s*\(appState.convoOn\)\s*exitConversation\(\);/, "the pending-TTS error branch still exits Conversation");
 	const reset = fnBody("resetWorkingTimer");
@@ -369,7 +371,7 @@ test("Card 4 thinking strand: appState.pendingAutoText regardless of step.speak,
 	const waitingAt = maybe.indexOf('appState.convoPhase = "speak-waiting";', gateAt);
 	assert.ok(gateAt >= 0 && clearAt > gateAt && pendNullAt > clearAt && waitingAt > pendNullAt, "the normal speak path clears the grace and appState.pendingAutoText as it transitions to speak-waiting (no double-speak)");
 	// Arm sites: entering thinking (voice-text branch) and the busy->idle edge (showWorking).
-	const vt = segment('msg.type === "voice-text"', 'msg.type === "voice-audio"');
+	const vt = segment("function onVoiceTextMessage(msg)", "function onVoiceAudioMessage(msg)");
 	assert.match(vt, /appState.convoPhase\s*=\s*"thinking";[\s\S]*?armConvoThinkingGrace\(\);[\s\S]*?send\("followUp"\);/, "entering thinking arms the grace before the followUp is sent");
 	const working = fnBody("showWorking");
 	const wasBusyAt = working.indexOf('const wasBusy = document.body.classList.contains("busy");');

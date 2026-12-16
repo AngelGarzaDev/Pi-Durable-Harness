@@ -305,21 +305,23 @@ test("app.js wires the tab indicator: import, one-time base title, map hooks bef
 	// server sends the initial view BEFORE open, so an untagged overlay would briefly replace
 	// the PREVIOUS open chat's map entries on every switch).
 	assert.doesNotMatch(app, /showWorking\(msg\.working\);\n\t\ttabOpenWorking/, "working overlay is not set early/non-atomically beside showWorking");
-	const viewIdx = app.indexOf('if (msg.type === "view")');
+	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
+	const viewIdx = app.indexOf("function onViewMessage(msg)");
 	const lastPushesIdx = app.indexOf("appState.lastPushes = msg.pushes", viewIdx);
 	const overlayIdx = app.indexOf("appState.tabOpenConvId = msg.conversationId;", viewIdx);
 	const workingOverlayIdx = app.indexOf("appState.tabOpenWorking = msg.working ?? null;", viewIdx);
 	const entryOverlayIdx = app.indexOf("appState.tabOpenEntry = { questions: appState.lastQuestions, pushes: appState.lastPushes };", viewIdx);
 	const viewCallIdx = app.indexOf("updateTabIndicator();", entryOverlayIdx);
 	assert.ok(viewIdx > -1 && lastPushesIdx > viewIdx && overlayIdx > lastPushesIdx && workingOverlayIdx > overlayIdx && entryOverlayIdx > workingOverlayIdx && viewCallIdx > entryOverlayIdx, "both overlays are tagged/set together and applied after appState.lastPushes");
-	assert.ok(viewCallIdx < app.indexOf('else if (msg.type === "result" && msg.kind)', viewIdx), "the view-handler update stays inside the view branch");
+	assert.ok(viewCallIdx < app.indexOf("function onResultKind(msg)", viewIdx), "the view-handler update stays inside the view branch");
 	assert.match(body, /const overlayForOpen = appState.tabOpenConvId !== null && appState.openId !== null && String\(appState.tabOpenConvId\) === String\(appState.openId\);/, "overlay applies only while its conversation is the open chat");
 	assert.match(body, /openWorking: overlayForOpen \? appState.tabOpenWorking : undefined,/, "working overlay gated on overlayForOpen");
 	assert.match(body, /openEntry: overlayForOpen \? appState.tabOpenEntry : undefined,/, "entry overlay gated on overlayForOpen");
 
 	// The open handler refreshes the tab right after openId changes, so a stored
 	// view-before-open overlay applies to the chat just opened (and never to the previous one).
-	assert.match(app, /\} else if \(msg\.type === "open"\) \{\n\t\tappState.openId = msg\.conversationId;\n\t\tupdateTabIndicator\(\);/, "open handler updates the tab after appState.openId assignment");
+	// PR7-5 flip: open branch is onOpenMessage now.
+	assert.match(app, /function onOpenMessage\(msg\) \{\n\tappState\.openId = msg\.conversationId;\n\tupdateTabIndicator\(\);/, "open handler updates the tab after appState.openId assignment");
 
 	assert.equal((app.match(/updateTabIndicator\(\);/g) ?? []).length, 5, "load, noteWorkingMap, noteAttentionMap, view handler, and open handler");
 });

@@ -64,7 +64,8 @@ test("app.js imports the header-view helpers and reads the Part B elements once,
 });
 
 test("the view fan-out drives the model chip, context ring and Usage tab beside the stats", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
+	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
+	const view = segment("function onViewMessage(msg)", "function onResultKind(msg)");
 	const order = ["showThinking(msg.thinking, msg.model)", "showChatModel(msg.model)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all six header/stats calls are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage appState.follow showChatStats");
@@ -112,13 +113,13 @@ test("showWorking stamps the elapsed timer on the idle->busy edge only and clear
 });
 
 test("conversation change (the view handler) resets the timer; the open handler leaves timer/branch state alone", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
+	const view = segment("function onViewMessage(msg)", "function onResultKind(msg)");
 	assert.ok(view.includes("if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }"), "a view for a new conversation resets the elapsed timer");
 	const reset = segment("function resetWorkingTimer()", "function showWorking(label)");
 	assert.ok(reset.includes("appState.workingSince = null;"), "the reset clears the timer stamp");
 	assert.ok(reset.includes("if (appState.workingTimer !== null) { clearInterval(appState.workingTimer); appState.workingTimer = null; }"), "the reset clears the timer interval");
 	assert.ok(reset.includes('workingElapsedEl.textContent = "";'), "the reset clears the elapsed text");
-	const open = segment('} else if (msg.type === "open")', '} else if (msg.type === "chats")');
+	const open = segment("function onOpenMessage(msg)", "function onChatsMessage(msg)");
 	assert.ok(open.includes("appState.openId = msg.conversationId;"), "the handler records the new chat");
 	assert.ok(!open.includes("appState.lastBranchEntryId = null"), "the open handler does not wipe the branch target the initial view just tracked");
 	assert.ok(!open.includes("appState.workingSince = null"), "the open handler does not wipe the timer stamp the initial view just set");
@@ -126,7 +127,7 @@ test("conversation change (the view handler) resets the timer; the open handler 
 });
 
 test("the footer Branch tracks the last per-entry-branchable entry and forks to it after the styled dialog", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
+	const view = segment("function onViewMessage(msg)", "function onResultKind(msg)");
 	const guard = '(e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length';
 	assert.ok(view.includes("for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {"), "the view scans entries backwards for the last branchable one");
 	assert.ok(view.includes(`if (${guard}) { appState.lastBranchEntryId = e.id; break; }`), "the footer guard mirrors the per-entry Branch guard exactly");
@@ -153,7 +154,7 @@ test("the footer Delete mirrors the sidebar delete and refreshes wherever appSta
 	assert.ok(del.includes('if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;'), "the footer Delete asks via the styled dialog");
 	assert.ok(del.includes('sendMsg({ type: "chat.delete", conversationId: id });'), "the footer Delete sends the sidebar delete for the captured chat");
 	assert.ok(app.includes('if (!(await confirmAction({ title: "Delete this chat?", body: "It is hidden from the sidebar. Its history is kept on the server.", confirmLabel: "Delete", danger: true }))) return;'), "the sidebar delete asks the same styled dialog");
-	const chats = segment('} else if (msg.type === "chats")', '} else if (msg.type === "chats-working")');
+	const chats = segment("function onChatsMessage(msg)", "function onChatsWorkingMessage(msg)");
 	assert.ok(chats.includes("appState.mainChatId = msg.mainId;"), "the chats handler records the main chat");
 	assert.ok(chats.includes("refreshDeleteChatBtn();"), "the chats handler refreshes the footer Delete");
 });
@@ -167,10 +168,10 @@ test("the Schedules tab count rides on showSchedules (Part A)", () => {
 test("reviewer fixes: shortcuts are exempt from outside-click, branch/timer reset on view conversation change (not open), rename refreshes the crumb, Delete waits for appState.mainChatId", () => {
 	assert.ok(app.includes("!modelChipEl.contains(e.target) && !ctxRingEl.contains(e.target)"), "chip/ring clicks that open the panel are not re-closed by the outside-click handler");
 	assert.ok(app.includes('if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }'), "elapsed resets on view conversation change");
-	const open = segment('} else if (msg.type === "open")', "titleEl.textContent = msg.title;");
+	const open = segment("function onOpenMessage(msg)", "titleEl.textContent = msg.title;"); // PR7-5 flip: fn anchor
 	assert.ok(!open.includes("appState.lastBranchEntryId = null"), "the open handler does not wipe branch state set by the preceding initial view");
 	assert.ok(app.includes("appState.openId !== null && appState.mainChatId !== null && appState.openId !== appState.mainChatId"), "footer Delete stays hidden until appState.mainChatId is known");
-	const renamed = segment('} else if (msg.type === "folder-renamed")', '} else if (msg.type === "workspace")');
+	const renamed = segment("function onFolderRenamedMessage(msg)", "const HANDLERS");
 	assert.ok(renamed.includes("if (msg.folder === appState.openFolder)"), "renaming the open chat's folder refreshes crumb/note");
 });
 

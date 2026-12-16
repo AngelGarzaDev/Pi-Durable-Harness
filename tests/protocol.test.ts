@@ -188,7 +188,17 @@ assert.ok(consumerStart >= 0, "public/app.js must define handleMessage(e)");
 const consumerEnd = appBrowser.indexOf("\nfunction growInput()", consumerStart);
 assert.ok(consumerEnd > consumerStart, "public/app.js handleMessage must end before the input wiring");
 const consumerBlock = appBrowser.slice(consumerStart, consumerEnd);
-const consumerDiscriminants = [...consumerBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]);
+// PR7-5 flip (same-strength): dispatch is a HANDLERS table + cascade now, not an if/else chain.
+// Consumers = HANDLERS keys (per-type handlers) plus the msg.type literals in handleMessage's
+// result/error cascade + generic arm (result/error consume via the cascade, not the table).
+const tableStart = appBrowser.indexOf("const HANDLERS = {");
+const tableEnd = appBrowser.indexOf("\n};", tableStart);
+assert.ok(tableStart >= 0 && tableEnd > tableStart, "public/app.js must define the HANDLERS dispatch table");
+const tableBlock = appBrowser.slice(tableStart, tableEnd);
+const consumerDiscriminants = [
+	...[...tableBlock.matchAll(/^\t"([^"]+)": on[A-Z]/gm)].map((m) => m[1]),
+	...[...consumerBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]),
+];
 
 // Documented view/open-driven consumer exceptions: ServerMessage discriminants with NO msg.type
 // branch in public/app.js handleMessage, pinned absent below so that adding a branch for one

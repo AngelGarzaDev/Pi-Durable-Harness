@@ -93,7 +93,7 @@ test("the sidebar renders the working marker and handles chats-working flips (SW
 	assert.match(app, /chat-working-dot/, "a working row gets the spinner dot");
 	assert.match(app, /folder-working-spinner/, "a folder with a working chat gets the single spinning header indicator");
 	assert.match(app, /folder-attention-dot/, "a folder with a chat waiting for input gets the blinking header dot");
-	assert.match(app, /msg\.type === "chats-working"/, "flip messages re-render the sidebar");
+	assert.match(app, /"chats-working": onChatsWorkingMessage/, "flip messages re-render the sidebar"); // PR7-5 flip: HANDLERS key
 	assert.match(app, /workingByIdFromChats\(msg\.chats\)/, "chats messages rebuild the working map");
 	const html = readFileSync(join(dir, "index.html"), "utf8");
 	const css = readFileSync(join(dir, "app.css"), "utf8");
