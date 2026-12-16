@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry, Harness, type TaskId } from "@earendil-works/pi-durable";
@@ -38,20 +38,27 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 // Runs one github_push call with the given decision and returns what happened. The helper does not decide whether a card
 // should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
 // allowedIds records every conversation id the allowed callback received.
-async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }) {
+async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }, directory?: string, folderName = "") {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
 	const work = join(root, "work");
 	execFileSync("git", ["init", "-q", "-b", "main", work]);
-	const tip = commit(work, "notes.md", "hello", "add notes");
+	let tip = commit(work, "notes.md", "hello", "add notes");
+	if (directory && !directory.includes("..") && !directory.startsWith("/")) {
+		const nested = join(work, directory);
+		mkdirSync(nested, { recursive: true });
+		git(nested, ["init", "-q", "-b", "main"]);
+		tip = commit(nested, "nested.md", "nested", "nested commit");
+	}
 	if (branch !== "main") git(work, ["branch", branch]);
 
 	// The runner serves a bundle of exactly the branch asked for, as the real runner does.
 	const fetchImpl = (async (_url: string, init?: { body?: string }) => {
 		const file = join(root, "served.bundle");
-		const wanted = JSON.parse(init?.body ?? "{}").branch ?? "main";
-		git(work, ["bundle", "create", file, `refs/heads/${wanted}`]);
+		const parsed = JSON.parse(init?.body ?? "{}") as { branch?: string; directory?: string };
+		const wanted = parsed.branch ?? "main";
+		git(parsed.directory ? join(work, parsed.directory) : work, ["bundle", "create", file, `refs/heads/${wanted}`]);
 		return new Response(readFileSync(file), { status: 200 });
 	}) as typeof fetch;
 	// The remote-host bundle, when the test asks for one: a real bundle of the branch, as the portal would return.
@@ -67,7 +74,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	const allowedIds: string[] = [];
-	registry.install(githubPushExtension(service, () => granted, () => "", (id) => {
+	registry.install(githubPushExtension(service, () => granted, () => folderName, (id) => {
 		allowedIds.push(id);
 		return allowed(id);
 	}));
@@ -78,7 +85,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		const model = faux.getModel();
 		const chat = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall(GITHUB_PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}), ...(remote ? { host: remote.host, ...(remote.path ? { remotePath: remote.path } : {}) } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall(GITHUB_PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}), ...(directory ? { directory } : {}), ...(remote ? { host: remote.host, ...(remote.path ? { remotePath: remote.path } : {}) } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		const watch = await chat.watch(BACKGROUND_CONTEXT);
@@ -195,6 +202,7 @@ test("the card helpers build the decision message and the summary line", () => {
 	assert.equal(pushSummaryLine(push), "Push main to origin: 2 commits, 301 files (first 300 shown).");
 	assert.equal(pushSummaryLine({ commitCount: 1, files: [{ status: "A", path: "a" }] }), "Push main to origin: 1 commit, 1 file.");
 	assert.equal(pushSummaryLine({ commitCount: 1, files: [{ status: "A", path: "a" }], source: "truenas:/srv/work" }), "Push main to origin from truenas:/srv/work: 1 commit, 1 file.");
+	assert.equal(pushSummaryLine({ commitCount: 1, files: [{ status: "A", path: "a" }], folder: "notesfolder", directory: "subrepo" }), "Push main to origin from /workspace/notesfolder/subrepo: 1 commit, 1 file.");
 });
 
 test("remote source: the card shows the host:path source and Approve pushes the remote bundle", async () => {
@@ -209,5 +217,22 @@ test("remote source: host without remotePath is refused before any card, and not
 	const r = await run("approve", true, () => false, "main", { host: "truenas" });
 	assert.equal(r.card, undefined, "no card");
 	assert.match(r.entries, /pass host and remotePath together/);
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
+});
+
+test("directory: the card names the nested repo and Approve pushes its tip", async () => {
+	const r = await run("approve", true, () => false, "main", undefined, "subrepo", "notesfolder");
+	assert.ok(r.card, "approval card shown");
+	assert.equal(r.card.directory, "subrepo");
+	assert.equal(r.card.folder, "notesfolder");
+	assert.equal(r.card.tip, r.tip, "the nested repo tip, not the folder root tip");
+	assert.match(pushSummaryLine(r.card), /from \/workspace\/notesfolder\/subrepo/);
+	assert.equal(git(r.origin, ["rev-parse", "main"]), r.tip, "pushed the nested tip to origin main");
+});
+
+test("directory: ../x is refused before any card, and nothing is pushed", async () => {
+	const r = await run("approve", true, () => false, "main", undefined, "../x");
+	assert.equal(r.card, undefined, "no card");
+	assert.match(r.entries, /relative path inside the chat folder/);
 	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
 });

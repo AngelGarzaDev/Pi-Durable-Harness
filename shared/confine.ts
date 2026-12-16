@@ -35,3 +35,26 @@ export function validScope(scope: unknown): scope is Scope {
 	const s = scope as Record<string, unknown>;
 	return typeof s.folder === "string" && FOLDER_RE.test(s.folder) && !s.folder.includes("..") && typeof s.orchestrator === "boolean" && (s.internet === undefined || typeof s.internet === "boolean");
 }
+
+// The push directory (GP-2): the repository's subfolder inside a chat folder, as a relative POSIX
+// path from the chat folder root. This is the ONE definition shared by the app (src/) and the runner
+// (runner/): structural validation only (not FOLDER_RE per segment — spaces and leading-dot names
+// are legal); confinement comes from the folder bind plus the runner's realpath check. Returns ""
+// for the folder root (omitted, "", ".", "./"), the normalized path otherwise, or undefined when
+// invalid: not a string, over 500 chars, control chars, a backslash, an absolute/`~`/drive-letter
+// path, or any ""/"."/".." segment after stripping a leading "./" and trailing "/" (`a..b` is legal).
+export function normalizeRepoDirectory(input: unknown): string | undefined {
+	if (input === undefined || input === null) return "";
+	if (typeof input !== "string") return undefined;
+	if (input.length > 500) return undefined;
+	if (/[\u0000-\u001f\u007f]/.test(input)) return undefined;
+	if (input.includes("\\")) return undefined;
+	if (input === "" || input === ".") return "";
+	if (input.startsWith("/") || input.startsWith("~") || /^[A-Za-z]:/.test(input)) return undefined;
+	let s = input;
+	while (s.startsWith("./")) s = s.slice(2);
+	while (s.endsWith("/")) s = s.slice(0, -1);
+	if (s === "" || s === ".") return "";
+	if (s.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) return undefined;
+	return s;
+}

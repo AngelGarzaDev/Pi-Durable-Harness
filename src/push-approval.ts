@@ -20,6 +20,8 @@ export const PushDecisionSignal = defineSignal({
 const PushParameters = obj({
 	reason: opt(str({ minLength: 1, maxLength: 500 })),
 	branch: opt(str({ minLength: 1, maxLength: 80 })),
+	// Optional repo subfolder inside the chat folder (relative, e.g. "Pi-Durable-Harness"); omit for a repo at the folder root.
+	directory: opt(str({ minLength: 1, maxLength: 500 })),
 	// Remote SSH source: both or neither (the service refuses a half-given pair). See the tool description.
 	host: opt(str({ minLength: 1, maxLength: 63 })),
 	remotePath: opt(str({ minLength: 1, maxLength: 500 })),
@@ -32,6 +34,8 @@ export type PushDetails = {
 	id: string;
 	reason: string;
 	folder: string;
+	// Repo subfolder inside folder ("" = the folder root; also "" for a remote source). Absent only on legacy cards.
+	directory: string;
 	// "<host>:<path>" when the bundle came from a remote SSH checkout; absent for the local workspace.
 	source?: string;
 	branch: string;
@@ -53,6 +57,7 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 			"agent/<name>-<task>, never main unless the person asks. Use this tool, not bash, whenever the person asks to push, publish " +
 			"or upload commits to GitHub. Bash cannot push: it has no GitHub token. The person must approve the exact commits and files " +
 			"in the chat first; nothing is pushed without that approval. Give a short reason the person can read. " +
+			"If the repository is in a subfolder of this chat's folder, pass directory (a relative path from the chat folder root, e.g. \"Pi-Durable-Harness\"); omit it for a repository at the folder root. directory cannot be combined with host/remotePath. " +
 			"If the commits were made and tested in a checkout on a remote host reachable over SSH (the ssh-<host> remote_exec tools), pass " +
 			"host (the portal host name, without the ssh- prefix) and remotePath (that checkout's absolute path on the host, or ~/...): the app " +
 			"bundles the branch there and the same approval card applies — the token never leaves the app and the remote host needs no GitHub " +
@@ -83,7 +88,7 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 			const branch = args.branch ?? "main";
 			// Both or neither: a half-given pair is passed through so the service can refuse it with the reason.
 			const remote = args.host !== undefined || args.remotePath !== undefined ? { host: args.host ?? "", path: args.remotePath ?? "" } : undefined;
-			const proposed = await service.propose(id, branch, folderOf(String(api.conversationId)), remote);
+			const proposed = await service.propose(id, branch, folderOf(String(api.conversationId)), args.directory ?? "", remote);
 			if (!proposed.ok) return text(proposed.error === NO_TOKEN ? proposed.error : `Cannot propose a push: ${proposed.error}`, true);
 			const p = proposed.proposal;
 			// Allow always: the folder setting (every chat in the folder inherits it) approves a push to a non-main branch without a card. The same checks run
@@ -98,6 +103,7 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 				id,
 				reason: args.reason ?? "",
 				folder: folderOf(String(api.conversationId)),
+				directory: p.directory ?? "",
 				...(p.source ? { source: p.source } : {}),
 				branch: p.branch,
 				tip: p.tip,

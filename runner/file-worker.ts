@@ -21,7 +21,7 @@ import { commitStaged, discardStaged, sweepStaging, sweepUploadTemps, UPLOAD_TMP
 import { deleteWorkspaceFolder } from "./folder-delete.js";
 import { renameWorkspaceFolder } from "./folder-rename.js";
 import { adoptPrivateFolders } from "./folder-adopt.js";
-import { repoGitDirOk } from "./git-bundle.js";
+import { repoDirOk } from "./git-bundle.js";
 
 const MOUNT = process.env.PDW_WORKER_MOUNT ?? "/workspace";
 const CTX = BACKGROUND_CONTEXT;
@@ -123,7 +123,7 @@ async function dispatch(req: any): Promise<any> {
 		case "folderDelete": return deleteWorkspaceFolder(MOUNT, req.folder);
 		case "folderRename": return renameWorkspaceFolder(MOUNT, req.folder, req.newFolder);
 		case "folderAdoptAll": return adoptPrivateFolders(MOUNT, req.ids);
-		case "repoOk": return { ok: repoGitDirOk(MOUNT) };
+		case "repoOk": return { ok: repoDirOk(MOUNT, req.directory) };
 		case "sweep": {
 			// Staging folders plus orphan .upload-* temps (worker crashed/idled out mid-upload, bug 14). The
 			// upload threshold defaults to UPLOAD_TMP_MAX_AGE_MS; the runner passes it explicitly.
