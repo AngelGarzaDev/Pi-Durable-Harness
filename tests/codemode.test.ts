@@ -2,7 +2,7 @@
 // a real Harness driven by the faux provider as anthropic claude-haiku-5-5, offered sets replayed from the
 // toolsAdded/toolsRemoved system messages in each request. Local registry: coding tools + tool_search +
 // codemode (models:false) + ask_user. The funnel used here is the [codemode, ask_user] subset (the full 6
-// names when `withParked` installs github_push + the delegate bundle); production openHarness (src/harness.ts)
+// names when `withParked` installs github_push + the delegate bundle); production openHarness (src/agent/harness.ts)
 // resolves 6 names: codemode, ask_user, github_push, delegate, delegate_wait, delegate_cancel. Case (iv) uses
 // the faithful technique: a deferred tool loaded via tool_search through a minimal in-process HTTP
 // McpManager fixture (copied from tool-search.test.ts), not the pi.agent watch-doc shortcut.
@@ -28,12 +28,12 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { McpManager } from "../src/mcp.ts";
-import { applySettings, codemodeStub, modelInfo } from "../src/harness.ts";
-import { defaultSettings } from "../src/settings.ts";
-import { ASK_TOOL, askExtension, pendingQuestions } from "../src/ask.ts";
-import { GITHUB_PUSH_TOOL, githubPushExtension } from "../src/push-approval.ts";
-import { DELEGATE_CANCEL_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, delegateExtension } from "../src/delegate/extension.ts";
+import { McpManager } from "../src/integrations/mcp.ts";
+import { applySettings, codemodeStub, modelInfo } from "../src/agent/harness.ts";
+import { defaultSettings } from "../src/chats/settings.ts";
+import { ASK_TOOL, askExtension, pendingQuestions } from "../src/agent/ask.ts";
+import { GITHUB_PUSH_TOOL, githubPushExtension } from "../src/git/push-approval.ts";
+import { DELEGATE_CANCEL_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, delegateExtension } from "../src/extensions/delegate/extension.ts";
 
 const CODING_TOOLS = ["read", "write", "edit", "bash"];
 const DEFERRED_TOOL = "mcp__deferredfx__frobnicate";

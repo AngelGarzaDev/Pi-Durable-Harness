@@ -135,7 +135,7 @@ workspace files in `workspace`. `docker compose down -v` deletes all of those vo
 
 ## Configuration (essentials)
 
-Code defaults are in `src/config.ts`, `runner/server.ts` and `browser/server.ts`; `compose.yaml`
+Code defaults are in `src/lib/config.ts`, `runner/server.ts` and `browser/server.ts`; `compose.yaml`
 overrides several for Docker. The Anthropic key is always read from a file, never an env var.
 Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MODEL` once saved.
 

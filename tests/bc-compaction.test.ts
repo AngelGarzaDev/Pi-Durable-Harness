@@ -10,9 +10,9 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { applySettings, modelInfo } from "../src/harness.ts";
-import { defaultSettings } from "../src/settings.ts";
-import { billionContextExtension } from "../src/billion-context/extension.ts";
+import { applySettings, modelInfo } from "../src/agent/harness.ts";
+import { defaultSettings } from "../src/chats/settings.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 async function compactionAfter(billionContext: boolean | undefined): Promise<unknown> {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-compaction-"));

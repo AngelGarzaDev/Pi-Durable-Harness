@@ -8,11 +8,11 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { McpManager, type PortalAccess } from "../src/mcp.ts";
-import { PortalStore } from "../src/portal.ts";
-import { fingerprintSha256 } from "../src/portal-keys.ts";
-import type { SecretStore } from "../src/secret-store.ts";
-import { sha256FingerprintOfKey } from "../src/ssh-exec.ts";
+import { McpManager, type PortalAccess } from "../src/integrations/mcp.ts";
+import { PortalStore } from "../src/secrets/portal.ts";
+import { fingerprintSha256 } from "../src/secrets/portal-keys.ts";
+import type { SecretStore } from "../src/secrets/secret-store.ts";
+import { sha256FingerprintOfKey } from "../src/secrets/ssh-exec.ts";
 
 const HOST_KEY_BASE64 = Buffer.alloc(32, 7).toString("base64");
 const HOST_KEY = { algo: "ssh-ed25519", base64: HOST_KEY_BASE64, fingerprint: sha256FingerprintOfKey("ssh-ed25519", HOST_KEY_BASE64) };

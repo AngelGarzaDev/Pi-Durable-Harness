@@ -1,12 +1,12 @@
-// Chat stats footer: pi.usage ledger totals + anchored context estimate (src/chat-stats.ts), Pi-style
+// Chat stats footer: pi.usage ledger totals + anchored context estimate (src/chats/chat-stats.ts), Pi-style
 // formatting (public/chat-stats-view.js), and statics for the wiring (server payload, #chatstats span,
 // view handler, PUBLIC_FILES entry).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { usageTotals, contextTokens, chatStats, lastOutputTps, type StatsEntry } from "../src/chat-stats.ts";
-import { EMERGENCY_AT, GENTLE_AT, estimateTokens } from "../src/billion-context/nudge.ts";
+import { usageTotals, contextTokens, chatStats, lastOutputTps, type StatsEntry } from "../src/chats/chat-stats.ts";
+import { EMERGENCY_AT, GENTLE_AT, estimateTokens } from "../src/extensions/billion-context/nudge.ts";
 import { chatStatsText, formatTokens, formatTps, cacheHitRate, contextLevel } from "../public/chat-stats-view.js";
 
 const usage = (over: Record<string, number> = {}) => ({
@@ -285,8 +285,9 @@ test("wiring: span in the actions row, view handler, server payload and PUBLIC_F
 	assert.equal(server.split("stats: statsFor(value)").length - 1, 1, "the shared view builder computes stats exactly once");
 	// The thresholds are linked, not copied: chat-stats.ts imports the nudge constants and the browser
 	// view classifies against the payload values, with no threshold numbers hardcoded in the view.
-	const stats = readFileSync(join(process.cwd(), "src/chat-stats.ts"), "utf8");
-	assert.match(stats, /import \{ EMERGENCY_AT, GENTLE_AT, estimateTokens \} from "\.\/billion-context\/nudge\.js"/);
+	const stats = readFileSync(join(process.cwd(), "src/chats/chat-stats.ts"), "utf8");
+	// PR6 flip (same-strength): chat-stats.ts in src/chats/, nudge in src/extensions/billion-context/.
+	assert.match(stats, /import \{ EMERGENCY_AT, GENTLE_AT, estimateTokens \} from "\.\.\/extensions\/billion-context\/nudge\.js"/);
 	assert.match(stats, /nudgeGentle: GENTLE_AT/);
 	assert.match(stats, /nudgeEmergency: EMERGENCY_AT/);
 	const view = readFileSync(join(process.cwd(), "public/chat-stats-view.js"), "utf8");

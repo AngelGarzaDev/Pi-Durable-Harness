@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RunnerClient } from "../src/runner-client.js";
+import { RunnerClient } from "../src/lib/runner-client.js";
 
 type Captured = { url: string; init: RequestInit & { duplex?: string } };
 

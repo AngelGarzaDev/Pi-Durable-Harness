@@ -10,19 +10,19 @@
 // workspaceConfigs/conversationIndex/folderRules -> ctx.<field>); imports from the owning
 // modules keep their identical names. This module never imports src/server.ts.
 import type { ConversationId } from "@earendil-works/pi-durable";
-import { checkLabel, createApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "../api-keys.js";
+import { checkLabel, createApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "../secrets/api-keys.js";
 import { pruneChatMapsFor } from "../bootstrap.js";
-import { saveTitles } from "../chats.js";
-import { checkFolderName, saveChatFolders } from "../chat-folder.js";
-import { planFolderDelete } from "../folder-delete.js";
-import { pinnedMove, pinnedSet, saveFolderPins } from "../folder-pins.js";
-import { planFolderRename } from "../folder-rename.js";
-import { context, modelInfo } from "../harness.js";
-import { nextVisibleChat, saveHiddenChats } from "../hidden-chats.js";
-import { loadGrants, saveGrants } from "../secret-grants.js";
-import { auditSecret } from "../secret-store.js";
-import { saveVoiceChats } from "../voice-chats.js";
-import { checkWorkspaceConfig, saveWorkspaceConfigs } from "../workspace-config.js";
+import { saveTitles } from "../chats/chats.js";
+import { checkFolderName, saveChatFolders } from "../folders/chat-folder.js";
+import { planFolderDelete } from "../folders/delete-plan.js";
+import { pinnedMove, pinnedSet, saveFolderPins } from "../folders/folder-pins.js";
+import { planFolderRename } from "../folders/rename-plan.js";
+import { context, modelInfo } from "../agent/harness.js";
+import { nextVisibleChat, saveHiddenChats } from "../chats/hidden-chats.js";
+import { loadGrants, saveGrants } from "../secrets/secret-grants.js";
+import { auditSecret } from "../secrets/secret-store.js";
+import { saveVoiceChats } from "../chats/voice-chats.js";
+import { checkWorkspaceConfig, saveWorkspaceConfigs } from "../folders/workspace-config.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 

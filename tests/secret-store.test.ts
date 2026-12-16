@@ -15,7 +15,7 @@ import {
 	readMasterKey,
 	secretsFile,
 	REAUTH_WINDOW_MS,
-} from "../src/secret-store.ts";
+} from "../src/secrets/secret-store.ts";
 
 const key = randomBytes(32);
 const dir = () => mkdtempSync(join(tmpdir(), "pdw-secrets-"));

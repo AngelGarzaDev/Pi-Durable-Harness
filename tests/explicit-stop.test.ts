@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ExplicitStopSettings } from "../src/explicit-stop.ts";
-import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+import { ExplicitStopSettings } from "../src/chats/explicit-stop.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chats/chat-state-db.ts";
 
 const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")) as Record<string, any>;
 

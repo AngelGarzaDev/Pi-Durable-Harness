@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { freePort } from "./helpers/free-port.ts";
-import { chatStateDbPath, openChatStateBackend } from "../src/chat-state-db.ts";
+import { chatStateDbPath, openChatStateBackend } from "../src/chats/chat-state-db.ts";
 
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;

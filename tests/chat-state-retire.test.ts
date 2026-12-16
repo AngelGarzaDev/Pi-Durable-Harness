@@ -10,10 +10,10 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_STATE_KINDS, chatStateDbPath, openChatStateBackend, type ChatStateBackend, type ChatStateKind } from "../src/chat-state-db.ts";
-import { migrateChatState, wasMigratedInProcess } from "../src/chat-state-migration.ts";
-import { migrateFolderlessChats } from "../src/folder-migration.ts";
-import { retireChatStateLegacy } from "../src/chat-state-retire.ts";
+import { CHAT_STATE_KINDS, chatStateDbPath, openChatStateBackend, type ChatStateBackend, type ChatStateKind } from "../src/chats/chat-state-db.ts";
+import { migrateChatState, wasMigratedInProcess } from "../src/chats/chat-state-migration.ts";
+import { migrateFolderlessChats } from "../src/folders/folder-migration.ts";
+import { retireChatStateLegacy } from "../src/chats/chat-state-retire.ts";
 
 const RETIRED_SETTINGS_KEYS = [
 	"chatModels",

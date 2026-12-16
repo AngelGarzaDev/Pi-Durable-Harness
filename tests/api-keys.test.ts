@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, revokeApiKey } from "../src/api-keys.js";
+import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, revokeApiKey } from "../src/secrets/api-keys.js";
 
 const dir = () => mkdtempSync(join(tmpdir(), "apikeys-"));
 

@@ -13,10 +13,10 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { obj } from "@earendil-works/pi-schema";
-import { delegateExtension } from "../src/delegate/extension.ts";
-import { KeepGoingSettings, keepGoingExtension } from "../src/keep-going-hook.ts";
-import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../src/delegate/tool.ts";
+import { delegateExtension } from "../src/extensions/delegate/extension.ts";
+import { KeepGoingSettings, keepGoingExtension } from "../src/agent/keep-going-hook.ts";
+import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/extensions/delegate/roles.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -42,7 +42,7 @@ async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildC
 	const registry = createRegistry();
 	registry.install(createCodingTools());
 	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated }));
-	// The real app installs keep-going for every conversation (src/harness.ts); opt in here to
+	// The real app installs keep-going for every conversation (src/agent/harness.ts); opt in here to
 	// reproduce the bare-DONE child loss that the plain setup cannot see.
 	if (opts.keepGoing) registry.install(keepGoingExtension(new KeepGoingSettings(dir)));
 	if (opts.extraTools) registry.install(extraExtension);
@@ -469,12 +469,12 @@ test("delegate: a spawn over the global max subagents is refused and creates no 
 });
 
 test("delegate phase 2: the bundle registers delegate/delegate_wait/delegate_cancel and anchor+reporter tasks", async () => {
-	const { createDelegateTools } = await import("../src/delegate/tool.ts");
+	const { createDelegateTools } = await import("../src/extensions/delegate/tool.ts");
 	const bundle = createDelegateTools();
 	assert.deepEqual(bundle.tools.map((t) => t.name), ["delegate", "delegate_wait", "delegate_cancel"]);
 	assert.deepEqual(bundle.tasks.map((t) => (t as unknown as { definition: { name: string } }).definition.name), ["delegate-anchor", "delegate-reporter"]);
 	assert.equal(typeof bundle.delegateTool.execute, "function");
-	const { delegateReportText, delegateWaitText } = await import("../src/delegate/tool.ts");
+	const { delegateReportText, delegateWaitText } = await import("../src/extensions/delegate/tool.ts");
 	assert.ok(delegateReportText({ runId: "run-x", agent: "oracle", status: "done", conversationId: 9, answer: "A" }).startsWith("[Background subagent oracle finished] Run run-x, child chat 9."));
 	assert.ok(delegateWaitText({ runId: "run-x", agent: "oracle", status: "cancelled", conversationId: 9 }).includes("ended with status cancelled"));
 });

@@ -1,7 +1,7 @@
 // github_read: refuses without a grant (no network call), builds the API URL from the remote, limits paths, redacts the token.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { githubRead, checkReadPath, parseGithubRepo, type GithubReadOptions } from "../src/github-read.ts";
+import { githubRead, checkReadPath, parseGithubRepo, type GithubReadOptions } from "../src/git/github-read.ts";
 
 const TOKEN = "ghp_testtoken1234567890";
 

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addServer, checkServer, readMcpConfig, removeServer } from "../src/mcp-config.ts";
+import { addServer, checkServer, readMcpConfig, removeServer } from "../src/integrations/mcp-config.ts";
 
 const dir = () => mkdtempSync(join(tmpdir(), "mcp-cfg-"));
 

@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { workingLabel, workingToolDetail } from "../src/working.ts";
+import { workingLabel, workingToolDetail } from "../src/agent/working.ts";
 
-// C1 of the Working-detail item (docs/agents/PLAN.md). In-memory fixtures only, shaped the way src/working.ts reads them.
+// C1 of the Working-detail item (docs/agents/PLAN.md). In-memory fixtures only, shaped the way src/agent/working.ts reads them.
 // Conversation entries are oldest first, as in the view window.
 
 type Block = Record<string, unknown>;
@@ -163,6 +163,7 @@ test("wiring: both view sends carry workingDetail, and workingLabel is still sen
 
 test("wiring: server imports workingToolDetail and PUBLIC_FILES still includes working-view.js", () => {
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
-	assert.ok(server.includes('import { workingLabel, workingToolDetail } from "./working.js";'), "import includes workingToolDetail");
+	// PR6 flip (same-strength): working.ts moved src/ -> src/agent/, server spec becomes ./agent/working.js.
+	assert.ok(server.includes('import { workingLabel, workingToolDetail } from "./agent/working.js";'), "import includes workingToolDetail");
 	assert.match(server, /"working-view\.js"/, "working-view.js is in PUBLIC_FILES so the browser import does not 404");
 });

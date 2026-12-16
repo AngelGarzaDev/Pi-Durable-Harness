@@ -10,8 +10,8 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createModels } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { FileCredentialStore, LayeredCredentialStore, anthropicStatus, clearAnthropicKey, providerStatus, setAnthropicKey } from "../src/credentials.ts";
-import { ANTHROPIC_SECRET_NAME, META_SECRET_NAME, OPENAI_SECRET_NAME, SecretStore, openSecretStore, secretsFile } from "../src/secret-store.ts";
+import { FileCredentialStore, LayeredCredentialStore, anthropicStatus, clearAnthropicKey, providerStatus, setAnthropicKey } from "../src/secrets/credentials.ts";
+import { ANTHROPIC_SECRET_NAME, META_SECRET_NAME, OPENAI_SECRET_NAME, SecretStore, openSecretStore, secretsFile } from "../src/secrets/secret-store.ts";
 
 const KEY = "sk-ant-test-browser-key-0000";
 const OLD = "sk-ant-test-legacy-key-2222";

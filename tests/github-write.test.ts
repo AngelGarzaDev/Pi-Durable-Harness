@@ -1,7 +1,7 @@
 // github_open: refuses without a grant (no network call), checks input, redacts the token, returns the URL.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { githubOpen, checkOpenInput, type GithubOpenOptions } from "../src/github-write.ts";
+import { githubOpen, checkOpenInput, type GithubOpenOptions } from "../src/git/github-open.ts";
 
 const TOKEN = "ghp_writetoken1234567890";
 

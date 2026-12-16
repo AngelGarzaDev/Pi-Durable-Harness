@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_STATE_KINDS, chatStateDbPath, openChatStateBackend, type ChatStateKind } from "../src/chat-state-db.ts";
-import { migrateChatState } from "../src/chat-state-migration.ts";
+import { CHAT_STATE_KINDS, chatStateDbPath, openChatStateBackend, type ChatStateKind } from "../src/chats/chat-state-db.ts";
+import { migrateChatState } from "../src/chats/chat-state-migration.ts";
 
 const LEGACY_FILES = [
 	"settings.json",
@@ -310,7 +310,7 @@ test("empty dataDir: no throw, every kind loads as {}, meta set for all kinds", 
 });
 
 // Arch B3a reviews.json extension: when the settings.json reviews section is undefined,
-// migrateChatState mirrors ReviewSettings.migrateFromReviewsFile (src/review.ts:66-77) —
+// migrateChatState mirrors ReviewSettings.migrateFromReviewsFile (src/agent/review.ts:66-77) —
 // numeric ids in reviews.json seed { on: true }, junk does not — instead of seeding empty.
 
 test("reviews: undefined settings section seeds from reviews.json numeric ids, legacy untouched", () => {

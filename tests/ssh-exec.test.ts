@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import ssh2 from "ssh2";
 import type { Server as SshServer } from "ssh2";
 const { Server, utils } = ssh2;
-import { fingerprintSha256 } from "../src/portal-keys.ts";
-import { runSshExec, scanHostKey, sha256FingerprintOfKey, testSshConnection, type SshHost } from "../src/ssh-exec.ts";
+import { fingerprintSha256 } from "../src/secrets/portal-keys.ts";
+import { runSshExec, scanHostKey, sha256FingerprintOfKey, testSshConnection, type SshHost } from "../src/secrets/ssh-exec.ts";
 
 // In-process ssh2 server on an ephemeral port: publickey auth accepted, exec
 // handled per command ("hang" never responds). All sockets are closed by the

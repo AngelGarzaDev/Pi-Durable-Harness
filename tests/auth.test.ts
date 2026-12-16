@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isAuthed, sessionValue, cookieValue, tokenMatches, SESSION_COOKIE } from "../src/auth.ts";
+import { isAuthed, sessionValue, cookieValue, tokenMatches, SESSION_COOKIE } from "../src/http/auth.ts";
 
 const token = "a".repeat(64);
 

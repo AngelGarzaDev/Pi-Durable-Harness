@@ -1,7 +1,7 @@
-// The git push rules (src/git-policy.ts): branch, bundle heads, fast-forward, and parsing of git's output.
+// The git push rules (src/git/git-policy.ts): branch, bundle heads, fast-forward, and parsing of git's output.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkBranch, checkBundleHeads, checkFastForward, checkRemoteUrl, parseLog, parseNameStatus, tokenGitConfig } from "../src/git-policy.ts";
+import { checkBranch, checkBundleHeads, checkFastForward, checkRemoteUrl, parseLog, parseNameStatus, tokenGitConfig } from "../src/git/git-policy.ts";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);

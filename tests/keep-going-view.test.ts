@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KEEP_GOING_STOP_KIND, isKeepGoingContinuation, keepGoingLine } from "../public/keep-going-view.js";
-import { KEEP_GOING_TEXT } from "../src/keep-going.ts";
+import { KEEP_GOING_TEXT } from "../src/agent/keep-going.ts";
 
 test("each stop reason has a transcript line", () => {
 	assert.equal(keepGoingLine({ kind: KEEP_GOING_STOP_KIND, data: { reason: "done" } }), "Keep going stopped: the task is done.");

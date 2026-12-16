@@ -124,7 +124,7 @@ test("wiring: server startup posts one batched adopt-private-all to the runner, 
 	const repo = join(import.meta.dirname, "..");
 	const server = readFileSync(join(repo, "src/server.ts"), "utf8");
 	const bootstrap = readFileSync(join(repo, "src/bootstrap.ts"), "utf8");
-	const migration = readFileSync(join(repo, "src/folder-migration.ts"), "utf8");
+	const migration = readFileSync(join(repo, "src/folders/folder-migration.ts"), "utf8");
 	const runner = readFileSync(join(repo, "runner/server.ts"), "utf8");
 	const worker = readFileSync(join(repo, "runner/file-worker.ts"), "utf8");
 	assert.match(migration, /adoptIds/);

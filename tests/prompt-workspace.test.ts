@@ -2,9 +2,9 @@
 // (workspaceLocationText) is the only place that says where the workspace is (see runner/sandbox.ts, src/server.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { INSTRUCTIONS } from "../src/prompt.js";
-import { composeInstructions } from "../src/chat-instructions.js";
-import { workspaceLocationText } from "../src/agents-md.js";
+import { INSTRUCTIONS } from "../src/agent/prompt.js";
+import { composeInstructions } from "../src/chats/chat-instructions.js";
+import { workspaceLocationText } from "../src/folders/agents-md.js";
 
 test("the base prompt carries no generic identity (identity lives in each folder's AGENTS.md)", () => {
 	assert.doesNotMatch(INSTRUCTIONS, /helpful assistant|personal web chat|talks to you in a browser/);

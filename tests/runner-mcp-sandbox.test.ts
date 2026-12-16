@@ -9,7 +9,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { freePort } from "./helpers/free-port.ts";
-import { checkServer } from "../src/mcp-config.ts";
+import { checkServer } from "../src/integrations/mcp-config.ts";
 
 const TOKEN = "s".repeat(48);
 const PORT = await freePort();

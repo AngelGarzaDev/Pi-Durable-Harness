@@ -8,8 +8,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { McpManager, type PortalAccess } from "../src/mcp.ts";
-import { mcpDisabledFor } from "../src/workspace-config.ts";
+import { McpManager, type PortalAccess } from "../src/integrations/mcp.ts";
+import { mcpDisabledFor } from "../src/folders/workspace-config.ts";
 
 let dir = "";
 const calls: { host: string; command: string }[] = [];

@@ -14,9 +14,9 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { McpManager } from "../src/mcp.ts";
-import { applySettings, modelInfo, toolSearchStub } from "../src/harness.ts";
-import { defaultSettings } from "../src/settings.ts";
+import { McpManager } from "../src/integrations/mcp.ts";
+import { applySettings, modelInfo, toolSearchStub } from "../src/agent/harness.ts";
+import { defaultSettings } from "../src/chats/settings.ts";
 
 const DIRECT_TOOL = "mcp__directfx__echo_direct";
 const DEFERRED_TOOL = "mcp__deferredfx__frobnicate";

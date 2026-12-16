@@ -10,7 +10,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { ASK_TOOL, AnswerSignal, askExtension, checkAnswer, pendingQuestions, MAX_ANSWER } from "../src/ask.ts";
+import { ASK_TOOL, AnswerSignal, askExtension, checkAnswer, pendingQuestions, MAX_ANSWER } from "../src/agent/ask.ts";
 import { answerMessage, questionHint, optionForKey } from "../public/ask-view.js";
 
 test("pendingQuestions lists only parked ask_user calls with details", () => {

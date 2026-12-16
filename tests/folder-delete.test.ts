@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, existsSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chatsInFolder, planFolderDelete } from "../src/folder-delete.js";
+import { chatsInFolder, planFolderDelete } from "../src/folders/delete-plan.js";
 import { deleteWorkspaceFolder } from "../runner/folder-delete.js";
 
 test("plan: chats in the folder are listed, other folders are untouched", () => {

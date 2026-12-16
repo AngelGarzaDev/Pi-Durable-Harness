@@ -21,12 +21,12 @@ Non-goals: multi-user accounts, and mobile layout polish.
 
 Each decision is stated with its reason.
 
-- **Model providers: multi-provider via pi-ai** (Anthropic, OpenAI, Meta and others; `src/harness.ts` registers
+- **Model providers: multi-provider via pi-ai** (Anthropic, OpenAI, Meta and others; `src/agent/harness.ts` registers
   e.g. `anthropicProvider()`, `openaiProvider()` and `metaProvider()`). The default model is `claude-haiku-5-5`
   (set with `ANTHROPIC_MODEL`).
 - **Credentials: provider keys live in the encrypted secret store** (`master_key` mandatory; see README).
   The Anthropic key from a Docker secret file is one credential path: it is read once at startup by
-  `readApiKey` in `src/config.ts` (scoped to the Anthropic path), which requires the `sk-ant-` prefix. It is
+  `readApiKey` in `src/lib/config.ts` (scoped to the Anthropic path), which requires the `sk-ant-` prefix. It is
   never an environment variable and never logged. A Claude Pro/Max OAuth login was considered and not used.
   Pi's own `~/.pi/agent/auth.json` must not be shared with a second client, because two clients rotating one
   refresh token can break each other.
@@ -59,7 +59,7 @@ Each decision is stated with its reason.
 `settings.json` under `DATA_DIR`. Environment variables are only the default for an install that has never saved
 a value, so a saved value (even empty) always wins. The app must not need a restart or a file edit to change them.
 Secrets are the exception: they go through the Secrets panel (see Security model), never into `settings.json`.
-Examples: git remote (`gitRemoteUrl`), voice servers (`ttsUrl`/`sttUrl`, `src/audio-settings.ts`). The env-only exceptions
+Examples: git remote (`gitRemoteUrl`), voice servers (`ttsUrl`/`sttUrl`, `src/integrations/audio-settings.ts`). The env-only exceptions
 are the ones that must exist before the app starts (listen address, token files, DATA_DIR, runner URL).
 
 ```
@@ -150,7 +150,7 @@ runner, which only sees `/workspace`.
 - `app` container: SSH runs in this process (no separate SSH service and no SSH tokens). The SSH private
   key lives in the app's encrypted secret store as single-line base64 under `ssh_private_key`; host
   pins and strict-host-key-checking flags live in `DATA_DIR/ssh/hosts.json`. Commands run locally via
-  `src/ssh-exec.ts` with strict fingerprint pinning: the presented host key must match the pin. The
+  `src/secrets/ssh-exec.ts` with strict fingerprint pinning: the presented host key must match the pin. The
   browser and the model never receive the private key; the panel reply carries only the public key
   and fingerprints.
 - Legacy import: on startup the app imports the old portal volumes once, from mounts `/portal-state`
@@ -192,9 +192,9 @@ Done:
 - Folder uploads, with all-or-nothing staging (see [README](../README.md#folders-and-uploads)).
 - Keep going: a per-chat loop that continues until the answer ends with `DONE`.
 - Answer review: an optional second model check per chat, with at most one retry.
-- Web search/fetch through the `pi-web-access` package: defined in `src/web-search.ts`, executed in the runner sandbox (not in the app container).
-- REA (`rea-agents@7.0.0`, `src/rea.ts`): static JavaScript/Electron analysis as a runner stdio MCP server named `rea`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool JS allowlist of 274 (CLI-only `analyze`/`capabilities` are not MCP tools and are not listed), 10-min per-call timeout, `HOME=/tmp/rea-home`, no internet. Evidence ids render as a transcript badge.
-- Android (`iksnerd/adb-mcp@0.25.0`, `src/android.ts`): Gradle build/test as a runner stdio MCP server named `android`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool Gradle allowlist of the 81 tools adb-mcp advertises (device/emulator/ADB tools excluded — v1 is build-only), 10-min per-call timeout, `HOME=/tmp/android-home`, `ANDROID_HOME=/usr/lib/android-sdk` (JDK 17 + SDK pinned in the runner image), internet on for Gradle dependency downloads. Trust boundary: a Gradle build runs the project's build scripts and downloads dependencies, so only enable it for projects you trust to build.
+- Web search/fetch through the `pi-web-access` package: defined in `src/integrations/web-search.ts`, executed in the runner sandbox (not in the app container).
+- REA (`rea-agents@7.0.0`, `src/integrations/rea.ts`): static JavaScript/Electron analysis as a runner stdio MCP server named `rea`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool JS allowlist of 274 (CLI-only `analyze`/`capabilities` are not MCP tools and are not listed), 10-min per-call timeout, `HOME=/tmp/rea-home`, no internet. Evidence ids render as a transcript badge.
+- Android (`iksnerd/adb-mcp@0.25.0`, `src/integrations/android.ts`): Gradle build/test as a runner stdio MCP server named `android`. Opt-in per folder via `enabledMcp` (off by default, legacy folders off); 14-tool Gradle allowlist of the 81 tools adb-mcp advertises (device/emulator/ADB tools excluded — v1 is build-only), 10-min per-call timeout, `HOME=/tmp/android-home`, `ANDROID_HOME=/usr/lib/android-sdk` (JDK 17 + SDK pinned in the runner image), internet on for Gradle dependency downloads. Trust boundary: a Gradle build runs the project's build scripts and downloads dependencies, so only enable it for projects you trust to build.
 - MCP servers from `DATA_DIR/mcp.json`. Local programs run in the runner. Remote URLs are reached from the app.
 - Encrypted secret store with a browser panel (see [README](../README.md#encrypted-secret-store)).
 - OpenAI-compatible API for Home Assistant voice, with API keys created in the web app. Voice tool use is off by default.
@@ -217,7 +217,7 @@ Known gaps:
 
 ## Approval-gated git push
 
-Status: implemented (`src/git-push.ts`, `src/push-approval.ts`, wired in `src/harness.ts`). The app is reachable only on the LAN.
+Status: implemented (`src/git/git-push.ts`, `src/git/push-approval.ts`, wired in `src/agent/harness.ts`). The app is reachable only on the LAN.
 
 - The runner gets a `github_push` tool and never sees a credential. It runs `git bundle create` over the requested refs in
   `/workspace`, and sends the bundle to the app over the internal `tools` network.
@@ -235,7 +235,7 @@ Status: implemented (`src/git-push.ts`, `src/push-approval.ts`, wired in `src/ha
 ## Planned: moving secrets out of Docker secret files
 
 Status: the encrypted secret store and its browser panel are built. The browser-entered Anthropic key is now kept
-in the store (`LayeredCredentialStore` in `src/credentials.ts`); older plaintext keys are still read and are
+in the store (`LayeredCredentialStore` in `src/secrets/credentials.ts`); older plaintext keys are still read and are
 replaced on the next save. Not yet done:
 
 - The Docker secret stays as the fallback until the store has been verified on each host.
@@ -248,7 +248,7 @@ change is logged (name, time and outcome), never the value.
 
 ## Answer review
 
-Implemented in `src/review.ts`, with `src/keep-going-hook.ts` as the hook point.
+Implemented in `src/agent/review.ts`, with `src/agent/keep-going-hook.ts` as the hook point.
 
 - The check uses Pi Durable's `onYield` hook on the generation task. If the reviewer rejects the answer, the model
   gets the reviewer's notes and answers again.
@@ -261,8 +261,8 @@ Implemented in `src/review.ts`, with `src/keep-going-hook.ts` as the hook point.
 
 ## Per-project secret grants (user m01438) — implemented
 
-Status: implemented (`src/secret-grants.ts`; re-auth + audit enforced when grants change). The conversation-id question below is resolved: tools get the folder via `api.conversationId` (see "Decided" section).
-- Secrets stay one global list (src/secret-store.ts). "Project" means a chat folder (/workspace/<name>, src/chat-folder.ts).
+Status: implemented (`src/secrets/secret-grants.ts`; re-auth + audit enforced when grants change). The conversation-id question below is resolved: tools get the folder via `api.conversationId` (see "Decided" section).
+- Secrets stay one global list (src/secrets/secret-store.ts). "Project" means a chat folder (/workspace/<name>, src/folders/chat-folder.ts).
 - A grant is (folder, secret name). New folders get no grants. Stored in DATA_DIR/secret-grants.json as { [folder]: string[] }.
 - Changing a grant is security-relevant: it needs the same 5-minute app-token re-auth as secret edits, and it is audited (auditSecret, action "grant" / "revoke").
 - The Secrets panel gets a folder picker; the list shows each secret with a checkbox for that folder.

@@ -8,11 +8,11 @@
 // identical names. voiceFailure becomes handler-local below (it was a handleMessage-inner
 // function declaration); publicError itself stays server-local until PR2-6 moves it into
 // src/ws/router.ts. This module never imports src/server.ts.
-import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "../audio-settings.js";
+import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "../integrations/audio-settings.js";
 import { makeVoice } from "../bootstrap.js";
-import { checkProviderKeyFormat, clearProviderKey, PROVIDER_SECRET_BY_ID, setProviderKey } from "../credentials.js";
-import { auditSecret } from "../secret-store.js";
-import { MAX_AUDIO_BYTES, VoiceError } from "../voice.js";
+import { checkProviderKeyFormat, clearProviderKey, PROVIDER_SECRET_BY_ID, setProviderKey } from "../secrets/credentials.js";
+import { auditSecret } from "../secrets/secret-store.js";
+import { MAX_AUDIO_BYTES, VoiceError } from "../integrations/voice.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler, WsSession } from "./session.js";
 

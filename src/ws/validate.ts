@@ -10,8 +10,8 @@
 // and a handler semantic check gets this message instead of the handler's first
 // refusal; single-fault frames stay identical to pre-PR3-1 behavior.
 import type { ClientMessage } from "../../shared/protocol.js";
-import { checkTiming } from "../schedule.js";
-import { isThinkingLevel } from "../settings.js";
+import { checkTiming } from "../chats/schedule.js";
+import { isThinkingLevel } from "../chats/settings.js";
 
 // Returns the exact error message the handler would send for this malformed frame,
 // or null when the frame is structurally acceptable to its handler.

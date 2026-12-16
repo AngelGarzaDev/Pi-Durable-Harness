@@ -2,7 +2,7 @@
 // posts an optional closing comment before the PATCH, requires GitHub to confirm state "closed", redacts the token.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { githubClose, checkCloseInput, checkItemForClose, CLOSE_COMMENT_LIMIT, type GithubCloseOptions } from "../src/github-close.ts";
+import { githubClose, checkCloseInput, checkItemForClose, CLOSE_COMMENT_LIMIT, type GithubCloseOptions } from "../src/git/github-close.ts";
 
 const TOKEN = "ghp_closetoken1234567890";
 
