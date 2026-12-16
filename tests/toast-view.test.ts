@@ -201,3 +201,50 @@ test("PR8-3 without opts, behaviour is unchanged: the root pill itself announces
 	assert.equal(root.hidden, true);
 	assert.equal(root.textContent, "");
 });
+
+test("default timers call the globals as globals (brand-checked fakes, no injected timers)", () => {
+	const realSetTimeout = globalThis.setTimeout;
+	const realClearTimeout = globalThis.clearTimeout;
+	const calls: { id: number; cb: () => void; ms: number }[] = [];
+	const cleared: number[] = [];
+	const setReceivers: unknown[] = [];
+	const clearReceivers: unknown[] = [];
+	let nextId = 0;
+	(globalThis as any).setTimeout = function (this: unknown, cb: () => void, ms: number) {
+		setReceivers.push(this);
+		assert.equal(this, globalThis);
+		const id = ++nextId;
+		calls.push({ id, cb, ms });
+		return id;
+	};
+	(globalThis as any).clearTimeout = function (this: unknown, id: number) {
+		clearReceivers.push(this);
+		assert.equal(this, globalThis);
+		cleared.push(id);
+	};
+	try {
+		const root = { textContent: "", dataset: {} as Record<string, string>, hidden: true };
+		const view = createToastView(root, undefined);
+		view.show("Boom", "error");
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].ms, TOAST_MS.error);
+		assert.equal(root.hidden, false);
+		assert.equal(root.textContent, "Boom");
+		calls[0].cb();
+		assert.equal(root.hidden, true);
+		assert.equal(root.textContent, "");
+		view.show("Again", "error");
+		assert.equal(calls.length, 2);
+		assert.equal(calls[1].ms, TOAST_MS.error);
+		assert.equal(root.hidden, false);
+		view.hide();
+		assert.deepEqual(cleared, [calls[1].id]);
+		assert.equal(root.hidden, true);
+		assert.equal(root.textContent, "");
+		assert.ok(setReceivers.length > 0 && setReceivers.every((receiver) => receiver === globalThis));
+		assert.ok(clearReceivers.length > 0 && clearReceivers.every((receiver) => receiver === globalThis));
+	} finally {
+		(globalThis as any).setTimeout = realSetTimeout;
+		(globalThis as any).clearTimeout = realClearTimeout;
+	}
+});
