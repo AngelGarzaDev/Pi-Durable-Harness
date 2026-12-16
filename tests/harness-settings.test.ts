@@ -51,7 +51,7 @@ test("openHarness returns the bundled instances (strictEqual x5) and their updat
 	};
 	let opened: Awaited<ReturnType<typeof openHarness>> | undefined;
 	try {
-		opened = await openHarness(config, () => "", undefined, undefined, undefined, bundle);
+		opened = await openHarness({ config, folderOf: () => "", harnessSettings: bundle });
 		assert.equal(opened.reviews, bundle.reviews, "reviews is the bundled instance");
 		assert.equal(opened.thinking, bundle.thinking, "thinking is the bundled instance");
 		assert.equal(opened.keepGoing, bundle.keepGoing, "keepGoing is the bundled instance");
@@ -70,7 +70,7 @@ test("openHarness without the bundle constructs its own defined, usable instance
 	const config = makeConfig("pdw-harness-settings-default-");
 	let opened: Awaited<ReturnType<typeof openHarness>> | undefined;
 	try {
-		opened = await openHarness(config, () => "");
+		opened = await openHarness({ config, folderOf: () => "" });
 		assert.ok(opened.reviews, "reviews defined");
 		assert.ok(opened.thinking, "thinking defined");
 		assert.ok(opened.keepGoing, "keepGoing defined");

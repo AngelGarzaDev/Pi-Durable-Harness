@@ -35,10 +35,13 @@ test("F5-1: server awaits bootstrapPreHarness before openHarness, and the openHa
 	const bootAt = server.indexOf("await bootstrapPreHarness(");
 	const openAt = server.indexOf("await openHarness(");
 	assert.ok(bootAt > 0 && openAt > bootAt, "bootstrapPreHarness is awaited before openHarness runs its resume closures");
-	const argsEnd = server.indexOf("}, pre.harnessSettings);", openAt);
+	// PR5-1 flip (same strength): openHarness takes one named-options object now; the bundle terminator pin follows it.
+	const argsEnd = server.indexOf("harnessSettings: pre.harnessSettings", openAt);
 	assert.ok(argsEnd > openAt, "openHarness receives the pre.harnessSettings bundle");
 	const args = server.slice(openAt, argsEnd);
 	assert.ok(!args.includes("ctx."), "pre-harness closures capture pre only, never ctx (TDZ rule)");
+	assert.ok(!args.includes("post."), "openHarness options capture pre only, never post (TDZ rule)");
+	assert.ok(!args.includes("opened."), "openHarness options capture pre only, never opened (TDZ rule)");
 });
 
 test("F5-2: OpenedAppContext has no index signature (explicit fields only)", () => {
