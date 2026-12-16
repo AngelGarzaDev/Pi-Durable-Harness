@@ -99,13 +99,17 @@ const brandDot = document.getElementById("branddot");
 // The header status: text plus a coloured dot (data-state is read by the CSS).
 const toastView = createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") });
 function toast(text, tone) { toastView.show(text, tone); }
-// Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear).
+// Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear), except pending ("…") texts, which are tracked and cleared on a generic error while final messages persist.
+const pendingFormStatusEls = new Set();
 function formStatus(target, text, tone = "info") {
 	const el = target?.classList?.contains("form-status") ? target : target?.querySelector?.(".form-status");
 	if (!el) return;
 	el.textContent = text ?? "";
 	el.dataset.tone = normalizeMessage(text, tone)?.tone ?? "info";
+	if (typeof text === "string" && text.endsWith("…")) pendingFormStatusEls.add(el);
+	else pendingFormStatusEls.delete(el);
 }
+function clearPendingFormStatuses() { for (const el of [...pendingFormStatusEls]) formStatus(el, ""); }
 function setStatus(state, label = state === "ok" ? "connected" : state === "error" ? "error" : "connecting…") {
 	status.textContent = label;
 	status.dataset.state = statusState(state);
@@ -2067,6 +2071,7 @@ function handleMessage(e) {
 		formStatus(audioUrlMsg, msg.message, "error");
 	} else if (msg.type === "error") {
 		toast(msg.message, "error");
+		clearPendingFormStatuses();
 		// Card 2D: a failed steer-now resubmit returns the withdrawn text as restoreText — put it back
 		// in the composer above anything typed since, and focus it so the user can resend it at once.
 		if (typeof msg.restoreText === "string" && msg.restoreText) {
