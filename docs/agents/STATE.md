@@ -1,12 +1,8 @@
 # STATE
 
-## agent_a (2026-12-16) — app.js checkJs gate CLAIMED on agent/a-checkjs-gate (PLAN L56); re-probe next
+## agent_a (2026-12-16) — app.js checkJs gate IN PROGRESS on agent/a-checkjs-gate (PLAN L56)
 
-Top open PLAN item: (found while working) app.js checkJs gate — tsconfig.public-loose.json excludes public/app.js (229 strict-off errors at filing probe, local tsc 5.9.3). Plan: re-probe loose count, typed DOM accessors in state.js (JSDoc casts at const sites), inline remainder, add app.js to loose include, flip bugs-2026-12-11 exclude pin same-strength. ws-request.js stays excluded (outside item scope). Next after this: Arch E-followup (L90), Arch E-followup2 (L91). Arch F ticked [x]; its full-PR3/PR4 [~] sub-claims look stale/superseded by the lite slices — not resumed.
-In flight: background researcher mapping state.js DOM consts + app.js local const sites to element types (run-call_01a2805776d17376a57c722f9f2dfc11); probe re-run at claim: 237 loose errors, all public/app.js.
-How to run/test: `npm run typecheck && npm test` (baseline 1817 = 1761 pass / 22 known container fails / 34 skipped).
-Needs the user: nothing.
-
+CJ1 done this commit: 50 JSDoc DOM casts in public/state.js (comment-only, pageBuild L13 precedent); loose+app.js probe 237 -> 81 errors. Researcher inventory returned (background delegate; state.js types + app.js inline/local sites) — summary in NOTES CJ1 entry. NEXT: CJ2 app.js remainder to probe 0, then CJ3 remove app.js from loose exclude + flip bugs pin same-strength, reviewer on diff, PR/merge. Suite baseline 1817 = 1761 pass / 22 known container fails / 34 skipped; typecheck 0 after CJ1. Untracked probe files tsconfig.probe.json + probe-out.txt must be deleted before the CJ3 commit. Production 8787/8790 untouched.
 ## agent_b (2026-12-16) — BC audit P0+P1 MERGED PR #441 (merge 79a2e31, pinned 3dfce4a, CI green); closeout docs on agent/b-bc-p0p1-closeout
 PR #441 merged at pinned head 3dfce4a after CI test+compose-config success (first CI run caught one TS7 error at nudge.ts:191, fixed in 3dfce4a); ancestor on origin/main confirmed. Contents: Batches A–F (25725b0..c7cadc8: P0a snap+noop, P0b standing section/nudge, P1a cadence/phantom-hold/suggestion, P1b protection config + WS writer, P0c ref tags, P1e CCR elide + acp_retrieve offset paging, P1c scrub/search-summaries/valve, P1d tiers/refold) + independent-review fixes 389c4d2 (reviewer ISSUES cleared) + merge of origin/main 28c23db (PR6 rename). Tests: targeted 101/101 post-merge; full suite 1788 = 1732 pass / 22 known container fails / 34 skipped. This closeout branch ticks PLAN BC-P0a..P1e, adds the found-while-working P1b UI-fields item, NOTES merge entry. Next: merge this closeout, then idle/next PLAN item (BC-P2 defer block remains open; Arch F PR7 is agent_a's). Needs the user: redeploy production from main 79a2e31+ when ready (gets #437 aged/carve/lean + #441 P0/P1). Production 8787/8790 untouched; merging deploys nothing.
 
