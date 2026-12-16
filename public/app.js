@@ -20,6 +20,7 @@ import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./tab-view.js";
 import { statusState } from "./status-view.js";
+import { forgetDismissedFor, messageDuration, noticeAction, noticeKey } from "./message-view.js";
 import { createToastView, normalizeMessage } from "./toast-view.js";
 import { createConfirmAction } from "./confirm-view.js";
 import { ICONS } from "./icons-view.js";
@@ -388,11 +389,76 @@ const confirmAction = createConfirmAction({
 	cancel: document.getElementById("confirmcancel"),
 });
 // Notice above the transcript when the newest run ended without an answer (for example the turn limit).
-function showNotice(text) {
+// Dedupe and expiry live in message-view.js: per-view re-sends of the shown notice keep the original
+// timer, dismissed/expired FAILURE notices stay dismissed (transients just hide), and click dismisses
+// the current notice.
+let shownNoticeKey = null;
+let shownNoticeKind = null;
+let shownNoticeConversationId = null;
+const dismissedNoticeKeys = new Set();
+let noticeTimer = null;
+function showNotice(text, kind = "transient", conversationId) {
 	const el = document.getElementById("notice");
-	el.textContent = text ?? "";
-	el.hidden = !text;
+	const key = noticeKey(kind, conversationId, text);
+	const action = noticeAction(key, shownNoticeKey, dismissedNoticeKeys);
+	if (action === "clear") {
+		shownNoticeKey = null;
+		shownNoticeKind = null;
+		shownNoticeConversationId = null;
+		if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
+		el.textContent = "";
+		el.title = "";
+		el.hidden = true;
+		if (kind === "failure") forgetDismissedFor(dismissedNoticeKeys, kind, conversationId);
+		else dismissedNoticeKeys.clear();
+		return;
+	}
+	if (action === "suppress") {
+		if (shownNoticeKey && shownNoticeKind === "failure" && shownNoticeConversationId !== (conversationId ?? null)) {
+			shownNoticeKey = null;
+			shownNoticeKind = null;
+			shownNoticeConversationId = null;
+			if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
+			el.textContent = "";
+			el.title = "";
+			el.hidden = true;
+		}
+		return;
+	}
+	if (action === "keep") return;
+	if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
+	shownNoticeKey = key;
+	shownNoticeKind = kind;
+	shownNoticeConversationId = conversationId ?? null;
+	el.textContent = text;
+	el.title = "Click to dismiss";
+	el.hidden = false;
+	noticeTimer = setTimeout(() => {
+		if (shownNoticeKey === key) {
+			if (kind === "failure") dismissedNoticeKeys.add(key);
+			shownNoticeKey = null;
+			shownNoticeKind = null;
+			shownNoticeConversationId = null;
+			noticeTimer = null;
+			el.textContent = "";
+			el.title = "";
+			el.hidden = true;
+		}
+	}, messageDuration(kind));
 }
+function dismissNotice() {
+	if (!shownNoticeKey) return;
+	if (shownNoticeKind === "failure") dismissedNoticeKeys.add(shownNoticeKey);
+	shownNoticeKey = null;
+	shownNoticeKind = null;
+	shownNoticeConversationId = null;
+	if (noticeTimer !== null) { clearTimeout(noticeTimer); noticeTimer = null; }
+	const el = document.getElementById("notice");
+	el.textContent = "";
+	el.title = "";
+	el.hidden = true;
+}
+document.getElementById("notice")?.addEventListener("click", dismissNotice);
 
 // Working indicator: shown from the server's `working` label on each view (pi.live.run), with a
 // client-side elapsed stamp (Phase 4 D7): stamped only on the idle->busy edge, so label changes while
@@ -1840,7 +1906,7 @@ function handleMessage(e) {
 		if (renderMs > renderMetrics.max) renderMetrics.max = renderMs;
 		renderMetrics.lastEntries = msg.view.entries?.length ?? 0;
 		if (debugMetricsOn) updateDebugMetricsReadout();
-		showNotice(msg.notice);
+		showNotice(msg.notice, "failure", msg.conversationId);
 		showWorking(msg.working);
 		showWorkingDetail(msg.workingDetail, !!workingText(msg.working));
 		showReview(msg.review);
@@ -2088,7 +2154,7 @@ function handleMessage(e) {
 				unlockChip.setAttribute("aria-expanded", "true");
 				// The window closed (or was never open): show the lock, and say so where the user is looking.
 				setUnlockLeft(0);
-				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.");
+				if (!globalDlg.open) showNotice(msg.message + " Open Settings to unlock.", "transient");
 			}
 		}
 	} else if (msg.type === "chat-instructions") {
