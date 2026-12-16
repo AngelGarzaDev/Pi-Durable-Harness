@@ -118,21 +118,25 @@ test("adopt batch: non-array ids is one 400 failure, empty array is empty, numer
 // in deployment, so the migration alone cannot move folders there — but startup must now make ONE
 // batched runner call (via the file worker) for the whole adopt list, instead of one call per id,
 // and the runner process must no longer rename folders itself (no adoptPrivateFolder(ROOT...)).
+// F5-1 flip (agent_a-sanctioned): the adopt block moved verbatim server.ts -> src/bootstrap.ts
+// in bootstrapPreHarness; its literals are now pinned there, server.ts keeps the bootstrap call.
 test("wiring: server startup posts one batched adopt-private-all to the runner, adopted via the file worker", () => {
 	const repo = join(import.meta.dirname, "..");
 	const server = readFileSync(join(repo, "src/server.ts"), "utf8");
+	const bootstrap = readFileSync(join(repo, "src/bootstrap.ts"), "utf8");
 	const migration = readFileSync(join(repo, "src/folder-migration.ts"), "utf8");
 	const runner = readFileSync(join(repo, "runner/server.ts"), "utf8");
 	const worker = readFileSync(join(repo, "runner/file-worker.ts"), "utf8");
 	assert.match(migration, /adoptIds/);
-	assert.match(server, /folderMigration\.adoptIds/);
-	assert.match(server, /\/v1\/folder\/adopt-private-all/);
-	assert.match(server, /ids:\s*folderMigration\.adoptIds/);
-	assert.equal(server.match(/adopt-private-all/g)?.length, 1, "exactly one batched adopt fetch in src/server.ts");
-	assert.doesNotMatch(server, /for \(const id of folderMigration\.adoptIds\)/);
-	assert.doesNotMatch(server, /\/v1\/folder\/adopt-private`/);
-	assert.match(server, /AbortSignal\.timeout\(3000\)/);
-	assert.match(server, /Array\.isArray\(data\.failures\)/);
+	assert.match(server, /await bootstrapPreHarness\(config\)/);
+	assert.match(bootstrap, /folderMigration\.adoptIds/);
+	assert.match(bootstrap, /\/v1\/folder\/adopt-private-all/);
+	assert.match(bootstrap, /ids:\s*folderMigration\.adoptIds/);
+	assert.equal(bootstrap.match(/adopt-private-all/g)?.length, 1, "exactly one batched adopt fetch in src/bootstrap.ts");
+	assert.doesNotMatch(bootstrap, /for \(const id of folderMigration\.adoptIds\)/);
+	assert.doesNotMatch(bootstrap, /\/v1\/folder\/adopt-private`/);
+	assert.match(bootstrap, /AbortSignal\.timeout\(3000\)/);
+	assert.match(bootstrap, /Array\.isArray\(data\.failures\)/);
 	assert.match(runner, /\/v1\/folder\/adopt-private-all/);
 	assert.match(runner, /folderAdoptAll/);
 	assert.doesNotMatch(runner, /adoptPrivateFolder\(ROOT/);

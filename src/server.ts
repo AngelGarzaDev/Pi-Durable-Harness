@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { appendFileSync, readFileSync } from "node:fs";
 import { ConversationBusy, LiveDoc } from "@earendil-works/pi-durable";
 import { bearerKey, checkLabel, createApiKey, findApiKey, loadApiKeys, publicApiKeys, revokeApiKey } from "./api-keys.js";
+import { bootstrapPreHarness } from "./bootstrap.js";
 import { clampMaxContinues } from "./keep-going.js";
 import { createTurnLimitWatcher, latestTurnLimitCheck } from "./turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./openai-api.js";
@@ -16,25 +17,17 @@ import { AnswerSignal, checkAnswer, pendingQuestions } from "./ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./steer.js";
 import { ExplicitStopSettings } from "./explicit-stop.js";
 import { ChatModelSettings, withChatModel } from "./chat-model.js";
-import { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
-import { ReviewSettings } from "./review.js";
-import { ThinkingSettings } from "./thinking.js";
-import { KeepGoingSettings } from "./keep-going-hook.js";
-import { BillionContextSettings } from "./billion-context/settings.js";
-import { DelegateSettings } from "./delegate/settings.js";
 import { ChatStateStore } from "./chat-state.js";
-import { ConversationIndex } from "./conversation-index.js";
-import { closeSharedChatStateBackend, sharedChatStateBackend } from "./chat-state-shared.js";
-import { retireChatStateLegacy } from "./chat-state-retire.js";
+import { closeSharedChatStateBackend } from "./chat-state-shared.js";
 import { PushDecisionSignal, pendingPushes } from "./push-approval.js";
 import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./delegate/tool.js";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
-import { loadConfig, proxyClientKey, readRunnerToken } from "./config.js";
+import { loadConfig, proxyClientKey } from "./config.js";
 import { checkProviderKeyFormat, clearProviderKey, isProviderId, providerStatus, setProviderKey, PROVIDER_SECRET_BY_ID } from "./credentials.js";
-import { SESSION_COOKIE, isAuthed, readAccessToken, sessionValue, tokenMatches } from "./auth.js";
+import { SESSION_COOKIE, isAuthed, sessionValue, tokenMatches } from "./auth.js";
 import { applySettings, context, listModels, modelInfo, openHarness } from "./harness.js";
 import { RemoteExecutionEnv } from "./tools/remote-env.js";
 import { scopeFor } from "./confine.js";
@@ -45,19 +38,18 @@ import { collectPages, loadTitles, saveTitles, titleFrom, type Titles } from "./
 import { AGENTS_FILE, AGENTS_HEADER, combineInstructions, newAgentsFileText, readFolderAgents, stripLegacyBlock, workspaceLocationText } from "./agents-md.js";
 import { STAGE_ID_RE, STAGING_DIR, UPLOAD_MAX_BYTES, UPLOAD_MAX_TRIES, newStageId, sanitizeRelativePath, sanitizeUploadName, uploadLimit } from "./uploads.js";
 import { createHash, randomBytes } from "node:crypto";
-import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed, openSecretStore } from "./secret-store.js";
+import { PROVIDER_SECRET_NAMES, REAUTH_WINDOW_MS, auditSecret, isReauthed } from "./secret-store.js";
 import { loadGrants, saveGrants, withGrant } from "./secret-grants.js";
-import { effectivePushAllowed, foldersToMigrate, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
+import { effectivePushAllowed, grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllowance } from "./push-allowlist.js";
 import { GITHUB_TOKEN_SECRET } from "./git-push.js";
 import { loadHiddenChats, saveHiddenChats, nextVisibleChat } from "./hidden-chats.js";
-import { loadSubagentParents, pruneSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
-import { FOLDER_RE, WORKSPACE_ROOT, checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders, type ChatFolders } from "./chat-folder.js";
-import { migrateFolderlessChats } from "./folder-migration.js";
+import { pruneSubagentParents, recordSubagentParent, removeSubagentParents, saveSubagentParents, type SubagentParents } from "./subagent-parents.js";
+import { FOLDER_RE, WORKSPACE_ROOT, checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, saveChatFolders } from "./chat-folder.js";
 import { checkChatInstructions, loadChatInstructions, saveChatInstructions, type ChatInstructions } from "./chat-instructions.js";
 import { FolderRules, loadLegacyRules, saveLegacyRules } from "./folder-rules.js";
 import { loadFolderPins, pinnedMove, pinnedSet, saveFolderPins } from "./folder-pins.js";
 import { loadChatActivity, pruneChatActivity, removeChatActivity, saveChatActivity, stampChatActivity, type ChatActivity } from "./chat-activity.js";
-import { checkWorkspaceConfig, mcpDisabledFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "./workspace-config.js";
+import { checkWorkspaceConfig, mcpDisabledFor, resolveSettings, saveWorkspaceConfigs } from "./workspace-config.js";
 import { planFolderDelete } from "./folder-delete.js";
 import { planFolderRename } from "./folder-rename.js";
 import { readMcpConfig } from "./mcp-config.js";
@@ -76,111 +68,23 @@ import type { ClientMessage } from "../shared/protocol.js";
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 
 const config = loadConfig();
-// Fail closed at startup: the encrypted secret store is mandatory, so open/validate it before anything
-// else starts (and long before listening). A missing, unreadable, empty or non-64-hex master key throws
-// here and the process exits non-zero; openHarness opens the store again on its startup path.
-openSecretStore(config.dataDir, config.masterKeyFile);
-const accessToken = readAccessToken(config.tokenFile);
-// Chat folders and workspace configs are loaded here, before openHarness (BUG-19): the harness closures
-// passed in below (folder/scope/internet/delegate) read them, and openHarness may resume chats — which can
-// run tools — before it returns, so they must not be in the temporal dead zone at that point.
-// Arch B3b/B4c: open (and migrate) the shared chat-state backend before any settings class is
-// constructed AND before migrateFolderlessChats below (Option B ordering) — migrateChatState must
-// run before any DB write (load-bearing), folder-migration then persists its final folder map
-// through this backend, and a corrupt DB throws here so startup fails loud instead of serving
-// garbage per-chat state.
-const backend = sharedChatStateBackend(config.dataDir);
-// Phase 3 start-up migration, before the folder load below (BUG-19): every chat gets a real folder
-// (folderless chats become chat-<id>), per-chat internet overrides fold into folder settings, and legacy
-// root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
-const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir, backend });
-// Arch B6: retire legacy chat-state files once, env-gated (see below),
-// after folder-migration (which raw-reads chat-folders.json) and before the folder load.
-// Called unconditionally every boot: retire returns "off" when disabled, and the
-// resume-after-crash path (retired meta present) must run even with the flag unset.
-const result = retireChatStateLegacy(config.dataDir, backend, { enabled: process.env.PDW_RETIRE_CHAT_STATE_LEGACY === "1" });
-if (result.status !== "off") console.log(`chat-state-retire: ${result.status}`, result.reasons ?? "");
-// The app container has no workspace mount, so the migration's directory moves cannot land here in
-// deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
-// pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
-// no-op on the runner, failures are logged and retried next start, and startup never blocks beyond
-// a few short attempts.
-if (folderMigration.adoptIds.length > 0) {
-	// Batched (bug 11): ONE runner call for the whole adopt list, at most 2 attempts in total.
-	// Fail-soft by design: a 200 batch reply logs one line per failed id; a non-200 reply, a
-	// timeout, bad JSON or a missing batch shape logs a single line. Nothing here throws out of
-	// the block — startup continues and the (idempotent, no done-marker) adopt retries next start.
-	try {
-		const adoptToken = readRunnerToken(config.runnerTokenFile);
-		let adopted = false;
-		for (let attempt = 1; attempt <= 2 && !adopted; attempt++) {
-			try {
-				const r = await fetch(`${config.runnerUrl}/v1/folder/adopt-private-all`, {
-					method: "POST",
-					headers: { authorization: `Bearer ${adoptToken}`, "content-type": "application/json" },
-					body: JSON.stringify({ ids: folderMigration.adoptIds }),
-					signal: AbortSignal.timeout(3000),
-				});
-				if (!r.ok) {
-					if (attempt === 2) console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner status ${r.status}); will retry next start`);
-					continue;
-				}
-				const data = (await r.json().catch(() => null)) as { failures?: unknown; ok?: boolean; status?: unknown } | null;
-				if (!data || !Array.isArray(data.failures)) {
-					// The runner maps worker errors to an embedded {ok:false,status:500} over HTTP 200.
-					if (attempt === 2) console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner status ${data?.ok === false ? String(data.status ?? 500) : "invalid reply"}); will retry next start`);
-					continue;
-				}
-				adopted = true;
-				for (const failure of data.failures as { id?: unknown; error?: unknown }[]) {
-					console.log(`folder-adopt: chat ${String(failure?.id)} not adopted (${String(failure?.error ?? "unknown error")}); will retry next start`);
-				}
-			} catch {
-				if (attempt === 2) console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner unreachable); will retry next start`);
-			}
-		}
-	} catch {
-		console.log(`folder-adopt: ${folderMigration.adoptIds.length} folder(s) not adopted (runner unreachable); will retry next start`);
-	}
-}
-let pendingFolderNotice: string | undefined = folderMigration.notice
-	? "Folder settings changed: chats without a folder now have their own chat-<id> folder, and a chat's internet access now follows its folder's Internet setting."
-	: undefined;
-const chatFolders: ChatFolders = loadChatFolders(config.dataDir, backend);
-const workspaceConfigs: WorkspaceConfigs = loadWorkspaceConfigs(config.dataDir);
-// Per-chat internet overrides were removed by the Phase 3 migration above (folded into folder settings).
-// "Allow always" moved from per-chat to the folder level: migrate each legacy per-chat allowance
-// (push-allow.json) into its chat's effective folder setting (WorkspaceConfig.pushWithoutAsking), then clear
-// the legacy file. Runs here, before openHarness, with the folders already loaded above (effectiveFolderOf is a
-// hoisted function declaration; chats the migration assigned keep their new folder). One-time: new grants write
-// the folder setting only, and the harness still ORs any legacy entry that somehow remains (push-allowlist.ts).
-{
-	const legacy = loadAllowances(config.dataDir);
-	const folders = foldersToMigrate(legacy, (id) => effectiveFolderOf(id));
-	if (folders.length > 0) {
-		for (const folder of folders) workspaceConfigs[folder] = { ...workspaceConfigs[folder], pushWithoutAsking: true };
-		saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-		saveAllowances(config.dataDir, {});
-		console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
-	}
-}
-// Delegate child -> {role,parentId} for the child-chat banner (Card 4E). Loaded before openHarness
-// (like chatFolders, BUG-19) because the child-created closure below can run while openHarness
-// resumes chats; the role is the spawn spec's agent, recorded alongside the folder registration.
-const subagentParents: SubagentParents = loadSubagentParents(config.dataDir, backend);
-// Codemode-narrowed markers (Phase 2 guarded restore): declared BEFORE openHarness because the
-// registerChildFolder closure below can run while openHarness resumes chats (TDZ otherwise). Server-only.
-const narrowed = new CodemodeNarrowedSettings(config.dataDir, backend);
-const reviews = new ReviewSettings(config.dataDir, backend);
-const thinking = new ThinkingSettings(config.dataDir, backend);
-const keepGoing = new KeepGoingSettings(config.dataDir, backend);
-const billionContext = new BillionContextSettings(config.dataDir, backend);
-const delegates = new DelegateSettings(config.dataDir, backend);
-// Conversation index (Arch C C1): filled once at the startup-prune site below and kept
-// current at the creation seams, so chatList() never rescans the harness. Declared BEFORE
-// openHarness like the settings above, because the registerChildFolder closure can fire
-// while openHarness resumes chats (TDZ otherwise). Fill replaces its contents wholesale.
-const conversationIndex = new ConversationIndex();
+// Arch F5-1 (src/bootstrap.ts): everything the harness closures can read during resume is
+// constructed by bootstrapPreHarness before openHarness below (BUG-19). Aliases keep every
+// handler and closure below reading the same live objects (mutated in place, never reassigned).
+const pre = await bootstrapPreHarness(config);
+const accessToken = pre.accessToken;
+const backend = pre.backend;
+const chatFolders = pre.chatFolders;
+const workspaceConfigs = pre.workspaceConfigs;
+const subagentParents = pre.subagentParents;
+const narrowed = pre.narrowed;
+const reviews = pre.reviews;
+const thinking = pre.thinking;
+const keepGoing = pre.keepGoing;
+const billionContext = pre.billionContext;
+const delegates = pre.delegates;
+const conversationIndex = pre.conversationIndex;
+let pendingFolderNotice = pre.pendingFolderNotice;
 const { harness, root, models, settings: initialSettings, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = await openHarness(config, (id) => effectiveFolderOf(id), (id) => scopeFor(effectiveFolderOf(id), workspaceConfigs[effectiveFolderOf(id)]?.scope === "workspace", internetFor(id)), (id) => internetOn(effectiveFolderOf(id)), (childId, parentId, agent) => {
 		// D4: a delegate child runs in its parent chat's folder (recorded by conversation id). The child's
 		// effective folder is the parent's real folder (shared with the child, which is exactly where the
@@ -200,7 +104,7 @@ const { harness, root, models, settings: initialSettings, delegateCounts, contex
 		// A delegate child of a codemode-narrowed parent starts narrowed too (it inherits the parent's
 		// agent, modelTools array included, so the guarded restore must fire for it as well).
 		if (narrowed.isNarrowed(parentId)) narrowed.set(childId);
-	}, { reviews, thinking, keepGoing, billionContext, delegates });
+	}, pre.harnessSettings);
 // Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
 // admission). Server-only — the harness never reads them; backed by the shared chat-state backend.
 const explicitStops = new ExplicitStopSettings(config.dataDir, backend);

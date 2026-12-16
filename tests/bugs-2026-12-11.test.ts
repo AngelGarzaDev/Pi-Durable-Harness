@@ -15,6 +15,7 @@ import { SecretStore, secretsFile } from "../src/secret-store.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const server = read("../src/server.ts");
+const bootstrap = read("../src/bootstrap.ts");
 const voiceChatsSrc = read("../src/voice-chats.ts");
 const harness = read("../src/harness.ts");
 const config = read("../src/config.ts");
@@ -89,22 +90,33 @@ test("BUG-14: voice chats load through a guarded loader, not a bare parse at sta
 });
 
 test("Arch B4c/B6b ordering: backend < migrateFolderlessChats < retire < chatFolders < openHarness", () => {
-	const backendAt = server.indexOf("sharedChatStateBackend(config.dataDir)");
-	const migrateAt = server.indexOf("migrateFolderlessChats(");
-	const retireAt = server.indexOf("retireChatStateLegacy(config.dataDir");
-	const foldersAt = server.indexOf("const chatFolders");
+	// F5-1 flip: the stages moved verbatim to bootstrapPreHarness (src/bootstrap.ts), so the
+	// indexOf targets read bootstrap.ts; the ordering invariants are unchanged. The final leg
+	// (chatFolders before openHarness) becomes a server call-site order assertion.
+	const backendAt = bootstrap.indexOf("sharedChatStateBackend(config.dataDir)");
+	const migrateAt = bootstrap.indexOf("migrateFolderlessChats(");
+	const retireAt = bootstrap.indexOf("retireChatStateLegacy(config.dataDir");
+	const foldersAt = bootstrap.indexOf("const chatFolders");
+	const bootAt = server.indexOf("await bootstrapPreHarness(");
 	const openAt = server.indexOf("await openHarness(");
 	assert.ok(backendAt > 0 && migrateAt > backendAt, "backend is opened+migrated before folder-migration runs (Option B)");
 	assert.ok(retireAt > migrateAt && foldersAt > retireAt, "B6b: retirement runs only after folder-migration consumed raw candidates, before chatFolders load");
-	assert.ok(foldersAt > migrateAt && openAt > foldersAt, "chatFolders load after migration but before openHarness (BUG-19)");
+	assert.ok(foldersAt > migrateAt, "chatFolders load after migration inside bootstrapPreHarness (BUG-19)");
+	assert.ok(bootAt > 0 && openAt > bootAt, "server awaits bootstrapPreHarness before openHarness, so the chatFolders load precedes it (BUG-19)");
 });
 
 test("BUG-19: chatFolders and workspaceConfigs are loaded before openHarness runs", () => {
+	// F5-1 flip: the loads moved to bootstrapPreHarness (src/bootstrap.ts); server aliases bind
+	// them from pre immediately after the awaited bootstrap call and before openHarness, so the
+	// invariant (constructed before resume closures can run) is unchanged.
 	const openAt = server.indexOf("await openHarness(");
-	assert.ok(openAt > 0);
+	const bootAt = server.indexOf("await bootstrapPreHarness(");
+	assert.ok(openAt > 0 && bootAt > 0 && bootAt < openAt, "bootstrapPreHarness is awaited before openHarness runs");
 	for (const decl of ["const chatFolders", "const workspaceConfigs"]) {
-		const at = server.indexOf(decl);
-		assert.ok(at > 0 && at < openAt, `${decl} must be declared before openHarness closures can run`);
+		const at = bootstrap.indexOf(decl);
+		assert.ok(at > 0, `${decl} must be constructed inside bootstrapPreHarness`);
+		const aliasAt = server.indexOf(`${decl} = pre.`);
+		assert.ok(aliasAt > bootAt && aliasAt < openAt, `${decl} alias must be bound before openHarness closures can run`);
 	}
 });
 
