@@ -4,6 +4,7 @@ import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
 import { noGrantMessage } from "./secret-grants.js";
+import { GithubClient } from "./github-client.js";
 
 export const GITHUB_READ_TOOL = "github_read";
 export const GITHUB_READ_LIMIT = 20000;
@@ -42,10 +43,8 @@ export async function githubRead(opts: GithubReadOptions, conversationId: string
 	if (!repo) return fail("The Git remote must be a https://github.com/owner/repo address. Set it in Git remote.");
 	const checked = checkReadPath(path);
 	if (!checked.ok) return fail(checked.error);
-	const res = await (opts.fetchImpl ?? fetch)(`https://api.github.com/repos/${repo.owner}/${repo.repo}/${checked.path}`, {
-		headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "pi-durable-web" },
-		redirect: "error",
-	});
+	const client = new GithubClient({ getToken: () => token, fetchImpl: opts.fetchImpl });
+	const res = await client.request(`/repos/${repo.owner}/${repo.repo}/${checked.path}`);
 	let body = (await res.text()).split(token).join("[redacted]");
 	if (!res.ok) return fail(`GitHub returned ${res.status}: ${body.slice(0, 300)}`);
 	if (body.length > GITHUB_READ_LIMIT) body = `${body.slice(0, GITHUB_READ_LIMIT)}\n[truncated at ${GITHUB_READ_LIMIT} characters]`;

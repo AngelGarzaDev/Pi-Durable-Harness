@@ -6,6 +6,7 @@ import { obj, opt, str } from "@earendil-works/pi-schema";
 import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
 import { parseGithubRepo } from "./github-read.js";
 import { noGrantMessage } from "./secret-grants.js";
+import { GithubClient } from "./github-client.js";
 import { AGENT_BRANCH } from "../shared/git-branch.js";
 
 export const GITHUB_OPEN_TOOL = "github_open";
@@ -45,15 +46,13 @@ export async function githubOpen(opts: GithubOpenOptions, conversationId: string
 	if (!repo) return fail("The Git remote must be a https://github.com/owner/repo address. Set it in Git remote.");
 	const problem = checkOpenInput(input);
 	if (problem) return fail(problem);
-	const base = `https://api.github.com/repos/${repo.owner}/${repo.repo}`;
+	const client = new GithubClient({ getToken: () => token, fetchImpl: opts.fetchImpl });
 	const payload = input.kind === "issue"
 		? { path: "/issues", json: { title: input.title, body: input.body ?? "" } }
 		: { path: "/pulls", json: { title: input.title, body: input.body ?? "", head: input.head, base: "main" } };
-	const res = await (opts.fetchImpl ?? fetch)(base + payload.path, {
+	const res = await client.request(`/repos/${repo.owner}/${repo.repo}${payload.path}`, {
 		method: "POST",
-		headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "pi-durable-web" },
 		body: JSON.stringify(payload.json),
-		redirect: "error",
 	});
 	const text = (await res.text()).split(token).join("[redacted]");
 	if (!res.ok) return fail(`GitHub returned ${res.status}: ${text.slice(0, 300)}`);

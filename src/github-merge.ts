@@ -8,6 +8,7 @@ import { obj, str } from "@earendil-works/pi-schema";
 import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
 import { parseGithubRepo } from "./github-read.js";
 import { noGrantMessage } from "./secret-grants.js";
+import { GithubClient } from "./github-client.js";
 import { AGENT_BRANCH } from "../shared/git-branch.js";
 
 export const GITHUB_MERGE_TOOL = "github_merge";
@@ -95,12 +96,11 @@ export async function githubMerge(opts: GithubMergeOptions, conversationId: stri
 	if (number === undefined) return fail("number must be a positive pull request number.");
 	const expectedSha = parseExpectedSha(input.sha);
 	if (!expectedSha) return fail("sha must be the 40-character head commit sha you checked with the pull request.");
-	const base = `https://api.github.com/repos/${repo.owner}/${repo.repo}`;
-	const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "pi-durable-web" };
-	const doFetch = opts.fetchImpl ?? fetch;
+	const client = new GithubClient({ getToken: () => token, fetchImpl: opts.fetchImpl });
+	const base = `/repos/${repo.owner}/${repo.repo}`;
 
 	try {
-		const got = await doFetch(`${base}/pulls/${number}`, { method: "GET", headers, redirect: "error" });
+		const got = await client.request(`${base}/pulls/${number}`, { method: "GET" });
 		const getText = (await got.text()).split(token).join("[redacted]");
 		if (!got.ok) return fail(`GitHub returned ${got.status}: ${getText.slice(0, 300)}`);
 		let pull: Record<string, unknown>;
@@ -114,11 +114,9 @@ export async function githubMerge(opts: GithubMergeOptions, conversationId: stri
 		const title = typeof pull.title === "string" ? pull.title : "";
 
 		// Pinned to the head commit that was checked: a branch that moved in the meantime is not merged.
-		const res = await doFetch(`${base}/pulls/${number}/merge`, {
+		const res = await client.request(`${base}/pulls/${number}/merge`, {
 			method: "PUT",
-			headers: { ...headers, "content-type": "application/json" },
 			body: JSON.stringify({ merge_method: "merge", sha: expectedSha, commit_title: commitTitle(number, title) }),
-			redirect: "error",
 		});
 		const text = (await res.text()).split(token).join("[redacted]");
 		if (!res.ok) return fail(`GitHub returned ${res.status}: ${text.slice(0, 300)}`);
