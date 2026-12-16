@@ -1,4 +1,4 @@
-// Needs-you dock + composer quick chips (Phase 3, Card 3B part 1): static pins on the page shell,
+// Needs-you dock (Phase 3, Card 3B part 1): static pins on the page shell,
 // the column CSS, and the client wiring. Behaviour of the pure helpers lives in dock-view.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -31,7 +31,8 @@ test("the column width rides on the dock, not on the strips it wraps", () => {
 	assert.ok(!css.includes("#questions, #queued, #subagents"), "the old strip selector is gone");
 	assert.match(css, /\.dock-head \{/, "dock heading style exists");
 	assert.match(css, /#pushes:empty/, "an empty pushes strip takes no space");
-	assert.match(css, /\.chip\[aria-pressed="true"\] \{/, "a pressed chip has an accent state");
+	assert.doesNotMatch(css, /\.chip\[aria-pressed="true"\]/, "no pressed-chip rule remains");
+	assert.ok(!css.includes(".chips"), "no .chips rules remain");
 });
 
 test("renderPushes renders into #pushes, never into #questions", () => {
@@ -110,13 +111,22 @@ test("the composer Send button becomes Queue while busy", () => {
 	assert.match(css, /#sendlabel \{ display: none; \}/, "the label is hidden on the idle round button");
 });
 
-test("quick chips toggle their Chat options checkboxes and sync aria-pressed in the show functions", () => {
-	assert.ok(app.includes("reviewChip.onclick = () => reviewBox.click();"), "the Review chip clicks #review");
-	assert.ok(app.includes("keepGoingChip.onclick = () => keepBox.click();"), "the Keep going chip clicks #keepgoing");
-	assert.ok(app.includes("delegatesChip.onclick = () => delegatesBox.click();"), "the Delegates chip clicks #delegates");
-	assert.ok(segment("function showReview(r)", "// Chat options popover").includes('reviewChip.setAttribute("aria-pressed", String(reviewBox.checked))'), "showReview syncs the Review chip");
-	assert.ok(segment("function showKeepGoing(k)", "// Internet is folder-level").includes('keepGoingChip.setAttribute("aria-pressed", String(keepBox.checked))'), "showKeepGoing syncs the Keep going chip");
-	assert.ok(segment("function showDelegates(on)", "function showKeepGoing").includes('delegatesChip.setAttribute("aria-pressed", String(delegatesBox.checked))'), "showDelegates syncs the Delegates chip");
+test("composer quick chips are gone; the panel switches still sync and send", () => {
+	assert.ok(!app.includes("reviewChip"), "no reviewChip wiring remains");
+	assert.ok(!app.includes("keepGoingChip"), "no keepGoingChip wiring remains");
+	assert.ok(!app.includes("delegatesChip"), "no delegatesChip wiring remains");
+	const review = segment("function showReview(r)", "// Chat options popover");
+	assert.ok(review.includes("reviewBox.checked = !!r?.on;"), "showReview still assigns #review");
+	assert.ok(review.includes("reviewerSelect.value ="), "showReview still assigns the reviewer select");
+	const keepGoing = segment("function showKeepGoing(k)", "// Internet is folder-level");
+	assert.ok(keepGoing.includes("keepBox.checked = !!k?.on;"), "showKeepGoing still assigns #keepgoing");
+	assert.ok(keepGoing.includes("keepMax.value = String(k?.maxContinues ?? 1);"), "showKeepGoing still assigns the cap select");
+	assert.ok(segment("function showDelegates(on)", "function showKeepGoing").includes("delegatesBox.checked = on !== false;"), "showDelegates still assigns #delegates");
+	assert.ok(app.includes('reviewBox.onchange = () => ws.send(JSON.stringify({ type: "review", on: reviewBox.checked }));'), "#review onchange still sends review");
+	assert.ok(app.includes('ws.send(JSON.stringify({ type: "review", reviewerModel: modelId, reviewerProvider: provider }));'), "reviewer onchange still sends review");
+	assert.ok(app.includes('keepBox.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", on: keepBox.checked }));'), "#keepgoing onchange still sends keepgoing");
+	assert.ok(app.includes('keepMax.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", maxContinues: Number(keepMax.value) }));'), "#keepmax onchange still sends keepgoing");
+	assert.ok(app.includes('delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));'), "#delegates onchange still sends delegates");
 });
 
 test("PR3-1: dock roots and buttons carry the additive card/btn parts", () => {

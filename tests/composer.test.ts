@@ -54,7 +54,7 @@ test("Attach is one button with a Files/Folder menu", () => {
 
 test("per-chat settings live in the chat panel, not under the box", () => {
 	// Conversation mode replaced the #readaloud checkbox: #convo is a composer-bar toggle now (see above).
-	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "billioncontext", "keepgoing", "keepmax"])
+	for (const id of ["review", "reviewer", "chatmodel", "thinkingchat", "billioncontext", "keepgoing", "keepmax", "delegates"])
 		assert.ok(options.includes(`id="${id}"`), `#${id} is in the chat panel`);
 	assert.ok(!options.includes('id="readaloud"'), "#readaloud is gone from the chat panel (replaced by #convo in the composer bar)");
 	assert.ok(bar.includes('id="convo"'), "#convo exists in the composer bar");
@@ -74,15 +74,16 @@ test("the needs-you strips sit in the dock above the composer, with notice and w
 	assert.ok(html.indexOf('id="notice"') < dockStart && html.indexOf('id="working"') < dockStart, "notice and working sit above the dock");
 });
 
-test("quick chips sit in the composer bar between the text box and its tools", () => {
-	for (const [id, label] of [["chip-review", "Review"], ["chip-keepgoing", "Keep going"], ["chip-delegates", "Delegates"]] as const) {
-		assert.ok(bar.includes(`id="${id}"`), `#${id} is in the bar`);
-		assert.ok(bar.includes(`>${label}</button>`), `#${id} is labelled ${label}`);
-		assert.ok(bar.includes(`id="${id}" class="chip" aria-pressed="false"`), `#${id} starts unpressed`);
+test("composer quick chips are gone; the text box still sits before its tools", () => {
+	for (const id of ["chip-review", "chip-keepgoing", "chip-delegates"]) {
+		assert.ok(!bar.includes(`id="${id}"`), `#${id} is not in the bar`);
+		assert.ok(!html.includes(`id="${id}"`), `#${id} is not in the page`);
 	}
-	const order = ['id="msg"', 'id="chip-review"', 'id="chip-keepgoing"', 'id="chip-delegates"', 'class="bar-tools"'].map((s) => bar.indexOf(s));
-	assert.ok(order.every((n) => n >= 0), "text box, chips and tools are all in the bar");
-	assert.deepEqual([...order].sort((a, b) => a - b), order, "chips sit after the text box and before the bar tools");
+	assert.ok(!bar.includes('class="chips"'), "no .chips row remains in the bar");
+	assert.ok(!html.includes('class="chips"'), "no .chips row remains in the page");
+	const order = ['id="msg"', 'class="bar-tools"'].map((s) => bar.indexOf(s));
+	assert.ok(order.every((n) => n >= 0), "text box and tools are all in the bar");
+	assert.deepEqual([...order].sort((a, b) => a - b), order, "the text box still sits before the bar tools");
 });
 
 test("the Compact and New context buttons are gone, and the token metrics sit at the right", () => {

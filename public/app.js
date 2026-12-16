@@ -3295,9 +3295,6 @@ document.getElementById("logout").onclick = async () => {
 document.getElementById("stop").onclick = () => ws.send(JSON.stringify({ type: "abort" }));
 // Per-chat answer review: the checkbox turns it on, the dropdown picks the reviewer model ("" = the chat's model).
 const reviewBox = document.getElementById("review");
-// Composer quick chip (Phase 3): toggles the Chat options checkbox; aria-pressed is synced in showReview.
-const reviewChip = document.getElementById("chip-review");
-reviewChip.onclick = () => reviewBox.click();
 const reviewerSelect = document.getElementById("reviewer");
 const chatModelSelect = document.getElementById("chatmodel");
 let lastChatModel = null;
@@ -3352,8 +3349,6 @@ reviewerSelect.onchange = () => {
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
 const keepBox = document.getElementById("keepgoing");
-const keepGoingChip = document.getElementById("chip-keepgoing");
-keepGoingChip.onclick = () => keepBox.click();
 const keepMax = document.getElementById("keepmax");
 keepBox.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", on: keepBox.checked }));
 keepMax.onchange = () => ws.send(JSON.stringify({ type: "keepgoing", maxContinues: Number(keepMax.value) }));
@@ -3365,16 +3360,12 @@ function showBillionContext(on) {
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
 const delegatesBox = document.getElementById("delegates");
-const delegatesChip = document.getElementById("chip-delegates");
-delegatesChip.onclick = () => delegatesBox.click();
 delegatesBox.onchange = () => ws.send(JSON.stringify({ type: "delegates", on: delegatesBox.checked }));
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
-	delegatesChip.setAttribute("aria-pressed", String(delegatesBox.checked));
 }
 function showKeepGoing(k) {
 	keepBox.checked = !!k?.on;
-	keepGoingChip.setAttribute("aria-pressed", String(keepBox.checked));
 	keepMax.value = String(k?.maxContinues ?? 1);
 }
 // Internet is folder-level only, set in Settings, in the Folders section (Scope: folder vs whole workspace; Internet: folder-level, and the browser tool follows it). There is no per-chat internet override.
@@ -3405,7 +3396,6 @@ chatModelSelect.onchange = () => {
 };
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
-	reviewChip.setAttribute("aria-pressed", String(reviewBox.checked));
 	reviewerSelect.value = r?.reviewerModel ? `${r.reviewerProvider ?? "anthropic"}:${r.reviewerModel}` : "";
 }
 // Chat options popover replaced by the chat panel drawer: a click outside the panel closes it
