@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ViewMessage } from "../shared/protocol.js";
 import { createViewPatchState, diffView, VIEW_PATCH_SETTINGS_FIELDS } from "../src/ws/view-patch.js";
+import { createViewPatchStore } from "../public/view-patch.js";
 
 // Arch E1 server diff builder (src/ws/view-patch.ts), pure: no socket, no server boot.
 // Entry fixture follows the Arch D shape (ids m00000…, ~200-char text, NOTES 2026-12-15).
@@ -183,6 +184,27 @@ test("seq mints monotonically across a full -> patch -> patch chain", () => {
 	if (diff.kind !== "patch") return;
 	assert.equal(diff.patch.seq, 3);
 	assert.equal(diff.patch.baseSeq, 2);
+});
+
+// Arch E3 roundtrip: builder patches fed into the client store (append, then drop-front
+// splice) reconstruct exactly the entries a fresh full view carries — the reconnect
+// equality property at the seam where server and client meet.
+test("builder patch chain feeds the client store to the same entries as a fresh full view", () => {
+	const store = createViewPatchStore();
+	let diff = diffView(createViewPatchState(), fullView(makeEntries(0, 10)));
+	assert.equal(diff.kind, "full");
+	if (diff.kind !== "full") return;
+	store.applyFull(7, diff.seq, makeEntries(0, 10));
+	diff = diffView(diff.state, fullView(makeEntries(0, 12)));
+	assert.equal(diff.kind, "patch");
+	if (diff.kind !== "patch") return;
+	assert.equal(store.applyPatch(diff.patch).gap, undefined);
+	diff = diffView(diff.state, fullView(makeEntries(5, 15)));
+	assert.equal(diff.kind, "patch");
+	if (diff.kind !== "patch") return;
+	assert.equal(store.applyPatch(diff.patch).gap, undefined);
+	assert.deepEqual(store.entries(), makeEntries(5, 15));
+	assert.equal(store.seq, 3);
 });
 
 // Arch E acceptance, unit level: patch bytes for one appended entry must not grow
