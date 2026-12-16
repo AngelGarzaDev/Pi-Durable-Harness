@@ -35,7 +35,7 @@ export async function allEntriesVia(api: HookApi, context: Context): Promise<Ent
 
 /** The ref note, so the model knows which refs compress and decompress accept. */
 export function refNoteText(validRange: string): string {
-	return `Valid refs in this chat: ${validRange}. Use only these refs with compress, decompress and acp_retrieve.`;
+	return `Valid refs in this chat: ${validRange}. Use only these refs with compress, decompress and acp_retrieve (a compress end ref past the newest snaps to it).`;
 }
 
 export const GENTLE_AT = 0.8;
@@ -258,7 +258,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 					foldOrNudge = true;
 					const list = formatFoldList(folds);
 					parts.push(
-						`Folded ranges in this context: ${list}. If the user asks for the exact earlier wording, or you need a folded detail, call decompress with ref set to the first ref of that range before answering.`,
+						`Folded ranges in this context: ${list}. If the user asks for the exact earlier wording, or you need a folded detail, call acp_retrieve for one entry or decompress with ref set to the first ref of that range before answering.`,
 					);
 				}
 				const rules = rulesState(entries).rules;

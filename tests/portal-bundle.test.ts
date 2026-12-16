@@ -27,8 +27,8 @@ test("checkRemoteSource: both halves, a portal host name, an absolute path", () 
 	assert.deepEqual(checkRemoteSource("truenas", "/srv/work"), { ok: true, source: { host: "truenas", path: "/srv/work" } });
 	assert.equal(checkRemoteSource("htpc-1", "~/work").ok, true);
 	assert.equal(checkRemoteSource("", "/srv/work").ok, false);
-	assert.match(String((checkRemoteSource("", "/srv/work") as { error: string }).error), /without remotePath/);
-	assert.match(String((checkRemoteSource("truenas", "") as { error: string }).error), /without host/);
+	assert.match(String((checkRemoteSource("", "/srv/work") as { error: string }).error), /remotePath was given without host/);
+	assert.match(String((checkRemoteSource("truenas", "") as { error: string }).error), /host was given without remotePath/);
 	assert.equal(checkRemoteSource("TrueNAS", "/srv/work").ok, false, "uppercase is not a portal host name");
 	assert.equal(checkRemoteSource("../evil", "/srv/work").ok, false);
 	assert.equal(checkRemoteSource("-oProxyCommand=x", "/srv/work").ok, false);

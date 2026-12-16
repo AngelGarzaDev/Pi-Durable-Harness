@@ -408,7 +408,7 @@ test("faux: a mixed noop+error compress batch still errors (review fix)", async 
 	const t = await h.transcript();
 	assert.ok(t.includes("out of range"), "the bogus block is reported");
 	assert.ok(t.includes("Nothing folded."), "mixed batch folds nothing");
-	assert.ok(!t.includes("no-op success"), "a real error in the batch is not masked as no-op success");
+	assert.ok(!t.includes("Nothing new folded (no-op success)"), "a real error in the batch is not masked as no-op success (receipt phrase, not the description's) ");
 });
 
 test("faux: a failed compress exchange can be folded by a later compress", async () => {

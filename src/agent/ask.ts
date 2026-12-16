@@ -33,7 +33,8 @@ export const askTool = defineTool<typeof AskParameters, AskDetails, AskCheckpoin
 	name: ASK_TOOL,
 	description:
 		"Ask the user a question and wait for the answer. Use it when you need a decision or a fact only the user knows. " +
-		"Optional options are shown as buttons; the user can also type their own answer. Do not guess while waiting.",
+		"Optional options are shown as buttons; the user can also type their own answer. Do not guess while waiting. " +
+		"Waits up to 24 hours, then returns an error (there is no separate decline result). Question 1–1000 chars; at most 6 options of 1–200 chars each; the answer is trimmed and must be 1–2000 chars. Model-only: scripts cannot call it.",
 	parameters: AskParameters,
 	// Phase 2 codemode: parked tools are model-only, so scripts cannot reach them (a nested parked
 	// slot would be invisible to the top-level question cards in pendingQuestions below).

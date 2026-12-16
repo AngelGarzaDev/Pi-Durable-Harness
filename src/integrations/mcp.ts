@@ -207,7 +207,7 @@ export class McpManager {
 			status.error = `Host name is too long for a model tool name (max ${max} characters).`;
 			return;
 		}
-		const description = `Run a shell command on the remote host "${host}" over SSH.`;
+		const description = `Run a shell command on the remote host "${host}" over SSH. Output may be truncated; the result reports the exit code or timeout.`;
 		const tool = { name: "remote_exec", description, inputSchema } as unknown as Tool;
 		const def = defineTool({
 			name: toolName,

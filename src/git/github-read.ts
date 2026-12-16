@@ -55,7 +55,7 @@ export function githubReadExtension(opts: GithubReadOptions) {
 	const tool = defineTool({
 		name: GITHUB_READ_TOOL,
 		description:
-			"Read the GitHub repository in the Git remote setting (read only). path is one of: issues?state=open, pulls/12, contents/README.md, commits, branches, releases. " +
+			"Read the GitHub repository in the Git remote setting (read only). path must start with one of issues, pulls, contents, commits, branches or releases, followed by any subpath/query using only letters, digits and _.-/?=&,+ (no ..), max 300 chars (e.g. issues?state=open, pulls/12, contents/README.md). Replies are truncated at 20,000 chars. " +
 			"Needs a grant for the GitHub token in this folder; without one it says so.",
 		parameters: obj({ path: str({ minLength: 1, maxLength: 300 }) }),
 		replay: "safe",

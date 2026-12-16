@@ -125,7 +125,7 @@ export function githubCloseExtension(opts: GithubCloseOptions) {
 		name: GITHUB_CLOSE_TOOL,
 		description:
 			"Close an issue or a pull request in the GitHub repository in the Git remote setting. kind is issue or pull, and number is the item number. " +
-			"An optional comment is posted first, so a stale item can say why it is closing (for example, superseded by another pull request). " +
+			"A non-blank optional comment is posted first, so a stale item can say why it is closing (for example, superseded by another pull request); if GitHub refuses that comment nothing is closed, and a whitespace-only comment is ignored. " +
 			"Refuses items that are not open (already closed, or a pull request that already merged) and an issue-kind call on a pull request number. " +
 			"Closing never merges and never deletes the head branch. Needs a grant for the GitHub token in this folder; without one it says so.",
 		parameters: obj({

@@ -593,7 +593,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 
 	const waitTool = defineTool({
 		name: DELEGATE_WAIT_TOOL_NAME,
-		description: "Block until a background delegate run finishes and return its answer (the same capped answer the reporter posts back into this chat). Pass the runId from the background delegate call's result, or the child conversationId. Parks until the run ends or its deadline passes.",
+		description: "Block until a background delegate run ends or its deadline passes. If done, return its capped answer (the same capped answer the reporter posts back into this chat); if cancelled, timed out, or otherwise not done, return an error naming the status/reason and child chat. Pass exactly one of the runId from the background delegate call's result or the child conversationId. Parks until the run ends or its deadline passes.",
 		parameters: obj(runParams),
 		callers: ["model"],
 		replay: "safe",
@@ -621,7 +621,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 
 	const cancelTool = defineTool({
 		name: DELEGATE_CANCEL_TOOL_NAME,
-		description: "Stop a background delegate run: signals its anchor, which aborts the subagent; the run then reports as cancelled (delegate_wait returns once it has ended). Pass the runId from the background delegate call's result, or the child conversationId.",
+		description: "Request cancellation of a background delegate run by signalling its anchor, which aborts the subagent. The run reports as cancelled once the child settles or reaches its deadline; delegate_wait returns at that point, or at the deadline with timeout if the child has not settled. Pass exactly one of the runId from the background delegate call's result or the child conversationId.",
 		parameters: obj(runParams),
 		callers: ["model"],
 		replay: "safe",
