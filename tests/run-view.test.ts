@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyTool, diffCounts, formatDuration, formatRunSummary, pairSteps, summarizeRun, tailLines, targetOf } from "../public/run-view.js";
+import { classifyTool, diffCounts, formatDuration, formatRunSummary, pairSteps, summarizeRun, tailLines, targetOf } from "../public/views/run-view.js";
 
 test("classifyTool maps tool names to tallies and everything else to other", () => {
 	assert.equal(classifyTool("read"), "read");

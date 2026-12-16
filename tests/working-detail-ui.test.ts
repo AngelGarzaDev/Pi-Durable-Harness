@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { workingDetailText } from "../public/working-view.js";
+import { workingDetailText } from "../public/views/working-view.js";
 
 test("workingDetailText gives null for missing or unusable detail", () => {
 	assert.equal(workingDetailText(null), null);
@@ -31,7 +31,7 @@ test("workingDetailText appends the truncated suffix only when truncated is true
 
 test("working-view.js stays free of browser globals", () => {
 	const dir = join(import.meta.dirname, "..", "public");
-	const source = readFileSync(join(dir, "working-view.js"), "utf8");
+	const source = readFileSync(join(dir, "views", "working-view.js"), "utf8"); // PR7-2 flip: view modules in public/views/
 	assert.equal(source.includes("document"), false);
 	assert.equal(source.includes("window"), false);
 });
@@ -73,7 +73,7 @@ test("app.js wires the working detail into the view branch without touching the 
 	const detailAt = appJs.indexOf("showWorkingDetail(msg.workingDetail, !!workingText(msg.working));");
 	assert.ok(showAt >= 0, "showWorking call present");
 	assert.ok(detailAt > showAt, "showWorkingDetail follows showWorking");
-	assert.ok(appJs.includes("if (msg.conversationId !== viewConvId) { viewConvId = msg.conversationId; resetWorkingTimer(); }"), "pinned chat-switch line unchanged");
+	assert.ok(appJs.includes("if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }"), "pinned chat-switch line unchanged");
 });
 
 test("app.css styles the working detail panel in the base rules and the last phone block", () => {

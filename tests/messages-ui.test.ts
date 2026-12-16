@@ -10,6 +10,8 @@ const root = join(import.meta.dirname, "..");
 const html = readFileSync(join(root, "public/index.html"), "utf8");
 const css = readFileSync(join(root, "public/app.css"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
+const stateJs = readFileSync(join(root, "public/state.js"), "utf8");
+const apiJs = readFileSync(join(root, "public/api.js"), "utf8");
 
 const IDS = [
 	"newmsg", "unlockmsg", "settings-msg", "audiomsg2", "voicemsg", "keymsg", "gitremotemsg",
@@ -55,9 +57,19 @@ test("the generic error handler no longer sprays its message into every form", (
 
 // PR1-3: the styled confirm dialog replaces every native dialog; no browser module may call one.
 test("no public/*.js file calls a native confirm or prompt dialog", () => {
-	// Scope: top-level public/*.js only (vendor/ bundles are third-party and out of scope).
+	// Scope: public/*.js recursively (PR7-2 views/ included; vendor/ bundles are third-party and out of scope).
 	const dir = join(root, "public");
-	for (const name of readdirSync(dir).filter((n) => n.endsWith(".js")).sort()) {
+	const names: string[] = [];
+	const collect = (d: string, prefix = ""): void => {
+		for (const e of readdirSync(d, { withFileTypes: true })) {
+			if (prefix === "" && e.name === "vendor") continue;
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			if (e.isDirectory()) collect(join(d, e.name), rel);
+			else if (e.isFile() && e.name.endsWith(".js")) names.push(rel);
+		}
+	};
+	collect(dir);
+	for (const name of names.sort()) {
 		const lines = readFileSync(join(dir, name), "utf8").split("\n");
 		lines.forEach((line, i) => {
 			assert.doesNotMatch(line, /\bconfirm\(|\bprompt\(/, `${name}:${i + 1}: native dialog call: ${line.trim()}`);
@@ -74,7 +86,8 @@ test("app.js writes the 17 spans only through formStatus", () => {
 });
 
 test("pending form-status texts are tracked and cleared on a generic error", () => {
-	assert.ok(js.includes("const pendingFormStatusEls = new Set();"), "pending form-status spans are tracked in a Set");
+	// PR7-3 flip: the Set declaration moved app.js -> state.js.
+	assert.ok(stateJs.includes("const pendingFormStatusEls = new Set();"), "pending form-status spans are tracked in a Set (state.js)");
 	const formStatusStart = js.indexOf('function formStatus(target, text, tone = "info")');
 	const clearStart = js.indexOf("function clearPendingFormStatuses()");
 	assert.ok(formStatusStart >= 0 && clearStart > formStatusStart, "formStatus is defined before clearPendingFormStatuses");
@@ -91,11 +104,12 @@ test("pending form-status texts are tracked and cleared on a generic error", () 
 });
 
 test("every client request goes through sendMsg, which stamps the requestId", () => {
-	assert.ok(js.includes("function sendMsg(obj) {"), "sendMsg is defined");
-	assert.equal([...js.matchAll(/ws\.send\(JSON\.stringify\(/g)].length, 1, "the only raw ws.send(JSON.stringify(...)) is inside sendMsg");
-	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg sends the stamped object");
+		// PR7-4 flip (same-strength): socket layer moved app.js -> api.js; assert reads api.js text.
+	assert.ok(apiJs.includes("function sendMsg(obj) {"), "sendMsg is defined (api.js)");
+	assert.equal([...apiJs.matchAll(/ws\.send\(JSON\.stringify\(/g)].length, 1, "the only raw ws.send(JSON.stringify(...)) is inside sendMsg (api.js)");
+	assert.ok(apiJs.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg sends the stamped object (api.js)");
 	assert.ok(!js.includes('ws.send(JSON.stringify({ type:'), "no call site sends a raw literal any more");
-	assert.ok(js.includes('typeof globalThis.crypto?.randomUUID === "function"'), "ids come from crypto.randomUUID when available");
+	assert.ok(apiJs.includes('typeof globalThis.crypto?.randomUUID === "function"'), "ids come from crypto.randomUUID when available (api.js)"); // PR7-4 flip
 });
 
 test("sendMsg stamps ids and no write-only pending registry remains (review fix)", () => {
@@ -104,7 +118,7 @@ test("sendMsg stamps ids and no write-only pending registry remains (review fix)
 	// successes send no direct reply); it is removed. The wsRequester tests below pin
 	// the real pending tracking (settle in handleMessage, rejectAll on close).
 	assert.ok(!js.includes("pendingRequests"), "the dead registry is gone entirely");
-	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg still stamps the correlation id");
+	assert.ok(apiJs.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg still stamps the correlation id (api.js)");
 });
 
 test("messages-ui PR3-3: app.js sends canonical names (chat.delete), legacy send literal gone", () => {
@@ -113,8 +127,8 @@ test("messages-ui PR3-3: app.js sends canonical names (chat.delete), legacy send
 });
 
 test("messages-ui PR3-3: builder modules return canonical message types", () => {
-	const ask = readFileSync(join(root, "public/ask-view.js"), "utf8");
-	const push = readFileSync(join(root, "public/push-view.js"), "utf8");
+	const ask = readFileSync(join(root, "public/views/ask-view.js"), "utf8");
+	const push = readFileSync(join(root, "public/views/push-view.js"), "utf8");
 	assert.ok(ask.includes('{ type: "question.answer"'), "ask-view answers with canonical question.answer");
 	assert.ok(push.includes('{ type: "push.decide"'), "push-view decides with canonical push.decide");
 });
@@ -127,7 +141,8 @@ test("messages-ui PR3-4: the result kind branch routes push, answer and api-key 
 });
 
 test("messages-ui PR3-4: voice error routing accepts result replies (stt/tts/audio/retired)", () => {
-	for (const flag of ["retiredTtsGen !== null && retiredTtsGen === ttsGen", "sttPending", "ttsPending", "ttsLate && !ttsPending", "audioSaving"]) {
+	// PR7-3 flip: voice lets are appState.* now (bare single-name flags still match as substrings).
+	for (const flag of ["appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen", "appState.sttPending", "appState.ttsPending", "appState.ttsLate && !appState.ttsPending", "appState.audioSaving"]) {
 		assert.ok(js.includes(`(msg.type === "result" || msg.type === "error") && ${flag}`), "result accepted for " + flag);
 	}
 });
@@ -139,9 +154,10 @@ test("messages-ui PR3-4: deleted result-family consumer types are gone from app.
 });
 
 test("messages-ui PR3-5: app.js builds the ws-request requester on the shared id generator", () => {
-	assert.ok(js.includes('from "./ws-request.js"'), "app.js imports the requester module");
-	assert.ok(js.includes("createWsRequester((data) => ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator");
-	assert.ok(js.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester");
+	assert.ok(apiJs.includes('from "./ws-request.js"'), "api.js imports the requester module");
+	// PR7-3 flip: ws is appState.ws now.
+	assert.ok(apiJs.includes("createWsRequester((data) => appState.ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator (api.js)");
+	assert.ok(apiJs.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester (api.js)");
 });
 
 test("messages-ui PR3-5: handleMessage settles pending promises from stamped replies", () => {
@@ -150,7 +166,7 @@ test("messages-ui PR3-5: handleMessage settles pending promises from stamped rep
 });
 
 test("messages-ui PR3-5: socket close rejects all pending panel promises", () => {
-	assert.ok(js.includes('wsRequester.rejectAll(new Error("Connection closed."))'), "onclose rejects pending requests instead of leaving them hanging");
+	assert.ok(apiJs.includes('wsRequester.rejectAll(new Error("Connection closed."))'), "onclose rejects pending requests instead of leaving them hanging (api.js)");
 });
 
 test("messages-ui PR3-5: opted-in panels send through wsRequester.request (fire-and-forget unchanged)", () => {

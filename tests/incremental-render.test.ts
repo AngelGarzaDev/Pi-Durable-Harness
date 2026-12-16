@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
 
 test("render no longer clears the transcript wholesale", () => {
 	assert.doesNotMatch(app, /out\.textContent\s*=\s*""/, "the transcript is reconciled block by block, not cleared");
@@ -15,7 +16,8 @@ test("app.js imports the block cache and routes entries and runs through it", ()
 		app.includes('import { createBlockCache, blockSignature } from "./block-cache.js";'),
 		"block-cache is imported next to the other public modules",
 	);
-	assert.ok(app.includes("const blockCache = createBlockCache();"), "one module-level block cache");
+		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
+	assert.ok(stateJs.includes("const blockCache = createBlockCache();"), "one module-level block cache (state.js)");
 	assert.ok(app.includes("blockCache.get("), "blocks are obtained through the cache");
 	assert.ok(app.includes("`entry:${e.id ?? entryIndex}`"), "entry boxes are keyed by entry id, with an index fallback");
 	assert.ok(app.includes("`run:${flushing[0].key}`"), "runs are keyed by their first tool item key");
@@ -39,7 +41,8 @@ test("render reconciles ordered blocks and prunes the cache to the used keys", (
 test("the cache is cleared when the conversation changes, and handleMessage passes the id", () => {
 	assert.match(
 		app,
-		/conversationId !== undefined && conversationId !== null && conversationId !== blockCacheConversationId\) \{\s*blockCache\.clear\(\);/,
+		// PR7-3 flip: blockCacheConversationId is appState.* now.
+		/conversationId !== undefined && conversationId !== null && conversationId !== appState\.blockCacheConversationId\) \{\s*blockCache\.clear\(\);/,
 		"a changed conversation id clears the cache before rendering",
 	);
 	assert.ok(app.includes("blockCache.clear();"), "the cache clear is present");

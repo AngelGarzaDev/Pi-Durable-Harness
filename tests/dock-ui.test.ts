@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
 
 const segment = (from: string, to: string) => {
 	const start = app.indexOf(from);
@@ -36,7 +37,8 @@ test("the column width rides on the dock, not on the strips it wraps", () => {
 });
 
 test("renderPushes renders into #pushes, never into #questions", () => {
-	assert.ok(app.includes('const pushesEl = document.getElementById("pushes");'), "pushesEl reads #pushes");
+		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
+	assert.ok(stateJs.includes('const pushesEl = document.getElementById("pushes");'), "pushesEl reads #pushes (state.js)");
 	const pushes = segment("function renderPushes(", "// Shows the given notifications");
 	assert.ok(pushes.includes('pushesEl.querySelectorAll(".push-card")'), "push cleanup reads #pushes");
 	assert.ok(pushes.includes("pushesEl.prepend(card)"), "push cards are prepended into #pushes");
@@ -52,7 +54,8 @@ test("renderQuestions cleanup stays scoped to #questions, so it cannot remove pu
 });
 
 test("renderDock heads the dock with the waiting count and hides it when all four strips are empty", () => {
-	assert.ok(app.includes('import { waitingCount, dockHeaderText } from "./dock-view.js";'), "app.js imports the dock helpers");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.ok(app.includes('import { waitingCount, dockHeaderText } from "./views/dock-view.js";'), "app.js imports the dock helpers");
 	const dock = segment("function renderDock(questions, pushes, queued, subagents)", "// Auto-scroll:");
 	assert.ok(dock.includes("dockHeaderText(waitingCount({ questions, pushes }))"), "the header counts questions + pushes only");
 	assert.ok(dock.includes("dockheadEl.hidden = header === null"), "the heading hides when nothing waits");
@@ -60,16 +63,17 @@ test("renderDock heads the dock with the waiting count and hides it when all fou
 });
 
 test("the view handler renders the dock after the four strips", () => {
-	const view = segment('if (msg.type === "view")', '} else if (msg.type === "result" && msg.kind)');
+	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
+	const view = segment("function onViewMessage(msg)", "function onResultKind(msg)");
 	// Card 4F deliberate flip: the strip render now also takes msg.delegateCounts (second arg).
-	const order = ["renderQuestions(lastQuestions)", "renderPushes(lastPushes)", "renderQueued(lastQueued)", "renderSubagents(msg.subagents ?? [], msg.delegateCounts)", "renderDock(lastQuestions, lastPushes, lastQueued, msg.subagents ?? [])"].map((s) => view.indexOf(s));
+	const order = ["renderQuestions(appState.lastQuestions)", "renderPushes(appState.lastPushes)", "renderQueued(appState.lastQueued)", "renderSubagents(msg.subagents ?? [], msg.delegateCounts)", "renderDock(appState.lastQuestions, appState.lastPushes, appState.lastQueued, msg.subagents ?? [])"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all four strip renders and renderDock are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "renderDock runs last, after the strips it summarizes");
 });
 
-test("a queued follow-up card gets Steer now beside Delete, wired to queued-steer-now by id", () => {
+test("a queued appState.follow-up card gets Steer now beside Delete, wired to queued-steer-now by id", () => {
 	const queued = segment("function renderQueued(", "function renderQuestions(");
-	assert.ok(queued.includes('card.kind === "followUp" ? queuedSteerNowMessage(card.id) : null'), "Steer now is offered follow-ups only, by server id");
+	assert.ok(queued.includes('card.kind === "followUp" ? queuedSteerNowMessage(card.id) : null'), "Steer now is offered appState.follow-ups only, by server id");
 	assert.ok(queued.includes('steerBtn.textContent = "Steer now"'), "the button reads Steer now");
 	assert.ok(queued.includes('steerBtn.textContent = "Steering…"'), "clicking it confirms with Steering…");
 	assert.ok(queued.includes("sendMsg(steerNowMsg)"), "clicking it sends the queued-steer-now message");
@@ -106,7 +110,7 @@ test("the composer Send button becomes Queue while busy", () => {
 	// at the owner's request (2026-12-14); the Send<->Queue swap below is unchanged.
 	assert.ok(!html.includes('id="composerhint"'), "the composerhint span is gone");
 	assert.ok(app.includes('busy ? "Queue" : "Send"'), "showWorking swaps the label with body.busy");
-	assert.ok(!app.includes('"Enter queues · Steer joins after the current step"') && !app.includes('getElementById("composerhint")'), "no busy hint is written");
+	assert.ok(!app.includes('"Enter queues · Steer joins after the appState.current step"') && !app.includes('getElementById("composerhint")'), "no busy hint is written");
 	assert.match(css, /body\.busy #send \{ width: auto/, "busy Queue is a labelled wide button, idle Send stays round");
 	assert.match(css, /#sendlabel \{ display: none; \}/, "the label is hidden on the idle round button");
 });

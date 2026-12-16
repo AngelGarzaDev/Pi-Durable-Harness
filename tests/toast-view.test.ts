@@ -1,7 +1,7 @@
 // Toast view (PR1-1): show/hide a transient pill through a fake root and fake timers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TOAST_MS, normalizeMessage, createToastView } from "../public/toast-view.js";
+import { TOAST_MS, normalizeMessage, createToastView } from "../public/views/toast-view.js";
 
 function fakeToast() {
 	const root = { textContent: "", dataset: {} as Record<string, string>, hidden: true };

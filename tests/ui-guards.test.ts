@@ -11,6 +11,7 @@ const root = join(import.meta.dirname, "..");
 const publicDir = join(root, "public");
 const html = readFileSync(join(publicDir, "index.html"), "utf8");
 const js = readFileSync(join(publicDir, "app.js"), "utf8");
+const stateJs = readFileSync(join(publicDir, "state.js"), "utf8");
 
 // Attribute value for `name` in an opening-tag string, or null. The (?:^|\s)
 // anchor keeps e.g. `data-id=` from answering a lookup for `id=`.
@@ -91,7 +92,8 @@ test("every static button has text or an aria-label, except the two JS-filled bu
 	// The two exemptions really are filled by JS, which is why they may be empty
 	// in the static shell: #modelchip via its module-level element variable, and
 	// #workingtext via a direct getElementById textContent write.
-	assert.ok(js.includes('const modelChipEl = document.getElementById("modelchip");'), "#modelchip is grabbed by app.js");
+		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
+	assert.ok(stateJs.includes('const modelChipEl = document.getElementById("modelchip");'), "#modelchip is grabbed by state.js");
 	assert.ok(js.includes('modelChipEl.textContent = text ?? "";'), "#modelchip is filled by app.js (modelChipEl.textContent)");
 	assert.ok(js.includes('if (text) document.getElementById("workingtext").textContent = text;'), "#workingtext is filled by app.js (getElementById textContent write)");
 });
@@ -109,10 +111,10 @@ test("final toast markup: aria-hidden pill plus polite/status and alert sr-only 
 	);
 });
 
-test("index.html has no inline event handlers and no top-level public/*.js calls a bare .show()", () => {
+test("index.html has no inline event handlers and no public/*.js calls a bare .show()", () => {
 	// Inline-handler scan is restricted to inside tags, so prose text in the page
-	// cannot false-positive. The .show() scan covers top-level public/*.js only
-	// (vendor/ bundles are third-party and out of scope), mirroring the
+	// cannot false-positive. The .show() scan covers public/*.js recursively
+	// (PR7-2 views/ included; vendor/ bundles are third-party and out of scope), mirroring the
 	// confirm/prompt sweep in tests/messages-ui.test.ts. The empty-argument
 	// pattern /\b\w+\.show\(\)/ deliberately does not match legitimate calls such
 	// as toastView.show(text, tone) or dialog.showModal().
@@ -123,11 +125,21 @@ test("index.html has no inline event handlers and no top-level public/*.js calls
 	assert.deepEqual(inlineHandlers, [], `no inline on*= handlers inside index.html tags; found: ${inlineHandlers.join(", ")}`);
 
 	const showCalls: string[] = [];
-	for (const name of readdirSync(publicDir).filter((n) => n.endsWith(".js")).sort()) {
+	const jsNames: string[] = [];
+	const collectJs = (d: string, prefix = ""): void => {
+		for (const e of readdirSync(d, { withFileTypes: true })) {
+			if (prefix === "" && e.name === "vendor") continue;
+			const rel = prefix ? `${prefix}/${e.name}` : e.name;
+			if (e.isDirectory()) collectJs(join(d, e.name), rel);
+			else if (e.isFile() && e.name.endsWith(".js")) jsNames.push(rel);
+		}
+	};
+	collectJs(publicDir);
+	for (const name of jsNames.sort()) {
 		const lines = readFileSync(join(publicDir, name), "utf8").split("\n");
 		lines.forEach((line, i) => {
 			if (/\b\w+\.show\(\)/.test(line)) showCalls.push(`${name}:${i + 1}: ${line.trim()}`);
 		});
 	}
-	assert.deepEqual(showCalls, [], `no bare .show() calls in top-level public/*.js; found: ${showCalls.join(", ")}`);
+	assert.deepEqual(showCalls, [], `no bare .show() calls in public/*.js; found: ${showCalls.join(", ")}`);
 });

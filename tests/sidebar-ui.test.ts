@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const appJs = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
 
 const segment = (open: string, close: string, from = 0) => {
 	const start = html.indexOf(open, from);
@@ -95,7 +96,8 @@ test("waiting dots are amber, not accent blue, and still pulse", () => {
 });
 
 test("app.js wires the sidebar: picker options, sections, search, Ctrl+K, brand dot and footer version (part 2)", () => {
-	assert.match(appJs, /from "\.\/sidebar-view\.js"/, "app.js imports the sidebar-view helpers");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(appJs, /from "\.\/views\/sidebar-view\.js"/, "app.js imports the sidebar-view helpers");
 	for (const name of ["sidebarSections", "filterSidebarGroups", "folderOptions", "firstMatchId", "NEW_FOLDER_OPTION"]) assert.ok(appJs.includes(name), `app.js uses ${name}`);
 	assert.ok(appJs.includes('sectionHead.className = "section-head overline"'), "renderChats emits section heads with overline (PR8-1)");
 	assert.ok(appJs.includes('"No chats match"'), "renderChats shows the no-match line while searching");
@@ -149,10 +151,13 @@ test("rail CSS collapses #chats to 56px, hides the wide-bar controls and splitte
 });
 
 test("app.js wires the rail: applyRail persistence, initials buttons, splitter guards and Ctrl+K expansion", () => {
-	const importLine = appJs.split("\n").find((l) => l.includes('from "./sidebar-view.js"')) ?? "";
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	const importLine = appJs.split("\n").find((l) => l.includes('from "./views/sidebar-view.js"')) ?? "";
 	for (const name of ["parseRail", "chatInitials", "RAIL_KEY", "RAIL_WIDTH"]) assert.ok(importLine.includes(name), `app.js imports ${name} from sidebar-view`);
-	assert.ok(appJs.includes("const railBtn = document.getElementById(\"railbtn\")"), "app.js grabs #railbtn");
-	assert.ok(appJs.includes("const railNew = document.getElementById(\"railnew\")"), "app.js grabs #railnew");
+		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
+	assert.ok(stateJs.includes("const railBtn = document.getElementById(\"railbtn\")"), "state.js grabs #railbtn");
+		// PR7-3 flip: declaration moved app.js -> state.js.
+	assert.ok(stateJs.includes("const railNew = document.getElementById(\"railnew\")"), "state.js grabs #railnew");
 	assert.ok(appJs.includes("function applyRail(on, save)"), "applyRail exists");
 	assert.ok(appJs.includes('document.body.classList.toggle("chats-rail", on)'), "applyRail toggles body.chats-rail");
 	assert.ok(appJs.includes('railBtn.setAttribute("aria-pressed", String(on))'), "applyRail mirrors aria-pressed");
@@ -162,13 +167,13 @@ test("app.js wires the rail: applyRail persistence, initials buttons, splitter g
 	assert.ok(appJs.includes('splitEl.setAttribute("aria-valuenow", String(RAIL_WIDTH))'), "railing sets the splitter aria value to the rail width");
 	assert.ok(appJs.includes('localStorage.setItem(RAIL_KEY, on ? "1" : "0")'), "the rail choice persists under RAIL_KEY");
 	assert.ok(appJs.includes("chatsEl.style.width = RAIL_WIDTH + \"px\""), "railing sets the inline width to RAIL_WIDTH, bypassing the clamp");
-	assert.ok(appJs.includes("railBtn.onclick = () => applyRail(!railOn);"), "#railbtn toggles the rail");
+	assert.ok(appJs.includes("railBtn.onclick = () => applyRail(!appState.railOn);"), "#railbtn toggles the rail");
 	assert.ok(appJs.includes("railNew.onclick = () => applyRail(false);"), "#railnew only expands");
 	assert.ok(appJs.includes("parseRail(localStorage.getItem(RAIL_KEY))"), "the saved rail preference is parsed on load");
-	assert.ok(appJs.includes("applyRail(savedRail, false)"), "the load-time rail restore does not rewrite the preference");
+	assert.ok(appJs.includes("applyRail(appState.savedRail, false)"), "the load-time rail restore does not rewrite the preference");
 	assert.ok(appJs.includes("chatInitials("), "rail buttons are labelled with chatInitials");
 	assert.ok(appJs.includes('"rail-chat"'), "rail buttons carry the rail-chat class");
-	assert.ok((appJs.match(/if \(railOn\) return;/g) ?? []).length >= 2, "both splitter handlers early-return in rail");
+	assert.ok((appJs.match(/if \(appState\.railOn\) return;/g) ?? []).length >= 2, "both splitter handlers early-return in rail");
 	const applyStart = appJs.indexOf("function applyRail(on, save)");
 	assert.ok(applyStart >= 0, "applyRail is defined");
 	const applyBody = appJs.slice(applyStart, appJs.indexOf("\n}\n", applyStart));

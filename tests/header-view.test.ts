@@ -1,11 +1,11 @@
 // Phase 4 header: pure context-ring / model-chip / elapsed / folder-label / usage-row helpers
-// (public/header-view.js). Usage rows reuse chat-stats-view.js formatting and mirror chatStatsText's
+// (public/views/header-view.js). Usage rows reuse chat-stats-view.js formatting and mirror chatStatsText's
 // zero-omission guards; the Last response detail follows its tooltip precedent (see header-view.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHAT_TABS, contextRing, modelChipText, formatElapsed, folderLabelText, usageRows } from "../public/header-view.js";
+import { CHAT_TABS, contextRing, modelChipText, formatElapsed, folderLabelText, usageRows } from "../public/views/header-view.js";
 
 const NONE = { fraction: null, pctText: null, level: null };
 
@@ -236,8 +236,8 @@ test("usageRows Last response is gated on formatTps; the detail needs both detai
 test("header-view.js is served (PUBLIC_FILES), reuses chat-stats-view.js and stays DOM-free", () => {
 	const root = join(import.meta.dirname, "..");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
-	assert.match(server, /"header-view\.js"/, "header-view.js is in PUBLIC_FILES so the browser import does not 404");
-	const view = readFileSync(join(root, "public", "header-view.js"), "utf8");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
+	const view = readFileSync(join(root, "public", "views", "header-view.js"), "utf8");
 	assert.match(view, /from "\.\/chat-stats-view\.js"/, "token/rate formatting is imported, not duplicated");
 	// The pin allows the word in the "· window …" Usage label (and the contextWindow field name);
 	// it forbids DOM access: the document global, globalThis, or window used as an object.

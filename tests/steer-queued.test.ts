@@ -390,7 +390,7 @@ test("Stop (root.abort) withdraws queued steer+followUp: both settled, queue emp
 
 // Card 3C helper: queuedSteerNowText returns the FULL server-side text for a queued submission id —
 // the text the server resubmits as a steer. The browser card preview is truncated to 280 chars
-// (public/steer-view.js), so a lookup returning the preview would silently lose the tail.
+// (public/views/steer-view.js), so a lookup returning the preview would silently lose the tail.
 test("queuedSteerNowText returns the full >280-char text by id and null for unknown/delegate/garbage", () => {
 	const long = "ZZSTEERNOW steer now please " + "x".repeat(300) + " ZZSTEERNOWTAIL";
 	assert.ok(long.length > 280 && long.endsWith("ZZSTEERNOWTAIL"), "fixture is a >280-char text ending in the tail marker");
@@ -572,9 +572,10 @@ test("server steer-now catch returns restoreText with the full text, and app.js 
 
 	const app = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
 	assert.match(app, /restoredComposerValue/, "app.js imports/uses the merge helper");
-	const errStart = app.indexOf('} else if (msg.type === "result" || msg.type === "error") {');
+	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
+	const errStart = app.indexOf("function onGenericResultError(msg)");
 	assert.ok(errStart >= 0, "the generic error branch exists");
-	const errEnd = app.indexOf('} else if (msg.type === "chat-instructions")', errStart);
+	const errEnd = app.indexOf("const HANDLERS", errStart);
 	assert.ok(errEnd > errStart, "the generic error branch ends before chat-instructions");
 	const errSegment = app.slice(errStart, errEnd);
 	assert.match(errSegment, /typeof msg\.restoreText === "string" && msg\.restoreText/, "only a non-empty string restoreText is applied");

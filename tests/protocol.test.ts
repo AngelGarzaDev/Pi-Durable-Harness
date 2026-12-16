@@ -184,10 +184,22 @@ test("protocol F3b: every ServerMessage discriminant has a producer in src/serve
 // a consumer. (Other .type === "..." comparisons in app.js are content-block checks, not msg.type.)
 const consumerStart = appBrowser.indexOf("function handleMessage(e)");
 assert.ok(consumerStart >= 0, "public/app.js must define handleMessage(e)");
-const consumerEnd = appBrowser.indexOf("\nconst input = ", consumerStart);
+// PR7-3 flip: const input moved app.js -> state.js; slice now ends at the next top-level declaration (growInput).
+const consumerEnd = appBrowser.indexOf("\nfunction growInput()", consumerStart);
 assert.ok(consumerEnd > consumerStart, "public/app.js handleMessage must end before the input wiring");
 const consumerBlock = appBrowser.slice(consumerStart, consumerEnd);
-const consumerDiscriminants = [...consumerBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]);
+// PR7-5 flip (same-strength): dispatch is a HANDLERS table + cascade now, not an if/else chain.
+// Consumers = HANDLERS keys (per-type handlers) plus the msg.type literals in handleMessage's
+// result/error cascade + generic arm (result/error consume via the cascade, not the table).
+const tableStart = appBrowser.indexOf("const HANDLERS = {");
+const tableEnd = appBrowser.indexOf("\n};", tableStart);
+assert.ok(tableStart >= 0 && tableEnd > tableStart, "public/app.js must define the HANDLERS dispatch table");
+assert.match(consumerBlock, /Object\.hasOwn\(HANDLERS, msg\.type\)/, "dispatch lookup is own-property (PR7 review LOW: prototype type names must not route)");
+const tableBlock = appBrowser.slice(tableStart, tableEnd);
+const consumerDiscriminants = [
+	...[...tableBlock.matchAll(/^\t"([^"]+)": on[A-Z]/gm)].map((m) => m[1]),
+	...[...consumerBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]),
+];
 
 // Documented view/open-driven consumer exceptions: ServerMessage discriminants with NO msg.type
 // branch in public/app.js handleMessage, pinned absent below so that adding a branch for one

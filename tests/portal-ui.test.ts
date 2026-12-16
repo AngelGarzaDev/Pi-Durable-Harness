@@ -8,10 +8,12 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const html = readFileSync(join(root, "public/index.html"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
+const stateJs = readFileSync(join(root, "public/state.js"), "utf8"); // PR7-3: DOM decls moved to state.js
 
 test("every portal element id used by app.js exists in index.html", () => {
 	const used = new Set<string>();
-	for (const m of js.matchAll(/getElementById\("(portal[a-z]*)"\)/g)) used.add(m[1]);
+	// PR7-3 flip: portal element decls moved app.js -> state.js; count ids across both files.
+	for (const m of (js + stateJs).matchAll(/getElementById\("(portal[a-z]*)"\)/g)) used.add(m[1]);
 	assert.ok(used.size >= 15, `expected many portal ids, found ${used.size}`);
 	for (const id of used) assert.match(html, new RegExp(`id="${id}"`), `missing #${id} in index.html`);
 });
@@ -23,7 +25,11 @@ test("the portal panel sends only the message types the server accepts", () => {
 });
 
 test("the panel handles every reply type the server sends", () => {
-	for (const t of ["portal", "portal-scan", "portal-test"]) assert.match(js, new RegExp(`msg.type === "${t}"`));
+	// PR7-5 flip (same-strength): dispatch is the HANDLERS table + named handler fns now, not msg.type === arms.
+	for (const [t, fn] of [["portal", "onPortalMessage"], ["portal-scan", "onPortalScanMessage"], ["portal-test", "onPortalTestMessage"]] as const) {
+		assert.match(js, new RegExp(`"${t}": ${fn}`), `${t} routes in HANDLERS`);
+		assert.match(js, new RegExp(`function ${fn}\\(msg\\)`), `${fn} is defined`);
+	}
 });
 
 test("PR8-2: portal host row buttons carry btn classes, Remove is danger", () => {

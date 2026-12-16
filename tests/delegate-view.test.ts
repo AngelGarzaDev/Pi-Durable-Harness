@@ -1,11 +1,11 @@
 // Subagent visibility: pure browser helpers for the delegate transcript rows and the
-// running-subagents strip (public/delegate-view.js), plus statics tying them to app.js,
+// running-subagents strip (public/views/delegate-view.js), plus statics tying them to app.js,
 // index.html and the server's PUBLIC_FILES / view payload.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_TASK_PREVIEW_MAX, SUBAGENT_ICON } from "../public/delegate-view.js";
+import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_TASK_PREVIEW_MAX, SUBAGENT_ICON } from "../public/views/delegate-view.js";
 
 test("delegateCallInfo reads object and JSON-string arguments, rejects anything else", () => {
 	assert.deepEqual(delegateCallInfo({ agent: "researcher", task: "find the bug" }), { agent: "researcher", task: "find the bug" });
@@ -127,7 +127,8 @@ test("Card 4F: the Cancel button and delegateCounts are wired end to end (static
 test("subagent visibility is wired end to end (statics)", () => {
 	const root = join(import.meta.dirname, "..");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
-	assert.match(app, /delegate-view\.js/, "app.js imports the helper module");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(app, /views\/delegate-view\.js/, "app.js imports the helper module");
 	assert.match(app, /delegateCallInfo\(b\.arguments\)/, "delegate call rows read their arguments via the helper");
 	assert.match(app, /delegateResultInfo\(msg\.details, msg\.isError, text\)/, "delegate result rows read msg.details via the helper");
 	assert.match(app, /Open subagent/, "rows and lines offer Open subagent");
@@ -147,7 +148,7 @@ test("subagent visibility is wired end to end (statics)", () => {
 	assert.match(css, /\.tool-open-sub/, "transcript Open-button CSS exists");
 	const server = readFileSync(join(root, "src", "server.ts"), "utf8");
 	assert.match(server, /subagents: runningSubagents\(/, "the server sends running subagents on every view");
-	assert.match(server, /"delegate-view\.js"/, "delegate-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });
 
 test("PR3-1: subagent Open/Cancel buttons use the shared btn parts (statics)", () => {

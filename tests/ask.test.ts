@@ -11,7 +11,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ASK_TOOL, AnswerSignal, askExtension, checkAnswer, pendingQuestions, MAX_ANSWER } from "../src/agent/ask.ts";
-import { answerMessage, questionHint, optionForKey } from "../public/ask-view.js";
+import { answerMessage, questionHint, optionForKey } from "../public/views/ask-view.js";
 
 test("pendingQuestions lists only parked ask_user calls with details", () => {
 	const docs = {

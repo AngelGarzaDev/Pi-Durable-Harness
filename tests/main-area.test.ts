@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { toolSummary } from "../public/tool-view.js";
+import { toolSummary } from "../public/views/tool-view.js";
 
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");

@@ -1,3 +1,4 @@
+// @ts-nocheck -- vendored bundle, excluded from the public checkJs gate (tsconfig.public-loose.json); edits here would be lost on vendor upgrade
 /**
  * marked v18.2.1 - a markdown parser
  * Copyright (c) 2018-2026, MarkedJS. (MIT License)

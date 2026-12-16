@@ -2,7 +2,7 @@
 const msg = document.getElementById("msg");
 document.getElementById("f").onsubmit = async (e) => {
 	e.preventDefault();
-	const token = document.getElementById("token");
+	const token = /** @type {HTMLInputElement} */ (document.getElementById("token")); // PR7-6 checkJs cast
 	msg.className = "";
 	msg.textContent = "Signing in…";
 	const res = await fetch("/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token.value }) });

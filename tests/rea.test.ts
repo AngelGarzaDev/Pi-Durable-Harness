@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { McpManager } from "../src/integrations/mcp.ts";
 import { reaServer, REA_SERVER, REA_VERSION, REA_SCRIPT, REA_TIMEOUT_MS, REA_ALLOWED_TOOLS, REA_INSTRUCTIONS } from "../src/integrations/rea.ts";
-import { extractEvidenceId } from "../public/tool-view.js";
+import { extractEvidenceId } from "../public/views/tool-view.js";
 
 const toolNames = (r: ReturnType<typeof createRegistry>) => r.snapshot().tools().map((x) => x.tool.name);
 let server: Server;

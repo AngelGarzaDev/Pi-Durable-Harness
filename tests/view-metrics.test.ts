@@ -8,6 +8,7 @@ import { ViewMetrics } from "../src/ws/view-metrics.ts";
 
 const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8"); // PR7-3: renderMetrics decl moved to state.js
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 
 test("empty snapshot has no rows", () => {
@@ -102,7 +103,7 @@ test("wiring: server logs one view-metrics line per chat per minute, then resets
 
 test("wiring: browser render() call is untouched and timed under the pdw.debug toggle", () => {
 	assert.ok(app.includes("render(msg.view.entries, msg.conversationId);"), "the pinned render statement is byte-identical");
-	assert.ok(app.includes("const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };"), "render aggregates in module vars");
+	assert.ok(stateJs.includes("const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };"), "render aggregates in module vars (state.js)");
 	assert.ok(app.includes('localStorage.getItem("pdw.debug") === "1"'), "debug state is read from pdw.debug at startup");
 	assert.ok(app.includes('localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");'), "the toggle persists pdw.debug");
 	assert.ok(app.includes("render avg "), "the readout text reports the render average");

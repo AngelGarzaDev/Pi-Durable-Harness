@@ -1,10 +1,10 @@
-// Styled confirm dialog (PR1-3): fake-element tests for public/confirm-view.js plus
+// Styled confirm dialog (PR1-3): fake-element tests for public/views/confirm-view.js plus
 // source pins on the shell markup, CSS and PUBLIC_FILES registration. No browser, no jsdom.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { normalizeConfirmOptions, confirmEnabled, createConfirmAction } from "../public/confirm-view.js";
+import { normalizeConfirmOptions, confirmEnabled, createConfirmAction } from "../public/views/confirm-view.js";
 
 const root = join(import.meta.dirname, "..");
 
@@ -305,7 +305,7 @@ test("source: the confirm dialog markup sits after the settings dialog, CSS disp
 	const html = readFileSync(join(root, "public/index.html"), "utf8");
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	const server = readFileSync(join(root, "src/server.ts"), "utf8");
-	const view = readFileSync(join(root, "public/confirm-view.js"), "utf8");
+	const view = readFileSync(join(root, "public/views/confirm-view.js"), "utf8");
 
 	const settingsAt = html.indexOf('<dialog id="globaldlg"');
 	const settingsEnd = html.indexOf("</dialog>", settingsAt);
@@ -323,7 +323,7 @@ test("source: the confirm dialog markup sits after the settings dialog, CSS disp
 	assert.ok(rules.some((r) => r[1] && /\bdisplay\s*:\s*flex/.test(r[2])), "display: flex applies only under #confirmdlg[open]");
 	assert.match(css, /#confirmdlg\[data-danger="true"\] #confirmok \{ background: var\(--error-bg\); color: var\(--error-fg\); border-color: var\(--stop-border\); \}/);
 
-	assert.ok(server.includes('"confirm-view.js"'), "confirm-view.js is in PUBLIC_FILES (membership, order-free)");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	assert.ok(!view.includes("innerHTML"), "confirm-view.js writes textContent only, never innerHTML");
 });
 

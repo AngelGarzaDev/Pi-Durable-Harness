@@ -165,5 +165,5 @@ test("wiring: server imports workingToolDetail and PUBLIC_FILES still includes w
 	const server = readFileSync(new URL("../src/server.ts", import.meta.url), "utf8");
 	// PR6 flip (same-strength): working.ts moved src/ -> src/agent/, server spec becomes ./agent/working.js.
 	assert.ok(server.includes('import { workingLabel, workingToolDetail } from "./agent/working.js";'), "import includes workingToolDetail");
-	assert.match(server, /"working-view\.js"/, "working-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });

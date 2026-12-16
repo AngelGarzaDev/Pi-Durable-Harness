@@ -1,8 +1,8 @@
-// Sidebar view models (public/sidebar-view.js): rail preference, sections, search filter, initials, folder options.
+// Sidebar view models (public/views/sidebar-view.js): rail preference, sections, search filter, initials, folder options.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-expect-error browser module, plain JS
-import * as s from "../public/sidebar-view.js";
+import * as s from "../public/views/sidebar-view.js";
 
 const root = (id: number, title: string) => [{ id, title }, false];
 const child = (id: number, title: string) => [{ id, title }, true];

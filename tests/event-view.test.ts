@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPACTION_KIND, pillFor, pillLabel } from "../public/event-view.js";
-import { reviewLine } from "../public/review-view.js";
-import { keepGoingLine } from "../public/keep-going-view.js";
-import { turnLimitLine } from "../public/turn-limit-view.js";
-import { billionContextLine } from "../public/billion-context-view.js";
+import { COMPACTION_KIND, pillFor, pillLabel } from "../public/views/event-view.js";
+import { reviewLine } from "../public/views/review-view.js";
+import { keepGoingLine } from "../public/views/keep-going-view.js";
+import { turnLimitLine } from "../public/views/turn-limit-view.js";
+import { billionContextLine } from "../public/views/billion-context-view.js";
 
 test("pillLabel maps known kinds and never returns its input", () => {
 	assert.equal(pillLabel("pi.compaction"), "Older history folded");

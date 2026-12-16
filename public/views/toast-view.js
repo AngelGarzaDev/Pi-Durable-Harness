@@ -18,7 +18,7 @@ export function normalizeMessage(text, tone) {
  *  opts {politeEl, alertEl} (PR8-3): when given, the visible pill stays aria-hidden and the message is
  *  announced through politeEl (role=status) for every tone except "error", which routes to alertEl
  *  (role=alert). Without opts the announcers fall back to root, preserving the pre-PR8-3 behaviour. */
-export function createToastView(root, timers = { setTimeout: (...a) => globalThis.setTimeout(...a), clearTimeout: (id) => globalThis.clearTimeout(id) }, opts) {
+export function createToastView(root, timers = { setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms), clearTimeout: (id) => globalThis.clearTimeout(id) }, opts) { // PR7-6 checkJs: two-arg wrapper (spread into the platform timers does not typecheck)
 	// A toast is best-effort UI: with no root element it must never throw into whatever error path called it.
 	if (!root) return { show() {}, hide() {} };
 	const politeEl = opts?.politeEl || root;

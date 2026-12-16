@@ -3,11 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { MESSAGE_MS, forgetDismissedFor, messageDuration, noticeKey, noticeAction } from "../public/message-view.js";
+import { MESSAGE_MS, forgetDismissedFor, messageDuration, noticeKey, noticeAction } from "../public/views/message-view.js";
 
 const root = join(import.meta.dirname, "..");
-const messageViewJs = readFileSync(join(root, "public/message-view.js"), "utf8");
+const messageViewJs = readFileSync(join(root, "public/views/message-view.js"), "utf8");
 const appJs = readFileSync(join(root, "public/app.js"), "utf8");
+const stateJs = readFileSync(join(root, "public/state.js"), "utf8"); // PR7-3: DOM/collection decls moved to state.js
 const appCss = readFileSync(join(root, "public/app.css"), "utf8");
 const serverTs = readFileSync(join(root, "src/server.ts"), "utf8");
 
@@ -77,7 +78,8 @@ test("message-view.js is pure: no document, window or setTimeout", () => {
 });
 
 test("app.js imports the message view and feeds it failure, reauth and dismiss clicks", () => {
-	assert.ok(appJs.includes('from "./message-view.js"'), "app.js imports from ./message-view.js");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.ok(appJs.includes('from "./views/message-view.js"'), "app.js imports from ./message-view.js");
 	assert.ok(appJs.includes('showNotice(msg.notice, "failure", msg.conversationId)'), "view failures show for 60s");
 	assert.ok(appJs.includes('showNotice(errText + " Open Settings to unlock.", "transient")'), "reauth shows transiently");
 	assert.ok(appJs.includes('addEventListener("click", dismissNotice)'), "click dismisses the notice");
@@ -86,17 +88,17 @@ test("app.js imports the message view and feeds it failure, reauth and dismiss c
 
 test("app.js suppress clears only a foreign failure and only failures are remembered as dismissed", () => {
 	assert.ok(appJs.includes('if (action === "keep") return;'), "keep is a no-op");
-	assert.ok(appJs.includes("const dismissedNoticeKeys = new Set();"), "dismissed failures are remembered per key across chats");
+	// PR7-3 flip: dismissedNoticeKeys declaration moved app.js -> state.js.
+	assert.ok(stateJs.includes("const dismissedNoticeKeys = new Set();"), "dismissed failures are remembered per key across chats (state.js)");
 	assert.ok(appJs.includes('if (kind === "failure") dismissedNoticeKeys.add(key);'), "expired failures stay dismissed");
-	assert.ok(appJs.includes('if (shownNoticeKind === "failure") dismissedNoticeKeys.add(shownNoticeKey);'), "dismissNotice remembers only failures");
+	assert.ok(appJs.includes('if (appState.shownNoticeKind === "failure") dismissedNoticeKeys.add(appState.shownNoticeKey);'), "dismissNotice remembers only failures");
 	assert.ok(appJs.includes("forgetDismissedFor(dismissedNoticeKeys, kind, conversationId)"), "an empty failure notice forgets only that conversation's dismissals");
-	assert.ok(appJs.includes("if (shownNoticeKey === key)"), "expiry only clears the notice it armed");
-	assert.ok(appJs.includes("shownNoticeConversationId = conversationId ?? null"), "showNotice tracks the shown notice's conversation");
-	assert.ok(appJs.includes("shownNoticeKind = kind"), "showNotice tracks the shown notice kind");
+	assert.ok(appJs.includes("if (appState.shownNoticeKey === key)"), "expiry only clears the notice it armed");
+	assert.ok(appJs.includes("appState.shownNoticeConversationId = conversationId ?? null"), "showNotice tracks the shown notice's conversation");
+	assert.ok(appJs.includes("appState.shownNoticeKind = kind"), "showNotice tracks the shown notice kind");
 });
 
 test("app.css makes the notice clickable and server.ts serves message-view.js", () => {
 	assert.ok(appCss.includes("#notice { cursor: pointer; }"), "notice shows a pointer cursor");
-	const publicFilesLine = serverTs.split("\n").find((line) => line.includes("PUBLIC_FILES")) ?? "";
-	assert.ok(publicFilesLine.includes('"message-view.js"'), "PUBLIC_FILES serves message-view.js");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });

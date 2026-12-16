@@ -1,3 +1,4 @@
+// @ts-nocheck -- vendored bundle, excluded from the public checkJs gate (tsconfig.public-loose.json); edits here would be lost on vendor upgrade
 /*! @license DOMPurify 3.5.0 | (c) Cure53 and other contributors | Released under the Apache license 2.0 and Mozilla Public License 2.0 | github.com/cure53/DOMPurify/blob/3.5.0/LICENSE */
 function _OverloadYield(e, d) {
 	this.v = e, this.k = d;

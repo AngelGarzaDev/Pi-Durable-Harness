@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
 
 // Inner text of the @media block whose opening is at `start` (brace-counted,
 // so later rules in the file cannot leak into the slice).
@@ -176,8 +177,9 @@ test("the phone chats drawer and dvh shell CSS live in the last 760px block (7B 
 });
 
 test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-closes (7B)", () => {
-	assert.equal([...js.matchAll(/matchMedia/g)].length, 1, "exactly one matchMedia helper in app.js");
-	assert.match(js, /const phoneMq = window\.matchMedia\("\(max-width: 760px\)"\);/);
+		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
+	assert.equal([...stateJs.matchAll(/matchMedia/g)].length, 1, "exactly one matchMedia helper (state.js)");
+	assert.match(stateJs, /const phoneMq = window\.matchMedia\("\(max-width: 760px\)"\);/);
 	assert.match(js, /function openChatsDrawer\(\) \{\s*if \(!phoneMq\.matches\) return;\s*if \(!panelEl\.hidden\) closeChatPanel\(false\);/, "openChatsDrawer guards on phone width and closes the chat panel first");
 	assert.match(js, /function closeChatsDrawer\(restoreFocus = true\) \{/);
 	assert.match(js, /chatsBtn\.onclick = \(\) => \{ if \(document\.body\.classList\.contains\("chats-open"\)\) closeChatsDrawer\(true\); else openChatsDrawer\(\); \};/, "the toggle opens/closes with focus restore");
@@ -191,7 +193,7 @@ test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-clo
 	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
 	assert.match(js, /!chatsEl\.contains\(e\.target\) && e\.target !== chatsBtn && !chatsBtn\.contains\(e\.target\)/, "outside-tap exemptions: #chats, the toggle, and dialogs");
 	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 10, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder plus (PR8-3), folder-menu New chat (PR8-3)");
-	assert.match(js, /if \(railOn && !phoneMq\.matches\) \{/);
+	assert.match(js, /if \(appState\.railOn && !phoneMq\.matches\) \{/); // PR7-3 flip: railOn is appState.*
 	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
 });
 

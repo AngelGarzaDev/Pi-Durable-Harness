@@ -1,4 +1,4 @@
-// Focus mode (public/focus-view.js): parse the saved per-browser preference, count background
+// Focus mode (public/views/focus-view.js): parse the saved per-browser preference, count background
 // chats waiting for the user (the exit button's dot, since the sidebar is hidden), and decide
 // when Esc may exit. Wiring (button, Ctrl+., restore on load, PUBLIC_FILES, CSS) asserted here
 // too; the served check runs in tests/static-files.test.ts.
@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 // @ts-expect-error browser module, plain JS
-import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "../public/focus-view.js";
+import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "../public/views/focus-view.js";
 
 const attention = {
 	"1": { questions: [{ id: "q1" }], pushes: [] },
@@ -57,14 +57,15 @@ test("wiring: app.js toggles and restores focus mode, the exit dot follows the a
 	const server = readFileSync(join(root, "src/server.ts"), "utf8");
 	const html = readFileSync(join(root, "public/index.html"), "utf8");
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
-	assert.match(js, /from "\.\/focus-view\.js"/);
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.match(js, /from "\.\/views\/focus-view\.js"/);
 	assert.match(js, /classList\.toggle\("focus-mode", on\)/);
 	assert.match(js, /localStorage\.setItem\(FOCUS_KEY, on \? "1" : "0"\)/, "the choice is saved in this browser only");
-	assert.match(js, /applyFocusMode\(savedFocusMode, false\)/, "a saved focus mode is restored on load");
+	assert.match(js, /applyFocusMode\(appState.savedFocusMode, false\)/, "a saved focus mode is restored on load");
 	assert.match(js, /e\.key === "\." && e\.ctrlKey/, "Ctrl+. toggles from anywhere (except an open dialog)");
-	assert.match(js, /backgroundWaitingCount\(attentionById, openId\)/);
+	assert.match(js, /backgroundWaitingCount\(appState.attentionById, appState.openId\)/);
 	assert.match(js, /updateFocusDot\(\);/, "renderChats refreshes the exit button's waiting dot");
-	assert.match(server, /"focus-view\.js"/, "focus-view.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	assert.match(html, /id="focusbtn"/);
 	assert.match(html, /id="focusexit"/);
 	assert.match(html, /id="focusdot"/);

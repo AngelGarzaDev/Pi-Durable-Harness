@@ -59,8 +59,8 @@ test("wiring: app.js saves on open, restores on the first chats, and the helper 
 	const server = readFileSync(join(root, "src/server.ts"), "utf8");
 	assert.equal(LAST_CHAT_KEY, "pdw-last-chat");
 	assert.match(js, /from "\.\/last-chat\.js"/);
-	assert.match(js, /if \(!restorePending\) saveLastChat\(openId\)/, "the server auto-open of main must not clobber the saved chat before restore");
-	assert.match(js, /lastChatDecision\(pendingRestoreId, openId, msg\.mainId, msg\.chats\)/);
+	assert.match(js, /if \(!appState.restorePending\) saveLastChat\(appState.openId\)/, "the server auto-open of main must not clobber the saved chat before restore");
+	assert.match(js, /lastChatDecision\(appState.pendingRestoreId, appState.openId, msg\.mainId, msg\.chats\)/);
 	assert.match(js, /decision\.action === "open"/);
-	assert.match(server, /"last-chat\.js"/, "last-chat.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });

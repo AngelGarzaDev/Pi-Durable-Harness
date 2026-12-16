@@ -210,12 +210,26 @@ test("BUG-14: a corrupt secrets file starts an empty store; an unknown version s
 });
 
 test("PR3-5: ws-request.js is served (PUBLIC_FILES) and checkJs-scoped (tsconfig.public.json)", () => {
-	assert.ok(server.includes('"ws-request.js"'), "ws-request.js is in PUBLIC_FILES so the browser import does not 404");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	const cfg = JSON.parse(read("../tsconfig.public.json")) as { compilerOptions: { checkJs?: boolean }; include?: string[] };
 	assert.equal(cfg.compilerOptions.checkJs, true, "checkJs is on for the public config");
-	assert.deepEqual(cfg.include, ["public/ws-request.js"], "checkJs is scoped to ws-request.js only");
+	assert.deepEqual(cfg.include, ["public/ws-request.js"], "the STRICT public config stays scoped to ws-request.js only");
+	// PR7-6 flip (same-strength): the rest of public/ is gated by a second, strict-off config (app.js excluded:
+	// 229 strict-off probe errors, over the card budget -- deviation + follow-up item recorded in PLAN.md).
+	const loose = JSON.parse(read("../tsconfig.public-loose.json")) as { compilerOptions: { checkJs?: boolean; strict?: boolean }; include?: string[]; exclude?: string[] };
+	assert.equal(loose.compilerOptions.checkJs, true, "loose config runs checkJs");
+	assert.equal(loose.compilerOptions.strict, false, "loose config is strict-off (ws-request keeps the strict config)");
+	assert.deepEqual(loose.include, ["public/*.js", "public/views/*.js"], "loose config covers helpers + views + state/api/login");
+	for (const ex of ["public/app.js", "public/ws-request.js", "public/vendor"]) assert.ok(loose.exclude?.includes(ex), `${ex} excluded from the loose gate`);
 	const pkg = JSON.parse(read("../package.json")) as { scripts: Record<string, string> };
 	assert.ok(pkg.scripts.typecheck.includes("tsconfig.public.json"), "npm run typecheck runs the public checkJs pass");
+	assert.ok(pkg.scripts.typecheck.includes("tsconfig.public-loose.json"), "npm run typecheck runs the loose public checkJs pass");
+	// PR7-6 regression pin: the appState container initializer must not reference the bare pre-split let
+	// (ReferenceError on browser load; found by the checkJs probe, TS2304).
+	const stateJs = read("../public/state.js");
+	assert.match(stateJs, /const savedLastChatId = readSavedLastChat\(\);/, "saved last-chat id hoisted above the container");
+	assert.match(stateJs, /pendingRestoreId: savedLastChatId,\s*restorePending: savedLastChatId !== null,/, "both restore keys derive from the hoisted local");
+	assert.doesNotMatch(stateJs, /restorePending: pendingRestoreId/, "no bare identifier inside the container literal");
 });
 
 test("PR3-4: handlers send failures via sendResult and the refusal factory returns a result", () => {

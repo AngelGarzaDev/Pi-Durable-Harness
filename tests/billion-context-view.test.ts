@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { billionContextLine, BILLION_CONTEXT_CREDIT, foldLine, unfoldLine } from "../public/billion-context-view.js";
+import { billionContextLine, BILLION_CONTEXT_CREDIT, foldLine, unfoldLine } from "../public/views/billion-context-view.js";
 
 const fold = {
 	kind: "bc.fold",

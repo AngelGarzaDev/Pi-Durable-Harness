@@ -1,17 +1,17 @@
-// PR3-2: shared stroke icons (public/icons-view.js) plus its app.js/server wiring.
+// PR3-2: shared stroke icons (public/views/icons-view.js) plus its app.js/server wiring.
 // Static pins on the source files; no DOM execution.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ICONS } from "../public/icons-view.js";
+import { ICONS } from "../public/views/icons-view.js";
 
 const root = join(import.meta.dirname, "..");
 const read = (rel: string) => readFileSync(join(root, rel), "utf8");
 const html = read("public/index.html");
 const appJs = read("public/app.js");
 const server = read("src/server.ts");
-const iconsSrc = read("public/icons-view.js");
+const iconsSrc = read("public/views/icons-view.js");
 
 test("ICONS has exactly the close/gear/more/pin/plus keys", () => {
 	assert.deepEqual(Object.keys(ICONS).sort(), ["close", "gear", "more", "pin", "plus"]);
@@ -64,11 +64,12 @@ test("icons-view.js is a pure module: no DOM access", () => {
 });
 
 test("icons-view.js is served (in PUBLIC_FILES)", () => {
-	assert.ok(server.includes('"icons-view.js"'), "icons-view.js is in PUBLIC_FILES (membership, order-free)");
+	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });
 
 test("app.js imports ICONS, defines iconSvg and swaps every glyph button to it", () => {
-	assert.ok(appJs.includes('from "./icons-view.js"'), "app.js imports from icons-view.js");
+	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
+	assert.ok(appJs.includes('from "./views/icons-view.js"'), "app.js imports from icons-view.js");
 	assert.ok(appJs.includes("ICONS"), "app.js imports ICONS");
 	assert.ok(appJs.includes("function iconSvg(name)"), "app.js defines iconSvg(name)");
 	for (const name of ["gear", "plus", "pin", "more", "close"]) {
