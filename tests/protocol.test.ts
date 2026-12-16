@@ -194,6 +194,7 @@ const consumerBlock = appBrowser.slice(consumerStart, consumerEnd);
 const tableStart = appBrowser.indexOf("const HANDLERS = {");
 const tableEnd = appBrowser.indexOf("\n};", tableStart);
 assert.ok(tableStart >= 0 && tableEnd > tableStart, "public/app.js must define the HANDLERS dispatch table");
+assert.match(consumerBlock, /Object\.hasOwn\(HANDLERS, msg\.type\)/, "dispatch lookup is own-property (PR7 review LOW: prototype type names must not route)");
 const tableBlock = appBrowser.slice(tableStart, tableEnd);
 const consumerDiscriminants = [
 	...[...tableBlock.matchAll(/^\t"([^"]+)": on[A-Z]/gm)].map((m) => m[1]),

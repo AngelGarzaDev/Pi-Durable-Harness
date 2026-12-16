@@ -2191,7 +2191,7 @@ function handleMessage(e) {
 	if ((msg.type === "result" || msg.type === "error") && appState.ttsPending) { onResultErrorTts(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.ttsLate && !appState.ttsPending) { onResultErrorLate(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.audioSaving) { onResultErrorAudioSaving(msg); return; }
-	const handler = HANDLERS[msg.type];
+	const handler = Object.hasOwn(HANDLERS, msg.type) ? HANDLERS[msg.type] : undefined; // PR7 review LOW: own-property lookup (prototype names like "toString" must not route), parity with src/ws/router.ts
 	if (handler) { handler(msg); return; }
 	if (msg.type === "result" || msg.type === "error") onGenericResultError(msg);
 }
