@@ -13,7 +13,7 @@ test("render no longer clears the transcript wholesale", () => {
 
 test("app.js imports the block cache and routes entries and runs through it", () => {
 	assert.ok(
-		app.includes('import { createBlockCache, blockSignature } from "./block-cache.js";'),
+		app.includes('import { createBlockCache, blockSignature, reconcileChildren } from "./block-cache.js";'),
 		"block-cache is imported next to the other public modules",
 	);
 		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
@@ -33,9 +33,9 @@ test("app.js imports the block cache and routes entries and runs through it", ()
 
 test("render reconciles ordered blocks and prunes the cache to the used keys", () => {
 	assert.ok(app.includes("const ordered = [];"), "blocks are collected in display order");
-	assert.ok(app.includes("for (const node of ordered) out.appendChild(node);"), "ordered blocks are appended in order");
+	assert.ok(app.includes("reconcileChildren(out, ordered);"), "ordered blocks are reconciled in place: stale children drop, in-place blocks are not moved");
+	assert.doesNotMatch(app, /for \(const node of ordered\) out\.appendChild\(node\);/, "render no longer re-appends every block (moving a node collapses the text selection inside it)");
 	assert.ok(app.includes("blockCache.prune(usedKeys);"), "the cache is pruned to the blocks still shown");
-	assert.ok(app.includes("if (!orderedSet.has(child)) child.remove();"), "stale transcript children are removed");
 });
 
 test("the cache is cleared when the conversation changes, and handleMessage passes the id", () => {

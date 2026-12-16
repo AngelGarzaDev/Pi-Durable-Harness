@@ -10,7 +10,7 @@ import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./views/tool-view.js";
 import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
 import { pillFor } from "./views/event-view.js";
-import { createBlockCache, blockSignature } from "./block-cache.js";
+import { createBlockCache, blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
@@ -1140,13 +1140,10 @@ function render(entries, conversationId) {
 		usedKeys.add(entryKey);
 	}
 	flushRun();
-	// Reconcile the transcript with the ordered blocks: drop stale children, then append each block
-	// in display order (appending a reused node moves it), and prune cached blocks no longer shown.
-	const orderedSet = new Set(ordered);
-	for (const child of Array.from(out.children)) {
-		if (!orderedSet.has(child)) child.remove();
-	}
-	for (const node of ordered) out.appendChild(node);
+	// Reconcile the transcript with the ordered blocks in place (stale children dropped; blocks
+	// already in position are NOT moved — moving a node collapses the text selection inside it,
+	// which killed highlights on every agent action), and prune cached blocks no longer shown.
+	reconcileChildren(out, ordered);
 	blockCache.prune(usedKeys);
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
 	if (appState.follow) out.scrollTop = out.scrollHeight;
