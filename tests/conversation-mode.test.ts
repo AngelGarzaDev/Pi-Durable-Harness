@@ -161,7 +161,8 @@ test("settle/advance/exit wiring: onended advances, failures and the watchdog ex
 	assert.ok(watchdog.includes("exitConversation();"), "the per-chunk speak watchdog exits Conversation");
 	assert.match(watchdog, /appState.ttsLate\s*=\s*true;/, "the per-chunk speak watchdog marks the outstanding request late");
 	assert.match(sendChunk, /if\s*\(appState.ttsTimer\)\s*clearTimeout\(appState.ttsTimer\);\s*appState.ttsTimer\s*=\s*setTimeout/, "each chunk send re-arms the watchdog (previous timer cleared first)");
-	const onclose = segment("appState.ws.onclose = () => {", "appState.ws.onmessage");
+	// PR7-4 flip: onclose body is resetSocketState in app.js now (api.js calls it via initApi onClose).
+	const onclose = segment("function resetSocketState() {", "initApi({");
 	assert.ok(onclose.includes("exitConversation();"), "appState.ws.onclose exits Conversation");
 	const open = segment('msg.type === "open"', 'msg.type === "chats"');
 	assert.ok(open.includes("exitConversation();"), "opening a chat exits Conversation");

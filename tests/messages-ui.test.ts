@@ -11,6 +11,7 @@ const html = readFileSync(join(root, "public/index.html"), "utf8");
 const css = readFileSync(join(root, "public/app.css"), "utf8");
 const js = readFileSync(join(root, "public/app.js"), "utf8");
 const stateJs = readFileSync(join(root, "public/state.js"), "utf8");
+const apiJs = readFileSync(join(root, "public/api.js"), "utf8");
 
 const IDS = [
 	"newmsg", "unlockmsg", "settings-msg", "audiomsg2", "voicemsg", "keymsg", "gitremotemsg",
@@ -103,11 +104,12 @@ test("pending form-status texts are tracked and cleared on a generic error", () 
 });
 
 test("every client request goes through sendMsg, which stamps the requestId", () => {
-	assert.ok(js.includes("function sendMsg(obj) {"), "sendMsg is defined");
-	assert.equal([...js.matchAll(/ws\.send\(JSON\.stringify\(/g)].length, 1, "the only raw ws.send(JSON.stringify(...)) is inside sendMsg");
-	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg sends the stamped object");
+		// PR7-4 flip (same-strength): socket layer moved app.js -> api.js; assert reads api.js text.
+	assert.ok(apiJs.includes("function sendMsg(obj) {"), "sendMsg is defined (api.js)");
+	assert.equal([...apiJs.matchAll(/ws\.send\(JSON\.stringify\(/g)].length, 1, "the only raw ws.send(JSON.stringify(...)) is inside sendMsg (api.js)");
+	assert.ok(apiJs.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg sends the stamped object (api.js)");
 	assert.ok(!js.includes('ws.send(JSON.stringify({ type:'), "no call site sends a raw literal any more");
-	assert.ok(js.includes('typeof globalThis.crypto?.randomUUID === "function"'), "ids come from crypto.randomUUID when available");
+	assert.ok(apiJs.includes('typeof globalThis.crypto?.randomUUID === "function"'), "ids come from crypto.randomUUID when available (api.js)"); // PR7-4 flip
 });
 
 test("sendMsg stamps ids and no write-only pending registry remains (review fix)", () => {
@@ -116,7 +118,7 @@ test("sendMsg stamps ids and no write-only pending registry remains (review fix)
 	// successes send no direct reply); it is removed. The wsRequester tests below pin
 	// the real pending tracking (settle in handleMessage, rejectAll on close).
 	assert.ok(!js.includes("pendingRequests"), "the dead registry is gone entirely");
-	assert.ok(js.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg still stamps the correlation id");
+	assert.ok(apiJs.includes("ws.send(JSON.stringify({ ...obj, requestId }))"), "sendMsg still stamps the correlation id (api.js)");
 });
 
 test("messages-ui PR3-3: app.js sends canonical names (chat.delete), legacy send literal gone", () => {
@@ -152,10 +154,10 @@ test("messages-ui PR3-4: deleted result-family consumer types are gone from app.
 });
 
 test("messages-ui PR3-5: app.js builds the ws-request requester on the shared id generator", () => {
-	assert.ok(js.includes('from "./ws-request.js"'), "app.js imports the requester module");
+	assert.ok(apiJs.includes('from "./ws-request.js"'), "api.js imports the requester module");
 	// PR7-3 flip: ws is appState.ws now.
-	assert.ok(js.includes("createWsRequester((data) => appState.ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator");
-	assert.ok(js.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester");
+	assert.ok(apiJs.includes("createWsRequester((data) => appState.ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator (api.js)");
+	assert.ok(apiJs.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester (api.js)");
 });
 
 test("messages-ui PR3-5: handleMessage settles pending promises from stamped replies", () => {
@@ -164,7 +166,7 @@ test("messages-ui PR3-5: handleMessage settles pending promises from stamped rep
 });
 
 test("messages-ui PR3-5: socket close rejects all pending panel promises", () => {
-	assert.ok(js.includes('wsRequester.rejectAll(new Error("Connection closed."))'), "onclose rejects pending requests instead of leaving them hanging");
+	assert.ok(apiJs.includes('wsRequester.rejectAll(new Error("Connection closed."))'), "onclose rejects pending requests instead of leaving them hanging (api.js)");
 });
 
 test("messages-ui PR3-5: opted-in panels send through wsRequester.request (fire-and-forget unchanged)", () => {

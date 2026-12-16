@@ -66,26 +66,10 @@ import {
 	secretsNote, grantList, grantsBox, GRANT_SECRET, mcpList, mcpErrors,
 	mcpMsg,
 } from "./state.js";
-// The socket reconnects by itself after a drop (proxy timeout, network blip). Each ws.send call reads the
-// current `ws`, so a new socket takes over without changes at the call sites.
-// Arch F PR3-2: every request goes through sendMsg, which stamps a correlation id the
-// server echoes on direct replies. Ids are additive, so a server that ignores them
-// (older build) changes nothing. (Review fix: the write-only pending-request registry
-// that used to mirror these ids had no reader and leaked one entry per no-reply
-// request — submit/abort successes send no direct reply — so it was removed; the
-// wsRequester below owns real pending tracking for the panels it serves.)
-function makeRequestId() {
-	return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++appState.requestSeq;
-}
-function sendMsg(obj) {
-	const requestId = makeRequestId();
-	appState.ws.send(JSON.stringify({ ...obj, requestId }));
-}
-// Arch F PR3-5: promise-based requests for the opted-in panels (settings/secrets/
-// portal/mcp/folders/schedules/voice-keys). The requester owns its pending map and
-// settles from the same stamped replies; the global handler still routes every
-// reply and surfaces errors, so panel call sites only await completion here.
-const wsRequester = createWsRequester((data) => appState.ws.send(data), makeRequestId);
+import { connect, initApi, sendMsg, wsRequester } from "./api.js";
+// Socket lifecycle, sendMsg (PR3-2 requestId stamping) and the wsRequester transport live
+// in public/api.js (PR7-4), wired just below resetSocketState; the socket reconnects by
+// itself after a drop and every send reads the live appState.ws.
 // This page was loaded from one build; the server may now run another (a deploy). Show a bar so the user reloads.
 function checkBuild(serverBuild) {
 	if (!pageBuild || pageBuild === "__BUILD__" || pageBuild === serverBuild) return;
@@ -93,52 +77,34 @@ function checkBuild(serverBuild) {
 }
 document.getElementById("updatereload").onclick = () => location.reload();
 
-function connect() {
-	appState.ws = new WebSocket(wsUrl(location));
-	appState.ws.onopen = () => {
-		appState.retryMs = 1000;
-		setStatus("ok");
-		sendMsg({ type: "build.status" });
-		sendMsg({ type: "auth.status" });
-		sendMsg({ type: "mcp.list" });
-		sendMsg({ type: "secrets.list" });
-		sendMsg({ type: "portal.status" });
-		sendMsg({ type: "voice.status" });
-		// Return to the chat that was open before the drop.
-		if (appState.openId !== null) sendMsg({ type: "chat.open", conversationId: appState.openId });
-	};
-	appState.ws.onclose = () => {
-		// The TTS watchdog state below is declared later in the file; this only runs on a socket
-		// event, after the whole script has been evaluated, so those bindings are initialised by then.
-		appState.ttsGen++;
-		wsRequester.rejectAll(new Error("Connection closed.")); // PR3-5: pending promises reject: no reply can arrive on a dead socket; reconnect stamps fresh ids
-		if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
-		appState.ttsTimer = null;
-		const wasTtsPending = appState.ttsPending;
-		if (appState.ttsPending) {
-			appState.ttsPending = false;
-			setVoiceMsg("Connection lost while reading. Click Read aloud to try again.");
-		}
-		// Both waits can be outstanding: the "" variant must not overwrite the lost-while-reading
-		// message above (wasTtsPending), though the sttPending reset still happens either way.
-		if (!appState.ttsPending && appState.sttPending) {
-			appState.sttPending = false;
-			if (!wasTtsPending) setVoiceMsg("");
-		}
-		appState.ttsLate = false;
-		appState.pendingText = null;
-		appState.pendingSpeechTag = "";
-		appState.retiredTtsGen = null; // a dead socket will never deliver the retired response
-		appState.pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
-		invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
-		appState.deadSpeechChunks = null;
-		exitConversation();
-		setStatus("off", "disconnected, reconnecting…");
-		setTimeout(connect, appState.retryMs);
-		appState.retryMs = Math.min(appState.retryMs * 2, 15000);
-	};
-	appState.ws.onmessage = (e) => handleMessage(e);
+function resetSocketState() {
+	// Runs on a dead socket (api.js onClose): supersede in-flight speech/TTS waits that will
+	// never be answered, then exit Conversation. State lives in appState (state.js).
+	appState.ttsGen++;
+	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
+	appState.ttsTimer = null;
+	const wasTtsPending = appState.ttsPending;
+	if (appState.ttsPending) {
+		appState.ttsPending = false;
+		setVoiceMsg("Connection lost while reading. Click Read aloud to try again.");
+	}
+	// Both waits can be outstanding: the "" variant must not overwrite the lost-while-reading
+	// message above (wasTtsPending), though the sttPending reset still happens either way.
+	if (!appState.ttsPending && appState.sttPending) {
+		appState.sttPending = false;
+		if (!wasTtsPending) setVoiceMsg("");
+	}
+	appState.ttsLate = false;
+	appState.pendingText = null;
+	appState.pendingSpeechTag = "";
+	appState.retiredTtsGen = null; // a dead socket will never deliver the retired response
+	appState.pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
+	invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
+	appState.deadSpeechChunks = null;
+	exitConversation();
+	setStatus("off", "disconnected, reconnecting…");
 }
+initApi({ onMessage: handleMessage, onOpen: () => setStatus("ok"), onClose: resetSocketState });
 connect();
 // Drag-selecting inside a code/tool box stays inside that box (public/code-selection.js).
 attachCodeSelection(out);

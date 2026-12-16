@@ -123,10 +123,12 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 
 // FLIP (conversation dead-end fix, Card 1): voiceBusy is split — onclose resets the STT wait via
 // sttPending (and clears any retired-outstanding marker, since a dead socket delivers nothing).
-test("appState.ws.onclose clears the speak watchdog timer and resets appState.sttPending/retired state", () => {
-	const start = src.indexOf("appState.ws.onclose = () => {");
-	assert.ok(start >= 0, "appState.ws.onclose exists in public/app.js");
-	const next = src.indexOf("appState.ws.onmessage", start);
+test("resetSocketState (dead socket) clears the speak watchdog timer and resets appState.sttPending/retired state", () => {
+	// PR7-4 flip: the onclose body is resetSocketState() in app.js now (api.js invokes it via initApi onClose);
+	// same body slice, same needles.
+	const start = src.indexOf("function resetSocketState() {");
+	assert.ok(start >= 0, "resetSocketState exists in public/app.js");
+	const next = src.indexOf("initApi({", start);
 	const body = src.slice(start, next < 0 ? undefined : next);
 	assert.match(body, /appState.ttsGen\+\+;/, "onclose supersedes any in-flight speak watchdog");
 	assert.match(body, /if \(appState.ttsTimer\) clearTimeout\(appState.ttsTimer\);/, "onclose clears the watchdog timer");
@@ -291,6 +293,7 @@ test("Card 4 blocked conversation play: retain with tap-anywhere message (no exi
 	// Retention clears: invalidation/supersede, exitConversation, and ws.onclose.
 	assert.match(fnBody("invalidateSpeechSequence"), /appState.pendingBlockedPlay = null;/, "invalidateSpeechSequence clears the retention (supersede/stop leave nothing to resume)");
 	assert.match(fnBody("exitConversation"), /appState.pendingBlockedPlay = null;/, "exitConversation clears the retention");
-	const oncloseStart = src.indexOf("appState.ws.onclose = () => {");
-	assert.ok(oncloseStart >= 0 && src.slice(oncloseStart, src.indexOf("appState.ws.onmessage", oncloseStart)).includes("appState.pendingBlockedPlay = null;"), "appState.ws.onclose clears the retention");
+	// PR7-4 flip: onclose body is resetSocketState() in app.js now.
+	const oncloseStart = src.indexOf("function resetSocketState() {");
+	assert.ok(oncloseStart >= 0 && src.slice(oncloseStart, src.indexOf("initApi({", oncloseStart)).includes("appState.pendingBlockedPlay = null;"), "resetSocketState (dead socket) clears the retention");
 });
