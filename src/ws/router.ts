@@ -1,0 +1,20 @@
+// Arch F PR2-2: the WS route table (Partial over all ClientMessage types while the legacy
+// if/else chain in src/server.ts still handles the unrouted types). Keys are quoted so the
+// handleMessage in server.ts can be pinned against this table; a duplicate key would be a
+// silent overwrite, pinned against in tests/protocol.test.ts (F3a).
+import type { ClientMessage } from "../../shared/protocol.js";
+import { handleAbort, handleDelete, handleFork, handleList, handleNew, handleOpen, handleQueuedDelete, handleQueuedDeliverNow, handleQueuedSteerNow, handleSubmit } from "./handlers-chat.js";
+import type { WsHandler } from "./session.js";
+
+export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
+	"submit": handleSubmit,
+	"queued-delete": handleQueuedDelete,
+	"queued-steer-now": handleQueuedSteerNow,
+	"queued-deliver-now": handleQueuedDeliverNow,
+	"abort": handleAbort,
+	"fork": handleFork,
+	"new": handleNew,
+	"open": handleOpen,
+	"delete": handleDelete,
+	"list": handleList,
+};

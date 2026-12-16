@@ -87,20 +87,27 @@ const protocolBlock = (anchor: string): string => {
 const typeDiscriminants = (text: string): string[] => [...text.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
 const sortedUnique = (values: string[]): string[] => [...new Set(values)].sort();
 
-// (a) Handled side: msg.type comparisons inside handleMessage in src/server.ts. The handler is
-// `const handleMessage = async (raw) => {...}` (src/server.ts:1436); slice to the socket
-// registration right after it (src/server.ts:2142) so no comparison outside the dispatch leaks in.
+// (a) Handled side: msg.type comparisons inside handleMessage in src/server.ts, UNION the
+// quoted route keys in src/ws/router.ts. PR2-2 flip (deliberate, same strength): the 10 chat-core
+// types moved out of the legacy chain into the routes table, so a server-only slice would lose
+// them; the handled set is now legacy comparisons + route keys, still exactly the 64 discriminants.
+// The handler is `const handleMessage = async (raw) => {...}`; slice to the socket registration
+// right after it so no comparison outside the dispatch leaks in.
 const handleStart = server.indexOf("const handleMessage = async");
 assert.ok(handleStart >= 0, "src/server.ts must define handleMessage as a const async arrow");
 const handleEnd = server.indexOf('socket.on("message"', handleStart);
 assert.ok(handleEnd > handleStart, "src/server.ts socket message registration must follow handleMessage");
 const handleBlock = server.slice(handleStart, handleEnd);
 const handledDiscriminants = [...handleBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]);
+const router = readFileSync(join(root, "src", "ws", "router.ts"), "utf8");
+const routeKeys = [...router.matchAll(/^\s*"([^"]+)":/gm)].map((m) => m[1]);
+const allHandledDiscriminants = [...handledDiscriminants, ...routeKeys];
 
-test("protocol F3a: ClientMessage discriminants exactly match the msg.type values handleMessage handles", () => {
+test("protocol F3a: ClientMessage discriminants exactly match the handled msg.type values (legacy chain + route keys)", () => {
 	assert.equal(discriminants.length, 64, "expected 64 ClientMessage discriminants, got " + discriminants.length);
-	assert.equal(sortedUnique(handledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(handledDiscriminants)].join(", "));
-	assert.deepEqual(sortedUnique(handledDiscriminants), sortedUnique(discriminants));
+	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
+	assert.equal(sortedUnique(allHandledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
+	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
 });
 
 // ServerMessage discriminants: the union block PLUS "view" — ViewMessage is a member of the
@@ -108,14 +115,18 @@ test("protocol F3a: ClientMessage discriminants exactly match the msg.type value
 assert.deepEqual(typeDiscriminants(protocolBlock("export type ViewMessage")), ["view"], "ViewMessage discriminant must be exactly view");
 const serverMessageDiscriminants = [...typeDiscriminants(protocolBlock("export type ServerMessage")), "view"];
 
-// Producer side: every `type: "..."` literal in src/server.ts, minus the harness submission
-// payloads `conv.submit({ type: "input" | "continue" }, ...)` — those are pi harness payloads,
-// never socket wire messages, so they are not ServerMessage discriminants.
-const producerDiscriminants = typeDiscriminants(server).filter((d) => d !== "input" && d !== "continue");
+// Producer side: every `type: "..."` literal in src/server.ts PLUS src/ws/handlers-chat.ts,
+// minus the harness submission payloads `conv.submit({ type: "input" | "continue" }, ...)` —
+// those are pi harness payloads, never socket wire messages, so they are not ServerMessage
+// discriminants. PR2-2 flip (deliberate, same strength): the moved chat replies (error sends)
+// now live in the handlers, so the producer source is server.ts + handlers-chat.ts concatenated;
+// the exact-bijection assertion (35 unique, deep-equal sets) is unchanged.
+const handlersChat = readFileSync(join(root, "src", "ws", "handlers-chat.ts"), "utf8");
+const producerDiscriminants = typeDiscriminants(server + "\n" + handlersChat).filter((d) => d !== "input" && d !== "continue");
 
-test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts (exact bijection)", () => {
+test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/handlers-chat.ts (exact bijection)", () => {
 	assert.equal(sortedUnique(serverMessageDiscriminants).length, 35, "expected 35 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
-	assert.equal(sortedUnique(producerDiscriminants).length, 35, "producer literals in src/server.ts: " + [...new Set(producerDiscriminants)].join(", "));
+	assert.equal(sortedUnique(producerDiscriminants).length, 35, "producer literals in src/server.ts + src/ws/handlers-chat.ts: " + [...new Set(producerDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
 });
 

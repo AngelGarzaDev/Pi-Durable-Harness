@@ -64,6 +64,8 @@ import { checkTiming, dueFires, fireRequestId, makeSchedule, newScheduleId, next
 import type { ClientMessage } from "../shared/protocol.js";
 // Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
+import { routes } from "./ws/router.js";
+import type { WsHandler, WsSession } from "./ws/session.js";
 
 const config = loadConfig();
 // Arch F5-1 (src/bootstrap.ts): everything the harness closures can read during resume is
@@ -1271,6 +1273,27 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
 	};
 
+	// Arch F PR2-2: per-connection session facade for the routed chat-core handlers
+	// (src/ws/handlers-chat.ts via src/ws/router.ts). `active` is a getter over the closure
+	// let above (openChat assigns it; no handler assigns it directly, so no setter).
+	const session: WsSession = {
+		send,
+		get active() {
+			return active;
+		},
+		openChat,
+		currentDocs,
+		applyChat,
+		chatList,
+		stampActivity,
+		folderOf,
+		buildId: BUILD_ID,
+		makeFolder,
+		ensureAgentsFile,
+		refreshFolder,
+		removeSchedulesFor,
+	};
+
 	const handleMessage = async (raw: unknown) => {
 		let msg: ClientMessage;
 		try {
@@ -1279,182 +1302,17 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			return send({ type: "error", message: "bad json" });
 		}
 		try {
-			if (msg.type === "submit" && typeof msg.content === "string" && msg.content.trim()) {
-				// steer: joins the running answer after the current tool step. followUp (default): waits for the answer to finish.
-				const whenBusy = msg.whenBusy === "steer" ? "steer" : "followUp";
-				// The folder's AGENTS.md is read again first, so an edit reaches this answer. A read error keeps the last rules.
-				const folder = folderOf(active.id);
-				if (folder) {
-					const refreshed = await folderRules.refresh(folder);
-					if (refreshed.error) send({ type: "error", message: refreshed.error });
-					if (refreshed.changed) await applyChat(active, active.id);
-				}
-				watchTurnLimit(active, await active.submit({ type: "input", content: msg.content, whenBusy }, context));
-				explicitStops.clear(active.id);
-				stampActivity(active.id);
-				const key = String(active.id);
-				if (!titles[key] || titles[key] === "Chat") {
-					titles[key] = titleFrom(msg.content);
-					saveTitles(config.dataDir, titles, backend);
-				}
-				send(await chatList());
-			} else if (msg.type === "queued-delete") {
-				// Withdraw one queued steer/follow-up so it never joins the run. Only an id still queued in the
-				// chat open on this socket can be deleted (the answer/push pattern), and the withdrawal is scoped
-				// to that chat, so a stale or foreign id can never withdraw another chat's message. An id that
-				// landed between the card rendering and the click is a quiet no-op: the next view shows the
-				// message in the transcript instead. Removal is server-side only; the watch view drops the card.
-				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be deleted." });
-				const open = queuedMessages(currentDocs());
-				if (!open.some((q) => q.id === msg.id)) return;
-				await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
-			} else if (msg.type === "queued-steer-now") {
-				// Steer one queued message now (Card 3C, D1: no native promote, so withdraw + resubmit). Only an id
-				// still queued in the chat open on this socket can be steered now, and the withdrawal is scoped to
-				// that chat, so a stale or foreign id can never touch another chat's message. An id that already
-				// landed between the card rendering and the click is a quiet no-op, exactly like queued-delete.
-				// The resubmitted payload is the full server-side queued text looked up by id below — never the
-				// client card preview, which is truncated to 280 chars and would lose the tail of the message.
-				// Abort-first ordering: the original submission is withdrawn first and the text is resubmitted
-				// only when that withdrawal reports "aborted"; "settled"/"not_found" means it already landed (or
-				// never existed here), and resubmitting then would deliver it twice. If the resubmit itself
-				// throws after a successful abort, the full server-side text is sent back in the error's
-				// restoreText so the browser restores it in the composer (Card 2D, bug 12) rather than
-				// losing it. Unlike the submit handler above, there is deliberately
-				// no folder-rules refresh or title side effect here: the payload is an existing queued user
-				// message already admitted to this chat, not new user text typed at the composer.
-				if (typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0) return send({ type: "error", message: "That queued message cannot be steered now." });
-				const text = queuedSteerNowText(queuedMessages(currentDocs()), msg.id);
-				if (text === null) return;
-				const result = await harness.abortSubmission(msg.id as unknown as SubmissionId, context, active.id);
-				if (result !== "aborted") return;
-				try {
-					watchTurnLimit(active, await active.submit({ type: "input", content: text, whenBusy: "steer" }, context));
-					explicitStops.clear(active.id);
-				} catch {
-					return send({ type: "error", message: "Steer now could not be sent — your message has been restored in the composer below.", restoreText: text });
-				}
-			} else if (msg.type === "queued-deliver-now") {
-				// Deliver a delegate report held behind an explicit Stop (bug E). Chat-scoped like
-				// queued-delete: only the chat open on this socket, and only a still-held delegate
-				// report re-checked server-side — a stale click (already cleared/delivered, or nothing
-				// held) is a quiet no-op. The marker is cleared BEFORE the submit; a busy-reject race
-				// is harmless (the next user submit clears anyway, and repeat clicks fail the re-check).
-				// Whole-inbox delivery via a continue, exactly like the stranded drain.
-				if (!(explicitStops.isStopped(active.id) && queuedMessages(currentDocs()).some((q) => q.delegateReport))) return;
-				explicitStops.clear(active.id);
-				try {
-					watchTurnLimit(active, await active.submit({ type: "continue" }, context));
-				} catch {
-					// Busy-reject race: a run already started; it will place the held items itself.
-				}
-			} else if (msg.type === "abort") {
-				explicitStops.set(active.id);
-				await active.abort(context);
-			} else if (msg.type === "fork") {
-				// Branch: a new chat with the history up to and including entryId, then switch to it.
-				const fork = await active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
-				conversationIndex.add({ id: fork.id, parentId: active.id, taskOwned: false });
-				stampActivity(fork.id);
-				titles[String(fork.id)] = `Branch of ${titles[String(active.id)] ?? "Main chat"}`.slice(0, 80);
-				saveTitles(config.dataDir, titles, backend);
-				if (chatInstructions[String(active.id)] !== undefined) {
-					chatInstructions[String(fork.id)] = chatInstructions[String(active.id)];
-					saveChatInstructions(config.dataDir, chatInstructions, backend);
-				}
-				const parentChatModel = chatModels.get(active.id);
-				if (parentChatModel) chatModels.update(fork.id, parentChatModel);
-				// The fork shares its parent chat's folder (a folderless parent's deterministic chat-<id>
-				// folder included): no folder copy, the same files are already there.
-				chatFolders[String(fork.id)] = folderOf(active.id);
-				saveChatFolders(config.dataDir, chatFolders, backend);
-				await applyChat(fork, fork.id);
-				await openChat(fork);
-				send(await chatList());
-			} else if (msg.type === "new") {
-				// Optional folder under /workspace: created on the runner first, so a failure leaves no chat behind.
-				const folder = typeof msg.folder === "string" ? msg.folder.trim() : "";
-				if (folder) {
-					const problem = checkFolderName(folder);
-					if (problem) return send({ type: "error", message: problem });
-					if (!(await makeFolder(folder))) return send({ type: "error", message: "Could not create that folder on the runner." });
-				}
-				// A folder's AGENTS.md is read before the chat exists, so a refusal leaves no chat behind.
-				// A folder with no AGENTS.md gets one that names the workspace location (an existing file is left alone).
-				if (folder) {
-					// Old workspace text (legacy) moves into AGENTS.md inside refresh, so the autofill only runs without it.
-					if (folderRules.legacyText(folder) === undefined && !(await ensureAgentsFile(folder))) return send({ type: "error", message: "Could not create AGENTS.md in that folder on the runner." });
-					const problem = await refreshFolder(folder);
-					if (problem) return send({ type: "error", message: problem });
-				}
-				// A new folder starts with no MCP servers on. Existing folders keep their settings.
-				if (folder && !Object.values(chatFolders).includes(folder) && !workspaceConfigs[folder]) {
-					workspaceConfigs[folder] = { enabledMcp: [] };
-					saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-				}
-				const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
-				conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
-				stampActivity(conv.id);
-				titles[String(conv.id)] = "Chat";
-				saveTitles(config.dataDir, titles, backend);
-				if (folder) {
-					chatFolders[String(conv.id)] = folder;
-					saveChatFolders(config.dataDir, chatFolders, backend);
-				} else {
-					// Blank folder: the chat gets its own deterministic chat-<id> folder (no workspace
-					// config entry for it). Creation is best effort, as it was for folderless chats before: log and continue.
-					const f = defaultFolderFor(conv.id);
-					chatFolders[String(conv.id)] = f;
-					saveChatFolders(config.dataDir, chatFolders, backend);
-					if (!(await makeFolder(f))) console.error(`runner: could not create folder ${f} for chat ${String(conv.id)}`);
-					if (!(await ensureAgentsFile(f))) console.error(`runner: could not create AGENTS.md in folder ${f} for chat ${String(conv.id)}`);
-				}
-				await applyChat(conv, conv.id);
-				await openChat(conv);
-				send(await chatList());
-			} else if (msg.type === "open") {
-				const conv = await harness.conversation(msg.conversationId as unknown as ConversationId, context);
-				if (!conv) return send({ type: "error", message: "Chat not found." });
-				await openChat(conv);
-				send(await chatList());
-			} else if (msg.type === "delete") {
-				// Hides a chat from the sidebar. History stays in storage. The socket moves to another visible chat,
-				// or a new one is created when none is left.
-				const id = String(msg.conversationId);
-				if (!/^\d+$/.test(id)) return send({ type: "error", message: "Chat not found." });
-				if (id === String(root.id)) return send({ type: "error", message: "The main chat cannot be deleted." });
-				hiddenChats.add(id);
-				saveHiddenChats(config.dataDir, hiddenChats, backend);
-				// The deleted chat's schedules go with it (BUG-07); the tick must not submit into a hidden chat.
-				removeSchedulesFor(new Set([id]));
-				pruneChatMapsFor(ctx, new Set([String(id)]));
-				if (String(active.id) === id) {
-					// Index query with the old scan predicate preserved exactly: every indexed chat
-					// (task-owned children included) except hidden ones, numeric ascending. The
-					// just-deleted chat is already hidden and tombstoned out of the index above.
-					const visible = conversationIndex.all().map((r) => String(r.id)).filter((x) => !hiddenChats.has(x));
-					const next = nextVisibleChat(visible, id);
-					const target = next === undefined ? undefined : await harness.conversation(next as unknown as ConversationId, context);
-					if (target) {
-						// The chosen fallback came from the index itself; re-add its own record
-						// (idempotent) rather than guessed defaults, which could clobber its
-						// fork parent or task-owned flag.
-						const chosen = next === undefined ? undefined : conversationIndex.get(Number(next));
-						if (chosen) conversationIndex.add(chosen);
-						await openChat(target);
-					} else {
-						const conv = await harness.createConversation({ ownership: { kind: "ownerless" } }, context);
-						conversationIndex.add({ id: conv.id, parentId: null, taskOwned: false });
-						titles[String(conv.id)] = "Chat";
-						saveTitles(config.dataDir, titles, backend);
-						await applyChat(conv, conv.id);
-						await openChat(conv);
-					}
-				}
-				send(await chatList());
-			} else if (msg.type === "list") {
-				send(await chatList());
-			} else if (msg.type === "schedules") {
+			// Arch F PR2-2: table-first dispatch for the routed chat-core types (src/ws/router.ts).
+			// Empty submit (!msg.content) keeps the legacy fallthrough to "unknown message" exactly as before.
+			const route = routes[msg.type];
+			if (route && !(msg.type === "submit" && !msg.content)) {
+				// Cast: `route` is the handler for msg.type (looked up by that key), but TS cannot
+				// narrow a union of WsHandler<K> by the lookup, so widen to WsHandler over all
+				// discriminants (Extract over the full union is ClientMessage itself).
+				await (route as WsHandler<ClientMessage["type"]>)(ctx, session, msg);
+				return;
+			}
+			if (msg.type === "schedules") {
 				send(schedulesPayload());
 			} else if (msg.type === "schedule-add") {
 				const content = typeof msg.content === "string" ? msg.content.trim() : "";

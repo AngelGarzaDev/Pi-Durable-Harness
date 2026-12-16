@@ -522,19 +522,21 @@ test("steer-now promotes a queued follow-up once with its full text; a second pr
 // Card 3C source pin: the server handler resubmits the full server-side queued text as a steer.
 // The segment is the handler branch alone, so a truncated client preview can never sneak in there.
 test("server queued-steer-now handler resubmits the full server-side text as a steer, never the client preview", () => {
-	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
+	const handlers = readFileSync(join(import.meta.dirname, "..", "src", "ws", "handlers-chat.ts"), "utf8");
 	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
+	// PR2-2 flip: the branch moved verbatim to handleQueuedSteerNow in src/ws/handlers-chat.ts, so
+	// the segment anchors are the handler function names and the receivers are socket./ctx.
 	const protocol = readFileSync(join(import.meta.dirname, "..", "shared", "protocol.ts"), "utf8");
 	assert.match(protocol, /\| \{ type: "queued-steer-now"; id: number \}/, "the WS union carries queued-steer-now beside queued-delete");
-	const start = server.indexOf('msg.type === "queued-steer-now"');
-	assert.ok(start >= 0, "the handler branch exists");
-	const end = server.indexOf('msg.type === "abort"', start);
-	assert.ok(end > start, "the handler branch ends before the abort branch");
-	const segment = server.slice(start, end);
+	const start = handlers.indexOf("handleQueuedSteerNow");
+	assert.ok(start >= 0, "the queued-steer-now handler exists");
+	const end = handlers.indexOf("handleQueuedDeliverNow", start);
+	assert.ok(end > start, "the queued-steer-now handler ends before the deliver-now handler");
+	const segment = handlers.slice(start, end);
 	// Arch C3b flip: the queued list now comes from the shared watch entry's current docs
-	// (currentDocs()) instead of the removed per-socket watch variable; same server-side list.
-	assert.match(segment, /queuedSteerNowText\(queuedMessages\(currentDocs\(\)\), msg\.id\)/, "the resubmitted text comes from the server-side queued list");
-	assert.match(segment, /abortSubmission\(msg\.id as unknown as SubmissionId, context, active\.id\)/, "the withdrawal is scoped to the open chat");
+	// (socket.currentDocs()) instead of the removed per-socket watch variable; same server-side list.
+	assert.match(segment, /queuedSteerNowText\(queuedMessages\(socket\.currentDocs\(\)\), msg\.id\)/, "the resubmitted text comes from the server-side queued list");
+	assert.match(segment, /abortSubmission\(msg\.id as unknown as SubmissionId, context, socket\.active\.id\)/, "the withdrawal is scoped to the open chat");
 	assert.match(segment, /result !== "aborted"/, "only an aborted withdrawal resubmits; settled/not_found is a no-op");
 	assert.match(segment, /whenBusy: "steer"/, "the resubmit is a steer");
 	assert.doesNotMatch(segment, /queuedPreview/, "the truncated client preview is never resubmitted");
@@ -546,15 +548,17 @@ test("server queued-steer-now handler resubmits the full server-side text as a s
 // abortSubmission call stays outside the try, so an abort throw keeps the generic error path (the
 // item is still queued and its card remains; restoring then would duplicate it on the next send).
 test("server steer-now catch returns restoreText with the full text, and app.js restores it into #msg", () => {
-	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
-	const start = server.indexOf('msg.type === "queued-steer-now"');
-	assert.ok(start >= 0, "the handler branch exists");
-	const end = server.indexOf('msg.type === "abort"', start);
-	assert.ok(end > start, "the handler branch ends before the abort branch");
-	const segment = server.slice(start, end);
-	const abortAt = segment.indexOf("abortSubmission(msg.id as unknown as SubmissionId, context, active.id)");
+	// PR2-2 flip: the branch moved verbatim to handleQueuedSteerNow in src/ws/handlers-chat.ts
+	// (function-name anchors, socket./ctx. receivers); the ordering assertions are unchanged.
+	const handlers = readFileSync(join(import.meta.dirname, "..", "src", "ws", "handlers-chat.ts"), "utf8");
+	const start = handlers.indexOf("handleQueuedSteerNow");
+	assert.ok(start >= 0, "the queued-steer-now handler exists");
+	const end = handlers.indexOf("handleQueuedDeliverNow", start);
+	assert.ok(end > start, "the queued-steer-now handler ends before the deliver-now handler");
+	const segment = handlers.slice(start, end);
+	const abortAt = segment.indexOf("abortSubmission(msg.id as unknown as SubmissionId, context, socket.active.id)");
 	const tryAt = segment.indexOf("try {", abortAt);
-	const submitAt = segment.indexOf('active.submit({ type: "input", content: text, whenBusy: "steer" }', tryAt);
+	const submitAt = segment.indexOf('socket.active.submit({ type: "input", content: text, whenBusy: "steer" }', tryAt);
 	const catchAt = segment.indexOf("catch {", submitAt);
 	assert.ok(abortAt >= 0, "the scoped abortSubmission call is present");
 	assert.ok(tryAt > abortAt, "the try starts after the abort (an abort throw is not caught here)");
@@ -726,6 +730,10 @@ test("Stop keeps a queued delegate report held (not drained); simulated deliver 
 // alone (style of the steer-now pins above), so each shape is pinned where it must live.
 test("server explicit-stop wiring: set-before-abort, clears only after a successful admit, deliver-now segment, gated views, prune", () => {
 	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
+	// PR2-2 flip: submit/steer-now/deliver-now/abort moved verbatim to src/ws/handlers-chat.ts, so
+	// those segments anchor on handler function names with socket./ctx. receivers; the schedule,
+	// drain-gate and view-builder pins below stay on src/server.ts (same assertion strength).
+	const handlers = readFileSync(join(import.meta.dirname, "..", "src", "ws", "handlers-chat.ts"), "utf8");
 	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
 	const protocol = readFileSync(join(import.meta.dirname, "..", "shared", "protocol.ts"), "utf8");
 	const bootstrap = readFileSync(join(import.meta.dirname, "..", "src", "bootstrap.ts"), "utf8");
@@ -737,21 +745,21 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 
 	// Abort segment: the marker is set BEFORE the abort is awaited (the store never throws, so the
 	// abort always proceeds — and a view racing the abort already sees the gate up).
-	const abortStart = server.indexOf('msg.type === "abort"');
-	assert.ok(abortStart >= 0, "the abort branch exists");
-	const abortEnd = server.indexOf('msg.type === "fork"', abortStart);
-	const abortSegment = server.slice(abortStart, abortEnd);
-	const setAt = abortSegment.indexOf("explicitStops.set(active.id)");
-	const abortAt = abortSegment.indexOf("await active.abort(context)");
-	assert.ok(setAt >= 0, "the abort branch sets the marker");
-	assert.ok(abortAt > setAt, "the marker is set before active.abort is awaited");
+	const abortStart = handlers.indexOf("handleAbort");
+	assert.ok(abortStart >= 0, "the abort handler exists");
+	const abortEnd = handlers.indexOf("handleFork", abortStart);
+	const abortSegment = handlers.slice(abortStart, abortEnd);
+	const setAt = abortSegment.indexOf("ctx.explicitStops.set(socket.active.id)");
+	const abortAt = abortSegment.indexOf("await socket.active.abort(context)");
+	assert.ok(setAt >= 0, "the abort handler sets the marker");
+	assert.ok(abortAt > setAt, "the marker is set before socket.active.abort is awaited");
 
 	// User submit segment: the clear follows the successful submit await (a throw never reaches it).
-	const submitStart = server.indexOf('msg.type === "submit"');
-	const submitEnd = server.indexOf('msg.type === "queued-delete"', submitStart);
-	const submitSegment = server.slice(submitStart, submitEnd);
-	const userSubmitAt = submitSegment.indexOf('active.submit({ type: "input", content: msg.content, whenBusy }');
-	const userClearAt = submitSegment.indexOf("explicitStops.clear(active.id)", userSubmitAt);
+	const submitStart = handlers.indexOf("handleSubmit");
+	const submitEnd = handlers.indexOf("handleQueuedDelete", submitStart);
+	const submitSegment = handlers.slice(submitStart, submitEnd);
+	const userSubmitAt = submitSegment.indexOf('socket.active.submit({ type: "input", content: msg.content, whenBusy }');
+	const userClearAt = submitSegment.indexOf("ctx.explicitStops.clear(socket.active.id)", userSubmitAt);
 	assert.ok(userSubmitAt >= 0, "the user submit call is present");
 	assert.ok(userClearAt > userSubmitAt, "the user-submit clear is after the successful submit");
 
@@ -765,24 +773,24 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 
 	// Steer-now segment (steer-now .. deliver-now): the clear is inside the try, after the resubmit
 	// await and before the catch — so the restoreText path (a resubmit throw) never clears.
-	const steerStart = server.indexOf('msg.type === "queued-steer-now"');
-	const deliverStart = server.indexOf('msg.type === "queued-deliver-now"', steerStart);
-	assert.ok(steerStart >= 0 && deliverStart > steerStart, "the steer-now branch ends where deliver-now begins");
-	const steerSegment = server.slice(steerStart, deliverStart);
-	const steerSubmitAt = steerSegment.indexOf('active.submit({ type: "input", content: text, whenBusy: "steer" }');
+	const steerStart = handlers.indexOf("handleQueuedSteerNow");
+	const deliverStart = handlers.indexOf("handleQueuedDeliverNow", steerStart);
+	assert.ok(steerStart >= 0 && deliverStart > steerStart, "the steer-now handler ends where deliver-now begins");
+	const steerSegment = handlers.slice(steerStart, deliverStart);
+	const steerSubmitAt = steerSegment.indexOf('socket.active.submit({ type: "input", content: text, whenBusy: "steer" }');
 	const steerCatchAt = steerSegment.indexOf("catch {", steerSubmitAt);
-	const steerClearAt = steerSegment.indexOf("explicitStops.clear(active.id)", steerSubmitAt);
+	const steerClearAt = steerSegment.indexOf("ctx.explicitStops.clear(socket.active.id)", steerSubmitAt);
 	assert.ok(steerSubmitAt >= 0, "the steer-now resubmit is present");
 	assert.ok(steerClearAt > steerSubmitAt && steerClearAt < steerCatchAt, "the steer-now clear is after the resubmit and before the catch (restoreText never clears)");
 
 	// Deliver-now segment (deliver-now .. abort): chat-scoped re-check (stopped + a queued delegate
 	// report), clear BEFORE the continue, and no submission id anywhere in the branch.
-	const deliverEnd = server.indexOf('msg.type === "abort"', deliverStart);
-	assert.ok(deliverEnd > deliverStart, "the deliver-now branch ends before the abort branch");
-	const deliverSegment = server.slice(deliverStart, deliverEnd);
-	assert.match(deliverSegment, /explicitStops\.isStopped\(active\.id\)/, "deliver-now re-checks the marker for the open chat");
+	const deliverEnd = handlers.indexOf("handleAbort", deliverStart);
+	assert.ok(deliverEnd > deliverStart, "the deliver-now handler ends before the abort handler");
+	const deliverSegment = handlers.slice(deliverStart, deliverEnd);
+	assert.match(deliverSegment, /ctx\.explicitStops\.isStopped\(socket\.active\.id\)/, "deliver-now re-checks the marker for the open chat");
 	assert.match(deliverSegment, /\.some\(\(q\) => q\.delegateReport\)/, "deliver-now requires a still-queued delegate report");
-	const deliverClearAt = deliverSegment.indexOf("explicitStops.clear(active.id)");
+	const deliverClearAt = deliverSegment.indexOf("ctx.explicitStops.clear(socket.active.id)");
 	const continueAt = deliverSegment.indexOf('{ type: "continue" }');
 	assert.ok(deliverClearAt >= 0 && continueAt > deliverClearAt, "the marker is cleared before the continue submit");
 	assert.doesNotMatch(deliverSegment, /msg\.id/, "deliver-now is chat-scoped: no submission id in the branch");
