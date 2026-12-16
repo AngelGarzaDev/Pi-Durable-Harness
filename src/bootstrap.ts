@@ -13,6 +13,8 @@ import { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
 import { readRunnerToken, type Config } from "./config.js";
 import { RunnerClient } from "./runner-client.js";
 import { recordMigrationRun, runOnceMigration } from "./startup-migrations.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { ConversationIndex } from "./conversation-index.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { migrateFolderlessChats } from "./folder-migration.js";
@@ -231,7 +233,10 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	const portalStore = new PortalStore(config.dataDir, secretStore);
 	// One-time import from the old portal volumes when mounted read-only at those paths during the upgrade
 	// release; no-op otherwise (already imported, or neither source file is present).
-	const portalImported = runOnceMigration(config.dataDir, "portal-import-legacy", () => portalStore.importLegacy("/portal-state", "/portal-legacy"));
+	const portalImported = runOnceMigration(config.dataDir, "portal-import-legacy", () => portalStore.importLegacy("/portal-state", "/portal-legacy"),
+		// importLegacy writes its ssh/imported.json marker only on a completed import; the
+		// no-sources and corrupt-local-hosts abort paths write none and must stay retryable.
+		() => existsSync(join(config.dataDir, "ssh", "imported.json")));
 	if (portalImported) {
 		console.log(`portal import: key=${portalImported.keyImported} hosts added=${portalImported.addedHosts.length} skipped=${portalImported.skippedHosts.length}`);
 		for (const warning of portalImported.warnings) console.log(`portal import warning: ${warning}`);

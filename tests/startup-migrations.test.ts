@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -70,4 +70,18 @@ test("an unwritable record never throws: the step still runs and returns its res
 	assert.equal(calls, 1);
 	recordMigrationRun(dir, "other"); // must not throw either
 	assert.deepEqual(loadMigrationRecord(dir), {}, "nothing readable was recorded");
+	assert.deepEqual(readdirSync(dir).filter((f) => f.includes(".tmp-")), [], "failed rename leaves no tmp leftover");
+});
+
+test("runOnceMigration with isComplete: an incomplete result is returned but NOT recorded (retryable)", (t) => {
+	const dir = tempDir(t);
+	let calls = 0;
+	const incomplete = () => { calls++; return { done: false }; };
+	assert.deepEqual(runOnceMigration(dir, "maybe", incomplete, (r) => r.done), { done: false });
+	assert.equal(loadMigrationRecord(dir).maybe, undefined, "incomplete result is not recorded");
+	assert.deepEqual(runOnceMigration(dir, "maybe", incomplete, (r) => r.done), { done: false });
+	assert.equal(calls, 2, "incomplete step reruns next time");
+	assert.deepEqual(runOnceMigration(dir, "maybe", () => ({ done: true }), (r) => r.done), { done: true });
+	assert.equal(typeof loadMigrationRecord(dir).maybe, "string", "completed result is recorded");
+	assert.equal(runOnceMigration(dir, "maybe", incomplete, (r) => r.done), undefined, "recorded step now skips");
 });

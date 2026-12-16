@@ -6,7 +6,7 @@
 // swallowed — bookkeeping must never brick startup. Steps register here with
 // per-step modes decided in PLAN PR5-2 (record-only every-boot vs run-once);
 // retry-by-design steps (folder adopt) are deliberately not registered.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type MigrationRecord = Record<string, string>;
@@ -30,7 +30,12 @@ function saveMigrationRecord(dataDir: string, record: MigrationRecord): void {
 	const target = recordPath(dataDir);
 	const tmp = `${target}.tmp-${process.pid}`;
 	writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`, "utf8");
-	renameSync(tmp, target);
+	try {
+		renameSync(tmp, target);
+	} catch (error) {
+		try { unlinkSync(tmp); } catch { /* best-effort tmp cleanup */ }
+		throw error;
+	}
 }
 
 // Records that `name` completed just now. Never throws: a save failure is
@@ -46,11 +51,14 @@ export function recordMigrationRun(dataDir: string, name: string): void {
 }
 
 // Run-once mode: if `name` is already recorded, skip `run` and return
-// undefined. Otherwise run it, record success, and return its result. A
-// throwing run records nothing and propagates.
-export function runOnceMigration<T>(dataDir: string, name: string, run: () => T): T | undefined {
+// undefined. Otherwise run it and return its result. The run is recorded
+// only when it completed: with no `isComplete` predicate any non-throwing
+// return counts; with one, only a result it accepts is recorded (a step
+// that reports incomplete/aborted without throwing stays retryable next
+// boot). A throwing run records nothing and propagates.
+export function runOnceMigration<T>(dataDir: string, name: string, run: () => T, isComplete?: (result: T) => boolean): T | undefined {
 	if (loadMigrationRecord(dataDir)[name]) return undefined;
 	const result = run();
-	recordMigrationRun(dataDir, name);
+	if (!isComplete || isComplete(result)) recordMigrationRun(dataDir, name);
 	return result;
 }
