@@ -502,6 +502,27 @@ test("ws-router dispatch alias: legacy push-decide reply still stamps requestId"
 	assert.equal((sent[0] as { requestId?: string }).requestId, "alias-1", "the requestId is echoed through the alias");
 });
 
+test("ws-router dispatch PR3-6: legacy names normalize across families before validation and handlers", async () => {
+	// Validation family: the alias must rewrite before the validator sees the type, so a
+	// shape fault answers the canonical handler's refusal, not "unknown message".
+	const sentThinking: ServerMessage[] = [];
+	await dispatchWsMessage({} as unknown as AppContext, { send: (p: ServerMessage) => sentThinking.push(p) } as unknown as WsSession, JSON.stringify({ type: "thinking", level: "bogus" }));
+	assert.deepEqual(sentThinking, [{ type: "result", ok: false, error: "Unknown thinking level." }], "legacy thinking reaches the settings.thinking validator");
+	const sentTts: ServerMessage[] = [];
+	await dispatchWsMessage({} as unknown as AppContext, { send: (p: ServerMessage) => sentTts.push(p) } as unknown as WsSession, JSON.stringify({ type: "voice-tts", text: 42 }));
+	assert.deepEqual(sentTts, [{ type: "result", ok: false, error: "Nothing to read." }], "legacy voice-tts reaches the voice.tts validator");
+	// Handler family: the alias must rewrite before routing, so the canonical secrets
+	// handler runs its re-auth refusal (temp dataDir for the audit append).
+	const sentSecrets: ServerMessage[] = [];
+	const socket = {
+		reauthed: () => false,
+		send: (p: ServerMessage) => sentSecrets.push(p),
+	} as unknown as WsSession;
+	const ctx = { config: { dataDir: mkdtempSync(join(tmpdir(), "pdw-ws-alias-")) } } as unknown as AppContext;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "secrets-set", name: "good_name", value: "x" }));
+	assert.deepEqual(sentSecrets, [{ type: "result", ok: false, error: "Enter the app token again to change secrets." }], "legacy secrets-set reaches the canonical handler refusal");
+});
+
 test("ws-router dispatch PR3-4: a push failure arrives as a stamped result with kind push", async () => {
 	const sent: ServerMessage[] = [];
 	const socket = {

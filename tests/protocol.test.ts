@@ -210,6 +210,20 @@ test("protocol F3c: every ServerMessage discriminant except the documented view/
 	}
 });
 
+test("protocol PR3-6: legacy alias sunset pin — 64 old names, disjoint from canonical, bijecting onto the route keys", () => {
+	const aliasLine = router.split("\n").find((l) => l.includes("export const legacyAliases"));
+	assert.ok(aliasLine, "src/ws/router.ts exports legacyAliases (one-release inbound aliases; removal is a deliberate later card — see PLAN PR3-6)");
+	const pairs = [...aliasLine.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map((m) => [m[1], m[2]] as const);
+	assert.equal(pairs.length, 64, "legacyAliases must stay complete (64 old names) until the recorded sunset");
+	const olds = pairs.map((p) => p[0]);
+	const news = pairs.map((p) => p[1]);
+	assert.equal(new Set(olds).size, 64, "duplicate legacy alias name in " + olds.join(", "));
+	const canonical = new Set(routeKeys);
+	for (const old of olds) assert.ok(!canonical.has(old), "legacy alias " + old + " collides with a canonical route name");
+	for (const name of news) assert.ok(canonical.has(name), "legacy alias target " + name + " is not a canonical route");
+	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys), "aliases biject onto the 64 canonical routes");
+});
+
 test("protocol PR3-4: unified result variant carries ok and the preserved context fields", () => {
 	const line = protocol.split("\n").find((l) => l.includes(`{ type: "result";`));
 	assert.ok(line, "ServerMessage declares a result variant");
