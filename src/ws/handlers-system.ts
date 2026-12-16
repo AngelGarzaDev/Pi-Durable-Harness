@@ -22,15 +22,15 @@ function voiceFailure(socket: WsSession, error: unknown): undefined {
 	return undefined;
 }
 
-export const handleBuildStatus: WsHandler<"build-status"> = async (ctx, socket, msg) => {
+export const handleBuildStatus: WsHandler<"build.status"> = async (ctx, socket, msg) => {
 	socket.send({ type: "build", id: socket.buildId });
 };
 
-export const handleAuthStatus: WsHandler<"auth-status"> = async (ctx, socket, msg) => {
+export const handleAuthStatus: WsHandler<"auth.status"> = async (ctx, socket, msg) => {
 	socket.send(await socket.authPayload());
 };
 
-export const handleAuthSet: WsHandler<"auth-set"> = async (ctx, socket, msg) => {
+export const handleAuthSet: WsHandler<"auth.set"> = async (ctx, socket, msg) => {
 	const provider = socket.providerOfMsg(msg.provider) ?? "anthropic";
 	if (provider === "__invalid__") return socket.send({ type: "error", message: "Unknown provider." });
 	const secretName = PROVIDER_SECRET_BY_ID[provider]!;
@@ -47,7 +47,7 @@ export const handleAuthSet: WsHandler<"auth-set"> = async (ctx, socket, msg) => 
 	socket.send(await socket.authPayload());
 };
 
-export const handleAuthClear: WsHandler<"auth-clear"> = async (ctx, socket, msg) => {
+export const handleAuthClear: WsHandler<"auth.clear"> = async (ctx, socket, msg) => {
 	const provider = socket.providerOfMsg(msg.provider) ?? "anthropic";
 	if (provider === "__invalid__") return socket.send({ type: "error", message: "Unknown provider." });
 	const secretName = PROVIDER_SECRET_BY_ID[provider]!;
@@ -60,7 +60,7 @@ export const handleAuthClear: WsHandler<"auth-clear"> = async (ctx, socket, msg)
 	socket.send(await socket.authPayload());
 };
 
-export const handleAudioUrl: WsHandler<"audio-url"> = async (ctx, socket, msg) => {
+export const handleAudioUrl: WsHandler<"audio.url"> = async (ctx, socket, msg) => {
 	// The voice server addresses (and the optional TTS emotion tag). Everything is validated
 	// before anything is saved, so a bad address or tag changes nothing; a client that sends no
 	// ttsEmotion keeps the saved tag while its addresses are saved. The voice client is rebuilt
@@ -82,11 +82,11 @@ export const handleAudioUrl: WsHandler<"audio-url"> = async (ctx, socket, msg) =
 	socket.send(socket.voiceMessage());
 };
 
-export const handleVoiceStatus: WsHandler<"voice-status"> = async (ctx, socket, msg) => {
+export const handleVoiceStatus: WsHandler<"voice.status"> = async (ctx, socket, msg) => {
 	socket.send(socket.voiceMessage());
 };
 
-export const handleVoiceStt: WsHandler<"voice-stt"> = async (ctx, socket, msg) => {
+export const handleVoiceStt: WsHandler<"voice.stt"> = async (ctx, socket, msg) => {
 	// Base64 grows the clip by a third, so a string longer than this cannot be under the byte limit.
 	if (typeof msg.audio !== "string" || !msg.audio) return socket.send({ type: "error", message: "No recording was sent." });
 	if (msg.audio.length > Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4) return socket.send({ type: "error", message: "The recording is too large." });
@@ -95,7 +95,7 @@ export const handleVoiceStt: WsHandler<"voice-stt"> = async (ctx, socket, msg) =
 	if (text !== undefined) socket.send({ type: "voice-text", text });
 };
 
-export const handleVoiceTts: WsHandler<"voice-tts"> = async (ctx, socket, msg) => {
+export const handleVoiceTts: WsHandler<"voice.tts"> = async (ctx, socket, msg) => {
 	if (typeof msg.text !== "string") return socket.send({ type: "error", message: "Nothing to read." });
 	const wav = await ctx.voice.speak(msg.text).catch((error) => voiceFailure(socket, error));
 	if (wav !== undefined) socket.send({ type: "voice-audio", audio: wav.toString("base64"), mime: "audio/wav" });

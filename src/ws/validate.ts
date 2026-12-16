@@ -17,31 +17,31 @@ import { isThinkingLevel } from "../settings.js";
 // or null when the frame is structurally acceptable to its handler.
 export function validateClientMessage(msg: ClientMessage): string | null {
 	switch (msg.type) {
-		case "queued-delete":
+		case "chat.queued-delete":
 			return typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0 ? "That queued message cannot be deleted." : null;
-		case "queued-steer-now":
+		case "chat.queued-steer-now":
 			return typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0 ? "That queued message cannot be steered now." : null;
-		case "settings":
+		case "settings.set":
 			return typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number" ? "Settings must be numbers." : null;
-		case "billioncontext":
+		case "settings.billion-context":
 			return typeof msg.on !== "boolean" ? "Billion-context switch needs on: true or false." : null;
-		case "delegates":
+		case "settings.delegates":
 			return typeof msg.on !== "boolean" ? "Delegates switch needs on: true or false." : null;
-		case "thinking":
+		case "settings.thinking":
 			return msg.level !== undefined && msg.level !== null && msg.level !== "" && !isThinkingLevel(msg.level) ? "Unknown thinking level." : null;
-		case "schedule-add": {
+		case "schedule.add": {
 			if (typeof msg.content !== "string" || !msg.content.trim()) return "Schedule prompt must not be empty.";
 			if (!msg.timing) return "Schedule timing is missing.";
 			return checkTiming(msg.timing) ?? null;
 		}
-		case "voice-stt":
+		case "voice.stt":
 			return typeof msg.audio !== "string" || !msg.audio ? "No recording was sent." : null;
-		case "voice-tts":
+		case "voice.tts":
 			return typeof msg.text !== "string" ? "Nothing to read." : null;
-		case "workspace-agents-save":
+		case "workspace.agents-save":
 			return typeof msg.text !== "string" ? "AGENTS.md must be text." : null;
-		case "mcp-add":
-		case "mcp-update":
+		case "mcp.add":
+		case "mcp.update":
 			return typeof msg.config !== "object" || msg.config === null || Array.isArray(msg.config) ? "config must be an object" : null;
 		default:
 			return null;

@@ -13,7 +13,7 @@ import { clampMaxContinues } from "../keep-going.js";
 import { checkSettings, isThinkingLevel, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "../settings.js";
 import type { WsHandler } from "./session.js";
 
-export const handleSettings: WsHandler<"settings"> = async (ctx, socket, msg) => {
+export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg) => {
 	// A missing provider keeps the historical anthropic default (only the review handler falls
 	// back to the saved reviewer provider, BUG-13); an unrecognised one is refused.
 	const provider = socket.providerOfMsg(msg.provider) ?? "anthropic";
@@ -30,7 +30,7 @@ export const handleSettings: WsHandler<"settings"> = async (ctx, socket, msg) =>
 	socket.send(socket.settingsPayload());
 };
 
-export const handleGitRemote: WsHandler<"git-remote"> = async (ctx, socket, msg) => {
+export const handleGitRemote: WsHandler<"settings.git-remote"> = async (ctx, socket, msg) => {
 	// The push target. Saved with the other settings; changing it needs no re-entry of the app token (it is not a secret).
 	if (!socket.reauthed()) return socket.send(socket.refusal("change the git remote"));
 	const checked = checkRemoteUrl(msg.url);
@@ -39,7 +39,7 @@ export const handleGitRemote: WsHandler<"git-remote"> = async (ctx, socket, msg)
 	socket.send(socket.settingsPayload());
 };
 
-export const handleChatInstructions: WsHandler<"chat-instructions"> = async (ctx, socket, msg) => {
+export const handleChatInstructions: WsHandler<"settings.chat-instructions"> = async (ctx, socket, msg) => {
 	// Extra instructions for this chat only. Applied from its next request.
 	const problem = checkChatInstructions(msg.text);
 	if (problem) return socket.send({ type: "error", message: problem });
@@ -52,7 +52,7 @@ export const handleChatInstructions: WsHandler<"chat-instructions"> = async (ctx
 	socket.send({ type: "chat-instructions", conversationId: socket.active.id, instructions: text });
 };
 
-export const handleReview: WsHandler<"review"> = async (ctx, socket, msg) => {
+export const handleReview: WsHandler<"settings.review"> = async (ctx, socket, msg) => {
 	// Answer review for this chat only. Takes effect on the next answer.
 	const patch: { on?: boolean; reviewerModel?: string | null; reviewerProvider?: string | null } = {};
 	if (msg.on !== undefined) patch.on = msg.on === true;
@@ -67,7 +67,7 @@ export const handleReview: WsHandler<"review"> = async (ctx, socket, msg) => {
 	socket.send({ type: "review", conversationId: socket.active.id, ...ctx.reviews.update(socket.active.id, patch) });
 };
 
-export const handleBillionContext: WsHandler<"billioncontext"> = async (ctx, socket, msg) => {
+export const handleBillionContext: WsHandler<"settings.billion-context"> = async (ctx, socket, msg) => {
 	// Per chat. Folding off gives the chat Pi Durable's compaction back (applySettings); takes effect on the next request.
 	if (typeof msg.on !== "boolean") return socket.send({ type: "error", message: "Billion-context switch needs on: true or false." });
 	const on = ctx.billionContext.update(socket.active.id, msg.on);
@@ -75,7 +75,7 @@ export const handleBillionContext: WsHandler<"billioncontext"> = async (ctx, soc
 	socket.send({ type: "billioncontext", conversationId: socket.active.id, on });
 };
 
-export const handleDelegates: WsHandler<"delegates"> = async (ctx, socket, msg) => {
+export const handleDelegates: WsHandler<"settings.delegates"> = async (ctx, socket, msg) => {
 	// Per chat, on by default: a delegate call costs a full child run on top of the parent's (applyChat applies it).
 	if (typeof msg.on !== "boolean") return socket.send({ type: "error", message: "Delegates switch needs on: true or false." });
 	const on = ctx.delegates.update(socket.active.id, msg.on);
@@ -83,7 +83,7 @@ export const handleDelegates: WsHandler<"delegates"> = async (ctx, socket, msg) 
 	socket.send({ type: "delegates", conversationId: socket.active.id, on });
 };
 
-export const handleChatModel: WsHandler<"chatmodel"> = async (ctx, socket, msg) => {
+export const handleChatModel: WsHandler<"settings.chat-model"> = async (ctx, socket, msg) => {
 	// Per chat. Empty/missing/non-string modelId clears the override (inherit workspace/global);
 	// an unknown provider/model is refused and nothing is saved. Takes effect on the next request.
 	if (typeof msg.modelId !== "string" || msg.modelId === "") {
@@ -98,7 +98,7 @@ export const handleChatModel: WsHandler<"chatmodel"> = async (ctx, socket, msg) 
 	socket.send({ type: "chatmodel", conversationId: socket.active.id, model: socket.modelPayloadFor(socket.active.id, socket.settingsFor(socket.active.id)) });
 };
 
-export const handleThinking: WsHandler<"thinking"> = async (ctx, socket, msg) => {
+export const handleThinking: WsHandler<"settings.thinking"> = async (ctx, socket, msg) => {
 	// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
 	const raw = msg.level;
 	if (raw !== undefined && raw !== null && raw !== "" && !isThinkingLevel(raw)) return socket.send({ type: "error", message: "Unknown thinking level." });
@@ -107,7 +107,7 @@ export const handleThinking: WsHandler<"thinking"> = async (ctx, socket, msg) =>
 	socket.send({ type: "thinking", conversationId: socket.active.id, level, global: socket.settingsFor(socket.active.id).thinkingLevel ?? "off" });
 };
 
-export const handleKeepGoing: WsHandler<"keepgoing"> = async (ctx, socket, msg) => {
+export const handleKeepGoing: WsHandler<"settings.keep-going"> = async (ctx, socket, msg) => {
 	// Per chat. Takes effect on the next answer (the instructions change with the switch).
 	const patch: { on?: boolean; maxContinues?: number | null } = {};
 	if (msg.on !== undefined) patch.on = msg.on === true;

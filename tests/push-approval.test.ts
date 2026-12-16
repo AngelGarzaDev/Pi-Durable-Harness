@@ -190,14 +190,14 @@ test("the card choices: Allow always is an approval only, and a rejection never 
 	const labels = PUSH_CHOICES.map(([label]) => label);
 	assert.deepEqual(labels, ["Push", "Push and turn on Pushes without asking", "Decline"], "plain-words labels; ids/values unchanged below");
 	assert.deepEqual(PUSH_CHOICES, [["Push", true, false], ["Push and turn on Pushes without asking", true, true], ["Decline", false, false]]);
-	assert.deepEqual(pushDecisionMessage(push, true, true), { type: "push-decide", taskId: 4, key: "k", approve: true, allowAlways: true });
-	assert.deepEqual(pushDecisionMessage(push, false, true), { type: "push-decide", taskId: 4, key: "k", approve: false, allowAlways: false });
+	assert.deepEqual(pushDecisionMessage(push, true, true), { type: "push.decide", taskId: 4, key: "k", approve: true, allowAlways: true });
+	assert.deepEqual(pushDecisionMessage(push, false, true), { type: "push.decide", taskId: 4, key: "k", approve: false, allowAlways: false });
 });
 
 test("the card helpers build the decision message and the summary line", () => {
 	const push = { taskId: 4, key: "k", commitCount: 2, filesTotal: 301, files: new Array(300).fill({ status: "M", path: "x" }) };
-	assert.deepEqual(pushDecisionMessage(push, true), { type: "push-decide", taskId: 4, key: "k", approve: true, allowAlways: false });
-	assert.deepEqual(pushDecisionMessage(push, false), { type: "push-decide", taskId: 4, key: "k", approve: false, allowAlways: false });
+	assert.deepEqual(pushDecisionMessage(push, true), { type: "push.decide", taskId: 4, key: "k", approve: true, allowAlways: false });
+	assert.deepEqual(pushDecisionMessage(push, false), { type: "push.decide", taskId: 4, key: "k", approve: false, allowAlways: false });
 	assert.equal(pushDecisionMessage({ taskId: "x", key: "k" }, true), null);
 	assert.equal(pushSummaryLine(push), "Push main to origin: 2 commits, 301 files (first 300 shown).");
 	assert.equal(pushSummaryLine({ commitCount: 1, files: [{ status: "A", path: "a" }] }), "Push main to origin: 1 commit, 1 file.");

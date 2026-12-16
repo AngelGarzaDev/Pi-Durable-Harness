@@ -39,7 +39,7 @@ test("checkAnswer trims, rejects empty, non-text and over-long answers", () => {
 
 test("answerMessage builds the WebSocket message, or null when empty", () => {
 	const q = { taskId: 3, key: "abc", question: "?", options: [] };
-	assert.deepEqual(answerMessage(q, " B "), { type: "answer", taskId: 3, key: "abc", text: "B" });
+	assert.deepEqual(answerMessage(q, " B "), { type: "question.answer", taskId: 3, key: "abc", text: "B" });
 	assert.equal(answerMessage(q, "  "), null);
 	assert.equal(questionHint({ ...q, options: ["A"] }), "Pick an option or type your own answer.");
 	assert.equal(questionHint(q), "Type your answer.");

@@ -92,7 +92,7 @@ test("queuedCards marks only a held delegate report held, with the held label an
 
 test("queuedDeliverNowMessage builds the chat-scoped queued-deliver-now message only for a held card", () => {
 	const held = queuedCards([{ kind: "steer", text: "held report", delegateReport: true, held: true }])[0];
-	assert.deepEqual(queuedDeliverNowMessage(held), { type: "queued-deliver-now" });
+	assert.deepEqual(queuedDeliverNowMessage(held), { type: "chat.queued-deliver-now" });
 	const unheld = queuedCards([{ kind: "followUp", text: "unheld delegate", delegateReport: true }])[0];
 	assert.equal(queuedDeliverNowMessage(unheld), null);
 	const user = queuedCards([{ kind: "steer", text: "ordinary", id: 43 }])[0];
@@ -124,7 +124,7 @@ test("queuedCards carries a valid submission id through and drops invalid ones",
 });
 
 test("queuedDeleteMessage builds the queued-delete WS message only for a valid submission id", () => {
-	assert.deepEqual(queuedDeleteMessage(13), { type: "queued-delete", id: 13 });
+	assert.deepEqual(queuedDeleteMessage(13), { type: "chat.queued-delete", id: 13 });
 	assert.equal(queuedDeleteMessage(undefined), null);
 	assert.equal(queuedDeleteMessage(null), null);
 	assert.equal(queuedDeleteMessage("13"), null);
@@ -135,7 +135,7 @@ test("queuedDeleteMessage builds the queued-delete WS message only for a valid s
 });
 
 test("queuedSteerNowMessage builds the queued-steer-now WS message only for a valid submission id", () => {
-	assert.deepEqual(queuedSteerNowMessage(13), { type: "queued-steer-now", id: 13 });
+	assert.deepEqual(queuedSteerNowMessage(13), { type: "chat.queued-steer-now", id: 13 });
 	assert.equal(queuedSteerNowMessage(undefined), null);
 	assert.equal(queuedSteerNowMessage(null), null);
 	assert.equal(queuedSteerNowMessage("13"), null);
@@ -195,7 +195,7 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	assert.match(app, /queuedDeleteMessage\(card\.id\)/, "renderQueued builds the delete message from the card's submission id");
 	assert.match(app, /queued-delete/, "the Delete button uses the queued-delete class");
 	assert.match(app, /Delete this queued message/, "the Delete button is labelled for assistive tech");
-	assert.match(protocol, /type: "queued-delete"/, "the WS union carries queued-delete");
+	assert.match(protocol, /type: "chat\.queued-delete"/, "the WS union carries queued-delete");
 	assert.match(handlersChat, /abortSubmission\(msg\.id as unknown as SubmissionId, context, socket\.active\.id\)/, "the server withdraws the submission scoped to the open chat");
 	assert.match(handlersChat, /q\.id === msg\.id/, "only a still-queued id of the open chat is deleted");
 	assert.match(css, /\.btn-sm \{/, "queued delete button is sized by the shared .btn-sm rule (queued-trio rule deleted in PR8-1)");

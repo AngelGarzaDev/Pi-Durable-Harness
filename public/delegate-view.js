@@ -75,16 +75,16 @@ export function runningSubagentText(item) {
 // (the line/row then shows no Open button at all). Ids are the numeric conversation ids the sidebar
 // already sends; a digit string is normalised to the number.
 export function openSubagentMessage(conversationId) {
-	if (typeof conversationId === "number" && Number.isInteger(conversationId) && conversationId > 0) return { type: "open", conversationId };
-	if (typeof conversationId === "string" && /^\d+$/.test(conversationId)) return { type: "open", conversationId: Number(conversationId) };
+	if (typeof conversationId === "number" && Number.isInteger(conversationId) && conversationId > 0) return { type: "chat.open", conversationId };
+	if (typeof conversationId === "string" && /^\d+$/.test(conversationId)) return { type: "chat.open", conversationId: Number(conversationId) };
 	return null;
 }
 
 // The WS message that cancels a running subagent by its child chat id, or null when the id cannot
 // name a chat (the line then shows no Cancel button at all). Same validation as openSubagentMessage.
 export function cancelSubagentMessage(conversationId) {
-	if (typeof conversationId === "number" && Number.isInteger(conversationId) && conversationId > 0) return { type: "delegate-cancel", conversationId: Number(conversationId) };
-	if (typeof conversationId === "string" && /^\d+$/.test(conversationId)) return { type: "delegate-cancel", conversationId: Number(conversationId) };
+	if (typeof conversationId === "number" && Number.isInteger(conversationId) && conversationId > 0) return { type: "delegate.cancel", conversationId: Number(conversationId) };
+	if (typeof conversationId === "string" && /^\d+$/.test(conversationId)) return { type: "delegate.cancel", conversationId: Number(conversationId) };
 	return null;
 }
 

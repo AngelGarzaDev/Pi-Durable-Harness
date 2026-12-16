@@ -104,3 +104,15 @@ test("stamped replies settle their pending request and a dead socket clears the 
 	assert.ok(closeStart >= 0 && clearIdx > closeStart, "onclose clears pending requests");
 	assert.ok(js.includes("pendingRequests.set(requestId, true)"), "sendMsg registers the pending id");
 });
+
+test("messages-ui PR3-3: app.js sends canonical names (chat.delete), legacy send literal gone", () => {
+	assert.ok(js.includes('sendMsg({ type: "chat.delete"'), "footer delete sends the canonical chat.delete");
+	assert.ok(!js.includes('sendMsg({ type: "delete"'), "no legacy delete send remains in app.js");
+});
+
+test("messages-ui PR3-3: builder modules return canonical message types", () => {
+	const ask = readFileSync(join(root, "public/ask-view.js"), "utf8");
+	const push = readFileSync(join(root, "public/push-view.js"), "utf8");
+	assert.ok(ask.includes('{ type: "question.answer"'), "ask-view answers with canonical question.answer");
+	assert.ok(push.includes('{ type: "push.decide"'), "push-view decides with canonical push.decide");
+});

@@ -10,11 +10,11 @@ import { context } from "../harness.js";
 import { checkTiming, makeSchedule, newScheduleId, nextRunAfter, saveSchedules } from "../schedule.js";
 import type { WsHandler } from "./session.js";
 
-export const handleSchedules: WsHandler<"schedules"> = async (ctx, socket, msg) => {
+export const handleSchedules: WsHandler<"schedule.list"> = async (ctx, socket, msg) => {
 	socket.send(socket.schedulesPayload());
 };
 
-export const handleScheduleAdd: WsHandler<"schedule-add"> = async (ctx, socket, msg) => {
+export const handleScheduleAdd: WsHandler<"schedule.add"> = async (ctx, socket, msg) => {
 	const content = typeof msg.content === "string" ? msg.content.trim() : "";
 	if (!content) return socket.send({ type: "error", message: "Schedule prompt must not be empty." });
 	const problem = msg.timing ? checkTiming(msg.timing) : "Schedule timing is missing.";
@@ -29,13 +29,13 @@ export const handleScheduleAdd: WsHandler<"schedule-add"> = async (ctx, socket, 
 	socket.broadcastSchedules();
 };
 
-export const handleScheduleDelete: WsHandler<"schedule-delete"> = async (ctx, socket, msg) => {
+export const handleScheduleDelete: WsHandler<"schedule.delete"> = async (ctx, socket, msg) => {
 	ctx.schedules = ctx.schedules.filter((r) => r.id !== msg.id);
 	saveSchedules(ctx.config.dataDir, ctx.schedules);
 	socket.broadcastSchedules();
 };
 
-export const handleScheduleToggle: WsHandler<"schedule-toggle"> = async (ctx, socket, msg) => {
+export const handleScheduleToggle: WsHandler<"schedule.toggle"> = async (ctx, socket, msg) => {
 	const rec = ctx.schedules.find((r) => r.id === msg.id);
 	if (!rec) return socket.send({ type: "error", message: "Schedule not found." });
 	rec.paused = !rec.paused;
@@ -45,7 +45,7 @@ export const handleScheduleToggle: WsHandler<"schedule-toggle"> = async (ctx, so
 	socket.broadcastSchedules();
 };
 
-export const handleScheduleRun: WsHandler<"schedule-run"> = async (ctx, socket, msg) => {
+export const handleScheduleRun: WsHandler<"schedule.run"> = async (ctx, socket, msg) => {
 	const rec = ctx.schedules.find((r) => r.id === msg.id);
 	if (!rec) return socket.send({ type: "error", message: "Schedule not found." });
 	rec.lastOutcome = await socket.submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);

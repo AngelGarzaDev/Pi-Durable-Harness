@@ -64,7 +64,7 @@ export function queuedCards(list) {
 // current queued list and scopes the withdrawal to that chat before acting.
 export function queuedDeleteMessage(id) {
 	if (!Number.isInteger(id) || id <= 0) return null;
-	return { type: "queued-delete", id };
+	return { type: "chat.queued-delete", id };
 }
 
 // The WS message that steers one queued message now, by the same validation as queuedDeleteMessage:
@@ -73,14 +73,14 @@ export function queuedDeleteMessage(id) {
 // server-side text, never the card's truncated preview (Card 3C).
 export function queuedSteerNowMessage(id) {
 	if (!Number.isInteger(id) || id <= 0) return null;
-	return { type: "queued-steer-now", id };
+	return { type: "chat.queued-steer-now", id };
 }
 
 // The WS message that delivers a held delegate report now, or null unless the card is held. Deliberately
 // chat-scoped with no submission id (reports carry none): the server delivers the whole held inbox of the
 // open chat via a continue, after re-checking it is still held there.
 export function queuedDeliverNowMessage(card) {
-	return card?.held === true ? { type: "queued-deliver-now" } : null;
+	return card?.held === true ? { type: "chat.queued-deliver-now" } : null;
 }
 
 // The composer value after a failed steer-now resubmit (Card 2D, bug 12): the server returns the full

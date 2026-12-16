@@ -18,7 +18,7 @@ import { queuedMessages, queuedSteerNowText } from "../steer.js";
 import { saveWorkspaceConfigs } from "../workspace-config.js";
 import type { WsHandler } from "./session.js";
 
-export const handleSubmit: WsHandler<"submit"> = async (ctx, socket, msg) => {
+export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) => {
 	// steer: joins the running answer after the current tool step. followUp (default): waits for the answer to finish.
 	const whenBusy = msg.whenBusy === "steer" ? "steer" : "followUp";
 	// The folder's AGENTS.md is read again first, so an edit reaches this answer. A read error keeps the last rules.
@@ -39,7 +39,7 @@ export const handleSubmit: WsHandler<"submit"> = async (ctx, socket, msg) => {
 	socket.send(await socket.chatList());
 };
 
-export const handleQueuedDelete: WsHandler<"queued-delete"> = async (ctx, socket, msg) => {
+export const handleQueuedDelete: WsHandler<"chat.queued-delete"> = async (ctx, socket, msg) => {
 	// Withdraw one queued steer/follow-up so it never joins the run. Only an id still queued in the
 	// chat open on this socket can be deleted (the answer/push pattern), and the withdrawal is scoped
 	// to that chat, so a stale or foreign id can never withdraw another chat's message. An id that
@@ -51,7 +51,7 @@ export const handleQueuedDelete: WsHandler<"queued-delete"> = async (ctx, socket
 	await ctx.harness.abortSubmission(msg.id as unknown as SubmissionId, context, socket.active.id);
 };
 
-export const handleQueuedSteerNow: WsHandler<"queued-steer-now"> = async (ctx, socket, msg) => {
+export const handleQueuedSteerNow: WsHandler<"chat.queued-steer-now"> = async (ctx, socket, msg) => {
 	// Steer one queued message now (Card 3C, D1: no native promote, so withdraw + resubmit). Only an id
 	// still queued in the chat open on this socket can be steered now, and the withdrawal is scoped to
 	// that chat, so a stale or foreign id can never touch another chat's message. An id that already
@@ -79,7 +79,7 @@ export const handleQueuedSteerNow: WsHandler<"queued-steer-now"> = async (ctx, s
 	}
 };
 
-export const handleQueuedDeliverNow: WsHandler<"queued-deliver-now"> = async (ctx, socket, msg) => {
+export const handleQueuedDeliverNow: WsHandler<"chat.queued-deliver-now"> = async (ctx, socket, msg) => {
 	// Deliver a delegate report held behind an explicit Stop (bug E). Chat-scoped like
 	// queued-delete: only the chat open on this socket, and only a still-held delegate
 	// report re-checked server-side — a stale click (already cleared/delivered, or nothing
@@ -95,12 +95,12 @@ export const handleQueuedDeliverNow: WsHandler<"queued-deliver-now"> = async (ct
 	}
 };
 
-export const handleAbort: WsHandler<"abort"> = async (ctx, socket, msg) => {
+export const handleAbort: WsHandler<"chat.abort"> = async (ctx, socket, msg) => {
 	ctx.explicitStops.set(socket.active.id);
 	await socket.active.abort(context);
 };
 
-export const handleFork: WsHandler<"fork"> = async (ctx, socket, msg) => {
+export const handleFork: WsHandler<"chat.fork"> = async (ctx, socket, msg) => {
 	// Branch: a new chat with the history up to and including entryId, then switch to it.
 	const fork = await socket.active.fork(msg.entryId as unknown as EntryId, { ownership: { kind: "ownerless" } }, context);
 	ctx.conversationIndex.add({ id: fork.id, parentId: socket.active.id, taskOwned: false });
@@ -122,7 +122,7 @@ export const handleFork: WsHandler<"fork"> = async (ctx, socket, msg) => {
 	socket.send(await socket.chatList());
 };
 
-export const handleNew: WsHandler<"new"> = async (ctx, socket, msg) => {
+export const handleNew: WsHandler<"chat.new"> = async (ctx, socket, msg) => {
 	// Optional folder under /workspace: created on the runner first, so a failure leaves no chat behind.
 	const folder = typeof msg.folder === "string" ? msg.folder.trim() : "";
 	if (folder) {
@@ -165,14 +165,14 @@ export const handleNew: WsHandler<"new"> = async (ctx, socket, msg) => {
 	socket.send(await socket.chatList());
 };
 
-export const handleOpen: WsHandler<"open"> = async (ctx, socket, msg) => {
+export const handleOpen: WsHandler<"chat.open"> = async (ctx, socket, msg) => {
 	const conv = await ctx.harness.conversation(msg.conversationId as unknown as ConversationId, context);
 	if (!conv) return socket.send({ type: "error", message: "Chat not found." });
 	await socket.openChat(conv);
 	socket.send(await socket.chatList());
 };
 
-export const handleDelete: WsHandler<"delete"> = async (ctx, socket, msg) => {
+export const handleDelete: WsHandler<"chat.delete"> = async (ctx, socket, msg) => {
 	// Hides a chat from the sidebar. History stays in storage. The socket moves to another visible chat,
 	// or a new one is created when none is left.
 	const id = String(msg.conversationId);
@@ -209,6 +209,6 @@ export const handleDelete: WsHandler<"delete"> = async (ctx, socket, msg) => {
 	socket.send(await socket.chatList());
 };
 
-export const handleList: WsHandler<"list"> = async (ctx, socket, msg) => {
+export const handleList: WsHandler<"chat.list"> = async (ctx, socket, msg) => {
 	socket.send(await socket.chatList());
 };

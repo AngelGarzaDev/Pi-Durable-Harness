@@ -75,8 +75,8 @@ test("SUBAGENT_ICON is a double chevron, distinct from the fork ↳ prefix", () 
 });
 
 test("openSubagentMessage builds the WS open only for a real conversation id", () => {
-	assert.deepEqual(openSubagentMessage(17), { type: "open", conversationId: 17 });
-	assert.deepEqual(openSubagentMessage("17"), { type: "open", conversationId: 17 });
+	assert.deepEqual(openSubagentMessage(17), { type: "chat.open", conversationId: 17 });
+	assert.deepEqual(openSubagentMessage("17"), { type: "chat.open", conversationId: 17 });
 	assert.equal(openSubagentMessage(null), null);
 	assert.equal(openSubagentMessage(undefined), null);
 	assert.equal(openSubagentMessage(0), null);
@@ -87,8 +87,8 @@ test("openSubagentMessage builds the WS open only for a real conversation id", (
 });
 
 test("Card 4F: cancelSubagentMessage builds the WS delegate-cancel only for a real conversation id", () => {
-	assert.deepEqual(cancelSubagentMessage(17), { type: "delegate-cancel", conversationId: 17 });
-	assert.deepEqual(cancelSubagentMessage("17"), { type: "delegate-cancel", conversationId: 17 });
+	assert.deepEqual(cancelSubagentMessage(17), { type: "delegate.cancel", conversationId: 17 });
+	assert.deepEqual(cancelSubagentMessage("17"), { type: "delegate.cancel", conversationId: 17 });
 	assert.equal(cancelSubagentMessage(0), null);
 	assert.equal(cancelSubagentMessage(-1), null);
 	assert.equal(cancelSubagentMessage(1.5), null);
@@ -119,7 +119,7 @@ test("Card 4F: the Cancel button and delegateCounts are wired end to end (static
 	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
 	// PR2-5 flip: the delegate-cancel handler moved to src/ws/handlers-interactions.ts.
 	const protocol = readFileSync(join(root, "shared", "protocol.ts"), "utf8");
-	assert.match(protocol, /type: "delegate-cancel"/, "the WS union carries delegate-cancel");
+	assert.match(protocol, /type: "delegate\.cancel"/, "the WS union carries delegate-cancel");
 	assert.match(server, /delegateCounts: delegateCounts\(\)/, "every view payload carries delegateCounts");
 	assert.match(handlersInteractions, /DelegateCancelledSignal, foregroundCancelKey\(row\.taskId\)/, "foreground rows are signalled on their tool task");
 });

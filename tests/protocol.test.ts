@@ -21,20 +21,20 @@ const nextExport = protocol.indexOf("\n\nexport ", start + 1);
 const block = (nextExport >= 0 ? protocol.slice(start, nextExport) : protocol.slice(start)).trimEnd();
 const discriminants = [...block.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
 
-test("protocol: ClientMessage has exactly 64 unique client discriminants, folder-move included", () => {
+test("protocol: ClientMessage has exactly 64 unique client discriminants, folder.move included", () => {
 	assert.equal(discriminants.length, 64, "expected 64 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));
 	assert.equal(new Set(discriminants).size, discriminants.length, "ClientMessage discriminants must be unique");
-	assert.ok(discriminants.includes("folder-move"), "folder-move stays in ClientMessage (compat-accepted)");
-	assert.ok(discriminants.includes("schedule-add"), "schedule-add carries ScheduleTiming");
+	assert.ok(discriminants.includes("folder.move"), "folder.move stays in ClientMessage (compat-accepted)");
+	assert.ok(discriminants.includes("schedule.add"), "schedule.add carries ScheduleTiming");
 	assert.ok(block.endsWith(";"), "ClientMessage block ends with its terminating semicolon");
 });
 
-test("protocol: no client build variant, but build-status is present", () => {
-	// Exact-quote regex: "build" must not match inside "build-status".
+test("protocol: no client build variant, but build.status is present", () => {
+	// Exact-quote regex: "build" must not match inside "build.status".
 	assert.ok(!discriminants.includes("build"), "the server-reply build variant must not be a ClientMessage");
 	assert.ok(!/type:\s*"build"/.test(block), "no exact build variant in the ClientMessage block");
-	assert.ok(discriminants.includes("build-status"), "build-status (sent by public/) stays a ClientMessage");
-	assert.match(block, /type:\s*"build-status"/);
+	assert.ok(discriminants.includes("build.status"), "build.status (sent by public/) stays a ClientMessage");
+	assert.match(block, /type:\s*"build.status"/);
 });
 
 test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming + RequestMeta (F1 + PR3-2)", () => {
@@ -65,11 +65,11 @@ test("protocol: src/server.ts imports ClientMessage type-only and defines no loc
 	assert.ok(!/\bScheduleTiming\b/.test(server), "src/server.ts no longer needs the ScheduleTiming import");
 });
 
-test("protocol: routed build-status reply is unchanged (no client build handler)", () => {
-	// PR2-5 flip (deliberate, same strength): build-status moved behind the router table;
+test("protocol: routed build.status reply is unchanged (no client build handler)", () => {
+	// PR2-5 flip (deliberate, same strength): build.status moved behind the router table;
 	// the {type:"build"} reply literal now lives in src/ws/handlers-system.ts. Invariant
 	// unchanged: the route key exists in the table and no client "build" handler was added.
-	assert.match(router, /"build-status": handleBuildStatus,/);
+	assert.match(router, /"build.status": handleBuildStatus,/);
 	const handlersSystem = readFileSync(join(root, "src", "ws", "handlers-system.ts"), "utf8");
 	assert.match(handlersSystem, /\{ type: "build", id: socket\.buildId \}/);
 	assert.ok(!/msg\.type === "build"/.test(server), "no client handler for the server-reply build message was added");
@@ -109,12 +109,24 @@ assert.ok(!/msg\.type ===/.test(handleBlock), "no legacy msg.type comparisons re
 const router = readFileSync(join(root, "src", "ws", "router.ts"), "utf8");
 const routeKeys = [...router.matchAll(/^\s*"([^"]+)":/gm)].map((m) => m[1]);
 const allHandledDiscriminants = [...routeKeys];
+// PR3-3 flip (deliberate, same strength or stronger): canonical discriminants are the
+// route keys; the one-release inbound aliases are a disjoint 64-entry old->canonical
+// table whose values are exactly the canonical set (exactly-one: every old name lands
+// on exactly one route, no canonical name is also an alias key).
+const aliasLine = router.split("\n").find((l) => l.startsWith("export const legacyAliases")) || "";
+assert.ok(aliasLine.length > 0, "src/ws/router.ts must export legacyAliases on one line");
+const aliasKeys = [...aliasLine.matchAll(/"([^"]+)":/g)].map((m) => m[1]);
+const aliasValues = [...aliasLine.matchAll(/:\s*"([^"]+)"/g)].map((m) => m[1]);
 
-test("protocol F3a: ClientMessage discriminants exactly match the router route keys", () => {
+test("protocol F3a: ClientMessage discriminants exactly match the router route keys (canonical; legacy aliases disjoint)", () => {
 	assert.equal(discriminants.length, 64, "expected 64 ClientMessage discriminants, got " + discriminants.length);
 	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
 	assert.equal(sortedUnique(allHandledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
+	assert.equal(aliasKeys.length, new Set(aliasKeys).size, "duplicate legacy alias key in src/ws/router.ts: " + aliasKeys.join(", "));
+	assert.equal(aliasKeys.length, 64, "expected 64 legacy aliases, got " + aliasKeys.length + ": " + aliasKeys.join(", "));
+	assert.deepEqual(sortedUnique(aliasValues), sortedUnique(routeKeys), "every legacy alias must target a canonical route key");
+	assert.deepEqual(aliasKeys.filter((k) => routeKeys.includes(k)), [], "legacy alias keys must be disjoint from canonical route keys (exactly-one)");
 });
 
 test("protocol PR3-2: every ClientMessage variant carries optional requestId; stamped reply variants declare it", () => {
@@ -125,6 +137,11 @@ test("protocol PR3-2: every ClientMessage variant carries optional requestId; st
 		const line = protocol.split("\n").find((l) => l.includes(`{ type: "${t}";`));
 		assert.ok(line && line.includes("requestId?: string"), `ServerMessage ${t} declares optional requestId`);
 	}
+});
+test("protocol PR3-3: ClientMessage discriminants are canonical area.verb names", () => {
+	for (const d of discriminants) assert.match(d, /^[a-z][a-z-]*\.[a-z][a-z-]*$/, "discriminant " + d + " must be kebab area.verb");
+	assert.ok(discriminants.includes("folder.move"), "sender-less folder.move compat type renamed to folder.move");
+	assert.ok(!discriminants.includes("billioncontext") && discriminants.includes("settings.billion-context"), "no-separator names are split");
 });
 
 // ServerMessage discriminants: the union block PLUS "view" — ViewMessage is a member of the

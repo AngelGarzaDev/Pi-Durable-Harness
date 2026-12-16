@@ -25,7 +25,7 @@ import { saveVoiceChats } from "../voice-chats.js";
 import { checkWorkspaceConfig, saveWorkspaceConfigs } from "../workspace-config.js";
 import type { WsHandler } from "./session.js";
 
-export const handleWorkspaceAgentsGet: WsHandler<"workspace-agents-get"> = async (ctx, socket, msg) => {
+export const handleWorkspaceAgentsGet: WsHandler<"workspace.agents-get"> = async (ctx, socket, msg) => {
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	if (!socket.chatUsesFolder(folder)) return socket.send({ type: "error", message: "No chat uses that folder." });
 	const read = await socket.readAgents(folder);
@@ -34,7 +34,7 @@ export const handleWorkspaceAgentsGet: WsHandler<"workspace-agents-get"> = async
 	socket.send({ type: "workspace-agents", folder, found: read.found, text: read.found ? read.text : (ctx.folderRules.legacyText(folder) ?? "") });
 };
 
-export const handleWorkspaceAgentsSave: WsHandler<"workspace-agents-save"> = async (ctx, socket, msg) => {
+export const handleWorkspaceAgentsSave: WsHandler<"workspace.agents-save"> = async (ctx, socket, msg) => {
 	// Writes the folder's AGENTS.md on the runner. Every chat in the folder gets the new rules now.
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	if (!socket.chatUsesFolder(folder)) return socket.send({ type: "error", message: "No chat uses that folder." });
@@ -47,11 +47,11 @@ export const handleWorkspaceAgentsSave: WsHandler<"workspace-agents-save"> = asy
 	socket.send({ type: "workspace-agents", folder, found: true, text });
 };
 
-export const handleApiKeysGet: WsHandler<"api-keys-get"> = async (ctx, socket, msg) => {
+export const handleApiKeysGet: WsHandler<"api-key.list"> = async (ctx, socket, msg) => {
 	socket.send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(ctx.config.dataDir)) });
 };
 
-export const handleApiKeyCreate: WsHandler<"api-key-create"> = async (ctx, socket, msg) => {
+export const handleApiKeyCreate: WsHandler<"api-key.create"> = async (ctx, socket, msg) => {
 	if (!socket.reauthed()) return socket.send(socket.refusal("create a Home Assistant voice key"));
 	const problem = checkLabel(msg.label);
 	if (problem) return socket.send({ type: "api-key-error", message: problem });
@@ -60,20 +60,20 @@ export const handleApiKeyCreate: WsHandler<"api-key-create"> = async (ctx, socke
 	socket.send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(ctx.config.dataDir)) });
 };
 
-export const handleApiKeyRevoke: WsHandler<"api-key-revoke"> = async (ctx, socket, msg) => {
+export const handleApiKeyRevoke: WsHandler<"api-key.revoke"> = async (ctx, socket, msg) => {
 	if (!socket.reauthed()) return socket.send(socket.refusal("revoke a Home Assistant voice key"));
 	if (!revokeApiKey(ctx.config.dataDir, String(msg.id))) return socket.send({ type: "api-key-error", message: "No key with that id." });
 	socket.send({ type: "api-keys", keys: publicApiKeys(loadApiKeys(ctx.config.dataDir)) });
 };
 
-export const handleWorkspaceGet: WsHandler<"workspace-get"> = async (ctx, socket, msg) => {
+export const handleWorkspaceGet: WsHandler<"workspace.get"> = async (ctx, socket, msg) => {
 	// Read-only: config, effective values and MCP servers for the dialog. Rules are read with workspace-agents-get.
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	if (!socket.chatUsesFolder(folder)) return socket.send({ type: "error", message: "No chat uses that folder." });
 	socket.send(await socket.workspaceReply(folder));
 };
 
-export const handleFolderOrder: WsHandler<"folder-order"> = async (ctx, socket, msg) => {
+export const handleFolderOrder: WsHandler<"folder.order"> = async (ctx, socket, msg) => {
 	// Drag reorder: save the whole visible folder order (only folders a chat actually uses,
 	// no-folder excluded). Unfiled chat-<id> folders count here (chatList carries them)
 	// even though knownFolders()/chatUsesFolder excludes them as dialog targets.
@@ -83,14 +83,14 @@ export const handleFolderOrder: WsHandler<"folder-order"> = async (ctx, socket, 
 	socket.send(await socket.chatList());
 };
 
-export const handleFolderPinMove: WsHandler<"folder-pin" | "folder-move"> = async (ctx, socket, msg) => {
+export const handleFolderPinMove: WsHandler<"folder.pin" | "folder.move"> = async (ctx, socket, msg) => {
 	// Sidebar pins. The folder must be one a chat uses; that includes Unfiled chat-<id>
 	// folders (pinned by their real name, labelled "Unfiled" in the sidebar), which
 	// chatUsesFolder/knownFolders deliberately excludes as workspace-dialog targets.
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	const used = new Set(socket.chatRows().map((c) => c.folder));
 	if (!folder || !used.has(folder)) return socket.send({ type: "error", message: "No chat uses that folder." });
-	if (msg.type === "folder-pin") ctx.folderPins = pinnedSet(ctx.folderPins, folder, msg.pinned === true);
+	if (msg.type === "folder.pin") ctx.folderPins = pinnedSet(ctx.folderPins, folder, msg.pinned === true);
 	else if (ctx.folderPins.includes(folder)) ctx.folderPins = pinnedMove(ctx.folderPins, folder, msg.dir === -1 ? -1 : 1);
 	saveFolderPins(ctx.config.dataDir, ctx.folderPins);
 	socket.send(await socket.chatList());
@@ -98,10 +98,10 @@ export const handleFolderPinMove: WsHandler<"folder-pin" | "folder-move"> = asyn
 
 // Per-type wrappers for the router table (WsHandler<K> is invariant in K, so the combined
 // handler above cannot fill either single-type slot directly); bodies are the shared one.
-export const handleFolderPin: WsHandler<"folder-pin"> = (ctx, socket, msg) => handleFolderPinMove(ctx, socket, msg);
-export const handleFolderMove: WsHandler<"folder-move"> = (ctx, socket, msg) => handleFolderPinMove(ctx, socket, msg);
+export const handleFolderPin: WsHandler<"folder.pin"> = (ctx, socket, msg) => handleFolderPinMove(ctx, socket, msg);
+export const handleFolderMove: WsHandler<"folder.move"> = (ctx, socket, msg) => handleFolderPinMove(ctx, socket, msg);
 
-export const handleWorkspaceConfig: WsHandler<"workspace-config"> = async (ctx, socket, msg) => {
+export const handleWorkspaceConfig: WsHandler<"workspace.set-config"> = async (ctx, socket, msg) => {
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	if (!socket.chatUsesFolder(folder)) return socket.send({ type: "error", message: "No chat uses that folder." });
 	const checked = checkWorkspaceConfig(msg.config, ctx.settings, (m, prov) => modelInfo(ctx.models, m, prov));
@@ -127,7 +127,7 @@ export const handleWorkspaceConfig: WsHandler<"workspace-config"> = async (ctx, 
 	socket.send(await socket.workspaceReply(folder));
 };
 
-export const handleFolderDelete: WsHandler<"folder-delete"> = async (ctx, socket, msg) => {
+export const handleFolderDelete: WsHandler<"folder.delete"> = async (ctx, socket, msg) => {
 	// Deletes a workspace folder: files on the runner first, then chats hidden and settings dropped (src/folder-delete.ts).
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	const problem = checkFolderName(folder);
@@ -176,7 +176,7 @@ export const handleFolderDelete: WsHandler<"folder-delete"> = async (ctx, socket
 	socket.send(await socket.chatList());
 };
 
-export const handleFolderRename: WsHandler<"folder-rename"> = async (ctx, socket, msg) => {
+export const handleFolderRename: WsHandler<"folder.rename"> = async (ctx, socket, msg) => {
 	// Renames a workspace folder: the directory moves on the runner first, then every saved setting
 	// follows to the new name (src/folder-rename.ts). Chats keep ids, history and grants. No re-auth:
 	// unlike delete this is reversible by renaming back.

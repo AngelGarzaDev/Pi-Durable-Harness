@@ -16,7 +16,7 @@ import { grantAfterDecision, isAllowed, loadAllowances, saveAllowances, withAllo
 import { auditSecret } from "../secret-store.js";
 import type { WsHandler } from "./session.js";
 
-export const handleAnswer: WsHandler<"answer"> = async (ctx, socket, msg) => {
+export const handleAnswer: WsHandler<"question.answer"> = async (ctx, socket, msg) => {
 	// Only a question that is open in the chat on this socket can be answered. The answer goes to the parked tool call.
 	const open = pendingQuestions(socket.currentDocs());
 	const question = open.find((q) => q.taskId === msg.taskId && q.key === msg.key);
@@ -28,7 +28,7 @@ export const handleAnswer: WsHandler<"answer"> = async (ctx, socket, msg) => {
 	else socket.send({ type: "answer-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The question was already answered or has closed." });
 };
 
-export const handleDelegateCancel: WsHandler<"delegate-cancel"> = async (ctx, socket, msg) => {
+export const handleDelegateCancel: WsHandler<"delegate.cancel"> = async (ctx, socket, msg) => {
 	// Cancel a running subagent shown in the open chat: a foreground parked delegate is
 	// signalled on its tool task; otherwise fall back to the background anchor by child id.
 	if (!Number.isInteger(msg.conversationId) || msg.conversationId <= 0) return socket.send({ type: "delegate-cancel-result", ok: false, conversationId: msg.conversationId });
@@ -41,7 +41,7 @@ export const handleDelegateCancel: WsHandler<"delegate-cancel"> = async (ctx, so
 	socket.send({ type: "delegate-cancel-result", ok: outcome.outcome === "cancelling", conversationId: msg.conversationId });
 };
 
-export const handlePushDecide: WsHandler<"push-decide"> = async (ctx, socket, msg) => {
+export const handlePushDecide: WsHandler<"push.decide"> = async (ctx, socket, msg) => {
 	// Only a push that is waiting for approval in this chat can be decided. The app pushes; the runner never does.
 	const open = pendingPushes(socket.currentDocs());
 	const push = open.find((p) => p.taskId === msg.taskId && p.key === msg.key);
@@ -69,7 +69,7 @@ export const handlePushDecide: WsHandler<"push-decide"> = async (ctx, socket, ms
 	else socket.send({ type: "push-result", ok: false, taskId: msg.taskId, key: msg.key, error: "The push was already decided or has closed." });
 };
 
-export const handlePushAllowSet: WsHandler<"push-allow-set"> = async (ctx, socket, msg) => {
+export const handlePushAllowSet: WsHandler<"push.allow-set"> = async (ctx, socket, msg) => {
 	// The folder's Allow always setting for the open chat's folder (every chat in the folder inherits it),
 	// changed from the chat. Needs the app token window, like secret changes.
 	const on = msg.on === true;
