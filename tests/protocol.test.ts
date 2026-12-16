@@ -1,0 +1,157 @@
+// Arch F1: ClientMessage (and ScheduleTiming, which its schedule-add variant carries) live once
+// in shared/protocol.ts (zero imports, no src/ dependency). src/server.ts imports the type only;
+// src/schedule.ts imports + re-exports ScheduleTiming so existing importers keep working.
+// The pre-move union had 65 members; the 'build' variant is excluded (a server reply, F2
+// ServerMessage will carry it), leaving 64 client discriminants. Source pin only - wire behaviour
+// is covered by the WS suites.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "..");
+const protocol = readFileSync(join(root, "shared", "protocol.ts"), "utf8");
+const server = readFileSync(join(root, "src", "server.ts"), "utf8");
+const schedule = readFileSync(join(root, "src", "schedule.ts"), "utf8");
+
+// Slice the ClientMessage block: from its export to the next top-level export (or EOF).
+const start = protocol.indexOf("export type ClientMessage");
+assert.ok(start >= 0, "shared/protocol.ts must export type ClientMessage");
+const nextExport = protocol.indexOf("\n\nexport ", start + 1);
+const block = (nextExport >= 0 ? protocol.slice(start, nextExport) : protocol.slice(start)).trimEnd();
+const discriminants = [...block.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
+
+test("protocol: ClientMessage has exactly 64 unique client discriminants, folder-move included", () => {
+	assert.equal(discriminants.length, 64, "expected 64 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));
+	assert.equal(new Set(discriminants).size, discriminants.length, "ClientMessage discriminants must be unique");
+	assert.ok(discriminants.includes("folder-move"), "folder-move stays in ClientMessage (compat-accepted)");
+	assert.ok(discriminants.includes("schedule-add"), "schedule-add carries ScheduleTiming");
+	assert.ok(block.endsWith(";"), "ClientMessage block ends with its terminating semicolon");
+});
+
+test("protocol: no client build variant, but build-status is present", () => {
+	// Exact-quote regex: "build" must not match inside "build-status".
+	assert.ok(!discriminants.includes("build"), "the server-reply build variant must not be a ClientMessage");
+	assert.ok(!/type:\s*"build"/.test(block), "no exact build variant in the ClientMessage block");
+	assert.ok(discriminants.includes("build-status"), "build-status (sent by public/) stays a ClientMessage");
+	assert.match(block, /type:\s*"build-status"/);
+});
+
+test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming (F1)", () => {
+	assert.ok(!/^\s*import\s/m.test(protocol), "shared/protocol.ts must import nothing");
+	assert.ok(!protocol.includes("../src/"), "shared/protocol.ts must not import from src/");
+	const exportedTypes = [...protocol.matchAll(/^export type\s+(\w+)/gm)].map((m) => m[1]).sort();
+	assert.deepEqual(exportedTypes, ["ClientMessage", "ScheduleTiming", "ServerMessage", "ViewMessage"]);
+});
+
+test("protocol: ScheduleTiming is defined in shared/protocol.ts with the original shape", () => {
+	assert.match(protocol, /export type ScheduleTiming\s*=/);
+	for (const kind of ["every", "daily", "weekly"]) {
+		assert.ok(protocol.includes("kind: \"" + kind + "\""), "ScheduleTiming must keep the " + kind + " kind");
+	}
+	assert.match(protocol, /everySeconds:\s*number/);
+	assert.match(protocol, /weekdays:\s*number\[\]/);
+});
+
+test("protocol: src/schedule.ts imports and re-exports ScheduleTiming from shared/protocol", () => {
+	assert.match(schedule, /import\s+type\s*\{\s*ScheduleTiming\s*\}\s*from\s*"\.\.\/shared\/protocol\.js"/);
+	assert.match(schedule, /export\s+type\s*\{\s*ScheduleTiming\s*\}/);
+	assert.ok(!/export type ScheduleTiming\s*=/.test(schedule), "src/schedule.ts must not define ScheduleTiming locally");
+});
+
+test("protocol: src/server.ts imports ClientMessage type-only and defines no local union", () => {
+	assert.match(server, /import\s+type\s*\{\s*ClientMessage\s*\}\s*from\s*"\.\.\/shared\/protocol\.js"\s*;/);
+	assert.ok(!/(^|\n)\s*(export\s+)?type\s+ClientMessage\s*=/.test(server), "src/server.ts must not define type ClientMessage locally");
+	assert.ok(!/\bScheduleTiming\b/.test(server), "src/server.ts no longer needs the ScheduleTiming import");
+});
+
+test("protocol: server dispatch for build-status is unchanged (no client build handler)", () => {
+	assert.match(server, /msg\.type === "build-status"/);
+	assert.ok(!/msg\.type === "build"/.test(server), "no client handler for the server-reply build message was added");
+});
+
+// Arch F3 inventory pins: the wire unions in shared/protocol.ts must match the code that
+// handles them (src/server.ts handleMessage), produces them (src/server.ts sends), and
+// consumes them (public/app.js handleMessage). Regex-over-source pins only, same style as
+// the F1/F2 tests above: no server boot, no ports, no timers.
+
+const appBrowser = readFileSync(join(root, "public", "app.js"), "utf8");
+
+// Slice one `export type ...` block out of shared/protocol.ts (up to the next top-level export).
+const protocolBlock = (anchor: string): string => {
+	const blockStart = protocol.indexOf(anchor);
+	assert.ok(blockStart >= 0, "shared/protocol.ts must contain " + anchor);
+	const next = protocol.indexOf("\n\nexport ", blockStart + 1);
+	return (next >= 0 ? protocol.slice(blockStart, next) : protocol.slice(blockStart)).trimEnd();
+};
+const typeDiscriminants = (text: string): string[] => [...text.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
+const sortedUnique = (values: string[]): string[] => [...new Set(values)].sort();
+
+// (a) Handled side: msg.type comparisons inside handleMessage in src/server.ts. The handler is
+// `const handleMessage = async (raw) => {...}` (src/server.ts:1436); slice to the socket
+// registration right after it (src/server.ts:2142) so no comparison outside the dispatch leaks in.
+const handleStart = server.indexOf("const handleMessage = async");
+assert.ok(handleStart >= 0, "src/server.ts must define handleMessage as a const async arrow");
+const handleEnd = server.indexOf('socket.on("message"', handleStart);
+assert.ok(handleEnd > handleStart, "src/server.ts socket message registration must follow handleMessage");
+const handleBlock = server.slice(handleStart, handleEnd);
+const handledDiscriminants = [...handleBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]);
+
+test("protocol F3a: ClientMessage discriminants exactly match the msg.type values handleMessage handles", () => {
+	assert.equal(discriminants.length, 64, "expected 64 ClientMessage discriminants, got " + discriminants.length);
+	assert.equal(sortedUnique(handledDiscriminants).length, 64, "handled msg.type values: " + [...new Set(handledDiscriminants)].join(", "));
+	assert.deepEqual(sortedUnique(handledDiscriminants), sortedUnique(discriminants));
+});
+
+// ServerMessage discriminants: the union block PLUS "view" — ViewMessage is a member of the
+// ServerMessage union by reference, so its `type: "view"` discriminant is pinned explicitly.
+assert.deepEqual(typeDiscriminants(protocolBlock("export type ViewMessage")), ["view"], "ViewMessage discriminant must be exactly view");
+const serverMessageDiscriminants = [...typeDiscriminants(protocolBlock("export type ServerMessage")), "view"];
+
+// Producer side: every `type: "..."` literal in src/server.ts, minus the harness submission
+// payloads `conv.submit({ type: "input" | "continue" }, ...)` — those are pi harness payloads,
+// never socket wire messages, so they are not ServerMessage discriminants.
+const producerDiscriminants = typeDiscriminants(server).filter((d) => d !== "input" && d !== "continue");
+
+test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts (exact bijection)", () => {
+	assert.equal(sortedUnique(serverMessageDiscriminants).length, 35, "expected 35 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
+	assert.equal(sortedUnique(producerDiscriminants).length, 35, "producer literals in src/server.ts: " + [...new Set(producerDiscriminants)].join(", "));
+	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
+});
+
+// (c) Consumer side: public/app.js wires ws.onmessage to handleMessage(e) (public/app.js:91), an
+// if/else chain on `msg.type === "..."` (public/app.js:1827-2128). Slice that function (to the
+// next top-level const) and collect its msg.type comparisons. "error" appears in several guarded
+// branches plus the final plain branch and counts once; it is a ServerMessage discriminant with
+// a consumer. (Other .type === "..." comparisons in app.js are content-block checks, not msg.type.)
+const consumerStart = appBrowser.indexOf("function handleMessage(e)");
+assert.ok(consumerStart >= 0, "public/app.js must define handleMessage(e)");
+const consumerEnd = appBrowser.indexOf("\nconst input = ", consumerStart);
+assert.ok(consumerEnd > consumerStart, "public/app.js handleMessage must end before the input wiring");
+const consumerBlock = appBrowser.slice(consumerStart, consumerEnd);
+const consumerDiscriminants = [...consumerBlock.matchAll(/msg\.type === "([^"]+)"/g)].map((m) => m[1]);
+
+// Documented view/open-driven consumer exceptions: ServerMessage discriminants with NO msg.type
+// branch in public/app.js handleMessage, pinned absent below so that adding a branch for one
+// fails here and forces updating this list.
+// - delegates: state rides the view payload — the view branch calls showDelegates(msg.delegates)
+//   (public/app.js:1845; "server sends delegates with each view", public/app.js:3366). The
+//   standalone ack the server sends after applyChat has no branch.
+// - delegate-cancel-result: ack only. The cancel button sends delegate-cancel via
+//   cancelSubagentMessage (public/delegate-view.js) and its effect re-renders from the view's
+//   subagents list, not from this result.
+// - push-allow: broadcast ack with no branch. The "pushes without asking" checkbox state is
+//   driven by the workspace message's config (cfg.pushWithoutAsking in showWorkspace,
+//   public/app.js:3652), not by this broadcast.
+const consumerExceptions = ["delegates", "delegate-cancel-result", "push-allow"];
+
+test("protocol F3c: every ServerMessage discriminant except the documented view/open exceptions has an app.js consumer branch", () => {
+	const expected = sortedUnique(serverMessageDiscriminants).filter((d) => !consumerExceptions.includes(d));
+	const consumers = sortedUnique(consumerDiscriminants);
+	assert.equal(consumers.length, 32, "app.js consumer discriminants: " + consumers.join(", "));
+	assert.deepEqual(consumers.filter((d) => !expected.includes(d)), [], "app.js msg.type branches with no ServerMessage discriminant");
+	assert.deepEqual(expected.filter((d) => !consumers.includes(d)), [], "ServerMessage discriminants with no app.js consumer branch");
+	for (const exception of consumerExceptions) {
+		assert.ok(!consumers.includes(exception), exception + " must stay branch-less in app.js (documented exception) - update the F3 exception list if a branch is added");
+	}
+});

@@ -70,93 +70,10 @@ import { loadVoiceChats, saveVoiceChats } from "./voice-chats.js";
 import { checkAudioUrl, checkTtsEmotion, loadSavedAudioUrls, resolveAudioUrls, saveAudioUrls } from "./audio-settings.js";
 import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
-import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord, type ScheduleTiming } from "./schedule.js";
-
-type ClientMessage =
-	| { type: "submit"; content: string; whenBusy?: "steer" | "followUp" }
-	// Delete one queued steer/follow-up (its pi.inbox submission id, as sent in the view's `queued` list).
-	| { type: "queued-delete"; id: number }
-	// Steer one queued message now: withdraw it and resubmit its full server-side text as a steer (Card 3C).
-	| { type: "queued-steer-now"; id: number }
-	// Deliver a delegate report held behind an explicit Stop (bug E): chat-scoped, deliberately no id
-	// (reports carry none); the whole held inbox is delivered via a continue.
-	| { type: "queued-deliver-now" }
-	// Voice (audio.cpp). audio is base64 of the browser clip; text is the reply to read aloud.
-	| { type: "voice-status" }
-	| { type: "voice-stt"; audio: string; mime?: string }
-	| { type: "voice-tts"; text: string }
-	| { type: "audio-url"; ttsUrl: string; sttUrl: string; ttsEmotion?: string }
-	| { type: "abort" }
-	| { type: "fork"; entryId: number }
-	| { type: "delete"; conversationId: number | string }
-	| { type: "new"; folder?: string }
-	| { type: "list" }
-	// Scheduled and recurring events (PLAN SE1). Adding targets the active chat unless chatId is given.
-	| { type: "schedules" }
-	| { type: "schedule-add"; title?: string; content: string; chatId?: number | string; timing: ScheduleTiming }
-	| { type: "schedule-delete"; id: string }
-	| { type: "schedule-toggle"; id: string }
-	| { type: "schedule-run"; id: string }
-	| { type: "open"; conversationId: number }
-	| { type: "build"; id: string }
-	| { type: "settings"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number }
-	| { type: "chat-instructions"; text: string }
-	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
-	| { type: "api-keys-get" }
-	| { type: "api-key-create"; label: string }
-	| { type: "api-key-revoke"; id: string }
-	// Workspace (folder) settings. The folder's rules are its AGENTS.md; the folder must be one a chat uses.
-	| { type: "workspace-get"; folder: string }
-	| { type: "workspace-config"; folder: string; config: unknown }
-	// Pinned folders (sidebar): pin or unpin one folder, or move a pinned folder up/down.
-	| { type: "folder-pin"; folder: string; pinned: boolean }
-	| { type: "folder-move"; folder: string; dir: number }
-	// Full folder order after a drag (sidebar). The saved list is the order shown; folders not listed keep newest-first after it.
-	| { type: "folder-order"; folders: string[] }
-	| { type: "workspace-agents-get"; folder: string }
-	| { type: "workspace-agents-save"; folder: string; text: string }
-	// Delete one workspace folder: its files on the runner, its chats hidden, its saved settings dropped. Needs re-auth.
-	| { type: "folder-delete"; folder: string }
-	// Rename one workspace folder: the directory moves on the runner and every saved setting follows. Reversible, so no re-auth.
-	| { type: "folder-rename"; folder: string; newFolder: string }
-	| { type: "review"; on?: boolean; reviewerModel?: string; reviewerProvider?: string }
-	| { type: "keepgoing"; on?: boolean; maxContinues?: number | null }
-	| { type: "billioncontext"; on?: boolean }
-	| { type: "delegates"; on?: boolean }
-	// Per-chat model override: provider + modelId, or empty/missing modelId to inherit the default (workspace, then global).
-	| { type: "chatmodel"; provider?: string; modelId?: string }
-	// Per-chat thinking override: a level, or null/""/absent to inherit the default (workspace, then global).
-	| { type: "thinking"; level?: string | null }
-	// An answer to a question the model asked (ask_user). taskId and key must match a question shown in the open chat.
-	| { type: "answer"; taskId: number; key: string; text: string }
-	| { type: "delegate-cancel"; conversationId: number }
-	| { type: "push-decide"; taskId: number; key: string; approve: boolean; allowAlways?: boolean }
-	// Allow always for pushes (src/push-allowlist.ts). Changing or removing one needs the app token again, like secrets.
-	| { type: "push-allow-set"; on: boolean }
-	// Provider keys from the browser (Anthropic, OpenAI, Meta Muse). The key is only ever sent TO the server; no message returns it.
-	| { type: "auth-status" }
-	| { type: "build-status" }
-	| { type: "auth-set"; key: string; provider?: string }
-	| { type: "auth-clear"; provider?: string }
-	// MCP servers (goal 8). mcp-add takes one entry in Pi's mcpServers shape; a name already in use is refused.
-	| { type: "mcp-list" }
-	| { type: "mcp-add"; name: string; config: Record<string, unknown> }
-	| { type: "mcp-update"; name: string; config: Record<string, unknown> }
-	| { type: "mcp-remove"; name: string }
-	| { type: "mcp-reconnect"; name: string }
-	// Remote machines (portal-mcp-server). Keygen, add and remove need the app token again, like secrets.
-	| { type: "portal-status" }
-	| { type: "portal-keygen"; replace?: boolean }
-	| { type: "portal-scan"; host: string; port?: number }
-	| { type: "portal-host-add"; scanId: string; name: string; user: string; confirmFingerprint: string }
-	| { type: "portal-host-remove"; name: string }
-	| { type: "portal-test"; name: string }
-	| { type: "git-remote"; url: string }
-	| { type: "secrets-list" }
-	| { type: "secrets-reauth"; token: string }
-	| { type: "secrets-set"; name: string; value: string }
-	| { type: "secrets-remove"; name: string }
-	| { type: "secret-grant"; name: string; folder: string; on: boolean };
+import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord } from "./schedule.js";
+import type { ClientMessage } from "../shared/protocol.js";
+// Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
+import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 
 const config = loadConfig();
 // Fail closed at startup: the encrypted secret store is mandatory, so open/validate it before anything
@@ -295,7 +212,7 @@ const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, b
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
 // Key status for every provider, in one payload (anthropic field kept for older clients).
-async function authPayload() {
+async function authPayload(): Promise<ServerMessage> {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
 	for (const id of Object.keys(PROVIDER_SECRET_BY_ID)) providers[id] = await providerStatus(credentials, id, secretKeys[id as keyof typeof secretKeys] ?? false);
 	return { type: "auth", anthropic: providers.anthropic, providers };
@@ -319,7 +236,7 @@ function makeVoice(): VoiceClient {
 	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
 }
 let voice = makeVoice();
-function voiceMessage() {
+function voiceMessage(): ServerMessage {
 	return { type: "voice", available: voice.available, ttsAvailable: voice.ttsAvailable, sttAvailable: voice.sttAvailable, maxSpeechChars: MAX_SPEECH_CHARS };
 }
 const portalStore = new PortalStore(config.dataDir, secretStore);
@@ -337,7 +254,7 @@ const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, 
 const hiddenChats = loadHiddenChats(config.dataDir, backend);
 // Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
 let schedules: ScheduleRecord[] = loadSchedules(config.dataDir);
-function schedulesPayload() {
+function schedulesPayload(): ServerMessage {
 	return { type: "schedules", schedules };
 }
 // Old copies of AGENTS.md in chat boxes (step 3) are removed; the file is read again for every request instead.
@@ -714,7 +631,7 @@ const server = createServer(async (req, res) => {
 });
 
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
-function settingsPayload() {
+function settingsPayload(): ServerMessage {
 	const info = modelInfo(models, settings.modelId, providerOf(settings));
 	const urls = audioUrlsNow();
 	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
@@ -791,7 +708,8 @@ workingTracker = new WorkingTracker(
 		snapshotLive: (id) => harness.snapshot(LiveDoc, id, context),
 	},
 	(working, attention) => {
-		const payload = JSON.stringify({ type: "chats-working", working, attention, failed: workingTracker.failedMap() });
+		const message: ServerMessage = { type: "chats-working", working, attention, failed: workingTracker.failedMap() };
+		const payload = JSON.stringify(message);
 		for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
 	},
 	{ onIdle: (id) => stampActivity(id) },
@@ -1054,7 +972,7 @@ async function renameFolderOnRunner(name: string, newName: string): Promise<bool
 }
 
 // The workspace view: its instructions, its config (only the fields it sets), what those resolve to, and the MCP servers.
-async function workspaceReply(folder: string) {
+async function workspaceReply(folder: string): Promise<ServerMessage> {
 	const chats = Object.values(chatFolders).filter((f) => f === folder).length;
 	const cfg = workspaceConfigs[folder] ?? {};
 	const sample = Object.keys(chatFolders).find((id) => chatFolders[id] === folder);
@@ -1134,7 +1052,7 @@ setInterval(() => {
 		if (row.views > 0) console.log(`view-metrics chat=${row.chatId} views=${row.views} viewsPerSec=${row.viewsPerSec.toFixed(1)} entries=${row.entries} bytesAvg=${Math.round(row.avgBytes)} bytesMax=${row.maxBytes} buildMsAvg=${row.avgBuildMs.toFixed(1)} buildMsMax=${row.maxBuildMs.toFixed(1)} stringifyMsAvg=${row.avgStringifyMs.toFixed(1)} sockets=${chatSockets.get(row.chatId)?.size ?? 0}`);
 	}
 }, 60_000).unref();
-function broadcastToChat(conversationId: string, payload: unknown): void {
+function broadcastToChat(conversationId: string, payload: ServerMessage): void {
 	for (const socket of chatSockets.get(conversationId) ?? []) if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
 }
 function leaveChat(conversationId: string | undefined, socket: WebSocket): void {
@@ -1215,7 +1133,8 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 							// A failed call keeps the last value (handle.value) and carries no
 							// view to build: fan the generic error to the chat's sockets once,
 							// as the old per-socket callback did per socket.
-							const text = JSON.stringify({ type: "error", message: publicError(call) });
+							const message: ServerMessage = { type: "error", message: publicError(call) };
+							const text = JSON.stringify(message);
 							for (const target of [...(chatSockets.get(chatId) ?? [])]) {
 								if (target.readyState !== target.OPEN) continue;
 								try {
@@ -1418,19 +1337,19 @@ async function tickSchedules(): Promise<void> {
 	}
 }
 // Shared view payload for the streaming watch callback and the initial openChat payload (Arch C C2).
-function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>) {
+function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>): ViewMessage {
 	return { type: "view", view: value, conversationId: conv.id, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: queuedMessages(value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
 }
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
 	let joined: string | undefined;
-	const send = (payload: unknown) => {
+	const send = (payload: ServerMessage) => {
 		if (socket.readyState !== socket.OPEN) return;
 		const stringifyStartedAt = performance.now();
 		const text = JSON.stringify(payload);
 		const stringifyMs = performance.now() - stringifyStartedAt;
-		if (payload !== null && typeof payload === "object" && (payload as { type?: unknown }).type === "view") {
-			viewMetrics.recordSent(String((payload as { conversationId?: unknown }).conversationId), Buffer.byteLength(text), stringifyMs);
+		if (payload.type === "view") {
+			viewMetrics.recordSent(String(payload.conversationId), Buffer.byteLength(text), stringifyMs);
 		}
 		socket.send(text);
 	};
@@ -1506,9 +1425,9 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	// Re-entering the app token opens a 5 minute window for secret changes. It is per socket, so a new login starts closed.
 	let reauthAt: number | undefined;
 	// Refusal for a change that needs the app token again. reauth:true tells the browser to show the unlock prompt.
-	const reauthRefusal = (what: string) => ({ type: "error", reauth: true, message: `Enter the app token again to ${what}.` });
+	const reauthRefusal = (what: string): ServerMessage => ({ type: "error", reauth: true, message: `Enter the app token again to ${what}.` });
 	// folders: every known chat folder, and any folder that still holds a grant, so it can be revoked.
-	const secretsReply = () => {
+	const secretsReply = (): ServerMessage => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set([...knownFolders(), ...Object.keys(grants).filter((k) => k !== "")])];
 		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
@@ -2262,7 +2181,7 @@ process.on("unhandledRejection", (reason) => console.error("unhandled rejection:
 const mcpPath = join(config.dataDir, "mcp.json");
 
 // Remote access state for the browser: fingerprint and public key only. The private key is never sent.
-async function portalReply(reauthed: boolean) {
+async function portalReply(reauthed: boolean): Promise<ServerMessage> {
 	const connected = mcp.list().some((s) => s.name === PORTAL_SERVER && s.state === "ready");
 	const configured = portalStore.configured;
 	return { type: "portal", configured, reauthed, ...(await portalStore.status(connected)) };
@@ -2273,7 +2192,7 @@ function auditPortal(dataDir: string, entry: Record<string, unknown>): void {
 	appendFileSync(join(dataDir, "portal-audit.log"), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n", { mode: 0o600 });
 }
 
-function mcpReply() {
+function mcpReply(): ServerMessage {
 	const { entries, errors } = readMcpConfig(mcpPath);
 	// configs lets the browser pre-fill the edit form. It includes headers and env, which are the user's own values.
 	const configs = Object.fromEntries(entries.map((e) => [e.name, e.config]));

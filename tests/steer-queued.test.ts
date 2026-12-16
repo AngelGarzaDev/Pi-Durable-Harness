@@ -523,7 +523,9 @@ test("steer-now promotes a queued follow-up once with its full text; a second pr
 // The segment is the handler branch alone, so a truncated client preview can never sneak in there.
 test("server queued-steer-now handler resubmits the full server-side text as a steer, never the client preview", () => {
 	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
-	assert.match(server, /\| \{ type: "queued-steer-now"; id: number \}/, "the WS union carries queued-steer-now beside queued-delete");
+	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
+	const protocol = readFileSync(join(import.meta.dirname, "..", "shared", "protocol.ts"), "utf8");
+	assert.match(protocol, /\| \{ type: "queued-steer-now"; id: number \}/, "the WS union carries queued-steer-now beside queued-delete");
 	const start = server.indexOf('msg.type === "queued-steer-now"');
 	assert.ok(start >= 0, "the handler branch exists");
 	const end = server.indexOf('msg.type === "abort"', start);
@@ -724,10 +726,12 @@ test("Stop keeps a queued delegate report held (not drained); simulated deliver 
 // alone (style of the steer-now pins above), so each shape is pinned where it must live.
 test("server explicit-stop wiring: set-before-abort, clears only after a successful admit, deliver-now segment, gated views, prune", () => {
 	const server = readFileSync(join(import.meta.dirname, "..", "src", "server.ts"), "utf8");
+	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
+	const protocol = readFileSync(join(import.meta.dirname, "..", "shared", "protocol.ts"), "utf8");
 	assert.match(server, /import \{ ExplicitStopSettings \} from "\.\/explicit-stop\.js"/, "the store is imported");
 	// B3b flip: the server now passes the shared chat-state backend as the second constructor argument (one backend per dataDir, opened+migrated before any settings class), so the pin expects the two-argument form.
 	assert.match(server, /new ExplicitStopSettings\(config\.dataDir, backend\)/, "the store is instantiated on config.dataDir + the shared backend (server-only)");
-	assert.match(server, /\| \{ type: "queued-deliver-now" \}/, "the WS union carries queued-deliver-now beside queued-steer-now");
+	assert.match(protocol, /\| \{ type: "queued-deliver-now" \}/, "the WS union carries queued-deliver-now beside queued-steer-now");
 
 	// Abort segment: the marker is set BEFORE the abort is awaited (the store never throws, so the
 	// abort always proceeds — and a view racing the abort already sees the gate up).
