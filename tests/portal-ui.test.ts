@@ -25,7 +25,11 @@ test("the portal panel sends only the message types the server accepts", () => {
 });
 
 test("the panel handles every reply type the server sends", () => {
-	for (const t of ["portal", "portal-scan", "portal-test"]) assert.match(js, new RegExp(`msg.type === "${t}"`));
+	// PR7-5 flip (same-strength): dispatch is the HANDLERS table + named handler fns now, not msg.type === arms.
+	for (const [t, fn] of [["portal", "onPortalMessage"], ["portal-scan", "onPortalScanMessage"], ["portal-test", "onPortalTestMessage"]] as const) {
+		assert.match(js, new RegExp(`"${t}": ${fn}`), `${t} routes in HANDLERS`);
+		assert.match(js, new RegExp(`function ${fn}\\(msg\\)`), `${fn} is defined`);
+	}
 });
 
 test("PR8-2: portal host row buttons carry btn classes, Remove is danger", () => {

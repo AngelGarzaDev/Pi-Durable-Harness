@@ -32,7 +32,9 @@ test("openWorkspace opens Settings at the Folders panel through the guarded open
 });
 
 test("folder-deleted and folder-renamed stay inside the panel instead of closing a dialog", () => {
-	assert.match(js, /msg\.type === "folder-deleted"\) \{\s*if \(msg\.folder === appState.wsFolder\) \{ appState.wsFolder = null; syncFolderNav\(\); \}/, "deleting the open folder clears to the empty state in-panel");
+	// PR7-5 flip (same-strength): the folder-deleted arm is now onFolderDeletedMessage routed by the HANDLERS key.
+	assert.match(js, /"folder-deleted": onFolderDeletedMessage/, "folder-deleted routes in HANDLERS");
+	assert.match(js, /function onFolderDeletedMessage\(msg\) \{\s*if \(msg\.folder === appState.wsFolder\) \{ appState\.wsFolder = null; syncFolderNav\(\); \}/, "deleting the open folder clears to the empty state in-panel");
 	assert.match(js, /if \(msg\.folder === appState.wsFolder\) \{ appState.wsFolder = msg\.newFolder; syncFolderNav\(\); loadWorkspace\(msg\.newFolder\); \}/, "renaming the open folder refetches it under the new name");
 	assert.doesNotMatch(js, /if \(globalDlg\.open && appState.wsFolder\) \{[^}]*wsCfgMsg/, "PR1-2: a generic error carries no owning form, so it no longer sprays into the folder forms (the toast is the sink)");
 	assert.match(js, /document\.getElementById\("wsclose"\)\.onclick = \(\) => globalDlg\.close\(\);/, "Close closes Settings");
