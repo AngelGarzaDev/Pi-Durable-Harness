@@ -1111,6 +1111,15 @@ const wss = new WebSocketServer({
 	server,
 	path: "/ws",
 	maxPayload: MAX_WS_MESSAGE,
+	// Arch D2: per-message deflate with context takeover deliberately ON — the *NoContextTakeover keys are
+	// omitted on purpose, so successive near-identical ~43KB views compress against the prior window.
+	// Threshold 1024 is the ws default; level 3 costs about half the CPU of 6
+	// on repeated-key JSON.
+	perMessageDeflate: {
+		threshold: 1024,
+		concurrencyLimit: 4,
+		zlibDeflateOptions: { level: 3, memLevel: 8 },
+	},
 	// Cross-site WebSocket hijacking: a browser page from another origin sends its own Origin header, so refuse it.
 	verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) =>
 		originAllowed(req.headers.origin, req.headers.host) && isAuthed(req.headers.cookie, accessToken),
