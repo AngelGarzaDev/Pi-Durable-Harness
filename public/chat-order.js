@@ -30,7 +30,7 @@ export function orderChats(chats, mainId) {
 // A chat's folder is c.folder ("" or missing = no folder). Forks share their parent's folder, so they stay together.
 export const NO_FOLDER = "";
 // Long folder lists show only this many chats until the person expands them. The open chat is always shown.
-export const CHAT_PREVIEW_COUNT = 4;
+export const CHAT_PREVIEW_COUNT = 3;
 // The pairs to render for one group: all of them when expanded or short, otherwise the first CHAT_PREVIEW_COUNT
 // plus the open chat when it sits beyond them. Returns the pairs and how many stay hidden.
 export function visibleChatPairs(pairs, openId, expanded) {
