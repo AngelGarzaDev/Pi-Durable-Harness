@@ -231,6 +231,36 @@ test("reviewer fix: an entry sandwiched between a kept call/result pair is kept 
 	if (plan.ok) assert.deepEqual(plan.refs, ["m00005"], "only the entry after the result folds");
 });
 
+test("P1b: protectedTools never age out; protectedLatestTools use the keep-recent window", () => {
+	const asks: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 5; i++) asks.push(call(1 + i * 2, `a${i}`, "ask_user"), result(2 + i * 2, `a${i}`, "ask_user", false));
+	assert.equal(protectedRefs(asks, { protectedTools: ["ask_user"] }).size, 10, "all 5 ask_user pairs stay protected");
+
+	const entries = [
+		user(1),
+		call(2, "b1", "bash"), result(3, "b1", "bash", false),
+		user(4),
+		call(5, "b2", "bash"), result(6, "b2", "bash", false),
+		user(7),
+		call(8, "c1", "compress"), result(9, "c1", "compress", false),
+	];
+	const p = protectedRefs(entries, { protectedLatestTools: ["bash"], compressKeepRecent: 1 });
+	assert.deepEqual([...p].sort(), ["m00005", "m00006", "m00008", "m00009"], "only newest bash + newest compress in a 1-window");
+	assert.equal(protectedRefs(entries, { compressKeepRecent: 0 }).has("m00008"), false, "keepRecent 0 disables compress latest-protection");
+
+	const manyCompress: EntryRecord[] = [user(1)];
+	for (let i = 1; i <= 5; i++) manyCompress.push(call(1 + i * 2, `c${i}`, "compress"), result(2 + i * 2, `c${i}`, "compress", false));
+	assert.equal(protectedRefs(manyCompress, { protectedTools: ["compress"] }).size, 10, "listing compress in protectedTools overrides aging");
+});
+
+test("P1b: turnAligned keeps user turn anchors verbatim and carves them out of folds", () => {
+	const entries = [user(1), answer(2), user(3), answer(4)];
+	assert.deepEqual([...protectedRefs(entries, { turnAligned: true })].sort(), ["m00001", "m00003"]);
+	const plan = planFold(entries, "m00001", "m00004", "s", undefined, { turnAligned: true });
+	assert.equal(plan.ok, true);
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00002", "m00004"], "only assistant entries fold around the anchors");
+});
+
 test("P0a: a phantom end ref beyond the frontier snaps to the newest ref", () => {
 	const entries = [user(1), user(2), user(3)];
 	const plan = planFold(entries, "m00001", "m00099", "s");

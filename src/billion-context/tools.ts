@@ -6,7 +6,10 @@
 import { defineTool, type ContextEdit, type EntryDraft, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { assignEntryRefs, refToIndex, validRefRange } from "./refs.js";
-import { FOLD_KIND, planFold, protectedRefTools, protectedRefs, type FoldData } from "./folds.js";
+import { COMPRESS_EXCHANGE_KEEP_RECENT, FOLD_KIND, planFold, protectedRefTools, protectedRefs, type FoldData, type ProtectionConfig } from "./folds.js";
+
+/** Per-chat protection config resolver (P1b): the extension/harness supply BillionContextSettings.configFor. */
+export type ProtectionResolver = (conversationId: number) => ProtectionConfig | undefined;
 import { MAX_RULES, RULE_KIND, RULE_REMOVE_KIND, formatRulesForPrompt, rulesState, validateRuleText } from "./rules.js";
 import { parseCompressArgs } from "./parse-compress-input.js";
 
@@ -99,7 +102,7 @@ export function suggestFold(
 	return best;
 }
 
-export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
+export function statusOf(entries: readonly EntryRecord[], protection?: ProtectionConfig): StatusSummary {
 	const refs = assignEntryRefs(entries);
 	const folds = activeFolds(entries);
 	const foldedRefs = new Set(folds.flatMap((f) => f.data.refs));
@@ -113,7 +116,7 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 		return idx === null || !foldSpans.some(([lo, hi]) => lo !== null && hi !== null && idx >= lo && idx <= hi);
 	});
 	const newestResult = [...refs.ordered].reverse().find((e) => e.model?.[0]?.role === "toolResult");
-	const protectedSet = protectedRefs(entries);
+	const protectedSet = protectedRefs(entries, protection);
 	const suggestedFold = suggestFold(refs.ordered, refs, foldedRefs, protectedSet);
 	return {
 		modelEntries: refs.ordered.length,
@@ -133,14 +136,15 @@ function text(t: string, isError = false) {
 	return { output: [{ type: "text" as const, text: t }], isError };
 }
 
-export const compressTool = defineTool({
+export function makeCompressTool(resolveProtection?: ProtectionResolver) {
+	return defineTool({
 	name: COMPRESS_TOOL_NAME,
 	description:
 		"Replace consumed conversation ranges with self-contained summaries you write, identified by their refs. " +
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
 		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
 		"Call acp_status first if you need the valid ref range; an out-of-range call returns it. " +
-		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. acp_rule exchanges and the newest 3 compress exchanges cannot be folded; older compress exchanges can be folded like ordinary ones.",
+		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. acp_rule exchanges and the newest compress exchanges cannot be folded by default (per-chat protection can add tools, change that window, or pin turn anchors; acp_status reports the protected count); older compress exchanges can be folded like ordinary ones.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
 		const parsed = parseCompressArgs({ content: args.content });
@@ -163,9 +167,10 @@ export const compressTool = defineTool({
 			const lines: string[] = [];
 			let noop = 0;
 			// Protection scan computed once per call, not once per range (planFold's optional arg).
-			const knownProtected = protectedRefTools(entries);
+			const protection = resolveProtection?.(Number(conversationId));
+			const knownProtected = protectedRefTools(entries, protection);
 			for (const range of parsed.ranges) {
-				const plan = planFold(entries, range.startRef, range.endRef, range.summary, knownProtected);
+				const plan = planFold(entries, range.startRef, range.endRef, range.summary, knownProtected, protection);
 				if (!plan.ok) {
 					// P0a: a protected-only range is a no-op (nothing to do), not a failure — the
 					// model resubmitting it learns "already handled" instead of retrying differently.
@@ -189,7 +194,10 @@ export const compressTool = defineTool({
 		const noopOnly = result.folded === 0 && result.noop > 0;
 		return text([...result.lines, ...dropped, noopOnly ? "Nothing new folded (no-op success): those ranges are already folded or protected-only; resubmitting is safe — fold unfolder ranges for new savings." : result.folded === 0 ? "Nothing folded." : ""].filter(Boolean).join("\n"), result.folded === 0 && !noopOnly);
 	},
-});
+	});
+}
+
+export const compressTool = makeCompressTool();
 
 export const decompressTool = defineTool({
 	name: DECOMPRESS_TOOL_NAME,
@@ -262,14 +270,15 @@ export const acpRuleTool = defineTool({
 	},
 });
 
-export const acpStatusTool = defineTool({
+export function makeAcpStatusTool(resolveProtection?: ProtectionResolver) {
+	return defineTool({
 	name: ACP_STATUS_TOOL_NAME,
 	description: "Show how many transcript entries have refs, how many folds are active, the newest ref, and the valid ref range.",
 	parameters: obj({}),
 	replay: "safe",
 	async execute(_args, api, context) {
 		const conversationId = api.conversationId;
-		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId)), context);
+		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId), resolveProtection?.(Number(conversationId))), context);
 		return text(
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
 				`First unfolded ref: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
@@ -277,4 +286,7 @@ export const acpStatusTool = defineTool({
 				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : ""),
 		);
 	},
-});
+	});
+}
+
+export const acpStatusTool = makeAcpStatusTool();

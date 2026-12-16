@@ -28,6 +28,26 @@ test("a chat can turn it off and on again; other chats are unaffected", () => {
 	assert.equal(bc.isOn(7), true);
 });
 
+test("P1b: protection config persists per chat, normalizes junk, and preserves the on switch", () => {
+	const dir = mkdtempSync(join(tmpdir(), "bc-p1b-"));
+	const bc = new BillionContextSettings(dir);
+	bc.update(4, false);
+	const cfg = bc.updateProtection(4, {
+		protectedTools: [" ask_user ", "ask_user", "", 7 as unknown as string],
+		protectedLatestTools: ["bash"],
+		compressKeepRecent: 2.9,
+		turnAligned: true,
+	});
+	assert.deepEqual(cfg, { on: false, protectedTools: ["ask_user"], protectedLatestTools: ["bash"], compressKeepRecent: 2, turnAligned: true });
+	assert.equal(bc.isOn(4), false, "protection patch preserved on=false");
+	bc.update(4, true);
+	const expected = { on: true, protectedTools: ["ask_user"], protectedLatestTools: ["bash"], compressKeepRecent: 2, turnAligned: true };
+	assert.deepEqual(bc.configFor(4), expected, "switch update preserved protection config");
+	closeSharedChatStateBackend(dir);
+	assert.deepEqual(new BillionContextSettings(dir).configFor(4), expected, "reopened backend reads the same config");
+	closeSharedChatStateBackend(dir);
+});
+
 test("the switch keeps other settings.json keys", () => {
 	const dir = mkdtempSync(join(tmpdir(), "bc-"));
 	writeFileSync(join(dir, "settings.json"), JSON.stringify({ keepGoing: { "3": { on: true } } }));

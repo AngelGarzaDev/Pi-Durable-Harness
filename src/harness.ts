@@ -134,7 +134,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const billionContext = harnessSettings?.billionContext ?? new BillionContextSettings(config.dataDir);
 	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).
 	const contextLimits = new Map<number, number>();
-	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id) }));
+	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id), protection: (id) => billionContext.configFor(id) }));
 	// ask_user: the model asks the person a question; the browser answers (see src/ask.ts).
 	registry.install(askExtension);
 	// browser: drives Chromium in the runner (see src/browser.ts). Installed for all chats but removed by

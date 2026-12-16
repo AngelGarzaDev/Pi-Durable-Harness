@@ -15,7 +15,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
 import { FOLD_KIND } from "./folds.js";
-import { statusOf } from "./tools.js";
+import { statusOf, type ProtectionResolver } from "./tools.js";
 import { formatRulesForPrompt, rulesState } from "./rules.js";
 
 /** Every committed entry of the conversation, oldest first, read through the hook API (paged).
@@ -118,7 +118,7 @@ export function formatFoldList(folds: readonly { first: string; last: string }[]
 	return older > 0 ? `…+${older} older · ${list}` : list;
 }
 
-export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined) {
+export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined, resolveProtection?: ProtectionResolver) {
 	return [
 		hook(GenerationTask, {
 			beforeRequest: async (request, api, context) => {
@@ -146,7 +146,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 						if (e.kind === FOLD_KIND) sinceFoldEntries = 0;
 						else if (sinceFoldEntries !== undefined && e.model?.length && e.kind !== "pi.system") sinceFoldEntries++;
 					}
-					const sug = est.tokens / limit >= GENTLE_AT ? statusOf(entries).suggestedFold : undefined;
+					const sug = est.tokens / limit >= GENTLE_AT ? statusOf(entries, resolveProtection?.(Number(api.conversationId))).suggestedFold : undefined;
 					const suggestion = sug ? `${sug.startRef}–${sug.endRef} (${sug.entries} entries, ~${sug.approxTokens} tokens)` : undefined;
 					const text = nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldEntries, suggestion });
 					if (text !== undefined) {
