@@ -63,7 +63,11 @@ test("planFold replaces the first covered entry and omits the rest, and refuses 
 	if (!startErr.ok) assert.match(startErr.error, /start at m00002 instead/, "start-at-result error names the call ref to start at");
 	assert.equal(planFold(entries, "m00004", "m00004", "x").ok, true, "a final assistant answer with no result after it is fine");
 	assert.equal(planFold(entries, "m00002", "m00002", "  ").ok, false, "an empty summary is refused");
-	assert.equal(planFold(entries, "m00001", "m00009", "x").ok, false, "unknown ref is refused");
+	const snappedEnd = planFold(entries, "m00001", "m00009", "x");
+	assert.equal(snappedEnd.ok, true, "phantom end snaps to the newest ref (P0a)");
+	if (snappedEnd.ok) assert.equal(snappedEnd.snappedEnd, snappedEnd.refs.at(-1), "snappedEnd names the clamped end ref");
+	assert.equal(planFold(entries, "m00009", "m00010", "x").ok, false, "phantom start is refused");
+	assert.equal(planFold(entries, "m00009", "m00001", "x").ok, false, "reversed phantom start is refused (review fix)");
 	assert.equal(planFold(entries, "nope", "m00002", "x").ok, false, "bad ref is refused");
 	const reversed = planFold(entries, "m00004", "m00002", "rev");
 	assert.equal(reversed.ok && reversed.refs[0], "m00002", "reversed pair selects the same range");

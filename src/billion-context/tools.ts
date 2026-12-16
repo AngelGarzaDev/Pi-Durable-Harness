@@ -187,6 +187,7 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 			const drafts: EntryDraft[] = [];
 			const lines: string[] = [];
 			let noop = 0;
+			let errors = 0;
 			// Protection scan computed once per call, not once per range (planFold's optional arg).
 			const protection = resolveProtection?.(Number(conversationId));
 			const knownProtected = protectedRefTools(entries, protection);
@@ -196,12 +197,14 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 					// P0a: a protected-only range is a no-op (nothing to do), not a failure — the
 					// model resubmitting it learns "already handled" instead of retrying differently.
 					if (plan.error.includes("no foldable entries")) noop++;
+					else errors++;
 					lines.push(`skipped ${range.startRef}–${range.endRef}: ${plan.error}`);
 					continue;
 				}
 				const planSet = new Set(plan.refs);
 				const batchClash = plan.refs.find((r) => batch.has(r));
 				if (batchClash) {
+					errors++;
 					lines.push(`skipped ${range.startRef}–${range.endRef}: ${batchClash} is already folded in this call`);
 					continue;
 				}
@@ -214,8 +217,22 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 				const partial = overlapped.find((f) => !f.data.refs.every((r) => planSet.has(r)));
 				if (partial) {
 					if (plan.refs.every((r) => alreadyFolded.has(r))) noop++;
+					else errors++;
 					lines.push(`skipped ${range.startRef}–${range.endRef}: range partially overlaps fold ${partial.data.startRef}–${partial.data.endRef} — include the whole fold (refold) or decompress it first`);
 					continue;
+				}
+				// Review fix (P0a vs P1d): an identical resubmit (same refs, same summary) of an active
+				// fold is a no-op success, not a refold — that is the retry-livelock P0a exists to kill.
+				// A changed summary over the same refs is a genuine refold (tier distillation).
+				if (overlapped.length === 1) {
+					const existing = overlapped[0]!;
+					const sameRefs = existing.data.refs.length === plan.refs.length && existing.data.refs.every((r) => planSet.has(r));
+					const sameSummary = (plan.draft.data as unknown as FoldData).summary === existing.data.summary;
+					if (sameRefs && sameSummary) {
+						noop++;
+						lines.push(`skipped ${range.startRef}–${range.endRef}: identical to fold ${existing.data.startRef}–${existing.data.endRef} (no-op)`);
+						continue;
+					}
 				}
 				let tierLabel = "";
 				if (overlapped.length > 0) {
@@ -230,9 +247,9 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)${tierLabel}${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
 			}
 			for (const d of drafts) await tx.appendEntry(conversationId, d);
-			return { folded: drafts.length, lines, noop };
+			return { folded: drafts.length, lines, noop, errors };
 		}, context);
-		const noopOnly = result.folded === 0 && result.noop > 0;
+		const noopOnly = result.folded === 0 && result.noop > 0 && result.errors === 0;
 		return text([...result.lines, ...dropped, noopOnly ? "Nothing new folded (no-op success): those ranges are already folded or protected-only; resubmitting is safe — fold unfolder ranges for new savings." : result.folded === 0 ? "Nothing folded." : ""].filter(Boolean).join("\n"), result.folded === 0 && !noopOnly);
 	},
 	});

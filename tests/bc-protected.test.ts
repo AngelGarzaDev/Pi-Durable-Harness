@@ -350,6 +350,42 @@ test("faux: a later compress refolds (supersedes tier-1) a range containing an e
 	assert.ok(last.includes("c1"), "the original (protected) compress exchange is still in view");
 });
 
+test("faux: identical compress resubmit is a no-op success, not a refold (review fix P0a vs P1d)", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE" }, "c1"),
+		h.say("compressed"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE" }, "c2"),
+		h.say("resubmitted"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	await h.send("THIRD-QUESTION-TEXT");
+	const t = await h.transcript();
+	assert.ok(t.includes("identical to fold m00001–m00002 (no-op)"), "identical resubmit reports the no-op");
+	assert.ok(t.includes("no-op success"), "identical resubmit is a success receipt, not a retry prompt");
+	assert.ok(!t.includes("tier 2"), "identical resubmit does not mint a refold tier");
+});
+
+test("faux: a mixed noop+error compress batch still errors (review fix)", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE" }, "c1"),
+		h.say("compressed"),
+		h.tool(COMPRESS_TOOL_NAME, { content: "m00001–m00002 first turn\nSUMMARY-ONE\n\nm00990–m00991 bogus range\nBAD-SUMMARY" }, "c2"),
+		h.say("done"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	await h.send("THIRD-QUESTION-TEXT");
+	const t = await h.transcript();
+	assert.ok(t.includes("out of range"), "the bogus block is reported");
+	assert.ok(t.includes("Nothing folded."), "mixed batch folds nothing");
+	assert.ok(!t.includes("no-op success"), "a real error in the batch is not masked as no-op success");
+});
+
 test("faux: a failed compress exchange can be folded by a later compress", async () => {
 	const h = await setup();
 	h.faux.setResponses([

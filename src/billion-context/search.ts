@@ -3,7 +3,7 @@
 // Scoring is the kernel's idea in small form: stemmed tokens, term overlap, ties broken by newer ref.
 // PORT: kernel search/index.ts uses a registered algorithm and role weights; this port uses one fixed scorer.
 import { defineTool, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
-import { obj, str } from "@earendil-works/pi-schema";
+import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { assignEntryRefs } from "./refs.js";
 import { activeFolds, allEntries } from "./tools.js";
 import { tokenize } from "./tokenizer.js";
@@ -78,26 +78,28 @@ export function formatHits(hits: readonly SearchHit[]): string {
 }
 
 /** P1e CCR retrieve: full text of one entry by ref (originals always live in the transcript). */
-export function retrieveEntryText(entries: readonly EntryRecord[], ref: string, maxChars = RETRIEVE_MAX_CHARS): { text: string; totalChars: number; truncated: boolean } | undefined {
+export function retrieveEntryText(entries: readonly EntryRecord[], ref: string, maxChars = RETRIEVE_MAX_CHARS, offset = 0): { text: string; totalChars: number; truncated: boolean; offset: number } | undefined {
 	const hit = assignEntryRefs(entries).entryOf.get(ref.trim().toLowerCase());
 	if (!hit) return undefined;
 	const full = textOf(hit) || JSON.stringify(hit.model ?? "");
 	const cap = Math.max(0, Math.floor(maxChars));
-	return { text: full.slice(0, cap), totalChars: full.length, truncated: full.length > cap };
+	const start = Math.min(full.length, Math.max(0, Math.floor(offset)));
+	return { text: full.slice(start, start + cap), totalChars: full.length, truncated: full.length > start + cap, offset: start };
 }
 
 export const retrieveTool = defineTool({
 	name: RETRIEVE_TOOL_NAME,
 	description:
-		"Read one transcript entry's full text by ref (e.g. a large tool result elided in this request). Originals stay in the transcript; output is capped, use search_context snippets for the rest.",
-	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }) }),
+		"Read one transcript entry's full text by ref (e.g. a large tool result elided in this request). Originals stay in the transcript; output is capped per call — pass offset to page through the rest.",
+	parameters: obj({ ref: str({ minLength: 2, maxLength: 12 }), offset: opt(num()) }),
 	replay: "safe",
 	async execute(args, api, context) {
 		const conversationId: ConversationId = api.conversationId;
 		const entries = await api.commit((tx: Tx) => allEntries(tx, conversationId), context);
-		const got = retrieveEntryText(entries, args.ref);
+		const offset = typeof args.offset === "number" && Number.isFinite(args.offset) ? args.offset : 0;
+		const got = retrieveEntryText(entries, args.ref, RETRIEVE_MAX_CHARS, offset);
 		if (!got) return { output: [{ type: "text" as const, text: `No entry with ref ${args.ref}.` }], isError: true };
-		const note = got.truncated ? `\n…[truncated ${got.totalChars - got.text.length} chars — use search_context or decompress to read more]` : "";
+		const note = got.truncated ? `\n…[truncated ${got.totalChars - (got.offset + got.text.length)} chars — call acp_retrieve(ref: "${args.ref}", offset: ${got.offset + got.text.length}) to continue]` : "";
 		return { output: [{ type: "text" as const, text: got.text + note }], isError: false };
 	},
 });

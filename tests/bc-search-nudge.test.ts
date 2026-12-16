@@ -167,6 +167,16 @@ test("P0c: tagging aligns by entry after a fold (later messages keep their true 
 	assert.ok(tagged[0].content[0].text.startsWith('<acp ref="m00003"/>'), "current turn is m00003, not renumbered");
 });
 
+test("P0c: an identical visible duplicate tags as itself, not its folded twin (review fix)", () => {
+	const entries = [
+		msg(1, "pi.user", "user", "same words"),
+		{ id: 2, conversationId: 1, kind: "bc.fold", data: { startRef: "m00001", endRef: "m00001", summary: "s", refs: ["m00001"] } } as unknown as EntryRecord,
+		msg(3, "pi.user", "user", "same words"),
+	];
+	const tagged: any[] = tagMessageRefs([cloneMsg(entries[2]!)], entries) as any[];
+	assert.ok(tagged[0].content[0].text.startsWith('<acp ref="m00002"/>'), "visible copy is m00002, not folded m00001");
+});
+
 test("P1e: large tool results elide to an acp_retrieve placeholder; acp_retrieve reads them back; retrieve results are exempt", () => {
 	const big = "x".repeat(13000);
 	const mk = (toolName: string) => [{ id: 1, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName, content: [{ type: "text", text: big }], timestamp: 0 }] } as unknown as EntryRecord];
@@ -177,6 +187,11 @@ test("P1e: large tool results elide to an acp_retrieve placeholder; acp_retrieve
 	assert.ok(!elided[0].content[0].text.includes("x".repeat(100)), "bulk gone from the request view");
 	assert.equal(retrieveEntryText(bash, "m00001")!.text.length, 13000, "retrieve returns the original text");
 	assert.equal(retrieveEntryText(bash, "m00099"), undefined);
+	assert.equal(retrieveEntryText(bash, "m00001", 5000)!.truncated, true, "first page reports truncation");
+	const page2 = retrieveEntryText(bash, "m00001", 5000, 12000)!;
+	assert.equal(page2.text.length, 1000, "offset pages past the cap");
+	assert.equal(page2.truncated, false, "second page reaches the end");
+	assert.equal(page2.offset, 12000, "page offset is reported");
 	const own = mk("acp_retrieve");
 	const kept: any[] = elideLargeToolResults([cloneMsg(own[0]!)], own) as any[];
 	assert.equal(kept[0].content[0].text.length, 13000, "acp_retrieve results are never re-elided");
@@ -191,6 +206,26 @@ test("P1c valve: emergency truncation fires only at/over the limit and spares th
 	assert.ok(out[0].content[0].text.includes("Emergency truncation"), "oldest bulky message elided");
 	assert.ok(out[0].content[0].text.includes("m00001"));
 	assert.ok(out[11].content[0].text.includes("x".repeat(100)), "newest message untouched");
+});
+
+test("P1c valve: stops eliding once under the limit (review fix)", () => {
+	const entries = Array.from({ length: 10 }, (_, i) => msg(i + 1, "pi.user", "user", `${i}:` + "x".repeat(5000)));
+	const messages = entries.map(cloneMsg);
+	const limit = estimateTokens(messages) - 100;
+	const out: any[] = emergencyTruncate(messages, entries, limit) as any[];
+	assert.ok(out[0].content[0].text.includes("Emergency truncation"), "oldest candidate elided first");
+	assert.ok(out[1].content[0].text.includes("x".repeat(100)), "stops once under the limit — second candidate untouched");
+});
+
+test("P1c valve: acp_retrieve results are exempt from emergency truncation (review fix)", () => {
+	const retrieveEntry = { id: 1, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName: "acp_retrieve", content: [{ type: "text", text: "r".repeat(6000) }], timestamp: 0 }] } as unknown as EntryRecord;
+	const rest = Array.from({ length: 9 }, (_, i) => msg(i + 2, "pi.user", "user", `${i}:` + "x".repeat(6000)));
+	const entries = [retrieveEntry, ...rest];
+	const messages = entries.map(cloneMsg);
+	const limit = estimateTokens(messages) - 100;
+	const out: any[] = emergencyTruncate(messages, entries, limit) as any[];
+	assert.equal(out[0].content[0].text.length, 6000, "retrieve result exempt from the valve");
+	assert.ok(out[1].content[0].text.includes("Emergency truncation"), "next oldest candidate elided instead");
 });
 
 test("P0b: the extension installs a standing billion-context section", async () => {

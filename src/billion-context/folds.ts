@@ -224,8 +224,10 @@ export function planFold(
 	const hi = Math.max(a, b);
 	// P0a boundary snapping (#4521): a phantom END ref beyond the frontier clamps to the newest
 	// ref instead of erroring (the model extrapolated past the transcript end); a phantom START
-	// stays an error (there is no sensible range to snap to). The caller is told via snappedEnd.
-	if (lo > map.ordered.length) return { ok: false, error: `ref out of range: ${startRef}..${endRef} (valid refs: ${validRefRange(map.ordered.length)})` };
+	// (as written) stays an error — checking `a`, not `lo`, so a reversed header like
+	// m00099–m00001 cannot smuggle a phantom start past the min/max normalization below.
+	// The caller is told via snappedEnd.
+	if (a > map.ordered.length) return { ok: false, error: `ref out of range: ${startRef}..${endRef} (valid refs: ${validRefRange(map.ordered.length)})` };
 	const effectiveHi = Math.min(hi, map.ordered.length);
 	const covered = map.ordered.slice(lo - 1, effectiveHi);
 	// A tool result must come after the assistant message that calls it, inside the same range.

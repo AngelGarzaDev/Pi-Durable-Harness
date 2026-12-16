@@ -15,7 +15,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
 import { FOLD_KIND } from "./folds.js";
-import { statusOf, type ProtectionResolver } from "./tools.js";
+import { activeFolds as transcriptActiveFolds, statusOf, type ProtectionResolver } from "./tools.js";
 import { formatRulesForPrompt, rulesState } from "./rules.js";
 
 /** Every committed entry of the conversation, oldest first, read through the hook API (paged).
@@ -155,9 +155,13 @@ type MatchedEntry = { ref: string; entry: EntryRecord };
 /** Align request messages to transcript entries by exact (tag-insensitive) content, queue order for duplicates. */
 function matchEntries(messages: readonly Message[], entries: readonly EntryRecord[]): (MatchedEntry | undefined)[] {
 	const refs = assignEntryRefs(entries);
+	// Folded originals produce no request message (the summary replaces them), so they are not
+	// match candidates: an identical visible duplicate must tag as itself, not its folded twin.
+	const foldedRefs = new Set(transcriptActiveFolds(entries).flatMap((f) => f.data.refs ?? []));
 	const queues = new Map<string, MatchedEntry[]>();
 	for (const entry of refs.ordered) {
 		const ref = refs.refOf.get(entry.id)!;
+		if (foldedRefs.has(ref)) continue;
 		for (const m of entry.model ?? []) {
 			const key = matchKey(m as Message);
 			const q = queues.get(key) ?? [];
@@ -224,12 +228,14 @@ export function emergencyTruncate(messages: readonly Message[], entries: readonl
 	const hits = matchEntries(messages, entries);
 	const recentStart = Math.max(0, messages.length - 8);
 	const candidates = messages
-		.map((m, i) => ({ m, i, hit: hits[i], len: messageText(m).length }))
-		.filter((c) => c.hit && c.i < recentStart && c.len > EMERGENCY_TRUNCATE_MIN_CHARS)
+		.map((m, i) => ({ m, i, hit: hits[i], len: messageText(m).length, toolName: (m as any).toolName ?? (hits[i]?.entry.model?.[0] as any)?.toolName }))
+		.filter((c) => c.hit && c.i < recentStart && c.len > EMERGENCY_TRUNCATE_MIN_CHARS && c.toolName !== "acp_retrieve")
 		.sort((a, b) => b.len - a.len);
 	if (candidates.length === 0) return [...messages];
 	const out = [...messages];
 	for (const c of candidates) {
+		// Stop as soon as the pressure is relieved — eliding every candidate overshoots.
+		if (anchoredEstimate(out).tokens < limit) break;
 		const placeholder = `[billion-context] Emergency truncation in this request (${c.hit!.ref}, ${c.len} chars elided to relieve context pressure). Use search_context, decompress, or acp_retrieve(ref: "${c.hit!.ref}") to recover; the transcript keeps the original.`;
 		out[c.i] = { ...c.m, content: typeof c.m.content === "string" ? placeholder : [{ type: "text", text: placeholder }] } as Message;
 	}
@@ -260,7 +266,9 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				const limit = contextLimit(Number(api.conversationId));
 				if (limit !== undefined && limit > 0) {
 					prepared = emergencyTruncate(prepared, entries, limit);
-					const est = anchoredEstimate(request.messages);
+					// Pressure is measured on the prepared (tagged/elided/valved) view actually being sent —
+					// a pre-elision estimate would keep crying emergency after CCR relief already landed.
+					const est = anchoredEstimate(prepared);
 					let sinceFoldEntries: number | undefined;
 					for (const e of entries) {
 						if (e.kind === FOLD_KIND) sinceFoldEntries = 0;
