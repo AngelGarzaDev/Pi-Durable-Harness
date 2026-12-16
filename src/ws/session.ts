@@ -8,10 +8,17 @@
 // makeFolder/ensureAgentsFile/refreshFolder/removeSchedulesFor are the extra server-local
 // helpers the moved chat-core bodies call, added here with their exact signatures (PR2-2).
 // buildId (BUILD_ID in server.ts) is declared now for the build-status handler in PR2-5.
+// Arch F PR2-3 adds the schedules/settings helpers the moved bodies call (broadcastSchedules,
+// submitSchedulePrompt, applyToAll, applyFolder, settingsPayload, schedulesPayload,
+// providerOfMsg, plus reauthed/refusal over the connection closure's reauthAt/
+// reauthRefusal), and settingsFor/modelPayloadFor: the extra server-local helpers the
+// chatmodel/thinking bodies call, added here with their exact signatures (their bodies
+// stay in src/server.ts, never moved in this card).
 import type { Conversation } from "@earendil-works/pi-durable";
 import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
 import type { AppContext } from "../app-context.js";
-import type { ChatSettings } from "../settings.js";
+import type { ScheduleRecord } from "../schedule.js";
+import type { ChatSettings, ProviderId } from "../settings.js";
 import type { AttentionMap } from "../working-watch.js";
 
 export interface WsSession {
@@ -28,6 +35,17 @@ export interface WsSession {
 	ensureAgentsFile: (name: string) => Promise<boolean>;
 	refreshFolder: (folder: string) => Promise<string | undefined>;
 	removeSchedulesFor: (chatIds: Set<string>) => void;
+	broadcastSchedules: () => void;
+	submitSchedulePrompt: (rec: ScheduleRecord, requestId: string) => Promise<string>;
+	applyToAll: (next: ChatSettings) => Promise<void>;
+	applyFolder: (folder: string) => Promise<void>;
+	settingsPayload: () => ServerMessage;
+	schedulesPayload: () => ServerMessage;
+	providerOfMsg: (v: unknown) => string | undefined;
+	reauthed: () => boolean;
+	refusal: (what: string) => ServerMessage;
+	settingsFor: (id: unknown, global?: ChatSettings, includeChatModel?: boolean) => ChatSettings & { warning?: string };
+	modelPayloadFor: (id: unknown, eff: ChatSettings) => { provider: ProviderId; modelId: string; default: { provider: ProviderId; modelId: string } };
 }
 
 export type WsHandler<K extends ClientMessage["type"]> = (ctx: AppContext, socket: WsSession, msg: Extract<ClientMessage, { type: K }>) => Promise<void>;

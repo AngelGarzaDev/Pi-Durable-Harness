@@ -2,10 +2,14 @@
 // ctx/session objects (no server boot). Fakes cast `as unknown as AppContext` /
 // `as unknown as WsSession`, per the tests/bootstrap.test.ts:74 fake-ctx precedent; only the
 // fields each handler body actually touches are stubbed, and the stubs record call order/args.
+// Arch F PR2-3 adds two fake tests for the moved schedules/settings handlers (thinking,
+// schedule-add), same style.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AppContext } from "../src/app-context.ts";
 import { handleAbort, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
+import { handleScheduleAdd } from "../src/ws/handlers-schedules.ts";
+import { handleThinking } from "../src/ws/handlers-settings.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 
@@ -90,4 +94,51 @@ test("ws-router queued-steer-now: a throwing resubmit sends restoreText with the
 			restoreText: "full",
 		},
 	], "the catch sends the full server-side text back as restoreText for the composer");
+});
+
+test("ws-router thinking: an invalid level is refused with an error and no store mutation", async () => {
+	const sent: ServerMessage[] = [];
+	let updateCalls = 0;
+	let applyCalls = 0;
+	const ctx = {
+		thinking: {
+			update: () => {
+				updateCalls++;
+				return null;
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		applyChat: async () => {
+			applyCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleThinking(ctx, socket, { type: "thinking", level: "bogus" });
+	assert.deepEqual(sent, [{ type: "error", message: "Unknown thinking level." }], "invalid level sends the error reply");
+	assert.equal(updateCalls, 0, "the thinking store is not mutated for an invalid level");
+	assert.equal(applyCalls, 0, "applyChat is not reached for an invalid level");
+});
+
+test("ws-router schedule-add: empty content is refused with an error and ctx.schedules is unchanged", async () => {
+	const sent: ServerMessage[] = [];
+	let broadcastCalls = 0;
+	const existing = { id: "s1", title: "Existing", chatId: "7", content: "keep me", timing: { kind: "every", everySeconds: 3600 }, paused: false, createdAt: 1, nextRunAt: 2 };
+	const ctx = {
+		schedules: [existing],
+		config: { dataDir: "/nonexistent" },
+		harness: { conversation: async () => assert.fail("empty content must not look up a chat") },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		broadcastSchedules: () => {
+			broadcastCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleScheduleAdd(ctx, socket, { type: "schedule-add", content: "   ", timing: { kind: "every", everySeconds: 3600 } });
+	assert.deepEqual(sent, [{ type: "error", message: "Schedule prompt must not be empty." }], "empty content sends the error reply");
+	assert.deepEqual(ctx.schedules, [existing], "ctx.schedules is unchanged");
+	assert.equal(broadcastCalls, 0, "no broadcast for a refused schedule");
 });

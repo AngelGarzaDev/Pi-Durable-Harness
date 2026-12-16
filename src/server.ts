@@ -1292,6 +1292,17 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		ensureAgentsFile,
 		refreshFolder,
 		removeSchedulesFor,
+		broadcastSchedules,
+		submitSchedulePrompt,
+		applyToAll,
+		applyFolder,
+		settingsPayload,
+		schedulesPayload,
+		providerOfMsg,
+		reauthed: () => isReauthed(reauthAt, Date.now()),
+		refusal: reauthRefusal,
+		settingsFor,
+		modelPayloadFor,
 	};
 
 	const handleMessage = async (raw: unknown) => {
@@ -1312,74 +1323,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				await (route as WsHandler<ClientMessage["type"]>)(ctx, session, msg);
 				return;
 			}
-			if (msg.type === "schedules") {
-				send(schedulesPayload());
-			} else if (msg.type === "schedule-add") {
-				const content = typeof msg.content === "string" ? msg.content.trim() : "";
-				if (!content) return send({ type: "error", message: "Schedule prompt must not be empty." });
-				const problem = msg.timing ? checkTiming(msg.timing) : "Schedule timing is missing.";
-				if (problem) return send({ type: "error", message: problem });
-				const chatId = msg.chatId !== undefined ? String(msg.chatId) : String(active.id);
-				const conv = await harness.conversation(chatId as unknown as ConversationId, context);
-				if (!conv) return send({ type: "error", message: "Chat not found." });
-				const now = Date.now();
-				const rec = makeSchedule({ id: newScheduleId(now), title: typeof msg.title === "string" && msg.title.trim() ? msg.title.trim().slice(0, 80) : titleFrom(content), chatId, content, timing: msg.timing }, now);
-				ctx.schedules.push(rec);
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "schedule-delete") {
-				ctx.schedules = ctx.schedules.filter((r) => r.id !== msg.id);
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "schedule-toggle") {
-				const rec = ctx.schedules.find((r) => r.id === msg.id);
-				if (!rec) return send({ type: "error", message: "Schedule not found." });
-				rec.paused = !rec.paused;
-				// Resuming skips stale occurrences: the next run is the first one after now.
-				if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "schedule-run") {
-				const rec = ctx.schedules.find((r) => r.id === msg.id);
-				if (!rec) return send({ type: "error", message: "Schedule not found." });
-				rec.lastOutcome = await submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
-				rec.lastRunAt = Date.now();
-				saveSchedules(config.dataDir, ctx.schedules);
-				broadcastSchedules();
-			} else if (msg.type === "settings") {
-				// A missing provider keeps the historical anthropic default (only the review handler falls
-				// back to the saved reviewer provider, BUG-13); an unrecognised one is refused.
-				const provider = providerOfMsg(msg.provider) ?? "anthropic";
-				if (provider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-				const info = modelInfo(models, String(msg.modelId), provider);
-				if (!info) return send({ type: "error", message: "Unknown model." });
-				if (typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number") return send({ type: "error", message: "Settings must be numbers." });
-				const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}) };
-				const problem = checkSettings(next, info);
-				if (problem) return send({ type: "error", message: problem });
-				await applyToAll(next);
-				saveSettings(config.dataDir, next);
-				ctx.settings = next;
-				send(settingsPayload());
-			} else if (msg.type === "git-remote") {
-				// The push target. Saved with the other settings; changing it needs no re-entry of the app token (it is not a secret).
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change the git remote"));
-				const checked = checkRemoteUrl(msg.url);
-				if (!checked.ok) return send({ type: "error", message: checked.error });
-				saveGitRemote(config.dataDir, checked.url);
-				send(settingsPayload());
-			} else if (msg.type === "chat-instructions") {
-				// Extra instructions for this chat only. Applied from its next request.
-				const problem = checkChatInstructions(msg.text);
-				if (problem) return send({ type: "error", message: problem });
-				const text = (msg.text as string).trim();
-				const key = String(active.id);
-				if (text) chatInstructions[key] = text;
-				else delete chatInstructions[key];
-				saveChatInstructions(config.dataDir, chatInstructions, backend);
-				await applyChat(active, active.id);
-				send({ type: "chat-instructions", conversationId: active.id, instructions: text });
-			} else if (msg.type === "workspace-agents-get") {
+			if (msg.type === "workspace-agents-get") {
 				const folder = typeof msg.folder === "string" ? msg.folder : "";
 				if (!chatUsesFolder(folder)) return send({ type: "error", message: "No chat uses that folder." });
 				const read = await readAgents(folder);
@@ -1532,59 +1476,6 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 				await applyFolder(newFolder);
 				send({ type: "folder-renamed", folder, newFolder });
 				send(await chatList());
-			} else if (msg.type === "review") {
-				// Answer review for this chat only. Takes effect on the next answer.
-				const patch: { on?: boolean; reviewerModel?: string | null; reviewerProvider?: string | null } = {};
-				if (msg.on !== undefined) patch.on = msg.on === true;
-				if (msg.reviewerModel !== undefined) {
-					const id = String(msg.reviewerModel);
-					const rProvider = providerOfMsg(msg.reviewerProvider) ?? providerOf(ctx.settings);
-					if (rProvider === "__invalid__") return send({ type: "error", message: "Unknown provider." });
-					if (id !== "" && !modelInfo(models, id, rProvider)) return send({ type: "error", message: "Unknown reviewer model." });
-					patch.reviewerModel = id === "" ? null : id;
-					patch.reviewerProvider = id === "" ? null : rProvider;
-				}
-				send({ type: "review", conversationId: active.id, ...reviews.update(active.id, patch) });
-			} else if (msg.type === "billioncontext") {
-				// Per chat. Folding off gives the chat Pi Durable's compaction back (applySettings); takes effect on the next request.
-				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Billion-context switch needs on: true or false." });
-				const on = billionContext.update(active.id, msg.on);
-				await applyChat(active, active.id);
-				send({ type: "billioncontext", conversationId: active.id, on });
-			} else if (msg.type === "delegates") {
-				// Per chat, on by default: a delegate call costs a full child run on top of the parent's (applyChat applies it).
-				if (typeof msg.on !== "boolean") return send({ type: "error", message: "Delegates switch needs on: true or false." });
-				const on = delegates.update(active.id, msg.on);
-				await applyChat(active, active.id);
-				send({ type: "delegates", conversationId: active.id, on });
-			} else if (msg.type === "chatmodel") {
-				// Per chat. Empty/missing/non-string modelId clears the override (inherit workspace/global);
-				// an unknown provider/model is refused and nothing is saved. Takes effect on the next request.
-				if (typeof msg.modelId !== "string" || msg.modelId === "") {
-					chatModels.update(active.id, null);
-				} else {
-					const modelId = msg.modelId;
-					const provider = providerOfMsg(msg.provider) ?? providerOf(ctx.settings);
-					if (provider === "__invalid__" || !modelInfo(models, modelId, provider)) return send({ type: "error", message: "Unknown model." });
-					chatModels.update(active.id, { provider, modelId });
-				}
-				await applyChat(active, active.id);
-				send({ type: "chatmodel", conversationId: active.id, model: modelPayloadFor(active.id, settingsFor(active.id)) });
-			} else if (msg.type === "thinking") {
-				// Per chat. null/"" clears the override (inherit workspace/global); takes effect on the next request.
-				const raw = msg.level;
-				if (raw !== undefined && raw !== null && raw !== "" && !isThinkingLevel(raw)) return send({ type: "error", message: "Unknown thinking level." });
-				const level = thinking.update(active.id, isThinkingLevel(raw) ? raw : null);
-				await applyChat(active, active.id);
-				send({ type: "thinking", conversationId: active.id, level, global: settingsFor(active.id).thinkingLevel ?? "off" });
-						} else if (msg.type === "keepgoing") {
-				// Per chat. Takes effect on the next answer (the instructions change with the switch).
-				const patch: { on?: boolean; maxContinues?: number | null } = {};
-				if (msg.on !== undefined) patch.on = msg.on === true;
-				if (msg.maxContinues !== undefined) patch.maxContinues = msg.maxContinues === null ? null : clampMaxContinues(msg.maxContinues);
-				const next = keepGoing.update(active.id, patch);
-				await applyChat(active, active.id);
-				send({ type: "keepgoing", conversationId: active.id, ...next });
 			} else if (msg.type === "answer") {
 				// Only a question that is open in the chat on this socket can be answered. The answer goes to the parked tool call.
 				const open = pendingQuestions(currentDocs());

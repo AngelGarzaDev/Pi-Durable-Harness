@@ -16,6 +16,7 @@ import { SecretStore, secretsFile } from "../src/secret-store.ts";
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const server = read("../src/server.ts");
 const handlersChat = read("../src/ws/handlers-chat.ts");
+const handlersSettings = read("../src/ws/handlers-settings.ts");
 const bootstrap = read("../src/bootstrap.ts");
 const voiceChatsSrc = read("../src/voice-chats.ts");
 const harness = read("../src/harness.ts");
@@ -88,8 +89,10 @@ test("BUG-10: one socket's messages are handled serially and stale watch callbac
 test("BUG-13: a missing provider stays undefined so callers can fall back", () => {
 	assert.match(server, /function providerOfMsg\(v: unknown\): string \| undefined/);
 	// F5-2 flip: the reviewer fallback reads ctx.settings directly (no local snapshot alias).
-	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(ctx\.settings\)/);
-	assert.equal([...server.matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
+	// PR2-3 flip: review/settings handlers moved to src/ws/handlers-settings.ts (socket. receivers);
+	// definition + auth-set/auth-clear sites stay in src/server.ts. Invariant unchanged.
+	assert.match(handlersSettings, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(ctx\.settings\)/);
+	assert.equal([...(server + handlersSettings).matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
 });
 
 test("BUG-14: voice chats load through a guarded loader, not a bare parse at startup", () => {

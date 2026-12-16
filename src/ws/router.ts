@@ -4,6 +4,8 @@
 // silent overwrite, pinned against in tests/protocol.test.ts (F3a).
 import type { ClientMessage } from "../../shared/protocol.js";
 import { handleAbort, handleDelete, handleFork, handleList, handleNew, handleOpen, handleQueuedDelete, handleQueuedDeliverNow, handleQueuedSteerNow, handleSubmit } from "./handlers-chat.js";
+import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle, handleSchedules } from "./handlers-schedules.js";
+import { handleBillionContext, handleChatInstructions, handleChatModel, handleDelegates, handleGitRemote, handleKeepGoing, handleReview, handleSettings, handleThinking } from "./handlers-settings.js";
 import type { WsHandler } from "./session.js";
 
 export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
@@ -17,4 +19,18 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 	"open": handleOpen,
 	"delete": handleDelete,
 	"list": handleList,
+	"schedules": handleSchedules,
+	"schedule-add": handleScheduleAdd,
+	"schedule-delete": handleScheduleDelete,
+	"schedule-toggle": handleScheduleToggle,
+	"schedule-run": handleScheduleRun,
+	"settings": handleSettings,
+	"git-remote": handleGitRemote,
+	"chat-instructions": handleChatInstructions,
+	"review": handleReview,
+	"billioncontext": handleBillionContext,
+	"delegates": handleDelegates,
+	"chatmodel": handleChatModel,
+	"thinking": handleThinking,
+	"keepgoing": handleKeepGoing,
 };

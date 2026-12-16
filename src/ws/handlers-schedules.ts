@@ -1,0 +1,55 @@
+// Arch F PR2-3: the 5 schedule WS handlers (schedules, schedule-add, schedule-delete,
+// schedule-toggle, schedule-run), moved verbatim from handleMessage in src/server.ts. The only
+// renames are the session receivers (send->socket.send, active->socket.active,
+// schedulesPayload/broadcastSchedules/submitSchedulePrompt->socket.*) and the ctx receivers
+// for the server locals that alias AppContext fields (harness/config -> ctx.<field>); imports
+// from the owning modules keep their identical names. This module never imports src/server.ts.
+import type { ConversationId } from "@earendil-works/pi-durable";
+import { titleFrom } from "../chats.js";
+import { context } from "../harness.js";
+import { checkTiming, makeSchedule, newScheduleId, nextRunAfter, saveSchedules } from "../schedule.js";
+import type { WsHandler } from "./session.js";
+
+export const handleSchedules: WsHandler<"schedules"> = async (ctx, socket, msg) => {
+	socket.send(socket.schedulesPayload());
+};
+
+export const handleScheduleAdd: WsHandler<"schedule-add"> = async (ctx, socket, msg) => {
+	const content = typeof msg.content === "string" ? msg.content.trim() : "";
+	if (!content) return socket.send({ type: "error", message: "Schedule prompt must not be empty." });
+	const problem = msg.timing ? checkTiming(msg.timing) : "Schedule timing is missing.";
+	if (problem) return socket.send({ type: "error", message: problem });
+	const chatId = msg.chatId !== undefined ? String(msg.chatId) : String(socket.active.id);
+	const conv = await ctx.harness.conversation(chatId as unknown as ConversationId, context);
+	if (!conv) return socket.send({ type: "error", message: "Chat not found." });
+	const now = Date.now();
+	const rec = makeSchedule({ id: newScheduleId(now), title: typeof msg.title === "string" && msg.title.trim() ? msg.title.trim().slice(0, 80) : titleFrom(content), chatId, content, timing: msg.timing }, now);
+	ctx.schedules.push(rec);
+	saveSchedules(ctx.config.dataDir, ctx.schedules);
+	socket.broadcastSchedules();
+};
+
+export const handleScheduleDelete: WsHandler<"schedule-delete"> = async (ctx, socket, msg) => {
+	ctx.schedules = ctx.schedules.filter((r) => r.id !== msg.id);
+	saveSchedules(ctx.config.dataDir, ctx.schedules);
+	socket.broadcastSchedules();
+};
+
+export const handleScheduleToggle: WsHandler<"schedule-toggle"> = async (ctx, socket, msg) => {
+	const rec = ctx.schedules.find((r) => r.id === msg.id);
+	if (!rec) return socket.send({ type: "error", message: "Schedule not found." });
+	rec.paused = !rec.paused;
+	// Resuming skips stale occurrences: the next run is the first one after now.
+	if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
+	saveSchedules(ctx.config.dataDir, ctx.schedules);
+	socket.broadcastSchedules();
+};
+
+export const handleScheduleRun: WsHandler<"schedule-run"> = async (ctx, socket, msg) => {
+	const rec = ctx.schedules.find((r) => r.id === msg.id);
+	if (!rec) return socket.send({ type: "error", message: "Schedule not found." });
+	rec.lastOutcome = await socket.submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
+	rec.lastRunAt = Date.now();
+	saveSchedules(ctx.config.dataDir, ctx.schedules);
+	socket.broadcastSchedules();
+};
