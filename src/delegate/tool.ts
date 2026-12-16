@@ -107,7 +107,7 @@ const CHILD_REMOVED_EXTENSIONS = [DELEGATE_EXTENSION, KEEP_GOING_EXTENSION];
  * DONE rule (its instructions are the role prompt). The hook therefore continued every child
  * once after its report; the child's continuation answer was a closing line / bare DONE, and
  * extraction returns the newest assistant message, so the report never reached the parent
- * (the repeated bare-DONE delegate failures in docs/STATE.md/NOTES.md, 2026-12-11).
+ * (the repeated bare-DONE delegate failures in docs/agents/STATE.md/NOTES.md, 2026-12-11).
  */
 function selectionForChild(selection: unknown) {
 	if (Array.isArray(selection)) return selection.filter((name) => !CHILD_REMOVED_EXTENSIONS.includes(String(name))).map((name) => stub(String(name)));

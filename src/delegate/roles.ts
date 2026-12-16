@@ -1,4 +1,4 @@
-// Delegate roles for the billion-context delegates port (D2, docs/PLAN.md "delegates port").
+// Delegate roles for the billion-context delegates port (D2, docs/agents/PLAN.md "delegates port").
 // Role shape follows upstream billion-context's acp_delegate fleet (reviewer/researcher/planner/
 // oracle); prompts are rewritten for this app's tool set (createCodingTools: read/write/edit/bash).
 // Permissions (owner request 2026-12-11): a child inherits the parent chat's tools and permissions

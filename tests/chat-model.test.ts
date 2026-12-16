@@ -110,7 +110,8 @@ test("server: workspaceReply passes false, so a sample chat's own model never po
 	const start = server.indexOf("async function workspaceReply");
 	assert.ok(start >= 0, "workspaceReply exists");
 	const segment = server.slice(start, server.indexOf("effective:", start));
-	assert.ok(segment.includes('settingsFor(sample ?? "", settings, false)'), segment);
+	// F5-2 flip: reassigned fields are read as ctx.* only (no local snapshot alias).
+	assert.ok(segment.includes('settingsFor(sample ?? "", ctx.settings, false)'), segment);
 });
 
 test("server: settingsFor defaults to including the chat model", () => {
@@ -122,7 +123,8 @@ test("server: both view sends report the effective model with its inherited defa
 	// Duplicated literal collapsed to single buildViewPayload (Arch C C2): the helper appears once, used by both sends.
 	assert.equal(server.split("model: modelPayloadFor(conv.id, eff)").length - 1, 1, "the shared view builder (both sends) uses the helper");
 	assert.ok(server.includes("default: { provider: providerOf(inherited), modelId: inherited.modelId }"));
-	assert.ok(server.includes("settingsFor(id, settings, false)"), "the helper's default excludes the chat model");
+	// F5-2 flip: modelPayloadFor reads ctx.settings directly (no local snapshot alias).
+	assert.ok(server.includes("settingsFor(id, ctx.settings, false)"), "the helper's default excludes the chat model");
 });
 
 test("server: fork copies the chat model beside chatInstructions, before applyChat(fork)", () => {
@@ -134,9 +136,11 @@ test("server: fork copies the chat model beside chatInstructions, before applyCh
 });
 
 test("server: prune widens via chatState.forget(chatIds) so chatModels rows are deleted on delete (B5b)", () => {
-	const start = server.indexOf("function pruneChatMapsFor");
+	// F5-2 flip: pruneChatMapsFor moved to src/bootstrap.ts (ctx-parameterized export, last in file).
+	const bootstrap = readFileSync(join(import.meta.dirname, "..", "src", "bootstrap.ts"), "utf8");
+	const start = bootstrap.indexOf("function pruneChatMapsFor");
 	assert.ok(start >= 0, "pruneChatMapsFor exists");
-	const segment = server.slice(start, server.indexOf("async function submitSchedulePrompt", start));
+	const segment = bootstrap.slice(start);
 	// B5b flip: pruneChatMapsFor now delegates to the widened forget(), which deletes
 	// chatModels (and every other kind except the hiddenChats tombstone) via the backend.
 	assert.match(segment, /chatState\.forget\(chatIds\)/, segment);

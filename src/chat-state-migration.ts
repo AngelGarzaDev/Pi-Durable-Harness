@@ -1,4 +1,4 @@
-// Arch B2 (docs/PLAN.md) — legacy-to-SQLite migration importer for per-chat state.
+// Arch B2 (docs/agents/PLAN.md) — legacy-to-SQLite migration importer for per-chat state.
 // Importer only: legacy files/keys are read (via the canonical loaders) and backed up,
 // never modified or removed. Retirement is B6.
 //

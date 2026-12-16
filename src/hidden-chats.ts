@@ -4,7 +4,7 @@ import type { ChatStateBackend } from "./chat-state-db.js";
 import { sharedChatStateBackend } from "./chat-state-shared.js";
 
 // Chats the person deleted from the sidebar. Pi Durable 1.6.0 has no delete API, so a deleted chat is only hidden:
-// its stored history stays in session.sqlite. A hard delete is a separate, later decision (see docs/NOTES.md).
+// its stored history stays in session.sqlite. A hard delete is a separate, later decision (see docs/agents/NOTES.md).
 
 export function loadHiddenChatsLegacy(dataDir: string): Set<string> {
 	try {

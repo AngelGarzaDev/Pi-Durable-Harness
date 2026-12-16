@@ -15,6 +15,7 @@ import { SecretStore, secretsFile } from "../src/secret-store.ts";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 const server = read("../src/server.ts");
+const bootstrap = read("../src/bootstrap.ts");
 const voiceChatsSrc = read("../src/voice-chats.ts");
 const harness = read("../src/harness.ts");
 const config = read("../src/config.ts");
@@ -41,19 +42,25 @@ test("BUG-07: deleting a chat or a folder removes its schedules", () => {
 });
 
 test("BUG-H (2026-12-15): chat delete and folder delete prune both per-chat maps; startup prunes after the chatActivity load", () => {
-	assert.ok([...server.matchAll(/pruneChatMapsFor\(/g)].length >= 3, "definition + chat delete + folder delete call sites");
-	assert.match(server, /pruneChatMapsFor\(new Set\(\[String\(id\)\]\)\)/);
-	assert.match(server, /pruneChatMapsFor\(new Set\(plan\.chatIds\.map\(\(chatId\) => String\(chatId\)\)\)\)/);
-	assert.match(server, /function pruneChatMapsFor\(chatIds: Set<string>\): void/);
-	assert.match(server, /removeChatActivity\(chatActivity, chatIds\)/);
-	assert.match(server, /removeSubagentParents\(subagentParents, chatIds\)/);
+	assert.ok([...server.matchAll(/pruneChatMapsFor\(ctx,/g)].length >= 2, "chat delete + folder delete call sites");
+	// F5-2 flip: pruneChatMapsFor moved to src/bootstrap.ts as a ctx-parameterized export (body unchanged,
+	// unit-tested with a fake ctx in tests/bootstrap.test.ts); the delete-site pruning invariant is unchanged.
+	assert.match(server, /pruneChatMapsFor\(ctx, new Set\(\[String\(id\)\]\)\)/);
+	assert.match(server, /pruneChatMapsFor\(ctx, new Set\(plan\.chatIds\.map\(\(chatId\) => String\(chatId\)\)\)\)/);
+	assert.match(bootstrap, /export function pruneChatMapsFor\(ctx: OpenedAppContext, chatIds: Set<string>\): void/);
+	assert.match(bootstrap, /removeChatActivity\(chatActivity, chatIds\)/);
+	assert.match(bootstrap, /removeSubagentParents\(subagentParents, chatIds\)/);
 	// Startup prune: anchored right after the chatActivity load (:681 area), i.e. after openHarness
 	// has run the resume closures, fail-open via its own try/catch log line.
 	// B4b flip: the startup load now passes the shared backend explicitly, so pin the new call form.
-	const loadAt = server.indexOf("loadChatActivity(config.dataDir, backend)");
+	// F5-2 flip: the chatActivity load moved to bootstrapPostHarness (src/bootstrap.ts) and the prune
+	// stays server-side after applyChat(root); pin the runtime order (load inside the post stage,
+	// prune after applyChat) instead of text adjacency. Invariant unchanged: prune after load.
+	const loadAt = bootstrap.indexOf("loadChatActivity(config.dataDir, backend)");
 	const pruneAt = server.indexOf("pruneChatActivity(chatActivity, known)");
-	assert.ok(loadAt > 0 && pruneAt > loadAt && pruneAt - loadAt < 2000, "startup prune sits right after the chatActivity load");
-	assert.ok(server.indexOf("await openHarness(") < loadAt, "the load (and thus the prune) is after openHarness, so no onChildCreated race");
+	assert.ok(loadAt > 0, "chatActivity loads in bootstrapPostHarness (src/bootstrap.ts)");
+	assert.ok(server.indexOf("await bootstrapPostHarness(") > server.indexOf("await openHarness("), "bootstrapPostHarness runs after openHarness");
+	assert.ok(pruneAt > server.indexOf("await applyChat(root, root.id)"), "startup prune runs after applyChat(root), hence after the chatActivity load, so no onChildCreated race");
 	assert.match(server, /pruneSubagentParents\(subagentParents, known\)/);
 	assert.match(server, /chat map startup prune failed/);
 });
@@ -75,7 +82,8 @@ test("BUG-10: one socket's messages are handled serially and stale watch callbac
 
 test("BUG-13: a missing provider stays undefined so callers can fall back", () => {
 	assert.match(server, /function providerOfMsg\(v: unknown\): string \| undefined/);
-	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(settings\)/);
+	// F5-2 flip: the reviewer fallback reads ctx.settings directly (no local snapshot alias).
+	assert.match(server, /providerOfMsg\(msg\.reviewerProvider\) \?\? providerOf\(ctx\.settings\)/);
 	assert.equal([...server.matchAll(/providerOfMsg\(msg\.provider\) \?\? "anthropic"/g)].length, 3, "settings/auth-set/auth-clear keep the historical anthropic default for an omitted provider");
 });
 
@@ -83,28 +91,40 @@ test("BUG-14: voice chats load through a guarded loader, not a bare parse at sta
 	// Loader extracted verbatim to src/voice-chats.ts (consistency PR1-2); server.ts still calls it at startup.
 	// B4c flip: the file-path loader is now loadVoiceChatsLegacy (migration only); the public
 	// loader takes (dataDir, backend?) and the server passes its shared backend explicitly.
+	// F5-2 flip: the startup load moved to bootstrapPostHarness (src/bootstrap.ts); pin targets bootstrap.ts.
 	assert.match(voiceChatsSrc, /export function loadVoiceChatsLegacy\(file: string\)/);
 	assert.match(voiceChatsSrc, /export function loadVoiceChats\(dataDir: string, backend\?: ChatStateBackend\)/);
-	assert.match(server, /= loadVoiceChats\(config\.dataDir, backend\)/);
+	assert.match(bootstrap, /= loadVoiceChats\(config\.dataDir, backend\)/);
 });
 
 test("Arch B4c/B6b ordering: backend < migrateFolderlessChats < retire < chatFolders < openHarness", () => {
-	const backendAt = server.indexOf("sharedChatStateBackend(config.dataDir)");
-	const migrateAt = server.indexOf("migrateFolderlessChats(");
-	const retireAt = server.indexOf("retireChatStateLegacy(config.dataDir");
-	const foldersAt = server.indexOf("const chatFolders");
+	// F5-1 flip: the stages moved verbatim to bootstrapPreHarness (src/bootstrap.ts), so the
+	// indexOf targets read bootstrap.ts; the ordering invariants are unchanged. The final leg
+	// (chatFolders before openHarness) becomes a server call-site order assertion.
+	const backendAt = bootstrap.indexOf("sharedChatStateBackend(config.dataDir)");
+	const migrateAt = bootstrap.indexOf("migrateFolderlessChats(");
+	const retireAt = bootstrap.indexOf("retireChatStateLegacy(config.dataDir");
+	const foldersAt = bootstrap.indexOf("const chatFolders");
+	const bootAt = server.indexOf("await bootstrapPreHarness(");
 	const openAt = server.indexOf("await openHarness(");
 	assert.ok(backendAt > 0 && migrateAt > backendAt, "backend is opened+migrated before folder-migration runs (Option B)");
 	assert.ok(retireAt > migrateAt && foldersAt > retireAt, "B6b: retirement runs only after folder-migration consumed raw candidates, before chatFolders load");
-	assert.ok(foldersAt > migrateAt && openAt > foldersAt, "chatFolders load after migration but before openHarness (BUG-19)");
+	assert.ok(foldersAt > migrateAt, "chatFolders load after migration inside bootstrapPreHarness (BUG-19)");
+	assert.ok(bootAt > 0 && openAt > bootAt, "server awaits bootstrapPreHarness before openHarness, so the chatFolders load precedes it (BUG-19)");
 });
 
 test("BUG-19: chatFolders and workspaceConfigs are loaded before openHarness runs", () => {
+	// F5-1 flip: the loads moved to bootstrapPreHarness (src/bootstrap.ts); server aliases bind
+	// them from pre immediately after the awaited bootstrap call and before openHarness, so the
+	// invariant (constructed before resume closures can run) is unchanged.
 	const openAt = server.indexOf("await openHarness(");
-	assert.ok(openAt > 0);
+	const bootAt = server.indexOf("await bootstrapPreHarness(");
+	assert.ok(openAt > 0 && bootAt > 0 && bootAt < openAt, "bootstrapPreHarness is awaited before openHarness runs");
 	for (const decl of ["const chatFolders", "const workspaceConfigs"]) {
-		const at = server.indexOf(decl);
-		assert.ok(at > 0 && at < openAt, `${decl} must be declared before openHarness closures can run`);
+		const at = bootstrap.indexOf(decl);
+		assert.ok(at > 0, `${decl} must be constructed inside bootstrapPreHarness`);
+		const aliasAt = server.indexOf(`${decl} = pre.`);
+		assert.ok(aliasAt > bootAt && aliasAt < openAt, `${decl} alias must be bound before openHarness closures can run`);
 	}
 });
 

@@ -52,7 +52,9 @@ test("wiring: server confines by the effective folder, creates its folder on app
 	assert.match(server, /scopeFor\(effectiveFolderOf\(id\)/, "scope closure uses the effective folder");
 	assert.match(server, /makeFolder\(folder\)/, "applyChat ensures a chat's effective folder exists");
 	assert.match(server, /chatFolders\[String\(id\)\] === undefined/, "applyChat records the deterministic folder for a chat with no map entry");
-	assert.match(server, /delete chatFolders\[id\]/, "deleting a chat drops only its folder-map entry");
+	// F5-2 flip: pruneChatMapsFor (which drops the folder-map entry on delete) moved to src/bootstrap.ts.
+	const bootstrap = await readFile(new URL("../src/bootstrap.ts", import.meta.url), "utf8");
+	assert.match(bootstrap, /delete chatFolders\[id\]/, "deleting a chat drops only its folder-map entry");
 	assert.match(server, /cwd: folderPath\(folder\)/, "chats run in their effective folder");
 	const app = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
 	assert.match(app, /groupByFolder\(lastChats, mainChatId\)/, "sidebar ordering knows the main chat");

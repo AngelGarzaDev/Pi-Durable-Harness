@@ -1,4 +1,4 @@
-// Arch B6a drill (docs/PLAN.md B6): migrate -> folder-migration -> retire ->
+// Arch B6a drill (docs/agents/PLAN.md B6): migrate -> folder-migration -> retire ->
 // rollback-restore -> re-migrate deep-equals. Temp dirs only; backends closed
 // in finally. The fixture mirrors tests/chat-state-migration.test.ts (full
 // 15-kind cleaned legacy maps) plus the sole-source folder chat from

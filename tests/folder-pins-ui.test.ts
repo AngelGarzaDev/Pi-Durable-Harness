@@ -62,7 +62,8 @@ test("app.js takes the pinned list from the chats message and orders the sidebar
 test("the server accepts folder-pin, folder-move and folder-order and sends the pinned list", () => {
 	assert.match(server, /msg\.type === "folder-pin" \|\| msg\.type === "folder-move"/);
 	assert.match(server, /msg\.type === "folder-order"/);
-	assert.match(server, /pinned: folderPins/);
+	// F5-2 flip: chatList reads the reassigned field as ctx.folderPins (no local snapshot alias).
+	assert.match(server, /pinned: ctx\.folderPins/);
 });
 
 test("folder rows show a grab cursor and a drop target style alongside the pin CSS", () => {

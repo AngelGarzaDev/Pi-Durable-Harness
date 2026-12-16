@@ -1,4 +1,4 @@
-// D1 spike (docs/PLAN.md "billion-context delegates port"): verify Pi Durable 1.9.0's README
+// D1 spike (docs/agents/PLAN.md "billion-context delegates port"): verify Pi Durable 1.9.0's README
 // subagent pattern against the pinned build — a tool creates a task-owned child conversation in
 // api.commit, removes its own extension from the child, submits, waits, and returns the answer.
 // If this passes, D5 builds the real delegate tool on the same primitives.
