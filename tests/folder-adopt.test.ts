@@ -1,4 +1,4 @@
-// Runner-side folder adopt (runner/folder-adopt.ts): the app container has no workspace mount, so at
+// Runner-side folder adopt (runner/folders/adopt.ts): the app container has no workspace mount, so at
 // start-up the server asks the runner (batched, via the file worker — Card 2B, bugs 11/16) to move
 // each pdw-chat-<id> folder into chat-<id>. Idempotent, symlinks refused, collisions preserved
 // as <name>.migrated-<id>.
@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { adoptPrivateFolder, adoptPrivateFolders } from "../runner/folder-adopt.js";
+import { adoptPrivateFolder, adoptPrivateFolders } from "../runner/folders/adopt.js";
 
 function layout() {
 	const root = mkdtempSync(join(tmpdir(), "pdw-folder-adopt-"));

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, exist
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planFolderRename } from "../src/folders/rename-plan.js";
-import { renameWorkspaceFolder } from "../runner/folder-rename.js";
+import { renameWorkspaceFolder } from "../runner/folders/rename.js";
 
 test("plan: chats repoint to the new name and every keyed setting follows", () => {
 	const chatFolders = { "1": "notes", "2": "notes", "3": "other", "4": "" };

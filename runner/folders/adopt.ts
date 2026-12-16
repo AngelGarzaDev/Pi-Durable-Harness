@@ -10,7 +10,7 @@
 // A symlinked source or destination is refused, never followed.
 import { lstatSync, readdirSync, renameSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
-import { insideRoot } from "./guard.js";
+import { insideRoot } from "../guard.js";
 
 export type FolderAdoptResult = { ok: true; moved: boolean } | { ok: false; status: number; error: string };
 export type FolderAdoptBatchResult = {

@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync, existsSync, lstatSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chatsInFolder, planFolderDelete } from "../src/folders/delete-plan.js";
-import { deleteWorkspaceFolder } from "../runner/folder-delete.js";
+import { deleteWorkspaceFolder } from "../runner/folders/delete.js";
 
 test("plan: chats in the folder are listed, other folders are untouched", () => {
 	const chatFolders = { "1": "notes", "2": "notes", "3": "other", "4": "" };

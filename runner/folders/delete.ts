@@ -4,8 +4,8 @@
 // removed as a link only; its target is never followed or deleted.
 import { lstatSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { insideRoot } from "./guard.js";
-import { FOLDER_RE } from "../shared/confine.js";
+import { insideRoot } from "../guard.js";
+import { FOLDER_RE } from "../../shared/confine.js";
 
 export const FOLDER_NAME_RE = FOLDER_RE;
 

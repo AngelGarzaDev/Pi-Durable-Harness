@@ -5,8 +5,8 @@
 // overwrites. The move is a single renameSync, so a failure leaves the source where it was.
 import { lstatSync, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { insideRoot } from "./guard.js";
-import { FOLDER_RE } from "../shared/confine.js";
+import { insideRoot } from "../guard.js";
+import { FOLDER_RE } from "../../shared/confine.js";
 
 export const FOLDER_NAME_RE = FOLDER_RE;
 

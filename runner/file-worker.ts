@@ -18,9 +18,9 @@ import { ExecutionError, FileError, type BinaryReader, type Result } from "@eare
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { hasSymlinkComponent } from "./guard.js";
 import { commitStaged, discardStaged, sweepStaging, sweepUploadTemps, UPLOAD_TMP_MAX_AGE_MS } from "./staging.js";
-import { deleteWorkspaceFolder } from "./folder-delete.js";
-import { renameWorkspaceFolder } from "./folder-rename.js";
-import { adoptPrivateFolders } from "./folder-adopt.js";
+import { deleteWorkspaceFolder } from "./folders/delete.js";
+import { renameWorkspaceFolder } from "./folders/rename.js";
+import { adoptPrivateFolders } from "./folders/adopt.js";
 import { repoDirOk } from "./git-bundle.js";
 
 const MOUNT = process.env.PDW_WORKER_MOUNT ?? "/workspace";
