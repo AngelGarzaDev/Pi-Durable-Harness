@@ -5,7 +5,7 @@
 // folds are never rewritten. Everything runs inside one commit (tx), so refs and folds are read consistently.
 import { defineTool, type ContextEdit, type EntryDraft, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import { assignEntryRefs, validRefRange } from "./refs.js";
+import { assignEntryRefs, refToIndex, validRefRange } from "./refs.js";
 import { FOLD_KIND, planFold, protectedRefTools, protectedRefs, type FoldData } from "./folds.js";
 import { MAX_RULES, RULE_KIND, RULE_REMOVE_KIND, formatRulesForPrompt, rulesState, validateRuleText } from "./rules.js";
 import { parseCompressArgs } from "./parse-compress-input.js";
@@ -50,7 +50,7 @@ export type StatusSummary = {
 	firstUnfoldedRef: string | undefined;
 	/** BC13: newest tool-result ref (a valid end for a fold range). */
 	newestToolResultRef: string | undefined;
-	/** Card 3: refs holding a compress/acp_rule exchange (never foldable). */
+	/** Card 3: refs holding a protected exchange (acp_rule always; newest 3 compress). */
 	protectedCount: number;
 	/** Card 2: active acp_rule rules. */
 	ruleCount: number;
@@ -60,8 +60,15 @@ export function statusOf(entries: readonly EntryRecord[]): StatusSummary {
 	const refs = assignEntryRefs(entries);
 	const folds = activeFolds(entries);
 	const foldedRefs = new Set(folds.flatMap((f) => f.data.refs));
+	const foldSpans = folds.map((f) => [refToIndex(f.data.refs[0]!), refToIndex(f.data.refs.at(-1)!)] as const);
 	const last = refs.ordered.at(-1);
-	const firstUnfolded = refs.ordered.find((e) => !foldedRefs.has(refs.refOf.get(e.id)!));
+	const firstUnfolded = refs.ordered.find((e) => {
+		const r = refs.refOf.get(e.id)!;
+		if (foldedRefs.has(r)) return false;
+		const idx = refToIndex(r);
+		// Carved protected gaps inside a fold span are visible but not a fold frontier.
+		return idx === null || !foldSpans.some(([lo, hi]) => lo !== null && hi !== null && idx >= lo && idx <= hi);
+	});
 	const newestResult = [...refs.ordered].reverse().find((e) => e.model?.[0]?.role === "toolResult");
 	return {
 		modelEntries: refs.ordered.length,
@@ -142,7 +149,16 @@ export const decompressTool = defineTool({
 		const result = await api.commit(async (tx) => {
 			const entries = await allEntries(tx, conversationId);
 			const refs = assignEntryRefs(entries);
-			const fold = activeFolds(entries).find((f) => f.data.refs.includes(args.ref.toLowerCase()));
+			const targetRef = args.ref.toLowerCase();
+			const targetIdx = refToIndex(targetRef);
+			const fold = activeFolds(entries).find((f) => {
+				if (f.data.refs.includes(targetRef)) return true;
+				// CA2 carved folds have gaps: any ref inside the span decompresses the fold.
+				if (targetIdx === null) return false;
+				const lo = refToIndex(f.data.refs[0]!);
+				const hi = refToIndex(f.data.refs.at(-1)!);
+				return lo !== null && hi !== null && targetIdx >= lo && targetIdx <= hi;
+			});
 			if (!fold) return { error: `${args.ref} is not inside an active fold.` };
 			const edits: ContextEdit[] = [];
 			for (const ref of fold.data.refs) {

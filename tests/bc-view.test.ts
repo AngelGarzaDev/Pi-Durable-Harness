@@ -152,7 +152,11 @@ test("the per-request note lists active folds found in the request", async () =>
 	const { activeFolds } = await import("../src/billion-context/nudge.ts");
 	const msgs = [
 		{ role: "user", content: [{ type: "text", text: "S\n\n[billion-context] Folded m00001–m00004 (4 entries). To see the exact original wording, call decompress(ref: \"m00001\") first." }], timestamp: 0 },
+		{ role: "user", content: [{ type: "text", text: "S2\n\n[billion-context] Folded m00005–m00009 (5 entries) — decompress(ref: \"m00005\") restores; do not guess from the summary." }], timestamp: 0 },
 		{ role: "user", content: [{ type: "text", text: "plain" }], timestamp: 0 },
 	] as any;
-	assert.deepEqual(activeFolds(msgs), [{ first: "m00001", last: "m00004" }]);
+	assert.deepEqual(activeFolds(msgs), [
+		{ first: "m00001", last: "m00004" },
+		{ first: "m00005", last: "m00009" },
+	]);
 });

@@ -1,5 +1,5 @@
-// billion-context Card 3: compress/acp_rule exchanges are always protected from folding,
-// except a failed (isError) compress exchange, which folded nothing and stays foldable.
+// billion-context Card 3 + CA1/CA2: acp_rule and the newest 3 compress exchanges are protected
+// (carved out of fold ranges, partners kept); older compress and failed compress exchanges fold.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -212,6 +212,23 @@ test("CA2: a range starting at a protected call folds from the first foldable en
 		const first = plan.draft.edits?.find((e) => e.action === "replace");
 		assert.equal(first?.target, 4, "summary anchors at the first folded entry, after the carved pair");
 	}
+});
+
+test("reviewer fix: an idless compress call pairs with its result by tool name (no orphaned kept result)", () => {
+	const idless = entry(2, [{ role: "assistant", content: [{ type: "toolCall", name: "compress", arguments: {} }], timestamp: 0 }]);
+	const entries = [user(1), idless, result(3, "x", "compress", false), user(4)];
+	const p = protectedRefs(entries);
+	assert.ok(p.has("m00002") && p.has("m00003"), "idless call and its result both protected");
+	const plan = planFold(entries, "m00001", "m00004", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00001", "m00004"], "pair carved together, never split");
+});
+
+test("reviewer fix: an entry sandwiched between a kept call/result pair is kept (summary never splits the pair)", () => {
+	const entries = [user(1), call(2, "c1", "compress"), user(3), result(4, "c1", "compress", false), user(5)];
+	const plan = planFold(entries, "m00002", "m00005", "s");
+	assert.equal(plan.ok, true);
+	if (plan.ok) assert.deepEqual(plan.refs, ["m00005"], "only the entry after the result folds");
 });
 
 async function setup() {
