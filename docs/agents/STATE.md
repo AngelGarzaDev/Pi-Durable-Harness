@@ -1,5 +1,8 @@
 # STATE
 
+## agent_a (2026-12-16) — Docker build audit; branch agent/a-docker-lean
+Audit: deps `npm ci --omit=dev --ignore-scripts` (no devDeps in published images); app git+ca-certificates; runner git+bubblewrap+curl (curl kept: agent bash tool); runner-android profile-only JDK/SDK/REA; egress none. Browser curl/unzip were build-time-only (no runtime execs in src/runner/browser/egress) -> removed in the same RUN after the Chrome/agent-browser downloads, pinned in tests/runner-image.test.ts. Prod 8787/8790 untouched.
+
 ## agent_a (2026-12-16) — update docs aligned: no soak, manual pull/update.sh (PR #462 merged); 5.2 second-user check DONE (branch agent/a-second-user-check)
 
 Owner decisions: (3) no update soak/opt-in — docs now state updates are manual (pull :main/:stable images or hand-run scripts/update.sh after --dry-run); UPGRADING soak section replaced (rollback drill kept), AUTO-UPDATE/README aligned, B6 legacy "soak first" reworded; upgrading-runbook pins flipped same-strength. (4) Login = one shared server-side token (tokenFile, default /run/secrets/app_token) for every user/browser — no per-user accounts. (5) Q1-Q8 cleanup: PLAN/STATE no longer present ratification as pending (rulings implemented in PR3-1..6); UI PR4 closed by owner 2026-12-16 (not needed); 5.2 second-user check DONE 2026-12-16 via two dev instances on htpc (temp pi-durable-web-a-seconduser on 127.0.0.1:8799, same app_token: healthz ok both, wrong token 401 both, correct-token login 200 + authed root 200 both, separate app-data volumes; temp stack/volumes/images removed, primary untouched). Prod 8787/8790 untouched; merging deploys nothing.
