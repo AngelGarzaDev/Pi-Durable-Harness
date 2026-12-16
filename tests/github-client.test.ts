@@ -106,3 +106,13 @@ test("github client: default fetchImpl is the global fetch", async () => {
 		globalThis.fetch = real;
 	}
 });
+
+test("github client: Headers-instance caller headers survive normalization", async () => {
+	const { calls, impl } = fakeFetch(() => new Response("{}"));
+	const client = new GithubClient({ getToken: () => "tok", fetchImpl: impl });
+	await client.request("/x", { headers: new Headers({ "x-custom": "1" }) });
+	const headers = headersOf(calls[0]);
+	assert.equal(headers["x-custom"], "1");
+	assert.equal(headers.authorization, "Bearer tok");
+	assert.equal(headers.accept, "application/vnd.github+json");
+});

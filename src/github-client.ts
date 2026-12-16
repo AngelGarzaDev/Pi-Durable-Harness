@@ -13,6 +13,23 @@ export type GithubClientOptions = {
 	baseUrl?: string;
 };
 
+// HeadersInit may be a plain object, a Headers instance, or [name, value][]
+// pairs; normalize all three so caller headers (e.g. x-confine) never drop.
+function toHeaderRecord(headers: HeadersInit | undefined): Record<string, string> {
+	const out: Record<string, string> = {};
+	if (!headers) return out;
+	if (Array.isArray(headers)) {
+		for (const [name, value] of headers) out[name] = value;
+		return out;
+	}
+	const maybeForEach = headers as { forEach?: unknown };
+	if (typeof maybeForEach.forEach === "function") {
+		(headers as Headers).forEach((value, name) => { out[name] = value; });
+		return out;
+	}
+	return { ...(headers as Record<string, string>) };
+}
+
 export class GithubClient {
 	private readonly baseUrl: string;
 	private readonly getToken: () => string;
@@ -25,7 +42,7 @@ export class GithubClient {
 	}
 
 	request(path: string, init?: RequestInit): Promise<Response> {
-		const headers: Record<string, string> = { ...(init?.headers as Record<string, string> | undefined) };
+		const headers: Record<string, string> = toHeaderRecord(init?.headers);
 		for (const key of Object.keys(headers)) if (key.toLowerCase() === "authorization") delete headers[key];
 		headers.authorization = `Bearer ${this.getToken()}`;
 		const has = (name: string) => Object.keys(headers).some((key) => key.toLowerCase() === name);

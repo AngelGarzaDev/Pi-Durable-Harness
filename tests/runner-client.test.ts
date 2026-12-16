@@ -96,3 +96,31 @@ test("runner client: caller-supplied authorization is replaced by the client cre
 	assert.deepEqual(Object.keys(headers).filter((k) => k.toLowerCase() === "authorization"), ["authorization"]);
 	assert.equal(headers.authorization, "Bearer tok");
 });
+
+test("runner client: Headers-instance caller headers survive normalization", async () => {
+	const { calls, impl } = fakeFetch(() => new Response("ok"));
+	const client = new RunnerClient({ baseUrl: "http://r", token: "tok", fetchImpl: impl });
+	await client.request("/v1/call", { body: "{}", headers: new Headers({ "x-confine": "{\"a\":1}" }) });
+	const headers = headersOf(calls[0]);
+	assert.equal(headers["x-confine"], "{\"a\":1}");
+	assert.equal(headers.authorization, "Bearer tok");
+	assert.equal(headers["content-type"], "application/json");
+});
+
+test("runner client: [name, value][] caller headers survive normalization", async () => {
+	const { calls, impl } = fakeFetch(() => new Response("ok"));
+	const client = new RunnerClient({ baseUrl: "http://r", token: "tok", fetchImpl: impl });
+	await client.request("/v1/call", { body: "{}", headers: [["x-upload-path", "a.txt"]] });
+	const headers = headersOf(calls[0]);
+	assert.equal(headers["x-upload-path"], "a.txt");
+	assert.equal(headers.authorization, "Bearer tok");
+});
+
+test("runner client: Uint8Array body gets no auto content-type and passes through untouched", async () => {
+	const { calls, impl } = fakeFetch(() => new Response("ok"));
+	const client = new RunnerClient({ baseUrl: "http://r", token: "tok", fetchImpl: impl });
+	const bytes = new Uint8Array([1, 2, 3]);
+	await client.request("/v1/call", { body: bytes });
+	assert.equal(headersOf(calls[0])["content-type"], undefined);
+	assert.equal(calls[0].init.body, bytes);
+});
