@@ -6,7 +6,7 @@
 import { defineTool, type ContextEdit, type EntryDraft, type EntryRecord, type ConversationId, type Tx } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { assignEntryRefs, refToIndex, validRefRange } from "./refs.js";
-import { COMPRESS_EXCHANGE_KEEP_RECENT, FOLD_KIND, planFold, protectedRefTools, protectedRefs, type FoldData, type ProtectionConfig } from "./folds.js";
+import { COMPRESS_EXCHANGE_KEEP_RECENT, FOLD_KIND, foldSpanKeptNote, planFold, protectedRefTools, protectedRefs, type FoldData, type ProtectionConfig } from "./folds.js";
 
 /** Per-chat protection config resolver (P1b): the extension/harness supply BillionContextSettings.configFor. */
 export type ProtectionResolver = (conversationId: number) => ProtectionConfig | undefined;
@@ -162,8 +162,8 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 		"Replace consumed conversation ranges with self-contained summaries you write, identified by their refs. " +
 		"content = ONE plain string holding ALL ranges: each block starts with a header line 'm00150–m00220 optional topic', then that block's summary. " +
 		"Several blocks in one call are fine. The originals stay in the transcript and decompress can restore them. " +
-		"Call acp_status first if you need the valid ref range; an out-of-range call returns it. " +
-		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length. A rejected block's error names the exact ref to use instead. acp_rule exchanges and the newest compress exchanges cannot be folded by default (per-chat protection can add tools, change that window, or pin turn anchors; acp_status reports the protected count); older compress exchanges can be folded like ordinary ones. " +
+		"Call acp_status first if you need the valid ref range; a phantom start ref returns it as an error. " +
+		"Boundaries: a range must not START at a tool-result ref and must not END at a tool-call ref whose result follows — end on a tool result (or the newest entry) and start the next block at the following tool call. There is no maximum block length, and an end ref past the newest ref snaps to it. A boundary error names the exact ref to use instead. Ranges may include acp_rule entries and entries from the newest compress exchanges: those entries, their tool partners, and any entries between a kept pair are carved out and stay visible, and the rest of the range folds. Older compress exchanges fold like ordinary ones, and a failed compress exchange is foldable too (per-chat protection can add tools, change that newest window, or pin turn anchors; acp_status reports the protected count). " +
 		"Refolding: a range that fully contains an earlier fold supersedes it with your new distilled summary (tiers); a range that only partially overlaps a fold is skipped — include the whole fold or decompress it first.",
 	parameters: obj({ content: str({ minLength: 1, maxLength: 200000 }) }),
 	async execute(args, api, context) {
@@ -244,7 +244,7 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 				}
 				plan.refs.forEach((r) => batch.add(r));
 				drafts.push(plan.draft);
-				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} entries)${tierLabel}${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
+				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} ${plan.refs.length === 1 ? "entry" : "entries"}${foldSpanKeptNote(plan.refs)})${tierLabel}${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
 			}
 			for (const d of drafts) await tx.appendEntry(conversationId, d);
 			return { folded: drafts.length, lines, noop, errors };
@@ -288,7 +288,7 @@ export const decompressTool = defineTool({
 			return { refs: fold.data.refs };
 		}, context);
 		if (result.error !== undefined) return text(result.error, true);
-		return text(`Restored ${result.refs[0]}–${result.refs.at(-1)} (${result.refs.length} entries).`);
+		return text(`Restored ${result.refs[0]}–${result.refs.at(-1)} (${result.refs.length} ${result.refs.length === 1 ? "entry" : "entries"}${foldSpanKeptNote(result.refs)}).`);
 	},
 });
 
@@ -331,7 +331,7 @@ export const acpRuleTool = defineTool({
 export function makeAcpStatusTool(resolveProtection?: ProtectionResolver) {
 	return defineTool({
 	name: ACP_STATUS_TOOL_NAME,
-	description: "Show how many transcript entries have refs, how many folds are active, the newest ref, and the valid ref range.",
+	description: "Show how many transcript entries have refs, how many folds are active and refs are folded, the newest ref, the first unfolded ref outside fold spans, the newest tool-result ref, protected-ref and rule counts, a suggested next fold, and the valid ref range.",
 	parameters: obj({}),
 	replay: "safe",
 	async execute(_args, api, context) {
@@ -339,8 +339,8 @@ export function makeAcpStatusTool(resolveProtection?: ProtectionResolver) {
 		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId), resolveProtection?.(Number(conversationId))), context);
 		return text(
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
-				`First unfolded ref: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
-				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length. ` +
+				`First unfolded ref outside fold spans: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
+				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — end on a tool result, and start the next block at the following tool call. There is no maximum block length. An end ref past the newest ref snaps to it. ` +
 				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : ""),
 		);
 	},

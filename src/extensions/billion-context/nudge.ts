@@ -35,7 +35,7 @@ export async function allEntriesVia(api: HookApi, context: Context): Promise<Ent
 
 /** The ref note, so the model knows which refs compress and decompress accept. */
 export function refNoteText(validRange: string): string {
-	return `Valid refs in this chat: ${validRange}. Use only these refs with compress and decompress.`;
+	return `Valid refs in this chat: ${validRange}. Use only these refs with compress, decompress and acp_retrieve.`;
 }
 
 export const GENTLE_AT = 0.8;

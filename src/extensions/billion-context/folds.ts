@@ -300,14 +300,14 @@ export function planFold(
 			ok: false,
 			error: firstKept && tool
 				? `range ${range} has no foldable entries — protected ${firstKept} (${tool} exchange) and its tool partners stay visible; protected exchanges cannot be folded, so choose a range with foldable entries`
-				: `range ${range} has no foldable entries — every entry is protected or paired with a protected entry`,
+				: `range ${range} has no foldable entries — every entry is protected, paired with a visible or protected entry, or sandwiched between a kept tool pair`,
 		};
 	}
 	// The model sees the range and how to restore it, so it can call decompress without being told the refs.
 	// CA3 lean suffix (was ~157 chars/fold): range + restore hint survive, wording trimmed.
 	// The `[billion-context] Folded X–Y ` marker is load-bearing: nudge.ts activeFolds regexes it.
 	const cleanSummary = scrubLoneSurrogates(summary);
-	const shown = `${cleanSummary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} entries) — decompress(ref: "${refs0(folded, map)}") restores; do not guess from the summary.`;
+	const shown = `${cleanSummary}\n\n[billion-context] Folded ${refs0(folded, map)}–${refs1(folded, map)} (${folded.length} ${folded.length === 1 ? "entry" : "entries"}${foldSpanKeptNote(folded.map((e) => map.refOf.get(e.id)!))}) — decompress(ref: "${refs0(folded, map)}") restores; do not guess from the summary.`;
 	const summaryMessage: Message = { role: "user", content: [{ type: "text", text: shown }], timestamp: Date.now() };
 	// First folded entry carries the summary (upstream anchors at the earliest surviving folded
 	// message); kept entries get no edit and stay visible verbatim between the folded ones.
@@ -325,6 +325,21 @@ export function planFold(
 	const refs = folded.map((e) => map.refOf.get(e.id)!);
 	const data: FoldData = { startRef: refs[0]!, endRef: refs[refs.length - 1]!, summary: cleanSummary, refs };
 	return { ok: true, refs, snappedEnd: effectiveHi < hi ? indexToRef(effectiveHi) : undefined, draft: { kind: FOLD_KIND, data: data as unknown as EntryDraft["data"], edits } };
+}
+
+/** Entries inside a fold's first–last folded span that the fold does NOT cover (carved/kept entries). */
+export function foldSpanKeptCount(refs: readonly string[]): number {
+	if (refs.length < 2) return 0;
+	const lo = refToIndex(refs[0]!);
+	const hi = refToIndex(refs.at(-1)!);
+	if (lo === null || hi === null) return 0;
+	return Math.max(0, hi - lo + 1 - refs.length);
+}
+
+/** Gap note for span lines (fold suffix, compress/decompress results): empty when the span has no carved gaps. */
+export function foldSpanKeptNote(refs: readonly string[]): string {
+	const kept = foldSpanKeptCount(refs);
+	return kept > 0 ? `; ${kept} kept ${kept === 1 ? "entry" : "entries"} inside the span` : "";
 }
 
 function refs0(covered: readonly EntryRecord[], map: ReturnType<typeof assignEntryRefs>): string {
