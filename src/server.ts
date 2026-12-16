@@ -13,6 +13,7 @@ import { workingLabel, workingToolDetail } from "./agent/working.js";
 import { chatStats, type StatsEntry } from "./chats/chat-stats.js";
 import { ViewMetrics } from "./ws/view-metrics.js";
 import { SharedChatWatchRegistry, type SharedWatchHandle } from "./ws/shared-chat-watch.js";
+import { createViewPatchState, diffView, type ViewPatchState } from "./ws/view-patch.js";
 import { WorkingTracker, type AttentionMap } from "./agent/working-watch.js";
 import { AnswerSignal, checkAnswer, pendingQuestions } from "./agent/ask.js";
 import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./agent/steer.js";
@@ -980,6 +981,7 @@ function broadcastToChat(conversationId: string, payload: ServerMessage): void {
 	for (const socket of chatSockets.get(conversationId) ?? []) if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
 }
 function leaveChat(conversationId: string | undefined, socket: WebSocket): void {
+	viewPatchBaselines.delete(socket);
 	if (conversationId === undefined) return;
 	const members = chatSockets.get(conversationId);
 	members?.delete(socket);
@@ -994,6 +996,26 @@ const watchConversations = new Map<string, Conversation>();
 // buildText hands its stringify time to deliver through this map: the registry calls buildText
 // then deliver synchronously back to back, so the pairing cannot interleave.
 const fanoutStringifyMs = new Map<string, number>();
+// Arch E2 view patches: per-chat last-broadcast baseline and per-socket applied seq, diffed by
+// src/ws/view-patch.ts. buildText stashes its diff outcome here for deliver (same synchronous
+// pairing as fanoutStringifyMs above): deliver sends the identical patch text to baseline-
+// matched sockets and the full view built for this flush to the rest.
+const viewPatchStates = new Map<string, ViewPatchState>();
+const viewPatchBaselines = new WeakMap<WebSocket, number>();
+// The exact watch value behind viewPatchStates' last broadcast, so joiner/resync fulls can
+// rebuild the identical baseline snapshot (seq, entries, settings) instead of the possibly
+// coalesce-pending latest value. Committed and deleted together with the state (E2 review).
+const viewPatchLastValue = new Map<string, ConversationWatch["value"]>();
+// The last broadcast full payload itself (incl. seq): settings fields are read live by
+// buildViewPayload and are NOT part of the watch value, so joiner/resync must resend this
+// snapshot verbatim to match the broadcast baseline exactly (branch-review MEDIUM fix).
+const viewPatchLastFull = new Map<string, ViewMessage>();
+function dropViewPatchBaseline(chatId: string): void {
+	viewPatchStates.delete(chatId);
+	viewPatchLastValue.delete(chatId);
+	viewPatchLastFull.delete(chatId);
+}
+const fanoutPatch = new Map<string, { kind: "full"; seq: number } | { kind: "patch"; seq: number; baseSeq: number; fullPayload: ViewMessage }>();
 // Footer statistics (cost, tokens, cache, context fill) from the view's pi.usage ledger + window.
 function statsForConversation(conv: Conversation) {
 	return (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => {
@@ -1024,7 +1046,12 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 		// Identity-checked eviction so a failed start cannot leak a stale Conversation
 		// (the registry never calls handle.stop on a pure start failure).
 		const evictIfOurs = () => {
-			if (conv !== undefined && watchConversations.get(chatId) === conv) watchConversations.delete(chatId);
+			if (conv !== undefined && watchConversations.get(chatId) === conv) {
+				watchConversations.delete(chatId);
+				viewPatchStates.delete(chatId);
+				viewPatchLastValue.delete(chatId);
+				viewPatchLastFull.delete(chatId);
+			}
 		};
 		let watch: ConversationWatch | undefined = undefined;
 		let stopped = false;
@@ -1057,6 +1084,10 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 							// A failed call keeps the last value (handle.value) and carries no
 							// view to build: fan the generic error to the chat's sockets once,
 							// as the old per-socket callback did per socket.
+							// Arch E2: drop the patch baseline so the next value flushes as a full view to every socket (a failed call may replace entries wholesale; a patch against the stale baseline could silently diverge clients).
+							viewPatchStates.delete(chatId);
+							viewPatchLastValue.delete(chatId);
+							viewPatchLastFull.delete(chatId);
 							const message: ServerMessage = { type: "error", message: publicError(call) };
 							const text = JSON.stringify(message);
 							for (const target of [...(chatSockets.get(chatId) ?? [])]) {
@@ -1101,21 +1132,53 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 		const buildStartedAt = performance.now();
 		const payload = buildViewPayload(conv, value, eff, statsForConversation(conv));
 		viewMetrics.recordBuild(chatId, performance.now() - buildStartedAt, value.entries.length);
+		// Arch E2: diff against the last broadcast baseline. State/last-value commit only after
+		// the text stringifies, so a build or stringify throw (registry onError path) leaves
+		// the baseline untouched and the next successful flush still patches against it.
+		let patchState = viewPatchStates.get(chatId);
+		if (patchState === undefined) patchState = createViewPatchState();
+		const diff = diffView(patchState, payload);
+		const seq = diff.kind === "full" ? diff.seq : diff.patch.seq;
+		const fullPayload: ViewMessage = { ...payload, seq };
 		const stringifyStartedAt = performance.now();
-		const text = JSON.stringify(payload);
+		let text: string;
+		if (diff.kind === "full") {
+			text = JSON.stringify(fullPayload);
+			fanoutPatch.set(chatId, { kind: "full", seq });
+		} else {
+			const patchPayload: ServerMessage = { type: "view-patch", ...diff.patch };
+			text = JSON.stringify(patchPayload);
+			fanoutPatch.set(chatId, { kind: "patch", seq, baseSeq: diff.patch.baseSeq, fullPayload });
+		}
+		viewPatchStates.set(chatId, diff.state);
+		viewPatchLastValue.set(chatId, value);
+		viewPatchLastFull.set(chatId, fullPayload);
 		fanoutStringifyMs.set(chatId, performance.now() - stringifyStartedAt);
 		return text;
 	},
 	deliver(chatId, text, _subscribers) {
 		const stringifyMs = fanoutStringifyMs.get(chatId) ?? 0;
 		fanoutStringifyMs.delete(chatId);
+		const stash = fanoutPatch.get(chatId);
+		fanoutPatch.delete(chatId);
 		viewMetrics.recordSent(chatId, Buffer.byteLength(text), stringifyMs);
+		let fullText: string | undefined;
 		for (const target of [...(chatSockets.get(chatId) ?? [])]) {
 			if (target.readyState !== target.OPEN) continue;
 			try {
-				target.send(text);
+				if (stash !== undefined && stash.kind === "patch" && viewPatchBaselines.get(target) !== stash.baseSeq) {
+					// Baseline mismatch (join race, thrown send, gap): this socket gets the full
+					// view built for this flush instead of the patch it cannot apply.
+					fullText ??= JSON.stringify(stash.fullPayload);
+					target.send(fullText);
+					viewMetrics.recordSent(chatId, Buffer.byteLength(fullText), 0);
+				} else {
+					target.send(text);
+				}
+				if (stash !== undefined) viewPatchBaselines.set(target, stash.seq);
 			} catch {
-				// One dying socket must not stop the fan-out to the others.
+				// One dying socket must not stop the fan-out to the others. Its baseline stays
+				// stale, so the next flush falls back to a full view for it.
 			}
 		}
 	},
@@ -1183,8 +1246,8 @@ async function tickSchedules(): Promise<void> {
 	}
 }
 // Shared view payload for the streaming watch callback and the initial openChat payload (Arch C C2).
-function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>): ViewMessage {
-	return { type: "view", view: value, conversationId: conv.id, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.configFor(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: queuedMessages(value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
+function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>, seq = 0): ViewMessage {
+	return { type: "view", view: { entries: value.entries, before: value.before }, conversationId: conv.id, seq, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.configFor(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: queuedMessages(value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
 }
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
@@ -1244,15 +1307,27 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			await sharedChatWatches.release(joined, socket);
 			return;
 		}
-		// Build this socket's initial view fresh from the shared entry's current value (never
-		// a replay of the last fan-out text), through the per-socket send closure above.
-		const value = entry.getValue();
-		const eff = settingsFor(conv.id);
-		const buildStartedAt = performance.now();
-		const payload = buildViewPayload(conv, value, eff, statsForConversation(conv));
-		viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, value.entries.length);
+		// Initial view: resend the last broadcast full payload verbatim when one exists — it is
+		// the exact baseline snapshot (entries AND settings; buildViewPayload reads settings
+		// live from the settings maps, not from the watch value) at the current broadcast seq,
+		// so the next patch applies cleanly. A fresh getValue() build can be ahead of that
+		// baseline by a coalesce-pending tail, and a settings flip-back before the next flush
+		// would strand this socket's panel (branch review). With no broadcast yet, build
+		// fresh from the shared entry's current value through the send closure above.
+		const freshValue = entry.getValue();
+		const patchState = viewPatchStates.get(joined);
+		const lastFull = viewPatchLastFull.get(joined);
+		let payload: ViewMessage;
+		if (lastFull !== undefined && patchState !== undefined && lastFull.seq === patchState.seq) {
+			payload = lastFull;
+		} else {
+			const buildStartedAt = performance.now();
+			payload = buildViewPayload(conv, freshValue, settingsFor(conv.id), statsForConversation(conv), patchState?.seq ?? 0);
+			viewMetrics.recordBuild(String(conv.id), performance.now() - buildStartedAt, freshValue.entries.length);
+		}
 		send(payload);
-		void drainStrandedQueued(conv, value.docs);
+		viewPatchBaselines.set(socket, payload.seq);
+		void drainStrandedQueued(conv, freshValue.docs);
 		// modelInstructions is what the resolved agent sends to the model (rules, then the chat's text).
 		const agent = await conv.agent(context);
 		send({ type: "open", conversationId: conv.id, title: titles[String(conv.id)] ?? (conv.id === root.id ? "Main chat" : "Chat"), instructions: chatInstructions[String(conv.id)] ?? "", modelInstructions: agent.instructions ?? "", folder: folderOf(conv.id), folderNotice: ctx.pendingFolderNotice ?? null, pushAllow: pushAllowState(conv.id), subagent: subagentParents[String(conv.id)] ?? null });
@@ -1288,6 +1363,37 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 			return active;
 		},
 		openChat,
+		resyncView() {
+			if (joined === undefined) return;
+			const entry = sharedChatWatches.get(joined);
+			const conv = watchConversations.get(joined);
+			if (entry === undefined || conv === undefined) {
+				// Cannot rebuild a consistent snapshot: drop the patch baseline so the next flush
+				// goes out as a full view and the stale client recovers then (E2 review).
+				dropViewPatchBaseline(joined);
+				return;
+			}
+			const seq = viewPatchStates.get(joined)?.seq ?? 0;
+			const lastFull = viewPatchLastFull.get(joined);
+			let payload: ViewMessage;
+			let value: ConversationWatch["value"] | undefined;
+			try {
+				if (lastFull !== undefined && lastFull.seq === seq) {
+					// Exact broadcast snapshot (entries + settings) at the current seq.
+					payload = lastFull;
+					value = viewPatchLastValue.get(joined);
+				} else {
+					value = viewPatchLastValue.get(joined) ?? entry.getValue();
+					payload = buildViewPayload(conv, value, settingsFor(conv.id), statsForConversation(conv), seq);
+				}
+				send(payload);
+			} catch {
+				dropViewPatchBaseline(joined);
+				return;
+			}
+			viewPatchBaselines.set(socket, seq);
+			if (value !== undefined) void drainStrandedQueued(conv, value.docs);
+		},
 		currentDocs,
 		applyChat,
 		chatList,

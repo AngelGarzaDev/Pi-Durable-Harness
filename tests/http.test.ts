@@ -108,6 +108,33 @@ test("WebSocket: a cross-origin page is refused, the own origin with the cookie 
 	good.close();
 });
 
+// Arch E3: the first view on open is a full view carrying a numeric seq and the minimized
+// wire view (entries + before only — no docs/conversation resent); a reconnecting socket
+// receives a full view with entries deep-equal to the first socket's. (No live patch is
+// driven here: appending an entry needs a model turn, and tests never touch the network;
+// patch-chain reconstruction equality is covered at the builder/store seam in
+// tests/view-patch.test.ts.)
+test("WebSocket: first view is full-with-seq with minimized wire view; reconnect gets the same entries", async () => {
+	const url = `ws://127.0.0.1:${PORT}/ws`;
+	const firstView = () => new Promise<{ seq: unknown; view: { entries: unknown; docs: unknown; conversation: unknown } }>((resolve, reject) => {
+		const ws = new WebSocket(url, { headers: { cookie, origin: `http://127.0.0.1:${PORT}` } });
+		const timer = setTimeout(() => reject(new Error("no view message within 5s")), 5000);
+		ws.on("message", (d) => {
+			const msg = JSON.parse(String(d));
+			if (msg.type === "view") { clearTimeout(timer); ws.close(); resolve(msg); }
+		});
+		ws.on("error", (e) => { clearTimeout(timer); reject(e); });
+	});
+	const a = await firstView();
+	assert.equal(typeof a.seq, "number", "full view carries a numeric seq");
+	assert.ok(Array.isArray(a.view.entries), "full view carries entries");
+	assert.equal(a.view.docs, undefined, "wire view no longer resends docs");
+	assert.equal(a.view.conversation, undefined, "wire view no longer resends the conversation object");
+	const b = await firstView();
+	assert.equal(typeof b.seq, "number");
+	assert.deepEqual(b.view.entries, a.view.entries, "reconnect full view carries the same entries as the first socket");
+});
+
 test("WebSocket without a session cookie is refused", async () => {
 	const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { origin: `http://127.0.0.1:${PORT}` } });
 	const result = await new Promise<string>((resolve) => {

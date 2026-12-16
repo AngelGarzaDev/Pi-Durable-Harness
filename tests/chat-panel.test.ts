@@ -66,7 +66,8 @@ test("app.js imports the header-view helpers and reads the Part B elements once,
 test("the view fan-out drives the model chip, context ring and Usage tab beside the stats", () => {
 	// PR7-5 flip (same-strength): dispatch is HANDLERS + named handler fns now; anchors are fn names.
 	const view = segment("function onViewMessage(msg)", "function onResultKind(msg)");
-	const order = ["showThinking(msg.thinking, msg.model)", "showChatModel(msg.model)", "showModelChip(msg.model, msg.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
+	// Arch E2 flip (same-strength): settings shows now read the merged last-known ledger (settings.*) because patches carry settings only when changed; call order unchanged.
+	const order = ["showThinking(settings.thinking, settings.model)", "showChatModel(settings.model)", "showModelChip(settings.model, settings.thinking)", "showChatStats(msg.stats)", "showContextRing(msg.stats)", "renderUsage(msg.stats)"].map((s) => view.indexOf(s));
 	assert.ok(order.every((n) => n >= 0), "all six header/stats calls are in the view branch");
 	assert.deepEqual([...order].sort((a, b) => a - b), order, "the chip follows showThinking and the ring/usage appState.follow showChatStats");
 	const chip = segment("function showModelChip(model, thinking)", "modelChipEl.onclick");
@@ -129,7 +130,8 @@ test("conversation change (the view handler) resets the timer; the open handler 
 test("the footer Branch tracks the last per-entry-branchable entry and forks to it after the styled dialog", () => {
 	const view = segment("function onViewMessage(msg)", "function onResultKind(msg)");
 	const guard = '(e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length';
-	assert.ok(view.includes("for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {"), "the view scans entries backwards for the last branchable one");
+	// Arch E2 flip (same-strength): the scan now walks the patch store's reconstructed entries.
+	assert.ok(view.includes("for (let i = (entries?.length ?? 0) - 1; i >= 0; i--) {"), "the view scans entries backwards for the last branchable one");
 	assert.ok(view.includes(`if (${guard}) { appState.lastBranchEntryId = e.id; break; }`), "the footer guard mirrors the per-entry Branch guard exactly");
 	assert.ok(view.includes("branchBtn.disabled = appState.lastBranchEntryId === null;"), "the footer Branch enables only with a target");
 	assert.ok(app.includes(`if (${guard}) {`), "the per-entry Branch button keeps the same guard in render()");

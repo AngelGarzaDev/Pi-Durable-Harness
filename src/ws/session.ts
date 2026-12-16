@@ -26,6 +26,10 @@ export interface WsSession {
 	send: (payload: ServerMessage) => void;
 	active: Conversation;
 	openChat: (conv: Conversation) => Promise<void>;
+	// Arch E2: answer a client view-patch gap with a fresh full view to this socket only
+	// (implemented in the server.ts connection closure, which owns buildViewPayload, the
+	// shared watch entry and the per-socket patch baseline). No-op when not joined.
+	resyncView: () => void;
 	currentDocs: () => Record<string, unknown> | undefined;
 	applyChat: (conv: Conversation, id: unknown, global?: ChatSettings) => Promise<void>;
 	chatList: () => Promise<{ type: "chats"; chats: { id: number; title: string; parentId?: number; folder: string; working: string | null; updatedAt: number | null; failed: string | null }[]; granted: string[]; pinned: string[]; mainId: number; attention: AttentionMap }>;

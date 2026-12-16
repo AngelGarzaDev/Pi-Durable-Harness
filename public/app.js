@@ -44,7 +44,7 @@ import {
 	sideVersion, railBtn, railNew, wsFolderNav, wsFolderBody, wsFolderEmpty,
 	dismissedNoticeKeys, answered, notifiedKeys, questionsEl, pushesEl, dockEl,
 	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
-	subagentBannerTextEl, decided, openTools, runOpen, blockCache, collapsedKey,
+	subagentBannerTextEl, decided, openTools, runOpen, blockCache, viewPatchStore, collapsedKey,
 	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
 	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
@@ -100,6 +100,9 @@ function resetSocketState() {
 	appState.retiredTtsGen = null; // a dead socket will never deliver the retired response
 	appState.pendingBlockedPlay = null; // a dead socket leaves no blocked chunk to gesture-resume
 	invalidateSpeechSequence(); // a dead socket will never deliver chunked speech either
+	viewPatchStore.reset();
+	appState.viewSettings = {};
+	appState.lastViewResyncAt = -10000;
 	appState.deadSpeechChunks = null;
 	exitConversation();
 	setStatus("off", "disconnected, reconnecting…");
@@ -1806,36 +1809,56 @@ updateDebugMetricsReadout();
 // order), then the HANDLERS table by msg.type; an unguarded result/error falls to the generic arm.
 function onViewMessage(msg) {
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
+	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
+	// reconstructed entries (deep-equal to msg.view.entries).
+	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries);
+	renderViewEntries(applied.entries, msg.conversationId);
+	applyViewFields(msg, applied.entries);
+}
+function renderViewEntries(entries, conversationId) {
 	const renderStartedAt = performance.now();
-	render(msg.view.entries, msg.conversationId);
+	render(entries, conversationId);
 	const renderMs = performance.now() - renderStartedAt;
 	renderMetrics.count += 1;
 	renderMetrics.sum += renderMs;
 	if (renderMs > renderMetrics.max) renderMetrics.max = renderMs;
-	renderMetrics.lastEntries = msg.view.entries?.length ?? 0;
+	renderMetrics.lastEntries = entries?.length ?? 0;
 	if (appState.debugMetricsOn) updateDebugMetricsReadout();
+}
+// Arch E2: settings fields ride view patches only when changed since the last broadcast, so
+// the fan-out reads them from this merged last-known ledger (a full view overwrites every
+// field). Direct *-result replies still update their panels immediately.
+function mergeViewSettings(msg) {
+	const merged = appState.viewSettings;
+	for (const field of ["review", "keepGoing", "billionContext", "delegates", "internet", "thinking", "model"]) {
+		if (msg[field] !== undefined) merged[field] = msg[field];
+	}
+	return merged;
+}
+function applyViewFields(msg, entries) {
 	showNotice(msg.notice, "failure", msg.conversationId);
 	showWorking(msg.working);
 	showWorkingDetail(msg.workingDetail, !!workingText(msg.working));
-	showReview(msg.review);
-	showKeepGoing(msg.keepGoing);
-	showBillionContext(msg.billionContext);
-	showDelegates(msg.delegates);
-	showThinking(msg.thinking, msg.model);
-	showChatModel(msg.model);
-	showModelChip(msg.model, msg.thinking);
+	const settings = mergeViewSettings(msg);
+	showReview(settings.review);
+	showKeepGoing(settings.keepGoing);
+	showBillionContext(settings.billionContext);
+	showDelegates(settings.delegates);
+	showThinking(settings.thinking, settings.model);
+	showChatModel(settings.model);
+	showModelChip(settings.model, settings.thinking);
 	showChatStats(msg.stats);
 	showContextRing(msg.stats);
 	renderUsage(msg.stats);
 	// Footer Branch (Phase 4 D10): track the last entry the per-entry Branch button is offered on
 	// (the same guard as in render() below) so the footer forks up to and including it.
 	appState.lastBranchEntryId = null;
-	for (let i = (msg.view.entries?.length ?? 0) - 1; i >= 0; i--) {
-		const e = msg.view.entries[i];
+	for (let i = (entries?.length ?? 0) - 1; i >= 0; i--) {
+		const e = entries[i];
 		if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) { appState.lastBranchEntryId = e.id; break; }
 	}
 	branchBtn.disabled = appState.lastBranchEntryId === null;
-	maybeReadAloud(msg.view.entries);
+	maybeReadAloud(entries);
 	notifyPending(appState.lastQuestions, appState.lastPushes, msg.questions ?? [], msg.pushes ?? []);
 	appState.lastQuestions = msg.questions ?? [];
 	renderQuestions(appState.lastQuestions);
@@ -1849,6 +1872,22 @@ function onViewMessage(msg) {
 	renderQueued(appState.lastQueued);
 	renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 	renderDock(appState.lastQuestions, appState.lastPushes, appState.lastQueued, msg.subagents ?? []);
+}
+function onViewPatchMessage(msg) {
+	const applied = viewPatchStore.applyPatch(msg);
+	if (applied.gap) {
+		// Ask for a full resync, throttled to 1/s: one lost reply must not freeze the chat
+		// in-session, but a broken resync path must not spin full builds either (E2 review).
+		const now = performance.now();
+		if (now - appState.lastViewResyncAt > 1000) {
+			appState.lastViewResyncAt = now;
+			sendMsg({ type: "chat.resync" });
+		}
+		return;
+	}
+	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
+	if (applied.changed) renderViewEntries(applied.entries, msg.conversationId);
+	applyViewFields(msg, applied.entries);
 }
 function onResultKind(msg) {
 	// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
@@ -2151,6 +2190,7 @@ function onApiKeyCreatedMessage(msg) {
 
 const HANDLERS = {
 	"view": onViewMessage,
+	"view-patch": onViewPatchMessage,
 	"review": onReviewMessage,
 	"billioncontext": onBillionContextMessage,
 	"thinking": onThinkingMessage,

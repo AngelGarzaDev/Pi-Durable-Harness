@@ -3,6 +3,7 @@
 // Initializers run in original declaration order; app.js imports these at module eval (module
 // scripts are deferred, so the DOM exists). Function-valued wiring consts stay in app.js.
 import { createBlockCache } from "./block-cache.js";
+import { createViewPatchStore } from "./view-patch.js";
 import { LAST_CHAT_KEY, parseLastChatId } from "./last-chat.js";
 
 function readSavedLastChat() {
@@ -61,6 +62,7 @@ export const decided = new Set();
 export const openTools = new Set();
 export const runOpen = new Set();
 export const blockCache = createBlockCache();
+export const viewPatchStore = createViewPatchStore();
 export const collapsedKey = "pdw-collapsed-folders";
 export const expandedKey = "pdw-expanded-folders";
 export const chatsEl = document.getElementById("chats");
@@ -216,6 +218,9 @@ export const appState = {
 	lastQueued: [],
 	subagentParentId: null,
 	lastPushes: [],
+	viewSettings: {},
+	// -10000 so a gap in the first second after load still resyncs immediately (performance.now origin).
+	lastViewResyncAt: -10000,
 	follow: true,
 	lastTop: 0,
 	blockCacheConversationId: null,
