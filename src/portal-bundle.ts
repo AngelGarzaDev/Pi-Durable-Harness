@@ -1,4 +1,4 @@
-// Bundling a branch from a checkout on a remote SSH host, for git_push (src/git-push.ts).
+// Bundling a branch from a checkout on a remote SSH host, for github_push (src/git-push.ts).
 //
 // Tests often run on remote hosts over SSH, so the commits to push may exist only in a checkout there. This
 // module asks the in-app SSH exec (src/ssh-exec.ts, via PortalStore) to run the same neutralised

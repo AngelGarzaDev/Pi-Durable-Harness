@@ -7,12 +7,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { checkBranch, checkBundleHeads, tokenGitConfig, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, refFor, type CommitLine, type NameStatus } from "./git-policy.js";
 import { checkRemoteSource, type RemoteSource } from "./portal-bundle.js";
+import { normalizeRepoDirectory } from "../shared/confine.js";
 
 export const GITHUB_TOKEN_SECRET = "github_repo_token";
 export const NO_TOKEN = `No GitHub token is set. Add it in Secrets as ${GITHUB_TOKEN_SECRET}.`;
 
 // source, when set, is "<host>:<path>" of the remote SSH checkout the bundle came from (see portal-bundle.ts).
-export type Proposal = { id: string; branch: string; tip: string; remoteTip?: string; remoteUrl?: string; source?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
+export type Proposal = { id: string; branch: string; tip: string; directory?: string; remoteTip?: string; remoteUrl?: string; source?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
 export type PushOutcome = { ok: true; message: string } | { ok: false; error: string };
 
 export type PushServiceOptions = {
@@ -56,14 +57,17 @@ export class GitPushService {
 
 	// Asks the runner (or, with `remote`, a checkout on a remote SSH host) for a bundle, checks it and lists what it
 	// would send. Nothing is pushed here. `id` is the approval's id (memoized by the tool), so a rerun writes the same files.
-	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
-		return this.serial(() => this.proposeInner(id, branch, folder, remote));
+	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = "", directory = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+		return this.serial(() => this.proposeInner(id, branch, folder, directory, remote));
 	}
 
-	private async proposeInner(id: string, branch: unknown = PUSH_BRANCH, folder = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+	private async proposeInner(id: string, branch: unknown = PUSH_BRANCH, folder = "", directory = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
 		const policy = checkBranch(branch);
 		if (!policy.ok) return policy;
 		const name = branch as string;
+		const dir = normalizeRepoDirectory(directory);
+		if (dir === undefined) return { ok: false, error: "Directory must be a relative path inside the chat folder (for example \"Pi-Durable-Harness\"), with no absolute path or \"..\" segments." };
+		if (remote && dir !== "") return { ok: false, error: "directory cannot be used with a remote SSH source (host/remotePath); omit directory or omit host/remotePath." };
 		if (!/^[0-9a-f-]{36}$/.test(id)) return { ok: false, error: "Bad push id." };
 		let source: string | undefined;
 		if (remote) {
@@ -90,7 +94,7 @@ export class GitPushService {
 				r = await this.fetchImpl(`${this.opts.runnerUrl}/v1/git/bundle`, {
 					method: "POST",
 					headers: { authorization: `Bearer ${this.opts.runnerToken}`, "content-type": "application/json" },
-					body: JSON.stringify({ branch: name, folder }),
+					body: JSON.stringify({ branch: name, folder, ...(dir ? { directory: dir } : {}) }),
 				});
 			} catch {
 				return { ok: false, error: "Could not reach the runner." };
@@ -125,6 +129,7 @@ export class GitPushService {
 				id,
 				branch: name,
 				tip,
+				directory: dir,
 				remoteTip,
 				remoteUrl,
 				...(source ? { source } : {}),

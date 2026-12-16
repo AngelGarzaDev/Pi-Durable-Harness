@@ -16,6 +16,7 @@ export type BundleResult = { ok: true; bytes: Buffer } | { ok: false; status: nu
 // carries the app's 80-character cap, which the previous runner-local copy lacked — the runner now
 // refuses >80-char agent branches too (behaviour tightening, see shared/git-branch.ts).
 import { PUSH_BRANCH_OK } from "../shared/git-branch.js";
+import { normalizeRepoDirectory } from "../shared/confine.js";
 export { PUSH_BRANCH_OK };
 
 // The bundle is captured on stdout, so cap it: a bundle bigger than this is refused instead of held in memory.
@@ -32,6 +33,24 @@ export function repoGitDirOk(repo: string): boolean {
 		const realRepo = realpathSync(repo);
 		const realGit = realpathSync(gitPath);
 		return realGit === realRepo || realGit.startsWith(realRepo + sep);
+	} catch {
+		return false;
+	}
+}
+
+// repoDirOk(mount, directory): the repo at <mount>/<directory> ("" = mount itself) is bundleable — the
+// directory is re-normalized with the shared rule, its realpath must stay inside the mount (a symlink
+// component is allowed only when it resolves inside; symlink-out is refused), and the target must then
+// pass repoGitDirOk. `mount` and the result are HOST paths (inside the sandbox, the mount IS the path).
+export function repoDirOk(mount: string, directory: unknown): boolean {
+	const dir = normalizeRepoDirectory(directory);
+	if (dir === undefined) return false;
+	try {
+		const target = dir ? join(mount, ...dir.split("/")) : mount;
+		const realMount = realpathSync(mount);
+		const realTarget = realpathSync(target);
+		if (realTarget !== realMount && !realTarget.startsWith(realMount + sep)) return false;
+		return repoGitDirOk(target);
 	} catch {
 		return false;
 	}

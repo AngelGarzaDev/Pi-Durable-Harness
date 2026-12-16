@@ -1,4 +1,4 @@
-// "Allow always" for git_push. The setting now lives at the folder level (WorkspaceConfig.pushWithoutAsking in
+// "Allow always" for github_push. The setting now lives at the folder level (WorkspaceConfig.pushWithoutAsking in
 // workspace-config.json): every chat in a folder inherits it, and the harness/server read it per push. This file
 // (DATA_DIR/push-allow.json, one flag per conversation) is the legacy per-chat store from before the folder level:
 // at startup the server migrates each entry to its chat's effective folder and clears the file (see

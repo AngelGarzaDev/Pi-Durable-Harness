@@ -1,5 +1,5 @@
 // Pure decision helper for browser notifications (BN): notify when the agent needs the user (a new
-// ask_user question or a new git_push approval) while the user is not looking at this chat. The caller
+// ask_user question or a new github_push approval) while the user is not looking at this chat. The caller
 // (app.js) owns the side effects (Notification constructor, the settings toggle, pruning); everything
 // decidable from data lives here so it is unit-testable without a browser.
 //

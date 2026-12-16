@@ -632,7 +632,7 @@ document.getElementById("subagentparent").onclick = () => {
 	const msg = openSubagentMessage(subagentParentId);
 	if (msg) ws.send(JSON.stringify(msg));
 };
-// Approval cards for git_push: one per waiting push. Nothing is pushed until Approve is clicked.
+// Approval cards for github_push: one per waiting push. Nothing is pushed until Approve is clicked.
 const decided = new Set();
 let lastPushes = [];
 function renderPushes(pushes) {
@@ -3805,7 +3805,7 @@ function showSettings(msg) {
 	}
 	if (msg.gitRemoteUrl !== undefined && document.activeElement !== gitRemoteInput) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
-		formStatus(gitRemoteMsg, msg.gitRemoteUrl ? "Saved." : "No remote set. git_push will say so.", msg.gitRemoteUrl ? "ok" : "warn");
+		formStatus(gitRemoteMsg, msg.gitRemoteUrl ? "Saved." : "No remote set. github_push will say so.", msg.gitRemoteUrl ? "ok" : "warn");
 	}
 	if (msg.ttsUrl !== undefined && document.activeElement !== ttsUrlInput) ttsUrlInput.value = msg.ttsUrl;
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
