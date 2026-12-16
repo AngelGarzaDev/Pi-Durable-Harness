@@ -12,6 +12,9 @@ import { retireChatStateLegacy } from "./chat-state-retire.js";
 import { CodemodeNarrowedSettings } from "./codemode-narrowed.js";
 import { readRunnerToken, type Config } from "./config.js";
 import { RunnerClient } from "./runner-client.js";
+import { recordMigrationRun, runOnceMigration } from "./startup-migrations.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { ConversationIndex } from "./conversation-index.js";
 import { DelegateSettings } from "./delegate/settings.js";
 import { migrateFolderlessChats } from "./folder-migration.js";
@@ -77,16 +80,21 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	// through this backend, and a corrupt DB throws here so startup fails loud instead of serving
 	// garbage per-chat state.
 	const backend = sharedChatStateBackend(config.dataDir);
+	recordMigrationRun(config.dataDir, "chat-state-backend");
 	// Phase 3 start-up migration, before the folder load below (BUG-19): every chat gets a real folder
 	// (folderless chats become chat-<id>), per-chat internet overrides fold into folder settings, and legacy
 	// root secret grants are redistributed. Its one-time notice is sent once, with the first open reply.
 	const folderMigration = migrateFolderlessChats({ workspaceRoot: WORKSPACE_ROOT, dataDir: config.dataDir, backend });
+	recordMigrationRun(config.dataDir, "folderless-chats");
 	// Arch B6: retire legacy chat-state files once, env-gated (see below),
 	// after folder-migration (which raw-reads chat-folders.json) and before the folder load.
 	// Called unconditionally every boot: retire returns "off" when disabled, and the
 	// resume-after-crash path (retired meta present) must run even with the flag unset.
 	const result = retireChatStateLegacy(config.dataDir, backend, { enabled: process.env.PDW_RETIRE_CHAT_STATE_LEGACY === "1" });
-	if (result.status !== "off") console.log(`chat-state-retire: ${result.status}`, result.reasons ?? "");
+	if (result.status !== "off") {
+		recordMigrationRun(config.dataDir, "chat-state-retire");
+		console.log(`chat-state-retire: ${result.status}`, result.reasons ?? "");
+	}
 	// The app container has no workspace mount, so the migration's directory moves cannot land here in
 	// deployment. Ask the runner (which owns the workspace) to adopt each numeric chat's private
 	// pdw-chat-<id> folder into its chat-<id> folder. Best-effort and idempotent: a missing source is a
@@ -147,6 +155,7 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 			for (const folder of folders) workspaceConfigs[folder] = { ...workspaceConfigs[folder], pushWithoutAsking: true };
 			saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
 			saveAllowances(config.dataDir, {});
+			recordMigrationRun(config.dataDir, "push-allow-legacy");
 			console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
 		}
 	}
@@ -224,7 +233,10 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	const portalStore = new PortalStore(config.dataDir, secretStore);
 	// One-time import from the old portal volumes when mounted read-only at those paths during the upgrade
 	// release; no-op otherwise (already imported, or neither source file is present).
-	const portalImported = portalStore.importLegacy("/portal-state", "/portal-legacy");
+	const portalImported = runOnceMigration(config.dataDir, "portal-import-legacy", () => portalStore.importLegacy("/portal-state", "/portal-legacy"),
+		// importLegacy writes its ssh/imported.json marker only on a completed import; the
+		// no-sources and corrupt-local-hosts abort paths write none and must stay retryable.
+		() => existsSync(join(config.dataDir, "ssh", "imported.json")));
 	if (portalImported) {
 		console.log(`portal import: key=${portalImported.keyImported} hosts added=${portalImported.addedHosts.length} skipped=${portalImported.skippedHosts.length}`);
 		for (const warning of portalImported.warnings) console.log(`portal import warning: ${warning}`);

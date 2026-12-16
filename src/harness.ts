@@ -67,9 +67,21 @@ export interface HarnessSettings {
 	delegates: DelegateSettings;
 }
 
+export interface OpenHarnessOptions {
+	config: Config;
+	folderOf: (conversationId: string) => string;
+	scopeOf?: (conversationId: string) => ConfineScope | undefined;
+	browserOf?: (conversationId: string) => boolean;
+	registerChildFolder?: (childId: string, parentId: string, agent: string) => void;
+	harnessSettings?: HarnessSettings;
+}
+
 // Opens the Harness over a SQLite file in the data dir. The four coding tools run in the runner container, never here.
 // folderOf maps a conversation id to its chat folder ("" = workspace root). Grants are read from disk on every check.
-export async function openHarness(config: Config, folderOf: (conversationId: string) => string, scopeOf: (conversationId: string) => ConfineScope | undefined = () => undefined, browserOf: (conversationId: string) => boolean = () => false, registerChildFolder?: (childId: string, parentId: string, agent: string) => void, harnessSettings?: HarnessSettings) {
+export async function openHarness(options: OpenHarnessOptions) {
+	const { config, folderOf, harnessSettings, registerChildFolder } = options;
+	const scopeOf = options.scopeOf ?? (() => undefined);
+	const browserOf = options.browserOf ?? (() => false);
 	mkdirSync(config.dataDir, { recursive: true });
 	const runnerToken = readRunnerToken(config.runnerTokenFile);
 	// Provider keys live only in the encrypted store: a stored (browser-entered, migrated or imported) key
