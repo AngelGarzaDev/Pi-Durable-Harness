@@ -303,3 +303,57 @@ test("ws-router dispatch: a throwing handler is answered with the publicError re
 	assert.equal(sent[0].type, "error", "the reply is an error");
 	assert.match((sent[0] as { message?: string }).message ?? "", /^Something went wrong \(ref /, "the reply is the generic publicError text");
 });
+
+// Arch F PR3-1: the plain-object gate and validateClientMessage inside dispatch.
+test("ws-router dispatch: a structurally invalid frame is refused by validation before the handler runs (PR3-1)", async () => {
+	const sent: ServerMessage[] = [];
+	let addCalls = 0;
+	const ctx = {
+		mcp: {
+			add: async () => {
+				addCalls++;
+				return undefined;
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => false,
+		refusal: (what: string) => ({ type: "error", message: `refused:${what}` }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "mcp-add", name: "srv", config: 5 }));
+	assert.deepEqual(sent, [{ type: "error", message: "config must be an object" }], "validation refuses with the handler-identical message (not the reauth refusal)");
+	assert.equal(addCalls, 0, "the MCP handler never ran");
+});
+
+test("ws-router dispatch: null, array and primitive frames answer unknown message (PR3-1 gate)", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, "null");
+	await dispatchWsMessage(ctx, socket, "[1,2]");
+	await dispatchWsMessage(ctx, socket, "\"hello\"");
+	await dispatchWsMessage(ctx, socket, "42");
+	assert.deepEqual(sent, [
+		{ type: "error", message: "unknown message" },
+		{ type: "error", message: "unknown message" },
+		{ type: "error", message: "unknown message" },
+		{ type: "error", message: "unknown message" },
+	], "non-object frames never reach a handler");
+});
+
+test("ws-router dispatch: an object frame without a string type answers unknown message (PR3-1 gate)", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {} as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, "{}");
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: 42 }));
+	assert.deepEqual(sent, [
+		{ type: "error", message: "unknown message" },
+		{ type: "error", message: "unknown message" },
+	], "missing or non-string discriminants never reach a handler");
+});

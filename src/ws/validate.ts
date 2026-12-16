@@ -1,0 +1,49 @@
+// Arch F PR3-1: structural runtime validation for ClientMessage frames, run by
+// dispatchWsMessage (src/ws/router.ts) after the legacy submit predicate and before
+// the handler. The rule is strictness-mirroring: a frame is rejected ONLY where the
+// handler would refuse that exact shape today with an error reply, and validate
+// returns that handler's exact message string; everything handlers coerce or answer
+// in their own reply shape (=== true reads, String()/Number() conversions, semantic
+// check functions, find-match refusals) passes here untouched and stays handler
+// business. Unknown extra fields are ignored. Known deviation (recorded in NOTES):
+// validation precedes the handler, so a frame failing both a structural check here
+// and a handler semantic check gets this message instead of the handler's first
+// refusal; single-fault frames stay identical to pre-PR3-1 behavior.
+import type { ClientMessage } from "../../shared/protocol.js";
+import { checkTiming } from "../schedule.js";
+import { isThinkingLevel } from "../settings.js";
+
+// Returns the exact error message the handler would send for this malformed frame,
+// or null when the frame is structurally acceptable to its handler.
+export function validateClientMessage(msg: ClientMessage): string | null {
+	switch (msg.type) {
+		case "queued-delete":
+			return typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0 ? "That queued message cannot be deleted." : null;
+		case "queued-steer-now":
+			return typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0 ? "That queued message cannot be steered now." : null;
+		case "settings":
+			return typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number" ? "Settings must be numbers." : null;
+		case "billioncontext":
+			return typeof msg.on !== "boolean" ? "Billion-context switch needs on: true or false." : null;
+		case "delegates":
+			return typeof msg.on !== "boolean" ? "Delegates switch needs on: true or false." : null;
+		case "thinking":
+			return msg.level !== undefined && msg.level !== null && msg.level !== "" && !isThinkingLevel(msg.level) ? "Unknown thinking level." : null;
+		case "schedule-add": {
+			if (typeof msg.content !== "string" || !msg.content.trim()) return "Schedule prompt must not be empty.";
+			if (!msg.timing) return "Schedule timing is missing.";
+			return checkTiming(msg.timing) ?? null;
+		}
+		case "voice-stt":
+			return typeof msg.audio !== "string" || !msg.audio ? "No recording was sent." : null;
+		case "voice-tts":
+			return typeof msg.text !== "string" ? "Nothing to read." : null;
+		case "workspace-agents-save":
+			return typeof msg.text !== "string" ? "AGENTS.md must be text." : null;
+		case "mcp-add":
+		case "mcp-update":
+			return typeof msg.config !== "object" || msg.config === null || Array.isArray(msg.config) ? "config must be an object" : null;
+		default:
+			return null;
+	}
+}

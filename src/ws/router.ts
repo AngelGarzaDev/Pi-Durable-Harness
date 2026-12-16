@@ -16,6 +16,7 @@ import { handleBillionContext, handleChatInstructions, handleChatModel, handleDe
 import { handleAudioUrl, handleAuthClear, handleAuthSet, handleAuthStatus, handleBuildStatus, handleVoiceStatus, handleVoiceStt, handleVoiceTts } from "./handlers-system.js";
 import { handleMcpAdd, handleMcpList, handleMcpReconnect, handleMcpRemove, handleMcpUpdate, handlePortalHostAdd, handlePortalHostRemove, handlePortalKeygen, handlePortalScan, handlePortalStatus, handlePortalTest, handleSecretGrant, handleSecretsList, handleSecretsReauth, handleSecretsRemove, handleSecretsSet } from "./handlers-secrets.js";
 import type { AppContext } from "../app-context.js";
+import { validateClientMessage } from "./validate.js";
 import type { WsHandler, WsSession } from "./session.js";
 
 export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
@@ -92,20 +93,33 @@ export { publicError, userMessage };
 // legacy fallthrough); anything unrouted answers "unknown message"; a throwing
 // handler answers publicError. Semantics byte-identical to the deleted server chain.
 export async function dispatchWsMessage(ctx: AppContext, socket: WsSession, raw: unknown): Promise<void> {
-	let msg: ClientMessage;
+	let parsed: unknown;
 	try {
-		msg = JSON.parse(String(raw)) as ClientMessage;
+		parsed = JSON.parse(String(raw)) as unknown;
 	} catch {
 		socket.send({ type: "error", message: "bad json" });
 		return;
 	}
 	try {
+		// Arch F PR3-1: plain-object + string-discriminant gate before lookup (nulls,
+		// arrays and primitives answer "unknown message"; nulls previously threw to publicError).
+		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || typeof (parsed as { type?: unknown }).type !== "string") {
+			socket.send({ type: "error", message: "unknown message" });
+			return;
+		}
+		const msg = parsed as ClientMessage;
 		// Own-property lookup only: a crafted type such as "constructor" must miss
 		// (inherited Object.prototype members are not routes) -> "unknown message".
 		const route = Object.prototype.hasOwnProperty.call(routes, msg.type) ? routes[msg.type] : undefined;
 		// Submit keeps the legacy predicate exactly: only a string with non-whitespace
 		// content is handled; anything else falls through to "unknown message".
 		if (route && !(msg.type === "submit" && !(typeof msg.content === "string" && msg.content.trim()))) {
+			// Arch F PR3-1: structural validation; handlers keep semantic checks and coercions.
+			const problem = validateClientMessage(msg);
+			if (problem) {
+				socket.send({ type: "error", message: problem });
+				return;
+			}
 			// Cast: `route` is the handler for msg.type (looked up by that key), but TS cannot
 			// narrow a union of WsHandler<K> by the lookup, so widen to WsHandler over all
 			// discriminants (Extract over the full union is ClientMessage itself).
