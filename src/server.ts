@@ -58,14 +58,13 @@ import { ANDROID_SERVER } from "./android.js";
 import { VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./voice.js";
 import { saveVoiceChats } from "./voice-chats.js";
 import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "./audio-settings.js";
-import { PortalConfigError } from "./portal-keys.js";
-import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
+import { LoginLimiter, SECURITY_HEADERS, originAllowed } from "./guard.js";
 import { checkTiming, dueFires, fireRequestId, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord } from "./schedule.js";
 import type { ClientMessage } from "../shared/protocol.js";
 // Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
-import { routes } from "./ws/router.js";
-import type { WsHandler, WsSession } from "./ws/session.js";
+import { dispatchWsMessage, publicError } from "./ws/router.js";
+import type { WsSession } from "./ws/session.js";
 
 const config = loadConfig();
 // Arch F5-1 (src/bootstrap.ts): everything the harness closures can read during resume is
@@ -446,18 +445,7 @@ function clientKey(req: import("node:http").IncomingMessage): string {
 	});
 }
 
-// Browser-facing error: the full error goes to the log under a reference id; the client sees only the id.
-/** Message for the browser. Config errors (PortalConfigError) are safe to show; anything else gets a generic reference. */
-function userMessage(error: unknown): string {
-	if (error instanceof PortalConfigError) return error.message;
-	return publicError(error);
-}
-
-function publicError(error: unknown): string {
-	const ref = errorRef();
-	console.error(`error ${ref}:`, error);
-	return `Something went wrong (ref ${ref}).`;
-}
+// userMessage/publicError moved verbatim to src/ws/errors.ts in Arch F PR2-6 (dispatch owns error mapping).
 
 async function readBody(req: import("node:http").IncomingMessage, limit = MAX_LOGIN_BODY): Promise<string> {
 	const chunks: Buffer[] = [];
@@ -1318,145 +1306,22 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 		setFolderPushAllow,
 		broadcastToChat,
 		publicError,
+		secretsReply,
+		limitReauth: () => reauthLimiter.begin(clientKey(req)),
+		succeededReauth: () => reauthLimiter.succeeded(clientKey(req)),
+		markReauthed: () => {
+			reauthAt = Date.now();
+		},
+		portalReply,
+		auditPortal,
+		mcpReply,
+		mcpPath,
 	};
 
-	const handleMessage = async (raw: unknown) => {
-		let msg: ClientMessage;
-		try {
-			msg = JSON.parse(String(raw)) as ClientMessage;
-		} catch {
-			return send({ type: "error", message: "bad json" });
-		}
-		try {
-			// Arch F PR2-2: table-first dispatch for the routed chat-core types (src/ws/router.ts).
-			// Empty submit (!msg.content) keeps the legacy fallthrough to "unknown message" exactly as before.
-			const route = routes[msg.type];
-			if (route && !(msg.type === "submit" && !msg.content)) {
-				// Cast: `route` is the handler for msg.type (looked up by that key), but TS cannot
-				// narrow a union of WsHandler<K> by the lookup, so widen to WsHandler over all
-				// discriminants (Extract over the full union is ClientMessage itself).
-				await (route as WsHandler<ClientMessage["type"]>)(ctx, session, msg);
-				return;
-			}
-			if (msg.type === "secrets-list") {
-				send(secretsReply());
-			} else if (msg.type === "secrets-reauth") {
-				// Same per-address limit as the login form, so the app token cannot be guessed over the socket.
-				const wait = reauthLimiter.begin(clientKey(req));
-				if (wait > 0) return send({ type: "error", message: `Too many tries. Wait ${wait} seconds and try again.` });
-				const given = typeof msg.token === "string" ? msg.token.trim() : "";
-				if (!tokenMatches(given, accessToken)) {
-					auditSecret(config.dataDir, { action: "reauth", outcome: "refused" });
-					return send({ type: "error", message: "That is not the app token." });
-				}
-				reauthAt = Date.now();
-				reauthLimiter.succeeded(clientKey(req));
-				auditSecret(config.dataDir, { action: "reauth", outcome: "ok" });
-				send(secretsReply());
-			} else if (msg.type === "secrets-set" || msg.type === "secrets-remove") {
-				const name = typeof msg.name === "string" ? msg.name : "";
-				if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return send({ type: "error", message: "A provider key is changed in its provider key section, not here." });
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "refused", detail: "not re-authenticated" });
-					return send({ type: "error", message: "Enter the app token again to change secrets." });
-				}
-				try {
-					if (msg.type === "secrets-set") secretStore.set(name, typeof msg.value === "string" ? msg.value : "");
-					else if (!secretStore.remove(name)) return send({ type: "error", message: "No secret with that name." });
-					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "ok" });
-				} catch (error) {
-					auditSecret(config.dataDir, { action: msg.type === "secrets-set" ? "set" : "remove", name, outcome: "refused", detail: error instanceof Error ? error.message : "error" });
-					return send({ type: "error", message: error instanceof Error ? error.message : "Could not save the secret." });
-				}
-				send(secretsReply());
-			} else if (msg.type === "secret-grant") {
-				// Per-folder access to a secret. Needs the same re-authentication as changing secrets; GitHub token only for now.
-				const name = typeof msg.name === "string" ? msg.name : "";
-				const folder = typeof msg.folder === "string" ? msg.folder : "";
-				const on = msg.on === true;
-				if (name !== GITHUB_TOKEN_SECRET) return send({ type: "error", message: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
-				if (on && !secretStore.list().some((x) => x.name === name)) return send({ type: "error", message: `Save ${name} in Secrets before granting it to a folder.` });
-				if (!isReauthed(reauthAt, Date.now())) {
-					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
-					return send({ type: "error", message: "Enter the app token again to change secrets." });
-				}
-				if (folder === "") {
-					auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "workspace-root grant refused" });
-					return send({ type: "error", message: "Secrets are granted per folder; there is no workspace-wide grant." });
-				}
-				const problem = checkFolderName(folder);
-				if (problem) return send({ type: "error", message: problem });
-				saveGrants(config.dataDir, withGrant(loadGrants(config.dataDir), folder, name, on));
-				auditSecret(config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: `folder ${folder}` });
-				send(secretsReply());
-				send(await chatList());
-			} else if (msg.type === "portal-status") {
-				send(await portalReply(isReauthed(reauthAt, Date.now())));
-			} else if (msg.type === "portal-keygen" || msg.type === "portal-host-add" || msg.type === "portal-host-remove") {
-				if (!isReauthed(reauthAt, Date.now())) return send({ type: "error", message: "Enter the app token again to change remote access." });
-				try {
-					if (msg.type === "portal-keygen") {
-						const made = await portalStore.keygen(msg.replace === true);
-						auditPortal(config.dataDir, { action: "keygen", replaced: msg.replace === true, fingerprint: made.fingerprint });
-					}
-					else if (msg.type === "portal-host-add") {
-						const added = await portalStore.addHost({ scanId: String(msg.scanId ?? ""), name: String(msg.name ?? ""), user: String(msg.user ?? ""), confirmFingerprint: String(msg.confirmFingerprint ?? "") });
-						auditPortal(config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
-						if (added.warning) send({ type: "error", message: `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.` });
-					} else {
-						const removed = await portalStore.removeHost(String(msg.name ?? ""));
-						auditPortal(config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
-						if (removed.warning) send({ type: "error", message: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
-					}
-					await mcp.refreshHosts();
-				} catch (error) {
-					return send({ type: "error", message: userMessage(error) });
-				}
-				send(await portalReply(isReauthed(reauthAt, Date.now())));
-			} else if (msg.type === "portal-scan") {
-				if (!isReauthed(reauthAt, Date.now())) return send(reauthRefusal("scan a host for its key"));
-				try {
-					const scan = await portalStore.scan(String(msg.host ?? ""), msg.port === undefined ? 22 : Number(msg.port));
-					send({ type: "portal-scan", ...scan });
-				} catch (error) {
-					send({ type: "error", message: userMessage(error) });
-				}
-			} else if (msg.type === "portal-test") {
-				try {
-					const output = await portalStore.test(String(msg.name ?? ""));
-					send({ type: "portal-test", name: msg.name, ok: true, output: output.slice(0, 500) });
-				} catch (error) {
-					send({ type: "portal-test", name: msg.name, ok: false, output: userMessage(error).slice(0, 500) });
-				}
-			} else if (msg.type === "mcp-list") {
-				send(mcpReply());
-			} else if (msg.type === "mcp-add" || msg.type === "mcp-update" || msg.type === "mcp-remove" || msg.type === "mcp-reconnect") {
-				// Reconnect only restarts a server that is already configured, so it stays open.
-				if (msg.type !== "mcp-reconnect" && !isReauthed(reauthAt, Date.now())) return send(reauthRefusal("change MCP servers"));
-				const name = typeof msg.name === "string" ? msg.name : "";
-				let problem: string | undefined;
-				if (msg.type === "mcp-add" || msg.type === "mcp-update") {
-					if (typeof msg.config !== "object" || msg.config === null || Array.isArray(msg.config)) problem = "config must be an object";
-					else if (msg.type === "mcp-add") problem = await mcp.add(name, msg.config);
-					else if (!readMcpConfig(mcpPath).entries.some((e) => e.name === name)) problem = `No server named "${name}".`;
-					else problem = await mcp.add(name, msg.config, true);
-				} else if (msg.type === "mcp-remove") problem = await mcp.remove(name);
-				else problem = await mcp.reconnect(name);
-				if (problem) return send({ type: "error", message: problem });
-				send(mcpReply());
-			} else {
-				send({ type: "error", message: "unknown message" });
-			}
-		} catch (error) {
-			send({ type: "error", message: publicError(error) });
-		}
-		// Voice failures carry a message that is safe to show (VoiceError); everything else is logged and generic.
-		function voiceFailure(error: unknown): undefined {
-			if (error instanceof VoiceError) send({ type: "error", message: error.message });
-			else send({ type: "error", message: publicError(error) });
-			return undefined;
-		}
-	};
+	// Arch F PR2-6: dispatch (parse, table lookup, unknown fallthrough, error mapping)
+	// lives in src/ws/router.ts dispatchWsMessage; handleMessage keeps the queue seam
+	// so per-socket arrival order (BUG-10) is unchanged.
+	const handleMessage = async (raw: unknown) => dispatchWsMessage(ctx, session, raw);
 	// Messages run strictly in arrival order (BUG-10): openChat awaits between releasing the old shared
 	// subscription and acquiring the new one, so interleaved open/new/fork messages on one socket could leak watches or leave
 	// `active` pointing at a chat other than the watched one. Serializing the whole handler keeps each

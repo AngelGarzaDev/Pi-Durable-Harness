@@ -68,6 +68,17 @@ export interface WsSession {
 	setFolderPushAllow: (folder: string, on: boolean) => void;
 	broadcastToChat: (conversationId: string, payload: ServerMessage) => void;
 	publicError: (error: unknown) => string;
+	// PR2-6 secrets/portal/mcp helpers the moved bodies call. limitReauth/
+	// succeededReauth/markReauthed encapsulate reauthLimiter + clientKey(req) +
+	// the reauthAt stamp, which stay closure-local in src/server.ts.
+	secretsReply: () => ServerMessage;
+	limitReauth: () => number;
+	succeededReauth: () => void;
+	markReauthed: () => void;
+	portalReply: (reauthed: boolean) => Promise<ServerMessage>;
+	auditPortal: (dataDir: string, entry: Record<string, unknown>) => void;
+	mcpReply: () => ServerMessage;
+	mcpPath: string;
 }
 
 export type WsHandler<K extends ClientMessage["type"]> = (ctx: AppContext, socket: WsSession, msg: Extract<ClientMessage, { type: K }>) => Promise<void>;

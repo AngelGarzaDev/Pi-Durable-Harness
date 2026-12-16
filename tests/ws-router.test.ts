@@ -19,6 +19,7 @@ import { handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
 import { handlePushDecide } from "../src/ws/handlers-interactions.ts";
 import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
+import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 
@@ -226,4 +227,26 @@ test("ws-router folder-order: folders no chat uses are filtered out before savin
 	await handleFolderOrder(ctx, socket, { type: "folder-order", folders: ["b", "nope", "a", ""] });
 	assert.deepEqual(ctx.folderPins, ["b", "a"], "only folders a chat uses survive, order preserved");
 	assert.deepEqual(sent, [chatsPayload], "the refreshed chat list is sent once");
+});
+
+test("ws-router mcp-reconnect: reconnecting through ctx.mcp replies with the session mcpReply (no token window needed)", async () => {
+	const sent: ServerMessage[] = [];
+	const reply = { type: "mcp", servers: [], configs: {}, configErrors: [] } as unknown as ServerMessage;
+	let reconnected: string | undefined;
+	const ctx = {
+		mcp: {
+			reconnect: async (name: string) => {
+				reconnected = name;
+				return undefined;
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => false,
+		mcpReply: () => reply,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleMcpReconnect(ctx, socket, { type: "mcp-reconnect", name: "srv-1" });
+	assert.equal(reconnected, "srv-1", "ctx.mcp.reconnect called with the message name");
+	assert.deepEqual(sent, [reply], "the session mcpReply is sent after a successful reconnect");
 });
