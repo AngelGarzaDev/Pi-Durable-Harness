@@ -2,7 +2,7 @@
 // (src/server.ts parses and dispatches it), plus ScheduleTiming which ClientMessage's
 // schedule-add variant carries. Pure types, zero imports, so app and browser can both use
 // this shape without importing src/. The `build` reply is deliberately NOT a ClientMessage:
-// it is a server reply (F2 ServerMessage will carry it), so it is excluded here.
+// it is a server reply (ServerMessage below carries it), so it is excluded here.
 // folder-move stays a ClientMessage for compat.
 
 // A schedule fires with one of these timings. v1 kinds: every / daily /
@@ -96,3 +96,71 @@ export type ClientMessage =
 	| { type: "secrets-set"; name: string; value: string }
 	| { type: "secrets-remove"; name: string }
 	| { type: "secret-grant"; name: string; folder: string; on: boolean };
+
+export type ViewMessage = {
+	type: "view";
+	view: unknown;
+	conversationId: number;
+	notice: string | undefined;
+	working: string | null;
+	workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null;
+	review: { on: boolean; reviewerModel?: string; reviewerProvider?: string };
+	keepGoing: { on: boolean; maxContinues?: number };
+	billionContext: boolean;
+	delegates: boolean;
+	internet: { on: boolean; inherited: boolean };
+	thinking: { level: string | null; global: string };
+	model: { provider: string; modelId: string; default: { provider: string; modelId: string } };
+	questions: unknown;
+	queued: unknown;
+	pushes: unknown;
+	subagents: unknown;
+	delegateCounts: { running: number; max: number };
+	stats: unknown;
+};
+
+// Server replies (Arch F2): every message src/server.ts sends back over the socket. Envelope-lite:
+// discriminants and top-level fields mirror the producers exactly, with no index-signature escape
+// hatch on any variant; deep payloads (the view itself, settings/models, chat rows, the provider
+// map, schedules, and the MCP/portal/workspace payloads) stay unknown here and their strict
+// sub-types stay in their src modules, so this file never duplicates them and cannot drift.
+// ViewMessage above is the buildViewPayload reply, also a ServerMessage member. Its
+// view/stats/questions/queued/pushes/subagents fields are opaque unknown for now; Arch E
+// (patch/resync messages) tightens them.
+
+export type ServerMessage =
+	| ViewMessage
+	| { type: "error"; message: string; reauth?: true; restoreText?: string }
+	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
+	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; ttsUrl: string; sttUrl: string; ttsEmotion: string; version: string; gitSha: string }
+	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; mainId: number; attention: unknown }
+	| { type: "chats-working"; working: Record<string, string>; attention: unknown; failed: Record<string, string> }
+	| { type: "schedules"; schedules: unknown }
+	| { type: "workspace"; folder: string; chats: number; config: unknown; effective: { provider: string; modelId: string; contextLimit: number; maxTurns: number }; warning: string | null; voiceTools: boolean; codemode: boolean; scope: string; internet: boolean; mcp: unknown }
+	| { type: "workspace-agents"; folder: string; found: boolean; text: string }
+	| { type: "chat-instructions"; conversationId: number; instructions: string }
+	| { type: "api-keys"; keys: { id: string; label: string; createdAt: string }[] }
+	| { type: "api-key-created"; key: string; record: { id: string; label: string; createdAt: string } }
+	| { type: "api-key-error"; message: string }
+	| { type: "folder-deleted"; folder: string }
+	| { type: "folder-renamed"; folder: string; newFolder: string }
+	| { type: "review"; conversationId: number; on: boolean; reviewerModel?: string; reviewerProvider?: string }
+	| { type: "billioncontext"; conversationId: number; on: boolean }
+	| { type: "delegates"; conversationId: number; on: boolean }
+	| { type: "chatmodel"; conversationId: number; model: { provider: string; modelId: string; default: { provider: string; modelId: string } } }
+	| { type: "thinking"; conversationId: number; level: string | null; global: string }
+	| { type: "keepgoing"; conversationId: number; on: boolean; maxContinues?: number }
+	| { type: "answer-result"; ok: boolean; taskId: number; key: string; error?: string }
+	| { type: "delegate-cancel-result"; ok: boolean; conversationId: number }
+	| { type: "push-result"; ok: boolean; taskId: number; key: string; error?: string; approve?: boolean; allowAlways?: boolean }
+	| { type: "push-allow"; conversationId: string; on: boolean }
+	| { type: "build"; id: string }
+	| { type: "auth"; anthropic: unknown; providers: Record<string, unknown> }
+	| { type: "secrets"; available: boolean; names: unknown; reauthed: boolean; reauthLeftMs: number; folders: string[]; grants: unknown }
+	| { type: "portal"; configured: boolean; reauthed: boolean; keyPresent: boolean; fingerprint: string; publicKey: string; hosts: unknown; connected: boolean; error?: string }
+	| { type: "portal-scan"; scanId: string; host: string; port: number; keyType: string; fingerprint: string }
+	| { type: "portal-test"; name: string; ok: boolean; output: string }
+	| { type: "mcp"; servers: unknown; configs: Record<string, unknown>; configErrors: string[] }
+	| { type: "voice"; available: boolean; ttsAvailable: boolean; sttAvailable: boolean; maxSpeechChars: number }
+	| { type: "voice-text"; text: string }
+	| { type: "voice-audio"; audio: string; mime: string };

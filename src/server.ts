@@ -72,6 +72,8 @@ import { PortalConfigError } from "./portal-keys.js";
 import { LoginLimiter, SECURITY_HEADERS, errorRef, originAllowed } from "./guard.js";
 import { checkTiming, dueFires, fireRequestId, loadSchedules, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord } from "./schedule.js";
 import type { ClientMessage } from "../shared/protocol.js";
+// Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
+import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 
 const config = loadConfig();
 // Fail closed at startup: the encrypted secret store is mandatory, so open/validate it before anything
@@ -210,7 +212,7 @@ const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, b
 // is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
 const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
 // Key status for every provider, in one payload (anthropic field kept for older clients).
-async function authPayload() {
+async function authPayload(): Promise<ServerMessage> {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
 	for (const id of Object.keys(PROVIDER_SECRET_BY_ID)) providers[id] = await providerStatus(credentials, id, secretKeys[id as keyof typeof secretKeys] ?? false);
 	return { type: "auth", anthropic: providers.anthropic, providers };
@@ -234,7 +236,7 @@ function makeVoice(): VoiceClient {
 	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
 }
 let voice = makeVoice();
-function voiceMessage() {
+function voiceMessage(): ServerMessage {
 	return { type: "voice", available: voice.available, ttsAvailable: voice.ttsAvailable, sttAvailable: voice.sttAvailable, maxSpeechChars: MAX_SPEECH_CHARS };
 }
 const portalStore = new PortalStore(config.dataDir, secretStore);
@@ -252,7 +254,7 @@ const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, 
 const hiddenChats = loadHiddenChats(config.dataDir, backend);
 // Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
 let schedules: ScheduleRecord[] = loadSchedules(config.dataDir);
-function schedulesPayload() {
+function schedulesPayload(): ServerMessage {
 	return { type: "schedules", schedules };
 }
 // Old copies of AGENTS.md in chat boxes (step 3) are removed; the file is read again for every request instead.
@@ -629,7 +631,7 @@ const server = createServer(async (req, res) => {
 });
 
 // Model list, current settings and the limits for the current model, for the browser's settings bar.
-function settingsPayload() {
+function settingsPayload(): ServerMessage {
 	const info = modelInfo(models, settings.modelId, providerOf(settings));
 	const urls = audioUrlsNow();
 	return { type: "settings", settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
@@ -706,7 +708,8 @@ workingTracker = new WorkingTracker(
 		snapshotLive: (id) => harness.snapshot(LiveDoc, id, context),
 	},
 	(working, attention) => {
-		const payload = JSON.stringify({ type: "chats-working", working, attention, failed: workingTracker.failedMap() });
+		const message: ServerMessage = { type: "chats-working", working, attention, failed: workingTracker.failedMap() };
+		const payload = JSON.stringify(message);
 		for (const client of wss.clients) if (client.readyState === client.OPEN) client.send(payload);
 	},
 	{ onIdle: (id) => stampActivity(id) },
@@ -969,7 +972,7 @@ async function renameFolderOnRunner(name: string, newName: string): Promise<bool
 }
 
 // The workspace view: its instructions, its config (only the fields it sets), what those resolve to, and the MCP servers.
-async function workspaceReply(folder: string) {
+async function workspaceReply(folder: string): Promise<ServerMessage> {
 	const chats = Object.values(chatFolders).filter((f) => f === folder).length;
 	const cfg = workspaceConfigs[folder] ?? {};
 	const sample = Object.keys(chatFolders).find((id) => chatFolders[id] === folder);
@@ -1049,7 +1052,7 @@ setInterval(() => {
 		if (row.views > 0) console.log(`view-metrics chat=${row.chatId} views=${row.views} viewsPerSec=${row.viewsPerSec.toFixed(1)} entries=${row.entries} bytesAvg=${Math.round(row.avgBytes)} bytesMax=${row.maxBytes} buildMsAvg=${row.avgBuildMs.toFixed(1)} buildMsMax=${row.maxBuildMs.toFixed(1)} stringifyMsAvg=${row.avgStringifyMs.toFixed(1)} sockets=${chatSockets.get(row.chatId)?.size ?? 0}`);
 	}
 }, 60_000).unref();
-function broadcastToChat(conversationId: string, payload: unknown): void {
+function broadcastToChat(conversationId: string, payload: ServerMessage): void {
 	for (const socket of chatSockets.get(conversationId) ?? []) if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(payload));
 }
 function leaveChat(conversationId: string | undefined, socket: WebSocket): void {
@@ -1130,7 +1133,8 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 							// A failed call keeps the last value (handle.value) and carries no
 							// view to build: fan the generic error to the chat's sockets once,
 							// as the old per-socket callback did per socket.
-							const text = JSON.stringify({ type: "error", message: publicError(call) });
+							const message: ServerMessage = { type: "error", message: publicError(call) };
+							const text = JSON.stringify(message);
 							for (const target of [...(chatSockets.get(chatId) ?? [])]) {
 								if (target.readyState !== target.OPEN) continue;
 								try {
@@ -1333,19 +1337,19 @@ async function tickSchedules(): Promise<void> {
 	}
 }
 // Shared view payload for the streaming watch callback and the initial openChat payload (Arch C C2).
-function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>) {
+function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>): ViewMessage {
 	return { type: "view", view: value, conversationId: conv.id, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.isOn(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: queuedMessages(value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
 }
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
 	let joined: string | undefined;
-	const send = (payload: unknown) => {
+	const send = (payload: ServerMessage) => {
 		if (socket.readyState !== socket.OPEN) return;
 		const stringifyStartedAt = performance.now();
 		const text = JSON.stringify(payload);
 		const stringifyMs = performance.now() - stringifyStartedAt;
-		if (payload !== null && typeof payload === "object" && (payload as { type?: unknown }).type === "view") {
-			viewMetrics.recordSent(String((payload as { conversationId?: unknown }).conversationId), Buffer.byteLength(text), stringifyMs);
+		if (payload.type === "view") {
+			viewMetrics.recordSent(String(payload.conversationId), Buffer.byteLength(text), stringifyMs);
 		}
 		socket.send(text);
 	};
@@ -1421,9 +1425,9 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	// Re-entering the app token opens a 5 minute window for secret changes. It is per socket, so a new login starts closed.
 	let reauthAt: number | undefined;
 	// Refusal for a change that needs the app token again. reauth:true tells the browser to show the unlock prompt.
-	const reauthRefusal = (what: string) => ({ type: "error", reauth: true, message: `Enter the app token again to ${what}.` });
+	const reauthRefusal = (what: string): ServerMessage => ({ type: "error", reauth: true, message: `Enter the app token again to ${what}.` });
 	// folders: every known chat folder, and any folder that still holds a grant, so it can be revoked.
-	const secretsReply = () => {
+	const secretsReply = (): ServerMessage => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set([...knownFolders(), ...Object.keys(grants).filter((k) => k !== "")])];
 		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
@@ -2177,7 +2181,7 @@ process.on("unhandledRejection", (reason) => console.error("unhandled rejection:
 const mcpPath = join(config.dataDir, "mcp.json");
 
 // Remote access state for the browser: fingerprint and public key only. The private key is never sent.
-async function portalReply(reauthed: boolean) {
+async function portalReply(reauthed: boolean): Promise<ServerMessage> {
 	const connected = mcp.list().some((s) => s.name === PORTAL_SERVER && s.state === "ready");
 	const configured = portalStore.configured;
 	return { type: "portal", configured, reauthed, ...(await portalStore.status(connected)) };
@@ -2188,7 +2192,7 @@ function auditPortal(dataDir: string, entry: Record<string, unknown>): void {
 	appendFileSync(join(dataDir, "portal-audit.log"), JSON.stringify({ time: new Date().toISOString(), ...entry }) + "\n", { mode: 0o600 });
 }
 
-function mcpReply() {
+function mcpReply(): ServerMessage {
 	const { entries, errors } = readMcpConfig(mcpPath);
 	// configs lets the browser pre-fill the edit form. It includes headers and env, which are the user's own values.
 	const configs = Object.fromEntries(entries.map((e) => [e.name, e.config]));
