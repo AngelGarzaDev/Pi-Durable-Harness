@@ -1,6 +1,6 @@
 # Bug: Runner exec returns no `done` frame when egress relay startup fails (headers already sent)
 
-- **Status:** open
+- **Status: fixed
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH3 suspect S3, confirmed by lead read incl. app side)
 - **Severity:** low — bash call fails with a misleading "runner closed the connection" instead of the real egress error
 - **Area:** `runner/server.ts` (`handleExec`/`runSandboxed`), app exec client (`src/lib/remote-env.ts`)
@@ -23,3 +23,7 @@ Errors after the 200 head have no channel back to the client except a `done` fra
 ## Verification plan
 
 Runner test/fixture: force egress relay start failure for an internet-scoped exec and assert a terminal `done` frame with `ok:false` and an egress-start message (app client then surfaces that message). Fix: try/catch around the `runSandboxed` await in `handleExec`, emitting the `done` frame.
+
+## Resolution
+
+Fixed: handleExec now wraps runSandboxed in try/catch; any throw (e.g. egressSetup rejection) emits an NDJSON done frame {t:"done",result:{ok:false,error:...}} with the error encoded as an exec error (ExecutionError codes preserved via encodeError, others mapped to spawn_error) and logs the cause, instead of ending the stream with no frame. Headers are already sent (200) at that point, so the failure rides the done frame and the app surfaces the real message. Tests: tests/runner-exec-done-frame.test.ts (source pins; server.ts listens on import).
