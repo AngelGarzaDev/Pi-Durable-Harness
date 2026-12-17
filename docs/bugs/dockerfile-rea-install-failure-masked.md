@@ -1,6 +1,7 @@
 # Bug: Dockerfile masks REA install failure in the runner-android image
 
-- **Status:** open
+- **Status:** fixed
+- **Fixed in:** agent/a-bug-hunt-2026-12-17
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH3)
 - **Severity:** low — a broken/failed REA install still yields a green, publishable image that only fails at runtime
 - **Area:** `Dockerfile` (runner-android stage)
@@ -22,3 +23,7 @@ The trailing `|| true` (meant, at most, to tolerate the version probe) swallows 
 ## Verification plan
 
 Static pin test updated: the REA `RUN` step contains no `|| true` on the install/test chain (build fails closed, like the Android step). No image build in tests.
+
+## Resolution
+
+Fixed on `agent/a-bug-hunt-2026-12-17`: removed the trailing `|| true` from the REA install line in the Dockerfile, so install/test/version-probe failures fail the build closed (like the Android step). No test pins this line; verified by inspection.

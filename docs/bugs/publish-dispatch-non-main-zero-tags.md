@@ -1,6 +1,7 @@
 # Bug: Manual workflow_dispatch publish from a non-main branch gets zero image tags
 
-- **Status:** open
+- **Status:** fixed
+- **Fixed in:** agent/a-bug-hunt-2026-12-17
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH3)
 - **Severity:** low — dispatched preview publishes from feature branches silently publish nothing (or fail downstream), contradicting the workflow's own header
 - **Area:** `.github/workflows/publish-images.yml`, `tests/publish-images.test.ts`
@@ -22,3 +23,7 @@ Enablement keyed purely on ref, with no `workflow_dispatch` case: main-branch di
 ## Verification plan
 
 Pin test: the `sha-` tag line also enables on `workflow_dispatch` (an immutable per-commit preview tag is safe for any ref), while the mutable `main` tag stays main-only. Header comment already describes this behaviour — make the workflow match it.
+
+## Resolution
+
+Fixed on `agent/a-bug-hunt-2026-12-17`: the `sha-` tag in `.github/workflows/publish-images.yml` is now also enabled on `workflow_dispatch` (`github.ref == main || github.event_name == workflow_dispatch`); the `main` tag stays main-only. Pinned in `tests/publish-images.test.ts`.
