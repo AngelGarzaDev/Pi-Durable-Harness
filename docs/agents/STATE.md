@@ -1,11 +1,14 @@
 # STATE
 
-## agent_a (2026-12-17) — Whole-codebase bug hunt CLAIMED (branch agent/a-bug-hunt-2026-12-17)
-Task: user "Analyze the entire codebase looking for bugs. Document then fix the bugs." PLAN item at top (BH1-BH5): parallel read-only audits (server core / harness+tools / runner+deploy / public), lead confirms each candidate, docs/bugs/<slug>.md per confirmed bug, fix + regression tests, reviewer, PR.
-In flight: BH1-BH4 researcher delegates (see NOTES delegation log); baseline typecheck/test running locally by lead.
-How to run/test: `npm run typecheck && npm test`; local tsgo panics without /proc (known) — authoritative gate is a fresh clone on htpc/truenas in Docker node:24 per WORKFLOW rule 5. Known local baseline: 22 container-env fails + 34 skipped (from recent STATE entries).
-Needs the user: unchanged older items (tag v1.0.1 + stable deploy by hand); prod self-update declined stands. Production 8787/8790 untouched; merging deploys nothing.
-Next step: when audits return, log each in NOTES first (record-first rule), confirm candidates, write bug docs, fix.
+## agent_a (2026-12-17) — Whole-codebase bug hunt IN PROGRESS (branch agent/a-bug-hunt-2026-12-17)
+
+- Task: analyze entire codebase for bugs, document (docs/bugs/*.md), fix. PLAN item claimed at top of PLAN.md.
+- Done+committed: emergencyTruncate toolCall elision; mcp-config corrupt JSON; git-push proposal corrupt JSON; BH1b corrupt stores (credentials/workspace-config/settings/grants/secret-store guarded load + .bak-corrupt); Dockerfile REA ||true; publish dispatch sha tag; browser storage-parse/login/sendMsg/copy-timer; delegate scan paging; turn-limit paging; browser ../ refusal + snapshot keys; runner exec done-frame; preflight interpolation; github_push ssh-<host> gate; file-worker timeout+reply cap (2b72ce0). Source pins updated for tryLocalGet (bce71d8).
+- IN FLIGHT: implementer delegate run-call_01a28618657c73bb925cf9505a4e11fe (child researcher) fixing BH1-narrow2 items C1-C6 in src/ws/handlers-*.ts + tests/ws-handler-replies.test.ts. Findings recorded in NOTES.md (BH1-narrow2 entry, child 123869). First BH1-narrow delegate was LOST (never returned) — replaced by BH1-narrow2.
+- NEXT after delegate returns: record outcome in NOTES FIRST; verify scope/diff myself; rerun targeted tests + typecheck; commit fixes; write BH1-narrow2 bug docs (C7 shared-watch drain + C8 fork settings + open questions as docs or PLAN items).
+- Then: full gate (local npm test vs known baseline 22 container fails/env skips), authoritative fresh-clone node:24 gate on htpc, independent reviewer delegate on full branch diff (record-first), fix confirmed findings, push branch, PR via github_open, merge pinned sha, closeout PLAN tick + STATE/NOTES.
+- How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts (plain node --test FAILS on .js->.ts mapping).
+- Needs the user: nothing. Production 8787/8790 untouched throughout.
 
 ## agent_a (2026-12-16) — L1093 CLOSED (PR #475 merged, merge d92cee7); next unchecked PLAN item next
 
