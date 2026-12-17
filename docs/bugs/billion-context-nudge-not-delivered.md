@@ -1,8 +1,10 @@
 # Bug report: billion-context compress nudge not delivered during a long session
 
-- **Reported by:** agent_a, at the user's request (2026-12-16)
-- **Component:** billion-context nudge delivery in the harness running in pi-durable-prod (port 8790)
+- **Status:** open — reported 2026-12-16; observed once in production use, not reproduced under controlled conditions (see below)
+- **Reported:** 2026-12-16 by agent_a, at the user's request
 - **Severity:** medium — no work lost this time; the safety net that should prompt folding silently never fired, and the agent misreported why
+- **Area:** billion-context nudge delivery in the harness running in pi-durable-prod (port 8790); repo implementation in `src/extensions/billion-context/nudge.ts`
+- **Fixed in:** —
 
 ## What happened
 
