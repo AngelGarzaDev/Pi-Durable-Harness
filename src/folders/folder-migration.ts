@@ -288,7 +288,15 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir, backend }: { wo
 	if (grantsWillRewrite) saveGrants(dataDir, migrateRootGrants(grants, newlyAssignedFolders));
 	// B4c: persist via the backend only; the legacy chat-folders.json is never written here.
 	if (foldersChanged) saveChatFolders(dataDir, finalMap, b);
-	if (configsChanged) saveWorkspaceConfigs(dataDir, configs);
+	if (configsChanged) {
+		try {
+			saveWorkspaceConfigs(dataDir, configs);
+		} catch (error) {
+			// Corrupt workspace-config.json: startup migration must not die; the save is refused
+			// until the file is repaired (loads fail closed meanwhile).
+			console.error("folder migration: workspace configs not saved:", error);
+		}
+	}
 	if (settingsChanged) writeSettingsFile(dataDir, nextSettings);
 
 	const adoptIds = sortIds(Object.entries(finalMap).filter(([id, folder]) => /^\d+$/.test(id) && folder === `chat-${id}`).map(([id]) => id));

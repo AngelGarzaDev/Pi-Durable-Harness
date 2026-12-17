@@ -31,3 +31,15 @@ once per path (never contents), keep a `<path>.bak-corrupt` copy, and return `{}
 cleaning (`cleanConfig`) is unchanged. A later save therefore cannot destroy the unreadable
 original — recovery is a manual restore from the `.bak-corrupt` copy. Regression tests in
 `tests/corrupt-json-stores.test.ts`.
+
+## Resolution (reviewer follow-up, 2026-12-17)
+
+The `{}` fallback above still failed open for MCP: `mcpDisabledFor(undefined)` is `[]`, so a
+corrupt file quietly re-enabled every MCP server (including `ssh-<host>`) even though the load
+was loud and backed up. `loadWorkspaceConfigs` now fails closed on a corrupt/non-object file:
+every folder resolves to `{ enabledMcp: [] }` (all MCP off), and `saveWorkspaceConfigs` throws
+while the file is corrupt so no save can silently discard it. Startup saves that must not die
+(folder migration, the legacy push-allow migration) catch and log the refusal; the legacy
+allowances file is only cleared after a successful save. Recovery remains a manual repair of
+`workspace-config.json` (the `.bak-corrupt` copy is preserved); after repair, loads and saves
+work normally. Regression tests updated in `tests/corrupt-json-stores.test.ts`.

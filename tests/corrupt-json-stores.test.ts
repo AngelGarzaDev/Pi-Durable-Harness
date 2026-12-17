@@ -2,15 +2,16 @@
 // original: reads log, keep a `<path>.bak-corrupt` copy, and start empty (BH1b).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { FileCredentialStore } from "../src/secrets/credentials.ts";
 import { SecretStore, encryptValue, secretsFile } from "../src/secrets/secret-store.ts";
-import { loadWorkspaceConfigs, saveWorkspaceConfigs } from "../src/folders/workspace-config.ts";
+import { loadWorkspaceConfigs, mcpDisabledFor, saveWorkspaceConfigs } from "../src/folders/workspace-config.ts";
 import { loadSettings, readSettingsFile, saveSettings } from "../src/chats/settings.ts";
 import { loadGrants, saveGrants, withGrant, grantsFile } from "../src/secrets/secret-grants.ts";
+import { readJsonObjectFile } from "../src/lib/json-file.ts";
 
 function freshDir(prefix: string): string {
 	return mkdtempSync(join(tmpdir(), prefix));
@@ -39,17 +40,22 @@ test("credentials: non-object JSON and malformed/null entries are dropped, list(
 	assert.ok(existsSync(path2 + ".bak-corrupt"));
 });
 
-test("workspace-config: corrupt file loads {} loudly, preserves copy, and a later save does not lose it", () => {
+test("workspace-config: corrupt file fails closed (all MCP off), refuses saves, and recovers after repair", () => {
 	const dir = freshDir("pdw-wcfg-corrupt-");
 	const path = join(dir, "workspace-config.json");
 	writeFileSync(path, "{broken");
-	assert.deepEqual(loadWorkspaceConfigs(dir), {});
+	const loaded = loadWorkspaceConfigs(dir);
+	assert.deepEqual(mcpDisabledFor(loaded["any-folder"], ["ssh-x", "web"]), ["ssh-x", "web"], "a corrupt file disables every MCP server instead of re-enabling them all");
 	assert.equal(readFileSync(path + ".bak-corrupt", "utf8"), "{broken");
+	assert.throws(() => saveWorkspaceConfigs(dir, { notes: { maxTurns: 3 } }), /corrupt/, "saves refuse to overwrite a corrupt file");
+	assert.equal(readFileSync(path, "utf8"), "{broken", "the corrupt original is unchanged after the refused save");
+	assert.equal(readFileSync(path + ".bak-corrupt", "utf8"), "{broken", "the backup is unchanged after the refused save");
+	writeFileSync(path, "{}");
+	assert.deepEqual(loadWorkspaceConfigs(dir), {}, "after repair the file loads normally again");
 	saveWorkspaceConfigs(dir, { notes: { maxTurns: 3 } });
-	assert.equal(readFileSync(path + ".bak-corrupt", "utf8"), "{broken", "corrupt copy survives the next save");
 	assert.deepEqual(loadWorkspaceConfigs(dir), { notes: { maxTurns: 3 } });
 	writeFileSync(path, "[]");
-	assert.deepEqual(loadWorkspaceConfigs(dir), {}, "non-object top level also starts empty");
+	assert.deepEqual(mcpDisabledFor(loadWorkspaceConfigs(dir)["any-folder"], ["ssh-x"]), ["ssh-x"], "non-object top level also fails closed");
 });
 
 test("settings: corrupt file reads {}, keeps copy, and saveSettings preserves the copy and other loads", () => {
@@ -93,4 +99,19 @@ test("secret store: malformed entries are dropped (list does not throw, has() is
 	assert.equal(readFileSync(secretsFile(dir2) + ".bak-corrupt", "utf8"), "{broken");
 	store2.set("fresh_secret", "v");
 	assert.equal(readFileSync(secretsFile(dir2) + ".bak-corrupt", "utf8"), "{broken", "corrupt copy survives the first set()");
+});
+
+test("json-file: corrupt backups are private from creation and rotate after a repair", () => {
+	const dir = freshDir("pdw-jsonfile-");
+	const path = join(dir, "store.json");
+	writeFileSync(path, "{bad1", { mode: 0o644 });
+	readJsonObjectFile(path, "test-store");
+	assert.equal(readFileSync(path + ".bak-corrupt", "utf8"), "{bad1");
+	assert.equal(statSync(path + ".bak-corrupt").mode & 0o777, 0o600, "backup must be private from the moment it is created");
+	writeFileSync(path, "{}", { mode: 0o644 });
+	assert.deepEqual(readJsonObjectFile(path, "test-store"), {}, "the repaired file parses (and clears the corruption report)");
+	writeFileSync(path, "{bad2", { mode: 0o644 });
+	readJsonObjectFile(path, "test-store");
+	assert.equal(readFileSync(path + ".bak-corrupt", "utf8"), "{bad2", "a fresh corruption after repair gets a fresh backup");
+	assert.equal(readFileSync(path + ".bak-corrupt.prev", "utf8"), "{bad1", "the previous backup is rotated aside, not silently kept forever");
 });
