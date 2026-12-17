@@ -1,5 +1,5 @@
 // Message refs ("m00001") for the billion-context port.
-// Ported from billion-context (acp-kernel) src/refs.ts, MIT, https://github.com/ranxianglei/billion-context
+// Ported from billion-context (acp-kernel) src/extensions/billion-context/refs.ts, MIT, https://github.com/ranxianglei/billion-context
 // PORT: the kernel assigns refs with a mutable map (assignRefs, restampRefsToLedger, BLOCKED bindings).
 // Here refs are derived from the transcript order instead: the Nth transcript entry that carries model
 // messages is m0000N. The transcript is append-only and a fork copies its prefix, so these refs stay stable.

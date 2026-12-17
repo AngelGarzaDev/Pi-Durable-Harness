@@ -32,7 +32,7 @@ export interface Config {
 	// audio.cpp servers for voice (speech to text, text to speech). AUDIO_URL is the legacy single
 	// address for both services; AUDIO_TTS_URL/AUDIO_STT_URL set each service separately. Empty = off.
 	// AUDIO_TTS_EMOTION is the default chatterbox-turbo emotion tag (a bare allowlist name such as "happy";
-	// empty = no tag); a saved GUI value wins over it (see src/audio-settings.ts).
+	// empty = no tag); a saved GUI value wins over it (see src/integrations/audio-settings.ts).
 	audioUrl: string;
 	audioTtsUrl: string;
 	audioSttUrl: string;

@@ -274,7 +274,7 @@ export function migrateFolderlessChats({ workspaceRoot, dataDir, backend }: { wo
 		settingsChanged = true;
 	}
 
-	// .bak-phase3 backups (src/phase3-backup.ts, docs/UPGRADING.md): only when this run will rewrite
+	// .bak-phase3 backups (src/lib/phase3-backup.ts, docs/UPGRADING.md): only when this run will rewrite
 	// at least one of the four files, and all four before the first write — never in the generic save*
 	// functions, which routine UI saves also use. A backup error other than exists/missing throws and
 	// aborts the rewrites rather than proceeding unprotected.

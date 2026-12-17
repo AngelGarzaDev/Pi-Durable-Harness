@@ -28,7 +28,7 @@ export type PushServiceOptions = {
 	getToken: () => string | undefined;
 	fetchImpl?: typeof fetch;
 	// Bundles a branch in a checkout on a remote SSH host and returns the bundle bytes (wired to the portal in
-	// harness.ts; src/portal-bundle.ts). Undefined when remote hosts are not configured: a remote proposal is refused.
+	// harness.ts; src/secrets/portal-bundle.ts). Undefined when remote hosts are not configured: a remote proposal is refused.
 	remoteBundle?: (host: string, path: string, branch: string) => Promise<Buffer>;
 };
 

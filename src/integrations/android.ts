@@ -1,5 +1,5 @@
 // Android SDK/Gradle as a built-in MCP server named "android", for build-only v1: Gradle build/test, no device/emulator tools.
-// It is a RUNNER stdio server (like REA in src/rea.ts): the runner image holds adb-mcp (iksnerd/adb-mcp) and the
+// It is a RUNNER stdio server (like REA in src/integrations/rea.ts): the runner image holds adb-mcp (iksnerd/adb-mcp) and the
 // Android SDK + JDK 17 (Dockerfile runner stage), so /app/node_modules is never needed inside the sandbox.
 // Upstream is external and pinned (binary + SDK under /usr, visible read-only via the sandbox SYSTEM_RO /usr and
 // NODE_RO /usr/local); it is not vendored and not a package.json dependency.
@@ -15,7 +15,7 @@ export const ANDROID_HOME = "/usr/lib/android-sdk";
 export const ANDROID_TIMEOUT_MS = 600_000;
 
 /**
- * Gradle build/test tools only (allowlist, like the ssh host tools in src/mcp.ts and REA_ALLOWED_TOOLS).
+ * Gradle build/test tools only (allowlist, like the ssh host tools in src/integrations/mcp.ts and REA_ALLOWED_TOOLS).
  * adb-mcp v0.25.0 advertises 81 tools (verified by a tools/list spike, 2026-12-09); device/emulator/ADB tools are
  * excluded on purpose: v1 is build-only, so no device or emulator is available. Every allowed name fits the
  * 64-char model tool name limit (mcp__android__<tool>, max 39 with the prefix).
@@ -63,7 +63,7 @@ export function androidServer(): BuiltinServer {
 }
 
 /**
- * Short guidance for the model, appended to its instructions when Android is enabled for a chat (src/harness.ts).
+ * Short guidance for the model, appended to its instructions when Android is enabled for a chat (src/agent/harness.ts).
  * Derived from the allowed tool names, written in our words: the tools alone do not tell the model the build-only
  * boundary or that Gradle downloads need the internet switch that is already on for this server.
  */

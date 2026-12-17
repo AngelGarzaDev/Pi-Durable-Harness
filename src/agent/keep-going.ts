@@ -5,13 +5,13 @@
 // continues per user request. Continuations are marked with KEEP_GOING_MARK so they can be counted and skipped.
 
 export const KEEP_GOING_MARK = "[Keep going]";
-// A run that stopped at Max tool rounds and was resumed after a progress check (src/turn-limit.ts).
+// A run that stopped at Max tool rounds and was resumed after a progress check (src/agent/turn-limit.ts).
 // These count against the same per-request budget as keep-going continuations (see countContinues).
 export const TURN_LIMIT_MARK = "[Turn limit]";
 // Transcript entry kind for the stop note (written by the keep-going stop task, and by the review task when
 // review and keep-going are both on and the review passes; see review.ts).
 export const KEEP_GOING_STOP_KIND = "keep-going-stop";
-// The extension name (src/keep-going-hook.ts). Delegate children have it removed from their
+// The extension name (src/agent/keep-going-hook.ts). Delegate children have it removed from their
 // copied selection (src/delegate/tool.ts): the DONE loop is a top-level chat's final-answer
 // protocol, and a child id has no settings entry, so the default-on hook would continue the
 // child after its report and replace the report with a closing-only/bare-DONE final message.

@@ -988,7 +988,7 @@ function leaveChat(conversationId: string | undefined, socket: WebSocket): void 
 	members?.delete(socket);
 	if (members?.size === 0) chatSockets.delete(conversationId);
 }
-// Arch C3b: one shared watch per chat for all viewing sockets (src/shared-chat-watch.ts), so an
+// Arch C3b: one shared watch per chat for all viewing sockets (src/ws/shared-chat-watch.ts), so an
 // update is built, stringified, sent-counted and drained once and fanned out to every socket
 // showing the chat. openChat records the chat's Conversation here before acquiring, so the
 // start adapter can create the chat's single conversation watch without a harness lookup; the entry is dropped

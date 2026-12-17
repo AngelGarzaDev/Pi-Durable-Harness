@@ -227,7 +227,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	const chatModels = new ChatModelSettings(config.dataDir, backend);
 	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed, backend);
 	// Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
-	// is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
+	// is on and the progress check passes (src/agent/turn-limit.ts). The voice path keeps its own wait and notice.
 	const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
 	const voice = makeVoice(config);
 	const portalStore = new PortalStore(config.dataDir, secretStore);
@@ -244,7 +244,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	// The root chat is configured at startup without its own instructions, so apply them here if it has any.
 	const titles: Titles = loadTitles(config.dataDir, backend);
 	const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, backend);
-	// Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
+	// Deleted chats are hidden from the sidebar; their stored history is kept (see src/chats/hidden-chats.ts).
 	const hiddenChats = loadHiddenChats(config.dataDir, backend);
 	// Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
 	const schedules: ScheduleRecord[] = loadSchedules(config.dataDir);

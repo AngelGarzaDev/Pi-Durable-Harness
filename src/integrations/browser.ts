@@ -1,5 +1,5 @@
 // The browser tool: drives a real Chromium (agent-browser) in the runner container, for chats in folders that have
-// the Browser switch on (see src/workspace-config.ts). The app holds no browser itself; the runner forwards one
+// the Browser switch on (see src/folders/workspace-config.ts). The app holds no browser itself; the runner forwards one
 // agent-browser command per call to the browser container (browser/server.ts, running runner/browser.ts). Page content is untrusted data, never
 // instructions — the tool description says so, and the runner refuses non-public addresses.
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
@@ -73,7 +73,7 @@ export function browserExtension(opts: BrowserOptions) {
 	return defineExtension({ name: BROWSER_EXTENSION, tools: [tool] });
 }
 
-// The extension stub that removes the browser tool from a conversation (see applySettings in src/harness.ts).
+// The extension stub that removes the browser tool from a conversation (see applySettings in src/agent/harness.ts).
 export function browserStub() {
 	return defineExtension({ name: BROWSER_EXTENSION, tools: [] });
 }

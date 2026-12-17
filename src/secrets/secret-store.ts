@@ -148,12 +148,12 @@ export function auditSecret(dataDir: string, entry: { action: "set" | "remove" |
 	appendFileSync(auditFile(dataDir), line, { mode: 0o600 });
 }
 
-// Provider keys live in the store under these names once saved from the browser (src/credentials.ts).
+// Provider keys live in the store under these names once saved from the browser (src/secrets/credentials.ts).
 // The generic secrets panel does not show it, set it or remove it, so the two paths cannot disagree.
 export const ANTHROPIC_SECRET_NAME = "anthropic_api_key";
 export const OPENAI_SECRET_NAME = "openai_api_key";
 export const META_SECRET_NAME = "meta_api_key";
-// Every provider-key name the generic secrets panel must not show or change (src/credentials.ts).
+// Every provider-key name the generic secrets panel must not show or change (src/secrets/credentials.ts).
 export const PROVIDER_SECRET_NAMES = [ANTHROPIC_SECRET_NAME, OPENAI_SECRET_NAME, META_SECRET_NAME] as const;
 
 // The encrypted secret store. Mandatory: throws (via readMasterKey) when the master key file is missing,

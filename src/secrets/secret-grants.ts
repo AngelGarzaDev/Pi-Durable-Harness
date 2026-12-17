@@ -11,7 +11,7 @@ export function grantsFile(dataDir: string): string {
 }
 
 // Note: a legacy "" (workspace-root) entry in the file is kept here on purpose, so the start-up
-// migration (src/folder-migration.ts migrateRootGrants) can copy it to the folders of chats that
+// migration (src/folders/folder-migration.ts migrateRootGrants) can copy it to the folders of chats that
 // used to be folderless. hasGrantForFolder never matches "" (or falls back to it): every chat now
 // has its own folder that can be granted directly.
 export function loadGrants(dataDir: string): SecretGrants {

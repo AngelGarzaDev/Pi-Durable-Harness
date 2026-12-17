@@ -1,7 +1,7 @@
-// Bundling a branch from a checkout on a remote SSH host, for github_push (src/git-push.ts).
+// Bundling a branch from a checkout on a remote SSH host, for github_push (src/git/git-push.ts).
 //
 // Tests often run on remote hosts over SSH, so the commits to push may exist only in a checkout there. This
-// module asks the in-app SSH exec (src/ssh-exec.ts, via PortalStore) to run the same neutralised
+// module asks the in-app SSH exec (src/secrets/ssh-exec.ts, via PortalStore) to run the same neutralised
 // `git bundle create` the runner runs (runner/git-bundle.ts) in a login shell, and returns the bundle bytes
 // base64-decoded from the command's stdout. That exec path allows the full 64MB cap here (far above
 // ssh-exec's 512KB chat cap): a full-history bundle of this repo measured ~4MB, so base64 over that channel
@@ -13,7 +13,7 @@ export const MAX_REMOTE_BUNDLE_BYTES = 64 * 1024 * 1024;
 // The most stdout bytes a bundle fetch may collect: base64 of the 64MB cap plus GNU base64's 76-column line
 // breaks (and slack). 96MiB covers 67,108,864 bytes -> ~90.7MB on the wire with margin.
 export const MAX_REMOTE_BUNDLE_OUTPUT_BYTES = 96 * 1024 * 1024;
-// The portal host names admin.py accepts (NAME_RE there, and src/portal-keys.ts).
+// The portal host names admin.py accepts (NAME_RE there, and src/secrets/portal-keys.ts).
 export const SSH_HOST_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 // How long the remote bundle command may run, seconds. The app-side MCP call waits a little longer (see harness.ts).
 export const REMOTE_BUNDLE_TIMEOUT_S = 240;
@@ -105,7 +105,7 @@ export function parseBundleResult(text: string, isError: boolean, maxBytes: numb
 	return bytes;
 }
 
-// One in-app SSH exec result (src/ssh-exec.ts SshExecResult shape), and the call that runs a command with an
+// One in-app SSH exec result (src/secrets/ssh-exec.ts SshExecResult shape), and the call that runs a command with an
 // explicit per-stream output cap (ssh-exec's 512KB chat cap is far too small for a bundle).
 export interface BundleExecResult {
 	stdout: string;
