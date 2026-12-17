@@ -724,3 +724,31 @@ test("WORKFLOW delegate record-first rule: first tool call after a delegate retu
 	assert.match(section, /foreground result, background steer, or `delegate_wait` return/);
 	assert.match(section, /enough substance to reconstruct the result/);
 });
+
+test("bug hunt: requestDelegateCancel pages past the first 100 anchors to find an older run", async () => {
+	// 150 anchor records; the target is beyond the first page (100) of the descending scan.
+	const records = Array.from({ length: 150 }, (_, i) => ({
+		id: `task-${i}`,
+		input: { runId: `run-${i}`, agent: "researcher", task: "t" },
+		state: { checkpoint: { phase: "wait", childId: 1000 + i } },
+	}));
+	records[140] = { id: "task-target", input: { runId: "run-target", agent: "reviewer", task: "t" }, state: { checkpoint: { phase: "wait", childId: 4242 } } } as never;
+	let scanCalls = 0;
+	const signalled: unknown[] = [];
+	const tx = {
+		scanTasks: async (_query: unknown, limit: number, cursor?: { offset?: number }) => {
+			scanCalls++;
+			const off = cursor?.offset ?? 0;
+			const items = records.slice(off, off + limit);
+			return off + limit < records.length ? { items, next: { offset: off + limit } } : { items };
+		},
+		signal: async (id: unknown, _signal: unknown, _payload: unknown, payload: unknown) => { signalled.push({ id, payload }); },
+	};
+	const apiLike = { conversationId: "parent-1", commit: async (change: never) => (change as (t: typeof tx) => unknown)(tx) };
+	const outcome = await requestDelegateCancel(apiLike as never, BACKGROUND_CONTEXT as never, { runId: "run-target" });
+	assert.equal(outcome.outcome, "cancelling", "an anchor beyond the first 100 is still found and signalled");
+	assert.ok(scanCalls >= 2, `scan paged past the first page (calls=${scanCalls})`);
+	assert.equal(signalled.length, 1, "exactly the target anchor was signalled");
+	const missing = await requestDelegateCancel(apiLike as never, BACKGROUND_CONTEXT as never, { runId: "run-does-not-exist" });
+	assert.equal(missing.outcome, "not_found", "an unknown runId still scans to exhaustion and reports not_found");
+});
