@@ -1,15 +1,12 @@
 # STATE
 
-## agent_a (2026-12-17) — Whole-codebase bug hunt: gates GREEN, reviewer next (branch agent/a-bug-hunt-2026-12-17 @24edd11, pushed)
+## agent_a (2026-12-17) — Whole-codebase bug hunt CLOSED (PR #481 merged, merge 1af7daf)
 
-- Task: analyze entire codebase for bugs, document (docs/bugs/*.md), fix. PLAN item claimed at top of PLAN.md. All bug docs fixed except fork-drops-per-chat-settings.md OPEN (intent check, non-blocking) + 2 unchecked PLAN follow-ups.
-- Done+committed: emergencyTruncate toolCall elision; mcp-config corrupt JSON; git-push proposal corrupt JSON; BH1b corrupt stores (credentials/workspace-config/settings/grants/secret-store guarded load + .bak-corrupt); Dockerfile REA ||true; publish dispatch sha tag; browser storage-parse/login/sendMsg/copy-timer; delegate scan paging; turn-limit paging; browser ../ refusal + snapshot keys; runner exec done-frame; preflight interpolation; github_push ssh-<host> gate; file-worker timeout+reply cap; BH1-narrow2 WS handler fixes C1-C6 (7b3d93c, implementer delegate child 124022 lead-verified) + C7 trailing drain (e2572c6) + bug docs/PLAN (0be2169) + source pins (24edd11).
-- Gates: local typecheck 0, npm test 1897/1838pass/23fail(sandbox-env baseline)/36skip. HTPC authoritative: Docker node:24 unusable on htpc env (userns/npm-ci EUSAGE) -> native node v22.23.4 chunked foreground runs, 1897 tests/1896 pass/0 fail/1 skip; turn-limit-loop passes 6/6 via --test-force-exit (alone-run exit hang on htpc node22 AND local node24, pre-existing, branch never touched that file). Clone cleaned up.
-- IN FLIGHT: independent reviewer delegate on full branch diff vs origin/main (record-first in NOTES on return).
-- NEXT: fix confirmed reviewer findings (targeted tests+typecheck, commits naming files) -> github_push -> github_open PR (head agent/a-bug-hunt-2026-12-17, base main; body notes htpc node22 chunked gate + Docker failure + turn-limit-loop friction) -> github_merge pinned sha -> closeout docs via follow-up branch agent/a-bug-hunt-closeout (tick PLAN, STATE, NOTES).
+- Task done: whole-codebase bug hunt (BH1-BH5) documented in docs/bugs/*.md and fixed; branch agent/a-bug-hunt-2026-12-17 merged to main via PR #481 (merge commit 1af7dafe75a9d74859cec6954de970e2f7b1db7e). PLAN item ticked in this closeout PR (agent/a-bug-hunt-closeout).
+- Gates: htpc authoritative (native node v22.23.4 chunked foreground; Docker node:24 unusable on htpc env) 1904 tests/1903 pass/0 fail/1 skip at 38e3ede; GitHub CI ci.yml both jobs (compose-config, test) success. Local targeted suites 112/112 pass, typecheck clean. Reviewer follow-ups F1-F9 all fixed+committed before merge.
+- Open follow-ups (non-blocking, tracked in PLAN/docs): docs/bugs/fork-drops-per-chat-settings.md OPEN (intent check); 2 unchecked "(found while working)" PLAN items (fork intent; WS handler residuals).
 - How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts (plain node --test FAILS on .js->.ts mapping).
-- Needs the user: nothing. Production 8787/8790 untouched throughout.
-
+- Needs the user: nothing. Production 8787/8790 untouched throughout; per-agent slot pi-durable-web-a not deployed (user deploys).
 ## agent_a (2026-12-16) — L1093 CLOSED (PR #475 merged, merge d92cee7); next unchecked PLAN item next
 
 Done: 46 stale pre-PR6 `src/<old>.ts` path comments swept to post-PR6 locations across 26 files (comment-only diff verified line-by-line; ambiguities folder-delete->folders/delete-plan.ts, folder-rename->folders/rename-plan.ts, settings->chats/settings.ts resolved by header/context). Typecheck 0; full suite 1840 = 1784 pass / 22 known container fails / 34 skipped; no pin flips. Closeout PR ticks PLAN L1093.
