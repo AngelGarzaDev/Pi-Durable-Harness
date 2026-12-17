@@ -1025,21 +1025,29 @@ function renderRun(items) {
 	return run;
 }
 
-function render(entries, conversationId) {
+function render(entries, conversationId, versions) {
 	const top = out.scrollTop;
 	if (conversationId !== undefined && conversationId !== null && conversationId !== appState.blockCacheConversationId) {
 		blockCache.clear();
 		appState.blockCacheConversationId = conversationId;
 	}
+	// Arch E-followup: patch-store versions align 1:1 with entries; when aligned, block
+	// signatures use id+version (entries are immutable, so a version pins the content)
+	// instead of JSON-stringifying the rendered content items on every render.
+	const useVersions = Array.isArray(versions) && versions.length === entries.length && versions.every((v) => Number.isInteger(v));
 	const ordered = [];
 	const usedKeys = new Set();
 	let pending = [];
+	let pendingVers = [];
 	const flushRun = () => {
 		if (!pending.length) return;
 		const flushing = pending;
+		const flushingVers = pendingVers;
 		pending = [];
+		pendingVers = [];
 		const key = `run:${flushing[0].key}`;
-		const run = blockCache.get(key, blockSignature(flushing), () => renderRun(flushing));
+		const sig = useVersions ? flushing.map((it, i) => `${it.key}@${flushingVers[i]}`).join(",") : blockSignature(flushing);
+		const run = blockCache.get(key, sig, () => renderRun(flushing));
 		if (run) {
 			ordered.push(run);
 			usedKeys.add(key);
@@ -1047,6 +1055,7 @@ function render(entries, conversationId) {
 	};
 	for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
 		const e = entries[entryIndex];
+		const ver = useVersions ? versions[entryIndex] : undefined;
 		const list = items(e);
 		if (list.length === 0) continue;
 		// First pass over the entry's items: buffer its tool items into the pending run and collect
@@ -1060,6 +1069,7 @@ function render(entries, conversationId) {
 		for (const it of list) {
 			if (it.key) {
 				pending.push(it);
+				pendingVers.push(ver);
 				entryToolCount += 1;
 				continue;
 			}
@@ -1076,7 +1086,7 @@ function render(entries, conversationId) {
 		const showActions = Boolean((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length);
 		// Read aloud buttons are built for every assistant item; html.tts-on only shows or hides
 		// them in CSS (app.css), so a cached box stays valid when that class toggles.
-		const box = blockCache.get(entryKey, blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
+		const box = blockCache.get(entryKey, useVersions ? blockSignature({ id: e.id ?? null, ver, kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key) }) : blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
 			// One box per entry, so the branch button can sit under the whole entry and show on hover.
 			const box = document.createElement("div");
 			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
@@ -1810,12 +1820,12 @@ function onViewMessage(msg) {
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
 	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries);
-	renderViewEntries(applied.entries, msg.conversationId);
+	renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
 }
-function renderViewEntries(entries, conversationId) {
+function renderViewEntries(entries, conversationId, versions) {
 	const renderStartedAt = performance.now();
-	render(entries, conversationId);
+	render(entries, conversationId, versions);
 	const renderMs = performance.now() - renderStartedAt;
 	renderMetrics.count += 1;
 	renderMetrics.sum += renderMs;
@@ -1884,7 +1894,7 @@ function onViewPatchMessage(msg) {
 		return;
 	}
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
-	if (applied.changed) renderViewEntries(applied.entries, msg.conversationId);
+	if (applied.changed) renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
 }
 function onResultKind(msg) {

@@ -103,8 +103,8 @@ test("wiring: server logs one view-metrics line per chat per minute, then resets
 
 test("wiring: browser render() call is untouched and timed under the pdw.debug toggle", () => {
 	// Arch E2 flip (same-strength): the pinned statement is now the renderViewEntries call over patch-store entries (renderViewEntries itself times render(entries, conversationId)).
-	assert.ok(app.includes("renderViewEntries(applied.entries, msg.conversationId);"), "the pinned render-via-helper statement is byte-identical");
-	assert.equal(app.split("render(entries, conversationId);").length - 1, 1, "renderViewEntries holds the single inner render call (Arch E2 strengthening)");
+	assert.ok(app.includes("renderViewEntries(applied.entries, msg.conversationId, applied.versions);"), "the pinned render-via-helper statement is byte-identical");
+	assert.equal(app.split("render(entries, conversationId, versions);").length - 1, 1, "renderViewEntries holds the single inner render call (Arch E2 strengthening)");
 	assert.ok(stateJs.includes("const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };"), "render aggregates in module vars (state.js)");
 	assert.ok(app.includes('localStorage.getItem("pdw.debug") === "1"'), "debug state is read from pdw.debug at startup");
 	assert.ok(app.includes('localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");'), "the toggle persists pdw.debug");
