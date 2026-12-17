@@ -27,21 +27,31 @@ declared="$(awk '
 declared_names="$(printf '%s\n' "$declared" | cut -f1 | sed '/^$/d')"
 
 # Compose-style interpolation for secret file paths (e.g. ${PDW_SECRETS_DIR:-./secrets}/app_token):
-# expand ${VAR}, ${VAR:-default} and $VAR. The shell environment wins; otherwise the value comes from
+# expand ${VAR}, ${VAR:-default}, ${VAR-default} and $VAR. ':-' takes the default when VAR is unset
+# or empty; '-' only when unset. The shell environment wins; otherwise the value comes from
 # .env (last assignment), mirroring how compose resolves the same declaration. No eval.
+# Expansion is bounded (20 passes): a self-referential value (PDW_X=${PDW_X:-...}) stops expanding
+# instead of looping forever, leaving the remainder literal so the path check fails honestly.
 env_value() {
   local var="$1" v
   if [ -n "${!var+x}" ]; then printf '%s' "${!var}"; return; fi
   v="$(sed -n "s/^${var}=//p" .env 2>/dev/null | tail -1 | tr -d '\r')"
   printf '%s' "$v"
 }
+env_is_set() {
+  local var="$1"
+  if [ -n "${!var+x}" ]; then return 0; fi
+  grep -q "^${var}=" .env 2>/dev/null
+}
 expand_compose_path() {
-  local p="$1" var def val
-  while true; do
-    if [[ "$p" =~ \$\{([A-Za-z_][A-Za-z0-9_]*)(:-([^}]*))?\} ]]; then
-      var="${BASH_REMATCH[1]}"; def="${BASH_REMATCH[3]:-}"
+  local p="$1" var def op val passes=0
+  while [ "$passes" -lt 20 ]; do
+    passes=$((passes + 1))
+    if [[ "$p" =~ \$\{([A-Za-z_][A-Za-z0-9_]*)(:-|-)?([^}]*)\} ]]; then
+      var="${BASH_REMATCH[1]}"; op="${BASH_REMATCH[2]:-}"; def="${BASH_REMATCH[3]:-}"
       val="$(env_value "$var")"
-      if [ -n "${BASH_REMATCH[2]:-}" ] && [ -z "$val" ]; then val="$def"; fi
+      if [ "$op" = ":-" ] && [ -z "$val" ]; then val="$def";
+      elif [ "$op" = "-" ] && ! env_is_set "$var"; then val="$def"; fi
       p="${p/"${BASH_REMATCH[0]}"/$val}"
     elif [[ "$p" =~ \$([A-Za-z_][A-Za-z0-9_]*) ]]; then
       var="${BASH_REMATCH[1]}"

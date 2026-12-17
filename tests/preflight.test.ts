@@ -10,13 +10,13 @@ import { join, resolve } from "node:path";
 const SCRIPT = resolve("scripts/preflight.sh");
 const REPO = resolve(".");
 
-function run(args: string[], extraEnv: Record<string, string> = {}) {
+function run(args: string[], extraEnv: Record<string, string> = {}, opts: { timeoutMs?: number } = {}) {
 	// SELinux is pinned off: temp dirs are unlabelled, so the host mode would make these tests depend on the machine.
 	// PDW_SECRETS_DIR is cleared unless the test sets it, so the host environment cannot leak in.
 	const env = { ...process.env, PREFLIGHT_SELINUX: "Disabled", ...extraEnv };
 	if (!("PDW_SECRETS_DIR" in extraEnv)) delete env.PDW_SECRETS_DIR;
-	const r = spawnSync("bash", [SCRIPT, ...args], { encoding: "utf8", env });
-	return { code: r.status, out: `${r.stdout}${r.stderr}` };
+	const r = spawnSync("bash", [SCRIPT, ...args], { encoding: "utf8", env, timeout: opts.timeoutMs });
+	return { code: r.status, out: `${r.stdout}${r.stderr}`, timedOut: r.status === null };
 }
 
 // A compose file with one declared secret used by one service, plus .env with the current uid.
@@ -161,4 +161,30 @@ test("APP_BIND defaults to 0.0.0.0 and that is not a failure or a warning", () =
 	assert.equal(r.code, 0, r.out);
 	assert.match(r.out, /ok: +APP_BIND is 0.0.0.0 \(default\)/);
 	assert.doesNotMatch(r.out, /warn: APP_BIND/);
+});
+
+test("interp: a self-referential PDW_SECRETS_DIR terminates (bounded) instead of hanging", () => {
+	const dir = makeDir(COMPOSE_INTERP, `HOST_UID=${process.getuid?.() ?? 1000}\nPDW_SECRETS_DIR=\${PDW_SECRETS_DIR:-./secrets}\n`);
+	writeSecret(dir, "app_token", "x".repeat(64));
+	const r = run([dir], {}, { timeoutMs: 10000 });
+	assert.equal(r.timedOut, false, `preflight must terminate:\n${r.out}`);
+	assert.equal(r.code, 1, r.out);
+	assert.match(r.out, /does not exist/);
+});
+
+const COMPOSE_NODEFAULT = COMPOSE_INTERP.replace("${PDW_SECRETS_DIR:-./secrets}", "${PDW_SECRETS_DIR-./secrets}");
+
+test("interp: ${VAR-default} (no colon) uses the default when the variable is unset", () => {
+	const dir = makeDir(COMPOSE_NODEFAULT);
+	writeSecret(dir, "app_token", "x".repeat(64));
+	const r = run([dir]);
+	assert.equal(r.code, 0, r.out);
+});
+
+test("interp: ${VAR-default} (no colon) keeps a set-but-empty value, unlike :-", () => {
+	const dir = makeDir(COMPOSE_NODEFAULT);
+	writeSecret(dir, "app_token", "x".repeat(64));
+	const r = run([dir], { PDW_SECRETS_DIR: "" });
+	assert.equal(r.code, 1, r.out);
+	assert.match(r.out, /does not exist/);
 });
