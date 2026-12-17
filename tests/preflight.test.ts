@@ -10,9 +10,12 @@ import { join, resolve } from "node:path";
 const SCRIPT = resolve("scripts/preflight.sh");
 const REPO = resolve(".");
 
-function run(args: string[]) {
+function run(args: string[], extraEnv: Record<string, string> = {}) {
 	// SELinux is pinned off: temp dirs are unlabelled, so the host mode would make these tests depend on the machine.
-	const r = spawnSync("bash", [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, PREFLIGHT_SELINUX: "Disabled" } });
+	// PDW_SECRETS_DIR is cleared unless the test sets it, so the host environment cannot leak in.
+	const env = { ...process.env, PREFLIGHT_SELINUX: "Disabled", ...extraEnv };
+	if (!("PDW_SECRETS_DIR" in extraEnv)) delete env.PDW_SECRETS_DIR;
+	const r = spawnSync("bash", [SCRIPT, ...args], { encoding: "utf8", env });
 	return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -110,6 +113,44 @@ test("a correct secret passes, and the app reports its bind address", () => {
 	assert.equal(r.code, 0, r.out);
 	assert.match(r.out, /ok:   app_token:/);
 	assert.match(r.out, /Preflight passed/);
+});
+
+const COMPOSE_INTERP = COMPOSE.replace("file: ./secrets/app_token", "file: ${PDW_SECRETS_DIR:-./secrets}/app_token");
+
+test("an interpolated secret path resolves to its default when PDW_SECRETS_DIR is unset", () => {
+	const dir = makeDir(COMPOSE_INTERP);
+	writeSecret(dir, "app_token", "x".repeat(64));
+	const r = run([dir]);
+	assert.equal(r.code, 0, r.out);
+	assert.match(r.out, /ok:   app_token: \.\/secrets\/app_token/);
+});
+
+test("an interpolated secret path missing at the default location still fails", () => {
+	const dir = makeDir(COMPOSE_INTERP);
+	const r = run([dir]);
+	assert.equal(r.code, 1, r.out);
+	assert.match(r.out, /FAIL: app_token: .*secrets\/app_token does not exist/);
+});
+
+test("PDW_SECRETS_DIR from .env is honoured like compose resolves it", () => {
+	const dir = makeDir(COMPOSE_INTERP, `HOST_UID=${process.getuid?.() ?? 1000}\nPDW_SECRETS_DIR=./elsewhere\n`);
+	mkdirSync(join(dir, "elsewhere"));
+	writeFileSync(join(dir, "elsewhere", "app_token"), "x".repeat(64));
+	chmodSync(join(dir, "elsewhere", "app_token"), 0o600);
+	const r = run([dir]);
+	assert.equal(r.code, 0, r.out);
+	assert.match(r.out, /ok:   app_token: \.\/elsewhere\/app_token/);
+});
+
+test("PDW_SECRETS_DIR in the shell environment wins over .env", () => {
+	const dir = makeDir(COMPOSE_INTERP, `HOST_UID=${process.getuid?.() ?? 1000}\nPDW_SECRETS_DIR=./elsewhere\n`);
+	mkdirSync(join(dir, "elsewhere"));
+	writeFileSync(join(dir, "elsewhere", "app_token"), "x".repeat(64));
+	chmodSync(join(dir, "elsewhere", "app_token"), 0o600);
+	// The shell value points at ./secrets (empty): resolution must follow the shell, not .env.
+	const r = run([dir], { PDW_SECRETS_DIR: join(dir, "secrets") });
+	assert.equal(r.code, 1, r.out);
+	assert.match(r.out, /FAIL: app_token: .*secrets\/app_token does not exist/);
 });
 
 test("APP_BIND defaults to 0.0.0.0 and that is not a failure or a warning", () => {
