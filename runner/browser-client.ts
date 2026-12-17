@@ -83,6 +83,11 @@ export function planBrowserArgs(
 		if (value.startsWith("/") && !value.startsWith("@")) {
 			return { error: `browser file paths must be inside /workspace: ${value}` };
 		}
+		// A relative path arg runs with the per-chat work dir as cwd in the browser container, so a ".."
+		// segment would escape it (read/write outside the staged work dir). URLs and @refs are not paths.
+		if (!/^https?:\/\//i.test(value) && !value.startsWith("@") && value.split("/").includes("..")) {
+			return { error: `browser file path must not escape the work directory: ${value}` };
+		}
 		rewritten.push(arg);
 	}
 	return { args: rewritten, files };

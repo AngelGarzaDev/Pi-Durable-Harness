@@ -5,9 +5,9 @@
 // caller: it validates args, rewrites /workspace file paths to relative paths, stages upload bytes here as files[],
 // and writes artifacts[] back into the chat's scope. This wrapper revalidates, stages, runs, and collects artifacts.
 import { createServer } from "node:http";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { snapshotDir } from "./snapshot.js";
 import { runBrowser, checkBrowserArgs, sessionForConversation } from "../runner/browser.js";
 import { safeRelativePath } from "../runner/browser-client.js";
 import { bearerMatches } from "../runner/guard.js";
@@ -26,19 +26,7 @@ function readToken(): string {
 const TOKEN = readToken();
 if (TOKEN.length < 32) console.error("browser: browser_token missing/short; requests will be refused until it is set");
 
-function snapshot(dir: string, out = new Map<string, string>()): Map<string, string> {
-  let entries: string[] = [];
-  try { entries = readdirSync(dir); } catch { return out; }
-  for (const e of entries) {
-    const p = join(dir, e);
-    try {
-      const st = statSync(p);
-      if (st.isDirectory()) snapshot(p, out);
-      else if (st.isFile() && st.size <= ARTIFACT_MAX) out.set(relative(dir, p).split(sep).join("/"), createHash("sha256").update(readFileSync(p)).digest("hex"));
-    } catch { /* ignore racing files */ }
-  }
-  return out;
-}
+// snapshotDir (./snapshot.ts) keys files by path relative to the work dir root.
 
 async function handleBrowser(body: any) {
   const args = Array.isArray(body?.args) ? body.args : [];
@@ -58,9 +46,9 @@ async function handleBrowser(body: any) {
     mkdirSync(join(dest, ".."), { recursive: true });
     writeFileSync(dest, bytes);
   }
-  const before = snapshot(work);
+  const before = snapshotDir(work, ARTIFACT_MAX);
   const r = await runBrowser({ args: args as string[], conversationId, cwd: work, proxyServer: process.env.EGRESS_PROXY_URL?.trim() || "http://egress:3128" });
-  const after = snapshot(work);
+  const after = snapshotDir(work, ARTIFACT_MAX);
   const artifacts: { path: string; data: string }[] = [];
   for (const [rel, hash] of after) {
     if (before.get(rel) === hash) continue;
