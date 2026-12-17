@@ -232,10 +232,12 @@ test("drain in-flight guard: updates still build+deliver but do not drain again 
 
 	drainDeferred.resolve();
 	await tick();
+	// Settling alone trailing-drains the mid-drain value: no further update needed.
+	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:v2"]);
 	harness.watches[0].onValue("v3");
 	assert.deepEqual(harness.builds, ["chat1:v1", "chat1:v2", "chat1:v3"]);
 	assert.equal(harness.deliveries.length, 3);
-	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:v3"]);
+	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:v2", "chat1:v3"]);
 });
 
 test("release: one of two does not stop; the last stops synchronously and clears the entry", async () => {
@@ -494,8 +496,10 @@ test("drain guard is per chat across generations: fresh entry does not drain whi
 	assert.deepEqual(harness.drains, ["chat1:v1"]);
 	drainDeferred.resolve();
 	await tick();
+	// The fresh entry's mid-drain value trailing-drains on settle, before any new update.
+	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:v2"]);
 	harness.watches[1].onValue("v3");
-	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:v3"]);
+	assert.deepEqual(harness.drains, ["chat1:v1", "chat1:v2", "chat1:v3"]);
 });
 
 test("stopAll also stops an entry created by a join queued behind a stop", async () => {
