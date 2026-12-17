@@ -13,6 +13,26 @@ import { sandboxArgvForDir } from "./sandbox.js";
 export type FileWorkerBind = { bindDir: string; mount: string };
 export const FILE_WORKER_IDLE_MS = 120_000;
 const MAX_STDERR = 16 * 1024;
+// Liveness bounds for one call: a wedged worker (e.g. reading a FIFO) must not hold every later file op
+// for its bind hostage forever, and a huge read must not grow the reply buffer without limit in the runner.
+// Defaults are generous (minutes / 128MiB) so legitimate large uploads and reads are untouched; both can
+// be tightened with env overrides (used by tests). On breach the worker is killed and its pending calls
+// reject; the next call starts a fresh worker.
+export const FILE_WORKER_DEFAULT_CALL_TIMEOUT_MS = 300_000;
+export const FILE_WORKER_DEFAULT_MAX_REPLY_BYTES = 128 * 1024 * 1024;
+export function fileWorkerCallTimeoutMs(): number {
+	const raw = Number(process.env.PDW_FILE_WORKER_TIMEOUT_MS);
+	return Number.isFinite(raw) && raw > 0 ? raw : FILE_WORKER_DEFAULT_CALL_TIMEOUT_MS;
+}
+export function fileWorkerMaxReplyBytes(): number {
+	const raw = Number(process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES);
+	return Number.isFinite(raw) && raw > 0 ? raw : FILE_WORKER_DEFAULT_MAX_REPLY_BYTES;
+}
+function codedError(message: string, code: string): Error & { code?: string } {
+	const e = new Error(message) as Error & { code?: string };
+	e.code = code;
+	return e;
+}
 
 const runnerDir = dirname(fileURLToPath(import.meta.url));
 const appRoot = dirname(runnerDir);
@@ -61,7 +81,7 @@ if (isRealFile(PACKAGE_JSON)) EXTRA_RO.push(PACKAGE_JSON);
 type Instance = {
 	child: ChildProcess;
 	key: string;
-	pending: Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>;
+	pending: Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
 	nextId: number;
 	timer?: NodeJS.Timeout;
 	stderr: string;
@@ -82,6 +102,19 @@ function touch(inst: Instance): void {
 	if (inst.timer) clearTimeout(inst.timer);
 	inst.timer = setTimeout(() => void stopInstance(inst.key), FILE_WORKER_IDLE_MS);
 	inst.timer.unref?.();
+}
+
+// Kill a wedged/oversized worker and reject every pending call with `error`; the map entry goes away so
+// the next call spawns a fresh worker. SIGKILL because a worker blocked in a read may never run a handler.
+function failInstance(inst: Instance, error: Error): void {
+	if (instances.get(inst.key) === inst) instances.delete(inst.key);
+	if (inst.timer) clearTimeout(inst.timer);
+	for (const p of inst.pending.values()) {
+		clearTimeout(p.timer);
+		p.reject(error);
+	}
+	inst.pending.clear();
+	try { inst.child.kill("SIGKILL"); } catch { /* already gone */ }
 }
 
 async function stopInstance(key: string): Promise<void> {
@@ -111,7 +144,16 @@ function ensureInstance(bind: FileWorkerBind): Instance {
 	let buffer = "";
 	child.stdout?.setEncoding("utf8");
 	child.stdout?.on("data", (chunk: string) => {
+		touch(inst);
 		buffer += chunk;
+		const cap = fileWorkerMaxReplyBytes();
+		if (buffer.length > cap) {
+			const firstNl = buffer.indexOf("\n");
+			if (firstNl === -1 || firstNl > cap) {
+				failInstance(inst, codedError(`file worker reply exceeded ${cap} bytes`, "reply_too_large"));
+				return;
+			}
+		}
 		let nl: number;
 		while ((nl = buffer.indexOf("\n")) >= 0) {
 			const line = buffer.slice(0, nl);
@@ -126,6 +168,7 @@ function ensureInstance(bind: FileWorkerBind): Instance {
 			const pending = inst.pending.get(resp.id);
 			if (pending) {
 				inst.pending.delete(resp.id);
+				clearTimeout(pending.timer);
 				pending.resolve(resp);
 			}
 		}
@@ -137,14 +180,14 @@ function ensureInstance(bind: FileWorkerBind): Instance {
 	child.stdin?.on("error", () => { /* surfaced via exit */ });
 	child.on("error", (error) => {
 		if (instances.get(key) === inst) instances.delete(key);
-		for (const p of inst.pending.values()) p.reject(unavailable(`file worker failed to start: ${error.message}`));
+		for (const p of inst.pending.values()) { clearTimeout(p.timer); p.reject(unavailable(`file worker failed to start: ${error.message}`)); }
 		inst.pending.clear();
 	});
 	child.on("exit", (code) => {
 		if (instances.get(key) === inst) instances.delete(key);
 		if (inst.timer) clearTimeout(inst.timer);
 		const tail = inst.stderr.trim().split("\n").slice(-3).join(" | ");
-		for (const p of inst.pending.values()) p.reject(unavailable(`file worker exited (code ${code})${tail ? `: ${tail}` : ""}`));
+		for (const p of inst.pending.values()) { clearTimeout(p.timer); p.reject(unavailable(`file worker exited (code ${code})${tail ? `: ${tail}` : ""}`)); }
 		inst.pending.clear();
 	});
 	touch(inst);
@@ -163,11 +206,17 @@ export async function callFileWorker(bind: FileWorkerBind, op: string, payload: 
 	const body: Record<string, unknown> = { ...payload };
 	if (Array.isArray(body.args)) body.args = body.args.map(encodeArg);
 	return new Promise<any>((resolve, reject) => {
-		inst.pending.set(id, { resolve, reject });
+		const timeoutMs = fileWorkerCallTimeoutMs();
+		const timer = setTimeout(() => {
+			failInstance(inst, codedError(`file worker call timed out after ${timeoutMs}ms (op ${op}); worker restarted`, "worker_timeout"));
+		}, timeoutMs);
+		timer.unref?.();
+		inst.pending.set(id, { resolve, reject, timer });
 		try {
 			inst.child.stdin?.write(JSON.stringify({ id, op, ...body }) + "\n");
 		} catch (error) {
 			inst.pending.delete(id);
+			clearTimeout(timer);
 			reject(error instanceof Error ? error : new Error(String(error)));
 		}
 	});

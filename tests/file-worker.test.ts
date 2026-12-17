@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { callFileWorker, configureFileWorkers, stopAllFileWorkers, type FileWorkerBind } from "../runner/file-worker-client.js";
+import { callFileWorker, configureFileWorkers, fileWorkerCallTimeoutMs, fileWorkerMaxReplyBytes, stopAllFileWorkers, FILE_WORKER_DEFAULT_CALL_TIMEOUT_MS, FILE_WORKER_DEFAULT_MAX_REPLY_BYTES, type FileWorkerBind } from "../runner/file-worker-client.js";
 
 let BWRAP_OK = false;
 try {
@@ -126,6 +126,63 @@ test("worker adopts private folders in one batch (folderAdoptAll)", { skip: SKIP
 	assert.equal(readFileSync(join(root, "chat-9", "hello.txt"), "utf8"), "nine");
 	assert.equal(existsSync(join(root, "pdw-chat-7")), false);
 	assert.equal(existsSync(join(root, "pdw-chat-9")), false);
+});
+
+test("call timeout and reply cap defaults are generous and env-overridable", (t) => {
+	const savedTimeout = process.env.PDW_FILE_WORKER_TIMEOUT_MS;
+	const savedCap = process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES;
+	t.after(() => {
+		if (savedTimeout === undefined) delete process.env.PDW_FILE_WORKER_TIMEOUT_MS; else process.env.PDW_FILE_WORKER_TIMEOUT_MS = savedTimeout;
+		if (savedCap === undefined) delete process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES; else process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES = savedCap;
+	});
+	delete process.env.PDW_FILE_WORKER_TIMEOUT_MS;
+	delete process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES;
+	assert.equal(fileWorkerCallTimeoutMs(), FILE_WORKER_DEFAULT_CALL_TIMEOUT_MS);
+	assert.equal(fileWorkerMaxReplyBytes(), FILE_WORKER_DEFAULT_MAX_REPLY_BYTES);
+	process.env.PDW_FILE_WORKER_TIMEOUT_MS = "250";
+	process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES = "4096";
+	assert.equal(fileWorkerCallTimeoutMs(), 250);
+	assert.equal(fileWorkerMaxReplyBytes(), 4096);
+	process.env.PDW_FILE_WORKER_TIMEOUT_MS = "not-a-number";
+	process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES = "-1";
+	assert.equal(fileWorkerCallTimeoutMs(), FILE_WORKER_DEFAULT_CALL_TIMEOUT_MS, "invalid falls back to the default");
+	assert.equal(fileWorkerMaxReplyBytes(), FILE_WORKER_DEFAULT_MAX_REPLY_BYTES, "invalid falls back to the default");
+});
+
+test("a read that never returns times out, kills the worker, and the next call starts fresh", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	writeFileSync(join(root, "after.txt"), "still alive");
+	try {
+		execFileSync("mkfifo", [join(root, "pipe")]);
+	} catch {
+		t.skip("mkfifo unavailable in this environment");
+		return;
+	}
+	const saved = process.env.PDW_FILE_WORKER_TIMEOUT_MS;
+	process.env.PDW_FILE_WORKER_TIMEOUT_MS = "300";
+	t.after(() => {
+		if (saved === undefined) delete process.env.PDW_FILE_WORKER_TIMEOUT_MS; else process.env.PDW_FILE_WORKER_TIMEOUT_MS = saved;
+	});
+	await assert.rejects(call(bind, "readTextFile", ["/workspace/pipe"]), (e: any) => e?.code === "worker_timeout" && /timed out/.test(String(e?.message)));
+	delete process.env.PDW_FILE_WORKER_TIMEOUT_MS;
+	const r = await call(bind, "readTextFile", ["/workspace/after.txt"]);
+	assert.equal(r.ok, true, JSON.stringify(r));
+	assert.equal(r.value, "still alive");
+});
+
+test("a reply over the cap kills the worker and rejects instead of buffering unboundedly", { skip: SKIP_SANDBOX }, async (t) => {
+	const { root, bind } = setup(t);
+	writeFileSync(join(root, "big.txt"), "x".repeat(64 * 1024));
+	writeFileSync(join(root, "small.txt"), "tiny");
+	const saved = process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES;
+	process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES = "1024";
+	t.after(() => {
+		if (saved === undefined) delete process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES; else process.env.PDW_FILE_WORKER_MAX_REPLY_BYTES = saved;
+	});
+	await assert.rejects(call(bind, "readTextFile", ["/workspace/big.txt"]), (e: any) => e?.code === "reply_too_large");
+	const r = await call(bind, "readTextFile", ["/workspace/small.txt"]);
+	assert.equal(r.ok, true, JSON.stringify(r));
+	assert.equal(r.value, "tiny");
 });
 
 test("worker deletes and the client refuses when bwrap is unavailable", { skip: SKIP_SANDBOX }, async (t) => {
