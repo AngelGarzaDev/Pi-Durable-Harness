@@ -47,9 +47,10 @@ test("login: a rejected fetch shows an error instead of sticking on Signing in",
 	assert.match(login, /Could not reach the server|Sign-in failed/, "error message shown on rejection");
 });
 
-test("api: sendMsg is a no-op on a non-open socket instead of throwing", () => {
+test("api: sendMsg returns false on a non-open socket so callers keep their input", () => {
 	const api = read("public/api.js");
-	assert.match(api, /readyState !== 1/, "sendMsg guards on OPEN (1) without the WebSocket global");
+	assert.match(api, /readyState !== 1\) return false;/, "sendMsg reports not-sent on a non-open socket (OPEN is literal 1, no WebSocket global)");
+	assert.match(api, /throw new Error\("socket not open"\)/, "the wsRequester sender throws so pending requests reject immediately instead of timing out");
 });
 
 test("copy buttons: a pending reset timer is cleared before re-arming", () => {

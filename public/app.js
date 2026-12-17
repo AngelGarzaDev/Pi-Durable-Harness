@@ -2260,7 +2260,7 @@ input.onkeydown = (e) => {
 const send = (whenBusy) => {
 	const text = input.value.trim();
 	if (!text) return;
-	sendMsg({ type: "chat.submit", content: text, whenBusy });
+	if (!sendMsg({ type: "chat.submit", content: text, whenBusy })) return; // socket not open: keep the typed text instead of losing it
 	input.value = "";
 	growInput();
 	appState.follow = true; // sending is a clear sign the person wants to see the answer
