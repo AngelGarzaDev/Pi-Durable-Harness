@@ -156,7 +156,7 @@ test("messages-ui PR3-4: deleted result-family consumer types are gone from app.
 test("messages-ui PR3-5: app.js builds the ws-request requester on the shared id generator", () => {
 	assert.ok(apiJs.includes('from "./ws-request.js"'), "api.js imports the requester module");
 	// PR7-3 flip: ws is appState.ws now.
-	assert.ok(apiJs.includes("createWsRequester((data) => appState.ws.send(data), makeRequestId)"), "requester bound to the live socket send and sendMsg's id generator (api.js)");
+	assert.ok(apiJs.includes("createWsRequester((data) => { if (appState.ws?.readyState === 1) appState.ws.send(data); }, makeRequestId)"), "requester bound to the live socket send (readyState-guarded) and sendMsg's id generator (api.js)");
 	assert.ok(apiJs.includes("function makeRequestId()"), "one id generator shared by sendMsg and the requester (api.js)");
 });
 
