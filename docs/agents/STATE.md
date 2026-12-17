@@ -1,5 +1,10 @@
 # STATE
 
+## agent_a (2026-12-16) — delegate reports lost on reset (PLAN L1092, found while working); branch agent/a-delegate-report-persistence
+
+Claiming PLAN L1092 (first genuinely unchecked PLAN item; umbrella/Goal bodies are done at sub-item level). Decision (corrected after independent review): record-first rule codified in TRACKED docs/agents/WORKFLOW.md + pin test — AGENTS.md is gitignored/local-only and never the tracked home (reviewer BLOCKING caught the AGENTS.md pin pre-commit; it would have ENOENT-failed CI). Tool-side persistence deferred to its own app card per PLAN: cwd IS exposed (`TaskRuntime.agent(context).cwd` / `env()`, pi-durable dist/types.d.ts:245,251) but replay-safe append/dedupe, `env === undefined`, and non-repo folders make it a separate build. Reviewer LOWs addressed: pin sliced to the WORKFLOW section with robust regexes; rule names foreground/steer/`delegate_wait` returns and requires reconstructable substance for every role.
+Owner items unchanged: tag v1.0.1 + stable deploy by hand; BC manual pass deferred by user. Needs the user: nothing new. Production 8787/8790 untouched; merging deploys nothing.
+
 ## agent_a (2026-12-16) — Arch E-followup2 MERGED PR #471 (merge d564753); Arch E follow-ups closed
 
 R2 done: view fanout wiring extracted to src/ws/view-fanout.ts (createViewPatchFanout; server owns the same maps, openChat unchanged); tests/view-patch-wiring.test.ts pins mismatch fallback, resync repair, failed-call reset, stringify-throw no-commit, metrics recording and throwing-socket isolation; view-metrics pin flipped same-strength (recordSent split server/factory, factory recordBuild pin). Targeted 86/86; full suite 1839 = 1783 pass / 22 known container fails / 34 skipped; typecheck 0; reviewer SAFE WITH LOWS (LOW-1/LOW-2 fixed, LOW-3/LOW-4 accepted). Closeout PR ticks PLAN L121.

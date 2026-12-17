@@ -20,6 +20,10 @@ Once the user approves a multi-step PLAN, finish every step before pausing. Paus
 ## Credentials (user, 2026-12-05)
 - Never use a credential prompt (GUI askpass window, Username prompt). Every git network command runs with the one-off askpass script and `GIT_TERMINAL_PROMPT=0` (see docs/agents/NOTES.md, RULE 2026-12-05). A prompt can halt the run when the user is away.
 
+## Delegate reports: record first (L1092)
+`AGENTS.md` is gitignored and local to each machine, so this rule lives here (tracked); a local `AGENTS.md` may mirror it but is never the source of truth.
+- When a delegate returns (foreground result, background steer, or `delegate_wait` return), the lead's first tool call appends the outcome to `docs/agents/NOTES.md` before any other step: verdict/outcome, role and one-line goal, and enough substance to reconstruct the result without the report (for a reviewer, each finding with severity + file:line). Do not analyse, reply, or start other work first: a context reset in between loses the report entirely (PLAN L1092; the Arch F PR3 review survived only as an uncommitted fix diff). Recording is part of the return, not a follow-up.
+
 ## Why
 A second agent pushed `d74b4d0` to `main` while `agent_a` had unpushed work. The non-fast-forward rejection cost a rebase. Branches keep each agent's unfinished work from landing on `main` by accident.
 
