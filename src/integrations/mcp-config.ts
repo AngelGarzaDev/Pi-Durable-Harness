@@ -25,18 +25,27 @@ export function checkServer(name: string, raw: unknown): { entry: McpEntry } | {
 	return { entry: { name, config: result.config } };
 }
 
-export function readMcpConfig(path: string): { entries: McpEntry[]; errors: string[] } {
-	if (!existsSync(path)) return { entries: [], errors: [] };
+// The guarded read shared by the reader and the writers: a missing file is an empty server set,
+// corrupt JSON or a wrong shape is an error string (never a throw), so add/remove fail cleanly.
+function readServers(path: string): { servers: McpConfigFile["mcpServers"] } | { error: string } {
+	if (!existsSync(path)) return { servers: {} };
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(readFileSync(path, "utf8"));
 	} catch (err) {
-		return { entries: [], errors: [`mcp.json is not valid JSON: ${(err as Error).message}`] };
+		return { error: `mcp.json is not valid JSON: ${(err as Error).message}` };
 	}
 	const servers = (parsed as McpConfigFile)?.mcpServers;
 	if (typeof servers !== "object" || servers === null || Array.isArray(servers)) {
-		return { entries: [], errors: ['mcp.json must have an "mcpServers" object.'] };
+		return { error: 'mcp.json must have an "mcpServers" object.' };
 	}
+	return { servers };
+}
+
+export function readMcpConfig(path: string): { entries: McpEntry[]; errors: string[] } {
+	const read = readServers(path);
+	if ("error" in read) return { entries: [], errors: [read.error] };
+	const servers = read.servers;
 	const entries: McpEntry[] = [];
 	const errors: string[] = [];
 	for (const [name, raw] of Object.entries(servers)) {
@@ -56,14 +65,18 @@ export function writeMcpConfig(path: string, servers: Record<string, Record<stri
 export function addServer(path: string, name: string, raw: unknown, replace = false): string | undefined {
 	const checked = checkServer(name, raw);
 	if ("error" in checked) return checked.error;
-	const current = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as McpConfigFile).mcpServers ?? {} : {};
+	const read = readServers(path);
+	if ("error" in read) return read.error;
+	const current = read.servers;
 	if (name in current && !replace) return `A server named "${name}" already exists.`;
 	writeMcpConfig(path, { ...current, [name]: raw as Record<string, unknown> });
 	return undefined;
 }
 
 export function removeServer(path: string, name: string): string | undefined {
-	const current = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as McpConfigFile).mcpServers ?? {} : {};
+	const read = readServers(path);
+	if ("error" in read) return read.error;
+	const current = read.servers;
 	if (!(name in current)) return `No server named "${name}".`;
 	const { [name]: _gone, ...rest } = current;
 	writeMcpConfig(path, rest);

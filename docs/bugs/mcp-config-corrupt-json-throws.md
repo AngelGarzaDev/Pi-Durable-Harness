@@ -1,6 +1,6 @@
 # Bug: Corrupt mcp.json makes add/remove server throw instead of returning an error
 
-- **Status:** open
+- **Status:** fixed 2026-12-17 (guarded shared readServers in src/integrations/mcp-config.ts; regression test tests/mcp-config.test.ts)
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH2)
 - **Severity:** low — Settings MCP add/remove fails with an unhandled throw; no change recorded and no useful message shown
 - **Area:** MCP config store (`src/integrations/mcp-config.ts`), manager (`src/integrations/mcp.ts`), WS handler (`src/ws/handlers-secrets.ts`)
@@ -23,3 +23,7 @@ The write-side helpers re-parse the file without the guard the read side already
 ## Verification plan
 
 Tests: with a truncated `mcp.json`, `addServer`/`removeServer` return a "not valid JSON" error string and leave the file untouched. Fix: shared guarded read in `addServer`/`removeServer` returning the same message shape as `readMcpConfig`.
+
+## Resolution
+
+2026-12-17 (agent_a): `addServer`/`removeServer` now go through the same guarded `readServers` helper as `readMcpConfig` and return its error string on corrupt/wrong-shape JSON, leaving the file untouched. Regression test added in `tests/mcp-config.test.ts`; targeted run 8/8 pass.
