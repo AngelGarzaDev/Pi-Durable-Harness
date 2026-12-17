@@ -1,5 +1,10 @@
 # STATE
 
+## agent_a (2026-12-16) — Arch E-followup2 server-wiring seam tests (branch agent/a-arch-e-followup2)
+Extracted buildText/deliver/baseline-drop/forget-socket/resync-snapshot wiring from src/server.ts into src/ws/view-fanout.ts (createViewPatchFanout; server keeps owning the same map instances, openChat unchanged); delegations + resync wrapper in server.ts. New tests/view-patch-wiring.test.ts (5 tests: mismatch fallback, resync repair, failed-call reset, stringify-throw, throwing socket) + metric recording assertions; view-metrics pins moved same-strength to the factory (recordSent x2 + recordBuild x1 factory-side, server recordSent 2). Independent reviewer SAFE WITH LOWS (extraction equivalence verified); LOW-1/LOW-2 hardening applied, LOW-3 (build-ms window) + LOW-4 (setBaseline test-only) accepted. Targeted 86/86; full suite 1839 = 1783 pass / 22 known container fails / 34 skipped; typecheck 0.
+Next: commit/PR/CI/merge, then closeout ticking PLAN L121. Owner items unchanged: tag v1.0.1 + stable deploy by hand; manual BC protection-fields pass deferred.
+Needs the user: nothing new. Production 8787/8790 untouched; merging deploys nothing.
+
 ## agent_a (2026-12-16) — Arch E-followup R1 (block-cache id+version) MERGED PR #469 (merge de43d29); Arch E-followup2 split, claimed next
 
 R1 done: patch store per-entry monotonic versions (by id in-conversation; survive full re-parse; id-less fresh per full; counter never restarts); render() versioned entry/run signatures with legacy JSON fallback. Targeted 72/72; full suite 1834 = 1778 pass / 22 known container fails / 34 skipped; typecheck 0. Reviewer SAFE WITH LOWS (LOW-1 monotonic reset + LOW-2 integer guard fixed; LOW-3 memory accepted). Detail in NOTES E-followup entries.
