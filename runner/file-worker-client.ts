@@ -142,14 +142,19 @@ function ensureInstance(bind: FileWorkerBind): Instance {
 	const inst: Instance = { child, key, pending: new Map(), nextId: 1, stderr: "" };
 	instances.set(key, inst);
 	let buffer = "";
+	// Track the pending bytes separately: string length counts UTF-16 units,
+	// which undercounts multibyte characters against the byte cap.
+	let bufferBytes = 0;
 	child.stdout?.setEncoding("utf8");
 	child.stdout?.on("data", (chunk: string) => {
 		touch(inst);
 		buffer += chunk;
+		bufferBytes += Buffer.byteLength(chunk, "utf8");
 		const cap = fileWorkerMaxReplyBytes();
-		if (buffer.length > cap) {
+		if (bufferBytes > cap) {
 			const firstNl = buffer.indexOf("\n");
-			if (firstNl === -1 || firstNl > cap) {
+			const firstLineBytes = firstNl === -1 ? bufferBytes : Buffer.byteLength(buffer.slice(0, firstNl), "utf8");
+			if (firstLineBytes > cap) {
 				failInstance(inst, codedError(`file worker reply exceeded ${cap} bytes`, "reply_too_large"));
 				return;
 			}
@@ -158,6 +163,7 @@ function ensureInstance(bind: FileWorkerBind): Instance {
 		while ((nl = buffer.indexOf("\n")) >= 0) {
 			const line = buffer.slice(0, nl);
 			buffer = buffer.slice(nl + 1);
+			bufferBytes -= Buffer.byteLength(line, "utf8") + 1;
 			if (!line.trim()) continue;
 			let resp: any;
 			try {
