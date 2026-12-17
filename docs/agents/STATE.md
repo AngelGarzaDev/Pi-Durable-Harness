@@ -1,5 +1,9 @@
 # STATE
 
+## agent_a (2026-12-16) — Arch E followups claimed; branch agent/a-arch-e-followups
+Claimed PLAN Arch E-followup (block-cache id+version signature, gated E4) + Arch E-followup2 (server-wiring seam tests for view patches). Investigating feasibility first (render() version source in patch store; fake-deps seam for deliver/baseline/resync); implement what is safely feasible, else record a gated deferral with evidence in PLAN/NOTES.
+Delegates: 2 researchers (feasibility) + 1 reviewer SAFE WITH LOWS on R1 — LOW-1 (reset counter monotonicity) and LOW-2 (non-integer version guard) fixed; LOW-3 (versionByKey retention, memory only) accepted. R2 (PLAN Arch E-followup2 server-wiring seam tests) split to its own branch; L121 stays claimed [~] agent_a. How to test: npm run typecheck; targeted suites per the PLAN cards; full npm test vs current baseline (22 known container fails / 34 skipped — recount at the gate). Needs the user: nothing for this work (owner items remain: tag v1.0.1 + stable deploy; manual BC protection-fields pass deferred). Production 8787/8790 untouched; merging deploys nothing.
+
 ## agent_a (2026-12-16) — version 1.0.1 bump for the stable cut; branch agent/a-bump-stable
 Bumped package.json (+ package-lock root versions) 1.0.0 -> 1.0.1 with scripts/bump-version.mjs so a `v1.0.1` tag can publish the `:stable` channel (publish-images requires tag == package.json version). Tagging/pushing the release and running the production update stay the owner's — agents never deploy prod 8787/8790. Needs the user: after this merges, tag `v1.0.1` on the merge commit and push the tag, then update canonical pi-durable-web (8787) with PDW_TAG=stable.
 

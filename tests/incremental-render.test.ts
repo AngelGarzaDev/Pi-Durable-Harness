@@ -8,7 +8,7 @@ const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "ut
 test("render no longer clears the transcript wholesale", () => {
 	assert.doesNotMatch(app, /out\.textContent\s*=\s*""/, "the transcript is reconciled block by block, not cleared");
 	assert.doesNotMatch(app, /out\.textContent\s*=\s*''/);
-	assert.ok(app.includes("function render(entries, conversationId)"), "render takes the conversation id");
+	assert.ok(app.includes("function render(entries, conversationId, versions)"), "render takes entries, the conversation id and aligned store versions (E-followup flip, same-strength)");
 });
 
 test("app.js imports the block cache and routes entries and runs through it", () => {
@@ -22,12 +22,20 @@ test("app.js imports the block cache and routes entries and runs through it", ()
 	assert.ok(app.includes("`entry:${e.id ?? entryIndex}`"), "entry boxes are keyed by entry id, with an index fallback");
 	assert.ok(app.includes("`run:${flushing[0].key}`"), "runs are keyed by their first tool item key");
 	assert.ok(
-		app.includes("blockCache.get(key, blockSignature(flushing), () => renderRun(flushing))"),
-		"runs reuse renderRun through the cache, signed by the pending tool items",
+		app.includes("const sig = useVersions ? flushing.map((it, i) => `${it.key}@${flushingVers[i]}`).join(\",\") : blockSignature(flushing);"),
+		"runs sign by ordered tool-item key@entry-version tuples when versions align, else the legacy pending-items signature (E-followup flip, same-strength)",
+	);
+	assert.ok(
+		app.includes("blockCache.get(key, sig, () => renderRun(flushing))"),
+		"runs reuse renderRun through the cache",
+	);
+	assert.ok(
+		app.includes("blockSignature({ id: e.id ?? null, ver, kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key) })"),
+		"entry boxes sign by id+version+kind+actions+endsWithTool when versions align (E-followup flip, same-strength)",
 	);
 	assert.ok(
 		app.includes("blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems })"),
-		"entry boxes are signed by kind, actions, endsWithTool and the rendered content items",
+		"the legacy content-items signature remains the fallback when versions are missing or misaligned",
 	);
 });
 
@@ -48,10 +56,10 @@ test("the cache is cleared when the conversation changes, and handleMessage pass
 	assert.ok(app.includes("blockCache.clear();"), "the cache clear is present");
 	assert.ok(
 		// Arch E2 flip (same-strength): renders go through renderViewEntries over patch-store entries.
-		app.includes("renderViewEntries(applied.entries, msg.conversationId);"),
+		app.includes("renderViewEntries(applied.entries, msg.conversationId, applied.versions);"),
 		"handleMessage passes msg.conversationId into renderViewEntries over store entries",
 	);
-	assert.ok(app.includes("if (applied.changed) renderViewEntries(applied.entries, msg.conversationId);"), "the patch arm renders only when entries changed (Arch E2 strengthening)");
+	assert.ok(app.includes("if (applied.changed) renderViewEntries(applied.entries, msg.conversationId, applied.versions);"), "the patch arm renders only when entries changed (Arch E2 strengthening)");
 });
 
 test("scroll save and restore and the pinned tool-row strings are unchanged", () => {

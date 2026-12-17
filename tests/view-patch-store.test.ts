@@ -127,3 +127,41 @@ test("reset clears baseline, seq, and staleness", () => {
 	assert.equal(store.stale, false);
 	assert.deepEqual(store.entries(), []);
 });
+
+test("versions align with entries and survive a full re-parse (E-followup)", () => {
+	const store = createViewPatchStore();
+	const first = store.applyFull(7, 1, [makeEntry(1), makeEntry(2), makeEntry(3)]);
+	assert.equal(first.versions.length, 3);
+	// A fresh full view re-parses entries into new objects; same ids keep versions.
+	const reparsed = store.applyFull(7, 5, [makeEntry(1), makeEntry(2), makeEntry(3), makeEntry(4)]);
+	assert.deepEqual(reparsed.versions.slice(0, 3), first.versions);
+	assert.equal(typeof reparsed.versions[3], "number");
+	assert.ok(!first.versions.includes(reparsed.versions[3]), "new id gets a new version");
+});
+
+test("patch appends keep existing versions and version new entries (E-followup)", () => {
+	const store = createViewPatchStore();
+	const base = store.applyFull(7, 1, [makeEntry(1), makeEntry(2)]);
+	const patched = store.applyPatch(patch({ entries: [makeEntry(2), makeEntry(3)] }));
+	assert.equal(patched.gap, undefined);
+	assert.deepEqual(patched.versions.slice(0, 2), base.versions);
+	assert.ok(!base.versions.includes(patched.versions[2]), "appended entry gets a new version (deduped re-append keeps the old one)");
+});
+
+test("id-less entries get a fresh version on every applyFull (E-followup)", () => {
+	const store = createViewPatchStore();
+	const idless = () => ({ kind: "pi.user", data: { text: "no id" } });
+	const first = store.applyFull(7, 1, [idless()]);
+	const second = store.applyFull(7, 2, [idless()]);
+	assert.notEqual(second.versions[0], first.versions[0]);
+});
+
+test("conversation change and reset re-version entries (E-followup)", () => {
+	const store = createViewPatchStore();
+	const first = store.applyFull(7, 1, [makeEntry(1)]);
+	const other = store.applyFull(8, 1, [makeEntry(1)]);
+	assert.notEqual(other.versions[0], first.versions[0], "same id in a new conversation does not reuse the version");
+	store.reset();
+	const after = store.applyFull(7, 1, [makeEntry(1)]);
+	assert.notEqual(after.versions[0], other.versions[0]);
+});
