@@ -3,7 +3,7 @@
 // minus the delegate extension), answer cap, unknown-role error, deadline.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry, defineExtension, defineTool, Harness } from "@earendil-works/pi-durable";
@@ -704,4 +704,23 @@ test("delegate phase 2: delegate_wait for an unknown run is an error result, not
 	const t = await h.transcript("PARENT-AFTER-UNKNOWN-WAIT");
 	assert.ok(t.includes("PARENT-AFTER-UNKNOWN-WAIT"), "parent continued after the unknown-run error; tail: " + t.slice(-1500));
 	assert.ok(t.includes("No background delegate run"), "the error names the problem");
+});
+
+test("WORKFLOW delegate record-first rule: first tool call after a delegate return records verdict+findings in NOTES (L1092)", () => {
+	const workflow = readFileSync(new URL("../docs/agents/WORKFLOW.md", import.meta.url), "utf8");
+	const sectionStart = workflow.indexOf("## Delegate reports: record first");
+	assert.ok(sectionStart !== -1, "WORKFLOW.md has the delegate record-first section");
+	const sectionEnd = workflow.indexOf("\n## ", sectionStart + 1);
+	const section = workflow.slice(sectionStart, sectionEnd === -1 ? undefined : sectionEnd);
+	assert.match(section, /first tool call/);
+	assert.match(section, /before any other step/);
+	assert.match(section, /verdict\/outcome/);
+	assert.match(section, /severity \+ file:line/);
+	assert.match(section, /without the report/);
+	assert.match(section, /Do not analyse, reply, or start other work first/);
+	assert.match(section, /PLAN L1092/);
+	// LOW-1 (fresh review): also guard the NOTES target, the return-type enumeration, and the reconstructable-substance requirement.
+	assert.match(section, /docs\/agents\/NOTES\.md/);
+	assert.match(section, /foreground result, background steer, or `delegate_wait` return/);
+	assert.match(section, /enough substance to reconstruct the result/);
 });
