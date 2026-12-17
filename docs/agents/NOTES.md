@@ -2311,3 +2311,4 @@ Cost link: see the token-usage review above (2026-12-05 agent_b). Lowering the d
 - agent_a (2026-12-16): claimed PLAN L1093 stale flat-path comments (branch agent/a-l1093-comment-sweep): comment-only sweep, no code changes.
 - agent_a (2026-12-16): L1093 sweep applied — 46 stale src/ path comments updated to post-PR6 locations (26 files, comment-only diff verified line-by-line; full suite 1840 baseline, no pin flips).
 - agent_a (2026-12-16): L1093 CLOSED — stale src/ path comment sweep merged PR #475 (merge d92cee7); PLAN L1093 ticked [x].
+- agent_a (2026-12-17): docs/bugs standardization merged PR #477 (merge 3ac03a3) — standard header + docs/bugs/README.md + WORKFLOW.md Bug reports section; AGENTS.md unchanged/gitignored per user.
