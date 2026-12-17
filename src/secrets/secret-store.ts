@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "../lib/json-file.js";
+import { backupCorruptOnce, readJsonFile, writeJsonAtomic } from "../lib/json-file.js";
 
 // Encrypted secret store (docs/DESIGN.md, "Approval-gated git push" / "Per-project secret grants").
 // Values are AES-256-GCM encrypted with a 32-byte master key read from a host file. Each value's name is bound in as
@@ -84,21 +84,34 @@ export class SecretStore {
 		private readonly key: Buffer,
 	) {
 		const path = secretsFile(dataDir);
-		if (existsSync(path)) {
-			// A half-written/corrupt file (BUG-14) starts an empty store instead of crashing the app at
-			// startup; reads then simply find nothing. A well-formed file with an unknown version still
-			// throws: that is a format this build does not understand, and guessing could lose secrets.
-			let parsed: Partial<SecretFile>;
-			try {
-				parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SecretFile>;
-			} catch (error) {
-				if (!(error instanceof SyntaxError)) throw error;
-				console.error("secrets.json is corrupt; starting with an empty secret store:", error);
-				this.secrets = {};
-				return;
+		const result = readJsonFile(path);
+		if (result.status === "ok") {
+			// A well-formed file with an unknown version still throws: that is a format this build
+			// does not understand, and guessing could lose secrets. Malformed entries inside a v1
+			// file are dropped (logged, copy kept): a null entry would otherwise throw in list()
+			// on s.updatedAt and make has() report a secret that read() cannot return.
+			const parsed = result.value as Partial<SecretFile>;
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.version !== 1 || typeof parsed.secrets !== "object" || parsed.secrets === null || Array.isArray(parsed.secrets)) throw new Error("secrets.json has an unknown format");
+			const kept: Record<string, StoredSecret> = {};
+			const dropped: string[] = [];
+			for (const [name, entry] of Object.entries(parsed.secrets)) {
+				const e = entry as Partial<StoredSecret> | null;
+				if (e && typeof e === "object" && !Array.isArray(e) && typeof e.iv === "string" && typeof e.tag === "string" && typeof e.data === "string" && typeof e.updatedAt === "string") kept[name] = e as StoredSecret;
+				else dropped.push(name);
 			}
-			if (parsed.version !== 1 || typeof parsed.secrets !== "object" || parsed.secrets === null) throw new Error("secrets.json has an unknown format");
-			this.secrets = parsed.secrets;
+			if (dropped.length > 0) {
+				const backedUp = backupCorruptOnce(path);
+				console.error(`secrets.json: dropped ${dropped.length} malformed ${dropped.length === 1 ? "entry" : "entries"} (${dropped.join(", ")})${backedUp ? ` (copy kept at ${path}.bak-corrupt)` : ""}.`);
+			}
+			this.secrets = kept;
+		} else if (result.status === "corrupt") {
+			// A half-written/corrupt file (BUG-14) starts an empty store instead of crashing the app at
+			// startup; reads then simply find nothing. Keep a .bak-corrupt copy so the first set()
+			// cannot silently destroy the unreadable original.
+			if (!(result.error instanceof SyntaxError)) throw result.error;
+			const backedUp = backupCorruptOnce(path);
+			console.error(`secrets.json is corrupt; starting with an empty secret store${backedUp ? ` (copy kept at ${path}.bak-corrupt)` : ""}:`, result.error);
+			this.secrets = {};
 		}
 	}
 

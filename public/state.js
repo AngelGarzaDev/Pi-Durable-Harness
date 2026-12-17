@@ -5,6 +5,7 @@
 import { createBlockCache } from "./block-cache.js";
 import { createViewPatchStore } from "./view-patch.js";
 import { LAST_CHAT_KEY, parseLastChatId } from "./last-chat.js";
+import { parseStringSet, tryLocalGet } from "./storage-parse.js";
 
 function readSavedLastChat() {
 	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
@@ -224,8 +225,8 @@ export const appState = {
 	follow: true,
 	lastTop: 0,
 	blockCacheConversationId: null,
-	collapsed: new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]")),
-	expanded: new Set(JSON.parse(localStorage.getItem(expandedKey) ?? "[]")),
+	collapsed: parseStringSet(tryLocalGet(collapsedKey)),
+	expanded: parseStringSet(tryLocalGet(expandedKey)),
 	railOn: false,
 	lastChats: [],
 	lastGranted: [],

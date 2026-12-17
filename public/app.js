@@ -16,6 +16,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
+import { tryLocalGet } from "./storage-parse.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
@@ -1173,7 +1174,7 @@ function setChatWidth(px, save) {
 	}
 	return w;
 }
-setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
+setChatWidth(parseChatWidth(tryLocalGet(CHAT_WIDTH_KEY)), false);
 // Chats rail (Phase 5): collapse the chats bar to a 56px initials rail. The 56px width bypasses
 // clampChatWidth (setChatWidth) and is written only as the inline style + splitter aria value, so the
 // saved expanded width in localStorage (CHAT_WIDTH_KEY, "chatsWidth") is never overwritten by railing;
@@ -1188,7 +1189,7 @@ function applyRail(on, save) {
 		chatsEl.style.width = RAIL_WIDTH + "px";
 		splitEl.setAttribute("aria-valuenow", String(RAIL_WIDTH));
 	} else {
-		setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
+		setChatWidth(parseChatWidth(tryLocalGet(CHAT_WIDTH_KEY)), false);
 	}
 	if (save !== false) {
 		try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch { /* storage may be blocked; the rail still applies this session */ }
@@ -1243,7 +1244,7 @@ splitEl.addEventListener("keydown", (e) => {
 // UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
 // next to their name until opened. Persisted in this browser only; the working map stays server-pure.
 try {
-	const savedUnread = JSON.parse(localStorage.getItem(unreadKey) ?? "{}");
+	const savedUnread = JSON.parse(tryLocalGet(unreadKey) ?? "{}");
 	if (savedUnread && typeof savedUnread === "object" && !Array.isArray(savedUnread)) appState.unreadById = savedUnread;
 } catch { appState.unreadById = {}; }
 function saveUnread() { try { localStorage.setItem(unreadKey, JSON.stringify(appState.unreadById)); } catch { /* storage may be blocked; the dot still shows this session */ } }
@@ -1801,7 +1802,7 @@ function updateDebugMetricsReadout() {
 	debugMetricsOut.textContent = "render avg " + avg.toFixed(1) + "ms max " + renderMetrics.max.toFixed(1) + "ms n=" + renderMetrics.count + " entries=" + renderMetrics.lastEntries;
 }
 if (debugMetricsBox) {
-	appState.debugMetricsOn = localStorage.getItem("pdw.debug") === "1";
+	appState.debugMetricsOn = tryLocalGet("pdw.debug") === "1";
 	debugMetricsBox.checked = appState.debugMetricsOn;
 	debugMetricsBox.onchange = () => {
 		appState.debugMetricsOn = debugMetricsBox.checked;
@@ -2259,7 +2260,7 @@ input.onkeydown = (e) => {
 const send = (whenBusy) => {
 	const text = input.value.trim();
 	if (!text) return;
-	sendMsg({ type: "chat.submit", content: text, whenBusy });
+	if (!sendMsg({ type: "chat.submit", content: text, whenBusy })) return; // socket not open: keep the typed text instead of losing it
 	input.value = "";
 	growInput();
 	appState.follow = true; // sending is a clear sign the person wants to see the answer
@@ -2486,7 +2487,7 @@ function armGestureResumeListeners() {
 armGestureResumeListeners();
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
-notifyBox.checked = localStorage.getItem("pdw.notify") === "1";
+notifyBox.checked = tryLocalGet("pdw.notify") === "1";
 notifyBox.onchange = () => {
 	localStorage.setItem("pdw.notify", notifyBox.checked ? "1" : "0");
 	if (!notifyBox.checked) return;
@@ -2796,6 +2797,7 @@ function copyButton(text) {
 	b.className = "copybtn";
 	b.textContent = "Copy";
 	b.title = "Copy this reply as markdown";
+	let copyTimer;
 	b.onclick = async () => {
 		try {
 			await navigator.clipboard.writeText(text);
@@ -2803,7 +2805,8 @@ function copyButton(text) {
 		} catch {
 			b.textContent = "Copy failed";
 		}
-		setTimeout(() => (b.textContent = "Copy"), 1500);
+		clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => (b.textContent = "Copy"), 1500);
 	};
 	return b;
 }

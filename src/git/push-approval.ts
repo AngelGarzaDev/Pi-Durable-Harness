@@ -49,7 +49,9 @@ export type PushDetails = {
 
 // granted(conversationId) says whether the chat's folder may use the GitHub token; without it nothing is proposed or pushed.
 // folderOf maps the conversation to its chat folder, which is the repo the push is made from.
-export function githubPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false) {
+// remoteAllowed(conversationId, host) says whether the folder has that host's ssh-<host> server enabled; a remote
+// push from a host the folder never enabled is refused (the same switch that gates the ssh-<host> remote_exec tools).
+export function githubPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false, remoteAllowed: (conversationId: string, host: string) => boolean = () => false) {
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
 		name: GITHUB_PUSH_TOOL,
 		description:
@@ -58,7 +60,7 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 			"or upload commits to GitHub. Bash cannot push: it has no GitHub token. Needs the folder's GitHub-token grant. The person must normally approve the exact commits and files " +
 			"in the chat first; exception: if the folder's Allow always (documented in settings as Pushes without asking) is on, a push to a non-main branch is sent with no card (main always asks). The approval card shows the tip and counts, at most the first 200 commits and 300 files, and expires after 24 hours. Give a short reason the person can read. " +
 			"If the repository is in a subfolder of this chat's folder, pass directory (a relative path from the chat folder root, e.g. \"Pi-Durable-Harness\"); omit it for a repository at the folder root. directory cannot be combined with host/remotePath. " +
-			"If the commits were made and tested in a checkout on a remote host reachable over SSH (the ssh-<host> remote_exec tools), pass " +
+			"If the commits were made and tested in a checkout on a remote host reachable over SSH (the ssh-<host> remote_exec tools, which must be enabled for this folder), pass " +
 			"host (the portal host name, without the ssh- prefix) and remotePath (that checkout's absolute path on the host, or ~/...): the app " +
 			"bundles the branch there and the same approval applies (including the Allow always exception for non-main branches) — the token never leaves the app and the remote host needs no GitHub " +
 			"credential. The commits must already be made in that checkout; uncommitted changes are not included.",
@@ -72,6 +74,15 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 			// Memoized, so a rerun after a crash uses the same approval id, signal key and proposal files.
 			const id = await api.memo("push.id", crypto.randomUUID(), context);
 			const text = (t: string, isError = false) => ({ output: [{ type: "text" as const, text: t }], isError });
+			// A remote push runs a command on the named host through the app's portal exec, so it needs the same
+			// folder enablement as that host's ssh-<host> tools. Checked before both the propose and the wake path
+			// (args are replayed on wake), so Allow always cannot silently push from a host the folder switched off.
+			if (args.host !== undefined && !remoteAllowed(String(api.conversationId), args.host)) {
+				// On a wake replay a proposal from the earlier propose() call may exist; discard it so the
+				// bundle is not orphaned. On a first call nothing was proposed yet, so this is a no-op.
+				service.discard(id);
+				return text(`SSH access to host '${args.host}' is not enabled for this folder: the ssh-${args.host} server is off in the folder settings. Enable it, or push from the local workspace. Nothing was proposed or pushed.`, true);
+			}
 			if (api.wake !== undefined) {
 				const state = await api.readSignal(PushDecisionSignal, id, context);
 				if (state !== undefined && state.kind === "value") {

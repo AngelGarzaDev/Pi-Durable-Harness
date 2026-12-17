@@ -115,7 +115,7 @@ test("wiring: browser render() call is untouched and timed under the pdw.debug t
 	assert.ok(app.includes("renderViewEntries(applied.entries, msg.conversationId, applied.versions);"), "the pinned render-via-helper statement is byte-identical");
 	assert.equal(app.split("render(entries, conversationId, versions);").length - 1, 1, "renderViewEntries holds the single inner render call (Arch E2 strengthening)");
 	assert.ok(stateJs.includes("const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };"), "render aggregates in module vars (state.js)");
-	assert.ok(app.includes('localStorage.getItem("pdw.debug") === "1"'), "debug state is read from pdw.debug at startup");
+	assert.ok(app.includes('tryLocalGet("pdw.debug") === "1"'), "debug state is read from pdw.debug at startup");
 	assert.ok(app.includes('localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");'), "the toggle persists pdw.debug");
 	assert.ok(app.includes("render avg "), "the readout text reports the render average");
 });

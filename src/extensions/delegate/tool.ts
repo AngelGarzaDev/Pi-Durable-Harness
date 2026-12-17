@@ -11,7 +11,7 @@
 // Its file/shell tools run in the
 // runner via the same RemoteExecutionEnv as the parent, so no new credentials.
 import { AgentDoc, configure, defineExtension, defineSignal, defineTask, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
-import type { ConversationId, TaskRecord, TaskRuntime, Tx } from "@earendil-works/pi-durable";
+import type { ConversationId, Cursor, TaskRecord, TaskRuntime, Tx } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { bool, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
@@ -246,8 +246,7 @@ export async function requestDelegateCancel(apiLike: DelegateApiLike, context: C
 }
 
 async function findAnchor(api: DelegateApiLike, context: Context, runId: string | undefined, childRef: string | undefined): Promise<TaskRecord<JsonValue, JsonValue, JsonValue> | undefined> {
-	const records = await api.commit(async (tx) => (await tx.scanTasks({ kind: DELEGATE_ANCHOR_TASK, conversationId: api.conversationId, order: "descending" }, 100)).items, context);
-	return records.find((record) => {
+	const matches = (record: TaskRecord<JsonValue, JsonValue, JsonValue>) => {
 		const input = record.input as unknown as DelegateAnchorInput;
 		if (runId !== undefined && input.runId === runId) return true;
 		if (childRef === undefined) return false;
@@ -255,7 +254,23 @@ async function findAnchor(api: DelegateApiLike, context: Context, runId: string 
 		if (outcome?.conversationId !== undefined && String(outcome.conversationId) === childRef) return true;
 		const checkpoint = "checkpoint" in record.state ? (record.state.checkpoint as Partial<DelegateAnchorState>) : undefined;
 		return checkpoint?.phase === "wait" && String(checkpoint.childId) === childRef;
-	});
+	};
+	// Page past the first 100 newest anchors: a busy conversation can hold more background
+	// runs than one page, and wait/cancel must still find an older run (bounded at 10,000
+	// scanned records so a pathological registry cannot loop forever).
+	return api.commit(async (tx) => {
+		let cursor: Cursor | undefined;
+		let scanned = 0;
+		while (scanned < 10_000) {
+			const page = await tx.scanTasks({ kind: DELEGATE_ANCHOR_TASK, conversationId: api.conversationId, order: "descending" }, 100, cursor);
+			const hit = page.items.find(matches);
+			if (hit) return hit;
+			scanned += page.items.length;
+			if (!page.next || page.items.length === 0) break;
+			cursor = page.next;
+		}
+		return undefined;
+	}, context);
 }
 
 /**

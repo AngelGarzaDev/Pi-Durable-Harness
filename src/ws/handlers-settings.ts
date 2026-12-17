@@ -25,9 +25,11 @@ export const handleSettings: WsHandler<"settings.set"> = async (ctx, socket, msg
 	const next: ChatSettings = { provider, modelId: info.id, thinkingLevel: isThinkingLevel(msg.thinkingLevel) ? msg.thinkingLevel : "off", contextLimit: msg.contextLimit, maxTurns: msg.maxTurns, ...(msg.maxSubagents !== undefined ? { maxSubagents: msg.maxSubagents } : ctx.settings.maxSubagents !== undefined ? { maxSubagents: ctx.settings.maxSubagents } : {}) };
 	const problem = checkSettings(next, info);
 	if (problem) return sendResult(socket, false, { error: problem });
-	await socket.applyToAll(next);
+	// Persist first, then apply: a save failure changes nothing (no chat runs the unsaved settings, and
+	// ctx.settings stays in step with disk). A save throw propagates to the router's generic failure reply.
 	saveSettings(ctx.config.dataDir, next);
 	ctx.settings = next;
+	await socket.applyToAll(next);
 	socket.send(socket.settingsPayload());
 };
 
@@ -46,9 +48,14 @@ export const handleChatInstructions: WsHandler<"settings.chat-instructions"> = a
 	if (problem) return sendResult(socket, false, { error: problem });
 	const text = (msg.text as string).trim();
 	const key = String(socket.active.id);
+	// Persist a candidate map first; the live map is aliased in server.ts, so it is mutated in place only
+	// after the save succeeds (a save failure leaves the in-memory instructions matching disk).
+	const nextInstructions = { ...ctx.chatInstructions };
+	if (text) nextInstructions[key] = text;
+	else delete nextInstructions[key];
+	saveChatInstructions(ctx.config.dataDir, nextInstructions, ctx.backend);
 	if (text) ctx.chatInstructions[key] = text;
 	else delete ctx.chatInstructions[key];
-	saveChatInstructions(ctx.config.dataDir, ctx.chatInstructions, ctx.backend);
 	await socket.applyChat(socket.active, socket.active.id);
 	socket.send({ type: "chat-instructions", conversationId: socket.active.id, instructions: text });
 };

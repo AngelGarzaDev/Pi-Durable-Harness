@@ -12,14 +12,19 @@ export function makeRequestId() {
 	return typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : "req-" + ++appState.requestSeq;
 }
 export function sendMsg(obj) {
+	// A send on a closing/dead socket throws InvalidStateError; during reconnect churn that
+	// must not break the caller — the reconnect re-requests status on open anyway. readyState
+	// 1 is OPEN (avoid the WebSocket global so this stays importable outside a browser).
+	if (appState.ws?.readyState !== 1) return false;
 	const requestId = makeRequestId();
 	appState.ws.send(JSON.stringify({ ...obj, requestId }));
+	return true;
 }
 // Arch F PR3-5: promise-based requests for the opted-in panels (settings/secrets/
 // portal/mcp/folders/schedules/voice-keys). The requester owns its pending map and
 // settles from the same stamped replies; the global handler still routes every
 // reply and surfaces errors, so panel call sites only await completion here.
-export const wsRequester = createWsRequester((data) => appState.ws.send(data), makeRequestId);
+export const wsRequester = createWsRequester((data) => { if (appState.ws?.readyState !== 1) throw new Error("socket not open"); appState.ws.send(data); }, makeRequestId);
 
 /** @type {(e: MessageEvent) => void} */
 let onMessage = () => {}; // PR7-6 checkJs: socket frames carry the event

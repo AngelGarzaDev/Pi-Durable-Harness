@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "../lib/json-file.js";
+import { readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
 
 // Providers the chat can run on. Provider ids match pi-ai's provider ids.
 export const PROVIDER_IDS = ["anthropic", "openai", "meta"] as const;
@@ -104,13 +103,10 @@ export function compactionFor(s: ChatSettings, info: ModelInfo) {
 }
 
 // settings.json holds the global chat settings and, under "reviews", per-chat answer review settings (review.ts).
+// Corrupt or non-object file: readJsonObjectFile logs once, keeps a .bak-corrupt copy and returns {},
+// so saveSettings/saveGitRemote spreading this result cannot silently discard the other keys.
 export function readSettingsFile(dataDir: string): Record<string, unknown> {
-	try {
-		const raw = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as unknown;
-		return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-	} catch {
-		return {};
-	}
+	return readJsonObjectFile(join(dataDir, "settings.json"), "settings.json");
 }
 
 export function writeSettingsFile(dataDir: string, data: Record<string, unknown>): void {

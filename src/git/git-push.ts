@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { checkBranch, checkBundleHeads, tokenGitConfig, checkFastForward, EMPTY_TREE, MAX_LISTED_COMMITS, parseLog, parseNameStatus, PUSH_BRANCH, refFor, type CommitLine, type NameStatus } from "./git-policy.js";
 import { checkRemoteSource, type RemoteSource } from "../secrets/portal-bundle.js";
+import { writeJsonAtomic } from "../lib/json-file.js";
 import { normalizeRepoDirectory } from "../../shared/confine.js";
 import { RunnerClient } from "../lib/runner-client.js";
 
@@ -138,7 +139,7 @@ export class GitPushService {
 				commits,
 				files: parseNameStatus(files),
 			};
-			writeFileSync(join(this.dir, `${id}.json`), JSON.stringify(proposal));
+			writeJsonAtomic(join(this.dir, `${id}.json`), proposal);
 			return { ok: true, proposal };
 		} catch (error) {
 			return { ok: false, error: this.clean(error instanceof Error ? error.message : String(error)) };
@@ -158,9 +159,11 @@ export class GitPushService {
 	private async pushInner(id: string): Promise<PushOutcome> {
 		const file = join(this.dir, `${id}.json`);
 		if (!/^[0-9a-f-]{36}$/.test(id) || !existsSync(file)) return { ok: false, error: "This push is no longer pending." };
-		const proposal = JSON.parse(readFileSync(file, "utf8")) as Proposal;
-		const branch = proposal.branch ?? PUSH_BRANCH;
 		try {
+			// Inside the try: a truncated/corrupt proposal (crash mid-write before atomicity) fails
+			// cleanly here and the finally discard removes it instead of orphaning it.
+			const proposal = JSON.parse(readFileSync(file, "utf8")) as Proposal;
+			const branch = proposal.branch ?? PUSH_BRANCH;
 			// The push goes where the proposal was made for. If the remote setting changed since,
 			// refuse and make the caller propose again, rather than pushing to a different origin.
 			if (proposal.remoteUrl && proposal.remoteUrl !== this.remote()) return { ok: false, error: "The git remote changed since this push was proposed; propose it again." };
@@ -171,6 +174,7 @@ export class GitPushService {
 			await this.git(["push", "--quiet", "origin", `${proposal.tip}:${refFor(branch)}`], true);
 			return { ok: true, message: `Pushed ${proposal.commitCount} commit(s) to origin ${branch}.` };
 		} catch (error) {
+			if (error instanceof SyntaxError) return { ok: false, error: "This push proposal is corrupt; propose the push again." };
 			return { ok: false, error: this.clean(error instanceof Error ? error.message : String(error)) };
 		} finally {
 			await this.git(["update-ref", "-d", `refs/bundles/${id}`]).catch(() => undefined);

@@ -31,15 +31,20 @@ export const handleScheduleAdd: WsHandler<"schedule.add"> = async (ctx, socket, 
 	if (!conv) return sendResult(socket, false, { error: "Chat not found." });
 	const now = Date.now();
 	const rec = makeSchedule({ id: newScheduleId(now), title: typeof msg.title === "string" && msg.title.trim() ? msg.title.trim().slice(0, 80) : titleFrom(content), chatId, content, timing: msg.timing }, now);
+	// Persist the candidate list first: if the save throws, the record never enters the in-memory list
+	// (where the next successful save would otherwise write it despite the reported failure).
+	saveSchedules(ctx.config.dataDir, [...ctx.schedules, rec]);
 	ctx.schedules.push(rec);
-	saveSchedules(ctx.config.dataDir, ctx.schedules);
 	socket.broadcastSchedules();
 	sendResult(socket, true);
 };
 
 export const handleScheduleDelete: WsHandler<"schedule.delete"> = async (ctx, socket, msg) => {
-	ctx.schedules = ctx.schedules.filter((r) => r.id !== msg.id);
-	saveSchedules(ctx.config.dataDir, ctx.schedules);
+	// Persist first: on a save failure the record stays in memory (a mutated-then-unsaved delete would
+	// resurrect the schedule on restart while this process reports it gone).
+	const nextSchedules = ctx.schedules.filter((r) => r.id !== msg.id);
+	saveSchedules(ctx.config.dataDir, nextSchedules);
+	ctx.schedules = nextSchedules;
 	socket.broadcastSchedules();
 	sendResult(socket, true);
 };
@@ -47,10 +52,20 @@ export const handleScheduleDelete: WsHandler<"schedule.delete"> = async (ctx, so
 export const handleScheduleToggle: WsHandler<"schedule.toggle"> = async (ctx, socket, msg) => {
 	const rec = ctx.schedules.find((r) => r.id === msg.id);
 	if (!rec) return sendResult(socket, false, { error: "Schedule not found." });
+	const wasPaused = rec.paused;
+	const previousNextRunAt = rec.nextRunAt;
 	rec.paused = !rec.paused;
 	// Resuming skips stale occurrences: the next run is the first one after now.
 	if (!rec.paused) rec.nextRunAt = nextRunAfter(rec.timing, rec.createdAt, Date.now());
-	saveSchedules(ctx.config.dataDir, ctx.schedules);
+	// The record is the in-memory source, so a failed save rolls the mutation back (no divergence
+	// between what this process shows and what a restart would load); the throw reaches the router.
+	try {
+		saveSchedules(ctx.config.dataDir, ctx.schedules);
+	} catch (error) {
+		rec.paused = wasPaused;
+		rec.nextRunAt = previousNextRunAt;
+		throw error;
+	}
 	socket.broadcastSchedules();
 	sendResult(socket, true);
 };
@@ -58,9 +73,26 @@ export const handleScheduleToggle: WsHandler<"schedule.toggle"> = async (ctx, so
 export const handleScheduleRun: WsHandler<"schedule.run"> = async (ctx, socket, msg) => {
 	const rec = ctx.schedules.find((r) => r.id === msg.id);
 	if (!rec) return sendResult(socket, false, { error: "Schedule not found." });
-	rec.lastOutcome = await socket.submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
+	// Durable intent first: lastRunAt is persisted BEFORE the prompt submits, so a crash between submit
+	// and the outcome save cannot silently re-run. If that save fails, nothing submits (the throw reaches
+	// the router's generic failure reply) and lastRunAt rolls back in memory. The submit itself is
+	// irreversible, so a failed outcome save afterwards still replies success (the run happened) and
+	// logs loudly instead of pretending otherwise.
+	const previousLastRunAt = rec.lastRunAt;
 	rec.lastRunAt = Date.now();
-	saveSchedules(ctx.config.dataDir, ctx.schedules);
+	try {
+		saveSchedules(ctx.config.dataDir, ctx.schedules);
+	} catch (error) {
+		if (previousLastRunAt === undefined) delete rec.lastRunAt;
+		else rec.lastRunAt = previousLastRunAt;
+		throw error;
+	}
+	rec.lastOutcome = await socket.submitSchedulePrompt(rec, `sched-${rec.id}-run-${Date.now()}`);
+	try {
+		saveSchedules(ctx.config.dataDir, ctx.schedules);
+	} catch (error) {
+		console.error(`schedule run: could not persist outcome for ${rec.id} after submitting:`, error);
+	}
 	socket.broadcastSchedules();
 	sendResult(socket, true);
 };

@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
-import { writeJsonAtomic } from "../lib/json-file.js";
+import { backupCorruptOnce, readJsonFile, writeJsonAtomic } from "../lib/json-file.js";
 import { backupOnce } from "../lib/phase3-backup.js";
 import { ANTHROPIC_SECRET_NAME, META_SECRET_NAME, OPENAI_SECRET_NAME, type SecretStore } from "./secret-store.js";
 
@@ -21,9 +21,30 @@ export class FileCredentialStore implements CredentialStore {
 	private chains = new Map<string, Promise<unknown>>();
 
 	constructor(readonly path: string) {
-		if (existsSync(path)) {
-			const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, Credential>;
-			for (const [id, cred] of Object.entries(raw)) this.map.set(id, cred);
+		// A corrupt credentials.json must not crash-loop startup (the harness builds this store on
+		// every boot): start empty, log, and keep a .bak-corrupt copy so the next save cannot
+		// silently destroy the unreadable original. Malformed entries are dropped, never kept:
+		// a null entry would otherwise throw in list() on c.type.
+		const result = readJsonFile(path);
+		if (result.status === "ok") {
+			if (!result.value || typeof result.value !== "object" || Array.isArray(result.value)) {
+				const backedUp = backupCorruptOnce(path);
+				console.error(`credentials.json does not contain an object; starting with an empty credential store${backedUp ? ` (copy kept at ${path}.bak-corrupt)` : ""}.`);
+				return;
+			}
+			const dropped: string[] = [];
+			for (const [id, cred] of Object.entries(result.value as Record<string, unknown>)) {
+				if (cred && typeof cred === "object" && !Array.isArray(cred) && typeof (cred as { type?: unknown }).type === "string") this.map.set(id, cred as Credential);
+				else dropped.push(id);
+			}
+			if (dropped.length > 0) {
+				const backedUp = backupCorruptOnce(path);
+				console.error(`credentials.json: dropped ${dropped.length} malformed ${dropped.length === 1 ? "entry" : "entries"} (${dropped.join(", ")}); starting without ${dropped.length === 1 ? "it" : "them"}${backedUp ? ` (copy kept at ${path}.bak-corrupt)` : ""}.`);
+			}
+		} else if (result.status === "corrupt") {
+			if (!(result.error instanceof SyntaxError)) throw result.error;
+			const backedUp = backupCorruptOnce(path);
+			console.error(`credentials.json is corrupt; starting with an empty credential store${backedUp ? ` (copy kept at ${path}.bak-corrupt)` : ""}:`, result.error);
 		}
 	}
 

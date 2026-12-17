@@ -350,3 +350,17 @@ test("directory: combined with a remote source is refused with remoteBundle NOT 
 	if (!proposed.ok) assert.match(proposed.error, /directory cannot be used with a remote/);
 	assert.equal(called, false, "no bundle was requested");
 });
+
+test("push: a corrupt proposal file fails cleanly (no throw) and is discarded", async () => {
+	const s = setup();
+	const svc = service(s.dataDir, s.origin, bundleFetch(s.work));
+	const id = "123e4567-e89b-42d3-a456-426614174000";
+	const pushes = join(s.dataDir, "pushes");
+	mkdirSync(pushes, { recursive: true });
+	const file = join(pushes, `${id}.json`);
+	writeFileSync(file, "{ trunc");
+	const outcome = await svc.push(id);
+	assert.equal(outcome.ok, false);
+	if (!outcome.ok) assert.match(outcome.error, /corrupt; propose the push again/);
+	assert.equal(existsSync(file), false, "corrupt proposal discarded, not orphaned");
+});

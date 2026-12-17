@@ -228,6 +228,20 @@ test("P1c valve: acp_retrieve results are exempt from emergency truncation (revi
 	assert.ok(out[1].content[0].text.includes("Emergency truncation"), "next oldest candidate elided instead");
 });
 
+test("P1c valve: a tool-call message is never elided (its result would be orphaned)", () => {
+	const callEntry = { id: 1, conversationId: 1, kind: "pi.assistant", model: [{ role: "assistant", content: [{ type: "toolCall", id: "t1", name: "write", arguments: { content: "x".repeat(6000) } }], timestamp: 0 }] } as unknown as EntryRecord;
+	const resultEntry = { id: 2, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName: "write", content: [{ type: "text", text: "done" }], timestamp: 0 }] } as unknown as EntryRecord;
+	const rest = Array.from({ length: 9 }, (_, i) => msg(i + 3, "pi.user", "user", `${i}:` + "y".repeat(6000)));
+	const entries = [callEntry, resultEntry, ...rest];
+	const messages = entries.map(cloneMsg);
+	const limit = estimateTokens(messages) - 100;
+	const out: any[] = emergencyTruncate(messages, entries, limit) as any[];
+	assert.equal(out[0].content[0].type, "toolCall", "tool-call block survives the valve");
+	assert.equal(out[0].content[0].arguments.content.length, 6000, "call arguments untouched");
+	assert.equal(out[1].content[0].text, "done", "paired tool result untouched");
+	assert.ok(out[2].content[0].text.includes("Emergency truncation"), "next oldest text candidate elided instead");
+});
+
 test("P0b: the extension installs a standing billion-context section", async () => {
 	const ext = billionContextExtension() as any;
 	assert.equal(ext.sections.length, 1);

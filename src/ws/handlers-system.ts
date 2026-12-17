@@ -78,7 +78,20 @@ export const handleAudioUrl: WsHandler<"audio.url"> = async (ctx, socket, msg) =
 		checkedEmotion = checked.emotion;
 	}
 	saveAudioUrls(ctx.config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion);
-	ctx.voice = makeVoice(ctx.config);
+	// The URLs are saved; rebuilding the client or writing the audit line must not flip the reply to a
+	// failure for an already-saved change, so both are best-effort (logged; the old client is kept on failure).
+	try {
+		ctx.voice = makeVoice(ctx.config);
+	} catch (error) {
+		console.error("voice client rebuild failed after saving audio URLs:", error);
+	}
+	// Audited like a provider-key change (same entry shape as auth.set/clear above): redirecting the voice
+	// servers is a trust change, so it leaves a line in the secret audit log.
+	try {
+		auditSecret(ctx.config.dataDir, { action: "set", name: "audio-url", outcome: "ok" });
+	} catch (error) {
+		console.error("secret audit failed:", error);
+	}
 	socket.send(socket.settingsPayload());
 	socket.send(socket.voiceMessage());
 };

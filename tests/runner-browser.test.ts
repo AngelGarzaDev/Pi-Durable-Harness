@@ -18,7 +18,7 @@ import {
 	sessionForConversation,
 	type LookupFn,
 } from "../runner/browser.ts";
-import { browserViaService } from "../runner/browser-client.ts";
+import { browserViaService, planBrowserArgs } from "../runner/browser-client.ts";
 
 const publicLookup: LookupFn = async () => [{ address: "93.184.216.34" }];
 const privateLookup: LookupFn = async () => [{ address: "192.168.1.10" }];
@@ -287,4 +287,13 @@ test("browserViaService: traversal artifact is skipped and missing token is a cl
 	const noTok = await browserViaService({ args: ["snapshot"], conversationId: "5", baseHost: base, browserUrl: "http://browser:7000", browserToken: "" });
 	assert.match(noTok.output, /browser_token/);
 	rmSync(dir, { recursive: true, force: true });
+});
+
+test("bug hunt: planBrowserArgs refuses relative paths escaping the work dir, allows plain relatives and URLs", () => {
+	const read = () => Buffer.from("x");
+	assert.match(planBrowserArgs(["screenshot", "../escape.png"], read, "/base").error ?? "", /must not escape the work directory/, "leading .. refused");
+	assert.match(planBrowserArgs(["screenshot", "sub/../../escape.png"], read, "/base").error ?? "", /must not escape the work directory/, "interior .. refused");
+	assert.match(planBrowserArgs(["pdf", "--output=../escape.pdf"], read, "/base").error ?? "", /must not escape the work directory/, "--flag=value .. refused");
+	assert.deepEqual(planBrowserArgs(["screenshot", "shot.png"], read, "/base"), { args: ["screenshot", "shot.png"], files: [] }, "a plain relative path stays allowed");
+	assert.deepEqual(planBrowserArgs(["download", "https://example.com/../f.zip", "f.zip"], read, "/base").args, ["download", "https://example.com/../f.zip", "f.zip"], "a .. inside an http(s) URL is not a filesystem escape");
 });

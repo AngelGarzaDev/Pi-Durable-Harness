@@ -938,8 +938,14 @@ async function applyFolder(folder: string) {
 async function applyToAll(next: ChatSettings) {
 	const records = await allConversations();
 	for (const r of records) {
-		const conv = await harness.conversation(r.id, context);
-		if (conv) await applyChat(conv, r.id, next);
+		// Settings are already persisted before this runs, so one chat failing to apply must not flip the
+		// settings reply to a failure: log it and keep applying to the rest.
+		try {
+			const conv = await harness.conversation(r.id, context);
+			if (conv) await applyChat(conv, r.id, next);
+		} catch (error) {
+			console.error(`applying settings to chat ${r.id} failed:`, error);
+		}
 	}
 }
 

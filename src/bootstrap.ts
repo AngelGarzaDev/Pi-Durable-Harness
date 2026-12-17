@@ -153,10 +153,20 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 		const folders = foldersToMigrate(legacy, (id) => chatFolders[String(id)] ?? defaultFolderFor(id));
 		if (folders.length > 0) {
 			for (const folder of folders) workspaceConfigs[folder] = { ...workspaceConfigs[folder], pushWithoutAsking: true };
-			saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-			saveAllowances(config.dataDir, {});
-			recordMigrationRun(config.dataDir, "push-allow-legacy");
-			console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
+			let saved = true;
+			try {
+				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+			} catch (error) {
+				// Corrupt workspace-config.json: keep the legacy file (the harness still ORs legacy
+				// entries) and retry the migration on a later startup once the file is repaired.
+				saved = false;
+				console.error("push-allow migration: folder settings not saved (legacy allowances kept):", error);
+			}
+			if (saved) {
+				saveAllowances(config.dataDir, {});
+				recordMigrationRun(config.dataDir, "push-allow-legacy");
+				console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
+			}
 		}
 	}
 	// Delegate child -> {role,parentId} for the child-chat banner (Card 4E). Loaded before openHarness

@@ -2,7 +2,7 @@
 // judge verdict parsing (fail-closed), continuation text, and the shared continue budget counting.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { assessEvidence, buildJudgePrompt, continuationText, latestTurnLimitCheck, parseJudgeVerdict, TURN_LIMIT_CHECK_KIND } from "../src/agent/turn-limit.ts";
+import { assessEvidence, buildJudgePrompt, collectTurnLimitSegment, continuationText, latestTurnLimitCheck, parseJudgeVerdict, TURN_LIMIT_CHECK_KIND } from "../src/agent/turn-limit.ts";
 import { countContinues, KEEP_GOING_TEXT, TURN_LIMIT_MARK } from "../src/agent/keep-going.ts";
 
 const call = (name: string, args: unknown): any => ({ role: "assistant", content: [{ type: "toolCall", id: "c1", name, arguments: args }] });
@@ -85,4 +85,24 @@ test("buildJudgePrompt names the verdicts, the request, the evidence, and trunca
 	assert.match(prompt, /Migrate the database/);
 	assert.match(prompt, /1 tool calls, 1 results \(0 errors\)/);
 	assert.equal(prompt.includes("x".repeat(200)), false);
+});
+
+test("bug hunt: collectTurnLimitSegment pages past the first 1000 entries to the request boundary", async () => {
+	const userMsg = (id: string, text: string): any => ({ id, kind: "pi.user", model: [{ role: "user", content: text }] });
+	const entries: any[] = [];
+	for (let i = 0; i < 1200; i++) entries.push({ id: "m" + i, kind: "pi.message", model: [{ role: "assistant", content: "step " + i }] });
+	entries.push(userMsg("cont", TURN_LIMIT_MARK + " Continue the task."));
+	entries.push(userMsg("req-1", "do the real task"));
+	entries.push(userMsg("old", "an older request that must be excluded"));
+	const fetchPage = async (cursor: any) => {
+		const off = cursor?.offset ?? 0;
+		const items = entries.slice(off, off + 200);
+		return off + 200 < entries.length ? { items, next: { offset: off + 200 } } : { items };
+	};
+	const segment = await collectTurnLimitSegment(fetchPage as never);
+	assert.equal(segment.requestText, "do the real task", "the boundary beyond the old single 1000-entry page is found");
+	assert.equal(segment.boundaryId, "req-1");
+	assert.equal(segment.messages.length, 1202, "segment holds the boundary message and everything newer, nothing older");
+	assert.deepEqual(segment.userTextsNewestFirst, [TURN_LIMIT_MARK + " Continue the task.", "do the real task"]);
+	assert.equal(countContinues(segment.userTextsNewestFirst), 1);
 });

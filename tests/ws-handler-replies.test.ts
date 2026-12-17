@@ -1,0 +1,683 @@
+// BH1-narrow2 (2026-12-17): reply/effect mismatch pins for the src/ws handlers, exercised
+// with fake ctx/session objects (no server boot), per the tests/ws-router.test.ts pattern.
+// Wire truth these pins encode: public/ws-request.js settle() deletes the pending entry on
+// the FIRST stamped reply, so a handler must send exactly one reply that matches what it
+// actually did; public/api.js sendMsg is send-only, so a failure reply followed by a submit
+// reads as "failed" for a delivered message. Save failures are forced by making the target
+// JSON path a directory (the atomic write then throws on rename) or by a throwing fake backend.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AppContext } from "../src/app-context.ts";
+import { handleSubmit } from "../src/ws/handlers-chat.ts";
+import { handlePortalHostAdd, handlePortalHostRemove, handlePortalTest, handleSecretsRemove, handleSecretsSet } from "../src/ws/handlers-secrets.ts";
+import { handleChatInstructions, handleSettings } from "../src/ws/handlers-settings.ts";
+import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
+import { handleAudioUrl } from "../src/ws/handlers-system.ts";
+import type { WsSession } from "../src/ws/session.ts";
+import type { ServerMessage } from "../shared/protocol.ts";
+
+function tempDir(prefix: string): string {
+	return mkdtempSync(join(tmpdir(), prefix));
+}
+
+/** Captures console.error lines until restore() (publicError and loud logs go there). */
+function captureConsoleError(): { lines: string[]; restore: () => void } {
+	const lines: string[] = [];
+	const original = console.error;
+	console.error = (...args: unknown[]) => lines.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "));
+	return { lines, restore: () => { console.error = original; } };
+}
+
+const refusal = (what: string): ServerMessage => ({ type: "result", ok: false, reauth: true, error: `Enter the app token again to ${what}.` });
+
+const portalPayload = (): ServerMessage => ({
+	type: "portal",
+	configured: true,
+	reauthed: true,
+	keyPresent: true,
+	fingerprint: "fp-1",
+	publicKey: "ssh-ed25519 AAAA",
+	hosts: [{ name: "h1", user: "u", host: "example.com", port: 22, fingerprint: "fp-1" }],
+	connected: true,
+});
+
+const auditLines = (dataDir: string): Record<string, unknown>[] =>
+	readFileSync(join(dataDir, "secrets-audit.log"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+
+// --- Bug 1: chat.submit reports failure then submits anyway -----------------------------
+
+test("ws-replies chat.submit: an AGENTS.md refresh error replies failure and does NOT submit", async () => {
+	const sent: ServerMessage[] = [];
+	let submitCalls = 0;
+	let applyCalls = 0;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-submit-") },
+		folderRules: { refresh: async () => ({ changed: false, error: "runner unavailable" }) },
+		explicitStops: { clear: () => assert.fail("a refused submit must not clear the stop marker") },
+		watchTurnLimit: () => assert.fail("a refused submit must not reach watchTurnLimit"),
+		titles: { "7": "My chat" },
+	} as unknown as AppContext;
+	const socket = {
+		active: {
+			id: 7,
+			submit: async () => {
+				submitCalls++;
+				return 1;
+			},
+		},
+		folderOf: () => "work",
+		applyChat: async () => {
+			applyCalls++;
+		},
+		chatList: async () => assert.fail("a refused submit must not send the chat list"),
+		stampActivity: () => assert.fail("a refused submit must not stamp activity"),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleSubmit(ctx, socket, { type: "chat.submit", content: "hello" });
+	assert.equal(submitCalls, 0, "the message is not submitted after the refresh error (clean retry, no duplicate)");
+	assert.equal(applyCalls, 0, "a failed refresh reports changed:false and applies nothing");
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "runner unavailable" }], "exactly one failure reply, matching the not-sent effect");
+});
+
+test("ws-replies chat.submit: a clean refresh still submits and sends the chat list", async () => {
+	const sent: ServerMessage[] = [];
+	let submitCalls = 0;
+	let applyCalls = 0;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-submit-ok-") },
+		folderRules: { refresh: async () => ({ changed: true }) },
+		explicitStops: { clear: () => {} },
+		watchTurnLimit: () => {},
+		titles: { "7": "My chat" },
+	} as unknown as AppContext;
+	const socket = {
+		active: {
+			id: 7,
+			submit: async () => {
+				submitCalls++;
+				return 1;
+			},
+		},
+		folderOf: () => "work",
+		applyChat: async () => {
+			applyCalls++;
+		},
+		chatList: async () => ({ type: "chats", chats: [], granted: [], pinned: [], mainId: 7, attention: {} }),
+		stampActivity: () => {},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleSubmit(ctx, socket, { type: "chat.submit", content: "hello" });
+	assert.equal(submitCalls, 1, "the message is submitted once");
+	assert.equal(applyCalls, 1, "changed rules are applied before submitting");
+	assert.equal(sent.length, 1, "exactly one reply");
+	assert.equal(sent[0].type, "chats", "the success reply is the chat list");
+});
+
+// --- Bug 2: portal host add/remove sends failure reply then success payload ------------
+
+test("ws-replies portal.host-add: a live-register warning rides the single portal reply, not a failure result", async () => {
+	const sent: ServerMessage[] = [];
+	const audits: Record<string, unknown>[] = [];
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-add-") },
+		portalStore: {
+			addHost: async () => ({ name: "h1", user: "u", host: "example.com", port: 22, fingerprint: "fp-1", warning: "register failed" }),
+		},
+		mcp: { refreshHosts: async () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: (_dataDir: string, entry: Record<string, unknown>) => audits.push(entry),
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalHostAdd(ctx, socket, { type: "portal.host-add", scanId: "s1", name: "h1", user: "u", confirmFingerprint: "fp-1" });
+	assert.equal(sent.length, 1, "exactly one reply is sent (the client settles on the first)");
+	assert.equal(sent[0].type, "portal", "the one reply is the success payload reflecting the saved host");
+	assert.match((sent[0] as { error?: string }).error ?? "", /Host "h1" saved, but the live portal did not register it: register failed\. It will be used after the portal restarts\./, "the warning text is carried on the portal payload");
+	assert.equal(audits.length, 1, "the host-add audit still runs");
+	assert.equal(audits[0].action, "host-add");
+});
+
+test("ws-replies portal.host-remove: a live-unregister warning rides the single portal reply", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-remove-") },
+		portalStore: { removeHost: async () => ({ warning: "unregister failed" }) },
+		mcp: { refreshHosts: async () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: () => {},
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalHostRemove(ctx, socket, { type: "portal.host-remove", name: "h1" });
+	assert.equal(sent.length, 1, "exactly one reply is sent");
+	assert.equal(sent[0].type, "portal", "the one reply is the success payload reflecting the removal");
+	assert.match((sent[0] as { error?: string }).error ?? "", /Host removed, but the live portal did not unregister it: unregister failed\. It stops after the portal restarts\./);
+});
+
+test("ws-replies portal.host-add: a refreshHosts failure after the save still answers with the one portal reply", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-refresh-") },
+		portalStore: {
+			addHost: async () => ({ name: "h1", user: "u", host: "example.com", port: 22, fingerprint: "fp-1" }),
+		},
+		mcp: {
+			refreshHosts: async () => {
+				throw new Error("ENOENT: cannot open '/data/mcp.json'");
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: () => {},
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalHostAdd(ctx, socket, { type: "portal.host-add", scanId: "s1", name: "h1", user: "u", confirmFingerprint: "fp-1" });
+	assert.equal(sent.length, 1, "exactly one reply is sent even when the live refresh fails");
+	assert.equal(sent[0].type, "portal", "the host was saved, so the reply is the success payload");
+	const text = (sent[0] as { error?: string }).error ?? "";
+	assert.match(text, /did not refresh/, "the refresh failure is reported as a warning on the success reply");
+	assert.doesNotMatch(text, /\/data\/mcp\.json/, "no raw filesystem path leaks to the browser");
+});
+
+test("ws-replies portal.host-add: a clean add sends the portal payload unchanged", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-clean-") },
+		portalStore: {
+			addHost: async () => ({ name: "h1", user: "u", host: "example.com", port: 22, fingerprint: "fp-1" }),
+		},
+		mcp: { refreshHosts: async () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: () => {},
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalHostAdd(ctx, socket, { type: "portal.host-add", scanId: "s1", name: "h1", user: "u", confirmFingerprint: "fp-1" });
+	assert.deepEqual(sent, [portalPayload()], "the success payload shape is unchanged when there is no warning");
+});
+
+test("ws-replies portal.host-add: an audit failure after the save does not flip the saved host to a failure reply", async () => {
+	const sent: ServerMessage[] = [];
+	let savedHost = false;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-audit-") },
+		portalStore: {
+			addHost: async () => {
+				savedHost = true;
+				return { name: "h1", user: "u", host: "example.com", port: 22, fingerprint: "fp-1" };
+			},
+		},
+		mcp: { refreshHosts: async () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: () => {
+			throw new Error("disk full");
+		},
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalHostAdd(ctx, socket, { type: "portal.host-add", scanId: "s1", name: "h1", user: "u", confirmFingerprint: "fp-1" });
+	assert.equal(savedHost, true, "the host was saved before the audit ran");
+	assert.equal(sent.length, 1, "exactly one reply is sent");
+	assert.equal(sent[0].type, "portal", "an audit-append failure does not turn a saved host into a failure reply");
+});
+
+// --- Bug 4: portal.test lacks the reauth guard -------------------------------------------
+
+test("ws-replies portal.test: without re-authentication it refuses exactly like portal.scan and never tests", async () => {
+	const sent: ServerMessage[] = [];
+	let testCalls = 0;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-test-") },
+		portalStore: {
+			test: async () => {
+				testCalls++;
+				return "ok";
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => false,
+		refusal,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalTest(ctx, socket, { type: "portal.test", name: "h1" });
+	assert.equal(testCalls, 0, "the SSH test is not run without re-authentication");
+	assert.deepEqual(sent, [{ type: "result", ok: false, reauth: true, error: "Enter the app token again to test a host connection." }], "the refusal mirrors portal.scan with test wording");
+});
+
+test("ws-replies portal.test: re-authenticated, it runs the test and replies portal-test", async () => {
+	const sent: ServerMessage[] = [];
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-test-ok-") },
+		portalStore: { test: async () => "pi-durable-web-ok" },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalTest(ctx, socket, { type: "portal.test", name: "h1" });
+	assert.deepEqual(sent, [{ type: "portal-test", name: "h1", ok: true, output: "pi-durable-web-ok" }]);
+});
+
+// --- Bug 5: secret-set audit failure flips the reply after the save ----------------------
+
+function secretSocket(sent: ServerMessage[], reauthed: boolean): WsSession {
+	return {
+		reauthed: () => reauthed,
+		secretsReply: () => ({ type: "secrets", available: true, names: [{ name: "my_secret", updatedAt: "t" }], reauthed: true, reauthLeftMs: 1, folders: [], grants: {} }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+}
+
+test("ws-replies secrets.set: an audit failure after the save does not flip the reply to failure", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-secret-audit-");
+	mkdirSync(join(dataDir, "secrets-audit.log")); // appending to a directory throws: the audit always fails
+	let setCalls = 0;
+	const ctx = {
+		config: { dataDir },
+		secretStore: {
+			set: () => {
+				setCalls++;
+			},
+			remove: () => true,
+			list: () => [],
+		},
+	} as unknown as AppContext;
+	const captured = captureConsoleError();
+	try {
+		await handleSecretsSet(ctx, secretSocket(sent, true), { type: "secrets.set", name: "my_secret", value: "v1" });
+	} finally {
+		captured.restore();
+	}
+	assert.equal(setCalls, 1, "the secret was saved");
+	assert.deepEqual(sent, [{ type: "secrets", available: true, names: [{ name: "my_secret", updatedAt: "t" }], reauthed: true, reauthLeftMs: 1, folders: [], grants: {} }], "the reply is the success payload for the saved secret");
+	assert.ok(captured.lines.some((l) => /audit/i.test(l)), "the audit failure is logged loudly, not silently dropped");
+});
+
+test("ws-replies secrets.set: a validation problem keeps its verbatim message and never reaches the store", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-secret-validation-");
+	let setCalls = 0;
+	const ctx = {
+		config: { dataDir },
+		secretStore: {
+			set: () => {
+				setCalls++;
+			},
+			remove: () => true,
+			list: () => [],
+		},
+	} as unknown as AppContext;
+	await handleSecretsSet(ctx, secretSocket(sent, true), { type: "secrets.set", name: "my_secret", value: "" });
+	assert.equal(setCalls, 0, "an invalid value is refused before the store is touched");
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Enter a value." }], "the checkSecret message is shown verbatim");
+	const lines = auditLines(dataDir);
+	assert.equal(lines[lines.length - 1].outcome, "refused", "the refusal is audited");
+	assert.equal(lines[lines.length - 1].detail, "Enter a value.");
+});
+
+test("ws-replies secrets.set: an unexpected store error gets the generic ref reply, not the raw fs message", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-secret-fs-");
+	const ctx = {
+		config: { dataDir },
+		secretStore: {
+			set: () => {
+				throw new Error("ENOENT: no such file or directory, open '/data/secrets.json'");
+			},
+			remove: () => true,
+			list: () => [],
+		},
+	} as unknown as AppContext;
+	const captured = captureConsoleError();
+	try {
+		await handleSecretsSet(ctx, secretSocket(sent, true), { type: "secrets.set", name: "my_secret", value: "v1" });
+	} finally {
+		captured.restore();
+	}
+	assert.equal(sent.length, 1, "exactly one reply");
+	assert.equal(sent[0].type, "result");
+	assert.equal(sent[0].ok, false);
+	assert.match((sent[0] as { error?: string }).error ?? "", /^Something went wrong \(ref [^)]+\)\.$/, "the browser sees the generic public-error ref");
+	assert.doesNotMatch((sent[0] as { error?: string }).error ?? "", /secrets\.json/, "no filesystem path leaks to the browser");
+	const lines = auditLines(dataDir);
+	assert.equal(lines[lines.length - 1].outcome, "refused", "the failure is still audited (best-effort audit must not break the reply)");
+});
+
+test("ws-replies secrets.remove: the not-re-authenticated refusal is sendable even when its audit throws", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-secret-refused-");
+	mkdirSync(join(dataDir, "secrets-audit.log"));
+	let removeCalls = 0;
+	const ctx = {
+		config: { dataDir },
+		secretStore: {
+			set: () => assert.fail("a refused remove must not set"),
+			remove: () => {
+				removeCalls++;
+				return true;
+			},
+			list: () => [],
+		},
+	} as unknown as AppContext;
+	const captured = captureConsoleError();
+	try {
+		await handleSecretsRemove(ctx, secretSocket(sent, false), { type: "secrets.remove", name: "my_secret" });
+	} finally {
+		captured.restore();
+	}
+	assert.equal(removeCalls, 0, "nothing is removed without re-authentication");
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Enter the app token again to change secrets." }], "the refusal reply is sent despite the failing audit");
+	assert.ok(captured.lines.some((l) => /audit/i.test(l)), "the audit failure is logged");
+});
+
+test("ws-replies secrets.set: a clean save audits ok and replies with the secrets payload", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-secret-ok-");
+	const ctx = {
+		config: { dataDir },
+		secretStore: { set: () => {}, remove: () => true, list: () => [] },
+	} as unknown as AppContext;
+	await handleSecretsSet(ctx, secretSocket(sent, true), { type: "secrets.set", name: "my_secret", value: "v1" });
+	assert.equal(sent[0].type, "secrets");
+	const lines = auditLines(dataDir);
+	assert.deepEqual(lines.map(({ action, name, outcome }) => ({ action, name, outcome })), [{ action: "set", name: "my_secret", outcome: "ok" }]);
+});
+
+// --- Bug 3: mutate-before-persist (settings) --------------------------------------------
+
+test("ws-replies settings.set: a save failure applies nothing and leaves ctx.settings untouched", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-settings-save-");
+	mkdirSync(join(dataDir, "settings.json")); // the atomic save throws on rename onto a directory
+	let applyCalls = 0;
+	const old = { provider: "anthropic", modelId: "old-model", thinkingLevel: "off", contextLimit: 50000, maxTurns: 10 };
+	const ctx = {
+		config: { dataDir },
+		models: { getModel: (_provider: string, id: string) => ({ id, name: "Model One", contextWindow: 200000 }) },
+		settings: { ...old },
+	} as unknown as AppContext;
+	const socket = {
+		providerOfMsg: (v: unknown) => (typeof v === "string" ? v : undefined),
+		applyToAll: async () => {
+			applyCalls++;
+		},
+		settingsPayload: () => ({ type: "settings", settings: {}, models: {}, contextWindow: 1, gitRemoteUrl: "", ttsUrl: "", sttUrl: "", ttsEmotion: "", version: "t", gitSha: "t" }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await assert.rejects(
+			handleSettings(ctx, socket, { type: "settings.set", provider: "anthropic", modelId: "m1", thinkingLevel: "off", contextLimit: 100000, maxTurns: 50 }),
+			"the save error propagates to the router, which answers with the generic failure",
+		);
+	} finally {
+		captured.restore();
+	}
+	assert.equal(applyCalls, 0, "no chat has the unsaved settings applied");
+	assert.deepEqual(ctx.settings, old, "ctx.settings is unchanged");
+	assert.deepEqual(sent, [], "no success payload is sent");
+});
+
+test("ws-replies settings.set: persist happens before apply (the file already holds the new settings during applyToAll)", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-settings-order-");
+	const seenDuringApply: unknown[] = [];
+	const ctx = {
+		config: { dataDir },
+		models: { getModel: (_provider: string, id: string) => ({ id, name: "Model One", contextWindow: 200000 }) },
+		settings: { provider: "anthropic", modelId: "old-model", thinkingLevel: "off", contextLimit: 50000, maxTurns: 10 },
+	} as unknown as AppContext;
+	const socket = {
+		providerOfMsg: (v: unknown) => (typeof v === "string" ? v : undefined),
+		applyToAll: async () => {
+			seenDuringApply.push(JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")).modelId);
+		},
+		settingsPayload: () => ({ type: "settings", settings: {}, models: {}, contextWindow: 1, gitRemoteUrl: "", ttsUrl: "", sttUrl: "", ttsEmotion: "", version: "t", gitSha: "t" }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleSettings(ctx, socket, { type: "settings.set", provider: "anthropic", modelId: "m1", thinkingLevel: "off", contextLimit: 100000, maxTurns: 50 });
+	assert.deepEqual(seenDuringApply, ["m1"], "settings.json already holds the new model when chats are applied");
+	assert.equal(ctx.settings.modelId, "m1");
+	assert.equal(sent.length, 1, "the settings payload is sent once");
+});
+
+test("ws-replies settings.chat-instructions: a save failure leaves the live map untouched and applies nothing", async () => {
+	const sent: ServerMessage[] = [];
+	let applyCalls = 0;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-instructions-save-") },
+		backend: {
+			loadKind: () => new Map(),
+			replaceKind: () => {
+				throw new Error("chat db unavailable");
+			},
+		},
+		chatInstructions: { "7": "old text" },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		applyChat: async () => {
+			applyCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await assert.rejects(handleChatInstructions(ctx, socket, { type: "settings.chat-instructions", text: "new text" }));
+	assert.deepEqual(ctx.chatInstructions, { "7": "old text" }, "the in-memory map is not mutated when the save fails");
+	assert.equal(applyCalls, 0, "the chat is not re-applied with unsaved instructions");
+	assert.deepEqual(sent, [], "no success reply is sent");
+});
+
+test("ws-replies settings.chat-instructions: a good save updates the map, applies, and replies", async () => {
+	const sent: ServerMessage[] = [];
+	const savedKinds: [string, Map<string, string>][] = [];
+	let applyCalls = 0;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-instructions-ok-") },
+		backend: {
+			loadKind: () => new Map(),
+			replaceKind: (kind: string, map: Map<string, string>) => savedKinds.push([kind, map]),
+		},
+		chatInstructions: { "7": "old text" },
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		applyChat: async () => {
+			applyCalls++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleChatInstructions(ctx, socket, { type: "settings.chat-instructions", text: "new text" });
+	assert.deepEqual(ctx.chatInstructions, { "7": "new text" });
+	assert.deepEqual(savedKinds, [["chatInstructions", new Map([["7", "new text"]])]], "the candidate map is what was persisted");
+	assert.equal(applyCalls, 1);
+	assert.deepEqual(sent, [{ type: "chat-instructions", conversationId: 7, instructions: "new text" }]);
+});
+
+// --- Bug 3: mutate-before-persist (schedules) -------------------------------------------
+
+const existingSchedule = () => ({ id: "s1", title: "T", chatId: "7", content: "c", timing: { kind: "every", everySeconds: 3600 } as const, paused: false, createdAt: 1, nextRunAt: 2 });
+
+function scheduleSocket(sent: ServerMessage[], broadcasts: { count: number }): WsSession {
+	return {
+		active: { id: 7 },
+		broadcastSchedules: () => {
+			broadcasts.count++;
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+}
+
+test("ws-replies schedule.add: a save failure does not resurrect the record in memory or broadcast it", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts = { count: 0 };
+	const dataDir = tempDir("pdw-reply-sched-add-");
+	mkdirSync(join(dataDir, "schedules.json"));
+	const existing = existingSchedule();
+	const ctx = {
+		config: { dataDir },
+		schedules: [existing],
+		harness: { conversation: async () => ({}) },
+	} as unknown as AppContext;
+	const socket = { ...scheduleSocket(sent, broadcasts), } as WsSession;
+	await assert.rejects(handleScheduleAdd(ctx, socket, { type: "schedule.add", content: "hello", timing: { kind: "every", everySeconds: 3600 } }));
+	assert.deepEqual(ctx.schedules, [existing], "the unsaved record is not kept in memory (it would resurrect on the next save)");
+	assert.equal(broadcasts.count, 0, "nothing is broadcast");
+	assert.deepEqual(sent, [], "no success reply is sent");
+});
+
+test("ws-replies schedule.delete: a save failure keeps the record in memory", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts = { count: 0 };
+	const dataDir = tempDir("pdw-reply-sched-delete-");
+	mkdirSync(join(dataDir, "schedules.json"));
+	const existing = existingSchedule();
+	const ctx = { config: { dataDir }, schedules: [existing] } as unknown as AppContext;
+	await assert.rejects(handleScheduleDelete(ctx, scheduleSocket(sent, broadcasts), { type: "schedule.delete", id: "s1" }));
+	assert.deepEqual(ctx.schedules, [existing], "the record survives in memory when its deletion was not persisted");
+	assert.equal(broadcasts.count, 0);
+	assert.deepEqual(sent, []);
+});
+
+test("ws-replies schedule.toggle: a save failure leaves paused/nextRunAt untouched", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts = { count: 0 };
+	const dataDir = tempDir("pdw-reply-sched-toggle-");
+	mkdirSync(join(dataDir, "schedules.json"));
+	const rec = { ...existingSchedule(), paused: true, nextRunAt: 42 };
+	const ctx = { config: { dataDir }, schedules: [rec] } as unknown as AppContext;
+	await assert.rejects(handleScheduleToggle(ctx, scheduleSocket(sent, broadcasts), { type: "schedule.toggle", id: "s1" }));
+	assert.equal(rec.paused, true, "paused is unchanged");
+	assert.equal(rec.nextRunAt, 42, "nextRunAt is unchanged");
+	assert.equal(broadcasts.count, 0);
+	assert.deepEqual(sent, []);
+});
+
+test("ws-replies schedule.run: a pre-submit save failure does not submit and rolls lastRunAt back", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts = { count: 0 };
+	const dataDir = tempDir("pdw-reply-sched-run-fail-");
+	mkdirSync(join(dataDir, "schedules.json"));
+	const rec = { ...existingSchedule() };
+	let submitCalls = 0;
+	const ctx = { config: { dataDir }, schedules: [rec] } as unknown as AppContext;
+	const socket = {
+		...scheduleSocket(sent, broadcasts),
+		submitSchedulePrompt: async () => {
+			submitCalls++;
+			return "submitted";
+		},
+	} as unknown as WsSession;
+	await assert.rejects(handleScheduleRun(ctx, socket, { type: "schedule.run", id: "s1" }));
+	assert.equal(submitCalls, 0, "the prompt is not submitted when the durable intent could not be persisted");
+	assert.equal(rec.lastRunAt, undefined, "lastRunAt is rolled back");
+	assert.equal(broadcasts.count, 0);
+	assert.deepEqual(sent, []);
+});
+
+test("ws-replies schedule.run: lastRunAt is persisted BEFORE the submit, outcome after", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts = { count: 0 };
+	const dataDir = tempDir("pdw-reply-sched-run-order-");
+	const rec = { ...existingSchedule() };
+	let lastRunAtDuringSubmit: unknown;
+	let savedDuringSubmit: Record<string, unknown>[] = [];
+	const ctx = { config: { dataDir }, schedules: [rec] } as unknown as AppContext;
+	const socket = {
+		...scheduleSocket(sent, broadcasts),
+		submitSchedulePrompt: async () => {
+			lastRunAtDuringSubmit = rec.lastRunAt;
+			savedDuringSubmit = JSON.parse(readFileSync(join(dataDir, "schedules.json"), "utf8")) as Record<string, unknown>[];
+			return "submitted";
+		},
+	} as unknown as WsSession;
+	await handleScheduleRun(ctx, socket, { type: "schedule.run", id: "s1" });
+	assert.equal(typeof lastRunAtDuringSubmit, "number", "lastRunAt is set before submitting");
+	assert.equal(savedDuringSubmit[0].lastRunAt, lastRunAtDuringSubmit, "lastRunAt is already on disk when the prompt submits (a crash cannot double-run)");
+	assert.equal(rec.lastOutcome, "submitted");
+	const savedAfter = JSON.parse(readFileSync(join(dataDir, "schedules.json"), "utf8")) as Record<string, unknown>[];
+	assert.equal(savedAfter[0].lastOutcome, "submitted", "the outcome is persisted after submitting");
+	assert.equal(broadcasts.count, 1);
+	assert.deepEqual(sent, [{ type: "result", ok: true }]);
+});
+
+test("ws-replies schedule.run: a post-submit persist failure still replies success (the run happened) and logs loudly", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts = { count: 0 };
+	const dataDir = tempDir("pdw-reply-sched-run-postfail-");
+	const rec = { ...existingSchedule() };
+	let submitCalls = 0;
+	const ctx = { config: { dataDir }, schedules: [rec] } as unknown as AppContext;
+	const socket = {
+		...scheduleSocket(sent, broadcasts),
+		submitSchedulePrompt: async () => {
+			submitCalls++;
+			// Sabotage only the post-submit save: replace the schedules file with a directory.
+			rmSync(join(dataDir, "schedules.json"));
+			mkdirSync(join(dataDir, "schedules.json"));
+			return "submitted";
+		},
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await handleScheduleRun(ctx, socket, { type: "schedule.run", id: "s1" });
+	} finally {
+		captured.restore();
+	}
+	assert.equal(submitCalls, 1, "the prompt was submitted");
+	assert.equal(rec.lastOutcome, "submitted", "the in-memory outcome records the run");
+	assert.equal(broadcasts.count, 1, "clients still see the run outcome");
+	assert.deepEqual(sent, [{ type: "result", ok: true }], "the reply stays success: the run happened and cannot be rolled back");
+	assert.ok(captured.lines.some((l) => /schedule/i.test(l) && /outcome|persist|save/i.test(l)), "the persist failure is logged loudly");
+});
+
+// --- Bug 6: audio.url changes voice URLs with no audit entry -----------------------------
+
+test("ws-replies audio.url: a successful change is audited like auth.set/auth.clear", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-audio-");
+	const voiceSettings: ServerMessage = { type: "settings", settings: {}, models: {}, contextWindow: 1, gitRemoteUrl: "", ttsUrl: "", sttUrl: "", ttsEmotion: "", version: "t", gitSha: "t" };
+	const ctx = {
+		config: { dataDir, audioTtsUrl: "", audioSttUrl: "", audioUrl: "", audioTtsEmotion: "", audioSttModel: "stt-m", audioTtsModel: "tts-m" },
+		voice: null,
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		settingsPayload: () => voiceSettings,
+		voiceMessage: () => ({ type: "voice", available: true, ttsAvailable: true, sttAvailable: true, maxSpeechChars: 1000 }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleAudioUrl(ctx, socket, { type: "audio.url", ttsUrl: "http://127.0.0.1:8085", sttUrl: "http://127.0.0.1:8086" });
+	assert.deepEqual(sent.map((m) => m.type), ["settings", "voice"], "the settings and voice replies are sent");
+	assert.notEqual(ctx.voice, null, "the voice client is rebuilt");
+	const lines = auditLines(dataDir);
+	assert.deepEqual(
+		lines.map(({ action, name, outcome }) => ({ action, name, outcome })),
+		[{ action: "set", name: "audio-url", outcome: "ok" }],
+		"the URL change leaves a secret-audit entry (mirroring the auth.set shape)",
+	);
+	const saved = JSON.parse(readFileSync(join(dataDir, "settings.json"), "utf8")) as Record<string, unknown>;
+	assert.equal(saved.ttsUrl, "http://127.0.0.1:8085");
+	assert.equal(saved.sttUrl, "http://127.0.0.1:8086");
+});

@@ -464,8 +464,18 @@ async function handleExec(body: { command: string | string[]; options?: Record<s
 	// behaviour) gets the orchestrator scope: the whole workspace bound, no internet. If bwrap is missing or
 	// cannot start, the command is refused: never run unsandboxed.
 	const scope = requestScope.getStore() ?? { folder: "workspace", orchestrator: true };
-	const r = await runSandboxed(body.command, cwd, ctx, options as any, scope);
-	res.end(JSON.stringify({ t: "done", result: r }) + "\n");
+	try {
+		const r = await runSandboxed(body.command, cwd, ctx, options as any, scope);
+		res.end(JSON.stringify({ t: "done", result: r }) + "\n");
+	} catch (error) {
+		// Setup failures (e.g. the egress relay will not start) must still close the NDJSON stream with a
+		// done frame: handleError only ends the response, and the app would report a bare closed connection
+		// instead of the real cause. Headers are already sent (200), so the failure rides the done frame.
+		console.error("runner exec error:", error);
+		const encoded = encodeError(error);
+		const wireError = encoded.kind === "exec" ? encoded : { kind: "exec" as const, code: "spawn_error", message: encoded.message };
+		res.end(JSON.stringify({ t: "done", result: { ok: false, error: wireError } }) + "\n");
+	}
 	void req;
 }
 

@@ -46,7 +46,7 @@ import { githubCloseExtension } from "../git/github-close.js";
 import { hasGrantForFolder, loadGrants } from "../secrets/secret-grants.js";
 import { githubPushExtension, GITHUB_PUSH_TOOL } from "../git/push-approval.js";
 import { effectivePushAllowed, loadAllowances } from "../git/push-allowlist.js";
-import { loadWorkspaceConfigs } from "../folders/workspace-config.js";
+import { loadWorkspaceConfigs, mcpDisabledFor } from "../folders/workspace-config.js";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -169,7 +169,11 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// read from disk per push like the grants above; a legacy per-chat entry still counts (startup migration, push-allowlist.ts).
 	const allowed = (conversationId: string) =>
 		effectivePushAllowed(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)]?.pushWithoutAsking === true, loadAllowances(config.dataDir), conversationId);
-	registry.install(githubPushExtension(githubPush, granted, folderOf, allowed));
+	// A remote github_push bundles on the named host via the app's own portal exec, so it must respect the same
+	// folder switch that gates that host's ssh-<host> remote_exec tools (off = refused in the extension).
+	const remoteAllowed = (conversationId: string, host: string) =>
+		!mcpDisabledFor(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)], [`ssh-${host}`]).includes(`ssh-${host}`);
+	registry.install(githubPushExtension(githubPush, granted, folderOf, allowed, remoteAllowed));
 	registry.install(githubReadExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubMergeExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
