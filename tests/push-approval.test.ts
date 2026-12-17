@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRegistry, Harness, type TaskId } from "@earendil-works/pi-durable";
@@ -38,7 +38,7 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 // Runs one github_push call with the given decision and returns what happened. The helper does not decide whether a card
 // should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
 // allowedIds records every conversation id the allowed callback received.
-async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }, directory?: string, folderName = "", remoteAllowed: (conversationId: string, host: string) => boolean = () => true) {
+async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }, directory?: string, folderName = "", remoteAllowed: (conversationId: string, host: string) => boolean = () => true, omitRemoteAllowed = false, beforeSignal?: () => void) {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -76,10 +76,17 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	const allowedIds: string[] = [];
-	registry.install(githubPushExtension(service, () => granted, () => folderName, (id) => {
-		allowedIds.push(id);
-		return allowed(id);
-	}, remoteAllowed));
+	if (omitRemoteAllowed) {
+		registry.install(githubPushExtension(service, () => granted, () => folderName, (id) => {
+			allowedIds.push(id);
+			return allowed(id);
+		}));
+	} else {
+		registry.install(githubPushExtension(service, () => granted, () => folderName, (id) => {
+			allowedIds.push(id);
+			return allowed(id);
+		}, remoteAllowed));
+	}
 	const storage = await openNodeSqliteStorage(join(root, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -96,11 +103,12 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 			await chat.submit({ type: "input", content: "push my notes", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
 			const done = () => JSON.stringify(watch.value.entries).includes("Done.");
 			const card = await waitFor(() => pendingPushes(watch.value.docs)[0] ?? (done() ? null : undefined));
-			if (card === null) return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id), bundleCalls };
+			if (card === null) return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id), bundleCalls, dataDir: join(root, "data") };
+			beforeSignal?.();
 			const result = await harness.signal(card.taskId as unknown as TaskId, PushDecisionSignal, card.key, { approve: decision === "approve" }, BACKGROUND_CONTEXT);
 			assert.equal(result, "delivered");
 			await waitFor(() => (done() ? true : undefined));
-			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id), bundleCalls };
+			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id), bundleCalls, dataDir: join(root, "data") };
 		} finally {
 			await watch.stop();
 		}
@@ -253,4 +261,25 @@ test("directory: ../x is refused before any card, and nothing is pushed", async 
 	assert.equal(r.card, undefined, "no card");
 	assert.match(r.entries, /relative path inside the chat folder/);
 	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
+});
+
+test("push: the extension default (no remoteAllowed callback) refuses a host push fail-closed", async () => {
+	const r = await run("approve", true, () => false, "main", { host: "truenas", path: "/srv/work" }, undefined, "", () => true, true);
+	assert.equal(r.card, undefined, "no approval card");
+	assert.match(r.entries, /SSH access to host 'truenas' is not enabled for this folder/);
+	assert.deepEqual(r.bundleCalls, [], "the remote host was never asked to bundle");
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
+});
+
+test("push: disabling the host while the card is up discards the proposal on wake", async () => {
+	let allowHost = true;
+	const r = await run("approve", true, () => false, "main", { host: "truenas", path: "/srv/work" }, undefined, "", () => allowHost, false, () => {
+		allowHost = false;
+	});
+	assert.match(r.entries, /SSH access to host 'truenas' is not enabled for this folder/);
+	// propose() legitimately bundled from the host while it was enabled; the blocked wake must not push.
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
+	const proposalsDir = join(r.dataDir, "proposals");
+	const leftovers = existsSync(proposalsDir) ? readdirSync(proposalsDir) : [];
+	assert.deepEqual(leftovers, [], "the orphaned proposal was discarded on the blocked wake");
 });

@@ -51,7 +51,7 @@ export type PushDetails = {
 // folderOf maps the conversation to its chat folder, which is the repo the push is made from.
 // remoteAllowed(conversationId, host) says whether the folder has that host's ssh-<host> server enabled; a remote
 // push from a host the folder never enabled is refused (the same switch that gates the ssh-<host> remote_exec tools).
-export function githubPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false, remoteAllowed: (conversationId: string, host: string) => boolean = () => true) {
+export function githubPushExtension(service: GitPushService, granted: (conversationId: string) => boolean, folderOf: (conversationId: string) => string, allowed: (conversationId: string) => boolean = () => false, remoteAllowed: (conversationId: string, host: string) => boolean = () => false) {
 	const tool = defineTool<typeof PushParameters, PushDetails, PushCheckpoint>({
 		name: GITHUB_PUSH_TOOL,
 		description:
@@ -78,6 +78,9 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 			// folder enablement as that host's ssh-<host> tools. Checked before both the propose and the wake path
 			// (args are replayed on wake), so Allow always cannot silently push from a host the folder switched off.
 			if (args.host !== undefined && !remoteAllowed(String(api.conversationId), args.host)) {
+				// On a wake replay a proposal from the earlier propose() call may exist; discard it so the
+				// bundle is not orphaned. On a first call nothing was proposed yet, so this is a no-op.
+				service.discard(id);
 				return text(`SSH access to host '${args.host}' is not enabled for this folder: the ssh-${args.host} server is off in the folder settings. Enable it, or push from the local workspace. Nothing was proposed or pushed.`, true);
 			}
 			if (api.wake !== undefined) {
