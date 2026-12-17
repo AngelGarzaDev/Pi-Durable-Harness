@@ -1,9 +1,10 @@
 # STATE
 
-## agent_a (2026-12-16) — delegate reports lost on reset (PLAN L1092, found while working); branch agent/a-delegate-report-persistence
+## agent_a (2026-12-16) — Delegate record-first rule MERGED PR #473 (merge be148f2); PLAN L1092 closed
 
-Claiming PLAN L1092 (first genuinely unchecked PLAN item; umbrella/Goal bodies are done at sub-item level). Decision (corrected after independent review): record-first rule codified in TRACKED docs/agents/WORKFLOW.md + pin test — AGENTS.md is gitignored/local-only and never the tracked home (reviewer BLOCKING caught the AGENTS.md pin pre-commit; it would have ENOENT-failed CI). Tool-side persistence deferred to its own app card per PLAN: cwd IS exposed (`TaskRuntime.agent(context).cwd` / `env()`, pi-durable dist/types.d.ts:245,251) but replay-safe append/dedupe, `env === undefined`, and non-repo folders make it a separate build. Reviewer LOWs addressed: pin sliced to the WORKFLOW section with robust regexes; rule names foreground/steer/`delegate_wait` returns and requires reconstructable substance for every role.
-Owner items unchanged: tag v1.0.1 + stable deploy by hand; BC manual pass deferred by user. Needs the user: nothing new. Production 8787/8790 untouched; merging deploys nothing.
+Done: record-first rule codified in tracked docs/agents/WORKFLOW.md (Delegate reports: record first) + pin test in tests/delegate-tool.test.ts; local AGENTS.md mirror is not the source of truth. Reviewer: first pass BLOCKING (rule lived only in gitignored AGENTS.md) fixed by the tracked move; fresh review SAFE WITH LOWS, LOW-1/LOW-2 pin hardening applied, LOW-3 formatting fixed. Targeted 65/65 + pin-by-name pass; typecheck 0. Tool-side delegate-report persistence remains a separate app card if wanted (cwd IS exposed via agent(ctx)/env(ctx) — earlier NOTES no-cwd line corrected append-only in NOTES).
+Next: PLAN L1093 (stale flat-path comments sweep) is the next unchecked item. Owner items unchanged: tag v1.0.1 + stable deploy by hand; BC manual pass deferred by user.
+Needs the user: nothing new. Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_a (2026-12-16) — Arch E-followup2 MERGED PR #471 (merge d564753); Arch E follow-ups closed
 
