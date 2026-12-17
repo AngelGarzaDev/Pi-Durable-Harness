@@ -1,7 +1,7 @@
 // Per-chat usage statistics for the footer readout (cost, token totals, cache hit rate, context fill,
 // last-response tok/s), read from Pi Durable's "pi.usage" ledger document. The ledger already rides along in every
 // conversation view the server sends to the browser; this module only reads it defensively (same pattern as
-// src/working.ts) and estimates the current context size from the view window's model messages.
+// src/agent/working.ts) and estimates the current context size from the view window's model messages.
 // The estimate anchors on the newest assistant usage (estimateTokens from billion-context/nudge.ts, which wraps
 // pi-ai's estimateContextTokens — the same estimator compaction uses, and the same one the 80%/90% nudge trigger
 // uses, so the footer % and the nudge levels measure the same thing), so it reflects folding/compaction; right

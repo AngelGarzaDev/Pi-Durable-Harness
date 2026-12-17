@@ -1,7 +1,7 @@
 // MCP servers for the chat. Stdio servers run in the runner (POST /v1/mcp/*); http servers are reached from here.
 // Each server becomes one pi-durable extension named mcp:<server>, with tools named mcp__<server>__<tool>.
 // Exposure: "direct" (default) offers the tools to the model; "hidden" keeps them callable by programs only;
-// "deferred" offers them only after the model loads them with tool_search (see src/harness.ts).
+// "deferred" offers them only after the model loads them with tool_search (see src/agent/harness.ts).
 import { McpClient, StdioTransport, StreamableHttpTransport, toLlmContent, type McpServerConfig, type Tool } from "@earendil-works/pi-mcp";
 import { defineExtension, defineTool, type Registry } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
@@ -18,7 +18,7 @@ export type ServerState = "connecting" | "ready" | "error" | "stopped";
 // internet, when true, lets a runner builtin reach the internet through the runner's filtered egress (Gradle downloads).
 export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string; runner?: boolean; allowedTools?: ReadonlySet<string>; timeoutMs?: number; internet?: boolean };
 // The "portal" name (remote machines over SSH) is reserved even though there is no portal server entry:
-// SSH runs in this process (src/ssh-exec.ts) via the PortalStore's PortalAccess, and its tools are used
+// SSH runs in this process (src/secrets/ssh-exec.ts) via the PortalStore's PortalAccess, and its tools are used
 // through the per-host ssh-<host> servers. mcp.json cannot use "portal" or any ssh-<host> name.
 export const PORTAL_SERVER = "portal";
 // listHostNames() lists the host names the local store knows. Each one becomes its own server, ssh-<host>, so

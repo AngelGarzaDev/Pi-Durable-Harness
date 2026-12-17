@@ -293,7 +293,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 	// Steer, not follow-up: a busy parent receives the report after its current tool step instead of
 	// only when the run answers, and `onAbort: "keep"` so a parent Stop while the report is queued
 	// cannot withdraw it — background anchors survive ordinary Stop, and their reports must too
-	// (the server drains a stranded report with a continue; see src/steer.ts). When the parent is
+	// (the server drains a stranded report with a continue; see src/agent/steer.ts). When the parent is
 	// idle the steer places at once and starts a new run, exactly as a follow-up would.
 	const reporterTask = defineTask<DelegateReporterInput, { phase: "report" }, { reported: boolean }, object>({
 		name: DELEGATE_REPORTER_TASK,

@@ -88,7 +88,7 @@ export class FileCredentialStore implements CredentialStore {
 	}
 }
 
-// Provider keys live only in the encrypted store (src/secret-store.ts): the store is mandatory at startup
+// Provider keys live only in the encrypted store (src/secrets/secret-store.ts): the store is mandatory at startup
 // (openSecretStore throws without a master key), so there is no credentials.json fallback for providers any
 // more. Non-provider credentials still delegate to the file store. A legacy plaintext provider key may sit
 // in credentials.json only until the startup steps below run: migrate() moves it into the store, then both
@@ -122,7 +122,7 @@ export class LayeredCredentialStore implements CredentialStore {
 	}
 
 	// .bak-phase3 copies of both files this startup step may rewrite, taken once before the first
-	// secrets.set/purge of a run that will rewrite (src/phase3-backup.ts). Never logs file contents.
+	// secrets.set/purge of a run that will rewrite (src/lib/phase3-backup.ts). Never logs file contents.
 	private backupBeforeRewrite(): void {
 		backupOnce(this.file.path);
 		backupOnce(this.secrets.path);

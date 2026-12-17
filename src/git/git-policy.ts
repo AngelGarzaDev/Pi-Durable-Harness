@@ -1,5 +1,5 @@
 // Policy for the approval-gated push (docs/DESIGN.md "Approval-gated git push"). Pure functions, so the rules
-// are tested without git or the network. The push service (src/git-push.ts) applies them to real bundles.
+// are tested without git or the network. The push service (src/git/git-push.ts) applies them to real bundles.
 // The push-branch rule itself lives in shared/git-branch.ts (one definition for app + runner, with the
 // 80-character cap); it is re-exported here under the names existing callers use.
 import { AGENT_BRANCH, MAX_BRANCH_LENGTH, PUSH_BRANCH, isPushBranch } from "../../shared/git-branch.js";

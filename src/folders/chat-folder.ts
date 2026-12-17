@@ -5,7 +5,7 @@ import { sharedChatStateBackend } from "../chats/chat-state-shared.js";
 import { FOLDER_RE } from "../../shared/confine.js";
 
 // Each chat can work in its own folder directly under the workspace (/workspace/<name>). The folder is chosen when
-// the chat is created; the folder itself can be renamed later (src/folder-rename.ts), which repoints the chat.
+// the chat is created; the folder itself can be renamed later (src/folders/rename-plan.ts), which repoints the chat.
 export const WORKSPACE_ROOT = "/workspace";
 // The folder-name pattern is defined once in shared/confine.ts (app + runner); re-exported here
 // under the name existing callers use.

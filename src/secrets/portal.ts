@@ -1,6 +1,6 @@
 // Remote-machine access, fully local (Phase 4): the SSH private key lives in the encrypted secret store
 // (base64-encoded, because the store rejects values with newlines), the configured hosts live in
-// DATA_DIR/ssh/hosts.json, and commands run over SSH from this process (src/ssh-exec.ts) with strict
+// DATA_DIR/ssh/hosts.json, and commands run over SSH from this process (src/secrets/ssh-exec.ts) with strict
 // fingerprint pinning. Nothing secret is returned to the browser: status carries the public key and
 // fingerprints only.
 import { randomBytes } from "node:crypto";
@@ -592,7 +592,7 @@ export class PortalStore {
 		}
 
 		// .bak-phase3 backup of the local hosts file before the merged save rewrites it (skipped when
-		// the file did not exist or a backup already exists); see src/phase3-backup.ts.
+		// the file did not exist or a backup already exists); see src/lib/phase3-backup.ts.
 		if (added.length > 0) {
 			backupOnce(this.hostsPath());
 			this.saveHosts([...existing, ...added]);

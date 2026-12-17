@@ -1,9 +1,9 @@
 # STATE
 
-## agent_a (2026-12-16) — L1093 stale flat-path comment sweep; branch agent/a-l1093-comment-sweep
+## agent_a (2026-12-16) — L1093 stale flat-path comment sweep DONE; branch agent/a-l1093-comment-sweep
 
-Mechanical comment-only sweep of pre-PR6 `src/<old>.ts` path citations in `src/` comments (~42 estimated; inventory first). No code or specifier changes; verify by typecheck + grep + targeted/full tests (some comments may be test-pinned).
-Next: inventory with old->new mapping, apply counted comment-only replacements, run suite, reviewer if warranted, PR/CI/merge/closeout ticking L1093.
+Swept 46 stale citations across 26 files (every hit verified in a comment first; ambiguities folder-delete->folders/delete-plan.ts, folder-rename->folders/rename-plan.ts, settings->chats/settings.ts resolved by header/context). Diff is comment-only by construction (every changed line carries // or *); typecheck 0; full suite 1840 = 1784 pass / 22 known container fails / 34 skipped — no pin flips needed.
+Next: commit/PR/CI/merge, then closeout ticking L1093. Owner items unchanged: tag v1.0.1 + stable deploy by hand; manual BC protection-fields pass deferred by user.
 Needs the user: nothing new. Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_a (2026-12-16) — Delegate record-first rule MERGED PR #473 (merge be148f2); PLAN L1092 closed

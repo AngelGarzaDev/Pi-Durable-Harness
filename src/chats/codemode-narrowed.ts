@@ -4,7 +4,7 @@
 // conversation that was never narrowed omit modelTools instead, preserving tools loaded by
 // tool_search. Stored in the chat-state backend under "codemodeNarrowed" (migrated from the
 // settings.json section by chat-state-migration.ts), keyed by conversation id, clone of
-// ExplicitStopSettings (src/explicit-stop.ts). Server-only: the harness never reads it.
+// ExplicitStopSettings (src/chats/explicit-stop.ts). Server-only: the harness never reads it.
 import type { ChatStateBackend } from "./chat-state-db.js";
 import { sharedChatStateBackend } from "./chat-state-shared.js";
 
