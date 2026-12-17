@@ -1,6 +1,7 @@
 # Bug: sendMsg throws while the socket is CONNECTING (unguarded ws.send)
 
-- **Status:** open
+- **Status:** fixed
+- **Fixed in:** agent/a-bug-hunt-2026-12-17
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH4 suspect, confirmed by lead read)
 - **Severity:** low — clicks during (re)connect throw into the handler and die mid-action instead of being dropped cleanly
 - **Area:** browser WS send path (`public/api.js`, `sendMsg`), callers across `public/app.js`
@@ -22,3 +23,7 @@
 ## Verification plan
 
 Source/behaviour pin: `sendMsg` no-ops unless `readyState` is OPEN (1), never throws for undefined/CONNECTING/CLOSED sockets. Dropped-while-connecting is the existing CLOSED behaviour; reconnect resync restores UI state and the user re-sends.
+
+## Resolution
+
+Fixed on `agent/a-bug-hunt-2026-12-17`: `public/api.js` `sendMsg` is a no-op unless `appState.ws.readyState === 1` (OPEN literal, no WebSocket global); the wsRequester sender is guarded the same way. Source-pinned in `tests/storage-parse.test.ts`.

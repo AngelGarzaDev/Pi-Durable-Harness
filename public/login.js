@@ -5,12 +5,19 @@ document.getElementById("f").onsubmit = async (e) => {
 	const token = /** @type {HTMLInputElement} */ (document.getElementById("token")); // PR7-6 checkJs cast
 	msg.className = "";
 	msg.textContent = "Signing in…";
-	const res = await fetch("/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token.value }) });
-	token.value = "";
-	if (res.ok) {
-		location.href = "/";
-	} else {
+	try {
+		const res = await fetch("/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: token.value }) });
+		token.value = "";
+		if (res.ok) {
+			location.href = "/";
+		} else {
+			msg.className = "error";
+			msg.textContent = res.status === 401 ? "Wrong token." : res.status === 429 ? "Too many wrong attempts. Wait 15 minutes and try again." : "Sign-in failed.";
+		}
+	} catch {
+		// A rejected fetch (offline, server down) must not leave the form stuck on "Signing in…".
+		token.value = "";
 		msg.className = "error";
-		msg.textContent = res.status === 401 ? "Wrong token." : res.status === 429 ? "Too many wrong attempts. Wait 15 minutes and try again." : "Sign-in failed.";
+		msg.textContent = "Sign-in failed. Could not reach the server — check the connection and try again.";
 	}
 };

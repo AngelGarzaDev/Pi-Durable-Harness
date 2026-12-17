@@ -1,6 +1,7 @@
 # Bug: Unguarded localStorage reads at startup can blank the app permanently
 
-- **Status:** open
+- **Status:** fixed
+- **Fixed in:** agent/a-bug-hunt-2026-12-17
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH4; extended by lead read of app.js)
 - **Severity:** medium — corrupt/blocked storage throws during module import, blank page on every load until site data is manually cleared
 - **Area:** browser startup (`public/state.js`, `public/app.js`)
@@ -24,3 +25,7 @@ Startup code grew unguarded reads beside guarded ones; the folder-set parse neve
 ## Verification plan
 
 Pure-helper unit tests (new `public/storage-parse.js`): corrupt JSON, non-array JSON, and mixed-type arrays all yield a safe empty/filtered Set; `getItem` throwing yields null. Fix: parse via the guarded helper in `state.js`; route the app.js width/notify reads through the guarded getter.
+
+## Resolution
+
+Fixed on `agent/a-bug-hunt-2026-12-17`: new pure `public/storage-parse.js` (`tryLocalGet` never throws; `parseStringSet` accepts only JSON arrays of strings, else empty Set). Wired into `state.js` (collapsed/expanded) and `app.js` (chat width, unread, pdw.debug, pdw.notify import-time reads). Tests in `tests/storage-parse.test.ts` (helper unit tests + source pins). Typecheck passes.
