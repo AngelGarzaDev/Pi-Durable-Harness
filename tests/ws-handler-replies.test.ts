@@ -211,6 +211,34 @@ test("ws-replies portal.host-add: a clean add sends the portal payload unchanged
 	assert.deepEqual(sent, [portalPayload()], "the success payload shape is unchanged when there is no warning");
 });
 
+test("ws-replies portal.host-add: an audit failure after the save does not flip the saved host to a failure reply", async () => {
+	const sent: ServerMessage[] = [];
+	let savedHost = false;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-portal-audit-") },
+		portalStore: {
+			addHost: async () => {
+				savedHost = true;
+				return { name: "h1", user: "u", host: "example.com", port: 22, fingerprint: "fp-1" };
+			},
+		},
+		mcp: { refreshHosts: async () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: () => {
+			throw new Error("disk full");
+		},
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalHostAdd(ctx, socket, { type: "portal.host-add", scanId: "s1", name: "h1", user: "u", confirmFingerprint: "fp-1" });
+	assert.equal(savedHost, true, "the host was saved before the audit ran");
+	assert.equal(sent.length, 1, "exactly one reply is sent");
+	assert.equal(sent[0].type, "portal", "an audit-append failure does not turn a saved host into a failure reply");
+});
+
 // --- Bug 4: portal.test lacks the reauth guard -------------------------------------------
 
 test("ws-replies portal.test: without re-authentication it refuses exactly like portal.scan and never tests", async () => {

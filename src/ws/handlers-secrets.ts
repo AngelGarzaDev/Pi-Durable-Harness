@@ -94,17 +94,17 @@ export const handleSecretGrant: WsHandler<"secrets.grant"> = async (ctx, socket,
 	if (name !== GITHUB_TOKEN_SECRET) return sendResult(socket, false, { error: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
 	if (on && !ctx.secretStore.list().some((x) => x.name === name)) return sendResult(socket, false, { error: `Save ${name} in Secrets before granting it to a folder.` });
 	if (!socket.reauthed()) {
-		auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
+		auditSecretBestEffort(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
 		return sendResult(socket, false, { error: "Enter the app token again to change secrets." });
 	}
 	if (folder === "") {
-		auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "workspace-root grant refused" });
+		auditSecretBestEffort(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "workspace-root grant refused" });
 		return sendResult(socket, false, { error: "Secrets are granted per folder; there is no workspace-wide grant." });
 	}
 	const problem = checkFolderName(folder);
 	if (problem) return sendResult(socket, false, { error: problem });
 	saveGrants(ctx.config.dataDir, withGrant(loadGrants(ctx.config.dataDir), folder, name, on));
-	auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: `folder ${folder}` });
+	auditSecretBestEffort(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: `folder ${folder}` });
 	socket.send(socket.secretsReply());
 	socket.send(await socket.chatList());
 };
@@ -125,18 +125,30 @@ async function handlePortalChange(ctx: AppContext, socket: WsSession, msg: Param
 	try {
 		if (msg.type === "portal.keygen") {
 			const made = await ctx.portalStore.keygen(msg.replace === true);
-			socket.auditPortal(ctx.config.dataDir, { action: "keygen", replaced: msg.replace === true, fingerprint: made.fingerprint });
 			saved = true;
+			try {
+				socket.auditPortal(ctx.config.dataDir, { action: "keygen", replaced: msg.replace === true, fingerprint: made.fingerprint });
+			} catch (error) {
+				console.error("portal audit failed:", error);
+			}
 		}
 		else if (msg.type === "portal.host-add") {
 			const added = await ctx.portalStore.addHost({ scanId: String(msg.scanId ?? ""), name: String(msg.name ?? ""), user: String(msg.user ?? ""), confirmFingerprint: String(msg.confirmFingerprint ?? "") });
-			socket.auditPortal(ctx.config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
 			saved = true;
+			try {
+				socket.auditPortal(ctx.config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
+			} catch (error) {
+				console.error("portal audit failed:", error);
+			}
 			if (added.warning) warning = `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.`;
 		} else {
 			const removed = await ctx.portalStore.removeHost(String(msg.name ?? ""));
-			socket.auditPortal(ctx.config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
 			saved = true;
+			try {
+				socket.auditPortal(ctx.config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
+			} catch (error) {
+				console.error("portal audit failed:", error);
+			}
 			if (removed.warning) warning = `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.`;
 		}
 		try {
