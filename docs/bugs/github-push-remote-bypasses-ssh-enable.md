@@ -1,6 +1,6 @@
 # Bug: github_push from a remote SSH checkout bypasses the folder's ssh-<host> enablement
 
-- **Status:** open
+- **Status: fixed
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH2)
 - **Severity:** medium — with folder Allow-always on, a push can run a command on a host the folder never enabled SSH access to, silently
 - **Area:** `src/git/push-approval.ts`, `src/git/git-push.ts`, harness wiring (`src/agent/harness.ts`), portal exec (`src/secrets/portal.ts`)
@@ -24,3 +24,7 @@ The remote-bundle path was added behind the portal exec without reusing the fold
 ## Verification plan
 
 Extension test: with `ssh-<host>` disabled for the chat's folder, a `github_push` propose with that host is refused naming the switch, and `remoteBundle` is never called; with it enabled, behaviour is unchanged. No schema/CLI/endpoint change — a refusal path plus one wiring predicate.
+
+## Resolution
+
+Fixed: githubPushExtension takes a 5th callback remoteAllowed(conversationId, host) (default allows, for existing callers/tests). When host is given and the callback refuses, the tool returns an error naming the ssh-<host> switch before proposing or pushing — checked on both the propose and wake paths (args replay on wake), so the folder Allow-always exception cannot silently push from a host the folder has not enabled. The harness wires the predicate from the same source that gates the ssh-<host> remote_exec tools: !mcpDisabledFor(loadWorkspaceConfigs(dataDir)[folderOf(id)], ["ssh-"+host]).includes(...). Tool description updated. Tests: tests/push-approval.test.ts — refused host never calls remoteBundle and pushes nothing (including with Allow always on a non-main branch); enabled-host remote tests unchanged. 18/18 pass, typecheck clean.

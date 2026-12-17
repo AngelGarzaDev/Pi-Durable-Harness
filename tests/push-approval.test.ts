@@ -38,7 +38,7 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 // Runs one github_push call with the given decision and returns what happened. The helper does not decide whether a card
 // should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
 // allowedIds records every conversation id the allowed callback received.
-async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }, directory?: string, folderName = "") {
+async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }, directory?: string, folderName = "", remoteAllowed: (conversationId: string, host: string) => boolean = () => true) {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -61,8 +61,10 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		git(parsed.directory ? join(work, parsed.directory) : work, ["bundle", "create", file, `refs/heads/${wanted}`]);
 		return new Response(readFileSync(file), { status: 200 });
 	}) as typeof fetch;
+	const bundleCalls: string[] = [];
 	// The remote-host bundle, when the test asks for one: a real bundle of the branch, as the portal would return.
-	const remoteBundle = async (_host: string, _path: string, wanted: string): Promise<Buffer> => {
+	const remoteBundle = async (host: string, _path: string, wanted: string): Promise<Buffer> => {
+		bundleCalls.push(host);
 		const file = join(root, "remote.bundle");
 		git(work, ["bundle", "create", file, `refs/heads/${wanted}`]);
 		return readFileSync(file);
@@ -77,7 +79,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 	registry.install(githubPushExtension(service, () => granted, () => folderName, (id) => {
 		allowedIds.push(id);
 		return allowed(id);
-	}));
+	}, remoteAllowed));
 	const storage = await openNodeSqliteStorage(join(root, "session.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -94,11 +96,11 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 			await chat.submit({ type: "input", content: "push my notes", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
 			const done = () => JSON.stringify(watch.value.entries).includes("Done.");
 			const card = await waitFor(() => pendingPushes(watch.value.docs)[0] ?? (done() ? null : undefined));
-			if (card === null) return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id) };
+			if (card === null) return { card: undefined, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id), bundleCalls };
 			const result = await harness.signal(card.taskId as unknown as TaskId, PushDecisionSignal, card.key, { approve: decision === "approve" }, BACKGROUND_CONTEXT);
 			assert.equal(result, "delivered");
 			await waitFor(() => (done() ? true : undefined));
-			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id) };
+			return { card, entries: JSON.stringify(watch.value.entries), origin, tip, watch, allowedIds, chatId: String(chat.id), bundleCalls };
 		} finally {
 			await watch.stop();
 		}
@@ -217,6 +219,22 @@ test("remote source: host without remotePath is refused before any card, and not
 	const r = await run("approve", true, () => false, "main", { host: "truenas" });
 	assert.equal(r.card, undefined, "no card");
 	assert.match(r.entries, /pass host and remotePath together/);
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
+});
+
+test("remote source: host not enabled for the folder is refused before bundling, and nothing is pushed", async () => {
+	const r = await run("approve", true, () => false, "main", { host: "truenas", path: "/srv/work" }, undefined, "", () => false);
+	assert.equal(r.card, undefined, "no card");
+	assert.match(r.entries, /SSH access to host 'truenas' is not enabled for this folder/);
+	assert.deepEqual(r.bundleCalls, [], "the remote host was never asked to bundle");
+	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
+});
+
+test("remote source: Allow always cannot silently push from a host the folder has not enabled", async () => {
+	const r = await run("reject", true, () => true, "agent/notes-1", { host: "truenas", path: "/srv/work" }, undefined, "", () => false);
+	assert.equal(r.card, undefined, "no card");
+	assert.match(r.entries, /SSH access to host 'truenas' is not enabled for this folder/);
+	assert.deepEqual(r.bundleCalls, [], "the remote host was never asked to bundle");
 	assert.equal(git(r.origin, ["for-each-ref", "--format=%(refname)"]), "", "origin still empty");
 });
 
