@@ -4,7 +4,7 @@
 
 Done: 46 stale pre-PR6 `src/<old>.ts` path comments swept to post-PR6 locations across 26 files (comment-only diff verified line-by-line; ambiguities folder-delete->folders/delete-plan.ts, folder-rename->folders/rename-plan.ts, settings->chats/settings.ts resolved by header/context). Typecheck 0; full suite 1840 = 1784 pass / 22 known container fails / 34 skipped; no pin flips. Closeout PR ticks PLAN L1093.
 Next: next unchecked PLAN item on "continue". Owner items unchanged: tag v1.0.1 + stable deploy by hand; manual BC protection-fields pass deferred by user.
-Needs the user: nothing new. Production 8787/8790 untouched; merging deploys nothing.
+Needs the user: self-update of this instance (pi-durable-prod, 8790) requested in chat and declined under the standing hard limits — agents never deploy/rebuild prod 8787/8790, and a chat exception does not override them. Owner runs scripts/update.sh on the htpc Docker host by hand (never inside the container; rehearse --dry-run first). Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_a (2026-12-16) — Delegate record-first rule MERGED PR #473 (merge be148f2); PLAN L1092 closed
 
