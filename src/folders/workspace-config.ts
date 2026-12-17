@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "../lib/json-file.js";
+import { readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
 import { checkSettings, providerOf, type ChatSettings, type ModelInfo } from "../chats/settings.js";
 
 // Defaults one workspace folder (/workspace/<name>) sets for the chats in it. A missing field inherits the global value.
@@ -80,20 +79,17 @@ export function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 }
 
 export function loadWorkspaceConfigs(dataDir: string): WorkspaceConfigs {
-	try {
-		const raw = JSON.parse(readFileSync(join(dataDir, "workspace-config.json"), "utf8")) as unknown;
-		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-			const out: WorkspaceConfigs = {};
-			for (const [folder, value] of Object.entries(raw)) {
-				const c = cleanConfig(value);
-				if (c) out[folder] = c;
-			}
-			return out;
-		}
-	} catch {
-		// Nothing saved yet.
+	// Corrupt or non-object file: readJsonObjectFile logs once, keeps a .bak-corrupt copy and
+	// returns {} (loud, not silent). Returning {} still fails open for MCP (mcpDisabledFor(
+	// undefined) is []), which is why the loud log + preserved copy matter: the next save must
+	// not quietly overwrite the unreadable original.
+	const raw = readJsonObjectFile(join(dataDir, "workspace-config.json"), "workspace-config.json");
+	const out: WorkspaceConfigs = {};
+	for (const [folder, value] of Object.entries(raw)) {
+		const c = cleanConfig(value);
+		if (c) out[folder] = c;
 	}
-	return {};
+	return out;
 }
 
 export function saveWorkspaceConfigs(dataDir: string, map: WorkspaceConfigs): void {
