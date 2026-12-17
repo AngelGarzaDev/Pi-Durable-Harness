@@ -1,5 +1,8 @@
 # STATE
 
+## agent_a (2026-12-16) — version 1.0.1 bump for the stable cut; branch agent/a-bump-stable
+Bumped package.json (+ package-lock root versions) 1.0.0 -> 1.0.1 with scripts/bump-version.mjs so a `v1.0.1` tag can publish the `:stable` channel (publish-images requires tag == package.json version). Tagging/pushing the release and running the production update stay the owner's — agents never deploy prod 8787/8790. Needs the user: after this merges, tag `v1.0.1` on the merge commit and push the tag, then update canonical pi-durable-web (8787) with PDW_TAG=stable.
+
 ## agent_a (2026-12-16) — Docker build audit; branch agent/a-docker-lean
 Audit: deps `npm ci --omit=dev --ignore-scripts` (no devDeps in published images); app git+ca-certificates; runner git+bubblewrap+curl (curl kept: agent bash tool); runner-android profile-only JDK/SDK/REA; egress none. Browser curl/unzip were build-time-only (no runtime execs in src/runner/browser/egress) -> removed in the same RUN after the Chrome/agent-browser downloads, pinned in tests/runner-image.test.ts. Prod 8787/8790 untouched.
 
