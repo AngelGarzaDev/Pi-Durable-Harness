@@ -1,5 +1,12 @@
 # STATE
 
+## agent_a (2026-12-17) — Whole-codebase bug hunt CLAIMED (branch agent/a-bug-hunt-2026-12-17)
+Task: user "Analyze the entire codebase looking for bugs. Document then fix the bugs." PLAN item at top (BH1-BH5): parallel read-only audits (server core / harness+tools / runner+deploy / public), lead confirms each candidate, docs/bugs/<slug>.md per confirmed bug, fix + regression tests, reviewer, PR.
+In flight: BH1-BH4 researcher delegates (see NOTES delegation log); baseline typecheck/test running locally by lead.
+How to run/test: `npm run typecheck && npm test`; local tsgo panics without /proc (known) — authoritative gate is a fresh clone on htpc/truenas in Docker node:24 per WORKFLOW rule 5. Known local baseline: 22 container-env fails + 34 skipped (from recent STATE entries).
+Needs the user: unchanged older items (tag v1.0.1 + stable deploy by hand); prod self-update declined stands. Production 8787/8790 untouched; merging deploys nothing.
+Next step: when audits return, log each in NOTES first (record-first rule), confirm candidates, write bug docs, fix.
+
 ## agent_a (2026-12-16) — L1093 CLOSED (PR #475 merged, merge d92cee7); next unchecked PLAN item next
 
 Done: 46 stale pre-PR6 `src/<old>.ts` path comments swept to post-PR6 locations across 26 files (comment-only diff verified line-by-line; ambiguities folder-delete->folders/delete-plan.ts, folder-rename->folders/rename-plan.ts, settings->chats/settings.ts resolved by header/context). Typecheck 0; full suite 1840 = 1784 pass / 22 known container fails / 34 skipped; no pin flips. Closeout PR ticks PLAN L1093.
