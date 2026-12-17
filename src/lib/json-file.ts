@@ -1,10 +1,12 @@
-import { chmodSync, constants, copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 // The one atomic JSON-file helper (tmp file + rename), so every store writes
 // the same way. readJsonFile only reports the outcome; readJsonObjectFile adds
 // the shared corrupt-file policy (log once per path, keep a .bak-corrupt copy,
-// start empty) so a store can never silently overwrite an unreadable file.
+// start empty). NOTE: starting empty is only safe for stores whose empty value
+// is benign; workspace configs must check readJsonFile status themselves and
+// fail closed on corruption (see loadWorkspaceConfigs).
 
 export function readJsonFile(path: string): { status: "ok"; value: unknown } | { status: "missing" } | { status: "corrupt"; error: unknown } {
 	try {
@@ -16,22 +18,37 @@ export function readJsonFile(path: string): { status: "ok"; value: unknown } | {
 }
 
 /**
- * Copies `path` to `<path>.bak-corrupt` once (mode 600, best effort) and returns true when a new
- * copy was made. Returns false when a copy already exists or the file is gone. Never overwrites an
- * earlier corrupt copy, and never throws: preserving the evidence must not break the caller.
+ * Copies `path` to `<path>.bak-corrupt` and returns true when a new copy was made. The backup is
+ * created with mode 600 from the start (no readable window, and no post-copy chmod that could
+ * fail and leave it readable). An existing backup from an earlier corruption is rotated to
+ * `<path>.bak-corrupt.prev` first, so a later, different corruption still leaves evidence.
+ * Never throws: preserving the evidence must not break the caller.
  */
 export function backupCorruptOnce(path: string): boolean {
 	const backup = path + ".bak-corrupt";
+	let fd: number;
 	try {
-		copyFileSync(path, backup, constants.COPYFILE_EXCL);
+		fd = openSync(backup, "wx", 0o600);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
+		try {
+			renameSync(backup, backup + ".prev");
+		} catch {
+			return false;
+		}
+		try {
+			fd = openSync(backup, "wx", 0o600);
+		} catch {
+			return false;
+		}
+	}
+	try {
+		writeFileSync(fd, readFileSync(path));
 	} catch {
+		try { closeSync(fd); } catch { /* ignore */ }
 		return false;
 	}
-	try {
-		chmodSync(backup, 0o600);
-	} catch {
-		// Best-effort: the copy already exists; a chmod failure must not abort the load.
-	}
+	try { closeSync(fd); } catch { /* ignore */ }
 	return true;
 }
 
@@ -46,8 +63,14 @@ const corruptReported = new Set<string>();
  */
 export function readJsonObjectFile(path: string, label: string): Record<string, unknown> {
 	const result = readJsonFile(path);
-	if (result.status === "missing") return {};
+	if (result.status === "missing") {
+		corruptReported.delete(path);
+		return {};
+	}
 	if (result.status === "ok" && result.value && typeof result.value === "object" && !Array.isArray(result.value)) {
+		// The file parsed again (repaired since the last corruption): forget the earlier report
+		// so a future corruption is logged and backed up afresh instead of staying silent.
+		corruptReported.delete(path);
 		return result.value as Record<string, unknown>;
 	}
 	const backedUp = backupCorruptOnce(path);
