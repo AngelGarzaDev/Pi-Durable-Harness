@@ -1,5 +1,11 @@
 # STATE
 
+## agent_a (2026-12-16) — L1093 stale flat-path comment sweep; branch agent/a-l1093-comment-sweep
+
+Mechanical comment-only sweep of pre-PR6 `src/<old>.ts` path citations in `src/` comments (~42 estimated; inventory first). No code or specifier changes; verify by typecheck + grep + targeted/full tests (some comments may be test-pinned).
+Next: inventory with old->new mapping, apply counted comment-only replacements, run suite, reviewer if warranted, PR/CI/merge/closeout ticking L1093.
+Needs the user: nothing new. Production 8787/8790 untouched; merging deploys nothing.
+
 ## agent_a (2026-12-16) — Delegate record-first rule MERGED PR #473 (merge be148f2); PLAN L1092 closed
 
 Done: record-first rule codified in tracked docs/agents/WORKFLOW.md (Delegate reports: record first) + pin test in tests/delegate-tool.test.ts; local AGENTS.md mirror is not the source of truth. Reviewer: first pass BLOCKING (rule lived only in gitignored AGENTS.md) fixed by the tracked move; fresh review SAFE WITH LOWS, LOW-1/LOW-2 pin hardening applied, LOW-3 formatting fixed. Targeted 65/65 + pin-by-name pass; typecheck 0. Tool-side delegate-report persistence remains a separate app card if wanted (cwd IS exposed via agent(ctx)/env(ctx) — earlier NOTES no-cwd line corrected append-only in NOTES).
