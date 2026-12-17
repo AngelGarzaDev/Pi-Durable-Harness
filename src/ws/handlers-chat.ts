@@ -22,11 +22,13 @@ import type { WsHandler } from "./session.js";
 export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) => {
 	// steer: joins the running answer after the current tool step. followUp (default): waits for the answer to finish.
 	const whenBusy = msg.whenBusy === "steer" ? "steer" : "followUp";
-	// The folder's AGENTS.md is read again first, so an edit reaches this answer. A read error keeps the last rules.
+	// The folder's AGENTS.md is read again first, so an edit reaches this answer. A read error keeps the last rules
+	// and stops the submit: reporting failure and then submitting anyway would show an error toast for a delivered
+	// message (and a retry would duplicate it). The message is not sent, so the retry is clean.
 	const folder = socket.folderOf(socket.active.id);
 	if (folder) {
 		const refreshed = await ctx.folderRules.refresh(folder);
-		if (refreshed.error) sendResult(socket, false, { error: refreshed.error });
+		if (refreshed.error) return sendResult(socket, false, { error: refreshed.error });
 		if (refreshed.changed) await socket.applyChat(socket.active, socket.active.id);
 	}
 	ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content: msg.content, whenBusy }, context));

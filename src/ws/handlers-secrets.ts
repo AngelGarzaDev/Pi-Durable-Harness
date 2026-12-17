@@ -19,9 +19,9 @@ import { checkFolderName } from "../folders/chat-folder.js";
 import { GITHUB_TOKEN_SECRET } from "../git/git-push.js";
 import { readMcpConfig } from "../integrations/mcp-config.js";
 import { loadGrants, saveGrants, withGrant } from "../secrets/secret-grants.js";
-import { auditSecret, PROVIDER_SECRET_NAMES } from "../secrets/secret-store.js";
+import { auditSecret, checkSecret, PROVIDER_SECRET_NAMES } from "../secrets/secret-store.js";
 import type { AppContext } from "../app-context.js";
-import { sendResult, userMessage } from "./errors.js";
+import { publicError, sendResult, userMessage } from "./errors.js";
 import type { WsHandler, WsSession } from "./session.js";
 
 export const handleSecretsList: WsHandler<"secrets.list"> = async (ctx, socket, msg) => {
@@ -43,21 +43,42 @@ export const handleSecretsReauth: WsHandler<"secrets.reauth"> = async (ctx, sock
 	socket.send(socket.secretsReply());
 };
 
+// Auditing is observability, not the operation: the audit write gets its own catch that only logs, so a
+// failed audit append can never flip the reply (a saved secret must still answer success, and a refusal
+// must still be sendable).
+function auditSecretBestEffort(dataDir: string, entry: Parameters<typeof auditSecret>[1]): void {
+	try {
+		auditSecret(dataDir, entry);
+	} catch (error) {
+		console.error("secret audit failed:", error);
+	}
+}
+
 async function handleSecretsSetRemove(ctx: AppContext, socket: WsSession, msg: Parameters<WsHandler<"secrets.set">>[2] | Parameters<WsHandler<"secrets.remove">>[2]): Promise<void> {
 	const name = typeof msg.name === "string" ? msg.name : "";
+	const action = msg.type === "secrets.set" ? "set" : "remove";
 	if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return sendResult(socket, false, { error: "A provider key is changed in its provider key section, not here." });
 	if (!socket.reauthed()) {
-		auditSecret(ctx.config.dataDir, { action: msg.type === "secrets.set" ? "set" : "remove", name, outcome: "refused", detail: "not re-authenticated" });
+		auditSecretBestEffort(ctx.config.dataDir, { action, name, outcome: "refused", detail: "not re-authenticated" });
 		return sendResult(socket, false, { error: "Enter the app token again to change secrets." });
 	}
 	try {
-		if (msg.type === "secrets.set") ctx.secretStore.set(name, typeof msg.value === "string" ? msg.value : "");
-		else if (!ctx.secretStore.remove(name)) return sendResult(socket, false, { error: "No secret with that name." });
-		auditSecret(ctx.config.dataDir, { action: msg.type === "secrets.set" ? "set" : "remove", name, outcome: "ok" });
+		if (msg.type === "secrets.set") {
+			const value = typeof msg.value === "string" ? msg.value : "";
+			// Validation messages are safe and shown verbatim; anything else is an unexpected store error
+			// (e.g. a filesystem failure) and gets the generic public-error ref, never the raw message.
+			const problem = checkSecret(name, value);
+			if (problem) {
+				auditSecretBestEffort(ctx.config.dataDir, { action, name, outcome: "refused", detail: problem });
+				return sendResult(socket, false, { error: problem });
+			}
+			ctx.secretStore.set(name, value);
+		} else if (!ctx.secretStore.remove(name)) return sendResult(socket, false, { error: "No secret with that name." });
 	} catch (error) {
-		auditSecret(ctx.config.dataDir, { action: msg.type === "secrets.set" ? "set" : "remove", name, outcome: "refused", detail: error instanceof Error ? error.message : "error" });
-		return sendResult(socket, false, { error: error instanceof Error ? error.message : "Could not save the secret." });
+		auditSecretBestEffort(ctx.config.dataDir, { action, name, outcome: "refused", detail: error instanceof Error ? error.message : "error" });
+		return sendResult(socket, false, { error: publicError(error) });
 	}
+	auditSecretBestEffort(ctx.config.dataDir, { action, name, outcome: "ok" });
 	socket.send(socket.secretsReply());
 }
 
@@ -94,25 +115,42 @@ export const handlePortalStatus: WsHandler<"portal.status"> = async (ctx, socket
 
 async function handlePortalChange(ctx: AppContext, socket: WsSession, msg: Parameters<WsHandler<"portal.keygen">>[2] | Parameters<WsHandler<"portal.host-add">>[2] | Parameters<WsHandler<"portal.host-remove">>[2]): Promise<void> {
 	if (!socket.reauthed()) return sendResult(socket, false, { error: "Enter the app token again to change remote access." });
+	// The host/key is saved by the store calls below, so the one reply must reflect that saved truth: a
+	// live-portal warning (or a failed live refresh after the save) rides the portal reply instead of a
+	// failure result sent ahead of it (the client's requester settles on the first stamped reply, so a
+	// failure first would report a saved host as failed). The portal payload's `error` field is the
+	// status-line text showPortal renders, so the warning stays visible without reshaping the payload.
+	let warning: string | undefined;
+	let saved = false;
 	try {
 		if (msg.type === "portal.keygen") {
 			const made = await ctx.portalStore.keygen(msg.replace === true);
 			socket.auditPortal(ctx.config.dataDir, { action: "keygen", replaced: msg.replace === true, fingerprint: made.fingerprint });
+			saved = true;
 		}
 		else if (msg.type === "portal.host-add") {
 			const added = await ctx.portalStore.addHost({ scanId: String(msg.scanId ?? ""), name: String(msg.name ?? ""), user: String(msg.user ?? ""), confirmFingerprint: String(msg.confirmFingerprint ?? "") });
 			socket.auditPortal(ctx.config.dataDir, { action: "host-add", name: added.name, user: added.user, host: added.host, port: added.port, fingerprint: added.fingerprint });
-			if (added.warning) sendResult(socket, false, { error: `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.` });
+			saved = true;
+			if (added.warning) warning = `Host "${added.name}" saved, but the live portal did not register it: ${added.warning}. It will be used after the portal restarts.`;
 		} else {
 			const removed = await ctx.portalStore.removeHost(String(msg.name ?? ""));
 			socket.auditPortal(ctx.config.dataDir, { action: "host-remove", name: String(msg.name ?? "") });
-			if (removed.warning) sendResult(socket, false, { error: `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.` });
+			saved = true;
+			if (removed.warning) warning = `Host removed, but the live portal did not unregister it: ${removed.warning}. It stops after the portal restarts.`;
 		}
-		await ctx.mcp.refreshHosts();
+		try {
+			await ctx.mcp.refreshHosts();
+		} catch (error) {
+			if (!saved) throw error;
+			const refreshWarning = `Saved, but the live portal did not refresh: ${userMessage(error)}`;
+			warning = warning ? `${warning} ${refreshWarning}` : refreshWarning;
+		}
 	} catch (error) {
 		return sendResult(socket, false, { error: userMessage(error) });
 	}
-	socket.send(await socket.portalReply(socket.reauthed()));
+	const reply = await socket.portalReply(socket.reauthed());
+	socket.send(warning && reply.type === "portal" ? { ...reply, error: reply.error ? `${warning} ${reply.error}` : warning } : reply);
 }
 
 export const handlePortalKeygen: WsHandler<"portal.keygen"> = (ctx, socket, msg) => handlePortalChange(ctx, socket, msg);
@@ -132,6 +170,7 @@ export const handlePortalScan: WsHandler<"portal.scan"> = async (ctx, socket, ms
 };
 
 export const handlePortalTest: WsHandler<"portal.test"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) return socket.send(socket.refusal("test a host connection"));
 	try {
 		const output = await ctx.portalStore.test(String(msg.name ?? ""));
 		socket.send({ type: "portal-test", name: msg.name, ok: true, output: output.slice(0, 500) });

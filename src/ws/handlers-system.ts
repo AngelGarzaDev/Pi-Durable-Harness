@@ -79,6 +79,9 @@ export const handleAudioUrl: WsHandler<"audio.url"> = async (ctx, socket, msg) =
 	}
 	saveAudioUrls(ctx.config.dataDir, checkedTts.url, checkedStt.url, checkedEmotion);
 	ctx.voice = makeVoice(ctx.config);
+	// Audited like a provider-key change (same entry shape as auth.set/clear above): redirecting the voice
+	// servers is a trust change, so it leaves a line in the secret audit log.
+	auditSecret(ctx.config.dataDir, { action: "set", name: "audio-url", outcome: "ok" });
 	socket.send(socket.settingsPayload());
 	socket.send(socket.voiceMessage());
 };
