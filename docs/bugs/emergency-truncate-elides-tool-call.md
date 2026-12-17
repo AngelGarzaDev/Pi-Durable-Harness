@@ -1,6 +1,6 @@
 # Bug: Emergency context valve can elide a tool-call message, orphaning its result
 
-- **Status:** open
+- **Status:** fixed 2026-12-17 (hasToolCall exemption in emergencyTruncate, src/extensions/billion-context/nudge.ts; regression test tests/bc-search-nudge.test.ts)
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH2)
 - **Severity:** high — deterministic provider rejection on every later request can brick a chat at its context limit
 - **Area:** billion-context emergency truncation (`src/extensions/billion-context/nudge.ts`), `emergencyTruncate`
@@ -24,3 +24,7 @@ The candidate filter never distinguishes messages that carry provider pairing co
 ## Verification plan
 
 Unit test: an oversized assistant message containing a `toolCall` block (followed by its `toolResult`) is never elided by `emergencyTruncate`, while an oversized plain-text message still is. Fix: exclude any message containing a `toolCall` block from candidates.
+
+## Resolution
+
+2026-12-17 (agent_a): `emergencyTruncate` candidates now exclude any message carrying a `toolCall` block (`hasToolCall`), so eliding can never orphan a paired tool result; plain-text and tool-result messages remain eligible. Regression test in `tests/bc-search-nudge.test.ts` (tool-call + paired result survive, next text candidate elides instead); targeted run 20/20 pass.

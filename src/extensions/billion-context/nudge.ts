@@ -221,15 +221,24 @@ export function elideLargeToolResults(messages: readonly Message[], entries: rea
 	});
 }
 
+// True when a message carries tool-call blocks: eliding it would delete the calls and orphan
+// their tool results (every OpenAI-wire provider rejects a result whose call is gone — see
+// turn-integrity.ts), so such messages are never valve candidates.
+function hasToolCall(m: Message): boolean {
+	const c = (m as { content?: unknown }).content;
+	return Array.isArray(c) && c.some((b) => (b as { type?: unknown })?.type === "toolCall");
+}
+
 /** Emergency truncate valve: at/over the limit only, elide the bulkiest older matched messages
- *  (view-only, newest 8 untouched) so the provider call can still go through. */
+ *  (view-only, newest 8 untouched) so the provider call can still go through. Tool-call-carrying
+ *  messages are exempt: replacing them would orphan the paired tool results. */
 export function emergencyTruncate(messages: readonly Message[], entries: readonly EntryRecord[], limit: number): Message[] {
 	if (!(limit > 0) || anchoredEstimate(messages).tokens < limit) return [...messages];
 	const hits = matchEntries(messages, entries);
 	const recentStart = Math.max(0, messages.length - 8);
 	const candidates = messages
 		.map((m, i) => ({ m, i, hit: hits[i], len: messageText(m).length, toolName: (m as any).toolName ?? (hits[i]?.entry.model?.[0] as any)?.toolName }))
-		.filter((c) => c.hit && c.i < recentStart && c.len > EMERGENCY_TRUNCATE_MIN_CHARS && c.toolName !== "acp_retrieve")
+		.filter((c) => c.hit && c.i < recentStart && c.len > EMERGENCY_TRUNCATE_MIN_CHARS && c.toolName !== "acp_retrieve" && !hasToolCall(c.m))
 		.sort((a, b) => b.len - a.len);
 	if (candidates.length === 0) return [...messages];
 	const out = [...messages];
