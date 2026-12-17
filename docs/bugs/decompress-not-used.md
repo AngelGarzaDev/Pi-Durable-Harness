@@ -1,6 +1,10 @@
 # Bug: the model never uses decompress (billion-context port)
 
-Status: fixed on branch agent/bug-decompress-report (fold text hint + per-request fold list). Live check: decompress called on 2 of 2 runs after the fix (see docs/NOTES.md). Reported 2026-12-05 by the user (m00828: "I don't think i've ever seen this harness use decompress.").
+- **Status:** fixed — live-verified 2026-12-05: decompress called on 2 of 2 runs after the fix (see Result below and `docs/agents/NOTES.md`)
+- **Reported:** 2026-12-05 by the user (m00828: "I don't think i've ever seen this harness use decompress.")
+- **Severity:** not recorded in the original report
+- **Area:** billion-context fold text and per-request nudge (`src/billion-context/folds.ts`, `src/billion-context/nudge.ts` — paths as cited in Cause below)
+- **Fixed in:** branch `agent/bug-decompress-report` (fold text hint + per-request fold list)
 
 ## Symptom
 In normal use the model does not call `decompress` to bring back folded messages. It has no way to know a fold happened or which refs to restore.
