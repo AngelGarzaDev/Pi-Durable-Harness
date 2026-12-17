@@ -22,8 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # fetch-depth 0: the docs-only check below diffs against the PR base SHA,
+      # which a shallow checkout does not contain.
       - name: Check out
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -34,11 +38,42 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Docs-only fast lane (PRs only): if every changed file is Markdown, the
+      # full suite cannot be affected except by tests that read docs, so run
+      # just those (selected by grep, self-maintaining) below. Pushes to main
+      # and workflow_dispatch always run the full suite. This job itself always
+      # runs and reports, so required-check status is unchanged.
+      - name: Determine if this is a docs-only PR
+        if: github.event_name == 'pull_request'
+        id: scope
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          files="$(git diff --name-only "$base" HEAD)"
+          echo "Changed files:"; echo "$files"
+          if echo "$files" | grep -qvE '\.md$'; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # `typecheck` runs both tsconfigs (package.json); then the full test suite.
-      - name: Typecheck and test
+      - name: Typecheck and test (full)
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           npm run typecheck
           npm test
+
+      # Docs-only fast lane: run only the tests that read Markdown/docs (they
+      # are the only tests a docs change can break). Selection is by grep at
+      # runtime, so new doc-reading tests join automatically. The full suite
+      # still runs on every push to main above.
+      - name: Test docs (docs-only fast lane)
+        if: steps.scope.outputs.docs_only == 'true'
+        run: |
+          files="$(grep -l '\.md\|docs/' tests/*.test.ts)"
+          echo "Doc-sensitive tests:"; echo "$files"
+          # Word-splitting intentional: $files is a space/newline test list.
+          node --import tsx --test $files
 
   compose-config:
     runs-on: ubuntu-latest
