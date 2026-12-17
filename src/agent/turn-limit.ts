@@ -8,7 +8,7 @@
 // Every outcome is recorded as a kind-only "turn-limit-check" transcript entry before any resume is sent.
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import type { Message } from "@earendil-works/pi-ai";
-import type { Conversation, Submission } from "@earendil-works/pi-durable";
+import type { Conversation, Cursor, Submission } from "@earendil-works/pi-durable";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { clampMaxContinues, countContinues, isContinuationText, TURN_LIMIT_MARK } from "./keep-going.js";
 
@@ -227,33 +227,54 @@ export function latestTurnLimitCheck(entries: readonly { kind?: unknown; data?: 
 
 // --- the host loop ---
 
-type Segment = {
+export type Segment = {
 	messages: Message[];
 	userTextsNewestFirst: string[];
 	requestText: string;
 	boundaryId: unknown;
 };
 
-async function fetchSegment(conv: Conversation, context: ConvContext): Promise<Segment> {
-	const page = await conv.entries({ order: "descending" }, 1000, undefined, context);
-	const items: readonly ConvEntry[] = page.items;
-	const userTextsNewestFirst = items.filter((e) => e.kind === "pi.user").map((e) => messageText(e.model?.[0]));
+/**
+ * Collect the current request segment (newest first) by paging transcript entries until the
+ * latest real user message (the boundary) is found, bounded like the keep-going hook's
+ * `collectUserTextsNewestFirst` (200 pages). The old single 1000-entry page silently missed
+ * the boundary in long transcripts: request text came back empty and continue counts were
+ * wrong, so a progressing run could be stopped (or the cap misjudged) with no error.
+ */
+export async function collectTurnLimitSegment(
+	fetchPage: (cursor: Cursor | undefined) => Promise<{ readonly items: readonly ConvEntry[]; readonly next?: Cursor }>,
+): Promise<Segment> {
+	const userTextsNewestFirst: string[] = [];
 	const newestFirst: Message[] = [];
 	let requestText = "";
 	let boundaryId: unknown;
-	for (const entry of items) {
-		const message = entry.model?.[0];
-		if (message) newestFirst.push(message);
-		if (entry.kind === "pi.user") {
-			const text = messageText(message);
-			if (!isContinuationText(text)) {
-				requestText = text;
-				boundaryId = entry.id;
-				break;
+	let found = false;
+	let cursor: Cursor | undefined;
+	for (let pageNo = 0; pageNo < 200 && !found; pageNo++) {
+		const page = await fetchPage(cursor);
+		for (const entry of page.items) {
+			const message = entry.model?.[0];
+			if (entry.kind === "pi.user") userTextsNewestFirst.push(messageText(message));
+			if (message) newestFirst.push(message);
+			if (entry.kind === "pi.user") {
+				const text = messageText(message);
+				if (!isContinuationText(text)) {
+					requestText = text;
+					boundaryId = entry.id;
+					found = true;
+					break;
+				}
 			}
 		}
+		if (found) break;
+		cursor = page.next;
+		if (cursor === undefined || page.items.length === 0) break;
 	}
 	return { messages: newestFirst.reverse(), userTextsNewestFirst, requestText, boundaryId };
+}
+
+async function fetchSegment(conv: Conversation, context: ConvContext): Promise<Segment> {
+	return collectTurnLimitSegment((cursor) => conv.entries({ order: "descending" }, 200, cursor, context));
 }
 
 async function recordCheck(conv: Conversation, context: ConvContext, data: TurnLimitCheckData): Promise<void> {
