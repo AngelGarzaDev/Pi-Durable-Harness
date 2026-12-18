@@ -9,13 +9,14 @@
 - How to run/test: repo is nested at Pi-Durable-Harness/ under /workspace/durable-web-b (bare workspace root is NOT a git repo); `cd Pi-Durable-Harness && npm run typecheck` and `node --import tsx --test tests/<file>.test.ts` (see WORKFLOW/STATE below).
 - Known failures: none yet on this branch (based on origin/main 1bbc655).
 - Needs the user: nothing. Prod 8787/8790 untouched; the dead previous chat's live data is not inspected or modified.
-## agent_a (2026-12-17) — GUI audit/fixes IN PROGRESS (branch agent/a-gui-audit)
+## agent_a (2026-12-17) — GUI audit/fixes DONE on branch, gate pending (agent/a-gui-audit)
 
-- Task: user asked to look at the GUI and fix issues/inconsistencies. Branch agent/a-gui-audit from origin/main 1bbc655 (PR #482 merged); claimed in PLAN "GUI audit + inconsistency fixes" (cards G1 audit, G2 fixes, G3 gate/merge).
-- In flight: GUI sweeps complete and recorded in NOTES.md (sidebar+composer ddc3a9e; narrow message-rendering b3c3e78). Fixing confirmed findings in priority order: guarded storage writes, sanitizer, view-patch/block-cache, Escape/search/prune/Unfiled, schedule/api race, notify/login/settings smalls.
-- Next: verify candidates at file:line, fix confirmed with tests, independent reviewer on full diff, htpc authoritative gate on final HEAD, push + PR + merge pinned sha, closeout docs PR.
-- How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts (plain node --test FAILS on .js->.ts mapping). Known local env baseline: 22 container fails + preflight /dev/fd fail; htpc chunked gate is authoritative.
-- Needs the user: nothing yet. Production 8787/8790 untouched; Docker (if needed) only project pi-durable-web-a by lead.
+- Task: GUI audit + inconsistency fixes (PLAN G1-G3). G1 sweeps recorded (ddc3a9e, b3c3e78). All confirmed findings fixed on branch: dcbc691 storage guards, a39bf3c sanitizer, 222d420 view-patch/block/scroll, dd870fb tool-view, a4d72f3 sidebar, a6ea41d panel-save rejections, 1bf8c28 notify/login/settings/focus, 993747f pin flips. Bug docs in docs/bugs/ (5 new).
+- Next: independent reviewer on full branch diff (record-first in NOTES), fix confirmed, htpc authoritative gate on final HEAD, push + PR + merge pinned sha, closeout docs PR ticking PLAN.
+- Local suite: 1930 tests = 1866 pass / 28 fail / 36 skipped before pin flips; the 6 attributable pin fails are fixed (993747f). Remaining fails are the known container baseline (bwrap/runner, incl. folder-delete-ws ENOENT /workspace/durable-web-a/node at runner/mcp.ts:27 — pre-existing, server untouched). Typecheck 0.
+- Residuals decided (NOTES 2026-12-17 GUI closeout): composer clears on transport-accept (no server ack in protocol; steer restoreText path exists); sidebar fork-filter keeps pinned semantics; drawers stay non-modal; open ⋯ menu/drag still die on a server re-render (focus now restored to trigger).
+- How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts. htpc fresh-clone gate is authoritative (WORKFLOW rule 5).
+- Needs the user: nothing. Production 8787/8790 untouched; no Docker used.
 
 ## agent_a (2026-12-17) — Whole-codebase bug hunt CLOSED (PR #481 merged, merge 1af7daf)
 
