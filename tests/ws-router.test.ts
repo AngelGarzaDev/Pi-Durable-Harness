@@ -23,6 +23,7 @@ import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
 import { dispatchWsMessage } from "../src/ws/router.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
+import { VoiceClient, MAX_SPEECH_CHARS } from "../src/integrations/voice.ts";
 
 test("ws-router abort: the explicit-stop marker is set BEFORE active.abort() runs", async () => {
 	const order: string[] = [];
@@ -258,6 +259,30 @@ test("ws-router voice-tts: a non-string text is refused with an error and nothin
 	assert.equal(speakCalls, 0, "the voice client is not called for a refused utterance");
 });
 
+test("ws-router voice-tts: the real VoiceClient cap refuses oversize text before any provider call; at-cap text is spoken", async () => {
+	let calls = 0;
+	const fetchImpl = (async () => {
+		calls++;
+		return new Response(Buffer.from("RIFF0000WAVEfmt ", "ascii"));
+	}) as typeof fetch;
+	const voice = new VoiceClient({ ttsBaseUrl: "http://example.invalid/", sttBaseUrl: "", sttModel: "", ttsModel: "chatterbox-turbo", fetchImpl });
+	const sent: ServerMessage[] = [];
+	const ctx = { voice } as unknown as AppContext;
+	const socket = {
+		send: (payload: ServerMessage) => sent.push(payload),
+		publicError: () => "generic failure",
+	} as unknown as WsSession;
+	await handleVoiceTts(ctx, socket, { type: "voice.tts", text: "a".repeat(MAX_SPEECH_CHARS + 1) });
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "That reply is too long to read aloud." }], "oversize text gets the cap error verbatim, exactly once");
+	assert.equal(calls, 0, "the provider was never called for oversize text");
+	assert.equal(sent.some((m) => m.type === "voice-audio"), false, "no audio frame for refused text");
+	sent.length = 0;
+	await handleVoiceTts(ctx, socket, { type: "voice.tts", text: "a".repeat(MAX_SPEECH_CHARS) });
+	assert.equal(calls, 1, "at-cap text reaches the provider");
+	assert.equal(sent.length, 1);
+	assert.equal(sent[0].type, "voice-audio", "at-cap text returns audio");
+});
+
 test("ws-router build-status: replies with the session build id", async () => {
 	const sent: ServerMessage[] = [];
 	const ctx = {} as unknown as AppContext;
@@ -394,6 +419,26 @@ test("ws-router dispatch stamps the direct refusal but never the broadcastToChat
 	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "push.allow-set", on: true, requestId: "b1" }));
 	assert.deepEqual(broadcasts, [{ chatId: "7", payload: { type: "push-allow", conversationId: "7", on: false } }], "the broadcast resend is unstamped");
 	assert.deepEqual(sent, [{ type: "result", ok: false, error: "refused: change push permissions", requestId: "b1" }], "the direct refusal reply is stamped");
+});
+
+test("ws-router dispatch stamps the push.allow-set SUCCESS reply (broadcast stays unstamped)", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts: [string, boolean][] = [];
+	const setCalls: [string, boolean][] = [];
+	const dataDir = mkdtempSync(join(tmpdir(), "pdw-ws-push-allow-ok-"));
+	const ctx = { config: { dataDir } } as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		effectiveFolderOf: () => "fold",
+		reauthed: () => true,
+		setFolderPushAllow: (folder: string, on: boolean) => setCalls.push([folder, on]),
+		broadcastPushAllow: (folder: string, on: boolean) => broadcasts.push([folder, on]),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "push.allow-set", on: true, requestId: "b2" }));
+	assert.deepEqual(setCalls, [["fold", true]], "the folder setting was saved");
+	assert.deepEqual(broadcasts, [["fold", true]], "other tabs get the unstamped broadcast");
+	assert.deepEqual(sent, [{ type: "result", ok: true, kind: "push", requestId: "b2" }], "the originator gets exactly one stamped success reply (no 30s timeout)");
 });
 
 // Reviewer LOW-1/2/3 (PR #430 review): dispatchWsMessage itself, exercised end to end.

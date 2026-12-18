@@ -12,7 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../src/app-context.ts";
 import { handleSubmit } from "../src/ws/handlers-chat.ts";
-import { handlePortalHostAdd, handlePortalHostRemove, handlePortalTest, handleSecretsRemove, handleSecretsSet } from "../src/ws/handlers-secrets.ts";
+import { handlePortalHostAdd, handlePortalHostRemove, handlePortalKeygen, handlePortalTest, handleSecretsRemove, handleSecretsSet } from "../src/ws/handlers-secrets.ts";
+import { handlePushAllowSet, handlePushDecide } from "../src/ws/handlers-interactions.ts";
+import { handleWorkspaceConfig } from "../src/ws/handlers-folders.ts";
 import { handleChatInstructions, handleSettings } from "../src/ws/handlers-settings.ts";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
 import { handleAudioUrl } from "../src/ws/handlers-system.ts";
@@ -237,6 +239,257 @@ test("ws-replies portal.host-add: an audit failure after the save does not flip 
 	assert.equal(savedHost, true, "the host was saved before the audit ran");
 	assert.equal(sent.length, 1, "exactly one reply is sent");
 	assert.equal(sent[0].type, "portal", "an audit-append failure does not turn a saved host into a failure reply");
+});
+
+// --- Residual (a) parity: keygen/host-remove throwing audits (host-add pinned above) -----
+
+test("ws-replies portal.keygen: an audit failure after keygen does not flip the saved key to a failure reply", async () => {
+	const sent: ServerMessage[] = [];
+	let made = false;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-keygen-audit-") },
+		portalStore: {
+			keygen: async () => {
+				made = true;
+				return { fingerprint: "fp-1" };
+			},
+		},
+		mcp: { refreshHosts: async () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: () => {
+			throw new Error("disk full");
+		},
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalKeygen(ctx, socket, { type: "portal.keygen", replace: false });
+	assert.equal(made, true, "the key was generated before the audit ran");
+	assert.equal(sent.length, 1, "exactly one reply is sent");
+	assert.equal(sent[0].type, "portal", "an audit-append failure does not turn a saved key into a failure reply");
+});
+
+test("ws-replies portal.host-remove: an audit failure after the removal does not flip it to a failure reply", async () => {
+	const sent: ServerMessage[] = [];
+	let removedHost = false;
+	const ctx = {
+		config: { dataDir: tempDir("pdw-reply-hostremove-audit-") },
+		portalStore: {
+			removeHost: async () => {
+				removedHost = true;
+				return {};
+			},
+		},
+		mcp: { refreshHosts: async () => {} },
+	} as unknown as AppContext;
+	const socket = {
+		reauthed: () => true,
+		refusal,
+		auditPortal: () => {
+			throw new Error("disk full");
+		},
+		portalReply: async () => portalPayload(),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handlePortalHostRemove(ctx, socket, { type: "portal.host-remove", name: "h1" });
+	assert.equal(removedHost, true, "the host was removed before the audit ran");
+	assert.equal(sent.length, 1, "exactly one reply is sent");
+	assert.equal(sent[0].type, "portal", "an audit-append failure does not turn a removed host into a failure reply");
+});
+
+// --- Residual (b): push.allow-set audit failure after the save ----------------------------
+
+test("ws-replies push.allow-set: an audit failure after the save still answers the stamped success", async () => {
+	const sent: ServerMessage[] = [];
+	const setCalls: [string, boolean][] = [];
+	const broadcasts: [string, boolean][] = [];
+	const dataDir = tempDir("pdw-reply-push-audit-");
+	mkdirSync(join(dataDir, "secrets-audit.log")); // audit append now throws (EISDIR)
+	const ctx = { config: { dataDir } } as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		effectiveFolderOf: () => "fold",
+		reauthed: () => true,
+		setFolderPushAllow: (folder: string, on: boolean) => setCalls.push([folder, on]),
+		broadcastPushAllow: (folder: string, on: boolean) => broadcasts.push([folder, on]),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await handlePushAllowSet(ctx, socket, { type: "push.allow-set", on: true });
+	} finally {
+		captured.restore();
+	}
+	assert.deepEqual(setCalls, [["fold", true]], "the setting was saved before the audit ran");
+	assert.deepEqual(broadcasts, [["fold", true]], "other tabs still get the broadcast");
+	assert.deepEqual(sent, [{ type: "result", ok: true, kind: "push" }], "exactly one stamped success reply, not a failure and not silence");
+	assert.ok(captured.lines.some((l) => l.includes("push audit failed")), "the audit failure is logged loudly");
+});
+
+// Reviewer LOW-2 (WS residuals): the push.decide ok-path audit is the highest-value
+// unpinned best-effort site — a throwing audit there must not flip a delivered grant.
+test("ws-replies push.decide: an audit failure after delivery still answers the stamped success", async () => {
+	const sent: ServerMessage[] = [];
+	const setCalls: [string, boolean][] = [];
+	const broadcasts: [string, boolean][] = [];
+	let signalCalls = 0;
+	const dataDir = tempDir("pdw-reply-push-decide-audit-");
+	mkdirSync(join(dataDir, "secrets-audit.log")); // audit append now throws (EISDIR)
+	const ctx = {
+		config: { dataDir },
+		harness: {
+			signal: async () => {
+				signalCalls++;
+				return "delivered";
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		currentDocs: () => ({
+			"pi.live": {
+				tools: [{
+					name: "github_push",
+					status: "sleeping",
+					taskId: 41,
+					details: { id: "push-1", branch: "agent/a-x", tip: "abc123", reason: "ship it", folder: "fold", directory: "" },
+				}],
+			},
+		}),
+		reauthed: () => true,
+		effectiveFolderOf: () => "fold",
+		setFolderPushAllow: (folder: string, on: boolean) => setCalls.push([folder, on]),
+		broadcastPushAllow: (folder: string, on: boolean) => broadcasts.push([folder, on]),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await handlePushDecide(ctx, socket, { type: "push.decide", taskId: 41, key: "push-1", approve: true, allowAlways: true });
+	} finally {
+		captured.restore();
+	}
+	assert.equal(signalCalls, 1, "the decision was delivered to the parked push");
+	assert.deepEqual(setCalls, [["fold", true]], "the allow-always grant was saved before the audit ran");
+	assert.deepEqual(broadcasts, [["fold", true]], "other tabs still get the broadcast");
+	assert.deepEqual(sent, [{ type: "result", ok: true, kind: "push", taskId: 41, key: "push-1" }], "exactly one stamped success reply, not a router failure");
+	assert.ok(captured.lines.some((l) => l.includes("push audit failed")), "the audit failure is logged loudly");
+});
+
+test("ws-replies push.decide: an audit failure on the refused path still sends the refusal", async () => {
+	const sent: ServerMessage[] = [];
+	let signalCalls = 0;
+	const dataDir = tempDir("pdw-reply-push-decide-refused-");
+	mkdirSync(join(dataDir, "secrets-audit.log")); // audit append now throws (EISDIR)
+	const ctx = {
+		config: { dataDir },
+		harness: {
+			signal: async () => {
+				signalCalls++;
+				return "delivered";
+			},
+		},
+	} as unknown as AppContext;
+	const socket = {
+		active: { id: 7 },
+		currentDocs: () => ({
+			"pi.live": {
+				tools: [{
+					name: "github_push",
+					status: "sleeping",
+					taskId: 41,
+					details: { id: "push-1", branch: "agent/a-x", tip: "abc123", reason: "ship it", folder: "fold", directory: "" },
+				}],
+			},
+		}),
+		reauthed: () => false,
+		effectiveFolderOf: () => assert.fail("a refused decide must not resolve the folder grant"),
+		setFolderPushAllow: () => assert.fail("a refused decide must not save the grant"),
+		broadcastPushAllow: () => assert.fail("a refused decide must not broadcast"),
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await handlePushDecide(ctx, socket, { type: "push.decide", taskId: 41, key: "push-1", approve: true, allowAlways: true });
+	} finally {
+		captured.restore();
+	}
+	assert.equal(signalCalls, 0, "the decision is never delivered without re-authentication");
+	assert.deepEqual(sent, [{ type: "result", ok: false, kind: "push", taskId: 41, key: "push-1", error: "Enter the app token again to allow pushes always." }], "exactly one stamped refusal, not a router failure");
+	assert.ok(captured.lines.some((l) => l.includes("push audit failed")), "the audit failure is logged loudly");
+});
+
+// Reviewer MEDIUM (WS residuals): handleWorkspaceConfig audited raw — its ok-path audit
+// ran after saveWorkspaceConfigs and before the broadcast, so a throwing audit flipped
+// a saved folder setting into a router failure and skipped the broadcast. Same class
+// as push.allow-set; both sites (refused + ok) are best-effort now.
+test("ws-replies workspace.set-config: an audit failure after the save still broadcasts and replies", async () => {
+	const sent: ServerMessage[] = [];
+	const broadcasts: [string, boolean][] = [];
+	let applyCalls = 0;
+	const dataDir = tempDir("pdw-reply-workspace-config-audit-");
+	mkdirSync(join(dataDir, "secrets-audit.log")); // audit append now throws (EISDIR)
+	const workspaceReply: ServerMessage = { type: "workspace", folder: "fold" } as ServerMessage;
+	const ctx = {
+		config: { dataDir },
+		settings: { modelId: "big", contextLimit: 100000, maxTurns: 50 },
+		models: { getModel: (_provider: string, id: string) => (id === "big" ? { id: "big", name: "Big", contextWindow: 200000 } : undefined) },
+		workspaceConfigs: {},
+	} as unknown as AppContext;
+	const socket = {
+		chatUsesFolder: () => true,
+		reauthed: () => true,
+		broadcastPushAllow: (folder: string, on: boolean) => broadcasts.push([folder, on]),
+		applyFolder: async () => {
+			applyCalls++;
+		},
+		workspaceReply: async () => workspaceReply,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await handleWorkspaceConfig(ctx, socket, { type: "workspace.set-config", folder: "fold", config: { pushWithoutAsking: true } });
+	} finally {
+		captured.restore();
+	}
+	assert.deepEqual(ctx.workspaceConfigs, { fold: { pushWithoutAsking: true } }, "the folder setting was saved before the audit ran");
+	assert.equal(JSON.parse(readFileSync(join(dataDir, "workspace-config.json"), "utf8")).fold.pushWithoutAsking, true, "the save reached disk");
+	assert.deepEqual(broadcasts, [["fold", true]], "other tabs still get the broadcast");
+	assert.equal(applyCalls, 1, "the folder settings were applied");
+	assert.deepEqual(sent, [workspaceReply], "exactly one reply (the workspace dialog), not a router failure");
+	assert.ok(captured.lines.some((l) => l.includes("folder audit failed")), "the audit failure is logged loudly");
+});
+
+test("ws-replies workspace.set-config: an audit failure on the refused path still refuses whole", async () => {
+	const sent: ServerMessage[] = [];
+	const dataDir = tempDir("pdw-reply-workspace-config-refused-");
+	mkdirSync(join(dataDir, "secrets-audit.log")); // audit append now throws (EISDIR)
+	const workspaceReply: ServerMessage = { type: "workspace", folder: "fold" } as ServerMessage;
+	const ctx = {
+		config: { dataDir },
+		settings: { modelId: "big", contextLimit: 100000, maxTurns: 50 },
+		models: { getModel: (_provider: string, id: string) => (id === "big" ? { id: "big", name: "Big", contextWindow: 200000 } : undefined) },
+		workspaceConfigs: {},
+	} as unknown as AppContext;
+	const socket = {
+		chatUsesFolder: () => true,
+		reauthed: () => false,
+		refusal,
+		broadcastPushAllow: () => assert.fail("a refused save must not broadcast"),
+		applyFolder: async () => assert.fail("a refused save must not apply"),
+		workspaceReply: async () => workspaceReply,
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	const captured = captureConsoleError();
+	try {
+		await handleWorkspaceConfig(ctx, socket, { type: "workspace.set-config", folder: "fold", config: { pushWithoutAsking: true } });
+	} finally {
+		captured.restore();
+	}
+	assert.deepEqual(ctx.workspaceConfigs, {}, "nothing was saved");
+	assert.deepEqual(sent, [refusal("change folder push permissions"), workspaceReply], "refusal first, then the resent dialog — exactly one refusal, not a router failure");
+	assert.ok(captured.lines.some((l) => l.includes("folder audit failed")), "the audit failure is logged loudly");
 });
 
 // --- Bug 4: portal.test lacks the reauth guard -------------------------------------------

@@ -1,12 +1,14 @@
 # STATE
 
-## agent_a (2026-12-18) — fork item MERGED PR #489 (merge d3dd7af); closeout, then WS residuals
+## agent_a (2026-12-18) — WS residuals branch agent/a-ws-residuals; W1-W4 + reviewer fixes done, pre-commit gates green
 
-- Done: fork copies all per-chat settings (reviews/thinking/keepGoing/billionContext/delegates/codemodeNarrowed) merged PR #489, merge d3dd7af, pinned head 40bdacd, CI green. PLAN fork item ticked in this closeout.
-- Next: WS-handler residuals item (PLAN L30ish, already claimed agent/a-ws-residuals) on a fresh branch off origin/main: (a) auditPortal already fixed dabf8a8 — add keygen/host-remove throwing-audit test parity + strike stale residual docs; (b) push.allow-set stamped sendResult + best-effort auditSecret, test in ws-router; (c) view-fanout pending-join benign — pin full-view fallback test (+ optional subscribers tidy); (d) voice.tts benign (speak caps 4000 pre-fetch) — handler-level pin. Researcher details in NOTES 2026-12-18 delegate logs.
-- In flight: this closeout PR only.
+- Task: last unchecked PLAN item (WS handler residuals). Lead-verified per sub-item: (a) auditPortal ALREADY log-only try/catch at all 3 sites (dabf8a8) — tests+doc strike only; (b) push.allow-set success sends NO stamped reply — FIXED sendResult kind:push + best-effort audits in handlers-interactions.ts (all 4 sites); (c) view-fanout deliver now honors subscribers ?? socketsFor + pins; (d) voice.tts benign — VoiceClient.speak caps 4000 pre-fetch (voice.ts:90-94), handler pin with real VoiceClient. Cards W1-W5 in PLAN.
+- Reviewer (main diff) APPROVE-WITH-NOTES; lead disposition applied same branch: MEDIUM handlers-folders.ts audits (handleWorkspaceConfig refused+ok AND handleFolderDelete refused+ok, all 4 in file) now auditFolderBestEffort log-only; pins added — push.decide ok+refused throwing-audit, workspace.set-config ok+refused throwing-audit (EISDIR), deliver-[] self-heal; bug doc qualified to handlers-interactions scope + post-save-throw/client-silent-audit-loss residuals documented. See NOTES disposition entry.
+- Gates this round: typecheck exit 0; targeted (ws-handler-replies+ws-router+view-patch-wiring+voice+push-allow-ws+protocol+workspace-config) 136/136; full `npm test` 1945 tests = 1887 pass / 22 known container fails / 36 skipped.
+- Next: commit -> push via github_push -> PR -> CI green at pinned sha -> github_merge -> closeout docs PR (tick PLAN [x], NOTES merge record, STATE rewrite). Fork item done: PR #489 merge d3dd7af + closeout PR #490 merge 259b911.
+- In flight: none. Focused re-review DONE: APPROVE-WITH-NOTES, no blocking; LOW folder.delete throwing-audit unpinned accepted (shared helper pinned via workspace pins) — verdict + disposition in NOTES.
 - How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
-- Known failures: 22 container runner/bwrap baseline only.
+- Known failures: 22 container runner/bwrap baseline only (last full run 1945 tests).
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
 - Owner items unchanged: tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred by user.
 ## agent_b (2026-12-18) — ORPHAN TOOL RESULT CLOSED (PR #483 merged, merge 11ea3f4); idle

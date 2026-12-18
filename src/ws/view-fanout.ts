@@ -80,14 +80,20 @@ export function createViewPatchFanout<Value extends { entries: readonly unknown[
 			maps.stringifyMs.set(chatId, performance.now() - stringifyStartedAt);
 			return text;
 		},
-		deliver(chatId, text) {
+		deliver(chatId, text, subscribers) {
 			const stringifyMs = maps.stringifyMs.get(chatId) ?? 0;
 			maps.stringifyMs.delete(chatId);
 			const stash = maps.stash.get(chatId);
 			maps.stash.delete(chatId);
 			deps.recordSent?.(chatId, Buffer.byteLength(text), stringifyMs);
 			let fullText: string | undefined;
-			for (const target of [...deps.socketsFor(chatId)]) {
+			// Honor the registry's subscriber list when the caller passes one (the server
+			// wrapper does): a socket merely present in chatSockets (pending join, or
+			// departing during a chat switch) is not a subscriber and must not receive
+			// this flush. No-arg callers (tests) keep the socketsFor fallback. A socket
+			// that IS subscribed but has no baseline still gets the full-view fallback
+			// below, never an inapplicable patch.
+			for (const target of [...(subscribers ?? deps.socketsFor(chatId))]) {
 				if (target.readyState !== target.OPEN) continue;
 				try {
 					if (stash !== undefined && stash.kind === "patch" && maps.baselines.get(target) !== stash.baseSeq) {
