@@ -3,8 +3,8 @@
 ## agent_a (2026-12-18) — Mobile view audit in flight (agent/a-mobile-view)
 
 - Task: user verbatim "Let's start working on the mobile view. How easy is that with our current GUI framework?" PLAN item claimed above (Cards M1 audit / M2 fixes / M3 gates+merge). Lead pre-check: vanilla HTML/CSS/JS, no component framework; Phase 7 phone layout already merged (PR #339, <=760px drawer/44px/dvh/safe-area in public/app.css + public/app.js phoneMq), so expected CSS-first inside the existing breakpoint; M1 audit must confirm/refute with file:line evidence.
-- Next: M1 researchers (parallel, read-only): (1) current phone handling inventory, (2) <=760px gap hunt (overflow, hover-only controls e.g. .codewrap .copy opacity:0, dialogs/popovers, touch targets, iOS zoom), (3) existing phone tests + how UI tests assert CSS/JS. Lead meanwhile runs baseline typecheck + phone-ui test.
-- In flight: M1 researchers x3 (delegate, foreground-parallel); lead baseline checks. No code edits yet.
+- Next: M2 implement the confirmed fix list now recorded in the PLAN M2 card (hover:none code-Copy, 8 selectors into grouped 44px rule, 16px phone input font vs iOS zoom, #top flex-wrap, #focusexit opacity:1 on phone, login 44px targets); flip the .codewrap exception pin in tests/phone-ui.test.ts with a dated reason; targeted tests, then gates + independent reviewer + PR (M3).
+- In flight: none. M1 done: inventory + phone-tests researchers DONE (logged in NOTES), gap-hunt retry DONE (one hover-only gap: .codewrap .copy), first gap-hunt FAILED turn_limit. Lead verified baseline: typecheck clean, phone-ui 9/9.
 - How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
 - Known failures: 22 container runner/bwrap baseline only (last full baseline 1943 = 1885/22/36).
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.

@@ -399,8 +399,9 @@ body.focus-mode #main { --col: 64rem; }
 .entry:hover .entry-actions, .entry-actions:focus-within { opacity: 1; }
 /* an entry that ends in a tool row gets no extra line: its branch button floats at the right end of that row */
 .entry-tools .entry-actions { position: absolute; bottom: 0; right: 0; height: 1.6rem; padding-left: .5rem; background: var(--bg); }
-/* no hover on touch screens: message actions stay faintly visible, entries that end in a tool row show none */
-@media (hover: none) { .entry-actions { opacity: .7; } .entry-tools .entry-actions { display: none; } }
+/* no hover on touch screens: message actions stay faintly visible, entries that end in a tool row show none;
+   the code-block Copy button (.codewrap .copy, opacity:0 until hover below) gets the same touch reveal */
+@media (hover: none) { .entry-actions { opacity: .7; } .entry-tools .entry-actions { display: none; } .codewrap .copy { opacity: .7; } }
 .branch { padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: var(--fs-xs); }
 .branch:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
 .md { line-height: 1.65; overflow-wrap: anywhere; }
@@ -608,7 +609,10 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   body.chats-rail #chats #sidefoot { justify-content: space-between; }
   body.chats-rail #railnew { display: none; }
   #main { flex: 1 1 auto; height: auto; min-height: 0; }
-  #top { padding: env(safe-area-inset-top) .5rem 0 .9rem; height: auto; min-height: calc(3.25rem + env(safe-area-inset-top)); }
+  /* flex-wrap (2026-12-18, mobile audit): the header's fixed buttons alone (~418px with a long
+     model-chip text) overflowed <450px viewports with the last buttons clipped unreachable;
+     wrapping keeps one row when it fits and drops the rest to a second row when it does not. */
+  #top { padding: env(safe-area-inset-top) .5rem 0 .9rem; height: auto; min-height: calc(3.25rem + env(safe-area-inset-top)); flex-wrap: wrap; }
   #top .chipbtn { min-width: 0; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
   #top .ghost span { display: none; }
   #transcript { min-height: 0; padding: 1rem .9rem; }
@@ -616,9 +620,15 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   #workingdetail { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   .keyrow input { width: 100%; }
+  /* iOS Safari auto-zooms on focus below 16px: body text is 15px and inputs inherit it, and
+     #chatpanel select sets .85rem at base (ID specificity beats the generic rule), so both
+     rules are needed to reach 1rem = 16px at phone width. */
+  input, select, textarea { font-size: var(--fs-base); }
+  #chatpanel select { font-size: var(--fs-base); }
   /* Phone chrome (Phase 7 Card 7A, D7/D8/D9/D11): safe-area insets, 44px touch targets,
      a touch-visible chat-delete, and no splitter strip. Desktop CSS outside this block
-     is unchanged; the recorded exceptions deliberately get no 44px sizing here. */
+     is unchanged; the recorded exceptions deliberately get no 44px sizing here (the code
+     Copy button left that list 2026-12-18: it is touch-visible now, see hover:none above). */
   #actions { margin-bottom: calc(.7rem + env(safe-area-inset-bottom)); }
   #top .ghost, #chatsbtn, #chatsclose, #chatsearch, #newfolder, #new, #notifybar button,
   #chats button.chat, #chats button.folder, #chats button.chat-more,
@@ -628,13 +638,18 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   .settings-form button, .settings-form input:not([type="checkbox"]), .settings-form select,
   #unlockchip, #wsfooter button, #confirmdlg button, #instrform button, #schedform button,
   .sched-row .sched-actions button, .folder-menu-item, #chatpanel .chatpanel-foot button,
-  .run-summary, details.tool > summary, details.event-pill > summary, .entry-actions button { min-height: 44px; min-width: 44px; }
+  .run-summary, details.tool > summary, details.event-pill > summary, .entry-actions button,
+  /* 2026-12-18 mobile audit: visible phone controls Phase 7 missed (focus-mode exit, Settings
+     Close, back-to-parent, update Reload, upload cancels, working toggle, chat-panel selects,
+     schedule weekday labels) plus the code Copy button, now touch-visible (hover:none above). */
+  #focusexit, #globalclose, #subagentparent, #updatereload, .uploadcancel, #workingtext,
+  #chatpanel select, .sched-wd label, .codewrap .copy { min-height: 44px; min-width: 44px; }
   .entry-actions{height:auto}
   #chats button.chat-del { opacity: 1; min-width: 44px; min-height: 44px; }
   #chatsplit { display: none; }
   #globaldlg { padding-top: calc(.85rem + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
   #wsfooter { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
-  #focusexit { top: calc(.55rem + env(safe-area-inset-top)); }
+  #focusexit { top: calc(.55rem + env(safe-area-inset-top)); opacity: 1; }
   .bar-tools { flex-wrap: wrap; }
   .ws-grid { grid-template-columns: 1fr; }
 }

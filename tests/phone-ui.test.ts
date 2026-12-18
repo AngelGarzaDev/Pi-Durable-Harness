@@ -12,6 +12,7 @@ const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
 const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
 const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
+const loginHtml = readFileSync(new URL("../public/login.html", import.meta.url), "utf8");
 
 // Inner text of the @media block whose opening is at `start` (brace-counted,
 // so later rules in the file cannot leak into the slice).
@@ -83,6 +84,16 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		".folder-menu-item",
 		"#chatpanel .chatpanel-foot button",
 		".entry-actions button",
+		// 2026-12-18 mobile audit: visible phone controls Phase 7 missed join the grouped rule.
+		"#focusexit",
+		"#globalclose",
+		"#subagentparent",
+		"#updatereload",
+		".uploadcancel",
+		"#workingtext",
+		"#chatpanel select",
+		".sched-wd label",
+		".codewrap .copy",
 	]) {
 		assert.ok(tallSelectors.includes(sel), `${sel} has min-height: 44px at <=760px`);
 	}
@@ -100,7 +111,9 @@ test("the recorded exceptions carry no 44px sizing in the last 760px block", () 
 	// Strip :not(...) first: the exclusion names .linkish only to
 	// keep it out, so judge what each selector actually targets.
 	const targets = tallSelectors.map((s) => s.replace(/:not\([^)]*\)/g, "")).join("\n");
-	for (const exception of [".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
+	// .codewrap left this list 2026-12-18: the code Copy button is now touch-visible
+	// (@media hover:none) and 44px on phone, like chat-delete — it was hover-only before.
+	for (const exception of [".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
 		assert.ok(!targets.includes(exception), `${exception} is not a 44px target`);
 	}
 });
@@ -214,4 +227,25 @@ test("PR7-2 phone safe-area extensions, header chip and grouped min-width (last 
 	assert.ok(lastInner.includes("top: calc(.55rem + env(safe-area-inset-top))"), "#focusexit top takes the top inset");
 	const barTools = rule(".bar-tools");
 	assert.ok(barTools && /flex-wrap:\s*wrap/.test(barTools.body), ".bar-tools wraps on phone");
+});
+
+test("mobile audit 2026-12-18: touch-visible code Copy, no iOS zoom, wrapping header, full-opacity focus exit, 44px login", () => {
+	const rule = (sel: string) => lastRules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(sel));
+	// The code Copy button was opacity:0 until hover with no touch reveal (unlike .entry-actions).
+	const hoverStart = css.indexOf("@media (hover: none)");
+	assert.ok(hoverStart >= 0, "the (hover: none) block exists");
+	const hoverInner = mediaBlockInner(hoverStart);
+	assert.ok(hoverInner.includes(".codewrap .copy { opacity: .7; }"), "code Copy is faintly visible on touch, mirroring .entry-actions");
+	// iOS Safari auto-zooms on focus below 16px; phone inputs inherit body's 15px and
+	// #chatpanel select sets .85rem at base (ID specificity needs its own phone rule).
+	assert.ok(lastInner.includes("input, select, textarea { font-size: var(--fs-base); }"), "phone inputs/selects/textareas at --fs-base (1rem = 16px, no iOS zoom)");
+	assert.ok(lastInner.includes("#chatpanel select { font-size: var(--fs-base); }"), "#chatpanel select reaches --fs-base despite its base .85rem");
+	// Header crowding (open lever from Phase 7): fixed buttons alone overflow <450px.
+	const top = rule("#top");
+	assert.ok(top && /flex-wrap:\s*wrap/.test(top.body), "#top wraps on phone instead of clipping its last buttons");
+	// Focus-exit is the only way out of focus mode on touch; at rest it was dimmed to .55.
+	const focusexit = lastRules.find((r) => r.selector.trim() === "#focusexit");
+	assert.ok(focusexit && /opacity:\s*1/.test(focusexit.body), "#focusexit full opacity on phone");
+	// Login page (inline styles, no app.css): token field + submit are primary phone targets.
+	assert.ok([...loginHtml.matchAll(/min-height:\s*44px/g)].length >= 2, "login input and button carry min-height: 44px");
 });
