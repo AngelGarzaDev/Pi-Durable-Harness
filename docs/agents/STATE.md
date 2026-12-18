@@ -9,6 +9,13 @@
 - How to run/test: repo is nested at Pi-Durable-Harness/ under /workspace/durable-web-b (bare workspace root is NOT a git repo); `cd Pi-Durable-Harness && npm run typecheck` and `node --import tsx --test tests/<file>.test.ts` (see WORKFLOW/STATE below).
 - Known failures: none yet on this branch (based on origin/main 1bbc655).
 - Needs the user: nothing. Prod 8787/8790 untouched; the dead previous chat's live data is not inspected or modified.
+## agent_a (2026-12-17) — GUI audit/fixes IN PROGRESS (branch agent/a-gui-audit)
+
+- Task: user asked to look at the GUI and fix issues/inconsistencies. Branch agent/a-gui-audit from origin/main 1bbc655 (PR #482 merged); claimed in PLAN "GUI audit + inconsistency fixes" (cards G1 audit, G2 fixes, G3 gate/merge).
+- In flight: three parallel read-only GUI researchers (sidebar/chat-list/folders; message rendering/markdown/tool views; composer/settings/modals/login/CSS) — record-first in NOTES.md on each return.
+- Next: verify candidates at file:line, fix confirmed with tests, independent reviewer on full diff, htpc authoritative gate on final HEAD, push + PR + merge pinned sha, closeout docs PR.
+- How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts (plain node --test FAILS on .js->.ts mapping). Known local env baseline: 22 container fails + preflight /dev/fd fail; htpc chunked gate is authoritative.
+- Needs the user: nothing yet. Production 8787/8790 untouched; Docker (if needed) only project pi-durable-web-a by lead.
 
 ## agent_a (2026-12-17) — Whole-codebase bug hunt CLOSED (PR #481 merged, merge 1af7daf)
 
