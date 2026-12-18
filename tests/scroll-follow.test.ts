@@ -1,6 +1,9 @@
 // Transcript auto-scroll rule (public/scroll-follow.js): stop following when the person scrolls up, resume at the bottom.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 // @ts-expect-error browser module, plain JS
 import * as s from "../public/scroll-follow.js";
 
@@ -42,4 +45,12 @@ test("a resize that leaves the reader mid-transcript keeps the current state", (
 
 test("a smooth scroll down toward the bottom is not read as scrolling up", () => {
 	assert.equal(s.followAfterScroll(true, { ...at(100), lastTop: 50 }), true);
+});
+
+test("app.js defers refollowAfterLayout to rAF and wires resize + capture toggle", () => {
+	const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+	const app = readFileSync(join(root, "public/app.js"), "utf8");
+	assert.match(app, /function refollowAfterLayout\(\) \{[\s\S]*?requestAnimationFrame\(\(\) => \{ appState\.follow = followAfterResize/, "the follow re-measure runs after paint, not at capture time");
+	assert.match(app, /window\.addEventListener\("resize", refollowAfterLayout\);/);
+	assert.match(app, /out\.addEventListener\("toggle", refollowAfterLayout, true\);/);
 });

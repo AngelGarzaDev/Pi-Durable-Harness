@@ -15,10 +15,11 @@ const loginJs = read("public/login.js");
 const loginHtml = read("public/login.html");
 
 test("notify toggle reverts checkbox and pref when permission is denied, dismissed, or the request rejects", () => {
-	assert.match(app, /const revertNotify = \(\) => \{ if \(!notifyBox\.checked\) return; notifyBox\.checked = false; tryLocalSet\("pdw\.notify", "0"\); \};/);
-	assert.match(app, /if \(p !== "granted"\) \{ revertNotify\(\); toast\("Browser notifications stay off until permission is granted\.", "warn"\); \}/);
-	assert.match(app, /\}, \(\) => \{ revertNotify\(\); toast\("Browser notifications could not be requested in this browser\.", "warn"\); \}\);/, "a rejected requestPermission is handled, not an unhandled rejection");
-	assert.match(app, /\} else if \(Notification\.permission === "denied"\) \{\s*revertNotify\(\);/);
+	assert.match(app, /const revertNotify = \(\) => \{ if \(!notifyBox\.checked\) return false; notifyBox\.checked = false; tryLocalSet\("pdw\.notify", "0"\); return true; \};/, "revertNotify reports whether it actually reverted");
+	assert.match(app, /if \(p !== "granted" && revertNotify\(\)\) toast\("Browser notifications stay off until permission is granted\.", "warn"\);/);
+	assert.match(app, /\}, \(\) => \{ if \(revertNotify\(\)\) toast\("Browser notifications could not be requested in this browser\.", "warn"\); \}\);/, "a rejected requestPermission is handled, not an unhandled rejection");
+	assert.match(app, /catch \{ if \(revertNotify\(\)\) toast\("Browser notifications could not be requested in this browser\.", "warn"\); \}/, "a synchronous requestPermission throw reverts instead of leaving the pref stuck on");
+	assert.match(app, /\} else if \(Notification\.permission === "denied"\) \{\s*if \(revertNotify\(\)\) toast\("Browser notifications are blocked/);
 });
 
 test("renderChats preserves keyboard focus across its rebuild via stable data-focus-keys", () => {
@@ -34,7 +35,10 @@ test("renderChats preserves keyboard focus across its rebuild via stable data-fo
 test("login: a second submit while one is in flight is ignored", () => {
 	assert.match(loginJs, /let signingIn = false;/);
 	assert.match(loginJs, /if \(signingIn\) return;\s*signingIn = true;/);
-	assert.match(loginJs, /signingIn = false;\s*\};/, "the guard releases when the attempt settles");
+	assert.match(loginJs, /\} finally \{\s*signingIn = false;/, "the guard releases in finally when the attempt settles");
+	assert.match(loginJs, /token\.disabled = true;/, "inputs are disabled during the flight so mid-flight typing is not wiped");
+	assert.match(loginJs, /button\.disabled = true;/);
+	assert.match(loginJs, /token\.disabled = false;/, "inputs are re-enabled in finally");
 });
 
 test("login page: the token input has a real label and the message region is a live status", () => {
@@ -67,6 +71,14 @@ test("focus visibility: splitter keeps a real outline, dialog textareas get the 
 
 test("debug toggle is drawn as a switch like its sibling checkboxes; dialog height uses dvh", () => {
 	assert.match(html, /<input type="checkbox" id="debugmetrics" class="switch">/);
-	assert.match(css, /max-height: 88dvh;/);
-	assert.doesNotMatch(css, /max-height: 88vh;/);
+	assert.match(css, /max-height: 88vh; max-height: 88dvh;/, "the vh fallback precedes dvh so pre-dvh browsers keep a dialog max-height");
+	assert.ok(css.indexOf("max-height: 88vh;") < css.indexOf("max-height: 88dvh;"), "88vh is declared before 88dvh");
+});
+
+test("reviewer follow-ups: settings nav/rename keep dirty edits, late replies consumed once, malformed full resyncs", () => {
+	assert.match(app, /btn\.onclick = async \(\) => \{[\s\S]*?wsFormsDirty\(\) && !\(await confirmAction\(\{ title: "Discard unsaved folder changes\?"/, "switching settings folders routes through the discard confirmation");
+	assert.match(app, /function onFolderRenamedMessage\(msg\) \{[\s\S]*?if \(!wsFormsDirty\(\)\) loadWorkspace\(msg\.newFolder\); else wsTitle\.textContent/, "a rename broadcast does not reload over unsaved edits");
+	assert.match(app, /wsRequester\.consumeLate\(msg\.requestId\)/, "a late reply to a timed-out request is consumed instead of toasted again");
+	assert.match(app, /function requestViewResync\(\)/);
+	assert.match(app, /if \(applied\.gap\) requestViewResync\(\); \/\/ malformed full/, "a malformed full view triggers the throttled resync");
 });

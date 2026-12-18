@@ -150,21 +150,26 @@ test("has and size track gets, replacements, prunes and clears", () => {
 // node is what collapses the browser text selection inside it).
 class FakeNode {
 	name: string;
-	children: FakeNode[] = [];
+	kind: string;
+	nodes: FakeNode[] = [];
 	parent: FakeNode | null = null;
 	ops: { node: FakeNode; moved: boolean }[] = [];
-	constructor(name: string) {
+	constructor(name: string, kind: string = "element") {
 		this.name = name;
+		this.kind = kind;
+	}
+	get children(): FakeNode[] {
+		return this.nodes.filter((n) => n.kind === "element");
 	}
 	get firstChild(): FakeNode | null {
-		return this.children[0] ?? null;
+		return this.nodes[0] ?? null;
 	}
 	get childNodes(): FakeNode[] {
-		return this.children;
+		return this.nodes;
 	}
 	get nextSibling(): FakeNode | null {
 		if (!this.parent) return null;
-		return this.parent.children[this.parent.children.indexOf(this) + 1] ?? null;
+		return this.parent.nodes[this.parent.nodes.indexOf(this) + 1] ?? null;
 	}
 	appendChild(node: FakeNode): FakeNode {
 		return this.insertBefore(node, null);
@@ -172,15 +177,15 @@ class FakeNode {
 	insertBefore(node: FakeNode, ref: FakeNode | null): FakeNode {
 		const moved = node.parent === this;
 		if (node.parent) node.remove();
-		const at = ref ? this.children.indexOf(ref) : this.children.length;
-		this.children.splice(at, 0, node);
+		const at = ref ? this.nodes.indexOf(ref) : this.nodes.length;
+		this.nodes.splice(at, 0, node);
 		node.parent = this;
 		this.ops.push({ node, moved });
 		return node;
 	}
 	remove(): void {
 		if (!this.parent) return;
-		this.parent.children.splice(this.parent.children.indexOf(this), 1);
+		this.parent.nodes.splice(this.parent.nodes.indexOf(this), 1);
 		this.parent = null;
 	}
 }
@@ -245,6 +250,17 @@ test("reconcileChildren removes a non-wanted leading node so the cursor is not s
 	const { box, nodes, names } = fakeContainer("t", "a");
 	reconcileChildren(box, [nodes[1]!]);
 	assert.deepEqual(names(), ["a"]);
+});
+
+test("reconcileChildren removes a non-wanted leading text node (childNodes, not children)", () => {
+	const { box, nodes } = fakeContainer("a");
+	const text = new FakeNode("t", "text");
+	box.insertBefore(text, nodes[0]!);
+	box.ops.length = 0;
+	assert.deepEqual(box.children.map((c) => c.name), ["a"], "the text node is not an element child, so a children-only reconcile would keep it and stale the cursor");
+	reconcileChildren(box, nodes);
+	assert.deepEqual(box.childNodes.map((c) => c.name), ["a"], "the leading text node is removed via childNodes");
+	assert.equal(text.parent, null, "the text node is detached");
 });
 
 test("blockSignature is equal for equal values and different for different values", () => {

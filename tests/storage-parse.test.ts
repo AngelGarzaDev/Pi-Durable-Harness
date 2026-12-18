@@ -74,7 +74,7 @@ test("panel saves: no wsRequester promise is left with a silent empty catch in a
 	assert.doesNotMatch(app, /\.catch\(\(\) => \{\}\)/, "every panel-save rejection is reported (reportSaveError), reverted, or statused");
 	assert.match(app, /function reportSaveError\(err\) \{/, "the shared transport-failure reporter exists");
 	assert.match(app, /\.catch\(reportSaveError\)/, "panel saves report transport failures instead of discarding them");
-	assert.match(app, /if \(reviewBox\.checked === on\) reviewBox\.checked = !on;/, "an optimistic toggle reverts when its save fails");
+	assert.match(app, /if \(toggleSaveIsCurrent\("review", seq\) && reviewBox\.checked === on\) reviewBox\.checked = !on;/, "an optimistic toggle reverts when its save fails (sequence-guarded against the ABA race)");
 });
 
 test("audio save: a transport failure releases the audioSaving flag", () => {

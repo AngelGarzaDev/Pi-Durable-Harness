@@ -115,7 +115,7 @@ body.chats-rail #sidefoot #globalbtn span { display: none; }
 #chats .folder-menu[hidden] { display: none; }
 #chats .folder-menu-item { text-align: left; background: none; border-color: transparent; color: var(--text-dim); font-size: var(--fs-secondary); padding: .4rem .5rem; white-space: nowrap; }
 #chats .folder-menu-item:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
-dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-lg); width: min(48rem, 92vw); max-height: 88dvh; }
+dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-lg); width: min(48rem, 92vw); max-height: 88vh; max-height: 88dvh; }
 /* Settings dialog: full-viewport, unlock bar on top, sections in a left column. Gated areas are
    disabled while locked; the panel area scrolls inside the full-height dialog. */
 #globaldlg { width: 100vw; height: 100dvh; max-width: none; max-height: 100dvh; margin: 0; border-radius: 0; text-align: left; padding: 1.1rem 1.25rem; }

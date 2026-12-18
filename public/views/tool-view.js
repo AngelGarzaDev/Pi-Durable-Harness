@@ -15,13 +15,16 @@ export function toolSummary(text, max = 160) {
 /**
  * REA Evidence id in a tool result, if present. REA returns structuredContent with evidence_id;
  * in the transcript that arrives as text (JSON or a line like `evidence_id: rea_...`).
- * Returns the id (capped at 121 chars, so a huge blob cannot inject markup-sized text) or null.
- * An over-long candidate yields null rather than a silently truncated wrong id, and the key must
- * stand alone: `xevidence_id:` / `my_evidence_id:` inside a longer word do not match.
+ * Returns the first plausible id (2-121 chars, so a huge blob cannot inject markup-sized
+ * text) or null. One-char and over-long candidates are skipped (not truncated to a wrong
+ * id, and not masking a later valid candidate), and the key must stand alone:
+ * `xevidence_id:` / `my_evidence_id:` inside a longer word do not match.
  */
 export function extractEvidenceId(text) {
 	const s = String(text ?? "");
-	const m = s.match(/"?\bevidence_id"?\s*[:=]\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)/i);
-	if (!m || m[1].length > 121) return null;
-	return m[1];
+	for (const m of s.matchAll(/"?\bevidence_id"?\s*[:=]\s*"?([A-Za-z0-9][A-Za-z0-9._-]*)/gi)) {
+		const id = m[1];
+		if (id.length >= 2 && id.length <= 121) return id;
+	}
+	return null;
 }

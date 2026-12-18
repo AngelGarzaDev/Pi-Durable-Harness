@@ -33,3 +33,9 @@ test("extractEvidenceId returns null for an over-long candidate instead of a tru
 	assert.equal(extractEvidenceId(`evidence_id: ${"a".repeat(122)}`), null);
 	assert.equal(extractEvidenceId(`evidence_id: rea_${"b".repeat(200)}`), null);
 });
+
+test("extractEvidenceId skips one-char and over-long candidates instead of masking a later valid one", () => {
+	assert.equal(extractEvidenceId("evidence_id: a"), null, "a one-char candidate is not an id");
+	assert.equal(extractEvidenceId(`evidence_id: ${"a".repeat(122)}\nevidence_id: rea_ok1`), "rea_ok1", "an over-long first candidate does not mask a later valid one");
+	assert.equal(extractEvidenceId("evidence_id: a\nevidence_id: rea_ok2"), "rea_ok2", "a one-char first candidate does not mask a later valid one");
+});

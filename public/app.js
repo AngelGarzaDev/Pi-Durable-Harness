@@ -221,7 +221,12 @@ function folderNavButton(folder, foldersShown) {
 	btn.dataset.folder = folder;
 	btn.textContent = folder;
 	btn.classList.toggle("active", foldersShown && folder === appState.wsFolder);
-	btn.onclick = () => { appState.wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder); };
+	btn.onclick = async () => {
+		// Reviewer MEDIUM: switching folders reloads the forms; with unsaved edits that silently
+		// discards them. Route through the same discard confirmation as closing Settings.
+		if (wsFormsDirty() && !(await confirmAction({ title: "Discard unsaved folder changes?", body: "The folder settings you edited have not been saved. Leaving them now discards those edits.", confirmLabel: "Discard changes", danger: true }))) return;
+		appState.wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder);
+	};
 	return btn;
 }
 function syncFolderNav() {
@@ -925,7 +930,9 @@ out.addEventListener("scroll", () => {
 // Layout changes fire no scroll event, so the follow flag would go stale: a taller window
 // or a collapsed <details> can land the reader at the bottom without any scroll.
 function refollowAfterLayout() {
-	appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
+	// Defer to after paint: the capture-phase toggle listener runs before the row's own
+	// handler paints the expanded body, so a synchronous read measures the pre-toggle height.
+	requestAnimationFrame(() => { appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight }); });
 }
 window.addEventListener("resize", refollowAfterLayout);
 out.addEventListener("toggle", refollowAfterLayout, true); // toggle does not bubble; capture sees details toggles in the transcript
@@ -1878,11 +1885,21 @@ updateDebugMetricsReadout();
 // (same order below). handleMessage first runs the state-guarded result/error cascade (those
 // arms are discriminated by appState flags, not by type, so they stay a cascade in the original
 // order), then the HANDLERS table by msg.type; an unguarded result/error falls to the generic arm.
+function requestViewResync() {
+	// Ask for a full resync, throttled to 1/s: one lost reply must not freeze the chat
+	// in-session, but a broken resync path must not spin full builds either (E2 review).
+	const now = performance.now();
+	if (now - appState.lastViewResyncAt > 1000) {
+		appState.lastViewResyncAt = now;
+		sendMsg({ type: "chat.resync" });
+	}
+}
 function onViewMessage(msg) {
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
 	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries);
+	if (applied.gap) requestViewResync(); // malformed full: store kept last-good entries; ask the server for a fresh full
 	renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
 }
@@ -1949,11 +1966,7 @@ function onViewPatchMessage(msg) {
 	if (applied.gap) {
 		// Ask for a full resync, throttled to 1/s: one lost reply must not freeze the chat
 		// in-session, but a broken resync path must not spin full builds either (E2 review).
-		const now = performance.now();
-		if (now - appState.lastViewResyncAt > 1000) {
-			appState.lastViewResyncAt = now;
-			sendMsg({ type: "chat.resync" });
-		}
+		requestViewResync();
 		return;
 	}
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
@@ -2211,7 +2224,9 @@ function onFolderDeletedMessage(msg) {
 	setStatus("ok");
 }
 function onFolderRenamedMessage(msg) {
-	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
+	// Reviewer MEDIUM: a rename broadcast reload must not silently discard unsaved edits;
+	// while dirty, keep the forms (they hold the same settings under the new name) and only retitle.
+	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); if (!wsFormsDirty()) loadWorkspace(msg.newFolder); else wsTitle.textContent = "Folder settings /workspace/" + msg.newFolder; }
 	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed])); }
 	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); tryLocalSet(expandedKey, JSON.stringify([...appState.expanded])); }
@@ -2298,6 +2313,7 @@ function handleMessage(e) {
 	// Arch F PR3-2/PR3-5: a stamped reply settles its pending panel promise (see the
 	// sendMsg comment for the removed registry); per-type routing below is unchanged.
 	wsRequester.settle(msg);
+	if (wsRequester.consumeLate(msg.requestId)) return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time
 	if (msg.type === "result" && msg.kind) { onResultKind(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) { onResultErrorRetired(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.sttPending) { onResultErrorStt(msg); return; }
@@ -2565,14 +2581,15 @@ notifyBox.onchange = () => {
 	}
 	// Permission denied/dismissed/rejected: the pref must not stay "on" — revert the checkbox
 	// and the saved pref (unless the person already turned it back off while the prompt was up).
-	const revertNotify = () => { if (!notifyBox.checked) return; notifyBox.checked = false; tryLocalSet("pdw.notify", "0"); };
+	const revertNotify = () => { if (!notifyBox.checked) return false; notifyBox.checked = false; tryLocalSet("pdw.notify", "0"); return true; };
 	if (Notification.permission === "default") {
-		Notification.requestPermission().then((p) => {
-			if (p !== "granted") { revertNotify(); toast("Browser notifications stay off until permission is granted.", "warn"); }
-		}, () => { revertNotify(); toast("Browser notifications could not be requested in this browser.", "warn"); });
+		try {
+			Promise.resolve(Notification.requestPermission()).then((p) => {
+				if (p !== "granted" && revertNotify()) toast("Browser notifications stay off until permission is granted.", "warn");
+			}, () => { if (revertNotify()) toast("Browser notifications could not be requested in this browser.", "warn"); });
+		} catch { if (revertNotify()) toast("Browser notifications could not be requested in this browser.", "warn"); } // a synchronous throw must not leave the pref stuck on
 	} else if (Notification.permission === "denied") {
-		revertNotify();
-		toast("Browser notifications are blocked in the browser's site settings.", "warn");
+		if (revertNotify()) toast("Browser notifications are blocked in the browser's site settings.", "warn");
 	}
 };
 
@@ -3487,17 +3504,22 @@ function fillModelSelect(select, models, emptyLabel) {
 		select.appendChild(group);
 	}
 }
-reviewBox.onchange = () => { const on = reviewBox.checked; void wsRequester.request({ type: "settings.review", on }).catch((err) => { if (reviewBox.checked === on) reviewBox.checked = !on; reportSaveError(err); }); };
+// Per-toggle save sequence: a stale failure (toggle flipped off-then-back-on while the
+// first request was in flight) must not revert against the newer intent (ABA race).
+const toggleSaveSeqs = new Map();
+function nextToggleSaveSeq(key) { const seq = (toggleSaveSeqs.get(key) ?? 0) + 1; toggleSaveSeqs.set(key, seq); return seq; }
+function toggleSaveIsCurrent(key, seq) { return toggleSaveSeqs.get(key) === seq; }
+reviewBox.onchange = () => { const on = reviewBox.checked; const seq = nextToggleSaveSeq("review"); void wsRequester.request({ type: "settings.review", on }).catch((err) => { if (toggleSaveIsCurrent("review", seq) && reviewBox.checked === on) reviewBox.checked = !on; reportSaveError(err); }); };
 reviewerSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(reviewerSelect.value);
 	void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(reportSaveError);
 };
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
-keepBox.onchange = () => { const on = keepBox.checked; void wsRequester.request({ type: "settings.keep-going", on }).catch((err) => { if (keepBox.checked === on) keepBox.checked = !on; reportSaveError(err); }); };
+keepBox.onchange = () => { const on = keepBox.checked; const seq = nextToggleSaveSeq("keep-going"); void wsRequester.request({ type: "settings.keep-going", on }).catch((err) => { if (toggleSaveIsCurrent("keep-going", seq) && keepBox.checked === on) keepBox.checked = !on; reportSaveError(err); }); };
 keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(reportSaveError);
 // Billion-context folding: per chat, on by default (server sends billionContext with each view).
-bcBox.onchange = () => { const on = bcBox.checked; void wsRequester.request({ type: "settings.billion-context", on }).catch((err) => { if (bcBox.checked === on) bcBox.checked = !on; reportSaveError(err); }); };
+bcBox.onchange = () => { const on = bcBox.checked; const seq = nextToggleSaveSeq("billion-context"); void wsRequester.request({ type: "settings.billion-context", on }).catch((err) => { if (toggleSaveIsCurrent("billion-context", seq) && bcBox.checked === on) bcBox.checked = !on; reportSaveError(err); }); };
 function sendBcProtection() {
 	const list = (value) => value.split(",").map((name) => name.trim()).filter(Boolean);
 	return wsRequester.request({ type: "settings.billion-context", protectedTools: list(bcProtected.value), protectedLatestTools: list(bcLatest.value), compressKeepRecent: Number(bcKeepRecent.value || 3), turnAligned: bcTurnAligned.checked }).catch(reportSaveError);
@@ -3515,7 +3537,7 @@ function showBillionContext(cfg) {
 	bcTurnAligned.checked = !!c.turnAligned;
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
-delegatesBox.onchange = () => { const on = delegatesBox.checked; void wsRequester.request({ type: "settings.delegates", on }).catch((err) => { if (delegatesBox.checked === on) delegatesBox.checked = !on; reportSaveError(err); }); };
+delegatesBox.onchange = () => { const on = delegatesBox.checked; const seq = nextToggleSaveSeq("delegates"); void wsRequester.request({ type: "settings.delegates", on }).catch((err) => { if (toggleSaveIsCurrent("delegates", seq) && delegatesBox.checked === on) delegatesBox.checked = !on; reportSaveError(err); }); };
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
 }
@@ -3997,14 +4019,18 @@ gitRemoteForm.onsubmit = (e) => {
 };
 // Voice server addresses (GUI settings; AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL, are only
 // the defaults). The server answers with settings and voice status.
+let audioSaveSeq = 0; // a stale failure must not clear the flag/status owned by a newer submit
+
 document.getElementById("audioform").onsubmit = (e) => {
 	e.preventDefault();
 	appState.audioSaving = true;
+	const seq = ++audioSaveSeq;
 	formStatus(audioUrlMsg, "Saving…", "info");
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
 	if (ttsEmotionSelect) ttsEmotionSelect.blur();
 	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch((err) => {
+		if (seq !== audioSaveSeq) return; // a newer submit owns the flag and status now
 		// A transport failure produces no server reply to clear audioSaving (its result/error
 		// branches do), so release the flag here or it eats the next unrelated error.
 		appState.audioSaving = false;

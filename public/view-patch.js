@@ -74,10 +74,24 @@ export function createViewPatchStore() {
 		applyFull(nextConversationId, fullSeq, entries) {
 			// Validate before mutating anything: a malformed full view (non-array entries,
 			// non-integer seq) must not throw halfway through the rebaseline or leave a
-			// half-mutated store. Non-array entries rebaseline to empty; a bad seq becomes
-			// null, which refuses patches (gap) until the next well-formed full lands.
-			const list = Array.isArray(entries) ? entries : [];
+			// half-mutated store. A bad seq becomes null, which refuses patches (gap) until
+			// the next well-formed full lands. Non-array entries are a gap too (reviewer
+			// LOW-1): for the same conversation keep the last-good entries and mark stale so
+			// the caller resyncs, instead of silently blanking the transcript; a different
+			// conversation has no last-good entries to keep, so it rebaselines to empty.
 			const safeSeq = Number.isInteger(fullSeq) ? fullSeq : null;
+			if (!Array.isArray(entries)) {
+				if (nextConversationId !== conversationId) {
+					versionByKey = new Map();
+					conversationId = nextConversationId;
+					seq = safeSeq;
+					ids = [];
+					byId = new Map();
+				}
+				stale = true;
+				return { gap: true, entries: currentEntries(), versions: currentVersions(), changed: false };
+			}
+			const list = entries;
 			if (nextConversationId !== conversationId) {
 				// Versions stay monotonic across conversations (no counter reset): the render
 				// cache keys do not include the conversation, so a restarted counter could
