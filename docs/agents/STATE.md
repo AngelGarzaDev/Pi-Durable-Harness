@@ -1,5 +1,13 @@
 # STATE
 
+## agent_a (2026-12-18) — Mobile view CLOSED (PR #495 merged); closeout in flight
+
+- Done: mobile audit+fixes merged PR #495 (merge 80f09d7320c61f8acf4445c8c38da2de2e1fcfdd, pinned head 8210b4f47467bf93176ed8aff17530270a7a840d; CI test+compose-config success at pinned head). Answer to the user's question: easy-ish — vanilla CSS/JS, Phase 7 phone layout already in place (single 760px breakpoint), so mobile work is CSS inside that breakpoint, no framework change. Fixes: touch-visible code Copy (hover:none, after base rule, 44px), 8 missed controls into grouped 44px rule, 16px phone input font vs iOS zoom (incl. ID textareas), #top flex-wrap (header overflow <450px), #focusexit opacity:1 on phone, login 44px targets. Independent reviewer CHANGES (HIGH cascade + MEDIUM textarea) — all findings fixed pre-merge. Gates: typecheck 0, targeted 103/103, full 1944 = 1886/22 known container fails/36 skipped.
+- Remaining: no unchecked agent_a PLAN items except the new (found while working) bash-fetch friction item (unclaimed). Manual 360px device gate still open (no browser/device in container): header wrap look, Copy overlap, iOS zoom/keyboard.
+- In flight: this closeout PR (agent/a-mobile-closeout) only — PLAN tick + NOTES merge record.
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
+- Needs the user: manual 360px phone check when on a device (Phase 7 gate, still unverified); tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred. Production 8787/8790 untouched; merging deploys nothing.
+
 ## agent_a (2026-12-18) — Mobile view audit in flight (agent/a-mobile-view)
 
 - Task: user verbatim "Let's start working on the mobile view. How easy is that with our current GUI framework?" PLAN item claimed above (Cards M1 audit / M2 fixes / M3 gates+merge). Lead pre-check: vanilla HTML/CSS/JS, no component framework; Phase 7 phone layout already merged (PR #339, <=760px drawer/44px/dvh/safe-area in public/app.css + public/app.js phoneMq), so expected CSS-first inside the existing breakpoint; M1 audit must confirm/refute with file:line evidence.
