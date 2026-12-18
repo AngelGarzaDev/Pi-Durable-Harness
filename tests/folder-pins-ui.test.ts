@@ -22,7 +22,8 @@ test("app.js renders a pin button per folder and no up/down move arrows", () => 
 	assert.match(js, /type: "folder.pin", folder: group\.folder, pinned: !isPinned/);
 	assert.match(js, /pin\.setAttribute\("aria-pressed", String\(isPinned\)\)/);
 	// Card 4C deliberate flip: row appends the ⋯ wrap after pin/gear/+ (all three are hover/focus-only).
-	assert.match(js, /row\.append\(h, pin, gear, plus, moreWrap\)/);
+	// GUI audit flip: gear is appended conditionally (Unfiled rows have no folder settings), pin/plus/⋯ always.
+	assert.match(js, /row\.append\(h, pin\);\s*if \(!isUnfiled\) row\.append\(gear\);\s*row\.append\(plus, moreWrap\);/);
 	assert.doesNotMatch(js, /folder-move|folder-moves|\u25B2|\u25BC/);
 });
 
@@ -47,7 +48,8 @@ test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colou
 });
 
 test("app.js still makes folder rows draggable, and a drop keeps pin membership", () => {
-	assert.match(js, /row\.draggable = true/);
+	// GUI audit flip: dragging is disabled while a search filters the list (reorder would compute over hidden folders).
+	assert.match(js, /row\.draggable = !searching;/);
 	assert.match(js, /addEventListener\("dragstart"/);
 	assert.match(js, /addEventListener\("drop"/);
 	// A drop saves the pinned folders plus the dragged one (pinned at its dropped rank), in order —

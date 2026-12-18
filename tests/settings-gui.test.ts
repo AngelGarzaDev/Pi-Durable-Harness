@@ -38,7 +38,8 @@ test("each settings section button has a panel with the same name", () => {
 
 test("the unlock bar has the token form, the state line and the message line", () => {
 	for (const id of ["unlockbar", "unlockstate", "unlockform", "unlocktoken", "unlockmsg"]) assert.match(html, new RegExp(`id="${id}"`));
-	assert.match(js, /void wsRequester\.request\(\{ type: "secrets\.reauth", token \}\)\.catch\(\(\) => \{\}\)/);
+	// GUI audit flip (same strength): reauth transport failures are reported, not discarded.
+	assert.match(js, /void wsRequester\.request\(\{ type: "secrets\.reauth", token \}\)\.catch\(reportSaveError\)/);
 });
 
 test("every control that needs the app token sits inside a gated fieldset", () => {
