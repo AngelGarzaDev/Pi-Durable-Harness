@@ -1,47 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { collapsePlan, expandLabel, COLLAPSE_MAX_LINES, COLLAPSE_MAX_CHARS } from "../public/views/tool-view.js";
+// @ts-expect-error browser module, plain JS
+import { toolSummary, extractEvidenceId } from "../public/views/tool-view.js";
 
-test("short text is shown in full", () => {
-	const plan = collapsePlan("hello\nworld");
-	assert.equal(plan.collapsed, false);
-	assert.equal(plan.preview, "hello\nworld");
-	assert.equal(plan.lines, 2);
+// GUI audit: collapsePlan/expandLabel were removed with their production-dead code
+// (tool rows render full text in <details>); these tests cover the live helpers.
+
+test("toolSummary never splits a surrogate pair at the cut", () => {
+	const text = "a".repeat(159) + "😀" + "tail"; // the emoji's high surrogate lands at index 159
+	const summary = toolSummary(text);
+	assert.ok(summary.endsWith("…"));
+	assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(summary), "no lone high surrogate");
+	assert.ok(!/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(summary), "no lone low surrogate");
+	assert.equal(toolSummary("😀bc", 1), "…", "cutting inside the first pair drops it instead of emitting half of it");
 });
 
-test("empty and missing text are not collapsed", () => {
-	assert.equal(collapsePlan("").collapsed, false);
-	assert.equal(collapsePlan(undefined).collapsed, false);
-	assert.equal(collapsePlan(undefined).chars, 0);
+test("toolSummary at or under the limit is unchanged", () => {
+	assert.equal(toolSummary("abc", 3), "abc");
+	assert.equal(toolSummary("😀", 2), "😀");
 });
 
-test("many short lines keep the first maxLines lines", () => {
-	const text = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join("\n");
-	const plan = collapsePlan(text);
-	assert.equal(plan.collapsed, true);
-	assert.equal(plan.preview.split("\n").length, COLLAPSE_MAX_LINES);
-	assert.ok(plan.preview.startsWith("line 1\n"));
-	assert.equal(plan.lines, 20);
-	assert.equal(plan.chars, text.length);
+test("extractEvidenceId requires the key to stand alone", () => {
+	assert.equal(extractEvidenceId('{"evidence_id":"rea_abc123"}'), "rea_abc123");
+	assert.equal(extractEvidenceId("evidence_id: rea_xyz-1\nmore"), "rea_xyz-1");
+	assert.equal(extractEvidenceId("xevidence_id: rea_nope"), null, "letter-prefixed longer word does not match");
+	assert.equal(extractEvidenceId("my_evidence_id: rea_nope"), null, "underscore-prefixed longer word does not match");
+	assert.equal(extractEvidenceId("evidence_id_extra: rea_nope"), null, "suffixed longer word does not match");
 });
 
-test("one very long line is cut to maxChars", () => {
-	const text = "x".repeat(COLLAPSE_MAX_CHARS * 3);
-	const plan = collapsePlan(text);
-	assert.equal(plan.collapsed, true);
-	assert.equal(plan.preview.length, COLLAPSE_MAX_CHARS);
-	assert.equal(plan.lines, 1);
-	assert.equal(plan.chars, text.length);
-});
-
-test("text exactly at the limits is not collapsed", () => {
-	const text = Array.from({ length: COLLAPSE_MAX_LINES }, () => "a").join("\n");
-	assert.equal(collapsePlan(text).collapsed, text.length > COLLAPSE_MAX_CHARS);
-	assert.equal(collapsePlan("y".repeat(COLLAPSE_MAX_CHARS)).collapsed, false);
-	assert.equal(collapsePlan("y".repeat(COLLAPSE_MAX_CHARS + 1)).collapsed, true);
-});
-
-test("expand label gives the full size", () => {
-	assert.equal(expandLabel({ lines: 1, chars: 900 }), "Show all (1 line, 900 chars)");
-	assert.equal(expandLabel({ lines: 40, chars: 2000 }), "Show all (40 lines, 2000 chars)");
+test("extractEvidenceId returns null for an over-long candidate instead of a truncated wrong id", () => {
+	assert.equal(extractEvidenceId(`evidence_id: ${"a".repeat(121)}`), "a".repeat(121));
+	assert.equal(extractEvidenceId(`evidence_id: ${"a".repeat(122)}`), null);
+	assert.equal(extractEvidenceId(`evidence_id: rea_${"b".repeat(200)}`), null);
 });
