@@ -1,10 +1,10 @@
 # Bug: Orphan tool result reaches the provider and bricks the chat (Meta 400 on every retry)
 
-- **Status:** fixed 2026-12-18 on branch agent/b-orphan-tool-result (regression tests in tests/bc-search-nudge.test.ts; PR/merge recorded at closeout)
+- **Status:** fixed 2026-12-18 — merged PR #483 (merge 11ea3f4, CI test+compose-config success at pinned head e283419); regression tests in tests/bc-search-nudge.test.ts
 - **Reported:** 2026-12-18 by user (a previous conversation in this app stopped working; new chat)
 - **Severity:** high — every later request fails identically and the model cannot run compress to recover, because its request never goes through
 - **Area:** billion-context request hook (`src/extensions/billion-context/nudge.ts`), pi-ai `transformMessages` (installed dependency, not edited)
-- **Fixed in:** agent/b-orphan-tool-result
+- **Fixed in:** PR #483 (merge 11ea3f4), branch agent/b-orphan-tool-result
 
 ## Symptom
 
