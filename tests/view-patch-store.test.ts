@@ -116,6 +116,57 @@ test("an id-less patch entry is a gap and mutates nothing", () => {
 	assert.equal(store.seq, 1);
 });
 
+test("a patch with non-array entries is a gap, not a throw, and mutates nothing", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2));
+	const gap = store.applyPatch(patch({ entries: 5 }));
+	assert.deepEqual(gap, { gap: true });
+	assert.equal(store.stale, true);
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+	assert.equal(store.seq, 1);
+});
+
+test("a patch with non-array droppedIds is a gap, not a throw, and mutates nothing", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2));
+	const gap = store.applyPatch(patch({ droppedIds: "m00000" }));
+	assert.deepEqual(gap, { gap: true });
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+	assert.equal(store.seq, 1);
+});
+
+test("applyFull with non-array entries rebaselines to empty instead of throwing", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2));
+	const result = store.applyFull(7, 4, "not entries");
+	assert.deepEqual(result.entries, []);
+	assert.deepEqual(store.entries(), []);
+	assert.equal(store.seq, 4);
+	assert.equal(store.stale, false);
+});
+
+test("applyFull with a non-integer seq stores null seq so patches gap until a good full", () => {
+	const store = createViewPatchStore();
+	const result = store.applyFull(7, "x", makeEntries(0, 2));
+	assert.deepEqual(result.entries, makeEntries(0, 2));
+	assert.equal(store.seq, null);
+	assert.deepEqual(store.applyPatch(patch({ seq: 1, baseSeq: 0 })), { gap: true });
+	// A well-formed full afterwards recovers the store.
+	store.applyFull(7, 3, makeEntries(0, 1));
+	const ok = store.applyPatch(patch({ seq: 4, baseSeq: 3, entries: [makeEntry(1)] }));
+	assert.equal(ok.gap, undefined);
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+});
+
+test("applyFull forgets versions of ids it no longer carries", () => {
+	const store = createViewPatchStore();
+	const first = store.applyFull(7, 1, [makeEntry(1), makeEntry(2)]);
+	const shrunk = store.applyFull(7, 2, [makeEntry(1)]);
+	assert.deepEqual(shrunk.versions, [first.versions[0]], "surviving id keeps its version");
+	const regrown = store.applyFull(7, 3, [makeEntry(1), makeEntry(2)]);
+	assert.notEqual(regrown.versions[1], first.versions[1], "a pruned id that returns gets a fresh version");
+});
+
 test("reset clears baseline, seq, and staleness", () => {
 	const store = createViewPatchStore();
 	store.applyFull(7, 1, makeEntries(0, 2));

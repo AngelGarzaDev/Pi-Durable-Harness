@@ -9,7 +9,9 @@
 // with a cursor at the next expected child, inserting/moving only nodes not already there.
 export function reconcileChildren(container, ordered) {
 	const wanted = new Set(ordered);
-	for (const child of [...container.children]) if (!wanted.has(child)) child.remove();
+	// childNodes, not children: a stray text/comment anchor is not an element child, and
+	// leaving it in place makes the firstChild cursor below stale.
+	for (const child of [...(container.childNodes ?? container.children)]) if (!wanted.has(child)) child.remove();
 	let cursor = container.firstChild;
 	for (const node of ordered) {
 		if (cursor === node) {
@@ -26,14 +28,22 @@ export function blockSignature(value) {
 }
 
 // One cache of rendered blocks by key. get returns the cached node when the signature still matches,
-// otherwise it builds a fresh node, stores it under the key, and returns it.
+// otherwise it builds a fresh node, stores it under the key, and returns it. A builder that throws
+// is isolated: get logs and returns null (storing nothing, so the next render retries), letting the
+// caller skip that one block instead of losing the whole transcript reconcile/prune/scroll pass.
 export function createBlockCache() {
 	const blocks = new Map();
 	return {
 		get(key, signature, build) {
 			const cached = blocks.get(key);
 			if (cached && cached.signature === signature) return cached.node;
-			const node = build();
+			let node;
+			try {
+				node = build();
+			} catch (err) {
+				console.warn("block build failed, skipping block:", key, err);
+				return null;
+			}
 			blocks.set(key, { signature, node });
 			return node;
 		},

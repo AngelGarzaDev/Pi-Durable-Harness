@@ -101,6 +101,29 @@ test("clear empties the cache and the next get rebuilds", () => {
 	assert.equal(cache.size, 1);
 });
 
+test("a throwing builder is isolated: get returns null, stores nothing, and a retry can succeed", () => {
+	const cache = createBlockCache();
+	const good = fakeBuilder();
+	const kept = cache.get("entry:1", "s1", good.build);
+	const warnings: unknown[][] = [];
+	const realWarn = console.warn;
+	console.warn = (...args: unknown[]) => { warnings.push(args); };
+	try {
+		const node = cache.get("entry:2", "s2", () => { throw new TypeError("boom"); });
+		assert.equal(node, null);
+	} finally {
+		console.warn = realWarn;
+	}
+	assert.equal(warnings.length, 1, "the failure is logged once");
+	assert.equal(warnings[0][1], "entry:2", "the log names the failing block key");
+	assert.equal(cache.has("entry:2"), false, "nothing is cached for the failed block");
+	assert.equal(cache.size, 1);
+	assert.equal(cache.get("entry:1", "s1", good.build), kept, "other blocks are unaffected");
+	const retried = cache.get("entry:2", "s2", good.build);
+	assert.deepEqual(retried, { id: 2 });
+	assert.equal(cache.has("entry:2"), true);
+});
+
 test("has and size track gets, replacements, prunes and clears", () => {
 	const cache = createBlockCache();
 	const fake = fakeBuilder();
@@ -135,6 +158,9 @@ class FakeNode {
 	}
 	get firstChild(): FakeNode | null {
 		return this.children[0] ?? null;
+	}
+	get childNodes(): FakeNode[] {
+		return this.children;
 	}
 	get nextSibling(): FakeNode | null {
 		if (!this.parent) return null;
@@ -213,6 +239,12 @@ test("reconcileChildren builds into an empty container", () => {
 	const b = new FakeNode("b");
 	reconcileChildren(box, [a, b]);
 	assert.deepEqual(names(), ["a", "b"]);
+});
+
+test("reconcileChildren removes a non-wanted leading node so the cursor is not stale", () => {
+	const { box, nodes, names } = fakeContainer("t", "a");
+	reconcileChildren(box, [nodes[1]!]);
+	assert.deepEqual(names(), ["a"]);
 });
 
 test("blockSignature is equal for equal values and different for different values", () => {

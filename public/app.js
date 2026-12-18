@@ -17,7 +17,7 @@ import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { tryLocalGet, tryLocalSet } from "./storage-parse.js";
-import { followAfterScroll } from "./scroll-follow.js";
+import { followAfterScroll, followAfterResize } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
 import { statusState } from "./views/status-view.js";
@@ -913,6 +913,13 @@ out.addEventListener("scroll", () => {
 	appState.follow = followAfterScroll(appState.follow, { lastTop: appState.lastTop, scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
 	appState.lastTop = out.scrollTop;
 });
+// Layout changes fire no scroll event, so the follow flag would go stale: a taller window
+// or a collapsed <details> can land the reader at the bottom without any scroll.
+function refollowAfterLayout() {
+	appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
+}
+window.addEventListener("resize", refollowAfterLayout);
+out.addEventListener("toggle", refollowAfterLayout, true); // toggle does not bubble; capture sees details toggles in the transcript
 
 // Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
 // Runs the reader has expanded. Keys are the first tool item key of the run, as for openTools.
@@ -1147,8 +1154,10 @@ function render(entries, conversationId, versions) {
 			}
 			return box;
 		});
-		ordered.push(box);
-		usedKeys.add(entryKey);
+		if (box) {
+			ordered.push(box);
+			usedKeys.add(entryKey);
+		}
 	}
 	flushRun();
 	// Reconcile the transcript with the ordered blocks in place (stale children dropped; blocks
