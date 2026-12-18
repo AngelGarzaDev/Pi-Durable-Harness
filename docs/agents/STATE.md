@@ -1,13 +1,14 @@
 # STATE
 
-## agent_a (2026-12-18) — fork per-chat settings implemented + reviewed; committing, then PR. WS residuals next
+## agent_a (2026-12-18) — fork item MERGED PR #489 (merge d3dd7af); closeout, then WS residuals
 
-- Done F1+F2: ChatStateStore.copyForkSettings (src/chats/chat-state.ts) copies reviews/thinking/keepGoing/billionContext/delegates/codemodeNarrowed raw rows in one backend transaction, fail-open; handleFork calls it before applyChat. explicitStops/schedules/identity kinds excluded (decision in NOTES). Tests: tests/fork-perchat-settings.test.ts 7 tests; targeted 48/48; full suite 1931 = 1873 pass / 22 known container runner fails / 36 skipped; typecheck clean. Reviewer APPROVE-WITH-NOTES (no blocking; MINOR non-atomic fixed via transaction wrap, LOW pins strengthened, logged in NOTES).
-- Next: commit + push agent/a-fork-perchat-settings via github_push, PR to main via github_open, merge pinned head via github_merge after CI; closeout tick. Then WS residuals item on agent/a-ws-residuals: (a) auditPortal already fixed in dabf8a8 — close with test parity for keygen/host-remove; (b) push.allow-set add stamped sendResult; (c) view-fanout benign — add pending-join full-view pin (+optional subscribers tidy); (d) voice.tts benign (speak caps 4000) — handler pin or close. Details in NOTES delegate logs 2026-12-18.
-- In flight: none (3 researchers + 1 reviewer returned and recorded in NOTES).
-- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container-baseline fails (CI authoritative).
-- Known failures: 22 container runner/bwrap baseline only, none new.
+- Done: fork copies all per-chat settings (reviews/thinking/keepGoing/billionContext/delegates/codemodeNarrowed) merged PR #489, merge d3dd7af, pinned head 40bdacd, CI green. PLAN fork item ticked in this closeout.
+- Next: WS-handler residuals item (PLAN L30ish, already claimed agent/a-ws-residuals) on a fresh branch off origin/main: (a) auditPortal already fixed dabf8a8 — add keygen/host-remove throwing-audit test parity + strike stale residual docs; (b) push.allow-set stamped sendResult + best-effort auditSecret, test in ws-router; (c) view-fanout pending-join benign — pin full-view fallback test (+ optional subscribers tidy); (d) voice.tts benign (speak caps 4000 pre-fetch) — handler-level pin. Researcher details in NOTES 2026-12-18 delegate logs.
+- In flight: this closeout PR only.
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
+- Known failures: 22 container runner/bwrap baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
+- Owner items unchanged: tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred by user.
 ## agent_b (2026-12-18) — ORPHAN TOOL RESULT CLOSED (PR #483 merged, merge 11ea3f4); idle
 
 - Done: chat bricked at 100% context by Meta 400 "No function call found for function call output with call_id 'call_01a2888a791870e1a6d872a3e9c8203c'" — root cause: no pairing check between the billion-context beforeRequest transforms and pi-ai wire conversion (pi-ai passes toolResults through unconditionally). Fix `dropUnpairedToolResults` (nudge.ts, last in hook) + 6 regression tests + docs/bugs/orphan-tool-result-bricks-chat.md. PLAN OR1-OR3 ticked. Gates: targeted BC 81/81, full local 1853 pass/22 known container fails/36 skipped, CI test+compose-config success at pinned head e283419; independent reviewer safe-with-nits, M1-M3 fixed pre-merge.
