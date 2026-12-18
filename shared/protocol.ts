@@ -46,6 +46,9 @@ export type ClientMessage =
 	| { type: "schedule.run"; id: string } & RequestMeta
 	| { type: "chat.open"; conversationId: number } & RequestMeta
 	| { type: "chat.resync" } & RequestMeta
+	// Load-earlier paging (PLAN LE1): the browser asks for the page of entries just
+	// before the oldest entry it holds (beforeEntryId, exclusive) in its open chat.
+	| { type: "chat.earlier"; conversationId: number; beforeEntryId: number } & RequestMeta
 	| { type: "settings.set"; modelId: string; provider?: string; thinkingLevel?: string; contextLimit: number; maxTurns: number; maxSubagents?: number } & RequestMeta
 	| { type: "settings.chat-instructions"; text: string } & RequestMeta
 	// Home Assistant voice keys (goal 10). The plain key is returned once, by api-key-create only.
@@ -151,6 +154,7 @@ export type BillionContextViewConfig = {
 
 export type ServerMessage =
 	| ViewMessage
+	| { type: "view-earlier"; conversationId: number; entries: unknown[]; hasMore: boolean }
 	| { type: "view-patch"; conversationId: number; seq: number; baseSeq: number; entries: unknown[]; droppedIds: string[]; notice: string | undefined; working: string | null; workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null; review?: { on: boolean; reviewerModel?: string; reviewerProvider?: string }; keepGoing?: { on: boolean; maxContinues?: number }; billionContext?: BillionContextViewConfig; delegates?: boolean; internet?: { on: boolean; inherited: boolean }; thinking?: { level: string | null; global: string }; model?: { provider: string; modelId: string; default: { provider: string; modelId: string } }; questions: unknown; queued: unknown; pushes: unknown; subagents: unknown; delegateCounts: { running: number; max: number }; stats: unknown }
 	| { type: "error"; message: string }
 	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }

@@ -223,6 +223,11 @@ export const appState = {
 	lastViewResyncAt: -10000,
 	follow: true,
 	lastTop: 0,
+	// Load-earlier paging (PLAN LE2): a page request is running, and the view
+	// window does not start at the transcript beginning (earlier entries exist).
+	earlierGeneration: undefined,
+	earlierLoading: false,
+	hasEarlier: false,
 	blockCacheConversationId: null,
 	collapsed: new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? "[]")),
 	expanded: new Set(JSON.parse(localStorage.getItem(expandedKey) ?? "[]")),

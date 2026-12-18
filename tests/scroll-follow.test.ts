@@ -1,6 +1,7 @@
 // Transcript auto-scroll rule (public/scroll-follow.js): stop following when the person scrolls up, resume at the bottom.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 // @ts-expect-error browser module, plain JS
 import * as s from "../public/scroll-follow.js";
 
@@ -33,4 +34,46 @@ test("content growing below the reader does not stop following", () => {
 
 test("a smooth scroll down toward the bottom is not read as scrolling up", () => {
 	assert.equal(s.followAfterScroll(true, { ...at(100), lastTop: 50 }), true);
+});
+
+// PLAN LE2: load-earlier paging helpers.
+test("shouldLoadEarlier fires only near the top, with earlier entries unfetched and no load running", () => {
+	const base = { scrollTop: 0, hasEarlier: true, loading: false, oldestId: "m00001" };
+	assert.equal(s.shouldLoadEarlier(base), true);
+	assert.equal(s.shouldLoadEarlier({ ...base, scrollTop: s.EARLIER_LOAD_THRESHOLD }), true);
+	assert.equal(s.shouldLoadEarlier({ ...base, scrollTop: s.EARLIER_LOAD_THRESHOLD + 1 }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, hasEarlier: false }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, loading: true }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, oldestId: undefined }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, oldestId: null }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, scrollTop: Number.NaN }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, oldestId: 42 }), true);
+	assert.equal(s.EARLIER_LOAD_THRESHOLD, 240);
+});
+
+test("anchoredScrollTop adds the prepended height and clamps junk", () => {
+	assert.equal(s.anchoredScrollTop(100, 250), 350);
+	assert.equal(s.anchoredScrollTop(0, 240), 240);
+	assert.equal(s.anchoredScrollTop(100, -50), 100); // negative added height counts as 0
+	assert.equal(s.anchoredScrollTop(Number.NaN, 100), 100);
+	assert.equal(s.anchoredScrollTop(100, Number.NaN), 100);
+	assert.equal(s.anchoredScrollTop(100, Number.POSITIVE_INFINITY), 100);
+	assert.equal(s.anchoredScrollTop(-10, 5), 0); // never negative
+});
+
+test("app.js wires the load-earlier path (scroll listener, request, handler arm)", () => {
+	const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+	assert.match(app, /maybeLoadEarlier\(\)/);
+	assert.match(app, /shouldLoadEarlier/);
+	assert.match(app, /"chat\.earlier"/);
+	assert.match(app, /viewPatchStore\.prependEarlier/);
+	assert.match(app, /"view-earlier": onViewEarlierMessage/);
+	assert.match(app, /anchoredScrollTop/);
+	// Reviewer M1 wiring: generation captured at send, stale pages ignored,
+	// duplicate pages keep paging progress, full views clear the loading flag.
+	assert.match(app, /earlierGeneration = viewPatchStore\.generation\(\)/);
+	assert.match(app, /appState\.earlierGeneration !== viewPatchStore\.generation\(\)/);
+	assert.match(app, /prependEarlier\(msg\.entries, appState\.earlierGeneration\)/);
+	assert.match(app, /dupPage/);
+	assert.match(app, /any in-flight earlier page is stale/);
 });

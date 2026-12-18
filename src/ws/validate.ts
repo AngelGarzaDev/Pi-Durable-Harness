@@ -21,6 +21,8 @@ export function validateClientMessage(msg: ClientMessage): string | null {
 			return typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0 ? "That queued message cannot be deleted." : null;
 		case "chat.queued-steer-now":
 			return typeof msg.id !== "number" || !Number.isInteger(msg.id) || msg.id <= 0 ? "That queued message cannot be steered now." : null;
+		case "chat.earlier":
+			return typeof msg.beforeEntryId !== "number" || !Number.isSafeInteger(msg.beforeEntryId) || msg.beforeEntryId <= 0 ? "That earlier page cannot be loaded." : null;
 		case "settings.set":
 			return typeof msg.contextLimit !== "number" || typeof msg.maxTurns !== "number" ? "Settings must be numbers." : null;
 		case "settings.billion-context": {
