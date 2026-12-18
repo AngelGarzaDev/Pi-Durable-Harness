@@ -3,8 +3,8 @@
 ## agent_a (2026-12-18) — Frontend organization audit in flight (agent/a-frontend-org)
 
 - Task: user verbatim "analyze the front end codebase and ensure that it is organized in a cohesive and efficient manner that is less likely to lend itself to errors when AI Agents are working with it." PLAN item claimed above (FO1 audit / FO2 target+tranches / FO3 implement / FO4 gates+merge). Scope public/*.js, views/*.js, app.css, index.html, login.*, frontend tests. No framework/behaviour change; mechanical moves only, pinned by existing static tests.
-- Next: FO1 researchers x4 (parallel, read-only): app.js structure; views/helpers boundaries+duplication; CSS/html organization; frontend tests + NOTES/bugs error-pattern evidence. Lead meanwhile: baseline typecheck + targeted frontend tests, own skim of app.js section map.
-- In flight: FO1 researchers x4 (delegate, foreground-parallel); lead baseline. No code edits yet.
+- Next: FO3 implement tranches C1-T1 reduced-motion cascade fix + order guard (lead edits, targeted tests, own commit), then C2 JS dedup, C3 dead CSS/login drift, C4 docs/frontend.md + tests/README.md, C5 tests/helpers/ui-source.ts migration; then FO4 gates + mandatory independent reviewer + PR merge at pinned head. FO2 decisions recorded in PLAN item.
+- In flight: none. FO1 x4 researchers DONE and logged in NOTES (2026-12-18 FO1 heading); lead baseline typecheck 0, targeted 133/133. Implementing C1 now.
 - How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; last full 1944 = 1886/22/36 on PR #495 head).
 - Known failures: 22 container runner/bwrap baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.

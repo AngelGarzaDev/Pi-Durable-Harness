@@ -80,6 +80,28 @@ test("breakpoints: two 760px blocks, no 40rem, #globaldlg in first block, .ws-gr
 	assert.ok(css.indexOf(".ws-grid { display: grid;") < lastStart, "base .ws-grid rule precedes the last 760px block so the media rule wins the cascade");
 });
 
+test("cascade order: media/override rules follow their equal-specificity bases (2026-12-18 FO T1)", () => {
+	// Presence pins cannot catch a rule placed before its base: at equal specificity the later rule wins.
+	// Each pair is [overrideAnchor, baseAnchor] with distinct unique substrings; the override must come later.
+	// (.ws-grid vs last 760px block is pinned above; not duplicated here.)
+	const pairs: [string, string][] = [
+		["#working .spinner, .chat-working-dot", "#working .spinner { flex:"],
+		[".chat-working-dot, .folder-working-spinner { animation: none; }", ".chat-working-dot { flex:"],
+		[".folder-working-spinner { animation: none; }", ".folder-working-spinner { flex:"],
+		[".chat-attention-dot, .folder-attention-dot { animation: none; }", ".chat-attention-dot { flex:"],
+		[".folder-attention-dot { animation: none; }", ".folder-attention-dot { flex:"],
+		["@media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }", ".focus-dot { flex:"],
+		["@media (hover: none) { .entry-actions { opacity: .7; }", ".entry-actions { display: flex;"],
+		["@media (hover: none) { .codewrap .copy { opacity: .7; } }", ".codewrap .copy { position: absolute"],
+		["#chatpanel select, #instrtext, #schedtext, dialog textarea { font-size: var(--fs-base); }", "#chatpanel select { max-width"],
+	];
+	for (const [override, base] of pairs) {
+		assert.ok(css.includes(override), `override anchor exists: ${override}`);
+		assert.ok(css.includes(base), `base anchor exists: ${base}`);
+		assert.ok(css.indexOf(override) > css.indexOf(base), `override must follow base in cascade: ${override} after ${base}`);
+	}
+});
+
 test("no token is defined as a reference to itself", () => {
 	assert.doesNotMatch(css, /(--[\w-]+):\s*var\(\1\)/, "a self-referential token would compute to nothing");
 });
