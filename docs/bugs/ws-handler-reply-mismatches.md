@@ -2,6 +2,7 @@
 
 - **Status:** fixed
 - **Fixed in:** agent/a-bug-hunt-2026-12-17 (commit 7b3d93c; src/ws/handlers-chat.ts, handlers-secrets.ts, handlers-settings.ts, handlers-schedules.ts, handlers-system.ts; tests/ws-handler-replies.test.ts)
+- **Residuals closed:** 2026-12-18, agent/a-ws-residuals, merged PR #491 (merge bee4a08, pinned head 892066f, CI test+compose-config success). Residuals still open by decision are listed under Residual risks below.
 - **Reported:** 2026-12-17 by agent_a (whole-codebase bug hunt BH1-narrow2; fixes written by subagent, lead-verified)
 - **Severity:** medium — users told an operation failed when it succeeded (retries duplicate/conflict), or told success while memory/disk diverged (deleted schedules resurrect, run-now runs twice)
 - **Area:** WebSocket handlers (`src/ws/handlers-*.ts`)
