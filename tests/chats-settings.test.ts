@@ -61,7 +61,7 @@ test("the Settings dialog is full-viewport and scrolls the panel area inside it"
 });
 
 test("nav group headings are small faint eyebrows, Sign out pins to the nav bottom, and the unlock bar honours hidden", () => {
-	assert.match(css, /\.unlockbar\[hidden\] \{ display: none; \}/);
+	assert.match(css, /\[hidden\] \{ display: none !important; \}/, "the unlock bar honours hidden via the global rule (narrower .unlockbar[hidden] removed 2026-12-18 FO T3)");
 	assert.match(css, /\.settings-nav-heading \{ color: var\(--faint\); font-size: var\(--fs-xs\);/);
 	assert.match(css, /#logout \{ margin-top: auto; \}/);
 	const mobileStart = css.indexOf("@media (max-width: 760px)");
