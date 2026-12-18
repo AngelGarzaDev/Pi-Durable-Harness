@@ -90,7 +90,7 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		"#subagentparent",
 		"#updatereload",
 		".uploadcancel",
-		"#workingtext",
+		"#workingtext:not(:disabled)",
 		"#chatpanel select",
 		".sched-wd label",
 		".codewrap .copy",
@@ -232,14 +232,15 @@ test("PR7-2 phone safe-area extensions, header chip and grouped min-width (last 
 test("mobile audit 2026-12-18: touch-visible code Copy, no iOS zoom, wrapping header, full-opacity focus exit, 44px login", () => {
 	const rule = (sel: string) => lastRules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(sel));
 	// The code Copy button was opacity:0 until hover with no touch reveal (unlike .entry-actions).
-	const hoverStart = css.indexOf("@media (hover: none)");
-	assert.ok(hoverStart >= 0, "the (hover: none) block exists");
-	const hoverInner = mediaBlockInner(hoverStart);
-	assert.ok(hoverInner.includes(".codewrap .copy { opacity: .7; }"), "code Copy is faintly visible on touch, mirroring .entry-actions");
+	// Cascade pin (reviewer HIGH 2026-12-18): the touch reveal must come AFTER the base
+	// .codewrap .copy{opacity:0} rule at equal specificity, or the base wins and it stays invisible.
+	const baseCopy = css.indexOf(".codewrap .copy { position: absolute");
+	const touchCopy = css.indexOf("@media (hover: none) { .codewrap .copy { opacity: .7; } }");
+	assert.ok(baseCopy >= 0 && touchCopy > baseCopy, "the touch Copy reveal follows the base opacity:0 rule so it wins the cascade");
 	// iOS Safari auto-zooms on focus below 16px; phone inputs inherit body's 15px and
 	// #chatpanel select sets .85rem at base (ID specificity needs its own phone rule).
 	assert.ok(lastInner.includes("input, select, textarea { font-size: var(--fs-base); }"), "phone inputs/selects/textareas at --fs-base (1rem = 16px, no iOS zoom)");
-	assert.ok(lastInner.includes("#chatpanel select { font-size: var(--fs-base); }"), "#chatpanel select reaches --fs-base despite its base .85rem");
+	assert.ok(lastInner.includes("#chatpanel select, #instrtext, #schedtext, dialog textarea { font-size: var(--fs-base); }"), "ID/dialog textareas and #chatpanel select reach --fs-base despite base font:inherit/.85rem");
 	// Header crowding (open lever from Phase 7): fixed buttons alone overflow <450px.
 	const top = rule("#top");
 	assert.ok(top && /flex-wrap:\s*wrap/.test(top.body), "#top wraps on phone instead of clipping its last buttons");
