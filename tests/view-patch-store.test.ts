@@ -242,6 +242,7 @@ test("generation bumps on applyFull/reset and stale-generation pages are refused
 	assert.equal(store.prependEarlier(makeEntries(18, 20)).changed, true);
 	store.reset();
 	assert.ok(store.generation() > g1);
+});
 test("versions align with entries and survive a full re-parse (E-followup)", () => {
 	const store = createViewPatchStore();
 	const first = store.applyFull(7, 1, [makeEntry(1), makeEntry(2), makeEntry(3)]);
