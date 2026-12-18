@@ -1,7 +1,10 @@
-// The sidebar shows a pin button per folder and still supports drag reorder; the server accepts
+// Pin/Unpin lives in the Folder actions menu (not a row button); the sidebar still supports drag reorder; the server accepts
 // folder-pin, folder-move and folder-order. The up/down arrows were removed again on 2026-12-12
 // at the user's request (dragging reorders the pinned list); the server keeps folder-move for
 // already-open old pages.
+// 2026-12-18 flip (user request): the row gear/+ buttons are removed and Pin/Unpin moved
+// into the Folder actions menu (it already repeated settings/new-chat); the server still
+// accepts folder-pin for the menu item. These asserts flip the earlier pins deliberately.
 // History: the pin/move buttons were removed on 2026-12-05 in favour of drag-only reorder
 // (e83937e). The user reported the pin button missing on 2026-12-11 — dragging is mouse-only
 // and undiscoverable — so the pin was restored (without the arrows in 2026-12-12) and drag now
@@ -17,12 +20,16 @@ const server = readFileSync(join(root, "src/server.ts"), "utf8");
 const router = readFileSync(join(root, "src/ws/router.ts"), "utf8");
 const handlersFolders = readFileSync(join(root, "src/ws/handlers-folders.ts"), "utf8");
 
-test("app.js renders a pin button per folder and no up/down move arrows", () => {
-	assert.match(js, /pin\.className = "folder-plus folder-pin"/);
-	assert.match(js, /type: "folder.pin", folder: group\.folder, pinned: !isPinned/);
-	assert.match(js, /pin\.setAttribute\("aria-pressed", String\(isPinned\)\)/);
-	// Card 4C deliberate flip: row appends the ⋯ wrap after pin/gear/+ (all three are hover/focus-only).
-	assert.match(js, /row\.append\(h, pin, gear, plus, moreWrap\)/);
+test("app.js puts Pin/Unpin in the Folder actions menu and no gear/+/pin buttons on the row (2026-12-18 flip)", () => {
+	// Pin/Unpin is a Folder actions menu item now (was a row button); the flipping
+	// label carries the pinned state (no aria-pressed: invalid on role=menuitem).
+	assert.match(js, /folderMenuItem\(isPinned \? "Unpin folder from top" : "Pin folder to top", \(\) => sendMsg\(\{ type: "folder\.pin", folder: group\.folder, pinned: !isPinned \}\)\)/);
+	assert.doesNotMatch(js, /pinItem\.setAttribute\("aria-pressed"/);
+	assert.doesNotMatch(js, /pin\.className = "folder-plus folder-pin"/);
+	assert.doesNotMatch(js, /const pin = document\.createElement\("button"\)/);
+	// 2026-12-18 flip: the row appends only the Folder actions wrap (pin/gear/+ buttons gone).
+	assert.match(js, /row\.append\(h, moreWrap\)/);
+	assert.doesNotMatch(js, /row\.append\(h, pin/);
 	assert.doesNotMatch(js, /folder-move|folder-moves|\u25B2|\u25BC/);
 });
 
@@ -31,18 +38,20 @@ test("Card 4C: the folder-row ⋯ menu wires the existing folder actions", () =>
 	assert.match(js, /more\.setAttribute\("aria-haspopup", "menu"\)/);
 	assert.match(js, /folderMenuItem\("Folder settings", \(\) => openWorkspace\(group\.folder\)\)/);
 	assert.match(js, /folderMenuItem\("New chat", \(\) => \{ closeChatsDrawer\(false\); sendMsg\(\{ type: "chat.new", folder: group\.folder \}\); \}\)/);
-	assert.match(js, /plus\.onclick = \(\) => \{ closeChatsDrawer\(false\); sendMsg\(\{ type: "chat.new", folder: group\.folder \}\); \};/);
+	// 2026-12-18 flip: no gear/+ row buttons (their actions are the menu items above).
+	assert.doesNotMatch(js, /plus\.onclick/);
+	assert.doesNotMatch(js, /gear\.onclick/);
 	assert.match(js, /type: "folder.rename", folder: group\.folder, newFolder/);
 	assert.match(js, /type: "folder.delete", folder: group\.folder/);
 	assert.match(js, /closeOpenFolderMenu/);
 });
 
-test("the pin icon is a monochrome SVG like the gear and + glyphs, not the colour pin emoji", () => {
+test("no pin row button, pin icon call or folder-pin CSS remains (2026-12-18 flip)", () => {
 	assert.doesNotMatch(js, /u\{1F4CC\}/);
-	assert.match(js, /pin\.append\(iconSvg\("pin"\)\)/);
+	assert.doesNotMatch(js, /iconSvg\("pin"\)/);
+	assert.doesNotMatch(js, /iconSvg\("gear"\)|iconSvg\("plus"\)/);
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
-	assert.match(css, /#chats button\.folder-pin svg \{[^}]*stroke: currentColor/);
-	assert.match(css, /#chats button\.folder-pin\.on \{/);
+	assert.doesNotMatch(css, /folder-pin/);
 	assert.doesNotMatch(css, /folder-move|folder-moves/);
 });
 
@@ -71,7 +80,7 @@ test("the server accepts folder.pin, folder.move and folder.order and sends the 
 	assert.match(server, /pinned: ctx\.folderPins/);
 });
 
-test("folder rows show a grab cursor and a drop target style alongside the pin CSS", () => {
+test("folder rows show a grab cursor and a drop target style", () => {
 	const css = readFileSync(join(root, "public/app.css"), "utf8");
 	assert.match(css, /#chats \.folder-row \{ cursor: grab/);
 	assert.match(css, /\.folder-row\.drop-target/);

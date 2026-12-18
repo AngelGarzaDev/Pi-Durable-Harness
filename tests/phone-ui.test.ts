@@ -60,7 +60,6 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		"#chats button.chat",
 		"#chats button.folder",
 		"#chats button.chat-more",
-		"#chats button.folder-pin",
 		"#sidefoot #globalbtn",
 		"#f button",
 		"#dock button",
@@ -87,10 +86,11 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 	]) {
 		assert.ok(tallSelectors.includes(sel), `${sel} has min-height: 44px at <=760px`);
 	}
-	// Folder pin/gear/plus share .folder-plus in app.js.
+	// The Folder actions button shares .folder-plus in app.js (row gear/+/pin buttons
+	// removed 2026-12-18 - pin/unpin is a menu item, covered by .folder-menu-item).
 	assert.ok(
 		tallSelectors.includes("#chats button.folder-plus"),
-		"folder pin/gear/plus are 44px via .folder-plus",
+		"the Folder actions button is 44px via .folder-plus",
 	);
 	// 44px exists only inside the last 760px block: the grouped rule + chat-del.
 	assert.equal([...css.matchAll(/min-height:\s*44px/g)].length, 2, "no 44px sizing outside the phone block");
@@ -192,7 +192,7 @@ test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-clo
 	assert.ok(cpEsc >= 0 && cdEsc > cpEsc && ctrlDot > cdEsc, "drawer Esc comes after chatpanel Esc and before Ctrl+.");
 	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
 	assert.match(js, /!chatsEl\.contains\(\/\*\* @type \{Node\} \*\/ \(e\.target\)\) && e\.target !== chatsBtn && !chatsBtn\.contains\(\/\*\* @type \{Node\} \*\/ \(e\.target\)\)/, "outside-tap exemptions: #chats, the toggle, and dialogs (CJ2 flip: e.target Node-casts)");
-	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 10, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder plus (PR8-3), folder-menu New chat (PR8-3)");
+	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 9, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder-menu New chat (PR8-3) (folder-row plus removed 2026-12-18)");
 	assert.match(js, /if \(appState\.railOn && !phoneMq\.matches\) \{/); // PR7-3 flip: railOn is appState.*
 	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
 });

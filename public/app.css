@@ -243,14 +243,9 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--surface
 #chats .folder-row.dragging { opacity: .45; }
 #chats .folder-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
 #chats .folder-row:active { cursor: grabbing; }
-/* Folder pin button (restored 2026-12-11): monochrome
-   pushpin in currentColor like the gear/+ glyphs; ".on" marks a pinned folder. */
-#chats button.folder-pin svg { width: 1em; height: 1em; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#chats button.folder-pin.on { color: var(--text); background: var(--surface-2); border-color: var(--line); }
+/* The Folder actions button is always visible; the row gear/+/pin buttons and their
+   hover-hide rules were removed 2026-12-18 (actions live in the menu now). */
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
-#chats button.folder-plus:not(.folder-more) { opacity: 0; transition: opacity .12s; }
-#chats .folder-row:hover button.folder-plus:not(.folder-more), #chats .folder-row:focus-within button.folder-plus:not(.folder-more) { opacity: 1; }
-@media (hover: none) { #chats button.folder-plus:not(.folder-more) { opacity: 1; } }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
 #chats .grant-badge { flex: 0 0 auto; font-size: var(--fs-xs); opacity: .75; border: 1px solid currentColor; border-radius: var(--r-2xs); padding: 0 .25rem; margin-left: .3rem; }
@@ -627,7 +622,7 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   #actions { margin-bottom: calc(.7rem + env(safe-area-inset-bottom)); }
   #top .ghost, #chatsbtn, #chatsclose, #chatsearch, #newfolder, #new, #notifybar button,
   #chats button.chat, #chats button.folder, #chats button.chat-more,
-  #chats button.folder-pin, #chats button.folder-plus,
+  #chats button.folder-plus,
   #sidefoot #globalbtn, #f button, #dock button, .settings-nav button:not(.linkish),
   .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
   .settings-form button, .settings-form input:not([type="checkbox"]), .settings-form select,
@@ -636,7 +631,6 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   .run-summary, details.tool > summary, details.event-pill > summary, .entry-actions button { min-height: 44px; min-width: 44px; }
   .entry-actions{height:auto}
   #chats button.chat-del { opacity: 1; min-width: 44px; min-height: 44px; }
-  #chats button.folder-plus:not(.folder-more) { opacity: 1; }
   #chatsplit { display: none; }
   #globaldlg { padding-top: calc(.85rem + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
   #wsfooter { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
