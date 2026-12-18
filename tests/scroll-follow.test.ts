@@ -54,3 +54,45 @@ test("app.js defers refollowAfterLayout to rAF and wires resize + capture toggle
 	assert.match(app, /window\.addEventListener\("resize", refollowAfterLayout\);/);
 	assert.match(app, /out\.addEventListener\("toggle", refollowAfterLayout, true\);/);
 });
+
+// PLAN LE2: load-earlier paging helpers.
+test("shouldLoadEarlier fires only near the top, with earlier entries unfetched and no load running", () => {
+	const base = { scrollTop: 0, hasEarlier: true, loading: false, oldestId: "m00001" };
+	assert.equal(s.shouldLoadEarlier(base), true);
+	assert.equal(s.shouldLoadEarlier({ ...base, scrollTop: s.EARLIER_LOAD_THRESHOLD }), true);
+	assert.equal(s.shouldLoadEarlier({ ...base, scrollTop: s.EARLIER_LOAD_THRESHOLD + 1 }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, hasEarlier: false }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, loading: true }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, oldestId: undefined }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, oldestId: null }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, scrollTop: Number.NaN }), false);
+	assert.equal(s.shouldLoadEarlier({ ...base, oldestId: 42 }), true);
+	assert.equal(s.EARLIER_LOAD_THRESHOLD, 240);
+});
+
+test("anchoredScrollTop adds the prepended height and clamps junk", () => {
+	assert.equal(s.anchoredScrollTop(100, 250), 350);
+	assert.equal(s.anchoredScrollTop(0, 240), 240);
+	assert.equal(s.anchoredScrollTop(100, -50), 100); // negative added height counts as 0
+	assert.equal(s.anchoredScrollTop(Number.NaN, 100), 100);
+	assert.equal(s.anchoredScrollTop(100, Number.NaN), 100);
+	assert.equal(s.anchoredScrollTop(100, Number.POSITIVE_INFINITY), 100);
+	assert.equal(s.anchoredScrollTop(-10, 5), 0); // never negative
+});
+
+test("app.js wires the load-earlier path (scroll listener, request, handler arm)", () => {
+	const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+	assert.match(app, /maybeLoadEarlier\(\)/);
+	assert.match(app, /shouldLoadEarlier/);
+	assert.match(app, /"chat\.earlier"/);
+	assert.match(app, /viewPatchStore\.prependEarlier/);
+	assert.match(app, /"view-earlier": onViewEarlierMessage/);
+	assert.match(app, /anchoredScrollTop/);
+	// Reviewer M1 wiring: generation captured at send, stale pages ignored,
+	// duplicate pages keep paging progress, full views clear the loading flag.
+	assert.match(app, /earlierGeneration = viewPatchStore\.generation\(\)/);
+	assert.match(app, /appState\.earlierGeneration !== viewPatchStore\.generation\(\)/);
+	assert.match(app, /prependEarlier\(msg\.entries, appState\.earlierGeneration\)/);
+	assert.match(app, /dupPage/);
+	assert.match(app, /any in-flight earlier page is stale/);
+});

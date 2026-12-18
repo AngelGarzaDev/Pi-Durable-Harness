@@ -13,7 +13,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppContext } from "../src/app-context.ts";
-import { handleAbort, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
+import { EARLIER_PAGE_SIZE, handleAbort, handleEarlier, handleQueuedSteerNow } from "../src/ws/handlers-chat.ts";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleToggle } from "../src/ws/handlers-schedules.ts";
 import { handleBillionContext, handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
@@ -653,4 +653,67 @@ test("ws-router PR3-4: answer with no open question answers result kind answer",
 	} as unknown as WsSession;
 	await handleAnswer({} as unknown as AppContext, socket, { type: "question.answer", taskId: 7, key: "q1", text: "hi" });
 	assert.deepEqual(sent, [{ type: "result", ok: false, kind: "answer", taskId: 7, key: "q1", error: "That question is no longer open." }], "no open question is an answer result");
+});
+
+// PLAN LE1: load-earlier paging. The handler reads only the chat open on the
+// socket (socket.active), pages descending from just below the client's oldest
+// held entry, and replies ascending with hasMore from the scan continuation.
+test("ws-router earlier: pages descending below the cursor and replies ascending with hasMore", async () => {
+	const sent: ServerMessage[] = [];
+	const calls: unknown[][] = [];
+	const socket = {
+		active: {
+			id: 7,
+			entries: async (...args: unknown[]) => {
+				calls.push(args);
+				return { items: [{ id: 90 }, { id: 80 }], next: { after: 80 } };
+			},
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	// conversationId 999 on purpose: the reply must still be scoped to the open chat (id 7).
+	await handleEarlier({} as unknown as AppContext, socket, { type: "chat.earlier", conversationId: 999, beforeEntryId: 100 });
+	assert.equal(calls.length, 1, "exactly one entries scan");
+	assert.deepEqual(calls[0][0], { order: "descending", maxEntryId: 99 }, "exclusive cursor becomes the inclusive bound minus one");
+	assert.equal(calls[0][1], EARLIER_PAGE_SIZE, "page size is the exported constant");
+	assert.equal(calls[0][2], undefined, "first page: no cursor");
+	assert.ok(calls[0][3] !== undefined && calls[0][3] !== null, "a context is passed");
+	assert.deepEqual(sent, [{ type: "view-earlier", conversationId: 7, entries: [{ id: 80 }, { id: 90 }], hasMore: true }], "ascending reply scoped to the open chat");
+});
+
+test("ws-router earlier: an empty page at the start replies hasMore false", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		active: {
+			id: 7,
+			entries: async () => ({ items: [], next: undefined }),
+		},
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await handleEarlier({} as unknown as AppContext, socket, { type: "chat.earlier", conversationId: 7, beforeEntryId: 5 });
+	assert.deepEqual(sent, [{ type: "view-earlier", conversationId: 7, entries: [], hasMore: false }], "nothing earlier: empty entries, no continuation");
+});
+
+test("ws-router earlier: an invalid cursor is refused and entries() is never called", async () => {
+	for (const bad of [0, -3, 1.5]) {
+		const sent: ServerMessage[] = [];
+		let scans = 0;
+		const socket = {
+			active: { id: 7, entries: async () => { scans++; return { items: [], next: undefined }; } },
+			send: (payload: ServerMessage) => sent.push(payload),
+		} as unknown as WsSession;
+		await handleEarlier({} as unknown as AppContext, socket, { type: "chat.earlier", conversationId: 7, beforeEntryId: bad });
+		assert.equal(scans, 0, `cursor ${bad}: no scan`);
+		assert.deepEqual(sent, [{ type: "result", ok: false, error: "That earlier page cannot be loaded." }], `cursor ${bad}: exact refusal`);
+	}
+});
+
+test("ws-router dispatch earlier: a non-numeric cursor is refused by validation before the handler", async () => {
+	const sent: ServerMessage[] = [];
+	const socket = {
+		active: { id: 7, entries: async () => assert.fail("entries must not be called") },
+		send: (payload: ServerMessage) => sent.push(payload),
+	} as unknown as WsSession;
+	await dispatchWsMessage({} as unknown as AppContext, socket, JSON.stringify({ type: "chat.earlier", conversationId: 7, beforeEntryId: "soon" }));
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "That earlier page cannot be loaded." }], "validation refusal, same string as the handler");
 });

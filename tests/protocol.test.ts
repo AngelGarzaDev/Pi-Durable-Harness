@@ -22,8 +22,9 @@ const block = (nextExport >= 0 ? protocol.slice(start, nextExport) : protocol.sl
 const discriminants = [...block.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1]);
 
 // Arch E2 flip (deliberate, same strength): +chat.resync (client gap on view patches asks for a full resync); counts 64 -> 65 in this file.
-test("protocol: ClientMessage has exactly 65 unique client discriminants, folder.move included", () => {
-	assert.equal(discriminants.length, 65, "expected 65 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));
+// PLAN LE1 flip (deliberate, same strength): +chat.earlier (load-earlier paging past the watch window); counts 65 -> 66 in this file.
+test("protocol: ClientMessage has exactly 66 unique client discriminants, folder.move included", () => {
+	assert.equal(discriminants.length, 66, "expected 66 discriminants, got " + discriminants.length + ": " + discriminants.join(", ")); 
 	assert.equal(new Set(discriminants).size, discriminants.length, "ClientMessage discriminants must be unique");
 	assert.ok(discriminants.includes("folder.move"), "folder.move stays in ClientMessage (compat-accepted)");
 	assert.ok(discriminants.includes("schedule.add"), "schedule.add carries ScheduleTiming");
@@ -123,19 +124,19 @@ const aliasKeys = [...aliasLine.matchAll(/"([^"]+)":/g)].map((m) => m[1]);
 const aliasValues = [...aliasLine.matchAll(/:\s*"([^"]+)"/g)].map((m) => m[1]);
 
 test("protocol F3a: ClientMessage discriminants exactly match the router route keys (canonical; legacy aliases disjoint)", () => {
-	assert.equal(discriminants.length, 65, "expected 65 ClientMessage discriminants, got " + discriminants.length);
+	assert.equal(discriminants.length, 66, "expected 66 ClientMessage discriminants, got " + discriminants.length);
 	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
-	assert.equal(sortedUnique(allHandledDiscriminants).length, 65, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
+	assert.equal(sortedUnique(allHandledDiscriminants).length, 66, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
 	assert.equal(aliasKeys.length, new Set(aliasKeys).size, "duplicate legacy alias key in src/ws/router.ts: " + aliasKeys.join(", "));
-	assert.equal(aliasKeys.length, 65, "expected 65 legacy aliases, got " + aliasKeys.length + ": " + aliasKeys.join(", "));
+	assert.equal(aliasKeys.length, 66, "expected 66 legacy aliases, got " + aliasKeys.length + ": " + aliasKeys.join(", ")); 
 	assert.deepEqual(sortedUnique(aliasValues), sortedUnique(routeKeys), "every legacy alias must target a canonical route key");
 	assert.deepEqual(aliasKeys.filter((k) => routeKeys.includes(k)), [], "legacy alias keys must be disjoint from canonical route keys (exactly-one)");
 });
 
 test("protocol PR3-2: every ClientMessage variant carries optional requestId; stamped reply variants declare it", () => {
 	const clientBlock = protocolBlock("export type ClientMessage");
-	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 65, "all 65 ClientMessage variants intersect RequestMeta");
+	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 66, "all 66 ClientMessage variants intersect RequestMeta");
 	assert.ok(protocol.includes("export type RequestMeta = { requestId?: string };"), "RequestMeta is the { requestId?: string } shape");
 	// Reviewer MED-2 flip (same strength): the router now stamps ALL direct replies
 	// when a valid requestId is present (no stampedReplyTypes gate); the result
@@ -175,9 +176,10 @@ const wsSources = readdirSync(join(root, "src", "ws")).filter((f) => f.endsWith(
 const producerDiscriminants = typeDiscriminants(server + "\n" + wsSources.join("\n")).filter((d) => d !== "input" && d !== "continue");
 
 // Arch E2 flip: +view-patch raises both F3b counts 32 -> 33 (producer in server.ts buildText, consumer HANDLERS arm in app.js).
+// PLAN LE1 flip (deliberate, same strength): +view-earlier raises both F3b counts 33 -> 34 (producer in handlers-chat.ts handleEarlier, consumer HANDLERS arm in app.js).
 test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/*.ts (exact bijection)", () => {
-	assert.equal(sortedUnique(serverMessageDiscriminants).length, 33, "expected 33 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
-	assert.equal(sortedUnique(producerDiscriminants).length, 33, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", "));
+	assert.equal(sortedUnique(serverMessageDiscriminants).length, 34, "expected 34 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", ")); 
+	assert.equal(sortedUnique(producerDiscriminants).length, 34, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", ")); 
 	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
 });
 
@@ -222,7 +224,7 @@ const consumerExceptions = ["delegates", "push-allow"];
 test("protocol F3c: every ServerMessage discriminant except the documented view/open exceptions has an app.js consumer branch", () => {
 	const expected = sortedUnique(serverMessageDiscriminants).filter((d) => !consumerExceptions.includes(d));
 	const consumers = sortedUnique(consumerDiscriminants);
-	assert.equal(consumers.length, 31, "app.js consumer discriminants: " + consumers.join(", "));
+	assert.equal(consumers.length, 32, "app.js consumer discriminants: " + consumers.join(", ")); 
 	assert.deepEqual(consumers.filter((d) => !expected.includes(d)), [], "app.js msg.type branches with no ServerMessage discriminant");
 	assert.deepEqual(expected.filter((d) => !consumers.includes(d)), [], "ServerMessage discriminants with no app.js consumer branch");
 	for (const exception of consumerExceptions) {
@@ -230,18 +232,19 @@ test("protocol F3c: every ServerMessage discriminant except the documented view/
 	}
 });
 
-test("protocol PR3-6: legacy alias sunset pin — 65 old names, disjoint from canonical, bijecting onto the route keys", () => {
+// PLAN LE1 flip (deliberate, same strength): +earlier alias for chat.earlier; 65 -> 66 old names.
+test("protocol PR3-6: legacy alias sunset pin — 66 old names, disjoint from canonical, bijecting onto the route keys", () => {
 	const aliasLine = router.split("\n").find((l) => l.includes("export const legacyAliases"));
 	assert.ok(aliasLine, "src/ws/router.ts exports legacyAliases (one-release inbound aliases; removal is a deliberate later card — see PLAN PR3-6)");
 	const pairs = [...aliasLine.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map((m) => [m[1], m[2]] as const);
-	assert.equal(pairs.length, 65, "legacyAliases must stay complete (65 old names) until the recorded sunset");
+	assert.equal(pairs.length, 66, "legacyAliases must stay complete (66 old names) until the recorded sunset"); 
 	const olds = pairs.map((p) => p[0]);
 	const news = pairs.map((p) => p[1]);
-	assert.equal(new Set(olds).size, 65, "duplicate legacy alias name in " + olds.join(", "));
+	assert.equal(new Set(olds).size, 66, "duplicate legacy alias name in " + olds.join(", ")); 
 	const canonical = new Set(routeKeys);
 	for (const old of olds) assert.ok(!canonical.has(old), "legacy alias " + old + " collides with a canonical route name");
 	for (const name of news) assert.ok(canonical.has(name), "legacy alias target " + name + " is not a canonical route");
-	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys), "aliases biject onto the 65 canonical routes");
+	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys), "aliases biject onto the 66 canonical routes"); 
 });
 
 test("protocol PR3-4: unified result variant carries ok and the preserved context fields", () => {
@@ -258,8 +261,9 @@ test("protocol PR3-4: unified result variant carries ok and the preserved contex
 });
 
 // Arch E2 flip: +view-patch (33 = 35 - 4 deleted + result + view-patch).
-test("protocol PR3-4: ServerMessage is 33 discriminants with result in and the deleted four out", () => {
-	assert.equal(serverMessageDiscriminants.length, 35 - 4 + 1 + 1, "33 = 35 - 4 deleted + result + view-patch");
+// PLAN LE1 flip: +view-earlier (34 = 33 + view-earlier).
+test("protocol PR3-4: ServerMessage is 34 discriminants with result in and the deleted four out", () => {
+	assert.equal(serverMessageDiscriminants.length, 35 - 4 + 1 + 1 + 1, "34 = 35 - 4 deleted + result + view-patch + view-earlier");
 	assert.ok(serverMessageDiscriminants.includes("result") && serverMessageDiscriminants.includes("error"), "result and fan-out error both present");
 	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) assert.ok(!serverMessageDiscriminants.includes(gone), gone + " absent");
 });
