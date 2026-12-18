@@ -57,7 +57,10 @@ export function createWsRequester(sendRaw, makeId, timeoutMs = REQUEST_TIMEOUT_M
 		if (!entry) return false;
 		pending.delete(requestId);
 		clearTimeout(entry.timer);
-		if (msg.type === "result" && msg.ok === false) entry.reject(new Error(typeof msg.error === "string" && msg.error ? msg.error : "Request failed."));
+		// Server-side failures are tagged serverReported: app.js's global result/error handler
+		// already toasts those, so panel catch handlers must not report them a second time.
+		// Transport failures (timeout, socket close, sender throw) stay untagged.
+		if (msg.type === "result" && msg.ok === false) entry.reject(Object.assign(new Error(typeof msg.error === "string" && msg.error ? msg.error : "Request failed."), { serverReported: true }));
 		else entry.resolve(msg);
 		return true;
 	}

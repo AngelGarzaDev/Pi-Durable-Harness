@@ -115,6 +115,15 @@ attachCodeSelection(out);
 // The header status: text plus a coloured dot (data-state is read by the CSS).
 const toastView = createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") });
 function toast(text, tone) { toastView.show(text, tone); }
+// Panel saves await wsRequester promises; their transport failures (30s timeout, socket
+// close, send on a dead socket) produce NO server reply, so without a catch they vanished
+// silently and pending "Saving…" statuses stuck forever. reportSaveError surfaces those —
+// tagged serverReported failures are skipped because the global result/error handler
+// (onGenericResultError / the audioSaving branch) already toasted them.
+function reportSaveError(err) {
+	if (err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported) return;
+	toast(err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
+}
 // Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear), except pending ("…") texts, which are tracked and cleared on a generic error while final messages persist.
 function formStatus(target, text, tone = "info") {
 	const el = target?.classList?.contains("form-status") ? target : target?.querySelector?.(".form-status");
@@ -3450,20 +3459,20 @@ function fillModelSelect(select, models, emptyLabel) {
 		select.appendChild(group);
 	}
 }
-reviewBox.onchange = () => void wsRequester.request({ type: "settings.review", on: reviewBox.checked }).catch(() => {});
+reviewBox.onchange = () => { const on = reviewBox.checked; void wsRequester.request({ type: "settings.review", on }).catch((err) => { if (reviewBox.checked === on) reviewBox.checked = !on; reportSaveError(err); }); };
 reviewerSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(reviewerSelect.value);
-	void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(() => {});
+	void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(reportSaveError);
 };
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
-keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going", on: keepBox.checked }).catch(() => {});
-keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});
+keepBox.onchange = () => { const on = keepBox.checked; void wsRequester.request({ type: "settings.keep-going", on }).catch((err) => { if (keepBox.checked === on) keepBox.checked = !on; reportSaveError(err); }); };
+keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(reportSaveError);
 // Billion-context folding: per chat, on by default (server sends billionContext with each view).
-bcBox.onchange = () => void wsRequester.request({ type: "settings.billion-context", on: bcBox.checked }).catch(() => {});
+bcBox.onchange = () => { const on = bcBox.checked; void wsRequester.request({ type: "settings.billion-context", on }).catch((err) => { if (bcBox.checked === on) bcBox.checked = !on; reportSaveError(err); }); };
 function sendBcProtection() {
 	const list = (value) => value.split(",").map((name) => name.trim()).filter(Boolean);
-	return wsRequester.request({ type: "settings.billion-context", protectedTools: list(bcProtected.value), protectedLatestTools: list(bcLatest.value), compressKeepRecent: Number(bcKeepRecent.value || 3), turnAligned: bcTurnAligned.checked }).catch(() => {});
+	return wsRequester.request({ type: "settings.billion-context", protectedTools: list(bcProtected.value), protectedLatestTools: list(bcLatest.value), compressKeepRecent: Number(bcKeepRecent.value || 3), turnAligned: bcTurnAligned.checked }).catch(reportSaveError);
 }
 bcProtected.onchange = () => void sendBcProtection();
 bcLatest.onchange = () => void sendBcProtection();
@@ -3478,7 +3487,7 @@ function showBillionContext(cfg) {
 	bcTurnAligned.checked = !!c.turnAligned;
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
-delegatesBox.onchange = () => void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});
+delegatesBox.onchange = () => { const on = delegatesBox.checked; void wsRequester.request({ type: "settings.delegates", on }).catch((err) => { if (delegatesBox.checked === on) delegatesBox.checked = !on; reportSaveError(err); }); };
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
 }
@@ -3495,7 +3504,7 @@ function showThinking(th, model) {
 	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use default (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
-thinkingChat.onchange = () => void wsRequester.request({ type: "settings.thinking", level: thinkingChat.value || null }).catch(() => {});
+thinkingChat.onchange = () => void wsRequester.request({ type: "settings.thinking", level: thinkingChat.value || null }).catch(reportSaveError);
 function showChatModel(model) {
 	if (!model) return;
 	appState.lastChatModel = model;
@@ -3509,7 +3518,7 @@ function showChatModel(model) {
 }
 chatModelSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(chatModelSelect.value);
-	void wsRequester.request({ type: "settings.chat-model", provider, modelId }).catch(() => {});
+	void wsRequester.request({ type: "settings.chat-model", provider, modelId }).catch(reportSaveError);
 };
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
@@ -3580,7 +3589,7 @@ unlockForm.onsubmit = (e) => {
 	const token = unlockTokenInput.value;
 	unlockTokenInput.value = "";
 	formStatus(unlockMsg, "Checking…", "info");
-	void wsRequester.request({ type: "secrets.reauth", token }).catch(() => {});
+	void wsRequester.request({ type: "secrets.reauth", token }).catch(reportSaveError);
 };
 
 // Settings sections: one panel shown at a time, chosen from the left column.
@@ -3613,7 +3622,7 @@ function showApiKeys(keys) {
 		revoke.textContent = "Revoke";
 		revoke.onclick = async () => {
 			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
-			void wsRequester.request({ type: "api-key.revoke", id: k.id }).catch(() => {});
+			void wsRequester.request({ type: "api-key.revoke", id: k.id }).catch(reportSaveError);
 		};
 		li.append(text, revoke);
 		voiceKeys.appendChild(li);
@@ -3622,7 +3631,7 @@ function showApiKeys(keys) {
 voiceForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(voiceMsg, "Creating…", "info");
-	void wsRequester.request({ type: "api-key.create", label: voiceLabel.value }).catch(() => {});
+	void wsRequester.request({ type: "api-key.create", label: voiceLabel.value }).catch(reportSaveError);
 };
 document.getElementById("voicecopy").onclick = () => {
 	voiceKey.select();
@@ -3673,8 +3682,8 @@ function loadWorkspace(folder) {
 	fillWsModels();
 	wsFolderBody.hidden = false;
 	wsFolderEmpty.hidden = true;
-	void wsRequester.request({ type: "workspace.get", folder }).catch(() => {});
-	void wsRequester.request({ type: "workspace.agents-get", folder }).catch(() => {});
+	void wsRequester.request({ type: "workspace.get", folder }).catch(reportSaveError);
+	void wsRequester.request({ type: "workspace.agents-get", folder }).catch(reportSaveError);
 }
 function openWorkspace(folder) {
 	openSettings();
@@ -3739,7 +3748,7 @@ document.getElementById("wsdelete").onclick = async () => {
 	const folder = appState.wsFolder;
 	if (!(await confirmAction({ title: `Delete folder "${folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: folder, inputLabel: `Type ${folder} to confirm` }))) return;
 	formStatus(wsDeleteMsg, "Deleting…", "info");
-	void wsRequester.request({ type: "folder.delete", folder }).catch(() => {});
+	void wsRequester.request({ type: "folder.delete", folder }).catch(reportSaveError);
 };
 document.getElementById("wsrename").onclick = () => {
 	if (!appState.wsFolder) return;
@@ -3748,7 +3757,7 @@ document.getElementById("wsrename").onclick = () => {
 	if (!newFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "Type the new folder name first.", "warn"); return; }
 	if (newFolder === appState.wsFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "That is already the folder's name.", "warn"); return; }
 	if (wsRenameMsg) formStatus(wsRenameMsg, "Renaming…", "info");
-	void wsRequester.request({ type: "folder.rename", folder: appState.wsFolder, newFolder }).catch(() => {});
+	void wsRequester.request({ type: "folder.rename", folder: appState.wsFolder, newFolder }).catch(reportSaveError);
 };
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== appState.wsFolder) return;
@@ -3782,12 +3791,12 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		codemode: wsCodemode.checked,
 	};
 	formStatus(wsCfgMsg, "Saving…", "info");
-	void wsRequester.request({ type: "workspace.set-config", folder: appState.wsFolder, config }).catch(() => {});
+	void wsRequester.request({ type: "workspace.set-config", folder: appState.wsFolder, config }).catch(reportSaveError);
 };
 document.getElementById("wsagentsform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(wsAgentsMsg, "Saving…", "info");
-	void wsRequester.request({ type: "workspace.agents-save", folder: appState.wsFolder, text: wsAgents.value }).catch(() => {});
+	void wsRequester.request({ type: "workspace.agents-save", folder: appState.wsFolder, text: wsAgents.value }).catch(reportSaveError);
 };
 function showSettings(msg) {
 	const previousTtsEmotion = appState.current?.ttsEmotion;
@@ -3849,7 +3858,7 @@ maxSubagentsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "
 document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(instrMsg, "Saving…", "info");
-	void wsRequester.request({ type: "settings.chat-instructions", text: instrText.value }).catch(() => {});
+	void wsRequester.request({ type: "settings.chat-instructions", text: instrText.value }).catch(reportSaveError);
 };
 // Schedules for this chat (PLAN SE1). The server broadcasts the full list; this chat's rows are filtered by openId.
 function schedKindRows() {
@@ -3893,7 +3902,7 @@ function showSchedules(list) {
 			b.type = "button";
 			b.className = label === "Delete" ? "btn btn-sm btn-danger" : "btn btn-sm";
 			b.textContent = label;
-			b.onclick = () => void wsRequester.request({ type, id: s.id }).catch(() => {});
+			b.onclick = () => void wsRequester.request({ type, id: s.id }).catch(reportSaveError);
 			return b;
 		};
 		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule.toggle"), mk("Run now", "schedule.run"), mk("Delete", "schedule.delete"));
@@ -3921,15 +3930,20 @@ document.getElementById("schedform").onsubmit = (e) => {
 		}
 	}
 	formStatus(schedMsg, "Adding…", "info");
-	void wsRequester.request({ type: "schedule.add", content, timing, chatId: appState.openId }).catch(() => {});
-	formStatus(schedMsg, "");
-	schedText.value = "";
+	// Clear the prompt only once the server accepts it, and only if the person has not
+	// typed something new since; a failed add keeps the text so nothing is lost.
+	void wsRequester.request({ type: "schedule.add", content, timing, chatId: appState.openId }).then(() => {
+		if (schedText.value.trim() === content) schedText.value = "";
+		formStatus(schedMsg, "");
+	}).catch((err) => {
+		if (!(err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported)) formStatus(schedMsg, err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
+	});
 };
 gitRemoteForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(gitRemoteMsg, "Saving…", "info");
 	gitRemoteInput.blur();
-	void wsRequester.request({ type: "settings.git-remote", url: gitRemoteInput.value }).catch(() => {});
+	void wsRequester.request({ type: "settings.git-remote", url: gitRemoteInput.value }).catch(reportSaveError);
 };
 // Voice server addresses (GUI settings; AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL, are only
 // the defaults). The server answers with settings and voice status.
@@ -3940,13 +3954,18 @@ document.getElementById("audioform").onsubmit = (e) => {
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
 	if (ttsEmotionSelect) ttsEmotionSelect.blur();
-	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch(() => {});
+	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch((err) => {
+		// A transport failure produces no server reply to clear audioSaving (its result/error
+		// branches do), so release the flag here or it eats the next unrelated error.
+		appState.audioSaving = false;
+		if (!(err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported)) formStatus(audioUrlMsg, err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
+	});
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(settingsMsg, "Applying…", "info");
 	const parsed = parseModelValue(modelSelect.value);
-	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }).catch(() => {});
+	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }).catch(reportSaveError);
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
@@ -3969,18 +3988,18 @@ document.getElementById("keyform").onsubmit = (e) => {
 	const key = keyInput.value.trim();
 	if (!key) return formStatus(keyMsg, "Enter a key first.", "warn");
 	formStatus(keyMsg, "Saving…", "info");
-	void wsRequester.request({ type: "auth.set", key, provider: appState.keyProvider }).catch(() => {});
+	void wsRequester.request({ type: "auth.set", key, provider: appState.keyProvider }).catch(reportSaveError);
 	keyInput.value = "";
 };
 keyClear.onclick = async () => {
 	const provider = appState.keyProvider;
 	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
-	void wsRequester.request({ type: "auth.clear", provider }).catch(() => {});
+	void wsRequester.request({ type: "auth.clear", provider }).catch(reportSaveError);
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
 // ── Remote machines (SSH in the app) ─────────────────────────────────────────
-function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }
+function portalSend(payload) { void wsRequester.request(payload).catch(reportSaveError); }
 document.getElementById("portalkeygen").onclick = async () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
 	if (replacing && !(await confirmAction({ title: "Replace SSH key?", body: "Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.", confirmLabel: "Replace key", danger: true }))) return;
@@ -4073,7 +4092,7 @@ function renderGrants(info) {
 		box.checked = (granted[folder] || []).includes(GRANT_SECRET);
 		box.disabled = !info.reauthed;
 		box.onchange = () => {
-			void wsRequester.request({ type: "secrets.grant", name: GRANT_SECRET, folder, on: box.checked }).catch(() => {});
+			void wsRequester.request({ type: "secrets.grant", name: GRANT_SECRET, folder, on: box.checked }).catch(reportSaveError);
 		};
 		const label = document.createElement("label");
 		label.append(box, " ", folder === "" ? "workspace root" : folder);
@@ -4104,7 +4123,7 @@ function showSecrets(info) {
 		del.disabled = !info.reauthed;
 		del.onclick = async () => {
 			if (!(await confirmAction({ title: `Remove secret "${s.name}"?`, body: "The secret is deleted from the encrypted secret store.", confirmLabel: "Remove secret", danger: true }))) return;
-			void wsRequester.request({ type: "secrets.remove", name: s.name }).catch(() => {});
+			void wsRequester.request({ type: "secrets.remove", name: s.name }).catch(reportSaveError);
 		};
 		li.append(" ", del);
 		secretsList.append(li);
@@ -4118,7 +4137,7 @@ secretsForm.onsubmit = (e) => {
 	const value = (/** @type {HTMLInputElement} */ (document.getElementById("secretvalue"))).value;
 	(/** @type {HTMLInputElement} */ (document.getElementById("secretvalue"))).value = "";
 	formStatus(secretsMsg, "Saving…", "info");
-	void wsRequester.request({ type: "secrets.set", name, value }).catch(() => {});
+	void wsRequester.request({ type: "secrets.set", name, value }).catch(reportSaveError);
 };
 
 // MCP servers panel. Text is set with textContent only; server names and errors come from the server.
@@ -4167,13 +4186,13 @@ function showMcp(info) {
 		reconnect.type = "button";
 		reconnect.className = "btn btn-sm";
 		reconnect.textContent = "Reconnect";
-		reconnect.onclick = () => void wsRequester.request({ type: "mcp.reconnect", name: s.name }).catch(() => {});
+		reconnect.onclick = () => void wsRequester.request({ type: "mcp.reconnect", name: s.name }).catch(reportSaveError);
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.onclick = async () => {
-			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) void wsRequester.request({ type: "mcp.remove", name: s.name }).catch(() => {});
+			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) void wsRequester.request({ type: "mcp.remove", name: s.name }).catch(reportSaveError);
 		};
 		edit.disabled = remove.disabled = !isUnlocked();
 		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
@@ -4200,7 +4219,7 @@ document.getElementById("mcpform").onsubmit = (e) => {
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
 	formStatus(mcpMsg, appState.mcpEditing ? "Saving…" : "Connecting…", "info");
-	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(() => {});
+	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(reportSaveError);
 	if (appState.mcpEditing) setMcpEditing(null);
 	else {
 		for (const id of ["mcpname", "mcptarget", "mcpargs"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
