@@ -1561,35 +1561,12 @@ function renderChats(chats, granted, pinned) {
 					localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
 					renderChats();
 				};
-				const plus = document.createElement("button");
-				plus.type = "button";
-				plus.className = "folder-plus";
-				const gear = document.createElement("button");
-				gear.type = "button";
-				gear.className = "folder-plus";
-				gear.append(iconSvg("gear"));
-				gear.title = "Settings for /workspace/" + group.folder;
-				gear.setAttribute("aria-label", "Settings for " + group.folder);
-				gear.onclick = () => openWorkspace(group.folder);
-				plus.append(iconSvg("plus"));
-				plus.title = "New chat in /workspace/" + group.folder;
-				plus.setAttribute("aria-label", "New chat in " + group.folder);
-				plus.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); };
-				// Pin: same place and look as the other row buttons. (Pin restored 2026-12-11 at the
-				// user's request; the up/down arrows were removed again 2026-12-12 at the user's
-				// request — dragging reorders the pinned list, and the server still accepts the
-				// old move message for compatibility with already-open old pages.)
-				const pin = document.createElement("button");
-				pin.type = "button";
-				pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
-				// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
-				pin.append(iconSvg("pin"));
-				pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
-				pin.setAttribute("aria-label", pin.title);
-				pin.setAttribute("aria-pressed", String(isPinned));
-				pin.onclick = () => sendMsg({ type: "folder.pin", folder: group.folder, pinned: !isPinned });
-				// \u22ef menu (Card 4C): the pin/gear/+ buttons above are hover/focus-only; this menu repeats
-				// their two actions and adds the rename/delete prompts from the Folders panel.
+				// No gear/+ row buttons (removed 2026-12-18 at the user's request): their actions
+				// (Folder settings, New chat) live in the Folder actions menu below.
+				// Pin/Unpin used to be a row button here (restored 2026-12-11); it moved into the
+				// Folder actions menu below on 2026-12-18 at the user's request.
+				// Folder actions menu (Card 4C; row gear/+/pin buttons removed 2026-12-18): settings,
+				// new chat and pin/unpin, plus the rename/delete prompts from the Folders panel.
 				const moreWrap = document.createElement("span");
 				moreWrap.className = "folder-morewrap";
 				const more = document.createElement("button");
@@ -1638,6 +1615,11 @@ function renderChats(chats, granted, pinned) {
 				};
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
 				folderMenuItem("New chat", () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); });
+				// Pin/Unpin (moved off the row 2026-12-18; the pin button was restored 2026-12-11 and
+				// the up/down arrows removed 2026-12-12 at the user's request - dragging reorders the
+				// pinned list, and the server still accepts the old move message for old pages).
+				// The flipping label carries the pinned state (no aria-pressed: invalid on role=menuitem).
+				folderMenuItem(isPinned ? "Unpin folder from top" : "Pin folder to top", () => sendMsg({ type: "folder.pin", folder: group.folder, pinned: !isPinned }));
 				folderMenuItem("Rename folder\u2026", async () => {
 					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;
@@ -1650,10 +1632,10 @@ function renderChats(chats, granted, pinned) {
 					sendMsg({ type: "folder.delete", folder: group.folder });
 				});
 				moreWrap.append(more, folderMenu);
-				row.append(h, pin, gear, plus, moreWrap);
+				row.append(h, moreWrap);
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 				row.draggable = true;
-				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
+				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or pin it to the top from Folder actions";
 				row.addEventListener("dragstart", (e) => {
 					e.dataTransfer.setData("text/plain", group.folder);
 					e.dataTransfer.effectAllowed = "move";
@@ -1676,7 +1658,7 @@ function renderChats(chats, granted, pinned) {
 					if (!dragged || dragged === group.folder) return;
 					const visible = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
 					visible.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
-					// Keep pin membership coherent with the pin button: a drop saves the pinned folders (plus the
+					// Keep pin membership coherent with the Folder-actions pin item: a drop saves the pinned folders (plus the
 					// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
 					// silently pin all of them and wipe the curated subset. If every folder is already pinned
 					// (an older full drag order), this is still the whole visible order.

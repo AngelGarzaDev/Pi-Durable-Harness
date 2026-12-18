@@ -1,5 +1,15 @@
 # STATE
 
+## agent_a (2026-12-18) — Folder row cleanup in flight (agent/a-folder-row-cleanup)
+
+- Task: user request - remove settings (gear) and plus icons from the folder row; move Pin/Unpin into the Folder actions \u22ef menu. PLAN item + Cards FR1/FR2 claimed above (inserted before the Selection item). Verified in code: menu already wires Folder settings + New chat; gear/plus/pin ICONS only used by the row buttons; server folder.pin unchanged.
+- Next: implement FR1 (app.js row/menu, icons-view.js dead entries, app.css dead rules), flip FR2 tests (folder-pins-ui, icons-view, phone-ui, folder-row-hover-css rewritten), gates, independent reviewer on full diff, PR merge via WORKFLOW.md, closeout tick.
+- In flight: independent reviewer (delegate, background) on the full branch diff; lead running full `npm test` meanwhile. FR1/FR2 implemented, typecheck 0, targeted 49/49 (folder-pins-ui, icons-view, phone-ui, folder-row-hover-css, a11y-ui, folder-pins).
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; last full baseline 1945 = 1887/22/36).
+- Known failures: 22 container runner/bwrap baseline only.
+- Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
+- Owner items unchanged: tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred by user.
+
 ## agent_a (2026-12-18) — WS residuals CLOSED (PR #491 merged); no unchecked agent_a PLAN items remain
 
 - Done: WS handler residuals merged PR #491 (merge bee4a08, pinned head 892066f, CI test+compose-config success at pinned head; branch agent/a-ws-residuals single commit). push.allow-set stamped kind:push success reply; best-effort log-only audits in handlers-interactions.ts (4 sites) and handlers-folders.ts (4 sites incl. reviewer MEDIUM on workspace.set-config); view-fanout deliver honors subscribers ?? socketsFor; auditPortal + voice.tts verified-benign with pins (real VoiceClient 4001-refused/4000-spoken). Two independent reviewers APPROVE-WITH-NOTES; LOW folder.delete pin accepted as covered by shared-helper workspace pins. Gates: typecheck 0, targeted 136/136, full local 1945 = 1887 pass / 22 known container fails / 36 skipped. Merge record + residuals (post-save saveAllowances/broadcast throws, client-silent audit loss) in NOTES and docs/bugs/ws-handler-reply-mismatches.md.
