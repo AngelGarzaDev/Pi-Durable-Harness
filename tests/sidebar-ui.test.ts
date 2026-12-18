@@ -4,12 +4,12 @@
 // part 2 app.js wiring (picker options, sections, search, Ctrl+K, brand-dot mirror).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { last760Inner, readPublic } from "./helpers/ui-source.ts";
 
-const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
-const appJs = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
+const html = readPublic("index.html");
+const css = readPublic("app.css");
+const appJs = readPublic("app.js");
+const stateJs = readPublic("state.js");
 
 const segment = (open: string, close: string, from = 0) => {
 	const start = html.indexOf(open, from);
@@ -141,7 +141,7 @@ test("rail CSS collapses #chats to 56px, hides the wide-bar controls and splitte
 	assert.match(css, /\.rail-chat\.active \{[^}]*background: var\(--accent\);/, "the open chat's rail button is accented");
 	// Card 4D: .chat-failed-dot joins the rail corner-badge selector list (same absolute positioning).
 	assert.match(css, /\.rail-chat \.chat-attention-dot, \.rail-chat \.chat-working-dot, \.rail-chat \.chat-unread-dot, \.rail-chat \.chat-failed-dot \{[^}]*position: absolute;/, "marker badges sit on the rail button corner");
-	const mobile = css.slice(css.lastIndexOf("@media (max-width: 760px)"));
+	const mobile = last760Inner(css);
 	// Card 7B/D2: the mobile rail full-width override is superseded by the chats drawer rule
 	// (its !important width also beats the JS inline 56px width).
 	assert.ok(mobile.includes("#chats { display: none; }"), "on mobile the chats drawer is closed by default (no 40vh stack)");

@@ -6,10 +6,10 @@
 // rows, and .muted finally has a colour rule (hints used to render at full strength).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { first760Inner, readPublic } from "./helpers/ui-source.ts";
 
-const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
+const html = readPublic("index.html");
+const css = readPublic("app.css");
 
 test("the chats column keeps every control app.js uses", () => {
 	const chats = html.slice(html.indexOf('<aside id="chats">'), html.indexOf("</aside>"));
@@ -64,9 +64,7 @@ test("nav group headings are small faint eyebrows, Sign out pins to the nav bott
 	assert.match(css, /\[hidden\] \{ display: none !important; \}/, "the unlock bar honours hidden via the global rule (narrower .unlockbar[hidden] removed 2026-12-18 FO T3)");
 	assert.match(css, /\.settings-nav-heading \{ color: var\(--faint\); font-size: var\(--fs-xs\);/);
 	assert.match(css, /#logout \{ margin-top: auto; \}/);
-	const mobileStart = css.indexOf("@media (max-width: 760px)");
-	assert.ok(mobileStart >= 0, "the 760px block exists");
-	const mobile = css.slice(mobileStart, css.indexOf(".settings-panels", mobileStart));
+	const mobile = first760Inner(css);
 	// Card 7A/D10: headings hide on narrow screens instead of flex-basis:100%,
 	// which could not wrap the nowrap nav row.
 	assert.match(mobile, /\.settings-nav-heading \{ display: none; \}/, "group headings hide on narrow screens (Card 7A/D10)");
