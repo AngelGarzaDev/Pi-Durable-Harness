@@ -1,5 +1,15 @@
 # STATE
 
+## agent_a (2026-12-18) — Mobile view audit in flight (agent/a-mobile-view)
+
+- Task: user verbatim "Let's start working on the mobile view. How easy is that with our current GUI framework?" PLAN item claimed above (Cards M1 audit / M2 fixes / M3 gates+merge). Lead pre-check: vanilla HTML/CSS/JS, no component framework; Phase 7 phone layout already merged (PR #339, <=760px drawer/44px/dvh/safe-area in public/app.css + public/app.js phoneMq), so expected CSS-first inside the existing breakpoint; M1 audit must confirm/refute with file:line evidence.
+- Next: M1 researchers (parallel, read-only): (1) current phone handling inventory, (2) <=760px gap hunt (overflow, hover-only controls e.g. .codewrap .copy opacity:0, dialogs/popovers, touch targets, iOS zoom), (3) existing phone tests + how UI tests assert CSS/JS. Lead meanwhile runs baseline typecheck + phone-ui test.
+- In flight: M1 researchers x3 (delegate, foreground-parallel); lead baseline checks. No code edits yet.
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
+- Known failures: 22 container runner/bwrap baseline only (last full baseline 1943 = 1885/22/36).
+- Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
+- Owner items unchanged: tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred by user.
+
 ## agent_a (2026-12-18) — Folder row cleanup CLOSED (PR #493 merged); closeout in flight
 
 - Done: folder-row cleanup merged PR #493 (merge c34b71efaf7d0217dfa910af5d2466619fae0ccb, pinned head 3c502ba832ec56cd0d2540b289cc8d77c6c86803; CI test+compose-config success at pinned head). Folder row lost gear/+ row icons and the pin button; Pin/Unpin is now a flipping-label item in the Folder actions (⋯) menu (no aria-pressed on menuitem — invalid there); gear/plus/pin icons and dead folder-pin/:not(.folder-more) CSS removed; server folder.pin unchanged. Independent reviewer APPROVE-WITH-NOTES; all 3 findings fixed pre-merge (see NOTES). Gates: typecheck 0, targeted 49/49, full local 1943 = 1885 pass / 22 known container fails / 36 skipped.
