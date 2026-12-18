@@ -1,7 +1,11 @@
 // Sends the access token once; the server answers with an HttpOnly session cookie.
 const msg = document.getElementById("msg");
+let signingIn = false; // one attempt at a time: a double-submit must not race two sign-ins
+
 document.getElementById("f").onsubmit = async (e) => {
 	e.preventDefault();
+	if (signingIn) return;
+	signingIn = true;
 	const token = /** @type {HTMLInputElement} */ (document.getElementById("token")); // PR7-6 checkJs cast
 	msg.className = "";
 	msg.textContent = "Signing in…";
@@ -20,4 +24,5 @@ document.getElementById("f").onsubmit = async (e) => {
 		msg.className = "error";
 		msg.textContent = "Sign-in failed. Could not reach the server — check the connection and try again.";
 	}
+	signingIn = false;
 };

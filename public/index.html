@@ -52,7 +52,7 @@
   <div class="settings-body">
     <nav class="settings-nav" aria-label="Settings sections">
       <div class="settings-nav-heading overline overline-faint">General</div>
-      <button type="button" data-section="general" class="active">General</button>
+      <button type="button" data-section="general" class="active" aria-current="page">General</button>
       <button type="button" data-section="voice">Voice and Home Assistant</button>
       <div class="settings-nav-heading overline overline-faint">Access</div>
       <button type="button" data-section="ai">Provider keys</button>
@@ -274,7 +274,7 @@
         <h3>About Pi Durable</h3>
         <p>Pi Durable web is a single-user browser chat for Claude, built on Pi Durable (<code>@earendil-works/pi-durable</code>).</p>
         <p id="appversion" class="muted"></p>
-        <p class="muted"><label><input type="checkbox" id="debugmetrics"> Debug render metrics</label> <span id="debugmetricsout" hidden></span></p>
+        <p class="muted"><label><input type="checkbox" id="debugmetrics" class="switch"> Debug render metrics</label> <span id="debugmetricsout" hidden></span></p>
         <h4 class="overline">Code attributions</h4>
         <ul id="attributions">
           <li><strong>billion-context</strong> by ranxianglei, MIT License. Source of the context folding tools (compress, decompress, search_context, acp_status). <a href="https://github.com/ranxianglei/billion-context" rel="noopener">github.com/ranxianglei/billion-context</a>. Licence text: <code>THIRD_PARTY/billion-context-LICENSE</code>.</li>

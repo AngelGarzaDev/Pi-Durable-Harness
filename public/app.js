@@ -1421,6 +1421,18 @@ function renderChats(chats, granted, pinned) {
 	if (chats) appState.lastChats = chats;
 	if (granted) appState.lastGranted = granted;
 	if (pinned) appState.lastPinned = pinned;
+	// The rebuild below destroys the focused row (server re-renders land while the person is
+	// tabbing through the list): remember the focused row's stable data-focus-key and restore
+	// focus to its rebuilt twin at the end, so keyboard navigation survives a re-render.
+	const activeEl = document.activeElement;
+	const restoreFocusKey = activeEl instanceof HTMLElement && chatList.contains(activeEl) ? activeEl.dataset.focusKey ?? null : null;
+	const restoreListFocus = () => {
+		if (restoreFocusKey === null) return;
+		for (const el of chatList.querySelectorAll("[data-focus-key]")) {
+			const candidate = /** @type {HTMLElement} */ (el);
+			if (candidate.dataset.focusKey === restoreFocusKey) { candidate.focus(); return; }
+		}
+	};
 	chatList.textContent = "";
 	const groups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
 	appState.lastGroups = groups;
@@ -1447,6 +1459,7 @@ function renderChats(chats, granted, pinned) {
 				const btn = document.createElement("button");
 				btn.type = "button";
 				btn.className = "rail-chat" + (pair[0].id === appState.openId ? " active" : "");
+				btn.dataset.focusKey = "chat:" + pair[0].id;
 				btn.textContent = chatInitials(pair[0].title);
 				btn.title = pair[0].title;
 				btn.setAttribute("aria-label", pair[0].title);
@@ -1487,6 +1500,7 @@ function renderChats(chats, granted, pinned) {
 			}
 		}
 		updateFocusDot();
+		restoreListFocus();
 		return;
 	}
 	const query = chatSearch.value.trim();
@@ -1528,6 +1542,7 @@ function renderChats(chats, granted, pinned) {
 				const h = document.createElement("button");
 				h.type = "button";
 				h.className = "folder";
+				h.dataset.focusKey = "folder:" + group.folder;
 				h.setAttribute("aria-expanded", String(!isCollapsed));
 				const fname = document.createElement("span");
 				fname.className = "chat-title";
@@ -1572,9 +1587,11 @@ function renderChats(chats, granted, pinned) {
 				gear.type = "button";
 				gear.className = "folder-plus";
 				gear.append(iconSvg("gear"));
+				gear.dataset.focusKey = "gear:" + group.folder;
 				gear.title = "Settings for /workspace/" + group.folder;
 				gear.setAttribute("aria-label", "Settings for " + group.folder);
 				gear.onclick = () => openWorkspace(group.folder);
+				plus.dataset.focusKey = "plus:" + group.folder;
 				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
@@ -1587,6 +1604,7 @@ function renderChats(chats, granted, pinned) {
 				pin.type = "button";
 				pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
 				// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
+				pin.dataset.focusKey = "pin:" + group.folder;
 				pin.append(iconSvg("pin"));
 				pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
 				pin.setAttribute("aria-label", pin.title);
@@ -1599,6 +1617,7 @@ function renderChats(chats, granted, pinned) {
 				const more = document.createElement("button");
 				more.type = "button";
 				more.className = "folder-plus folder-more";
+				more.dataset.focusKey = "more:" + group.folder;
 				more.append(iconSvg("more"));
 				more.title = "Folder actions for " + group.folder;
 				more.setAttribute("aria-label", "Folder actions for " + group.folder);
@@ -1644,6 +1663,7 @@ function renderChats(chats, granted, pinned) {
 					item.className = "folder-menu-item";
 					item.textContent = label;
 					item.setAttribute("role", "menuitem");
+					item.dataset.focusKey = "more:" + group.folder; // a re-render closes the menu; focus returns to its trigger
 					item.onclick = () => { closeOpenFolderMenu(false); onclick(); };
 					folderMenu.appendChild(item);
 					return item;
@@ -1711,6 +1731,7 @@ function renderChats(chats, granted, pinned) {
 				row.className = "chat-row";
 				const b = document.createElement("button");
 				b.className = "chat" + (child ? " child" : "") + (c.id === appState.openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === appState.mainChatId ? " chat-main" : "");
+				b.dataset.focusKey = "chat:" + c.id;
 				const name = document.createElement("span");
 				name.className = "chat-title";
 				name.textContent = (child ? "↳ " : "") + c.title;
@@ -1765,6 +1786,7 @@ function renderChats(chats, granted, pinned) {
 					const del = document.createElement("button");
 					del.type = "button";
 					del.className = "chat-del";
+					del.dataset.focusKey = "delchat:" + c.id;
 					del.append(iconSvg("close"));
 					del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
 					del.setAttribute("aria-label", "Delete chat " + c.title);
@@ -1783,6 +1805,7 @@ function renderChats(chats, granted, pinned) {
 				const more = document.createElement("button");
 				more.type = "button";
 				more.className = "chat-more";
+				more.dataset.focusKey = "showmore:" + group.folder;
 				more.textContent = hidden > 0 ? `Show ${hidden} more` : "Show fewer";
 				more.setAttribute("aria-expanded", String(isExpanded));
 				more.onclick = () => {
@@ -1797,6 +1820,7 @@ function renderChats(chats, granted, pinned) {
 	}
 	// Focus mode hides this sidebar, so its waiting count rides on the exit-focus button instead.
 	updateFocusDot();
+	restoreListFocus();
 }
 
 // Sidebar search (Phase 5): typing filters the list; Escape clears an active query (a second
@@ -2539,11 +2563,15 @@ notifyBox.onchange = () => {
 		toast("Browser notifications are not supported in this browser.", "warn");
 		return;
 	}
+	// Permission denied/dismissed/rejected: the pref must not stay "on" — revert the checkbox
+	// and the saved pref (unless the person already turned it back off while the prompt was up).
+	const revertNotify = () => { if (!notifyBox.checked) return; notifyBox.checked = false; tryLocalSet("pdw.notify", "0"); };
 	if (Notification.permission === "default") {
 		Notification.requestPermission().then((p) => {
-			if (p !== "granted") toast("Browser notifications stay off until permission is granted.", "warn");
-		});
+			if (p !== "granted") { revertNotify(); toast("Browser notifications stay off until permission is granted.", "warn"); }
+		}, () => { revertNotify(); toast("Browser notifications could not be requested in this browser.", "warn"); });
 	} else if (Notification.permission === "denied") {
+		revertNotify();
 		toast("Browser notifications are blocked in the browser's site settings.", "warn");
 	}
 };
@@ -3596,10 +3624,15 @@ unlockForm.onsubmit = (e) => {
 // Scoped to buttons with a data-section: #logout also sits in the nav, and its own handler must not be overwritten here.
 function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
+	// aria-current mirrors the final .active state once the per-folder adjustments below settle.
 	// Per-folder nav buttons (Card 4C, generated by syncFolderNav): the current folder's button
 	// is the active one for the Folders section, instead of the generic Folders button.
 	for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-nav button[data-folder]"))) b.classList.toggle("active", name === "folders" && b.dataset.folder === appState.wsFolder);
 	if (name === "folders" && appState.wsFolder) for (const b of settingsNav) if (b.dataset.section === "folders" && !b.dataset.folder) b.classList.remove("active");
+	for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-nav button[data-section], .settings-nav button[data-folder]"))) {
+		if (b.classList.contains("active")) b.setAttribute("aria-current", "page");
+		else b.removeAttribute("aria-current");
+	}
 	for (const p of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-panel"))) p.hidden = p.dataset.panel !== name;
 	unlockBar.hidden = !gatedSettingsSections.has(name);
 	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
@@ -3641,7 +3674,24 @@ document.getElementById("voicehide").onclick = () => {
 	voiceKey.value = "";
 	voiceNew.hidden = true;
 };
-document.getElementById("globalclose").onclick = () => globalDlg.close();
+// Closing Settings with unsaved folder-form edits asks first (the folder forms carry the
+// dirty tracking + Discard button below); confirming discards by reloading the folder
+// from the server, so reopened Settings do not resurrect the abandoned edits.
+function wsFormsDirty() {
+	return appState.wsFormSnapshot !== null && wsFormValues() !== appState.wsFormSnapshot;
+}
+async function closeSettingsWithDirtyGuard() {
+	if (!wsFormsDirty()) { globalDlg.close(); return; }
+	if (!(await confirmAction({ title: "Discard unsaved folder changes?", body: "The folder settings you edited have not been saved. Closing Settings now discards those edits.", confirmLabel: "Discard changes", danger: true }))) return;
+	if (appState.wsFolder) loadWorkspace(appState.wsFolder);
+	globalDlg.close();
+}
+globalDlg.addEventListener("cancel", (e) => {
+	if (!wsFormsDirty()) return; // clean: native Escape close proceeds
+	e.preventDefault(); // dirty: the guard above decides (confirm or stay open)
+	void closeSettingsWithDirtyGuard();
+});
+document.getElementById("globalclose").onclick = () => void closeSettingsWithDirtyGuard();
 
 // Folder (workspace) settings: the Folders panel inside Settings, one /workspace/<folder> at a
 // time via the per-folder nav buttons (their state is declared near the top of this file; see there).
@@ -3658,7 +3708,7 @@ function wsFormValues() {
 	return JSON.stringify([.../** @type {NodeListOf<HTMLElement & { name: string; value: string; checked?: boolean }>} */ (document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"))].map((el) => [el.name || el.id, el.value, el.checked]));
 }
 function updateWsDirty() {
-	const dirty = appState.wsFormSnapshot !== null && wsFormValues() !== appState.wsFormSnapshot;
+	const dirty = wsFormsDirty();
 	wsFooter.classList.toggle("dirty", dirty);
 	wsDiscard.hidden = !dirty;
 }
@@ -3766,7 +3816,7 @@ function showWorkspaceAgents(msg) {
 	formStatus(wsAgentsMsg, msg.found ? "" : "No AGENTS.md in this folder yet.", msg.found ? "info" : "warn");
 	snapshotWsForms();
 }
-document.getElementById("wsclose").onclick = () => globalDlg.close();
+document.getElementById("wsclose").onclick = () => void closeSettingsWithDirtyGuard();
 document.getElementById("wssaveall").onclick = () => {
 	(/** @type {HTMLFormElement} */ (document.getElementById("wscfgform"))).requestSubmit();
 	(/** @type {HTMLFormElement} */ (document.getElementById("wsagentsform"))).requestSubmit();

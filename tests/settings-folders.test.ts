@@ -23,8 +23,9 @@ test("openWorkspace opens Settings at the Folders panel through the guarded open
 	assert.match(js, /document\.getElementById\("globalbtn"\)\.onclick = \(\) => openSettings\(\);/, "the sidebar Settings buttons uses the same guarded seam");
 	assert.match(js, /function openWorkspace\(folder\) \{\s*openSettings\(\);\s*showSettingsSection\("folders"\);/);
 	assert.match(js, /function loadWorkspace\(folder\) \{[\s\S]*?wsFolderBody\.hidden = false;/, "loading a folder shows the panel body");
-	assert.match(js, /void wsRequester\.request\(\{ type: "workspace\.get", folder \}\)\.catch\(\(\) => \{\}\);/);
-	assert.match(js, /void wsRequester\.request\(\{ type: "workspace\.agents-get", folder \}\)\.catch\(\(\) => \{\}\);/);
+	// GUI audit flip (same strength): transport failures are reported via reportSaveError, not discarded.
+	assert.match(js, /void wsRequester\.request\(\{ type: "workspace\.get", folder \}\)\.catch\(reportSaveError\);/);
+	assert.match(js, /void wsRequester\.request\(\{ type: "workspace\.agents-get", folder \}\)\.catch\(reportSaveError\);/);
 	assert.match(js, /btn\.onclick = \(\) => \{ appState.wsFolder = folder; showSettingsSection\("folders"\); loadWorkspace\(folder\); \};/, "a per-folder nav button loads its folder without reopening anything (Card 4C)");
 	assert.match(js, /\[\.\.\.\/\*\* @type \{NodeListOf<HTMLElement>\} \*\/ \(document\.querySelectorAll\("\.settings-nav button\[data-folder\]"\)\)\]\.find\(\(b\) => b\.dataset\.folder === folder\)\?\.focus\(\);/, "openWorkspace focuses the folder's nav button");
 	assert.doesNotMatch(js, /wsfolderselect|wsFolderSelect/, "the #wsfolderselect picker is gone (Card 4C)");
@@ -37,7 +38,8 @@ test("folder-deleted and folder-renamed stay inside the panel instead of closing
 	assert.match(js, /function onFolderDeletedMessage\(msg\) \{\s*if \(msg\.folder === appState.wsFolder\) \{ appState\.wsFolder = null; syncFolderNav\(\); \}/, "deleting the open folder clears to the empty state in-panel");
 	assert.match(js, /if \(msg\.folder === appState.wsFolder\) \{ appState.wsFolder = msg\.newFolder; syncFolderNav\(\); loadWorkspace\(msg\.newFolder\); \}/, "renaming the open folder refetches it under the new name");
 	assert.doesNotMatch(js, /if \(globalDlg\.open && appState.wsFolder\) \{[^}]*wsCfgMsg/, "PR1-2: a generic error carries no owning form, so it no longer sprays into the folder forms (the toast is the sink)");
-	assert.match(js, /document\.getElementById\("wsclose"\)\.onclick = \(\) => globalDlg\.close\(\);/, "Close closes Settings");
+	// GUI audit flip (same strength): Close goes through the dirty guard (asks before abandoning unsaved folder edits).
+	assert.match(js, /document\.getElementById\("wsclose"\)\.onclick = \(\) => void closeSettingsWithDirtyGuard\(\);/, "Close closes Settings through the dirty guard");
 });
 
 test("the picker state is initialized above renderChats (no TDZ on the init-time render)", () => {
