@@ -3,36 +3,33 @@ import { isReviewContinuation } from "./views/review-view.js";
 import { isKeepGoingContinuation } from "./views/keep-going-view.js";
 import { isTurnLimitContinuation } from "./views/turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./views/ask-view.js";
-import { cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS } from "./views/voice-view.js";
-import { applyEmotionTag, speechCacheKey } from "./views/voice-view.js";
+import { cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS, applyEmotionTag, speechCacheKey } from "./views/voice-view.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./views/push-view.js";
 import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./views/tool-view.js";
 import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
 import { pillFor } from "./views/event-view.js";
-import { createBlockCache, blockSignature, reconcileChildren } from "./block-cache.js";
+import { blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
-import { wsUrl } from "./ws-url.js";
 import { tryLocalGet } from "./storage-parse.js";
 import { anchoredScrollTop, followAfterScroll, shouldLoadEarlier } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
 import { statusState } from "./views/status-view.js";
 import { forgetDismissedFor, messageDuration, noticeAction, noticeKey } from "./views/message-view.js";
-import { createWsRequester } from "./ws-request.js";
 import { createToastView, normalizeMessage } from "./views/toast-view.js";
 import { createConfirmAction } from "./views/confirm-view.js";
 import { ICONS } from "./views/icons-view.js";
 import { chatStatsText } from "./views/chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./views/steer-view.js";
 import { waitingCount, dockHeaderText } from "./views/dock-view.js";
-import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./views/header-view.js";
+import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, isUnfiledFolder } from "./views/header-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./views/notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
-import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
+import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
 import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./views/focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
@@ -1384,7 +1381,6 @@ function noteAttentionMap(next) {
 	if (!suppressedSig) appState.dedupeNotifyStatusSig = "";
 }
 // Chats without a real folder sit in server folders named chat-<digits>; label those groups "Unfiled" in the sidebar (display only).
-const folderLabel = (name) => /^chat-\d+$/.test(name) ? "Unfiled" : name;
 function iconSvg(name) {
 	const entry = ICONS[name];
 	const svgNs = "http://www.w3.org/2000/svg";
@@ -1528,7 +1524,7 @@ function renderChats(chats, granted, pinned) {
 				h.setAttribute("aria-expanded", String(!isCollapsed));
 				const fname = document.createElement("span");
 				fname.className = "chat-title";
-				fname.textContent = (isCollapsed ? "▸ " : "▾ ") + folderLabel(group.folder);
+				fname.textContent = (isCollapsed ? "▸ " : "▾ ") + (folderLabelText(group.folder) ?? "");
 				h.append(fname);
 				if (isCollapsed && activityState === "attention") {
 					const dot = document.createElement("span");
@@ -1536,7 +1532,7 @@ function renderChats(chats, granted, pinned) {
 					const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(appState.attentionById, c.id)).join("; ");
 					dot.title = label;
 					dot.setAttribute("aria-hidden", "true");
-					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
+					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
 					h.append(dot);
 				} else if (isCollapsed && activityState === "working") {
 					const dot = document.createElement("span");
@@ -1544,7 +1540,7 @@ function renderChats(chats, granted, pinned) {
 					const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(appState.workingById, c.id)).join("; ");
 					dot.title = label;
 					dot.setAttribute("aria-hidden", "true");
-					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
+					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
 					h.append(dot);
 				}
 				if (appState.lastGranted.includes(group.folder)) {
@@ -2003,7 +1999,7 @@ function onOpenMessage(msg) {
 	appState.openFolder = typeof msg.folder === "string" ? msg.folder : "";
 	crumbEl.textContent = folderLabelText(appState.openFolder) ?? "";
 	crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : "";
-	folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
+	folderNoteEl.textContent = !appState.openFolder ? "" : isUnfiledFolder(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
 	setStatus("ok");
 	formStatus(newMsg, "");
 	input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
@@ -2193,7 +2189,7 @@ function onFolderDeletedMessage(msg) {
 }
 function onFolderRenamedMessage(msg) {
 	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
-	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
+	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : isUnfiledFolder(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed])); }
 	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded])); }
 	formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");

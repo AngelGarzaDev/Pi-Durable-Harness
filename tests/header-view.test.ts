@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHAT_TABS, contextRing, modelChipText, formatElapsed, folderLabelText, usageRows } from "../public/views/header-view.js";
+import { CHAT_TABS, contextRing, modelChipText, formatElapsed, folderLabelText, isUnfiledFolder, usageRows } from "../public/views/header-view.js";
 
 const NONE = { fraction: null, pctText: null, level: null };
 
@@ -124,8 +124,17 @@ test("folderLabelText maps chat-<digits> to Unfiled, passes real folders through
 	assert.equal(folderLabelText("my-folder"), "my-folder");
 	assert.equal(folderLabelText("chat-"), "chat-", "not chat-<digits>, shown as-is");
 	assert.equal(folderLabelText("chat-12a"), "chat-12a");
-	assert.equal(folderLabelText("Chat-12"), "Chat-12", "the rule is lowercase, like folderLabel in app.js");
+	assert.equal(folderLabelText("Chat-12"), "Chat-12", "the rule is lowercase, like isUnfiledFolder in header-view.js");
 	for (const folder of ["", null, undefined, 123, {}, []]) assert.equal(folderLabelText(folder), null, `folder ${JSON.stringify(folder)}`);
+	// isUnfiledFolder is the single owner of the chat-<digits> rule (FO T2): app.js folderNote uses it
+	// directly, so a real folder literally named "Unfiled" must NOT match (folderLabelText()=="Unfiled" would).
+	assert.equal(isUnfiledFolder("chat-123"), true);
+	assert.equal(isUnfiledFolder("chat-0"), true);
+	assert.equal(isUnfiledFolder("my-folder"), false);
+	assert.equal(isUnfiledFolder("Unfiled"), false, "a real folder named Unfiled is not an unfiled chat-N folder");
+	assert.equal(isUnfiledFolder("chat-"), false);
+	assert.equal(isUnfiledFolder("Chat-12"), false);
+	for (const folder of ["", null, undefined, 123, {}, []]) assert.equal(isUnfiledFolder(folder), false, `folder ${JSON.stringify(folder)}`);
 });
 
 const fullStats = {

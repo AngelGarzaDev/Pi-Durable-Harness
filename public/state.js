@@ -8,7 +8,7 @@ import { LAST_CHAT_KEY, parseLastChatId } from "./last-chat.js";
 import { parseStringSet, tryLocalGet } from "./storage-parse.js";
 
 function readSavedLastChat() {
-	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
+	return parseLastChatId(tryLocalGet(LAST_CHAT_KEY));
 }
 
 export const pageBuild = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="pdw-build"]'))?.content ?? ""; // PR7-6 checkJs cast

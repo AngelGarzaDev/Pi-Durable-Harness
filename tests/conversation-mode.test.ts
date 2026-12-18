@@ -272,8 +272,9 @@ test("startListening constraints, OverconstrainedError fallback once, other erro
 test("startListening VAD poll wiring: start after rec.start(), suspended never counts, endpoint via appState.micStop, exactly-once cleanup in both stop paths", () => {
 	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
 	// FLIP (chunked player, Card 3): splitSpeechChunks joined the same voice-view import; the VAD pins are unchanged.
+	// FO T2 flip (same-strength, 2026-12-18): the duplicate voice-view import lines merged into one; applyEmotionTag/speechCacheKey joined this line.
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
-	assert.match(src, /import \{ cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS \} from "\.\/views\/voice-view\.js";/, "app.js imports the pure vadStep and poll constant (plus splitSpeechChunks for the chunk player)");
+	assert.match(src, /import \{ cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS, applyEmotionTag, speechCacheKey \} from "\.\/views\/voice-view\.js";/, "app.js imports the pure vadStep and poll constant (plus splitSpeechChunks for the chunk player)");
 	const recStartAt = body.indexOf("rec.start();");
 	const startVadAt = body.indexOf("startVad();");
 	assert.ok(recStartAt >= 0 && startVadAt > recStartAt, "the VAD poll starts after rec.start()");
