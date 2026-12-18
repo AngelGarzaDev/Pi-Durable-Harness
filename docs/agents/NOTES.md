@@ -2476,3 +2476,7 @@ Findings, all LOW:
 - Login palette sync is correct but unpinned by any test (hand-sync comment only) — optional follow-up pin.
 - Pre-existing pin gap public/app.js:1527 fname.textContent folderLabelText callsite unpinned (tests/a11y-ui.test.ts pins only the aria-label callsites) — not a regression.
 Lead disposition: fix the two docs/frontend.md wording findings pre-merge; login-palette pin and app.js:1527 pin recorded as follow-ups (optional/pre-existing, not blockers).
+
+## 2026-12-18 Frontend org PR #497 merged (agent_a, branch agent/a-frontend-org)
+
+- Merge (agent_a): frontend organization merged via PR #497 (merge 0d1a760f04c5987c104adfa688cb570608e1a3a9, pinned head 3a1f9b59c636c95f8658ac98b36b1e22b9f3d7a0; CI test success + compose-config success at pinned head, read back via github_read check-runs after bash sleep 200). Gates at pinned head: typecheck 0; targeted 14 files 150/150; full 1945 = 1887 pass / 22 known container fails / 36 skipped (baseline 1944/22/36 +1 T1 cascade test). FO4 reviewer APPROVE-WITH-NOTES above; its two docs/frontend.md wording findings fixed in 3a1f9b5 pre-merge; login-palette pin and app.js:1527 fname pin deferred follow-ups. Closeout on branch agent/a-frontend-closeout ticks PLAN [x], rewrites STATE top entry CLOSED, and appends this record. Merging deploys nothing; production 8787/8790 untouched (user deploys by hand).
