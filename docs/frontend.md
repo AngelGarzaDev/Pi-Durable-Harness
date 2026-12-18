@@ -17,7 +17,7 @@ cascade outcome, same messages — unless a PLAN item explicitly says otherwise.
 | `public/index.html` | The shell. Every id the JS touches lives here (245 ids at FO audit). Renaming an id is a contract change (see DOM law). |
 | `public/app.js` | Wiring / render / dispatch hub (~4,200 lines). Imports at the top, then sections in order: build + socket init + toast, chat panel/drawer/folder menu, transcript extraction/notice, working/stats/header chip+ring, dock cards, transcript render, sidebar (`renderChats`), WebSocket dispatch (`HANDLERS`, `handleMessage`), composer/focus/Esc, voice, uploads/attach, per-chat + global settings, then a schedules/git/audio/SSH/secrets/MCP tail. Find code by function name, not line number — lines drift with every tranche. |
 | `public/state.js` | DOM refs + constants + the mutable `appState` container (103 fields at FO audit). Imported bindings cannot be reassigned, so shared mutable state lives on `appState` — plus a second channel of imported mutable Sets (`answered`, `decided`, `openTools`, …) mutated directly by `app.js`. DOM refs are grabbed at import (module scripts are deferred, so the DOM exists). |
-| `public/api.js` | Transport/request plumbing (WebSocket URL + requester helpers). Read it before changing send/request behaviour; `app.js` also has an unguarded `sendMsg` path — see `docs/bugs/sendmsg-unguarded-ws-send.md`. |
+| `public/api.js` | Transport/request plumbing (WebSocket URL + requester helpers). Read it before changing send/request behaviour; sends are guarded on socket readiness (`docs/bugs/sendmsg-unguarded-ws-send.md`, fixed). |
 | `public/views/*-view.js` | Presentation logic per feature (header, sidebar, working, voice, markdown, …). Purity classes below. |
 | `public/*.js` helpers (top level) | Non-view helpers: `block-cache.js`, `storage-parse.js`, `scroll-follow.js`, `code-selection.js`, `chat-width.js`, `last-chat.js`, `folder-pins.js`, `chat-order.js`, `view-patch.js`, `ws-url.js`, `ws-request.js`, `agents-count.js`. |
 | `public/app.css` | The single stylesheet (~660 lines). Cascade order is load-bearing (see CSS laws). |
@@ -100,8 +100,8 @@ No view/helper imports `app.js` or `state.js` (no cycles — keep it that way).
   import. An unguarded read at import once blanked the whole app
   (`docs/bugs/browser-storage-parse-blank-app.md`). `state.js`
   `readSavedLastChat` goes through `tryLocalGet` since FO T2.
-- **Folder labels: one regex owner.** `isUnfiledFolder` in
-  `views/header-view.js` is the sole owner of the `chat-<digits>` rule.
+- **Folder labels: scoped regex ownership.** `isUnfiledFolder` in
+  `views/header-view.js` owns the `chat-<digits>` rule for the app.js/header path (sidebar rows keep their own deliberate copies in `sidebar-view.js` — differing edges below).
   `folderLabelText`: non-string/empty → `null`, `chat-<digits>` → `"Unfiled"`,
   else passthrough. `sidebarFolderLabel` in `sidebar-view.js` deliberately
   differs (falsy → `"Unfiled"`) for sidebar grouping — do not unify without
