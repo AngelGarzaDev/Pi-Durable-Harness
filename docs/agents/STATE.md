@@ -3,9 +3,9 @@
 ## agent_a (2026-12-18) — Frontend organization audit in flight (agent/a-frontend-org)
 
 - Task: user verbatim "analyze the front end codebase and ensure that it is organized in a cohesive and efficient manner that is less likely to lend itself to errors when AI Agents are working with it." PLAN item claimed above (FO1 audit / FO2 target+tranches / FO3 implement / FO4 gates+merge). Scope public/*.js, views/*.js, app.css, index.html, login.*, frontend tests. No framework/behaviour change; mechanical moves only, pinned by existing static tests.
-- Next: FO3 implement tranches C1-T1 reduced-motion cascade fix + order guard (lead edits, targeted tests, own commit), then C2 JS dedup, C3 dead CSS/login drift, C4 docs/frontend.md + tests/README.md, C5 tests/helpers/ui-source.ts migration; then FO4 gates + mandatory independent reviewer + PR merge at pinned head. FO2 decisions recorded in PLAN item.
-- In flight: none. FO1 x4 researchers DONE and logged in NOTES (2026-12-18 FO1 heading); lead baseline typecheck 0, targeted 133/133. Implementing C1 now.
-- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; last full 1944 = 1886/22/36 on PR #495 head).
+- Next: FO4 finish — independent reviewer on full branch diff origin/main..HEAD, fix confirmed findings, then PR merge at pinned head (CI green), closeout PR ticks PLAN. FO3 tranches committed: T1 b9672c4 / T2 2ace64a / T3 3169285 / T4 81c3b24 / T5 84b1d60.
+- In flight: independent reviewer (delegate) on full diff 9c5ff3b..HEAD. Lead FO4 gates done: typecheck 0, targeted 14 files 150/150, full 1945 = 1887 pass / 22 known container fails / 36 skipped (baseline 1944/22/36 +1 T1 cascade test). This commit also flips the two stale T2 import pins the full suite caught (conversation-mode voice import, incremental-render block-cache import) at same strength.
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; last full 1945 = 1887/22/36 at FO4 head).
 - Known failures: 22 container runner/bwrap baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
 - Owner items unchanged: manual 360px phone check; tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred.
