@@ -59,22 +59,28 @@ test("a patch that appends an already-present id dedupes and reports no change",
 	assert.equal(store.seq, 2);
 });
 
-test("droppedIds remove entries; unknown dropped ids are ignored", () => {
+// PLAN LE2 flip (deliberate): dropped entries are RETAINED in the held-earlier
+// segment instead of deleted, so the reader keeps a contiguous transcript.
+// The joined list is unchanged by the move alone, so a drop-only patch reports
+// changed: false (nothing new to render).
+test("droppedIds retain entries in the held-earlier segment; unknown dropped ids are ignored", () => {
 	const store = createViewPatchStore();
 	store.applyFull(7, 1, makeEntries(0, 5));
 	const result = store.applyPatch(patch({ droppedIds: ["m00000", "m00001", "m99999"] }));
-	assert.equal(result.changed, true);
-	assert.deepEqual(store.entries(), makeEntries(2, 5));
+	assert.equal(result.changed, false);
+	assert.deepEqual(store.entries(), makeEntries(0, 5));
 	const noop = store.applyPatch(patch({ seq: 3, baseSeq: 2, droppedIds: ["m99999"] }));
 	assert.equal(noop.changed, false);
-	assert.deepEqual(store.entries(), makeEntries(2, 5));
+	assert.deepEqual(store.entries(), makeEntries(0, 5));
 });
 
+// PLAN LE2 flip (deliberate): the dropped numeric-id entry is retained in the
+// held-earlier segment, ahead of the appended one, instead of deleted.
 test("numeric entry ids key the same as their string form", () => {
 	const store = createViewPatchStore();
 	store.applyFull(7, 1, [{ id: 5, kind: "pi.user" }]);
 	const result = store.applyPatch(patch({ droppedIds: ["5"], entries: [{ id: 6, kind: "pi.user" }] }));
-	assert.deepEqual(result.entries, [{ id: 6, kind: "pi.user" }]);
+	assert.deepEqual(result.entries, [{ id: 5, kind: "pi.user" }, { id: 6, kind: "pi.user" }]);
 });
 
 test("a skipped seq is a gap: stale until the next full, entries untouched", () => {
@@ -128,6 +134,115 @@ test("reset clears baseline, seq, and staleness", () => {
 	assert.deepEqual(store.entries(), []);
 });
 
+// PLAN LE2: prependEarlier pages (ascending) join the front of the held-earlier
+// segment, ahead of entries the window dropped and ahead of the window itself.
+test("prependEarlier adds a page before retained drops and the window, in order", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(10, 15));
+	store.applyPatch(patch({ droppedIds: ["m00010", "m00011"], entries: [makeEntry(15)] }));
+	assert.deepEqual(store.entries(), makeEntries(10, 16));
+	const page = store.prependEarlier(makeEntries(8, 10));
+	assert.equal(page.changed, true);
+	assert.deepEqual(page.entries, makeEntries(8, 16));
+	assert.deepEqual(store.entries(), makeEntries(8, 16));
+});
+
+test("prependEarlier dedupes overlap with held ids and within the page", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(10, 13));
+	const page = store.prependEarlier([makeEntry(8), makeEntry(8), makeEntry(9), makeEntry(10)]);
+	assert.equal(page.changed, true);
+	assert.deepEqual(page.entries, makeEntries(8, 13));
+	// A duplicate-only page mutates nothing and reports no change, so the caller
+	// can stop auto-loading instead of re-requesting the same page forever.
+	const dup = store.prependEarlier([makeEntry(8), makeEntry(9)]);
+	assert.equal(dup.changed, false);
+	assert.deepEqual(store.entries(), makeEntries(8, 13));
+});
+
+test("prependEarlier refuses while stale, before any baseline, and for malformed pages", () => {
+	const fresh = createViewPatchStore();
+	const beforeBaseline = fresh.prependEarlier(makeEntries(0, 2));
+	assert.equal(beforeBaseline.changed, false);
+	assert.deepEqual(fresh.entries(), []);
+
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(10, 13));
+	// An id-less entry anywhere in the page refuses the whole page, mutating nothing.
+	const idless = store.prependEarlier([makeEntry(8), { kind: "pi.user" }]);
+	assert.equal(idless.changed, false);
+	assert.deepEqual(store.entries(), makeEntries(10, 13));
+	const nonArray = store.prependEarlier("nope" as unknown as never);
+	assert.equal(nonArray.changed, false);
+	assert.deepEqual(store.entries(), makeEntries(10, 13));
+	// While stale (gap seen, awaiting a full resync) pages are refused.
+	store.applyPatch(patch({ seq: 9, baseSeq: 8, entries: [makeEntry(13)] }));
+	assert.equal(store.stale, true);
+	const whileStale = store.prependEarlier(makeEntries(8, 10));
+	assert.equal(whileStale.changed, false);
+	assert.deepEqual(store.entries(), makeEntries(10, 13));
+});
+
+test("prependEarlier skips numeric-id entries at or after the oldest held id", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, [{ id: 100, kind: "pi.user" }, { id: 101, kind: "pi.user" }]);
+	const page = store.prependEarlier([{ id: 150, kind: "pi.user" }, { id: 90, kind: "pi.user" }]);
+	assert.equal(page.changed, true);
+	assert.deepEqual(page.entries.map((e) => e.id), [90, 100, 101]);
+});
+
+test("applyFull clears the held-earlier segment (wholesale rebaseline)", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(10, 15));
+	store.applyPatch(patch({ droppedIds: ["m00010"], entries: [makeEntry(15)] }));
+	store.prependEarlier(makeEntries(8, 10));
+	assert.deepEqual(store.entries(), makeEntries(8, 16));
+	const full = store.applyFull(7, 9, makeEntries(20, 23));
+	assert.deepEqual(full.entries, makeEntries(20, 23));
+	assert.equal(store.oldestId(), "m00020");
+});
+
+test("reset clears the held-earlier segment too", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(10, 13));
+	store.prependEarlier(makeEntries(8, 10));
+	store.reset();
+	assert.deepEqual(store.entries(), []);
+	assert.equal(store.oldestId(), undefined);
+});
+
+test("oldestId tracks the window first, retained drops, then prepended pages", () => {
+	const store = createViewPatchStore();
+	assert.equal(store.oldestId(), undefined);
+	store.applyFull(7, 1, makeEntries(10, 15));
+	assert.equal(store.oldestId(), "m00010");
+	// Dropping from the window retains the entries, so the oldest stays put.
+	store.applyPatch(patch({ droppedIds: ["m00010", "m00011"], entries: [makeEntry(15)] }));
+	assert.equal(store.oldestId(), "m00010");
+	store.prependEarlier(makeEntries(8, 10));
+	assert.equal(store.oldestId(), "m00008");
+});
+
+test("generation bumps on applyFull/reset and stale-generation pages are refused (reviewer M1)", () => {
+	const store = createViewPatchStore();
+	const g0 = store.generation();
+	store.applyFull(7, 1, makeEntries(10, 15));
+	const g1 = store.generation();
+	assert.ok(g1 > g0);
+	// A page fetched against the current baseline prepends normally.
+	assert.equal(store.prependEarlier(makeEntries(8, 10), g1).changed, true);
+	assert.equal(store.oldestId(), "m00008");
+	// After a rebaseline the old generation is stale: the page is refused and
+	// nothing mutates (no silent gap below the new window).
+	store.applyFull(7, 2, makeEntries(20, 25));
+	const refused = store.prependEarlier(makeEntries(18, 20), g1);
+	assert.equal(refused.changed, false);
+	assert.deepEqual(store.entries(), makeEntries(20, 25));
+	// Omitting the expected generation keeps the prior unguarded behavior.
+	assert.equal(store.prependEarlier(makeEntries(18, 20)).changed, true);
+	store.reset();
+	assert.ok(store.generation() > g1);
+});
 test("versions align with entries and survive a full re-parse (E-followup)", () => {
 	const store = createViewPatchStore();
 	const first = store.applyFull(7, 1, [makeEntry(1), makeEntry(2), makeEntry(3)]);

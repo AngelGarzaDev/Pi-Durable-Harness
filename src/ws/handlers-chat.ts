@@ -176,6 +176,22 @@ export const handleResync: WsHandler<"chat.resync"> = async (_ctx, socket) => {
 	socket.resyncView();
 };
 
+// Load-earlier paging (PLAN LE1): the watch window only ever carries the newest
+// ~50-100 entries, so the browser asks for the page just before the oldest entry
+// it holds and the server reads that page from the chat open on this socket
+// (never a client-named chat, so a forged conversationId cannot read another
+// chat). Entry ids are integers with holes, so the exclusive cursor becomes the
+// inclusive maxEntryId bound minus one, exactly as Pi Durable's own transcript
+// loader turns exclusive bounds into inclusive EntryQuery bounds. The reply is
+// ascending (oldest first, like a view) with hasMore from the scan continuation.
+export const EARLIER_PAGE_SIZE = 50;
+
+export const handleEarlier: WsHandler<"chat.earlier"> = async (_ctx, socket, msg) => {
+	if (typeof msg.beforeEntryId !== "number" || !Number.isSafeInteger(msg.beforeEntryId) || msg.beforeEntryId <= 0) return sendResult(socket, false, { error: "That earlier page cannot be loaded." });
+	const page = await socket.active.entries({ order: "descending", maxEntryId: (msg.beforeEntryId - 1) as unknown as EntryId }, EARLIER_PAGE_SIZE, undefined, context);
+	socket.send({ type: "view-earlier", conversationId: socket.active.id, entries: [...page.items].reverse(), hasMore: page.next !== undefined });
+};
+
 export const handleOpen: WsHandler<"chat.open"> = async (ctx, socket, msg) => {
 	const conv = await ctx.harness.conversation(msg.conversationId as unknown as ConversationId, context);
 	if (!conv) return sendResult(socket, false, { error: "Chat not found." });

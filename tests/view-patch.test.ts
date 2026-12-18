@@ -201,7 +201,7 @@ test("an unreadable baseline stays full when entries become readable, then patch
 	assert.equal(after.kind, "patch");
 });
 
-test("builder patch chain feeds the client store to the same entries as a fresh full view", () => {
+test("builder patch chain feeds the client store to the retained transcript whose window suffix equals a fresh full view", () => {
 	const store = createViewPatchStore();
 	let diff = diffView(createViewPatchState(), fullView(makeEntries(0, 10)));
 	assert.equal(diff.kind, "full");
@@ -215,7 +215,11 @@ test("builder patch chain feeds the client store to the same entries as a fresh 
 	assert.equal(diff.kind, "patch");
 	if (diff.kind !== "patch") return;
 	assert.equal(store.applyPatch(diff.patch).gap, undefined);
-	assert.deepEqual(store.entries(), makeEntries(5, 15));
+	// PLAN LE2 flip (deliberate): dropped window-front entries are retained in
+	// the held-earlier segment, so the store holds the full retained transcript
+	// (0..15) and no longer equals the fresh full view; its window suffix does.
+	assert.deepEqual(store.entries(), makeEntries(0, 15));
+	assert.deepEqual(store.entries().slice(-10), makeEntries(5, 15));
 	assert.equal(store.seq, 3);
 });
 

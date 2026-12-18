@@ -17,7 +17,7 @@ import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
 import { tryLocalGet } from "./storage-parse.js";
-import { followAfterScroll } from "./scroll-follow.js";
+import { anchoredScrollTop, followAfterScroll, shouldLoadEarlier } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
 import { statusState } from "./views/status-view.js";
@@ -912,7 +912,25 @@ function renderDock(questions, pushes, queued, subagents) {
 out.addEventListener("scroll", () => {
 	appState.follow = followAfterScroll(appState.follow, { lastTop: appState.lastTop, scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight });
 	appState.lastTop = out.scrollTop;
+	maybeLoadEarlier();
 });
+
+// Load-earlier paging (PLAN LE2): near the top, fetch the page before the oldest
+// held entry. The reply renders through onViewEarlierMessage (the HANDLERS arm);
+// this request only owns the loading flag, cleared on reply, error, or timeout
+// (wsRequester rejects then), and only for the chat the load started in — a
+// late reply for a previous chat must not clear the new chat's load. A failed
+// page simply retries on the next scroll near the top.
+function maybeLoadEarlier() {
+	const oldestId = viewPatchStore.oldestId();
+	if (!shouldLoadEarlier({ scrollTop: out.scrollTop, hasEarlier: appState.hasEarlier, loading: appState.earlierLoading, oldestId })) return;
+	const conversationId = appState.viewConvId;
+	if (conversationId === null || conversationId === undefined) return;
+	appState.earlierLoading = true;
+	appState.earlierGeneration = viewPatchStore.generation();
+	const clearLoading = () => { if (appState.viewConvId === conversationId) appState.earlierLoading = false; };
+	void wsRequester.request({ type: "chat.earlier", conversationId, beforeEntryId: oldestId }).then(clearLoading, clearLoading);
+}
 
 // Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
 // Runs the reader has expanded. Keys are the first tool item key of the run, as for openTools.
@@ -1818,9 +1836,17 @@ updateDebugMetricsReadout();
 // order), then the HANDLERS table by msg.type; an unguarded result/error falls to the generic arm.
 function onViewMessage(msg) {
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
+	// Reviewer M1 (load-earlier race): a full view rebaselines the store, so
+	// any in-flight earlier page is stale — clear the loading flag here too;
+	// prependEarlier's generation guard refuses the late page if it lands.
+	appState.earlierLoading = false;
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
 	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries);
+	// PLAN LE2: a wholesale rebaseline clears any held-earlier segment, and the
+	// window's `before` cursor (entry just before the window, absent only at the
+	// transcript start) says whether earlier pages remain to fetch.
+	appState.hasEarlier = msg.view?.before !== undefined && msg.view?.before !== null;
 	renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
 }
@@ -1894,9 +1920,46 @@ function onViewPatchMessage(msg) {
 		}
 		return;
 	}
+	const switchingConversation = msg.conversationId !== appState.viewConvId;
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
+	if (switchingConversation) appState.earlierLoading = false;
+	// PLAN LE2: a patch that dropped window-front entries retained them in the
+	// held-earlier segment, so earlier entries exist above the window again
+	// even if the last full view started at the transcript beginning.
+	if (Array.isArray(msg.droppedIds) && msg.droppedIds.length) appState.hasEarlier = true;
 	if (applied.changed) renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
+}
+// PLAN LE2: one backward page (ascending) prepended to the held segment. The
+// render restores the old pixel top (follow is false while scrolled up), then
+// the scroll jumps by the prepended height so the visible message stays put.
+// A duplicate-only page clears hasEarlier so the scroll listener cannot loop
+// re-requesting the same page when the server says nothing new was added.
+function onViewEarlierMessage(msg) {
+	if (msg.conversationId !== appState.viewConvId) return;
+	// Reviewer M1: a page fetched against an older baseline (a full resync
+	// landed while the scan was in flight) must not prepend below the new
+	// window — it would leave a silent gap. Ignore it without touching
+	// hasEarlier; the full view that rebaselined us recomputed that flag.
+	if (appState.earlierGeneration !== undefined && appState.earlierGeneration !== viewPatchStore.generation()) {
+		appState.earlierLoading = false;
+		return;
+	}
+	const prevHeight = out.scrollHeight;
+	const applied = viewPatchStore.prependEarlier(msg.entries, appState.earlierGeneration);
+	// A duplicate reply (e.g. the first reply landed just before the 30s
+	// request timeout fired and a retry was sent) changes nothing but is not
+	// proof the transcript start was reached: its first id is the current
+	// oldest, so paging can continue above it. Only a page that adds nothing
+	// AND starts above the oldest (genuinely nothing new there) stops paging.
+	const firstId = Array.isArray(msg.entries) && msg.entries.length ? msg.entries[0]?.id : undefined;
+	const oldestId = viewPatchStore.oldestId();
+	const dupPage = !applied.changed && oldestId !== undefined && (typeof firstId === "string" || typeof firstId === "number") && String(firstId) === String(oldestId);
+	appState.hasEarlier = Boolean(msg.hasMore) && (applied.changed || dupPage);
+	if (!applied.changed) return;
+	renderViewEntries(applied.entries, msg.conversationId);
+	out.scrollTo({ top: anchoredScrollTop(out.scrollTop, out.scrollHeight - prevHeight), behavior: "instant" });
+	appState.lastTop = out.scrollTop;
 }
 function onResultKind(msg) {
 	// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
@@ -2199,6 +2262,7 @@ function onApiKeyCreatedMessage(msg) {
 
 const HANDLERS = {
 	"view": onViewMessage,
+	"view-earlier": onViewEarlierMessage,
 	"view-patch": onViewPatchMessage,
 	"review": onReviewMessage,
 	"billioncontext": onBillionContextMessage,
