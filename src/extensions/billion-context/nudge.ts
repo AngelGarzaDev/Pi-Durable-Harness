@@ -251,6 +251,78 @@ export function emergencyTruncate(messages: readonly Message[], entries: readonl
 	return out;
 }
 
+/** Final pairing guard for the request view (OR2, 2026-12-18): drop tool results that have no
+ *  matching tool call earlier in the SAME request, so no provider sees an orphan
+ *  `function_call_output` (Meta/OpenAI-wire 400: "No function call found for function call output
+ *  with call_id ..." — deterministic on every retry, and the model cannot compress its way out
+ *  because its request never goes through). Core context derivation already drops unmatched
+ *  results, but hook output is NOT re-ordered afterwards, the transforms above run after that
+ *  derivation, stored call/result id forms can diverge (Responses `call|item` on the call side,
+ *  bare `call` on the result side), and pi-ai's conversion skips error/aborted assistants while
+ *  passing every result through. So, in request order:
+ *  - a result pairs only with a toolCall block from an earlier assistant that is not
+ *    error/aborted (the assistants pi-ai skips cannot anchor a result) and with no user
+ *    message intervening (pi-ai synthesizes a result at a user boundary, so a late real
+ *    result would duplicate it on the wire);
+ *  - exact-id matches pass as-is; a prefix-only match (bare `call_X` vs stored `call_X|fc_Y`,
+ *    either direction) is rewritten to the call's exact id so wire normalization maps both sides
+ *    to the same call_id. Prefix matching queues per call occurrence and, when the result names
+ *    a tool, requires the same tool name — parallel calls can share a call_id prefix while
+ *    differing by item id, and a bare result must not steal a sibling's slot;
+ *  - results with no such call, results arriving before their call, and duplicate results for a
+ *    call already answered in this request are dropped (view-only; the transcript is untouched).
+ *  Runs last in the hook, after elision and the emergency valve. */
+export function dropUnpairedToolResults(messages: readonly Message[]): Message[] {
+	type CallOcc = { id: string; name: string | undefined; gen: number; answered: boolean };
+	const byExactId = new Map<string, CallOcc[]>();
+	const byPrefix = new Map<string, CallOcc[]>();
+	let gen = 0;
+	const out: Message[] = [];
+	for (const m of messages) {
+		const role = (m as { role?: unknown }).role;
+		if (role === "assistant") {
+			const stopReason = (m as { stopReason?: unknown }).stopReason;
+			if (stopReason !== "error" && stopReason !== "aborted") {
+				const content = (m as { content?: unknown }).content;
+				if (Array.isArray(content)) {
+					for (const b of content as { type?: unknown; id?: unknown; name?: unknown }[]) {
+						if (b?.type === "toolCall" && typeof b.id === "string" && b.id) {
+							const occ: CallOcc = { id: b.id, name: typeof b.name === "string" ? b.name : undefined, gen, answered: false };
+							const exactQueue = byExactId.get(b.id) ?? [];
+							exactQueue.push(occ);
+							byExactId.set(b.id, exactQueue);
+							const prefix = b.id.split("|")[0]!;
+							const prefixQueue = byPrefix.get(prefix) ?? [];
+							prefixQueue.push(occ);
+							byPrefix.set(prefix, prefixQueue);
+						}
+					}
+				}
+			}
+			out.push(m);
+			continue;
+		}
+		if (role === "user") gen++;
+		if (role === "toolResult") {
+			const rawId = (m as { toolCallId?: unknown }).toolCallId;
+			const id = typeof rawId === "string" ? rawId : "";
+			const toolName = (m as { toolName?: unknown }).toolName;
+			const name = typeof toolName === "string" ? toolName : undefined;
+			let occ: CallOcc | undefined;
+			if (id) {
+				occ = (byExactId.get(id) ?? []).find((o) => !o.answered && o.gen === gen)
+					?? (byPrefix.get(id.split("|")[0]!) ?? []).find((o) => !o.answered && o.gen === gen && (name === undefined || o.name === undefined || o.name === name));
+			}
+			if (!occ) continue;
+			occ.answered = true;
+			out.push(id === occ.id ? m : ({ ...m, toolCallId: occ.id } as Message));
+			continue;
+		}
+		out.push(m);
+	}
+	return out;
+}
+
 export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined, resolveProtection?: ProtectionResolver) {
 	return [
 		hook(GenerationTask, {
@@ -291,7 +363,10 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 						parts.push(text);
 					}
 				}
-				const changed = prepared.some((m, i) => m !== request.messages[i]);
+				// Last gate before the provider: nothing this hook (or a divergent stored transcript)
+				// produced may reach pi-ai as an orphan tool result (see dropUnpairedToolResults).
+				prepared = dropUnpairedToolResults(prepared);
+				const changed = prepared.length !== request.messages.length || prepared.some((m, i) => m !== request.messages[i]);
 				if (parts.length === 0) return changed ? { messages: prepared } : undefined;
 				// Only now (a fold reminder or a nudge is present) is the ref range relevant to this request.
 				if (foldOrNudge && refs.ordered.length > 0) parts.push(refNoteText(validRefRange(refs.ordered.length)));
