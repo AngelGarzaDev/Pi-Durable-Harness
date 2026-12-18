@@ -57,13 +57,22 @@ export function formatElapsed(ms) {
 }
 
 /**
+ * True only for server folders named chat-<digits> (chats without a real folder). The single
+ * owner of the /^chat-\d+$/ rule (2026-12-18 FO T2: app.js had its own folderLabel copy plus two
+ * inline regexes; all now route here). Note a real folder literally named "Unfiled" is NOT matched.
+ */
+export function isUnfiledFolder(folder) {
+	return typeof folder === "string" && /^chat-\d+$/.test(folder);
+}
+
+/**
  * Folder label for the header crumb: chats without a real folder sit in server folders named
- * chat-<digits> and read "Unfiled" (the same /^chat-\d+$/ rule as folderLabel in app.js); any other
- * non-empty string is shown as-is, and anything else is null (no crumb).
+ * chat-<digits> and read "Unfiled" (see isUnfiledFolder); any other non-empty string is shown
+ * as-is, and anything else is null (no crumb).
  */
 export function folderLabelText(folder) {
 	if (typeof folder !== "string" || !folder) return null;
-	return /^chat-\d+$/.test(folder) ? "Unfiled" : folder;
+	return isUnfiledFolder(folder) ? "Unfiled" : folder;
 }
 
 /**

@@ -54,7 +54,7 @@ test("openChatPanel/closeChatPanel/setChatTab own the drawer: aria-expanded, foc
 
 test("app.js imports the header-view helpers and reads the Part B elements once, with pathLength set for the ring", () => {
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
-	assert.ok(app.includes('import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./views/header-view.js";'), "the Part B helpers join folderLabelText in one import");
+	assert.ok(app.includes('import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, isUnfiledFolder } from "./views/header-view.js";'), "the Part B helpers join folderLabelText in one import");
 	for (const [name, id] of [["modelChipEl", "modelchip"], ["ctxRingEl", "ctxring"], ["ringFillEl", "ringfill"], ["ctxPctEl", "ctxpcttext"], ["usageListEl", "usagelist"], ["workingElapsedEl", "workingelapsed"], ["branchBtn", "branchchat"], ["deleteBtn", "deletechat"]] as const) {
 		// checkJs CJ1 flip (same-strength): branchBtn carries the JSDoc HTMLButtonElement cast in state.js.
 		const expected = name === "branchBtn" ? `const branchBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("branchchat"));` : `const ${name} = document.getElementById("${id}");`;
