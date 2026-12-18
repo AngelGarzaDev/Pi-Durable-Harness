@@ -16,7 +16,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
-import { tryLocalGet } from "./storage-parse.js";
+import { tryLocalGet, tryLocalSet } from "./storage-parse.js";
 import { followAfterScroll } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
@@ -1540,7 +1540,7 @@ function renderChats(chats, granted, pinned) {
 				h.onclick = () => {
 					if (appState.collapsed.has(group.folder)) appState.collapsed.delete(group.folder);
 					else appState.collapsed.add(group.folder);
-					localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
+					tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
 					renderChats();
 				};
 				const plus = document.createElement("button");
@@ -1751,7 +1751,7 @@ function renderChats(chats, granted, pinned) {
 				more.onclick = () => {
 					if (appState.expanded.has(group.folder)) appState.expanded.delete(group.folder);
 					else appState.expanded.add(group.folder);
-					localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded]));
+					tryLocalSet(expandedKey, JSON.stringify([...appState.expanded]));
 					renderChats();
 				};
 				chatList.appendChild(more);
@@ -1806,7 +1806,7 @@ if (debugMetricsBox) {
 	debugMetricsBox.checked = appState.debugMetricsOn;
 	debugMetricsBox.onchange = () => {
 		appState.debugMetricsOn = debugMetricsBox.checked;
-		localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");
+		tryLocalSet("pdw.debug", debugMetricsBox.checked ? "1" : "0");
 		updateDebugMetricsReadout();
 	};
 }
@@ -1943,7 +1943,7 @@ function onOpenMessage(msg) {
 	appState.autoRead = { baseline: undefined };
 	exitConversation(); // opening a (possibly different) chat ends any voice conversation
 	// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
-	if (msg.folder && appState.collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
+	if (msg.folder && appState.collapsed.delete(msg.folder)) tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
 	titleEl.textContent = msg.title;
 	if (msg.subagent && msg.subagent.parentId) {
 		appState.subagentParentId = msg.subagent.parentId;
@@ -2149,8 +2149,8 @@ function onFolderDeletedMessage(msg) {
 function onFolderRenamedMessage(msg) {
 	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
 	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
-	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed])); }
-	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded])); }
+	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed])); }
+	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); tryLocalSet(expandedKey, JSON.stringify([...appState.expanded])); }
 	formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");
 	setStatus("ok");
 }
@@ -2489,11 +2489,11 @@ armGestureResumeListeners();
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
 notifyBox.checked = tryLocalGet("pdw.notify") === "1";
 notifyBox.onchange = () => {
-	localStorage.setItem("pdw.notify", notifyBox.checked ? "1" : "0");
+	tryLocalSet("pdw.notify", notifyBox.checked ? "1" : "0");
 	if (!notifyBox.checked) return;
 	if (!("Notification" in window)) {
 		notifyBox.checked = false;
-		localStorage.setItem("pdw.notify", "0");
+		tryLocalSet("pdw.notify", "0");
 		toast("Browser notifications are not supported in this browser.", "warn");
 		return;
 	}
@@ -2541,7 +2541,7 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 	}
 	if (permission !== "granted") { toast(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted.", "warn"); return; }
 	notifyBox.checked = true;
-	localStorage.setItem("pdw.notify", "1");
+	tryLocalSet("pdw.notify", "1");
 	toast("Browser notifications on — we'll alert you when a chat is waiting.", "ok");
 	fireCurrentAttentionNotifications();
 };

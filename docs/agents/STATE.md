@@ -12,7 +12,7 @@
 ## agent_a (2026-12-17) — GUI audit/fixes IN PROGRESS (branch agent/a-gui-audit)
 
 - Task: user asked to look at the GUI and fix issues/inconsistencies. Branch agent/a-gui-audit from origin/main 1bbc655 (PR #482 merged); claimed in PLAN "GUI audit + inconsistency fixes" (cards G1 audit, G2 fixes, G3 gate/merge).
-- In flight: three parallel read-only GUI researchers (sidebar/chat-list/folders; message rendering/markdown/tool views; composer/settings/modals/login/CSS) — record-first in NOTES.md on each return.
+- In flight: GUI sweeps complete and recorded in NOTES.md (sidebar+composer ddc3a9e; narrow message-rendering b3c3e78). Fixing confirmed findings in priority order: guarded storage writes, sanitizer, view-patch/block-cache, Escape/search/prune/Unfiled, schedule/api race, notify/login/settings smalls.
 - Next: verify candidates at file:line, fix confirmed with tests, independent reviewer on full diff, htpc authoritative gate on final HEAD, push + PR + merge pinned sha, closeout docs PR.
 - How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts (plain node --test FAILS on .js->.ts mapping). Known local env baseline: 22 container fails + preflight /dev/fd fail; htpc chunked gate is authoritative.
 - Needs the user: nothing yet. Production 8787/8790 untouched; Docker (if needed) only project pi-durable-web-a by lead.

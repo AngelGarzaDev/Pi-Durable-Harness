@@ -28,6 +28,21 @@ test("tryLocalGet returns null instead of throwing when storage is unavailable",
 	assert.equal(s.tryLocalGet("pdw.anything"), null);
 });
 
+test("tryLocalSet returns false instead of throwing when storage is unavailable", () => {
+	assert.equal(s.tryLocalSet("pdw.anything", "1"), false);
+});
+
+test("app.js persists best-effort state through tryLocalSet, not bare setItem in handlers", () => {
+	const app = read("public/app.js");
+	assert.match(app, /tryLocalSet\(collapsedKey, JSON\.stringify\(\[\.\.\.appState\.collapsed\]\)\)/);
+	assert.match(app, /tryLocalSet\(expandedKey, JSON\.stringify\(\[\.\.\.appState\.expanded\]\)\)/);
+	assert.match(app, /tryLocalSet\("pdw\.debug", debugMetricsBox\.checked \? "1" : "0"\)/);
+	assert.match(app, /tryLocalSet\("pdw\.notify", notifyBox\.checked \? "1" : "0"\)/);
+	assert.match(app, /tryLocalSet\("pdw\.notify", "0"\)/);
+	assert.match(app, /tryLocalSet\("pdw\.notify", "1"\)/);
+	assert.doesNotMatch(app, /localStorage\.setItem\((collapsedKey|expandedKey|"pdw\.debug"|"pdw\.notify")/);
+});
+
 test("import-time storage reads in state.js/app.js go through the guard", () => {
 	const state = read("public/state.js");
 	assert.match(state, /parseStringSet\(tryLocalGet\(collapsedKey\)\)/);
