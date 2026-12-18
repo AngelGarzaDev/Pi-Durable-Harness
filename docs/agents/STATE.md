@@ -1,14 +1,13 @@
 # STATE
 
-## agent_b (2026-12-18) — ORPHAN TOOL RESULT after context 100% [~] agent/b-orphan-tool-result
+## agent_b (2026-12-18) — ORPHAN TOOL RESULT CLOSED (PR #483 merged, merge 11ea3f4); idle
 
-- Task: user report — previous conversation stopped at 100% context; on "continue" it returned `meta API error (400): No function call found for function call output with call_id 'call_01a2888a791870e1a6d872a3e9c8203c'`. Claimed as new PLAN item (OR1-OR3) at top of PLAN.md.
-- Next step: OR2 fix (pairing sanitizer at end of billion-context beforeRequest) + regression tests, then independent review (OR3). OR1 trace done: R2/R3 returned (see NOTES 2026-12-18 agent_b); R1 unanswered turn_limit — lead traced folds.ts planFold directly. Both pi-ai orphan mechanisms reproduced locally (error-assistant skip; cross-model bare-id mismatch naming the exact reported call_id).
-- In flight: none (reviewer returned safe-with-nits; M1/M2/M3 + lows fixed and retested 81/81 targeted). Next: full local suite, commit OR2, update origin/main, PR, merge.
-- OR2 implementation done (uncommitted): dropUnpairedToolResults last in billion beforeRequest + length-aware change detection; 3 new tests; targeted BC suites 78/78 pass; local typecheck tsgo panics without /proc (known container env issue — CI/hotpc authoritative).
-- How to run/test: repo is nested at Pi-Durable-Harness/ under /workspace/durable-web-b (bare workspace root is NOT a git repo); `cd Pi-Durable-Harness && npm run typecheck` and `node --import tsx --test tests/<file>.test.ts` (see WORKFLOW/STATE below).
-- Known failures: none yet on this branch (based on origin/main 1bbc655).
-- Needs the user: nothing. Prod 8787/8790 untouched; the dead previous chat's live data is not inspected or modified.
+- Done: chat bricked at 100% context by Meta 400 "No function call found for function call output with call_id 'call_01a2888a791870e1a6d872a3e9c8203c'" — root cause: no pairing check between the billion-context beforeRequest transforms and pi-ai wire conversion (pi-ai passes toolResults through unconditionally). Fix `dropUnpairedToolResults` (nudge.ts, last in hook) + 6 regression tests + docs/bugs/orphan-tool-result-bricks-chat.md. PLAN OR1-OR3 ticked. Gates: targeted BC 81/81, full local 1853 pass/22 known container fails/36 skipped, CI test+compose-config success at pinned head e283419; independent reviewer safe-with-nits, M1-M3 fixed pre-merge.
+- Next: next unchecked PLAN item on "continue" (top unchecked are agent_a found-while-working items: fork per-chat settings intent; WS handler residuals).
+- In flight: none.
+- How to run/test: repo nested at Pi-Durable-Harness/ under /workspace/durable-web-b (bare root is not a git repo); `cd Pi-Durable-Harness && npm run typecheck` (tsgo panics locally without /proc — CI authoritative) and `node --import tsx --test tests/<file>.test.ts`.
+- Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new.
+- Needs the user: update production by hand to un-brick the previous chat — run scripts/update.sh on the htpc Docker host (agents never deploy/rebuild prod 8787/8790; merging deploys nothing). The Dec-17 valve fix alone un-bricks the valve variant; PR #483's guard covers the general orphan class. Prod 8787/8790 untouched throughout; the dead chat's live data was never inspected or modified.
 
 ## agent_a (2026-12-17) — Whole-codebase bug hunt CLOSED (PR #481 merged, merge 1af7daf)
 
