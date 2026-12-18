@@ -185,3 +185,30 @@ test("app.js wires the rail: applyRail persistence, initials buttons, splitter g
 	const focusAt = appJs.indexOf("chatSearch.focus()", kAt);
 	assert.ok(expandAt > kAt && focusAt > expandAt, "Ctrl+K expands the rail (applyRail(false)) before focusing the search box");
 });
+
+test("GUI audit sidebar fixes: Escape owns the folder menu, search guards, unfiled dead ends, drag direction", () => {
+	// Escape in the folder menu closes only the menu (stopPropagation), and Tab-out refocuses the trigger.
+	assert.match(appJs, /e\.key === "Escape"\) \{ e\.preventDefault\(\); e\.stopPropagation\(\); closeOpenFolderMenu\(true\); return; \}/);
+	assert.match(appJs, /e\.key === "Tab"\) \{ closeOpenFolderMenu\(true\); return; \}/);
+	assert.doesNotMatch(appJs, /e\.key === "Tab"\) \{ closeOpenFolderMenu\(false\); return; \}/);
+	// ArrowDown on the ⋯ trigger opens the menu.
+	assert.match(appJs, /e\.key === "ArrowDown" && folderMenu\.hidden\) \{ e\.preventDefault\(\); more\.click\(\); \}/);
+	// An open attach menu owns Escape ahead of the drawer/panel handler.
+	assert.match(appJs, /if \(e\.key === "Escape" && !attachMenu\.hidden\) return;/);
+	// Folder-header clicks are inert while searching (collapse renders forced-expanded then).
+	assert.match(appJs, /if \(searching\) return; \/\/ during a search every group renders expanded/);
+	// Dragging is off while searching, dragleave ignores moves within the row, drop lands direction-aware.
+	assert.match(appJs, /row\.draggable = !searching;/);
+	assert.match(appJs, /e\.relatedTarget instanceof Node && row\.contains\(e\.relatedTarget\)/);
+	assert.match(appJs, /visible\.splice\(visible\.indexOf\(group\.folder\) \+ \(all\.indexOf\(dragged\) < all\.indexOf\(group\.folder\) \? 1 : 0\), 0, dragged\);/);
+	// Enter in an empty search box opens nothing.
+	assert.match(appJs, /if \(chatSearch\.value\.trim\(\) === ""\) return; \/\/ no query: Enter must not open the first chat overall/);
+	// Unfiled (chat-<id>) rows offer no gear/settings/rename/delete dead ends.
+	assert.match(appJs, /const isUnfiled = \/\^chat-\\d\+\$\/\.test\(group\.folder\);/);
+	assert.match(appJs, /if \(!isUnfiled\) row\.append\(gear\);/);
+	assert.match(appJs, /if \(!isUnfiled\) folderMenuItem\("Folder settings"/);
+	assert.match(appJs, /if \(!isUnfiled\) folderMenuItem\("Rename folder/);
+	assert.match(appJs, /if \(!isUnfiled\) folderMenuItem\("Delete folder/);
+	// Deleting a folder prunes its persisted collapsed/expanded state.
+	assert.match(appJs, /function onFolderDeletedMessage\(msg\)[\s\S]*?collapsed\.delete\(msg\.folder\)[\s\S]*?expanded\.delete\(msg\.folder\)/);
+});

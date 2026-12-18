@@ -1512,6 +1512,9 @@ function renderChats(chats, granted, pinned) {
 				row.className = "folder-row";
 				const pinIndex = appState.lastPinned.indexOf(group.folder);
 				const isPinned = pinIndex >= 0;
+				// Unfiled groups sit in a reserved chat-<id> folder: the server refuses folder
+				// settings/rename/delete for it, so the row must not offer those dead ends.
+				const isUnfiled = /^chat-\d+$/.test(group.folder);
 				if (isPinned) row.classList.add("pinned");
 				const h = document.createElement("button");
 				h.type = "button";
@@ -1547,6 +1550,7 @@ function renderChats(chats, granted, pinned) {
 				}
 				h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 				h.onclick = () => {
+					if (searching) return; // during a search every group renders expanded; toggling collapse now would invisibly change the persisted set
 					if (appState.collapsed.has(group.folder)) appState.collapsed.delete(group.folder);
 					else appState.collapsed.add(group.folder);
 					tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
@@ -1597,7 +1601,12 @@ function renderChats(chats, granted, pinned) {
 				folderMenu.setAttribute("role", "menu");
 				folderMenu.setAttribute("aria-label", "Folder actions");
 				folderMenu.addEventListener("keydown", (e) => {
-					if (e.key === "Tab") { closeOpenFolderMenu(false); return; }
+					// Escape owns this menu only: stop it here so the document-level handlers do not
+					// also close the chats drawer / chat panel behind the menu on the same keypress.
+					if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeOpenFolderMenu(true); return; }
+					// Tab out: close and return focus to the ⋯ trigger first, so the default Tab
+					// move continues from the trigger instead of dropping focus to <body>.
+					if (e.key === "Tab") { closeOpenFolderMenu(true); return; }
 					const items = [.../** @type {NodeListOf<HTMLElement>} */ (folderMenu.querySelectorAll(".folder-menu-item"))];
 					if (!items.length) return;
 					const current = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
@@ -1617,6 +1626,9 @@ function renderChats(chats, granted, pinned) {
 					more.setAttribute("aria-expanded", String(opening));
 					if (opening) (/** @type {HTMLElement | null} */ (folderMenu.querySelector(".folder-menu-item")))?.focus();
 				};
+				more.addEventListener("keydown", (e) => {
+					if (e.key === "ArrowDown" && folderMenu.hidden) { e.preventDefault(); more.click(); }
+				});
 				const folderMenuItem = (label, onclick) => {
 					const item = document.createElement("button");
 					item.type = "button";
@@ -1627,23 +1639,25 @@ function renderChats(chats, granted, pinned) {
 					folderMenu.appendChild(item);
 					return item;
 				};
-				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
+				if (!isUnfiled) folderMenuItem("Folder settings", () => openWorkspace(group.folder));
 				folderMenuItem("New chat", () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); });
-				folderMenuItem("Rename folder\u2026", async () => {
+				if (!isUnfiled) folderMenuItem("Rename folder\u2026", async () => {
 					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;
 					const newFolder = typed.trim();
 					if (!newFolder || newFolder === group.folder) return;
 					sendMsg({ type: "folder.rename", folder: group.folder, newFolder });
 				});
-				folderMenuItem("Delete folder\u2026", async () => {
+				if (!isUnfiled) folderMenuItem("Delete folder\u2026", async () => {
 					if (!(await confirmAction({ title: `Delete folder "${group.folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: group.folder, inputLabel: `Type ${group.folder} to confirm` }))) return;
 					sendMsg({ type: "folder.delete", folder: group.folder });
 				});
 				moreWrap.append(more, folderMenu);
-				row.append(h, pin, gear, plus, moreWrap);
+				row.append(h, pin);
+				if (!isUnfiled) row.append(gear);
+				row.append(plus, moreWrap);
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
-				row.draggable = true;
+				row.draggable = !searching; // a search shows a filtered subset; reordering from it would compute over hidden folders
 				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
 				row.addEventListener("dragstart", (e) => {
 					e.dataTransfer.setData("text/plain", group.folder);
@@ -1659,14 +1673,19 @@ function renderChats(chats, granted, pinned) {
 					e.dataTransfer.dropEffect = "move";
 					row.classList.add("drop-target");
 				});
-				row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
+				row.addEventListener("dragleave", (e) => {
+					if (e.relatedTarget instanceof Node && row.contains(e.relatedTarget)) return; // still over a child of this row
+					row.classList.remove("drop-target");
+				});
 				row.addEventListener("drop", (e) => {
 					e.preventDefault();
 					const dragged = e.dataTransfer.getData("text/plain");
 					row.classList.remove("drop-target");
 					if (!dragged || dragged === group.folder) return;
-					const visible = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
-					visible.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
+					const all = groups.filter((g) => g.folder !== "").map((g) => g.folder);
+					const visible = all.filter((f) => f !== dragged);
+					// Land before the target when dragging up, after it when dragging down.
+					visible.splice(visible.indexOf(group.folder) + (all.indexOf(dragged) < all.indexOf(group.folder) ? 1 : 0), 0, dragged);
 					// Keep pin membership coherent with the pin button: a drop saves the pinned folders (plus the
 					// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
 					// silently pin all of them and wipe the curated subset. If every folder is already pinned
@@ -1784,6 +1803,7 @@ chatSearch.addEventListener("keydown", (e) => {
 		return;
 	}
 	if (e.key === "Enter") {
+		if (chatSearch.value.trim() === "") return; // no query: Enter must not open the first chat overall
 		const currentGroups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
 		const id = firstMatchId(filterSidebarGroups(currentGroups, chatSearch.value.trim()));
 		if (id !== null) {
@@ -2152,6 +2172,8 @@ function onSchedulesMessage(msg) {
 }
 function onFolderDeletedMessage(msg) {
 	if (msg.folder === appState.wsFolder) { appState.wsFolder = null; syncFolderNav(); }
+	if (appState.collapsed.delete(msg.folder)) tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
+	if (appState.expanded.delete(msg.folder)) tryLocalSet(expandedKey, JSON.stringify([...appState.expanded]));
 	formStatus(newMsg, "Deleted folder " + msg.folder + ".", "ok");
 	setStatus("ok");
 }
@@ -2305,6 +2327,8 @@ function applyFocusMode(on, save = true) {
 focusBtn.onclick = () => applyFocusMode(true);
 focusExit.onclick = () => applyFocusMode(false);
 document.addEventListener("keydown", (e) => {
+	// An open attach menu owns Escape (its handler below closes it); do not also close the drawer/panel.
+	if (e.key === "Escape" && !attachMenu.hidden) return;
 	const dialogOpen = !!document.querySelector("dialog[open]");
 	// An open chat panel owns Esc and Ctrl+. first: Esc closes it and returns focus to its button
 	// without exiting focus mode, and Ctrl+. while it is open closes the panel only (a second
