@@ -9,6 +9,16 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new.
 - Needs the user: update production by hand to un-brick the previous chat — run scripts/update.sh on the htpc Docker host (agents never deploy/rebuild prod 8787/8790; merging deploys nothing). The Dec-17 valve fix alone un-bricks the valve variant; PR #483's guard covers the general orphan class. Prod 8787/8790 untouched throughout; the dead chat's live data was never inspected or modified.
 
+## agent_a (2026-12-17) — GUI audit DONE, merged PR #486
+
+- Done: GUI audit + fixes merged PR #486 (merge 0f1182b361efc4d79a8ba8bdbf6c0c264b9c8535, pinned head 6f66c092adc8d7a1c782e670560d5602b3751b73 = 3a2a019 merge tree e6727ce7998b2158f2ae5a9574267ac4b9fb4400 + STATE retrigger; base bff2364 PR #485). Clusters: tryLocalSet storage guards; sanitizer forbids incl style/feImage/fetch-capable tags+attrs; view-patch gap hardening, block-cache isolation, scroll follow-after-resize; tool-view surrogate/evidence-id fixes; sidebar menu/search/drag/Unfiled/prune + focus preservation; panel-save reportSaveError + toggle/audio seq reverts + schedule-on-ack + api send guard; notify revert/login guard+label/settings dirty-guard+aria-current/CSS smalls; reviewer A/B findings fixed.
+- Gates: htpc authoritative (fresh clone ~/pdw-gui-audit-gate, native node v22.23.4 chunked; Docker node:24 unusable on htpc) at db68b70 AND rerun at 3a2a019 both 1935 tests/1934 pass/1 skip/0 fail (--test-force-exit later batches; turn-limit-loop hang-on-exit pre-existing, all 6 pass). Local typecheck 0, targeted 21 files 278/278. GitHub CI test FAILURE on 3a2a019 judged flake after htpc rerun pass -> retrigger 6f66c09 CI green (test 15:53:32-15:56:48Z, compose-config success) -> merged.
+- In flight: this closeout PR only (restores GUI PLAN heading dropped by PR #487 merge 749085a).
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full suite authoritative on htpc chunked native node22 (recipe+counts in NOTES).
+- Known failures: local container baseline only (bwrap/runner confinement, folder-delete-ws ENOENT lstat '/workspace/durable-web-a/node' at runner/mcp.ts:27, preflight /dev/fd) + turn-limit-loop hang-on-exit (pre-existing). htpc/CI authoritative.
+- Residuals (decided, details in NOTES): composer clears on sendMsg transport-accept (no server ack; steer restoreText covers rejection); sidebar fork-filter pinned semantics kept; panel/chats drawers non-modal; open folder menu/drag die on server re-render (focus restored to trigger); del.stopPropagation nit untouched; select-type optimistic controls report-only (view resyncs).
+- Needs the user: none.
+
 ## agent_a (2026-12-17) — Whole-codebase bug hunt CLOSED (PR #481 merged, merge 1af7daf)
 
 - Task done: whole-codebase bug hunt (BH1-BH5) documented in docs/bugs/*.md and fixed; branch agent/a-bug-hunt-2026-12-17 merged to main via PR #481 (merge commit 1af7dafe75a9d74859cec6954de970e2f7b1db7e). PLAN item ticked in this closeout PR (agent/a-bug-hunt-closeout).
