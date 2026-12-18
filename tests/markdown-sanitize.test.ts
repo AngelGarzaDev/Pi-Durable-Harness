@@ -20,14 +20,14 @@ function listOf(name: string): string[] {
 
 test("sanitizer forbids fetch-capable tags beyond img", () => {
 	const tags = listOf("FORBID_TAGS");
-	for (const t of ["img", "image", "video", "audio", "source", "track", "form", "input", "button", "select", "textarea", "iframe", "object", "embed"]) {
+	for (const t of ["img", "image", "video", "audio", "source", "track", "form", "input", "button", "select", "textarea", "iframe", "object", "embed", "style", "feImage"]) {
 		assert.ok(tags.includes(t), `FORBID_TAGS includes ${t}`);
 	}
 });
 
 test("sanitizer forbids fetch-triggering attributes", () => {
 	const attrs = listOf("FORBID_ATTR");
-	for (const a of ["poster", "background", "autoplay"]) {
+	for (const a of ["poster", "background", "autoplay", "style"]) {
 		assert.ok(attrs.includes(a), `FORBID_ATTR includes ${a}`);
 	}
 });
@@ -38,7 +38,7 @@ test("renderMarkdown passes both forbid lists to the sanitizer", () => {
 });
 
 test("link hook leaves empty and fragment anchors in-page", () => {
-	assert.match(src, /const href = node\.getAttribute\("href"\) \?\? "";/);
+	assert.match(src, /const href = \(node\.getAttribute\("href"\) \?\? ""\)\.trim\(\);/, "href is trimmed so a leading-space fragment stays in-page");
 	assert.match(src, /if \(!href \|\| href\.startsWith\("#"\)\) return;/);
 	assert.match(src, /node\.setAttribute\("target", "_blank"\);/, "external links still open in a new tab");
 });

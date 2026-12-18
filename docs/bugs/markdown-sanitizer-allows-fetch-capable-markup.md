@@ -31,3 +31,14 @@ link hook no longer forces `target="_blank"` on empty or `#fragment` anchors.
 
 - `tests/markdown-sanitize.test.ts`: source pins for the forbid lists, their use in the
   sanitize call, and the fragment/empty-anchor exemption in the link hook.
+
+## Reviewer follow-up (2026-12-17)
+
+Independent review found the same fetch-on-render class still open via DOMPurify defaults:
+the `style` attribute (URI-safe in DOMPurify, so `style="background:url(...)"` fetched on
+render), the `style` element (CSS injection with `url()`/`@font-face` fetches), and SVG
+`feImage` (`href` fetches like the banned SVG `image`). "style" is now in both
+`FORBID_TAGS` and `FORBID_ATTR`, and "feImage" in `FORBID_TAGS`; the link hook also trims
+`href` so a leading-space fragment (`" #frag"`) stays in-page. Fixed in the GUI-audit
+reviewer-fix commit on `agent/a-gui-audit`; pins extended in
+`tests/markdown-sanitize.test.ts`.
