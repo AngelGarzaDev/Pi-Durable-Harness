@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "../lib/json-file.js";
+import { readJsonFile, readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
 import { checkSettings, providerOf, type ChatSettings, type ModelInfo } from "../chats/settings.js";
 
 // Defaults one workspace folder (/workspace/<name>) sets for the chats in it. A missing field inherits the global value.
@@ -79,25 +78,49 @@ export function cleanConfig(raw: unknown): WorkspaceConfig | undefined {
 	return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function workspaceConfigPath(dataDir: string): string {
+	return join(dataDir, "workspace-config.json");
+}
+
+// True when the file exists but cannot be used: unparsable, or a valid JSON non-object at the top
+// level. Mirrors the classification readJsonObjectFile uses for its {} fallback.
+function workspaceConfigFileCorrupt(path: string): boolean {
+	const probe = readJsonFile(path);
+	return (
+		probe.status === "corrupt" ||
+		(probe.status === "ok" && (typeof probe.value !== "object" || probe.value === null || Array.isArray(probe.value)))
+	);
+}
+
 export function loadWorkspaceConfigs(dataDir: string): WorkspaceConfigs {
-	try {
-		const raw = JSON.parse(readFileSync(join(dataDir, "workspace-config.json"), "utf8")) as unknown;
-		if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-			const out: WorkspaceConfigs = {};
-			for (const [folder, value] of Object.entries(raw)) {
-				const c = cleanConfig(value);
-				if (c) out[folder] = c;
-			}
-			return out;
-		}
-	} catch {
-		// Nothing saved yet.
+	const path = workspaceConfigPath(dataDir);
+	if (workspaceConfigFileCorrupt(path)) {
+		// Fail CLOSED: readJsonObjectFile logs once and keeps a .bak-corrupt copy, then every
+		// folder resolves to { enabledMcp: [] } — so mcpDisabledFor disables EVERY MCP server
+		// (including ssh-<host>) instead of the {} -> undefined path re-enabling them all.
+		// Saves refuse to overwrite the corrupt file (see saveWorkspaceConfigs) until it is
+		// repaired by hand; the corrupt original and its backup are left untouched.
+		readJsonObjectFile(path, "workspace-config.json");
+		return new Proxy({}, {
+			get: (_target, key) => (typeof key === "string" && key !== "then" ? { enabledMcp: [] } : undefined),
+		}) as WorkspaceConfigs;
 	}
-	return {};
+	const raw = readJsonObjectFile(path, "workspace-config.json");
+	const out: WorkspaceConfigs = {};
+	for (const [folder, value] of Object.entries(raw)) {
+		const c = cleanConfig(value);
+		if (c) out[folder] = c;
+	}
+	return out;
 }
 
 export function saveWorkspaceConfigs(dataDir: string, map: WorkspaceConfigs): void {
-	const path = join(dataDir, "workspace-config.json");
+	const path = workspaceConfigPath(dataDir);
+	if (workspaceConfigFileCorrupt(path)) {
+		throw new Error(
+			"workspace-config.json is corrupt; repair it before saving folder settings (a copy of the corrupt file is kept at workspace-config.json.bak-corrupt).",
+		);
+	}
 	writeJsonAtomic(path, map, { mkdir: true });
 }
 

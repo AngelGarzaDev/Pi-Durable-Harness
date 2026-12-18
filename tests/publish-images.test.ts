@@ -51,6 +51,8 @@ test("AU2 workflow stamps AU1 identity, tags semver+preview, attests and signs b
 	assert.match(workflow, /type=raw,value=main/, "preview channel main on merges");
 	assert.doesNotMatch(workflow, /type=branch,/, "metadata-action has no branch tag type (run 48478260900 died on it)");
 	assert.match(workflow, /type=sha,format=short,prefix=sha-/, "preview sha-<short> tags");
+	assert.match(workflow, /type=sha,format=short,prefix=sha-,enable=\$\{\{ github\.ref == 'refs\/heads\/main' \|\| github\.event_name == 'workflow_dispatch' \}\}/, "sha tags also on workflow_dispatch (a manual run on a non-main ref must tag something)");
+	assert.match(workflow, /type=raw,value=main,enable=\$\{\{ github\.ref == 'refs\/heads\/main' \}\}/, "main tag stays main-only even on manual runs");
 	assert.match(workflow, /does not match package\.json version/, "release tag must match the bumped package.json version");
 	assert.match(workflow, /platforms: linux\/amd64/, "single-arch amd64 images (the hosts this runs on)");
 	assert.match(workflow, /sbom: true/, "SBOM attestation generated");

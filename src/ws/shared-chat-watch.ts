@@ -129,6 +129,10 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 	// Chats with a drain currently in flight, across entry generations: a fresh entry
 	// must not drain while the previous generation drain is still pending.
 	readonly #draining = new Set<string>();
+	// Latest value that arrived while a drain for its chat was in flight (per chat, across
+	// generations, like #draining). Settling the in-flight drain re-drains it once, so a
+	// stranded queued message does not wait for a further update that may never come.
+	readonly #drainPending = new Map<string, { entry: ChatWatchEntry<Value, Subscriber>; value: Value }>();
 	// Acquires queued behind an in-flight stop, by chat; release cancels the matching
 	// one so a disconnected socket cannot become a phantom subscriber of the next entry.
 	readonly #pendingJoins = new Map<string, { subscriber: Subscriber }[]>();
@@ -409,16 +413,26 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 		const chatId = entry.chatId;
 		// Per-chat (not per-entry): a fresh generation must not drain while the previous
 		// generation drain is still pending; at most once at a time means per chat.
-		if (this.#draining.has(chatId) || entry.stopping) return;
+		if (entry.stopping) return;
+		if (this.#draining.has(chatId)) {
+			// Remember the latest mid-drain value; finish() below re-drains it on settle.
+			this.#drainPending.set(chatId, { entry, value });
+			return;
+		}
 		this.#draining.add(chatId);
-		const clear = (): void => {
+		const finish = (): void => {
 			this.#draining.delete(chatId);
+			const pending = this.#drainPending.get(chatId);
+			if (pending === undefined) return;
+			this.#drainPending.delete(chatId);
+			if (pending.entry.stopping || this.#entries.get(chatId) !== pending.entry) return;
+			this.#drainOnce(pending.entry, pending.value);
 		};
 		let result: void | Promise<void>;
 		try {
 			result = this.#deps.drain(chatId, value);
 		} catch (error) {
-			clear();
+			finish();
 			this.#reportError(chatId, error);
 			return;
 		}
@@ -431,23 +445,23 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 				typeof (thenable as Promise<void>).then === "function";
 		} catch (error) {
 			// A thenable whose then getter throws must not leak the draining marker.
-			clear();
+			finish();
 			this.#reportError(chatId, error);
 			return;
 		}
 		if (isThenable) {
 			void Promise.resolve(result as Promise<void>).then(
 				() => {
-					clear();
+					finish();
 				},
 				(error: unknown) => {
-					clear();
+					finish();
 					this.#reportError(chatId, error);
 				}
 			);
 			return;
 		}
-		clear();
+		finish();
 	}
 
 	// Idempotent: delete from the live map, mark stopping and bump the generation (so queued
@@ -458,6 +472,8 @@ export class SharedChatWatchRegistry<Value, Subscriber = unknown> {
 		// Drop (never flush) any coalesced pending: at zero subscribers / shutdown there
 		// is nobody to deliver to, and the timer must not fire a build afterwards.
 		this.#dropPending(entry);
+		const drainPending = this.#drainPending.get(entry.chatId);
+		if (drainPending?.entry === entry) this.#drainPending.delete(entry.chatId);
 		if (this.#entries.get(entry.chatId) === entry) this.#entries.delete(entry.chatId);
 		entry.stopping = true;
 		entry.generation += 1;

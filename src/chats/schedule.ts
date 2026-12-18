@@ -182,7 +182,7 @@ export function fireRequestId(id: string, occurrence: number): string {
 
 // --- persistence --------------------------------------------------------------
 // Schedules live in schedules.json in the data dir, same atomic-write pattern
-// as settings.json (src/settings.ts). The chat DB itself stays in Pi Durable.
+// as settings.json (src/chats/settings.ts). The chat DB itself stays in Pi Durable.
 
 export function schedulesFile(dataDir: string): string {
 	return join(dataDir, "schedules.json");

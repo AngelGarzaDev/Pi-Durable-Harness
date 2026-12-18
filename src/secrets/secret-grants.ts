@@ -1,8 +1,7 @@
 // Per-folder grants for secrets. The secret list is global; a folder starts with none.
 // Only the person can change grants (re-auth + audit in server.ts). A missing or unreadable file means no grants (fail closed).
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeJsonAtomic } from "../lib/json-file.js";
+import { readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
 
 export type SecretGrants = Record<string, string[]>;
 
@@ -11,23 +10,19 @@ export function grantsFile(dataDir: string): string {
 }
 
 // Note: a legacy "" (workspace-root) entry in the file is kept here on purpose, so the start-up
-// migration (src/folder-migration.ts migrateRootGrants) can copy it to the folders of chats that
+// migration (src/folders/folder-migration.ts migrateRootGrants) can copy it to the folders of chats that
 // used to be folderless. hasGrantForFolder never matches "" (or falls back to it): every chat now
 // has its own folder that can be granted directly.
 export function loadGrants(dataDir: string): SecretGrants {
-	const file = grantsFile(dataDir);
-	if (!existsSync(file)) return {};
-	try {
-		const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-		if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-		const out: SecretGrants = {};
-		for (const [folder, names] of Object.entries(raw)) {
-			if (Array.isArray(names)) out[folder] = names.filter((n): n is string => typeof n === "string");
-		}
-		return out;
-	} catch {
-		return {};
+	// Fail closed on a corrupt file (no grants), but loud: readJsonObjectFile logs once and keeps a
+	// .bak-corrupt copy, so the toggle path (load -> withGrant -> saveGrants) cannot silently wipe
+	// every folder's grants by overwriting an unreadable file.
+	const raw = readJsonObjectFile(grantsFile(dataDir), "secret-grants.json");
+	const out: SecretGrants = {};
+	for (const [folder, names] of Object.entries(raw)) {
+		if (Array.isArray(names)) out[folder] = names.filter((n): n is string => typeof n === "string");
 	}
+	return out;
 }
 
 export function saveGrants(dataDir: string, grants: SecretGrants): void {

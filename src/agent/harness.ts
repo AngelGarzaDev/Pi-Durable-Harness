@@ -46,7 +46,7 @@ import { githubCloseExtension } from "../git/github-close.js";
 import { hasGrantForFolder, loadGrants } from "../secrets/secret-grants.js";
 import { githubPushExtension, GITHUB_PUSH_TOOL } from "../git/push-approval.js";
 import { effectivePushAllowed, loadAllowances } from "../git/push-allowlist.js";
-import { loadWorkspaceConfigs } from "../folders/workspace-config.js";
+import { loadWorkspaceConfigs, mcpDisabledFor } from "../folders/workspace-config.js";
 
 export const context = BACKGROUND_CONTEXT;
 
@@ -113,7 +113,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const storage = await openNodeSqliteStorage(join(config.dataDir, "session.sqlite"));
 	const registry = createRegistry();
 	registry.install(createCodingTools());
-	// tool_search: lets the model load "deferred" MCP tools on demand (see src/mcp.ts). Loaded tools persist
+	// tool_search: lets the model load "deferred" MCP tools on demand (see src/integrations/mcp.ts). Loaded tools persist
 	// across applySettings re-applies because configure() there never sets modelTools (omitted = no change).
 	registry.install(createToolSearchExtension());
 	// codemode: one sandbox singleton for the whole process (decision D6), closed by the server before
@@ -135,12 +135,12 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).
 	const contextLimits = new Map<number, number>();
 	registry.install(billionContextExtension({ contextLimit: (id) => contextLimits.get(id), protection: (id) => billionContext.configFor(id) }));
-	// ask_user: the model asks the person a question; the browser answers (see src/ask.ts).
+	// ask_user: the model asks the person a question; the browser answers (see src/agent/ask.ts).
 	registry.install(askExtension());
-	// browser: drives Chromium in the runner (see src/browser.ts). Installed for all chats but removed by
+	// browser: drives Chromium in the runner (see src/integrations/browser.ts). Installed for all chats but removed by
 	// applySettings unless the chat's folder has Browser and Orchestrator on; browserOf is the per-chat check too.
 	registry.install(browserExtension({ runnerUrl: config.runnerUrl, runnerToken, enabled: browserOf, scopeOf }));
-	// github_push: the app pushes main after the person approves (see src/push-approval.ts). The token stays in the app.
+	// github_push: the app pushes main after the person approves (see src/git/push-approval.ts). The token stays in the app.
 	const githubPush = new GitPushService({
 		dataDir: config.dataDir,
 		runnerUrl: config.runnerUrl,
@@ -148,8 +148,8 @@ export async function openHarness(options: OpenHarnessOptions) {
 		remoteUrl: config.gitRemoteUrl,
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
 		getToken: () => secretStore.read(GITHUB_TOKEN_SECRET),
-		// github_push from a remote SSH checkout (src/portal-bundle.ts): the app bundles the branch on that host
-		// itself over SSH (src/ssh-exec.ts via PortalStore — the key and pinned host keys never leave the app),
+		// github_push from a remote SSH checkout (src/secrets/portal-bundle.ts): the app bundles the branch on that host
+		// itself over SSH (src/secrets/ssh-exec.ts via PortalStore — the key and pinned host keys never leave the app),
 		// allowing the full 64MB bundle cap, far above ssh-exec's 512KB chat cap. `portalStore` is created
 		// below; this closure runs only on a later push, when it exists. Unknown hosts are refused by PortalStore.
 		// login:true is kept for the remote user's PATH; bundleCommandFor emits BUNDLE_START_MARKER before the
@@ -169,7 +169,11 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// read from disk per push like the grants above; a legacy per-chat entry still counts (startup migration, push-allowlist.ts).
 	const allowed = (conversationId: string) =>
 		effectivePushAllowed(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)]?.pushWithoutAsking === true, loadAllowances(config.dataDir), conversationId);
-	registry.install(githubPushExtension(githubPush, granted, folderOf, allowed));
+	// A remote github_push bundles on the named host via the app's own portal exec, so it must respect the same
+	// folder switch that gates that host's ssh-<host> remote_exec tools (off = refused in the extension).
+	const remoteAllowed = (conversationId: string, host: string) =>
+		!mcpDisabledFor(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)], [`ssh-${host}`]).includes(`ssh-${host}`);
+	registry.install(githubPushExtension(githubPush, granted, folderOf, allowed, remoteAllowed));
 	registry.install(githubReadExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubOpenExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	registry.install(githubMergeExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
@@ -269,7 +273,7 @@ export async function applySettings(
 	await conversation.configure({
 		model: { provider, modelId: s.modelId },
 		thinkingLevel: model ? clampThinkingLevel(model, level) : level,
-		// Keep-going chats also get the DONE rule (see src/keep-going.ts).
+		// Keep-going chats also get the DONE rule (see src/agent/keep-going.ts).
 		instructions: composeInstructions(options.instructions, options.location) + (options.rea ? `\n\n${REA_INSTRUCTIONS}` : "") + (options.android ? `\n\n${ANDROID_INSTRUCTIONS}` : "") + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
 		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.
 		compaction: { ...compactionFor(s, info), enabled: options.billionContext === false },

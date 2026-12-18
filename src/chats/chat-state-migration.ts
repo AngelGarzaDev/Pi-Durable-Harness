@@ -111,7 +111,7 @@ export function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: R
 			// settings is the readSettingsFile(dataDir) snapshot taken by migrateChatState.
 			// When the reviews section is defined (any value, incl. null) the settings
 			// section migrates exactly as before. Only when it is undefined do we mirror
-			// ReviewSettings.migrateFromReviewsFile (src/review.ts:66-77): numeric ids in
+			// ReviewSettings.migrateFromReviewsFile (src/agent/review.ts:66-77): numeric ids in
 			// reviews.json become { on: true } entries, and a missing/corrupt/non-array
 			// reviews.json seeds empty. Dropped counts the raw reviews.json entries
 			// (array length, or object key count) minus the seeded entries, like the

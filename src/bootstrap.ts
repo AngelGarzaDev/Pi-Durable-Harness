@@ -153,10 +153,20 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 		const folders = foldersToMigrate(legacy, (id) => chatFolders[String(id)] ?? defaultFolderFor(id));
 		if (folders.length > 0) {
 			for (const folder of folders) workspaceConfigs[folder] = { ...workspaceConfigs[folder], pushWithoutAsking: true };
-			saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
-			saveAllowances(config.dataDir, {});
-			recordMigrationRun(config.dataDir, "push-allow-legacy");
-			console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
+			let saved = true;
+			try {
+				saveWorkspaceConfigs(config.dataDir, workspaceConfigs);
+			} catch (error) {
+				// Corrupt workspace-config.json: keep the legacy file (the harness still ORs legacy
+				// entries) and retry the migration on a later startup once the file is repaired.
+				saved = false;
+				console.error("push-allow migration: folder settings not saved (legacy allowances kept):", error);
+			}
+			if (saved) {
+				saveAllowances(config.dataDir, {});
+				recordMigrationRun(config.dataDir, "push-allow-legacy");
+				console.log(`push-allow: migrated ${Object.keys(legacy).length} per-chat allowance(s) to ${folders.length} folder setting(s)`);
+			}
 		}
 	}
 	// Delegate child -> {role,parentId} for the child-chat banner (Card 4E). Loaded before openHarness
@@ -227,7 +237,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	const chatModels = new ChatModelSettings(config.dataDir, backend);
 	const chatState = new ChatStateStore(chatModels, thinking, reviews, keepGoing, billionContext, delegates, explicitStops, narrowed, backend);
 	// Turn-limit resumes: watches submissions and resumes a run that stopped at Max tool rounds when keep-going
-	// is on and the progress check passes (src/turn-limit.ts). The voice path keeps its own wait and notice.
+	// is on and the progress check passes (src/agent/turn-limit.ts). The voice path keeps its own wait and notice.
 	const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
 	const voice = makeVoice(config);
 	const portalStore = new PortalStore(config.dataDir, secretStore);
@@ -244,7 +254,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	// The root chat is configured at startup without its own instructions, so apply them here if it has any.
 	const titles: Titles = loadTitles(config.dataDir, backend);
 	const chatInstructions: ChatInstructions = loadChatInstructions(config.dataDir, backend);
-	// Deleted chats are hidden from the sidebar; their stored history is kept (see src/hidden-chats.ts).
+	// Deleted chats are hidden from the sidebar; their stored history is kept (see src/chats/hidden-chats.ts).
 	const hiddenChats = loadHiddenChats(config.dataDir, backend);
 	// Scheduled and recurring events (PLAN SE1): persisted rows; the tick below submits due prompts into their chats.
 	const schedules: ScheduleRecord[] = loadSchedules(config.dataDir);

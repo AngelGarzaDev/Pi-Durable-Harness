@@ -60,6 +60,18 @@ test("readMcpConfig: missing file is empty, bad JSON and bad entries are reporte
 	assert.equal(r.errors.length, 1);
 });
 
+test("addServer/removeServer on corrupt mcp.json return an error instead of throwing", () => {
+	const d = dir();
+	const p = join(d, "mcp.json");
+	writeFileSync(p, "{ nope");
+	assert.match(addServer(p, "one", { command: "node" }) ?? "", /not valid JSON/);
+	assert.match(removeServer(p, "one") ?? "", /not valid JSON/);
+	assert.equal(readFileSync(p, "utf8"), "{ nope", "corrupt file is left untouched");
+	writeFileSync(p, JSON.stringify({ nope: true }));
+	assert.match(addServer(p, "one", { command: "node" }) ?? "", /"mcpServers" object/);
+	assert.match(removeServer(p, "one") ?? "", /"mcpServers" object/);
+});
+
 test("addServer refuses duplicates unless replace, removeServer removes, file is mode 600 JSON", () => {
 	const d = dir();
 	const p = join(d, "mcp.json");

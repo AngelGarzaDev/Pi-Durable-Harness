@@ -3,7 +3,7 @@
 
 export type RunFailureLike = { reason?: string; detail?: string };
 
-// The newest turn-limit check for the current request (src/turn-limit.ts), when one was recorded.
+// The newest turn-limit check for the current request (src/agent/turn-limit.ts), when one was recorded.
 export type TurnLimitCheckLike = { verdict?: unknown; reason?: unknown; continues?: unknown; maxContinues?: unknown };
 
 export function failureNotice(docs: Record<string, unknown> | undefined, check?: TurnLimitCheckLike): string | undefined {

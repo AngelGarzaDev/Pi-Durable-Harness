@@ -177,7 +177,7 @@ test("app.js wires the rail: applyRail persistence, initials buttons, splitter g
 	const applyStart = appJs.indexOf("function applyRail(on, save)");
 	assert.ok(applyStart >= 0, "applyRail is defined");
 	const applyBody = appJs.slice(applyStart, appJs.indexOf("\n}\n", applyStart));
-	assert.ok(applyBody.includes("setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false)"), "expanding restores the saved expanded width");
+	assert.ok(applyBody.includes("setChatWidth(parseChatWidth(tryLocalGet(CHAT_WIDTH_KEY)), false)"), "expanding restores the saved expanded width");
 	assert.doesNotMatch(applyBody, /localStorage\.setItem\(CHAT_WIDTH_KEY/, "applyRail never writes the saved chatsWidth (it survives a rail round-trip)");
 	const kAt = appJs.indexOf('e.key.toLowerCase() === "k"');
 	assert.ok(kAt >= 0, "the Ctrl+K branch exists");

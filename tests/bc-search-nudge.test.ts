@@ -10,7 +10,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { searchEntries, formatHits, retrieveEntryText } from "../src/extensions/billion-context/search.ts";
-import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT, tagMessageRefs, elideLargeToolResults, emergencyTruncate } from "../src/extensions/billion-context/nudge.ts";
+import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT, tagMessageRefs, elideLargeToolResults, emergencyTruncate, dropUnpairedToolResults, billionContextHooks } from "../src/extensions/billion-context/nudge.ts";
 import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 function msg(id: number, kind: string, role: "user" | "assistant", text: string): EntryRecord {
@@ -226,6 +226,103 @@ test("P1c valve: acp_retrieve results are exempt from emergency truncation (revi
 	const out: any[] = emergencyTruncate(messages, entries, limit) as any[];
 	assert.equal(out[0].content[0].text.length, 6000, "retrieve result exempt from the valve");
 	assert.ok(out[1].content[0].text.includes("Emergency truncation"), "next oldest candidate elided instead");
+});
+
+test("P1c valve: a tool-call message is never elided (its result would be orphaned)", () => {
+	const callEntry = { id: 1, conversationId: 1, kind: "pi.assistant", model: [{ role: "assistant", content: [{ type: "toolCall", id: "t1", name: "write", arguments: { content: "x".repeat(6000) } }], timestamp: 0 }] } as unknown as EntryRecord;
+	const resultEntry = { id: 2, conversationId: 1, kind: "pi.tool", model: [{ role: "toolResult", toolCallId: "t1", toolName: "write", content: [{ type: "text", text: "done" }], timestamp: 0 }] } as unknown as EntryRecord;
+	const rest = Array.from({ length: 9 }, (_, i) => msg(i + 3, "pi.user", "user", `${i}:` + "y".repeat(6000)));
+	const entries = [callEntry, resultEntry, ...rest];
+	const messages = entries.map(cloneMsg);
+	const limit = estimateTokens(messages) - 100;
+	const out: any[] = emergencyTruncate(messages, entries, limit) as any[];
+	assert.equal(out[0].content[0].type, "toolCall", "tool-call block survives the valve");
+	assert.equal(out[0].content[0].arguments.content.length, 6000, "call arguments untouched");
+	assert.equal(out[1].content[0].text, "done", "paired tool result untouched");
+	assert.ok(out[2].content[0].text.includes("Emergency truncation"), "next oldest text candidate elided instead");
+});
+
+test("OR2 pairing guard: a paired result passes untouched and an orphan result is dropped", () => {
+	const call = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "call_a|fc_1", name: "bash", arguments: {} }], timestamp: 0 } as any;
+	const paired = { role: "toolResult", toolCallId: "call_a|fc_1", toolName: "bash", content: [{ type: "text", text: "done" }], isError: false, timestamp: 1 } as any;
+	const orphan = { role: "toolResult", toolCallId: "call_missing|fc_9", toolName: "bash", content: [{ type: "text", text: "lost" }], isError: false, timestamp: 2 } as any;
+	const user = { role: "user", content: [{ type: "text", text: "continue" }], timestamp: 3 } as any;
+	const out: any[] = dropUnpairedToolResults([call, paired, orphan, user]) as any[];
+	assert.deepEqual(out.map((m) => m.role), ["assistant", "toolResult", "user"], "orphan result dropped, everything else kept in order");
+	assert.equal(out[1], paired, "paired result object passes through untouched");
+});
+
+test("OR2 pairing guard: bare/full Responses id divergence is rewritten to the call's exact id", () => {
+	// The reported bricking shape: stored call `call_X|fc_Y`, stored result bare `call_X`.
+	// Cross-model wire normalization renames only the call, so the bare output orphans (Meta 400
+	// naming the bare call_X). Rewriting the result to the call's exact id makes both sides map
+	// to the same wire call_id under any normalization.
+	const call = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "call_01a2888a791870e1a6d872a3e9c8203c|fc_item1", name: "bash", arguments: {} }], timestamp: 0 } as any;
+	const bareResult = { role: "toolResult", toolCallId: "call_01a2888a791870e1a6d872a3e9c8203c", toolName: "bash", content: [{ type: "text", text: "done" }], isError: false, timestamp: 1 } as any;
+	const out: any[] = dropUnpairedToolResults([call, bareResult]) as any[];
+	assert.equal(out.length, 2, "prefix-matched result is kept, not dropped");
+	assert.equal(out[1].toolCallId, "call_01a2888a791870e1a6d872a3e9c8203c|fc_item1", "result rewritten to the call's exact stored id");
+	assert.equal(bareResult.toolCallId, "call_01a2888a791870e1a6d872a3e9c8203c", "input message not mutated");
+	// Reverse direction: bare call, full stored result id.
+	const bareCall = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "call_b", name: "bash", arguments: {} }], timestamp: 0 } as any;
+	const fullResult = { role: "toolResult", toolCallId: "call_b|fc_2", toolName: "bash", content: [{ type: "text", text: "done" }], isError: false, timestamp: 1 } as any;
+	const out2: any[] = dropUnpairedToolResults([bareCall, fullResult]) as any[];
+	assert.equal(out2[1].toolCallId, "call_b", "full-form result rewritten to the bare call id");
+});
+
+test("OR2 pairing guard: error/aborted assistants do not anchor results; early and duplicate results drop", () => {
+	const errCall = { role: "assistant", stopReason: "error", content: [{ type: "toolCall", id: "call_e", name: "bash", arguments: {} }], timestamp: 0 } as any;
+	const errResult = { role: "toolResult", toolCallId: "call_e", toolName: "bash", content: [{ type: "text", text: "done" }], isError: false, timestamp: 1 } as any;
+	const out: any[] = dropUnpairedToolResults([errCall, errResult]) as any[];
+	assert.deepEqual(out.map((m) => m.role), ["assistant"], "result paired only to a skipped (error) assistant is dropped; the assistant itself is left as-is");
+	const call = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "call_late", name: "bash", arguments: {} }], timestamp: 2 } as any;
+	const early = { role: "toolResult", toolCallId: "call_late", toolName: "bash", content: [{ type: "text", text: "early" }], isError: false, timestamp: 1 } as any;
+	const dup1 = { role: "toolResult", toolCallId: "call_late", toolName: "bash", content: [{ type: "text", text: "one" }], isError: false, timestamp: 3 } as any;
+	const dup2 = { role: "toolResult", toolCallId: "call_late", toolName: "bash", content: [{ type: "text", text: "two" }], isError: false, timestamp: 4 } as any;
+	const noId = { role: "toolResult", toolName: "bash", content: [{ type: "text", text: "noid" }], isError: false, timestamp: 5 } as any;
+	const out2: any[] = dropUnpairedToolResults([early, call, dup1, dup2, noId]) as any[];
+	assert.deepEqual(out2.map((m) => m.role), ["assistant", "toolResult"], "result before its call, the duplicate result, and the id-less result all drop");
+	assert.equal(out2[1].content[0].text, "one", "first answer for the call is the one kept");
+});
+
+test("OR2 pairing guard (reviewer M1): shared call_id prefix queues by tool name and does not steal a sibling slot", () => {
+	const call = (id: string, name: string) => ({ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id, name, arguments: {} }], timestamp: 0 } as any);
+	const result = (toolCallId: string, toolName: string, text: string) => ({ role: "toolResult", toolCallId, toolName, content: [{ type: "text", text }], isError: false, timestamp: 1 } as any);
+	// Parallel calls share the bare call_id but differ by item id and tool. A bare read result
+	// must pair with the read call (rewritten to its exact id), leaving the bash call for its
+	// own bare result — first-wins prefix mapping would misattribute both.
+	const out: any[] = dropUnpairedToolResults([
+		call("call_X|fc_1", "bash"), call("call_X|fc_2", "read"),
+		result("call_X", "read", "file-body"), result("call_X", "bash", "shell-out"),
+	]) as any[];
+	assert.deepEqual(out.filter((m) => m.role === "toolResult").map((m) => m.toolCallId), ["call_X|fc_2", "call_X|fc_1"], "each bare result rewritten to the same-name call's exact id");
+	// A prefix-only result naming a tool no queued call has is dropped, not misattributed.
+	const out2: any[] = dropUnpairedToolResults([call("call_Y|fc_1", "bash"), result("call_Y|fc_999", "read", "wrong")]) as any[];
+	assert.deepEqual(out2.map((m) => m.role), ["assistant"], "name-mismatched prefix-only result dropped");
+});
+
+test("OR2 pairing guard (reviewer lows): a user boundary fences late results; a reused call id in a later turn still pairs", () => {
+	const call = (id: string, ts: number) => ({ role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id, name: "bash", arguments: {} }], timestamp: ts } as any);
+	const result = (toolCallId: string, text: string, ts: number) => ({ role: "toolResult", toolCallId, toolName: "bash", content: [{ type: "text", text }], isError: false, timestamp: ts } as any);
+	const user = (text: string, ts: number) => ({ role: "user", content: [{ type: "text", text }], timestamp: ts } as any);
+	const fenced: any[] = dropUnpairedToolResults([call("call_f", 0), user("interrupt", 1), result("call_f", "late", 2)]) as any[];
+	assert.deepEqual(fenced.map((m) => m.role), ["assistant", "user"], "result arriving after an intervening user message dropped (pi-ai synthesizes at the boundary; keeping it would duplicate)");
+	const reused: any[] = dropUnpairedToolResults([call("call_r", 0), result("call_r", "one", 1), user("again", 2), call("call_r", 3), result("call_r", "two", 4)]) as any[];
+	assert.deepEqual(reused.filter((m) => m.role === "toolResult").map((m) => m.content[0].text), ["one", "two"], "same call id re-issued in a later turn pairs again");
+});
+
+test("OR2 hook wiring: a trailing orphan with no nudge parts still returns a replacement view", async () => {
+	// Regression for the length-aware `changed` check: dropping the LAST message changes no
+	// element identity by index, so without the length clause the hook returned undefined and
+	// the orphan reached the provider — exactly the brick shape.
+	const [reg] = billionContextHooks(() => undefined) as any[];
+	const beforeRequest = reg.handlers.beforeRequest;
+	const api: any = { conversationId: 1, entries: async () => ({ items: [], next: undefined }) };
+	const call = { role: "assistant", stopReason: "toolUse", content: [{ type: "toolCall", id: "call_h", name: "bash", arguments: {} }], timestamp: 0 } as any;
+	const orphan = { role: "toolResult", toolCallId: "call_gone", toolName: "bash", content: [{ type: "text", text: "lost" }], isError: false, timestamp: 1 } as any;
+	const replaced: any = await beforeRequest({ messages: [call, orphan] }, api, {});
+	assert.ok(replaced, "hook returns a replacement view even though no nudge/fold parts were added");
+	assert.deepEqual(replaced.messages.map((m: any) => m.role), ["assistant"], "trailing orphan removed from the request view");
 });
 
 test("P0b: the extension installs a standing billion-context section", async () => {

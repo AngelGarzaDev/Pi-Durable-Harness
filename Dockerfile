@@ -91,7 +91,8 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends unzip openjdk-17-jdk-headless \
 	&& rm -rf /var/lib/apt/lists/*
 # REA: global install (229 MB, --ignore-scripts: no native steps needed for the JS MCP server). As root, before USER.
-RUN npm install -g --ignore-scripts "rea-agents@${REA_VERSION}" && npm cache clean --force && test -f /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs && node /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs --version || true
+# Fail closed: no `|| true` — a failed REA install must fail the build (like the Android step), not ship a runner whose REA tool is broken.
+RUN npm install -g --ignore-scripts "rea-agents@${REA_VERSION}" && npm cache clean --force && test -f /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs && node /usr/local/lib/node_modules/rea-agents/scripts/rea.mjs --version
 # Android: adb-mcp binary (pinned + checksum-verified) and the Android SDK (cmdline-tools, platform-tools,
 # one build-tools + one platform; no emulator/system-images in v1 — build-only). SDK at /usr/lib/android-sdk so the
 # bwrap sandbox sees it read-only via SYSTEM_RO (/usr); adb is symlinked into /usr/bin so `doctor`/Gradle find it.
@@ -150,7 +151,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 	&& unzip -q /tmp/chrome.zip -d /tmp/chrome && cp -r /tmp/chrome/chrome-linux64/. /opt/chrome/ \
 	&& chmod 755 /opt/chrome/chrome \
 	&& rm -rf /tmp/ab.tgz /tmp/package /tmp/chrome.zip /tmp/chrome \
-	&& /opt/agent-browser/agent-browser --version && /opt/chrome/chrome --version
+	&& /opt/agent-browser/agent-browser --version && /opt/chrome/chrome --version \
+	&& apt-get remove -y curl unzip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 USER ${APP_UID}:${APP_GID}
 EXPOSE 7000
 CMD ["node", "--import", "tsx", "browser/server.ts"]

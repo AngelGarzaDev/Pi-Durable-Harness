@@ -30,6 +30,7 @@ export function enhanceCode(root) {
 		button.type = "button";
 		button.className = "copy";
 		button.textContent = "Copy";
+		let copyTimer;
 		button.onclick = async () => {
 			try {
 				await navigator.clipboard.writeText(pre.innerText);
@@ -37,7 +38,8 @@ export function enhanceCode(root) {
 			} catch {
 				button.textContent = "Copy failed";
 			}
-			setTimeout(() => (button.textContent = "Copy"), 1500);
+			clearTimeout(copyTimer);
+			copyTimer = setTimeout(() => (button.textContent = "Copy"), 1500);
 		};
 		wrap.append(button, pre);
 	}

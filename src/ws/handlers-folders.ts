@@ -132,7 +132,7 @@ export const handleWorkspaceConfig: WsHandler<"workspace.set-config"> = async (c
 };
 
 export const handleFolderDelete: WsHandler<"folder.delete"> = async (ctx, socket, msg) => {
-	// Deletes a workspace folder: files on the runner first, then chats hidden and settings dropped (src/folder-delete.ts).
+	// Deletes a workspace folder: files on the runner first, then chats hidden and settings dropped (src/folders/delete-plan.ts).
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	const problem = checkFolderName(folder);
 	if (problem) return sendResult(socket, false, { error: problem });
@@ -182,7 +182,7 @@ export const handleFolderDelete: WsHandler<"folder.delete"> = async (ctx, socket
 
 export const handleFolderRename: WsHandler<"folder.rename"> = async (ctx, socket, msg) => {
 	// Renames a workspace folder: the directory moves on the runner first, then every saved setting
-	// follows to the new name (src/folder-rename.ts). Chats keep ids, history and grants. No re-auth:
+	// follows to the new name (src/folders/rename-plan.ts). Chats keep ids, history and grants. No re-auth:
 	// unlike delete this is reversible by renaming back.
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	const newFolder = typeof msg.newFolder === "string" ? msg.newFolder.trim() : "";

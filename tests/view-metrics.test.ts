@@ -85,8 +85,17 @@ test("wiring: server times both view builds and records sent bytes in the send h
 	assert.equal(server.split("viewMetrics.recordBuild(").length - 1, 2, "recordBuild at both view-send sites");
 	// Arch C3b flip: the streaming fan-out records sent bytes once per update in the registry
 	// deliver adapter, in addition to the per-socket send helper used for the initial build.
-	assert.equal(server.split("viewMetrics.recordSent(").length - 1, 3, "recordSent in the send helper, the shared-watch fan-out and its full-fallback send (Arch E2)");
-	assert.ok(server.includes("Buffer.byteLength(text)"), "sent bytes are the byte length of the stringified text");
+	// Arch E-followup2 flip (same-strength): the fan-out recordSent calls moved with deliver into
+	// src/ws/view-fanout.ts; server.ts keeps the adapter forward plus the initial-build helper (2).
+	assert.equal(server.split("viewMetrics.recordSent(").length - 1, 2, "recordSent in the fanout adapter forward and the initial-build send helper (Arch E-followup2)");
+	const fanout = readFileSync(new URL("../src/ws/view-fanout.ts", import.meta.url), "utf8");
+	assert.equal(fanout.split("deps.recordSent?.(").length - 1, 2, "fan-out records sent bytes once per update plus once per full-fallback send (Arch E2, moved to the factory)");
+	// Arch E-followup2 reviewer LOW-2: the factory recordBuild call is pinned too, so deleting
+	// it cannot silently stop streaming-build metrics (the server count above is adapter + openChat).
+	assert.equal(fanout.split("deps.recordBuild?.(").length - 1, 1, "fan-out records each build once (Arch E-followup2)");
+	assert.ok(fanout.includes("Buffer.byteLength(text)"), "sent bytes are the byte length of the stringified text (factory deliver)");
+	assert.ok(fanout.includes("Buffer.byteLength(fullText)"), "full-fallback sent bytes are the byte length of the full text (factory deliver)");
+	assert.ok(server.includes("recordSent: (chatId, bytes, stringifyMs) => viewMetrics.recordSent(chatId, bytes, stringifyMs)"), "server forwards factory recordSent into viewMetrics");
 	assert.ok(server.includes("const text = JSON.stringify(payload);"), "the send helper stringifies once into a local");
 	assert.ok(server.includes("socket.send(text);"), "the send helper sends that local");
 });
@@ -103,10 +112,10 @@ test("wiring: server logs one view-metrics line per chat per minute, then resets
 
 test("wiring: browser render() call is untouched and timed under the pdw.debug toggle", () => {
 	// Arch E2 flip (same-strength): the pinned statement is now the renderViewEntries call over patch-store entries (renderViewEntries itself times render(entries, conversationId)).
-	assert.ok(app.includes("renderViewEntries(applied.entries, msg.conversationId);"), "the pinned render-via-helper statement is byte-identical");
-	assert.equal(app.split("render(entries, conversationId);").length - 1, 1, "renderViewEntries holds the single inner render call (Arch E2 strengthening)");
+	assert.ok(app.includes("renderViewEntries(applied.entries, msg.conversationId, applied.versions);"), "the pinned render-via-helper statement is byte-identical");
+	assert.equal(app.split("render(entries, conversationId, versions);").length - 1, 1, "renderViewEntries holds the single inner render call (Arch E2 strengthening)");
 	assert.ok(stateJs.includes("const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };"), "render aggregates in module vars (state.js)");
-	assert.ok(app.includes('localStorage.getItem("pdw.debug") === "1"'), "debug state is read from pdw.debug at startup");
+	assert.ok(app.includes('tryLocalGet("pdw.debug") === "1"'), "debug state is read from pdw.debug at startup");
 	assert.ok(app.includes('localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");'), "the toggle persists pdw.debug");
 	assert.ok(app.includes("render avg "), "the readout text reports the render average");
 });

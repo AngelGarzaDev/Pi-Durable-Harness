@@ -16,6 +16,7 @@ import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-orde
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
 import { wsUrl } from "./ws-url.js";
+import { tryLocalGet } from "./storage-parse.js";
 import { anchoredScrollTop, followAfterScroll, shouldLoadEarlier } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
@@ -1043,21 +1044,29 @@ function renderRun(items) {
 	return run;
 }
 
-function render(entries, conversationId) {
+function render(entries, conversationId, versions) {
 	const top = out.scrollTop;
 	if (conversationId !== undefined && conversationId !== null && conversationId !== appState.blockCacheConversationId) {
 		blockCache.clear();
 		appState.blockCacheConversationId = conversationId;
 	}
+	// Arch E-followup: patch-store versions align 1:1 with entries; when aligned, block
+	// signatures use id+version (entries are immutable, so a version pins the content)
+	// instead of JSON-stringifying the rendered content items on every render.
+	const useVersions = Array.isArray(versions) && versions.length === entries.length && versions.every((v) => Number.isInteger(v));
 	const ordered = [];
 	const usedKeys = new Set();
 	let pending = [];
+	let pendingVers = [];
 	const flushRun = () => {
 		if (!pending.length) return;
 		const flushing = pending;
+		const flushingVers = pendingVers;
 		pending = [];
+		pendingVers = [];
 		const key = `run:${flushing[0].key}`;
-		const run = blockCache.get(key, blockSignature(flushing), () => renderRun(flushing));
+		const sig = useVersions ? flushing.map((it, i) => `${it.key}@${flushingVers[i]}`).join(",") : blockSignature(flushing);
+		const run = blockCache.get(key, sig, () => renderRun(flushing));
 		if (run) {
 			ordered.push(run);
 			usedKeys.add(key);
@@ -1065,6 +1074,7 @@ function render(entries, conversationId) {
 	};
 	for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
 		const e = entries[entryIndex];
+		const ver = useVersions ? versions[entryIndex] : undefined;
 		const list = items(e);
 		if (list.length === 0) continue;
 		// First pass over the entry's items: buffer its tool items into the pending run and collect
@@ -1078,6 +1088,7 @@ function render(entries, conversationId) {
 		for (const it of list) {
 			if (it.key) {
 				pending.push(it);
+				pendingVers.push(ver);
 				entryToolCount += 1;
 				continue;
 			}
@@ -1094,7 +1105,7 @@ function render(entries, conversationId) {
 		const showActions = Boolean((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length);
 		// Read aloud buttons are built for every assistant item; html.tts-on only shows or hides
 		// them in CSS (app.css), so a cached box stays valid when that class toggles.
-		const box = blockCache.get(entryKey, blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
+		const box = blockCache.get(entryKey, useVersions ? blockSignature({ id: e.id ?? null, ver, kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key) }) : blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
 			// One box per entry, so the branch button can sit under the whole entry and show on hover.
 			const box = document.createElement("div");
 			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
@@ -1181,7 +1192,7 @@ function setChatWidth(px, save) {
 	}
 	return w;
 }
-setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
+setChatWidth(parseChatWidth(tryLocalGet(CHAT_WIDTH_KEY)), false);
 // Chats rail (Phase 5): collapse the chats bar to a 56px initials rail. The 56px width bypasses
 // clampChatWidth (setChatWidth) and is written only as the inline style + splitter aria value, so the
 // saved expanded width in localStorage (CHAT_WIDTH_KEY, "chatsWidth") is never overwritten by railing;
@@ -1196,7 +1207,7 @@ function applyRail(on, save) {
 		chatsEl.style.width = RAIL_WIDTH + "px";
 		splitEl.setAttribute("aria-valuenow", String(RAIL_WIDTH));
 	} else {
-		setChatWidth(parseChatWidth(localStorage.getItem(CHAT_WIDTH_KEY)), false);
+		setChatWidth(parseChatWidth(tryLocalGet(CHAT_WIDTH_KEY)), false);
 	}
 	if (save !== false) {
 		try { localStorage.setItem(RAIL_KEY, on ? "1" : "0"); } catch { /* storage may be blocked; the rail still applies this session */ }
@@ -1251,7 +1262,7 @@ splitEl.addEventListener("keydown", (e) => {
 // UNREAD1 (browser-local): chats whose run finished while another chat was open get a solid dot
 // next to their name until opened. Persisted in this browser only; the working map stays server-pure.
 try {
-	const savedUnread = JSON.parse(localStorage.getItem(unreadKey) ?? "{}");
+	const savedUnread = JSON.parse(tryLocalGet(unreadKey) ?? "{}");
 	if (savedUnread && typeof savedUnread === "object" && !Array.isArray(savedUnread)) appState.unreadById = savedUnread;
 } catch { appState.unreadById = {}; }
 function saveUnread() { try { localStorage.setItem(unreadKey, JSON.stringify(appState.unreadById)); } catch { /* storage may be blocked; the dot still shows this session */ } }
@@ -1809,7 +1820,7 @@ function updateDebugMetricsReadout() {
 	debugMetricsOut.textContent = "render avg " + avg.toFixed(1) + "ms max " + renderMetrics.max.toFixed(1) + "ms n=" + renderMetrics.count + " entries=" + renderMetrics.lastEntries;
 }
 if (debugMetricsBox) {
-	appState.debugMetricsOn = localStorage.getItem("pdw.debug") === "1";
+	appState.debugMetricsOn = tryLocalGet("pdw.debug") === "1";
 	debugMetricsBox.checked = appState.debugMetricsOn;
 	debugMetricsBox.onchange = () => {
 		appState.debugMetricsOn = debugMetricsBox.checked;
@@ -1836,12 +1847,12 @@ function onViewMessage(msg) {
 	// window's `before` cursor (entry just before the window, absent only at the
 	// transcript start) says whether earlier pages remain to fetch.
 	appState.hasEarlier = msg.view?.before !== undefined && msg.view?.before !== null;
-	renderViewEntries(applied.entries, msg.conversationId);
+	renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
 }
-function renderViewEntries(entries, conversationId) {
+function renderViewEntries(entries, conversationId, versions) {
 	const renderStartedAt = performance.now();
-	render(entries, conversationId);
+	render(entries, conversationId, versions);
 	const renderMs = performance.now() - renderStartedAt;
 	renderMetrics.count += 1;
 	renderMetrics.sum += renderMs;
@@ -1916,7 +1927,7 @@ function onViewPatchMessage(msg) {
 	// held-earlier segment, so earlier entries exist above the window again
 	// even if the last full view started at the transcript beginning.
 	if (Array.isArray(msg.droppedIds) && msg.droppedIds.length) appState.hasEarlier = true;
-	if (applied.changed) renderViewEntries(applied.entries, msg.conversationId);
+	if (applied.changed) renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
 }
 // PLAN LE2: one backward page (ascending) prepended to the held segment. The
@@ -2313,7 +2324,7 @@ input.onkeydown = (e) => {
 const send = (whenBusy) => {
 	const text = input.value.trim();
 	if (!text) return;
-	sendMsg({ type: "chat.submit", content: text, whenBusy });
+	if (!sendMsg({ type: "chat.submit", content: text, whenBusy })) return; // socket not open: keep the typed text instead of losing it
 	input.value = "";
 	growInput();
 	appState.follow = true; // sending is a clear sign the person wants to see the answer
@@ -2540,7 +2551,7 @@ function armGestureResumeListeners() {
 armGestureResumeListeners();
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
-notifyBox.checked = localStorage.getItem("pdw.notify") === "1";
+notifyBox.checked = tryLocalGet("pdw.notify") === "1";
 notifyBox.onchange = () => {
 	localStorage.setItem("pdw.notify", notifyBox.checked ? "1" : "0");
 	if (!notifyBox.checked) return;
@@ -2850,6 +2861,7 @@ function copyButton(text) {
 	b.className = "copybtn";
 	b.textContent = "Copy";
 	b.title = "Copy this reply as markdown";
+	let copyTimer;
 	b.onclick = async () => {
 		try {
 			await navigator.clipboard.writeText(text);
@@ -2857,7 +2869,8 @@ function copyButton(text) {
 		} catch {
 			b.textContent = "Copy failed";
 		}
-		setTimeout(() => (b.textContent = "Copy"), 1500);
+		clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => (b.textContent = "Copy"), 1500);
 	};
 	return b;
 }

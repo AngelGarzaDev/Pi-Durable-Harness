@@ -1,9 +1,10 @@
 # Bug: background-chat question shows blinking dot but no browser notification (closed — live-verified after QN6)
 
-- **Repository:** https://github.com/AngelGarzaDev/Pi-Durable-Harness.git
-- **Reported:** 2026-12-10, by the user during a live retest of QN4 (agent_c).
-- **Status:** CLOSED (2026-12-10). Live retest after the QN6 deploy passed: agent counted 1–5, user switched chats, agent parked an `ask_user` question in the background chat, and a browser notification arrived (recorded in PR #182, merge `b36e981`). The blinking-dot half was already live-verified; the browser-notification half is now live-verified too. QN7 (PR #183, `2070918`) additionally surfaces the last two silent pre-construction gates (Notification API unavailable on the origin; newly appeared item already in the session dedupe set) as deduped status lines, as follow-on diagnostics.
-- **Area:** `public/app.js` (`fireNotifications`, `noteAttentionMap`, Allow bar), `public/notify-view.js` (notification rules), `public/index.html` (Settings controls), server attention map from `src/working-watch.ts` / `src/server.ts` (believed healthy — see Evidence).
+- **Status:** closed — 2026-12-10, live-verified after the QN6 deploy: agent counted 1–5, user switched chats, agent parked an `ask_user` question in the background chat, and a browser notification arrived. Follow-on diagnostics in QN7 (PR #183, `2070918`): the last two silent pre-construction gates surface as deduped status lines; a live recheck of those status lines still needs an owner redeploy from `main` (a diagnostics follow-up, not a reopening of this bug — see Resolution)
+- **Reported:** 2026-12-10 by the user during a live retest of QN4 (agent_c)
+- **Severity:** not recorded in the original report
+- **Area:** `public/app.js` (`fireNotifications`, `noteAttentionMap`, Allow bar), `public/notify-view.js` (notification rules), `public/index.html` (Settings controls), server attention map from `src/working-watch.ts` / `src/server.ts` (believed healthy — see Evidence)
+- **Fixed in:** QN6, live-verified in PR #182 (merge `b36e981`) — the blinking-dot half was already live-verified; the browser-notification half is now live-verified too
 
 ## Summary
 

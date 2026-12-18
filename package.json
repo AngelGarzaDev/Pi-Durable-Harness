@@ -1,6 +1,6 @@
 {
   "name": "pi-durable-web",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Single-user browser chat for Claude, built on Pi Durable, with a sandboxed tool runner",
   "license": "AGPL-3.0-or-later",
   "private": true,
