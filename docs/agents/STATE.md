@@ -1,5 +1,15 @@
 # STATE
 
+## agent_b (2026-12-18) — ORPHAN TOOL RESULT after context 100% [~] agent/b-orphan-tool-result
+
+- Task: user report — previous conversation stopped at 100% context; on "continue" it returned `meta API error (400): No function call found for function call output with call_id 'call_01a2888a791870e1a6d872a3e9c8203c'`. Claimed as new PLAN item (OR1-OR3) at top of PLAN.md.
+- Next step: OR2 fix (pairing sanitizer at end of billion-context beforeRequest) + regression tests, then independent review (OR3). OR1 trace done: R2/R3 returned (see NOTES 2026-12-18 agent_b); R1 unanswered turn_limit — lead traced folds.ts planFold directly. Both pi-ai orphan mechanisms reproduced locally (error-assistant skip; cross-model bare-id mismatch naming the exact reported call_id).
+- In flight: none (reviewer returned safe-with-nits; M1/M2/M3 + lows fixed and retested 81/81 targeted). Next: full local suite, commit OR2, update origin/main, PR, merge.
+- OR2 implementation done (uncommitted): dropUnpairedToolResults last in billion beforeRequest + length-aware change detection; 3 new tests; targeted BC suites 78/78 pass; local typecheck tsgo panics without /proc (known container env issue — CI/hotpc authoritative).
+- How to run/test: repo is nested at Pi-Durable-Harness/ under /workspace/durable-web-b (bare workspace root is NOT a git repo); `cd Pi-Durable-Harness && npm run typecheck` and `node --import tsx --test tests/<file>.test.ts` (see WORKFLOW/STATE below).
+- Known failures: none yet on this branch (based on origin/main 1bbc655).
+- Needs the user: nothing. Prod 8787/8790 untouched; the dead previous chat's live data is not inspected or modified.
+
 ## agent_a (2026-12-17) — Whole-codebase bug hunt CLOSED (PR #481 merged, merge 1af7daf)
 
 - Task done: whole-codebase bug hunt (BH1-BH5) documented in docs/bugs/*.md and fixed; branch agent/a-bug-hunt-2026-12-17 merged to main via PR #481 (merge commit 1af7dafe75a9d74859cec6954de970e2f7b1db7e). PLAN item ticked in this closeout PR (agent/a-bug-hunt-closeout).
