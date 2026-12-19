@@ -9,7 +9,9 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — Workflow cleanup WF claimed; WF-1 in progress, WF-2..WF-5 HOLDING on open PRs #508 + #486
+## agent_a (2026-12-19) — Workflow cleanup WF CLOSED (PR #510 merged, merge 21e0db4); closeout this PR
+
+- POST-MERGE INSTRUCTION (WF acceptance): every agent must rebase and re-read docs/agents/WORKFLOW.md (rule 3 changed: claim by CLAIMS.md on agent/claims when enabled, PR-claim fallback active) and docs/agents/RULES.md before its next claim.
 
 - Task: owner card `Workflow cleanup: smaller agent files, visible claims (owner 2026-12-18)` in PLAN.md, claimed `[~] agent_a agent/a-workflow-cleanup`. One PR, one commit per step WF-1..WF-5 in order; merge to main only once complete.
 - Progress: WF-1 DONE (commit 91e3649 on origin/main b8f6fa4 after #508 merged; RULES.md + WORKFLOW.md pointer; pushed via github_push — /tmp askpass script gone, see NOTES WF-2 entry). WF-2 DONE in this commit (all 16 series [~] lines -> [x] with PR+full merge SHA; 5 prose tokens dispositioned in NOTES; PR8-proper formatter half + PR #486 false tick split out as unchecked found-while-working PLAN items).
