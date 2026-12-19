@@ -140,9 +140,10 @@ export function createVoiceSocket(deps) {
 	// S1b (D1): streamed replies have no currentTurnId of their own (binary frames only
 	// advance latestTurn), so reply.text-played carries the frame turn explicitly. Sent
 	// once per streamed turn by the player at first played sample; counts stay page-local.
-	function sendPlaybackPaused(turnId) {
+	function sendPlaybackPaused(turnId, playedSamples) {
 		if (typeof turnId !== "number") return false;
-		return sendJson({ type: "playback.paused", turnId, chatId: getChatId() });
+		const extra = typeof playedSamples === "number" && Number.isFinite(playedSamples) && playedSamples >= 0 ? { playedSamples: Math.floor(playedSamples) } : {};
+		return sendJson({ type: "playback.paused", turnId, chatId: getChatId(), ...extra });
 	}
 
 	function sendPlaybackResumed(turnId) {

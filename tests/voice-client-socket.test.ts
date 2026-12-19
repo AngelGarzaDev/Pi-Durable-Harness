@@ -278,6 +278,10 @@ test("voice-client-socket B1: playback.paused/resumed carry the explicit turn an
 	h.sock.sendStt("QUJD", "audio/wav"); // turn 1; socket open
 	assert.equal(h.sock.sendPlaybackPaused(11), true);
 	assert.deepEqual(h.ws.sent[h.ws.sent.length - 1], { type: "playback.paused", turnId: 11, chatId: 7 });
+	assert.equal(h.sock.sendPlaybackPaused(11, 4800.9), true);
+	assert.deepEqual(h.ws.sent[h.ws.sent.length - 1], { type: "playback.paused", turnId: 11, chatId: 7, playedSamples: 4800 }, "B2: a finite played count rides along, floored");
+	assert.equal(h.sock.sendPlaybackPaused(11, -5), true);
+	assert.deepEqual(h.ws.sent[h.ws.sent.length - 1], { type: "playback.paused", turnId: 11, chatId: 7 }, "B2: a negative count is omitted, never sent");
 	assert.equal(h.sock.sendPlaybackResumed(11), true);
 	assert.deepEqual(h.ws.sent[h.ws.sent.length - 1], { type: "playback.resumed", turnId: 11, chatId: 7 });
 	const n = h.ws.sent.length;

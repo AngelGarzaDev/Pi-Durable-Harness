@@ -11,6 +11,15 @@ test("TURN_* defaults: service off, fallback silence 3000ms", () => {
 	assert.equal(config.turnFallbackSilenceMs, 3000);
 });
 
+test("B2: VOICE_INTERRUPT_MODE defaults to stop; only the exact steer token selects steer", () => {
+	assert.equal(loadConfig({}).voiceInterruptMode, "stop");
+	assert.equal(loadConfig({ VOICE_INTERRUPT_MODE: "steer" }).voiceInterruptMode, "steer");
+	assert.equal(loadConfig({ VOICE_INTERRUPT_MODE: " steer " }).voiceInterruptMode, "steer");
+	for (const bad of ["", "stop", "STEER", "steerNow", "1"]) {
+		assert.equal(loadConfig({ VOICE_INTERRUPT_MODE: bad }).voiceInterruptMode, "stop", "value: " + JSON.stringify(bad));
+	}
+});
+
 test("TURN_SERVICE_URL is taken trimmed like the AUDIO_* URLs", () => {
 	const config = loadConfig({ TURN_SERVICE_URL: "  http://turn:8000  " });
 	assert.equal(config.turnServiceUrl, "http://turn:8000");

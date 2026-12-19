@@ -69,7 +69,7 @@ import type { ClientMessage } from "../shared/protocol.js";
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 import { dispatchWsMessage, publicError } from "./ws/router.js";
 import { attachVoiceSocket, buildVoiceBinaryFrame } from "./ws/voice-socket.js";
-import { VoiceSpeaker, conversationReplySource } from "./voice/speaker.js";
+import { VoiceSpeaker, conversationReplySource, type AudioTimelineEntry } from "./voice/speaker.js";
 import { makeSpokenSubmitter } from "./ws/handlers-chat.js";
 import type { WsSession } from "./ws/session.js";
 
@@ -990,6 +990,11 @@ const voiceWss = new WebSocketServer({
 	maxPayload: MAX_WS_MESSAGE,
 	verifyClient: verifyWsClient,
 });
+// B2: per-chat reply audio timelines (latest streamed reply per chat), read by
+// the voice session when a barge-in confirms so the heard-text note can be built.
+const replyTimelines = new Map<string, AudioTimelineEntry[]>();
+const getReplyTimeline = (chatId: string | number | null): AudioTimelineEntry[] | undefined =>
+	chatId === null ? undefined : replyTimelines.get(String(chatId));
 attachVoiceSocket(voiceWss, {
 	getVoiceClient: () => ctx.voice,
 	getTurnClient: () => ctx.turn,
@@ -1001,11 +1006,25 @@ attachVoiceSocket(voiceWss, {
 		chatList: () => chatList(),
 		conversation: (chatId) => ctx.harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined),
 	}),
+	// B2: the interrupted reply's audio timeline, registered per chat when a
+	// streamed reply finishes/aborts so the barge-in heard-text note can read it.
+	getReplyTimeline,
+	interruptMode: ctx.config.voiceInterruptMode,
+	stopRun: async (chatId) => {
+		if (typeof chatId !== "number" && typeof chatId !== "string") return;
+		// No catch: a failed lookup rejects to the voice session, which logs it —
+		// a silently swallowed failure would leave the run alive after a confirm.
+		const conv = await harness.conversation(chatId as unknown as ConversationId, context);
+		if (conv === undefined) return;
+		explicitStops.set(conv.id);
+		await conv.abort(context);
+	},
 	// S1a: stream the spoken reply live from the chat's run (see voice/speaker.ts).
 	// The saved reply entry is authoritative at the end (finalText); a chat that
 	// cannot be opened simply never starts (the client keeps its other paths).
 	startReply: async ({ turnId, chatId, signal, send, sendAudio }) => {
 		if (typeof chatId !== "number" && typeof chatId !== "string") return;
+		replyTimelines.delete(String(chatId)); // B2: a new reply attempt invalidates any stale timeline
 		let conv = watchConversations.get(String(chatId));
 		conv ??= await harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined);
 		if (conv === undefined) return;
@@ -1025,7 +1044,7 @@ attachVoiceSocket(voiceWss, {
 				};
 			},
 		}, { signal });
-		await speaker.speakTurn({
+		const speakPromise = speaker.speakTurn({
 			turnId, chatId, signal,
 			snapshots: source.snapshots,
 			finalText: async () => {
@@ -1034,6 +1053,10 @@ attachVoiceSocket(voiceWss, {
 			},
 			toolRunningSince: source.toolRunningSince,
 		});
+		// Register the LIVE timeline array now (speakTurn assigns it synchronously):
+		// a barge-in confirm reads it mid-reply, long before speakTurn returns.
+		replyTimelines.set(String(chatId), speaker.timeline);
+		await speakPromise;
 	},
 	publicError,
 	pingMs: WS_PING_MS,
