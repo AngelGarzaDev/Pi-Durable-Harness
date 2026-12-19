@@ -153,6 +153,9 @@ export class InterruptController {
 	// playback.paused for the old reply turn opens the decision window. One
 	// window at a time: a second begin while undecided/settled is ignored.
 	begin(oldTurnId: number, chatId: VoiceChatId, playedSamples?: number): boolean {
+		// A settled window that was never adopted (timed out / resumed before any
+		// barge turn arrived) is a leftover, not a live window: reset and reopen.
+		if (this.#phase !== "idle" && this.#phase !== "pending" && this.#bargeTurnId === undefined) this.#reset();
 		if (this.#phase !== "idle") return false;
 		this.#phase = "pending";
 		this.#oldTurnId = oldTurnId;
@@ -223,10 +226,10 @@ export class InterruptController {
 		return true;
 	}
 
-	// A newer non-barge turn superseded the tentative turn while undecided:
-	// drop the window without a decision (the client has moved on).
+	// A newer non-barge turn superseded the tentative turn: drop the window
+	// without a decision (the client has moved on), settled or not.
 	discardPending(): void {
-		if (this.#phase !== "pending") return;
+		if (this.#phase === "idle") return;
 		this.#reset();
 	}
 

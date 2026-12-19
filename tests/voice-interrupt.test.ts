@@ -190,3 +190,21 @@ test("interrupt heard-text: fully played phrases plus the cut phrase share at fu
 	assert.equal(heardNote(TIMELINE, 1500), `[You were cut off after: "one two three four five six"]`);
 	assert.equal(heardNote(TIMELINE, 0), "");
 });
+
+test("interrupt: a settled pre-adoption window (timeout or resumed) never blocks later windows", () => {
+	const h = makeEngine();
+	h.engine.begin(3, 42);
+	h.fireTimers(); // timeout cancel before any barge turn adopted
+	assert.equal(h.engine.phase, "cancelled");
+	assert.equal(h.engine.begin(9, 42), true, "the leftover settled window resets on the next begin");
+	h.engine.adoptTurn(10);
+	h.engine.notePartial("two real words", SEC / 2);
+	assert.deepEqual(h.decisions.map((d) => d.decision), ["cancel", "confirm"]);
+
+	const h2 = makeEngine();
+	h2.engine.begin(3, 42);
+	h2.engine.noteResumed(3); // settled before adoption
+	h2.engine.discardPending();
+	assert.equal(h2.engine.phase, "idle", "discardPending resets a settled window too");
+	assert.equal(h2.engine.begin(9, 42), true);
+});

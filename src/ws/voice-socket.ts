@@ -148,6 +148,10 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	};
 	const abortBoth = (): void => { abortStt(); abortTts(); abortReply(); };
 
+	// A heard-note whose barge turn closed without submitting (empty final):
+	// retained here until the next spoken submit consumes it as its prefix.
+	let retainedHeardNote = "";
+
 	// B2: the decision window opens on playback.paused (old reply turn) and the
 	// barge turn adopts on the first newer turn. While undecided, superseding
 	// must not abort the reply in flight (a cancel resumes its playback); on
@@ -164,13 +168,15 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 				onConfirm: (info) => {
 					abortReply();
 					abortTts();
+					const note = heardNote(deps.getReplyTimeline?.(info.chatId), info.playedSamples);
+					if (note) retainedHeardNote = note; // survives an empty barge close: prefixes the NEXT spoken submit
 					if (deps.interruptMode !== "steer" && deps.stopRun !== undefined) {
 						const stopRun = deps.stopRun;
 						void Promise.resolve()
 							.then(() => stopRun(info.chatId))
 							.catch((error: unknown) => log(`voice interrupt stopRun failed turn=${info.oldTurnId}: ${deps.publicError(error)}`));
 					}
-					return heardNote(deps.getReplyTimeline?.(info.chatId), info.playedSamples);
+					return note;
 				},
 			})
 			: undefined;
@@ -178,8 +184,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	const supersedeAbort = (incomingTurnId: number): void => {
 		if (interrupt?.isAwaitingAdoption(incomingTurnId)) {
 			interrupt.adoptTurn(incomingTurnId);
-			abortStt();
-			abortTts(); // B2: the reply in flight survives until the barge decision
+			abortStt(); // B2: TTS/reply in flight survive until the decision (confirm aborts both)
 			return;
 		}
 		if (interrupt !== undefined) {
@@ -255,12 +260,13 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 					bargeDecision = interrupt.noteClose(text, bufferedBytes);
 					if (bargeDecision === "confirm" && interrupt.heardNote !== "") submitText = `${interrupt.heardNote}\n${text}`;
 				}
+				if (submitText === text && retainedHeardNote !== "" && text.trim() !== "") submitText = `${retainedHeardNote}\n${text}`; // a retained note prefixes the next spoken submit
 				deps.send({ type: "transcript.final", turnId, chatId, text });
 				deps.send({ type: "turn.closed", turnId, chatId });
 				const rec = timing.take(turnId);
 				if (rec !== undefined) log(timing.formatLine(rec));
 				if (chatId !== null && text.trim() !== "" && deps.submitSpoken !== undefined && bargeDecision !== "cancel") {
-					try { await deps.submitSpoken(chatId, submitText); } catch (error) {
+					try { await deps.submitSpoken(chatId, submitText); retainedHeardNote = ""; } catch (error) {
 						log(`voice submitSpoken failed turn=${turnId}: ${deps.publicError(error)}`);
 					}
 				}
@@ -447,6 +453,15 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 		if (turnId === undefined || chatId === undefined) {
 			if (isSpeech) sendError("Bad voice message.", { ...(requestId !== undefined ? { requestId } : {}) });
 			return;
+		}
+		// B2: playback.resumed names the OLD turn, which fresh() would drop as stale
+		// once the barge turn is latest — settle the pending window before the gate.
+		if (msg.type === "playback.resumed") {
+			const pendingInfo = interrupt?.phase === "pending" ? interrupt.info : undefined;
+			if (pendingInfo?.oldTurnId === turnId && pendingInfo?.chatId === chatId) {
+				interrupt?.noteResumed(turnId);
+				return;
+			}
 		}
 		// turn.closed must not begin a fresh timing record: take() would then return the
 		// empty record and log a second line for a repeated close.

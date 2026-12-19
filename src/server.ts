@@ -1012,7 +1012,9 @@ attachVoiceSocket(voiceWss, {
 	interruptMode: ctx.config.voiceInterruptMode,
 	stopRun: async (chatId) => {
 		if (typeof chatId !== "number" && typeof chatId !== "string") return;
-		const conv = await harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined);
+		// No catch: a failed lookup rejects to the voice session, which logs it —
+		// a silently swallowed failure would leave the run alive after a confirm.
+		const conv = await harness.conversation(chatId as unknown as ConversationId, context);
 		if (conv === undefined) return;
 		explicitStops.set(conv.id);
 		await conv.abort(context);
@@ -1022,6 +1024,7 @@ attachVoiceSocket(voiceWss, {
 	// cannot be opened simply never starts (the client keeps its other paths).
 	startReply: async ({ turnId, chatId, signal, send, sendAudio }) => {
 		if (typeof chatId !== "number" && typeof chatId !== "string") return;
+		replyTimelines.delete(String(chatId)); // B2: a new reply attempt invalidates any stale timeline
 		let conv = watchConversations.get(String(chatId));
 		conv ??= await harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined);
 		if (conv === undefined) return;
