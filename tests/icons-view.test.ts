@@ -12,10 +12,12 @@ const appJs = read("public/app.js");
 const server = read("src/server.ts");
 const iconsSrc = read("public/views/icons-view.js");
 
-// 2026-12-18 flip: gear/plus/pin entries removed with their folder-row buttons
-// (settings/new-chat/pin-unpin are Folder actions menu text items now).
-test("ICONS has exactly the close/more keys", () => {
-	assert.deepEqual(Object.keys(ICONS).sort(), ["close", "more"]);
+// 2026-12-18 flip: gear/plus/pin entries removed with their folder-row buttons.
+// 2026-12-19 flip back for plus only: New chat moved out of the Folder actions menu
+// to a plus icon in the folder row, so the plus entry is restored; gear/pin stay gone
+// (settings/pin-unpin are Folder actions menu text items).
+test("ICONS has exactly the close/more/plus keys", () => {
+	assert.deepEqual(Object.keys(ICONS).sort(), ["close", "more", "plus"]);
 });
 
 test("ICONS is deeply frozen", () => {
@@ -24,16 +26,23 @@ test("ICONS is deeply frozen", () => {
 	assert.ok(Object.isFrozen(ICONS.more.paths), "an entry paths array is frozen");
 	assert.ok(Object.isFrozen(ICONS.more.circles), "an entry circles array is frozen");
 	assert.ok(Object.isFrozen(ICONS.more.circles[0]), "a circle object is frozen");
+	// Restored plus entry (2026-12-19) is frozen too (reviewer note: previously only `more` was sampled).
+	assert.ok(Object.isFrozen(ICONS.plus), "the plus entry is frozen");
+	assert.ok(Object.isFrozen(ICONS.plus.paths), "the plus paths array is frozen");
+	assert.ok(Object.isFrozen(ICONS.plus.circles), "the plus circles array is frozen");
 });
 
-test("the removed gear/plus/pin glyphs are gone from icons-view.js and app.js", () => {
-	assert.doesNotMatch(iconsSrc, /\bgear:|\bplus:|\bpin:/);
+test("the removed gear/pin glyphs are gone; plus is restored for the folder-row New chat button (2026-12-19)", () => {
+	assert.doesNotMatch(iconsSrc, /\bgear:|\bpin:/);
 	assert.ok(!appJs.includes('iconSvg("gear")'), "no gear glyph button remains");
-	assert.ok(!appJs.includes('iconSvg("plus")'), "no plus glyph button remains");
+	assert.ok(appJs.includes('iconSvg("plus")'), "the folder-row New chat button uses the restored plus glyph");
 	assert.ok(!appJs.includes('iconSvg("pin")'), "no pin glyph button remains");
 });
 
-test("more and close entries are exact", () => {
+test("plus, more and close entries are exact", () => {
+	assert.deepEqual(ICONS.plus.paths, ["M12 5v14M5 12h14"], "plus path exact (restored 2026-12-19)");
+	assert.deepEqual(ICONS.plus.circles, [], "plus has no circles");
+	assert.equal(ICONS.plus.filled, false, "plus is stroked");
 	assert.deepEqual(ICONS.more.paths, [], "more has no paths");
 	assert.equal(ICONS.more.circles.length, 3, "more has exactly 3 circles");
 	assert.deepEqual(
@@ -49,7 +58,7 @@ test("more and close entries are exact", () => {
 	assert.deepEqual(ICONS.close.paths, ["M6 6l12 12M18 6L6 18"], "close path exact");
 	assert.deepEqual(ICONS.close.circles, [], "close has no circles");
 	assert.equal(ICONS.close.filled, false, "close is stroked");
-	// pin entry removed 2026-12-18 (see keys test).
+	// gear/pin entries removed 2026-12-18 (see keys test); plus restored 2026-12-19 above.
 });
 
 test("icons-view.js is a pure module: no DOM access", () => {
@@ -67,7 +76,7 @@ test("app.js imports ICONS, defines iconSvg and swaps every remaining glyph butt
 	assert.ok(appJs.includes('from "./views/icons-view.js"'), "app.js imports from icons-view.js");
 	assert.ok(appJs.includes("ICONS"), "app.js imports ICONS");
 	assert.ok(appJs.includes("function iconSvg(name)"), "app.js defines iconSvg(name)");
-	for (const name of ["more", "close"]) {
+	for (const name of ["more", "close", "plus"]) {
 		assert.ok(appJs.includes(`iconSvg("${name}")`), `app.js appends iconSvg("${name}")`);
 	}
 	assert.ok(!appJs.includes('railBtn.textContent = on ? "»" : "«"'), "the railBtn textContent glyph swap is gone");

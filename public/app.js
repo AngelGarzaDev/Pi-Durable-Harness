@@ -1557,12 +1557,21 @@ function renderChats(chats, granted, pinned) {
 					localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
 					renderChats();
 				};
-				// No gear/+ row buttons (removed 2026-12-18 at the user's request): their actions
-				// (Folder settings, New chat) live in the Folder actions menu below.
-				// Pin/Unpin used to be a row button here (restored 2026-12-11); it moved into the
-				// Folder actions menu below on 2026-12-18 at the user's request.
-				// Folder actions menu (Card 4C; row gear/+/pin buttons removed 2026-12-18): settings,
-				// new chat and pin/unpin, plus the rename/delete prompts from the Folders panel.
+				// New chat is a plus row button again (restored 2026-12-19 at the user's request,
+				// out of the Folder actions menu). It is always visible beside the Folder actions
+				// button (shared .folder-plus sizing), not hover-hidden like the pre-2026-12-18 row
+				// icons. There is no gear row button (removed 2026-12-18): Folder settings lives in
+				// the menu. Pin/Unpin used to be a row button here (restored 2026-12-11); it moved
+				// into the Folder actions menu below on 2026-12-18 at the user's request.
+				const plus = document.createElement("button");
+				plus.type = "button";
+				plus.className = "folder-plus";
+				plus.append(iconSvg("plus"));
+				plus.title = "New chat in /workspace/" + group.folder;
+				plus.setAttribute("aria-label", "New chat in " + group.folder);
+				plus.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); };
+				// Folder actions menu (Card 4C; row gear/pin buttons removed 2026-12-18): settings
+				// and pin/unpin, plus the rename/delete prompts from the Folders panel.
 				const moreWrap = document.createElement("span");
 				moreWrap.className = "folder-morewrap";
 				const more = document.createElement("button");
@@ -1610,7 +1619,6 @@ function renderChats(chats, granted, pinned) {
 					return item;
 				};
 				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
-				folderMenuItem("New chat", () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); });
 				// Pin/Unpin (moved off the row 2026-12-18; the pin button was restored 2026-12-11 and
 				// the up/down arrows removed 2026-12-12 at the user's request - dragging reorders the
 				// pinned list, and the server still accepts the old move message for old pages).
@@ -1628,7 +1636,7 @@ function renderChats(chats, granted, pinned) {
 					sendMsg({ type: "folder.delete", folder: group.folder });
 				});
 				moreWrap.append(more, folderMenu);
-				row.append(h, moreWrap);
+				row.append(h, plus, moreWrap);
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 				row.draggable = true;
 				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or pin it to the top from Folder actions";
