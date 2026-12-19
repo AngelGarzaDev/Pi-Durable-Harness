@@ -3,8 +3,9 @@
 // (interrupt.confirm/cancel, B2) or the 2s local timeout settles it: confirm
 // clears the buffered reply, cancel/timeout resume from the paused point.
 // Frozen protocol (D-B1-1/D-B1-2 in NOTES): playback.paused/resumed are
-// client->server {turnId,chatId} with the OLD reply turnId; the played-sample
-// count stays page-local. Trigger, timers and player/socket/capture calls are
+// client->server {turnId,chatId} with the OLD reply turnId (B2 amendment:
+// playback.paused also carries the page-local played-sample count at pause
+// time for server heard-text). Trigger, timers and player/socket/capture calls are
 // injected deps so the state machine unit-tests with fakes.
 
 export function createBargeIn(deps) {
@@ -51,7 +52,7 @@ export function createBargeIn(deps) {
 		pausedTurnId = typeof counted.turnId === "number" ? counted.turnId : null;
 		playedCount = typeof counted.played === "number" ? counted.played : 0;
 		mode = "paused";
-		if (pausedTurnId !== null) sendPlaybackPaused?.(pausedTurnId); // before beginBargeTurn: old turnId must still be fresh server-side
+		if (pausedTurnId !== null) sendPlaybackPaused?.(pausedTurnId, playedCount); // before beginBargeTurn: old turnId must still be fresh server-side; B2: played count rides along for heard-text
 		beginBargeTurn?.(); // new turn: mic frames stream while the decision is pending
 		disarm();
 		timer = setTimeoutFn(onTimeout, TIMEOUT_MS);

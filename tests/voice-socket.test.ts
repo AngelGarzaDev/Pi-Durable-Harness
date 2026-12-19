@@ -731,3 +731,159 @@ test("voice-socket S1a attach: server-style deps (startReply, no sendAudio) stil
 	assert.equal(parseVoiceBinaryFrame(frames[0])?.turnId, 4);
 	handlers.get("close")?.();
 });
+
+// --- B2: server barge-in decision wiring (playback.paused -> confirm/cancel) ---
+
+const BARGE_TIMELINE = [
+	{ text: "one two three four", startSample: 0, endSample: 1000 },
+	{ text: "five six seven eight", startSample: 1000, endSample: 2000 },
+];
+
+function makeBargeSession(opts: { transcript: string; mode?: "stop" | "steer"; playedSamples?: number; timeoutMs?: number } = { transcript: "stop that" }) {
+	const sent: Sent[] = [];
+	const logs: string[] = [];
+	const submitted: Array<[unknown, string]> = [];
+	const stopped: unknown[] = [];
+	const replySignals: AbortSignal[] = [];
+	const client: VoiceClientLike = {
+		transcribe: async () => opts.transcript,
+		speak: async () => Buffer.alloc(0),
+	};
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		log: (line) => logs.push(line),
+		getTurnClient: () => ({ check: async () => ({ done: true }) }),
+		turnFallbackSilenceMs: 40,
+		submitSpoken: (chatId, text) => {
+			submitted.push([chatId, text]);
+		},
+		sendAudio: () => {},
+		startReply: (req) => {
+			replySignals.push(req.signal);
+			return new Promise<void>((resolve) => {
+				if (req.signal.aborted) resolve();
+				else req.signal.addEventListener("abort", () => resolve(), { once: true });
+			});
+		},
+		interruptMode: opts.mode ?? "stop",
+		interruptTimeoutMs: opts.timeoutMs,
+		stopRun: (chatId) => {
+			stopped.push(chatId);
+		},
+		getReplyTimeline: () => BARGE_TIMELINE,
+	});
+	// Scripted flow up to the pause: user turn 1, its streamed reply starts.
+	const startReplyTurn = async (): Promise<void> => {
+		await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+		await session.handleMessage(j({ type: "reply.start", turnId: 1, chatId: 42 }), false);
+	};
+	const pauseAndBarge = async (): Promise<void> => {
+		const paused: Record<string, unknown> = { type: "playback.paused", turnId: 1, chatId: 42 };
+		if (opts.playedSamples !== undefined) paused.playedSamples = opts.playedSamples;
+		await session.handleMessage(JSON.stringify(paused), false);
+		await session.handleMessage(j({ type: "turn.start", turnId: 2, chatId: 42 }), false);
+	};
+	const closeBargeTurn = async (): Promise<void> => {
+		await session.handleMessage(j({ type: "turn.end", turnId: 2, chatId: 42, reason: "manual" }), false);
+		await until(() => sent.some((m) => m.type === "turn.closed" && m.turnId === 2));
+	};
+	return { session, sent, logs, submitted, stopped, replySignals, startReplyTurn, pauseAndBarge, closeBargeTurn };
+}
+
+test("voice-socket B2: adoption keeps the reply in flight; a closing 2-word barge confirms before turn.closed, prefixes the heard note, aborts TTS and stops the run (stop mode)", async () => {
+	const h = makeBargeSession({ transcript: "stop that", playedSamples: 1500 });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	assert.equal(h.replySignals.length, 1);
+	assert.equal(h.replySignals[0].aborted, false, "B2 carve-out: adopting the barge turn must not abort the reply before the decision");
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	const confirmIdx = h.sent.findIndex((m) => m.type === "interrupt.confirm");
+	const closedIdx = h.sent.findIndex((m) => m.type === "turn.closed" && m.turnId === 2);
+	assert.notEqual(confirmIdx, -1, "interrupt.confirm is sent for the barge close");
+	assert.ok(confirmIdx < closedIdx, "the decision lands before the barge turn.closed");
+	assert.deepEqual(h.sent[confirmIdx], { type: "interrupt.confirm", turnId: 1, chatId: 42 }, "the decision carries the OLD paused reply turn");
+	assert.equal(h.replySignals[0].aborted, true, "confirm aborts the in-flight reply/TTS");
+	await flushTurns(30);
+	assert.deepEqual(h.stopped, [42], "stop mode stops the run for the chat");
+	assert.deepEqual(h.submitted, [[42, "[You were cut off after: \"one two three four five six\"]\nstop that"]], "the heard-text note prefixes the barge turn's spoken submit");
+});
+
+test("voice-socket B2: steer mode confirms without stopping the run", async () => {
+	const h = makeBargeSession({ transcript: "stop that", mode: "steer", playedSamples: 1500 });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	assert.ok(h.sent.some((m) => m.type === "interrupt.confirm" && m.turnId === 1));
+	assert.equal(h.replySignals[0].aborted, true, "steer still aborts TTS and drops queued phrases");
+	await flushTurns(30);
+	assert.deepEqual(h.stopped, [], "steer mode leaves the run alive");
+	assert.equal(h.submitted.length, 1);
+	assert.ok(String(h.submitted[0][1]).startsWith("[You were cut off after:"), "the heard note rides along in steer mode too");
+});
+
+test("voice-socket B2: an acknowledgement-only barge cancels at close, drops its words and keeps the reply speaking", async () => {
+	const h = makeBargeSession({ transcript: "yeah", playedSamples: 1500 });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	const cancelIdx = h.sent.findIndex((m) => m.type === "interrupt.cancel");
+	const closedIdx = h.sent.findIndex((m) => m.type === "turn.closed" && m.turnId === 2);
+	assert.notEqual(cancelIdx, -1);
+	assert.ok(cancelIdx < closedIdx, "interrupt.cancel lands before the barge turn.closed so the client never forces thinking");
+	assert.deepEqual(h.sent[cancelIdx], { type: "interrupt.cancel", turnId: 1, chatId: 42 });
+	assert.deepEqual(h.submitted, [], "the cancelled turn's words are dropped, never submitted");
+	assert.equal(h.replySignals[0].aborted, false, "cancel keeps the server speaking");
+	await flushTurns(30);
+	assert.deepEqual(h.stopped, []);
+});
+
+test("voice-socket B2: ~1 s of speech with no words confirms on duration; the later empty close sends no second decision", async () => {
+	const h = makeBargeSession({ transcript: "", playedSamples: 1500 });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(32000, 7)), true);
+	assert.ok(h.sent.some((m) => m.type === "interrupt.confirm"), "duration alone confirms while the turn is still open");
+	assert.equal(h.replySignals[0].aborted, true);
+	await h.closeBargeTurn();
+	assert.equal(h.sent.filter((m) => m.type === "interrupt.confirm" || m.type === "interrupt.cancel").length, 1, "exactly one decision for the window");
+	assert.deepEqual(h.submitted, [], "an empty transcript submits nothing");
+});
+
+test("voice-socket B2: no confirm within the window cancels on timeout and the closing words are still dropped", async () => {
+	const h = makeBargeSession({ transcript: "some real words now", playedSamples: 1500, timeoutMs: 40 });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await until(() => h.sent.some((m) => m.type === "interrupt.cancel"));
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	assert.equal(h.sent.filter((m) => m.type === "interrupt.confirm" || m.type === "interrupt.cancel").length, 1);
+	assert.deepEqual(h.submitted, [], "a timed-out window's words are dropped at close");
+	assert.equal(h.replySignals[0].aborted, false, "timeout cancel keeps the reply speaking");
+});
+
+test("voice-socket B2: without a played-sample count the confirm carries no heard note (never overstated)", async () => {
+	const h = makeBargeSession({ transcript: "stop that" });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	assert.ok(h.sent.some((m) => m.type === "interrupt.confirm"));
+	assert.deepEqual(h.submitted, [[42, "stop that"]]);
+});
+
+test("voice-socket B2: an unwired session keeps the playback.paused stub (no decisions, normal submit)", async () => {
+	const { session, sent, submitted } = makeTurnSession(true, "hello turn");
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(j({ type: "playback.paused", turnId: 1, chatId: 42, playedSamples: 1500 }), false);
+	await session.handleMessage(j({ type: "turn.start", turnId: 2, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 2, chatId: 42, reason: "manual" }), false);
+	await until(() => sent.some((m) => m.type === "turn.closed" && m.turnId === 2));
+	assert.equal(sent.some((m) => String(m.type).startsWith("interrupt.")), false, "no server decisions without B2 wiring");
+	assert.deepEqual(submitted, [[42, "hello turn"]], "the turn submits exactly as before B2");
+});

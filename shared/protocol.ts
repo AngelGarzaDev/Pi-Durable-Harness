@@ -216,7 +216,7 @@ export type VoiceClientMessage =
 	| { type: "reply.start"; turnId: number; chatId: VoiceChatId }
 	| { type: "reply.end"; turnId: number; chatId: VoiceChatId }
 	| { type: "reply.text-played"; turnId: number; chatId: VoiceChatId }
-	| { type: "playback.paused"; turnId: number; chatId: VoiceChatId }
+	| { type: "playback.paused"; turnId: number; chatId: VoiceChatId; playedSamples?: number }
 	| { type: "playback.resumed"; turnId: number; chatId: VoiceChatId }
 	| { type: "interrupt.confirm"; turnId: number; chatId: VoiceChatId }
 	| { type: "interrupt.cancel"; turnId: number; chatId: VoiceChatId }
@@ -232,4 +232,6 @@ export type VoiceServerMessage =
 	| { type: "transcript.final"; turnId: number; chatId: VoiceChatId; text: string }
 	| { type: "reply.start"; turnId: number; chatId: VoiceChatId }
 	| { type: "reply.end"; turnId: number; chatId: VoiceChatId }
-	| { type: "turn.closed"; turnId: number; chatId: VoiceChatId };
+	| { type: "turn.closed"; turnId: number; chatId: VoiceChatId }
+	| { type: "interrupt.confirm"; turnId: number; chatId: VoiceChatId }
+	| { type: "interrupt.cancel"; turnId: number; chatId: VoiceChatId };

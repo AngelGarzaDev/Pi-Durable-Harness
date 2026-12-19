@@ -45,6 +45,9 @@ export interface Config {
 	// or is unavailable; default 3000 (the 3 s total-quiet cap in the T1 card).
 	turnServiceUrl: string;
 	turnFallbackSilenceMs: number;
+	// Server barge-in (B2): VOICE_INTERRUPT_MODE=steer keeps the interrupted run alive
+	// (the barge turn's spoken submit steers it); anything else is the default stop.
+	voiceInterruptMode: "stop" | "steer";
 }
 
 // One whitespace-free token, else the fallback (a version/SHA with spaces is a misconfiguration, not data).
@@ -147,6 +150,11 @@ export function proxyClientKey(input: {
 	return input.peer ?? "unknown";
 }
 
+// VOICE_INTERRUPT_MODE: only the exact token "steer" selects steer mode; the default is stop.
+function voiceInterruptMode(value: string | undefined): "stop" | "steer" {
+	return (value ?? "").trim() === "steer" ? "steer" : "stop";
+}
+
 // TURN_FALLBACK_SILENCE_MS: decimal digits only, at most 60000 ms, else the 3000 default
 // (a typo must not make turns hang or close instantly; 0 is allowed and means close at once).
 function turnFallbackSilenceMs(value: string | undefined): number {
@@ -182,6 +190,7 @@ export function loadConfig(env = process.env): Config {
 		audioTtsEmotion: (env.AUDIO_TTS_EMOTION ?? "").trim(),
 		turnServiceUrl: (env.TURN_SERVICE_URL ?? "").trim(),
 		turnFallbackSilenceMs: turnFallbackSilenceMs(env.TURN_FALLBACK_SILENCE_MS),
+		voiceInterruptMode: voiceInterruptMode(env.VOICE_INTERRUPT_MODE),
 	};
 }
 

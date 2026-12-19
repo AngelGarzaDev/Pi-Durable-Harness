@@ -18,7 +18,7 @@ function makeBarge(opts: { pauseResult?: unknown } = {}) {
 		pausePlayback: () => { calls.push("pause"); return pauseResult; },
 		resumePlayback: () => { calls.push("resume"); return true; },
 		clearPlayback: () => { calls.push("clear"); },
-		sendPlaybackPaused: (t: number) => { calls.push(`paused:${t}`); return true; },
+		sendPlaybackPaused: (t: number, played?: number) => { calls.push(`paused:${t}:${played}`); return true; },
 		sendPlaybackResumed: (t: number) => { calls.push(`resumed:${t}`); return true; },
 		beginBargeTurn: () => { calls.push("begin"); return true; },
 		discardBargeTurn: () => { calls.push("discard"); return true; },
@@ -41,7 +41,7 @@ function makeBarge(opts: { pauseResult?: unknown } = {}) {
 test("barge-in: speech start pauses at once, sends playback.paused (old turn), begins new turn, arms 2s", () => {
 	const h = makeBarge();
 	assert.equal(h.barge.handleSpeechStart(), true);
-	assert.deepEqual(h.calls.slice(0, 3), ["pause", "paused:11", "begin"]);
+	assert.deepEqual(h.calls.slice(0, 3), ["pause", "paused:11:4800", "begin"]);
 	assert.deepEqual(h.armedMs(), [2000]);
 	assert.deepEqual(h.barge.getState().mode, "paused");
 	assert.equal(h.barge.getState().pausedTurnId, 11);
