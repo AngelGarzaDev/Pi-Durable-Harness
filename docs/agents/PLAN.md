@@ -33,7 +33,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [~] agent_a agent/a-voice-v03 V0-3 spoken-reply rule, `spoken` submit, two model spikes — Depends: nothing (runs beside V0-1) — cards/V0-3.md
 
-- [ ] V0-4 Smart Turn end-of-turn service + client — Depends: nothing (runs beside V0-1/V0-3) — cards/V0-4.md
+- [~] agent_c agent/c-voice-v04 V0-4 Smart Turn end-of-turn service + client — Depends: nothing (runs beside V0-1/V0-3) — cards/V0-4.md
 
 - [ ] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — cards/L1.md
 
