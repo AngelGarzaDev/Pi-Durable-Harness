@@ -385,3 +385,11 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - PR #538 merged at pinned head b79dc9769d813133a42a8e5dafe3585d453bed89 (merge 2e5e0e92cabfd68d7bb3998b9de40c1071742f7d, verified ancestor of origin/main); CI `test` + `compose-config` success at pinned head (polled via github_read check-runs). CLAIMS BASH-FETCH released on agent/shared-claims (47fe93c, FF push; DELEGATE-FOLD/B2 untouched). Takes effect only after owner redeploys the runner image from main; no deploy by agents, prod 8787/8790 untouched.
 - Closeout (this PR): PLAN item + card ticked, STATE closed. NOTES.md 144247 bytes before this entry (<150KB limit, no rule-10 archive needed).
 - Friction: the first full-suite run's log was written to /tmp, which does not persist across bash calls in this container (already recorded at WF-5), costing one full-suite rerun (minutes) with a workspace log instead.
+
+## agent_a 2026-12-19 — VOICE-MARKER claimed; spoken-marker item verified fixed, heading tick
+- Claimed `VOICE-MARKER agent_a agent/a-voice-marker-tick 2026-12-19` on agent/shared-claims (eb09804, pushed, verified on origin); DELEGATE-FOLD/B2 lines untouched.
+- Verification on main 6f0a5c2: display-side strip present — public/views/steer-view.js:37 queuedPreview and :100 restoredComposerValue use stripVoiceMarker; pins in tests/spoken-rule.test.ts pass 5/5 exit 0. Server resubmit text untouched (fix was display-side only, as the item required). Heading ticked in this PR; no code change.
+
+## agent_a 2026-12-19 — VOICE-MARKER independent review APPROVE (record-first)
+- Role/goal: reviewer, uncommitted 3-file docs diff on agent/a-voice-marker-tick before commit. Verdict APPROVE, no blockers: fix on this tree at public/views/steer-view.js:37 + :100, server src/agent/steer.ts:80-85 verbatim (display-side only), PR #529 merge 329de67 ancestor of HEAD with strips already present, spoken-rule tests exit 0 5/5.
+- Finding (INFO, non-blocking): tests/spoken-rule.test.ts:113-121 pins the UI strip function + app.js items() branch; the steer-view wiring itself is pinned in tests/steer-view.test.ts:206-220. PLAN/NOTES wording remains literally true; no change.
