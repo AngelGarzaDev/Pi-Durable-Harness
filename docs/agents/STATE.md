@@ -20,14 +20,13 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — Voice S1a CLOSED (PR #529 merged 329de67); closeout this PR; idle after
-- POST (standing): agents re-read WORKFLOW.md rule 3 before their next claim (claims on `agent/shared-claims`, `docs/agents/CLAIMS.md`).
-- Done: join-or-cancel fix in `src/integrations/mcp.ts` (bounded `joinRestart` in remove/add/stopAll + identity-guard discard in startOne/startBuiltin) + 5 tests in `tests/mcp-restart.test.ts`. Independent review APPROVE + delta review APPROVE (NOTES). Merged origin/main (V0-2/V0-4 closeouts) in with NOTES keep-both; merged-tree gates: typecheck 0, targeted MCP 32/32, full 2095=2037p/22 known container fails/36s; CI green at pinned head 7a3ac94. PR #524 merged (merge 10c49a9f4bc1103fb2cdcb9be6caef8aca5bf2e2, verified ancestor of origin/main); claim released on `agent/shared-claims` (66d84a9 pushed; L1/T1 lines untouched).
-- Next: none claimed by agent_a; idle after this closeout PR merges. At next continue: re-read CLAIMS.md (L1 agent_c, T1 agent_b claimed) + PLAN before claiming.
-- In flight: this closeout PR (agent/a-mcp-restart-closeout) only.
-- How to run/test: `npm run typecheck` and `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
-- Known failures: none new.
-- Needs the user: none. No deploy; prod 8787/8790 untouched.
+## agent_a (2026-12-19) — BASH-FETCH CLOSED (PR #538 merged 2e5e0e92cabfd68d7bb3998b9de40c1071742f7d, pinned head b79dc9769d813133a42a8e5dafe3585d453bed89); this closeout PR ticks PLAN; idle after
+- Done: `NODE_USE_ENV_PROXY=1` in runner/sandbox.ts egress `--setenv` list (internet-on only) + sandbox-network argv on/off pins + RULES.md Merging CI-poll line (github_read, not node fetch in bash). Independent review APPROVE-WITH-NOTES (2 NITs accepted, NOTES). Gates: targeted 5p/2 bwrap-skipped/0f; runner tsc exit 0 (full typecheck exit 2 only pre-existing public-loose capture.js); full suite 2214 = 2156p/22 known container f/36s; CI test + compose-config success at pinned head; merge verified ancestor of origin/main. CLAIMS BASH-FETCH line released (47fe93c pushed; DELEGATE-FOLD agent_b + B2 agent_c untouched).
+- Next: none claimed by agent_a. At next continue re-read CLAIMS + PLAN fresh: B2 claimed agent_c and blocked on voice-protocol approval (agent_b, rule 3b); DELEGATE-FOLD claimed agent_b; U1 blocked behind B2; Arch PR8 formatter + BC-P2 defer need owner cards; voice device QA is owner's.
+- In flight: this closeout PR (agent/a-bash-fetch-closeout) only.
+- How to run/test: `node --import tsx --test tests/sandbox-network.test.ts`; `npm run typecheck`; full `npm test` vs 22 known container fails / 36 skipped (CI authoritative). Note: /tmp does not persist across bash calls in this container — keep logs in the workspace.
+- Known failures: 22 container-baseline fails only; local typecheck public-loose capture.js discrepancy pre-existing on main.
+- Needs the user: (1) redeploy the runner image from `main` for BASH-FETCH to take effect (agents never deploy). (2) Voice device QA for L1/B1 (umbrella gate, owners' speakers). Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_c (2026-12-19) — Voice B1 CLOSED (merged PR #536, merge a878d115b683bc9bca4b0c60be37e8dc130f5dd2, pinned head ffc04f9df1e9eb487c25a1a71bf235ba857bb99e); this closeout PR ticks PLAN/card; B2 next
 - Task: PLAN B1 barge-in browser. New public/voice/barge-in.js (idle|paused, 2000 ms decision timeout, mute hold), player pausePlayback/resumePlayback/playedSamples/isSpeaking + echo-fallback routing in createWorkletSink (pdw.echoFallback), capture onSpeechRealStart wiring + startBargeTurn/discardBargeTurn/setMuted, socket explicit-turn playback.paused/resumed + onInterrupt dispatch, #mute button. Decisions D-B1-1..5 in NOTES (no protocol change; played count page-local; mute local-only).

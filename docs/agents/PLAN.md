@@ -71,8 +71,14 @@ Build:
 Acceptance: the three new tests pass; targeted MCP tests (`mcp-restart`, `runner-mcp`, `mcp-ws`, `mcp-config`, `mcp-http`) green; `npm run typecheck` exit 0; full suite vs baseline at claim time (2025 = 1967 pass / 22 known container fails / 36 skipped); independent reviewer APPROVE on the diff.
 Owns: `src/integrations/mcp.ts`, `tests/mcp-restart.test.ts`.
 
-## (found while working) Bash-sandbox node fetch cannot poll GitHub CI — it ignores the proxy env and fails for ~13 minutes before failing over to github_read [ ]
+## (found while working) Bash-sandbox node fetch cannot poll GitHub CI — it ignores the proxy env and fails for ~13 minutes before failing over to github_read [x] MERGED PR #538 (merge 2e5e0e92cabfd68d7bb3998b9de40c1071742f7d, pinned head b79dc9769d813133a42a8e5dafe3585d453bed89)
 Found 2026-12-18 during Mobile M3 CI polling (agent_a): `node -e fetch(api.github.com...)` from bash failed every poll (`fetch failed`, undici does not use HTTP(S)_PROXY env) while git fetch and the github_* tools worked; the loop burned ~13 min before the lead fell back to github_read check-runs. Repro: in a chat container bash, `node -e "fetch('https://api.github.com').then(r=>console.log(r.status))"`. Fix belongs to the harness bash tool/sandbox env (make node fetch honour the egress proxy, or document that bash has no direct egress and CI polling must use github_read). Workaround used: github_read commits/<sha>/check-runs.
+
+**Card BASH-FETCH** [x] agent_a agent/a-bash-fetch — MERGED PR #538 — Depends: nothing (researcher evidence in NOTES 2026-12-19, agent_b Bug E orientation entry, child 168803).
+Needs: decided — the smallest correct fix is in-repo, not a harness bash-tool change: sandboxed Node fetch honours `HTTP(S)_PROXY` only with `NODE_USE_ENV_PROXY=1` (verified on Node v24.24.0; the variable is harmless on older Node, preferred over `NODE_OPTIONS`). Takes effect only after the owner redeploys the runner image from `main`; agents never deploy.
+Build: `runner/sandbox.ts` egress branch (~:68): add `["NODE_USE_ENV_PROXY","1"]` to the existing `--setenv` list (internet-on only; the internet-off argv is unchanged). `tests/sandbox-network.test.ts`: extend the argv on/off cases — internet-on asserts `NODE_USE_ENV_PROXY` is set to `1`, internet-off asserts it is absent. `docs/agents/RULES.md` (Merging): poll CI with `github_read commits/<sha>/check-runs`, not node fetch in bash; bash network exists only with the folder internet switch on (interim: prefix `NODE_USE_ENV_PROXY=1`).
+Acceptance: targeted sandbox-network tests green locally (real-process cases skip without bwrap); `npm run typecheck` (CI authoritative where the container /proc panic applies); full suite vs the 22 known container fails / 36 skipped baseline, none new; independent reviewer APPROVE; pinned CI `test` + `compose-config` success; PR merged, then closeout ticks this item and releases the CLAIMS BASH-FETCH line.
+Owns: `runner/sandbox.ts`, `tests/sandbox-network.test.ts`, `docs/agents/RULES.md` (plus own PLAN/STATE/NOTES lines).
 
 ## (found while working) Arch PR8-proper formatter half [ ]
 
