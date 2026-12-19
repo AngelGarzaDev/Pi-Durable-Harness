@@ -507,3 +507,265 @@ test("element fallback plays the WAV through one Audio element when worklet init
 	setGlobal("Audio", undefined);
 	cleanup(h);
 });
+
+test("B1: pausePlayback/resumePlayback hold a streamed reply at the reported played count", async () => {
+	const h = makeHarness();
+	const fakeWs = { readyState: 1, send: () => {}, close: () => {}, onopen: null, onmessage: null, onclose: null, onerror: null };
+	const socket = createVoiceSocket({
+		getChatId: () => "chat1",
+		onReplyFrame: (f: unknown) => h.player.handleReplyFrame(f as never),
+		onReplyEnd: (m: unknown) => h.player.handleReplyEnd(m as never),
+		makeWebSocket: () => fakeWs,
+	} as never);
+	const pcm = seqPcm(9600, 0);
+	socket.handleMessageData(buildVoiceBinaryFrame(2, 7, new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)), true);
+	await tick();
+	h.fakeSink.emitPlayed(2400);
+	assert.deepEqual(h.counts.textPlayed, [7]);
+	assert.equal(h.player.streamedPlayed(7), 2400);
+	assert.deepEqual(h.player.pausePlayback(), { played: 2400, turnId: 7 });
+	assert.equal(h.rec.pauses, 1);
+	assert.equal(h.player.isSpeaking(), false);
+	assert.equal(h.player.playedSamples(), 2400);
+	assert.equal(h.player.resumePlayback(), true);
+	assert.equal(h.rec.resumes, 1);
+	assert.equal(h.player.isSpeaking(), true);
+	cleanup(h);
+});
+
+test("B1: pausePlayback is a no-op when nothing is playing", () => {
+	const h = makeHarness();
+	assert.equal(h.player.pausePlayback(), null);
+	assert.equal(h.rec.pauses, 0);
+	assert.equal(h.player.resumePlayback(), false);
+	assert.equal(h.player.isSpeaking(), false);
+	assert.equal(h.player.playedSamples(), 0);
+	cleanup(h);
+});
+
+test("B1: pause/resume also hold the element-fallback player", async () => {
+	const audioInstances: FakeAudio[] = [];
+	class FakeAudio {
+		paused = true;
+		src = "";
+		muted = false;
+		currentTime = 0;
+		onended: (() => void) | null = null;
+		onerror: unknown = null;
+		playCalls = 0;
+		constructor() { audioInstances.push(this); }
+		play(): Promise<void> { this.playCalls++; this.paused = false; return Promise.resolve(); }
+		pause(): void { this.paused = true; }
+	}
+	setGlobal("Audio", FakeAudio);
+	const h = makeHarness({ makeWorkletSink: async () => { throw new Error("worklet unavailable"); } });
+	assert.equal(h.player.speakText("Hello there."), true);
+	h.player.handleSpeechAudio(b64(wavBytes(seqPcm(4800, 0), 1, 24000)));
+	await tick();
+	await tick();
+	assert.equal(audioInstances.length, 1);
+	const inst = audioInstances[0];
+	assert.equal(inst.playCalls, 1);
+	assert.equal(inst.paused, false);
+	assert.deepEqual(h.player.pausePlayback(), { played: 0, turnId: null });
+	assert.equal(inst.paused, true);
+	assert.equal(h.player.isSpeaking(), false);
+	assert.equal(h.player.resumePlayback(), true);
+	assert.equal(inst.playCalls, 2);
+	assert.equal(inst.paused, false);
+	inst.onended?.();
+	assert.equal(h.counts.advance, 1);
+	setGlobal("Audio", undefined);
+	cleanup(h);
+});
+
+test("B1: echoFallback routes the scheduled node through a local RTCPeerConnection pair", async () => {
+	class FakeNode {
+		static instance: FakeNode | null = null;
+		messages: unknown[] = [];
+		connects: unknown[] = [];
+		disconnected = false;
+		port: { postMessage: (m: unknown) => void; onmessage: ((e: { data: { played?: unknown } }) => void) | null };
+		constructor(_ctx: unknown, _name: string, _opts: unknown) {
+			this.port = { postMessage: (m: unknown) => { this.messages.push(m); }, onmessage: null };
+			FakeNode.instance = this;
+		}
+		connect(dest: unknown): void { this.connects.push(dest); }
+		disconnect(_dest?: unknown): void { this.disconnected = true; }
+	}
+	const pcInstances: FakePC[] = [];
+	class FakePC {
+		handlers = new Map<string, (e: never) => void>();
+		tracks: unknown[] = [];
+		localDescription: unknown = null;
+		remoteDescription: unknown = null;
+		closed = false;
+		constructor() { pcInstances.push(this); }
+		addEventListener(t: string, f: (e: never) => void): void { this.handlers.set(t, f); }
+		addTrack(track: unknown): void { this.tracks.push(track); }
+		async createOffer(): Promise<unknown> { return { type: "offer" }; }
+		async createAnswer(): Promise<unknown> { return { type: "answer" }; }
+		setLocalDescription(d: unknown): void { this.localDescription = d; }
+		setRemoteDescription(d: unknown): void { this.remoteDescription = d; }
+		async addIceCandidate(_c: unknown): Promise<void> {}
+		close(): void { this.closed = true; }
+	}
+	const audioEls: FakeAudioEl[] = [];
+	class FakeAudioEl {
+		srcObject: unknown = null;
+		autoplay = false;
+		playCalls = 0;
+		constructor() { audioEls.push(this); }
+		play(): Promise<void> { this.playCalls++; return Promise.resolve(); }
+	}
+	const track = { kind: "audio", id: "t1" };
+	const destNode = {
+		id: "streamDest",
+		stream: { getTracks: () => [track] },
+		connect: (_d: unknown) => {},
+		disconnect: (_d?: unknown) => {},
+	};
+	const fakeCtx = {
+		sampleRate: 24000,
+		destination: { id: "dest" },
+		state: "running",
+		audioWorklet: { addModule: async (_u: string) => {} },
+		resume: async () => {},
+		close: async () => {},
+		createMediaStreamDestination: () => destNode,
+	};
+	setGlobal("AudioWorkletNode", FakeNode);
+	setGlobal("RTCPeerConnection", FakePC);
+	setGlobal("Audio", FakeAudioEl);
+	const sink = await createWorkletSink({
+		audioContextFactory: () => fakeCtx,
+		onPlayed: () => {},
+		workletUrl: "fake://player-worklet.js",
+		echoFallback: true,
+	} as never);
+	await tick();
+	const node = FakeNode.instance;
+	assert.ok(node);
+	assert.ok(node.connects.includes(destNode), "node routes into the media-stream destination");
+	assert.ok(!node.connects.includes(fakeCtx.destination), "node must not also connect directly (double routing)");
+	assert.equal(pcInstances.length, 2);
+	assert.deepEqual(pcInstances[0].tracks, [track]);
+	assert.ok(pcInstances[1].remoteDescription, "second peer received the offer description");
+	pcInstances[1].handlers.get("track")?.({ streams: ["rs"] } as never);
+	assert.equal(audioEls.length, 1);
+	assert.equal(audioEls[0].srcObject, "rs");
+	assert.equal(audioEls[0].playCalls, 1);
+	sink.push(new Int16Array([1, -2, 3]));
+	assert.deepEqual(node.messages, [{ type: "push", samples: new Int16Array([1, -2, 3]) }]);
+	await sink.dispose();
+	assert.ok(pcInstances.every((pc) => pc.closed), "dispose closes both echo peers");
+	setGlobal("AudioWorkletNode", undefined);
+	setGlobal("RTCPeerConnection", undefined);
+	setGlobal("Audio", undefined);
+});
+
+test("B1: echoFallback setup failure falls back to the direct destination", async () => {
+	class FakeNode {
+		static instance: FakeNode | null = null;
+		connects: unknown[] = [];
+		port: { postMessage: (m: unknown) => void; onmessage: ((e: { data: { played?: unknown } }) => void) | null };
+		constructor(_ctx: unknown, _name: string, _opts: unknown) {
+			this.port = { postMessage: (_m: unknown) => {}, onmessage: null };
+			FakeNode.instance = this;
+		}
+		connect(dest: unknown): void { this.connects.push(dest); }
+		disconnect(_dest?: unknown): void {}
+	}
+	class ThrowingPC { constructor() { throw new Error("RTC unavailable"); } }
+	const destNode = {
+		id: "streamDest",
+		stream: { getTracks: () => [{ kind: "audio" }] },
+		connect: (_d: unknown) => {},
+		disconnect: (_d?: unknown) => {},
+	};
+	const fakeCtx = {
+		sampleRate: 24000,
+		destination: { id: "dest" },
+		state: "running",
+		audioWorklet: { addModule: async (_u: string) => {} },
+		resume: async () => {},
+		close: async () => {},
+		createMediaStreamDestination: () => destNode,
+	};
+	setGlobal("AudioWorkletNode", FakeNode);
+	setGlobal("RTCPeerConnection", ThrowingPC);
+	const sink = await createWorkletSink({
+		audioContextFactory: () => fakeCtx,
+		onPlayed: () => {},
+		workletUrl: "fake://player-worklet.js",
+		echoFallback: true,
+	} as never);
+	const node = FakeNode.instance;
+	assert.ok(node);
+	assert.ok(node.connects.includes(fakeCtx.destination), "direct destination used after echo failure");
+	assert.equal(node.connects[node.connects.length - 1], fakeCtx.destination, "direct destination is the final routing");
+	sink.push(new Int16Array([7]));
+	await sink.dispose();
+	setGlobal("AudioWorkletNode", undefined);
+	setGlobal("RTCPeerConnection", undefined);
+});
+
+test("B1 review F5: echo negotiation failure closes constructed peers and falls back to destination", async () => {
+	class FakeNode {
+		static instance: FakeNode | null = null;
+		connects: unknown[] = [];
+		port: { postMessage: (m: unknown) => void; onmessage: ((e: { data: { played?: unknown } }) => void) | null };
+		constructor(_ctx: unknown, _name: string, _opts: unknown) {
+			this.port = { postMessage: (_m: unknown) => {}, onmessage: null };
+			FakeNode.instance = this;
+		}
+		connect(dest: unknown): void { this.connects.push(dest); }
+		disconnect(_dest?: unknown): void {}
+	}
+	const pcInstances: FakePC[] = [];
+	class FakePC {
+		closed = false;
+		constructor() { pcInstances.push(this); }
+		addEventListener(_t: string, _f: unknown): void {}
+		addTrack(_track: unknown, _stream: unknown): void {}
+		async createOffer(): Promise<unknown> { throw new Error("offer failed"); }
+		async createAnswer(): Promise<unknown> { return { type: "answer" }; }
+		setLocalDescription(_d: unknown): void {}
+		setRemoteDescription(_d: unknown): void {}
+		async addIceCandidate(_c: unknown): Promise<void> {}
+		close(): void { this.closed = true; }
+	}
+	const destNode = {
+		id: "streamDest",
+		stream: { getTracks: () => [{ kind: "audio" }] },
+		connect: (_d: unknown) => {},
+		disconnect: (_d?: unknown) => {},
+	};
+	const fakeCtx = {
+		sampleRate: 24000,
+		destination: { id: "dest" },
+		state: "running",
+		audioWorklet: { addModule: async (_u: string) => {} },
+		resume: async () => {},
+		close: async () => {},
+		createMediaStreamDestination: () => destNode,
+	};
+	setGlobal("AudioWorkletNode", FakeNode);
+	setGlobal("RTCPeerConnection", FakePC);
+	const sink = await createWorkletSink({
+		audioContextFactory: () => fakeCtx,
+		onPlayed: () => {},
+		workletUrl: "fake://player-worklet.js",
+		echoFallback: true,
+	} as never);
+	const node = FakeNode.instance;
+	assert.ok(node);
+	assert.equal(pcInstances.length, 2, "both peers constructed before the offer failed");
+	assert.ok(pcInstances.every((pc) => pc.closed), "failed negotiation closes every constructed peer (no leak)");
+	assert.ok(node.connects.includes(fakeCtx.destination), "direct destination used after echo failure");
+	sink.push(new Int16Array([9]));
+	await sink.dispose();
+	setGlobal("AudioWorkletNode", undefined);
+	setGlobal("RTCPeerConnection", undefined);
+});
+

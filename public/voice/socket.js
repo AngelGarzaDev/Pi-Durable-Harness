@@ -28,7 +28,7 @@ export function parseVoiceBinaryFrame(data) {
 }
 
 export function createVoiceSocket(deps) {
-	const { getChatId, onText, onAudio, onError, onTurnClosed, onReplyFrame, onReplyEnd } = deps;
+	const { getChatId, onText, onAudio, onError, onTurnClosed, onReplyFrame, onReplyEnd, onInterrupt } = deps;
 	const now = deps.now ?? Date.now;
 	const url = deps.url ?? (typeof location !== "undefined" ? `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/voice` : "ws://127.0.0.1/ws/voice");
 	const makeWebSocket = deps.makeWebSocket ?? ((u) => new WebSocket(u));
@@ -140,6 +140,15 @@ export function createVoiceSocket(deps) {
 	// S1b (D1): streamed replies have no currentTurnId of their own (binary frames only
 	// advance latestTurn), so reply.text-played carries the frame turn explicitly. Sent
 	// once per streamed turn by the player at first played sample; counts stay page-local.
+	function sendPlaybackPaused(turnId) {
+		if (typeof turnId !== "number") return false;
+		return sendJson({ type: "playback.paused", turnId, chatId: getChatId() });
+	}
+
+	function sendPlaybackResumed(turnId) {
+		if (typeof turnId !== "number") return false;
+		return sendJson({ type: "playback.resumed", turnId, chatId: getChatId() });
+	}
 	function sendReplyTextPlayed(turnId) {
 		if (typeof turnId !== "number") return false;
 		return sendJson({ type: "reply.text-played", turnId, chatId: getChatId() });
@@ -183,6 +192,14 @@ export function createVoiceSocket(deps) {
 			return false;
 		}
 		if (!msg || typeof msg.type !== "string") return false;
+		if (msg.type === "interrupt.confirm" || msg.type === "interrupt.cancel") {
+			// B1: server decisions about the OLD reply turn arrive after the client began
+			// the barge-in turn, so accept()'s freshness gate must not drop them;
+			// barge-in.js validates turnId against its paused turn. Chat check applies.
+			if ("chatId" in msg && msg.chatId !== getChatId()) return false;
+			onInterrupt?.(msg);
+			return true;
+		}
 		if (msg.type === "voice-text") {
 			if (!accept(msg)) return false;
 			if (typeof msg.turnId === "number") sendTimingFor(msg.turnId, msg.chatId, { transcriptReady: now() });
@@ -213,5 +230,5 @@ export function createVoiceSocket(deps) {
 		return false;
 	}
 
-	return { connect, close, ensure, sendStt, sendTts, sendControl, sendFrame, markTiming, beginTurn, handleMessageData, sendReplyTextPlayed, currentTurnId: () => currentTurnId };
+	return { connect, close, ensure, sendStt, sendTts, sendControl, sendFrame, markTiming, beginTurn, handleMessageData, sendReplyTextPlayed, sendPlaybackPaused, sendPlaybackResumed, currentTurnId: () => currentTurnId };
 }

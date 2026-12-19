@@ -565,7 +565,7 @@ body.busy #sendlabel { display: inline; }
 #convo[aria-pressed="true"], #ptt[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 #f .voicebtn.recording { background: var(--recording-bg); color: var(--recording-fg); border-color: transparent; }
 html:not(.voice-on) #audiomsg, html:not(.tts-on) .speakbtn { display: none; }
-html:not(.tts-on) #convo, html:not(.stt-on) #convo, html:not(.voice-on) #ptt { display: none; }
+html:not(.tts-on) #convo, html:not(.stt-on) #convo, html:not(.voice-on) #ptt, html:not(.voice-on) #mute { display: none; } // #mute is voice-only like #ptt (B1 review F4)
 .speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: var(--fs-xs); background: transparent; border-color: transparent; color: var(--muted); }
 /* the row under the box: voice status on the left, token metrics (#chatstats) on the right */
 #actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: var(--faint); font-size: var(--fs-xs); }

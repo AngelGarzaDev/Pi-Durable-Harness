@@ -8,6 +8,7 @@ import { speechCacheKey } from "./views/voice-view.js";
 import { createPlayer, wavToPcm16 } from "./voice/player.js";
 import { createCapture } from "./voice/capture.js";
 import { createConversation } from "./voice/conversation.js";
+import { createBargeIn } from "./voice/barge-in.js";
 import { createVoiceSocket } from "./voice/socket.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./views/push-view.js";
 import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
@@ -2485,6 +2486,7 @@ applyFocusMode(appState.savedFocusMode, false);
 // WS voice handlers above, and the button wiring (convoBtn.onclick, speakButton) further down. Cross-module
 // calls are late-bound wrappers: every wrapper fires only from events/timers/sockets after module eval.
 let conversation;
+let bargeIn = null;
 const voiceSocket = createVoiceSocket({
 	getChatId: () => appState.openId,
 	onText: (msg) => onVoiceTextMessage(msg),
@@ -2493,6 +2495,7 @@ const voiceSocket = createVoiceSocket({
 	onTurnClosed: (msg) => capture.handleTurnClosed(msg),
 	onReplyFrame: (frame) => player.handleReplyFrame(frame),
 	onReplyEnd: (msg) => player.handleReplyEnd(msg),
+	onInterrupt: (msg) => bargeIn?.handleInterrupt(msg),
 });
 voiceSocket.connect();
 const player = createPlayer({
@@ -2516,6 +2519,20 @@ const capture = createCapture({
 	armConvoThinkingGrace: (...args) => conversation.armConvoThinkingGrace(...args),
 	stopSpeech: player.stopSpeech,
 	retirePendingSpeech: player.retirePendingSpeech,
+	onBargeInSpeech: () => bargeIn?.handleSpeechStart(),
+});
+bargeIn = createBargeIn({
+	appState,
+	pausePlayback: () => player.pausePlayback(),
+	resumePlayback: () => player.resumePlayback(),
+	clearPlayback: () => player.stopSpeech(),
+	sendPlaybackPaused: (turnId) => voiceSocket.sendPlaybackPaused(turnId),
+	sendPlaybackResumed: (turnId) => voiceSocket.sendPlaybackResumed(turnId),
+	beginBargeTurn: () => capture.startBargeTurn(),
+	discardBargeTurn: () => capture.discardBargeTurn(),
+	setMutedCapture: (m) => capture.setMuted(m),
+	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),
+	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
 });
 conversation = createConversation({
 	appState, audioMsg, convoBtn, items,
@@ -2525,6 +2542,7 @@ conversation = createConversation({
 	invalidateSpeechSequence: player.invalidateSpeechSequence,
 	retirePendingSpeech: player.retirePendingSpeech,
 	startListening: capture.startListening,
+	onBargeInReset: () => { bargeIn?.reset(); muteBtn?.setAttribute("aria-pressed", "false"); }, // reset unmutes capture (review F4): keep the button in sync
 });
 const { voiceOn, setVoiceMsg, consumeRetiredSpeech, maybeReadAloud, refreshConvoBtn, exitConversation, settleConversation, armConvoThinkingGrace } = conversation;
 const { speakText, stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;
@@ -2653,6 +2671,15 @@ convoBtn.onclick = async () => {
 	const started = await startListening();
 	if (!started) { appState.convoOn = false; appState.convoPhase = "off"; refreshConvoBtn(); }
 };
+const muteBtn = document.getElementById("mute");
+if (muteBtn) {
+	muteBtn.onclick = () => {
+		const m = muteBtn.getAttribute("aria-pressed") !== "true";
+		muteBtn.setAttribute("aria-pressed", String(m));
+		bargeIn?.setMuted(m);
+		setVoiceMsg(m ? "Muted: microphone off, playback held." : "Unmuted.");
+	};
+}
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.
 // A whole folder is limited by its total size, not its file count. Files are still sent one request each.
 function cancelUpload() {
