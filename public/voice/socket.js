@@ -28,7 +28,7 @@ export function parseVoiceBinaryFrame(data) {
 }
 
 export function createVoiceSocket(deps) {
-	const { getChatId, onText, onAudio, onError, onTurnClosed } = deps;
+	const { getChatId, onText, onAudio, onError, onTurnClosed, onReplyFrame, onReplyEnd } = deps;
 	const now = deps.now ?? Date.now;
 	const url = deps.url ?? (typeof location !== "undefined" ? `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/voice` : "ws://127.0.0.1/ws/voice");
 	const makeWebSocket = deps.makeWebSocket ?? ((u) => new WebSocket(u));
@@ -137,6 +137,14 @@ export function createVoiceSocket(deps) {
 		return sendJson({ type, turnId: currentTurnId, chatId: getChatId(), ...extra });
 	}
 
+	// S1b (D1): streamed replies have no currentTurnId of their own (binary frames only
+	// advance latestTurn), so reply.text-played carries the frame turn explicitly. Sent
+	// once per streamed turn by the player at first played sample; counts stay page-local.
+	function sendReplyTextPlayed(turnId) {
+		if (typeof turnId !== "number") return false;
+		return sendJson({ type: "reply.text-played", turnId, chatId: getChatId() });
+	}
+
 	// Realtime mic PCM frames (kind 1) are fire-and-forget: queued sends would deliver
 	// stale audio after a reconnect, so a frame only goes out on an open socket.
 	function sendFrame(kind, turnId, payload) {
@@ -165,7 +173,8 @@ export function createVoiceSocket(deps) {
 			const frame = parseVoiceBinaryFrame(data);
 			if (!frame || frame.turnId < latestTurn) return null;
 			if (frame.turnId > latestTurn) latestTurn = frame.turnId;
-			return frame.kind === 2 ? frame : null; // reply-audio-down frames are stubbed in V0-2
+			if (frame.kind === 2) { onReplyFrame?.(frame); return frame; } // S1b: streamed reply PCM (24kHz mono) to the player
+			return null;
 		}
 		let msg;
 		try {
@@ -191,6 +200,11 @@ export function createVoiceSocket(deps) {
 			onTurnClosed?.(msg);
 			return true;
 		}
+				if (msg.type === "reply.end") {
+			if (!accept(msg)) return false;
+			onReplyEnd?.(msg);
+			return true;
+		}
 		if (msg.type === "result") {
 			if (typeof msg.turnId === "number" && !accept(msg)) return false;
 			onError?.(msg);
@@ -199,5 +213,5 @@ export function createVoiceSocket(deps) {
 		return false;
 	}
 
-	return { connect, close, ensure, sendStt, sendTts, sendControl, sendFrame, markTiming, beginTurn, handleMessageData, currentTurnId: () => currentTurnId };
+	return { connect, close, ensure, sendStt, sendTts, sendControl, sendFrame, markTiming, beginTurn, handleMessageData, sendReplyTextPlayed, currentTurnId: () => currentTurnId };
 }

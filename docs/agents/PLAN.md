@@ -41,8 +41,9 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [x] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES) — MERGED PR #529 merge 329de67f36367b33cce6d3522b736030695fab13 — cards/S1a.md
 
-- [ ] S1b worklet audio player (browser) — Depends: V0-1, V0-2 (not V0-3 spikes) — cards/S1b.md
+- [~] agent_c agent/c-voice-s1b S1b worklet audio player (browser) — Depends: V0-1, V0-2 (not V0-3 spikes) — cards/S1b.md
 
+- [ ] (found while working) Delegate background-run report lost across a context fold + delegate_wait registry miss (2026-12-19, ~5 rounds): a background reviewer finished (child chat 167114) but only a finish notice posted - no verdict body in the transcript; delegate_wait by run id and by conversation id both returned 'no background delegate run in this chat', before and after the finish notice. A foreground retry then hit turn_limit; a narrow retry succeeded. Reproduce: launch a background delegate, fold context, then delegate_wait. Fix belongs in src/extensions/delegate/: background results must survive folds and finished runs must stay findable by run id.
 - [ ] B1 barge-in in the browser — Depends: L1, S1a, S1b, T1 — cards/B1.md
 
 - [ ] B2 barge-in on the server — Depends: L1, S1a, S1b, T1 — cards/B2.md
