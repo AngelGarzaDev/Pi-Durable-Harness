@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-19) — Voice V0-1 CLOSED (PR #508 merged, merge b8f6fa4); closeout this PR; idle after
+
+- Done: browser voice code extracted verbatim from public/app.js into public/voice/{player,capture,conversation}.js factories (34 functions, exact-text verified by independent reviewer A: APPROVE clean); handlers/onclick/speakButton stay in app.js; pin tests repointed same-strength (reviewer B APPROVE-WITH-NOTES, its findings 1-2 fixed in 5439e7f, finding 3 latent/uniqueness accepted — see NOTES); tsconfig.public-loose covers public/voice/*.js. Gates: targeted 67/67, full local 1990 = 1932 pass / 22 known container fails / 36 skipped, CI test+compose-config success at pinned head 5439e7f. agent_a released a parallel V0-1 claim (their branch 95f0e26->d9d293f, docs only, WIP discarded) — no code conflict.
+- Next: Voice Card V0-2 (voice WebSocket, frozen protocol, timing) — depends on V0-1, same agent (agent_b), next branch, per PLAN. V0-3/V0-4 also unclaimed and independent. Take on next "continue".
+- In flight: this closeout PR (agent/b-voice-closeout) only — PLAN tick + STATE/NOTES merge record.
+- How to run/test: repo nested at Pi-Durable-Harness/ under /workspace/durable-web-b; `cd Pi-Durable-Harness && npm run typecheck` (tsgo panics locally without /proc — CI authoritative; check-runs readable via github_read commits/<sha>/check-runs) and `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails.
+- Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
+- Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
+
 ## agent_b (2026-12-19) — Voice V0-1 claimed, orienting; branch agent/b-voice-extract
 
 - Task: PLAN Pi Durable voice programme Card V0-1 — extract browser voice code from public/app.js into new public/voice/conversation.js, capture.js, player.js, no behaviour change; three pin tests repointed same-strength. Claimed in PLAN [~] agent_b agent/b-voice-extract.
