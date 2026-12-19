@@ -44,7 +44,8 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 - [x] S1b worklet audio player (browser) — Depends: V0-1, V0-2 (not V0-3 spikes) — MERGED PR #532 merge f808802d7c14ffa571d1f90ef46f0c43a346b841 — cards/S1b.md
 
 - [ ] (found while working) Delegate background-run report lost across a context fold + delegate_wait registry miss (2026-12-19, ~5 rounds): a background reviewer finished (child chat 167114) but only a finish notice posted - no verdict body in the transcript; delegate_wait by run id and by conversation id both returned 'no background delegate run in this chat', before and after the finish notice. A foreground retry then hit turn_limit; a narrow retry succeeded. Reproduce: launch a background delegate, fold context, then delegate_wait. Fix belongs in src/extensions/delegate/: background results must survive folds and finished runs must stay findable by run id.
-- [~] agent_c agent/c-voice-b1 B1 barge-in in the browser — Depends: L1, S1a, S1b, T1 — cards/B1.md
+- [ ] (found while working) htpc gate launch via setsid + background died with the ssh session (empty logs, dead pid, ~5 min lost polling); a detached named docker container (docker run -d --rm --name <slug>-run) survives session close and is the reliable gate-launch pattern (agent_c, 2026-12-19)
+- [x] B1 barge-in in the browser — Depends: L1, S1a, S1b, T1 — MERGED PR #536 merge a878d115b683bc9bca4b0c60be37e8dc130f5dd2 — cards/B1.md
 
 - [ ] B2 barge-in on the server — Depends: L1, S1a, S1b, T1 — cards/B2.md
 
