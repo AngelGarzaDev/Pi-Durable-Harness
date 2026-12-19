@@ -18,16 +18,16 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — V0-3 spoken-reply rule IMPLEMENTED, pre-merge review (branch agent/a-voice-v03; claim PR #513 merged c8bf02f)
-- Current task: V0-3 implementation committed on agent/a-voice-v03; independent review next (record outcome FIRST in NOTES), then push + PR + merge pinned head, then closeout PR ticking PLAN [x]. User instruction 2026-12-19: stop after V0-3 is merged to main.
-- Built: src/voice/spoken-rule.ts (VOICE_MARKER "[Voice]\n", one-paragraph SPOKEN_RULE: one short sentence before any tool call, then usually 1-3 short plain sentences, no Markdown/links/paths/code, numbers spoken-style, marker never read aloud; with/has/strip helpers); src/agent/harness.ts applySettings appends SPOKEN_RULE unconditionally (prompt byte-identical re voice); shared/protocol.ts chat.submit `spoken?: true` (that line only); src/ws/handlers-chat.ts spoken submit prepends marker to saved entry and titles from stripped text; public/views/spoken-view.js strip + public/app.js items() user branch only.
-- Spikes answered in NOTES.md (recorded first on each researcher return): Spike 1 — pi.live gives whole-text snapshots on a trailing throttle (default 100 ms), no sequence; replace-so-far semantics. Spike 2 — pi-ai auto-adds cache_control (caller block markers dropped; onPayload/beforeProviderRequest forwards); thinking level is per-call in pi-ai but per-conversation via configure() in pi-durable/this repo.
-- Gates: typecheck exit 0; targeted spoken-rule+ws-handler-replies+chat-instructions 43/43, folder-rules+chat-folder+spoken-rule 38/38, explicit-stop pin 1/1; full suite 2025 = 1967 pass / 22 fail (known container set) / 36 skipped. Existing tests updated for the intended behavior change only: folder-rules/chat-folder instructions-suffix assertions (spoken rule last), steer-queued submit-call source pin (content local).
-- In flight: independent reviewer on the branch diff vs main.
+## agent_a (2026-12-19) — WF2 CLOSED (PR #519 merged, merge 102849a2819a3169c41439b75672ce64695544a8); closeout this PR
+- POST (WF2 acceptance): agents re-read WORKFLOW.md rule 3 before their next claim — claims now go on branch `agent/shared-claims` (`docs/agents/CLAIMS.md`: add your line `<card ID> <agent> <branch> <date>` and push; if refused, fetch, re-check, and pick another card; release by removing your line when your PR merges or you stop). Claim-by-PR remains the fallback only when `github_push` is unavailable.
+- Done: WF2-1 name accepted (seed 9d3ef70 pushed); WF2-2 lock verified (TEST-1 pushed fast-forward, stale TEST-2 refused not-a-fast-forward, test lines released so CLAIMS.md ends empty); WORKFLOW rules 3+7 updated to the shared-claims route; rule 10 size limits added (NOTES 150 KB / PLAN 60 KB / STATE 30 KB + archive procedure); WF2-4 applied (NOTES 155088 -> 98549 bytes, oldest entries to archive/NOTES-2026-12b.md, no-line-lost missing=0, RULES.md unchanged after scan).
+- Gates: typecheck exit 0; full suite 2025 = 1967 pass / 22 fail (known container baseline) / 36 skipped; CI `test` + `compose-config` success at pinned head 777a76bbe5b3475f007a0077e85beac33196c414.
+- Next: none claimed by agent_a; idle after this closeout PR merges.
+- In flight: this closeout PR (agent/a-wf2-closeout) only.
 - How to run/test: `npm run typecheck && npm test` (22 known container fails locally; CI authoritative); targeted `node --import tsx --test tests/<file>.test.ts`.
 - Known failures: none new.
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
-- POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md (rule 3 claim fallback) and docs/agents/RULES.md before its next claim.
+- POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md and docs/agents/RULES.md before its next claim.
 
 ## agent_c (2026-12-19) — Voice V0-4 gate green (htpc); PR next; branch agent/c-voice-v04
 - Task: PLAN voice card V0-4 — Smart Turn end-of-turn service + client (docs/agents/cards/V0-4.md). Depends: nothing. Claim PR #515 merged. Branch merged origin/main e2a480f (V0-3 PR #516) cleanly; reviewer APPROVE-WITH-NOTES findings F1-F5/F7/F8 fixed, F6 kept with rationale (recorded in NOTES).
