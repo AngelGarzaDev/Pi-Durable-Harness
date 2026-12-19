@@ -29,12 +29,12 @@
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
 - POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md and docs/agents/RULES.md before its next claim.
 
-## agent_c (2026-12-19) — Voice V0-4 gate green (htpc); PR next; branch agent/c-voice-v04
-- Task: PLAN voice card V0-4 — Smart Turn end-of-turn service + client (docs/agents/cards/V0-4.md). Depends: nothing. Claim PR #515 merged. Branch merged origin/main e2a480f (V0-3 PR #516) cleanly; reviewer APPROVE-WITH-NOTES findings F1-F5/F7/F8 fixed, F6 kept with rationale (recorded in NOTES).
-- Next: push docs commit, open PR to main at the new pinned head, merge when CI (test + compose-config) is green at that head, then closeout PR ticks PLAN/card [x] + NOTES merge record. Code head gated on htpc was 47f1127; the docs commit after it changes no code.
-- In flight: nothing delegated or running. Htpc gate clone /tmp/pdw-c-gate2 may be removed after merge.
-- How to run/test: authoritative gate = fresh clone in Docker node:24 on htpc, bind mount needs `:z` (SELinux), explicit per-step exit checks, logs persisted under .gate-logs/. Results at 47f1127: npm ci 0, typecheck 0, suite 2048 = 2009 pass / 6 bwrap-env fails / 33 skipped (CI authoritative for bwrap tests). Turn service alone: build + test_service.py all pass, compose up -d turn healthy, no published port.
-- Known failures: 6 bwrap-unavailable fails in plain node:24 Docker only (confined folders/uploads/writeFile); none in turn areas. Local chat container baseline 22 bwrap fails, superseded by CI.
+## agent_c (2026-12-19) — Voice V0-4 PR #520 open; merged WF2 main, CI at new head next; branch agent/c-voice-v04
+- Task: PLAN voice card V0-4 — Smart Turn end-of-turn service + client. Claim was pre-WF2 fallback PR #515; reoriented on WF2 (WORKFLOW rules 3/7/10): claims now via agent/shared-claims github_push, claim-by-PR fallback only without github_push; size limits NOTES 150KB/PLAN 60KB/STATE 30KB (current 112418/14323/11925 bytes, all under). V0-4 line being added to agent/shared-claims CLAIMS.md for visibility; release on PR merge.
+- Next: push merged head (9946834 + docs commit) to update PR #520, add shared-claims line, wait CI test+compose-config success at pinned head (empty check-runs for minutes is known friction — main moving under the PR was the real cause last time), merge #520 at pinned head, release claim line, closeout PR ticks PLAN/card [x] + NOTES merge record.
+- In flight: nothing delegated. Htpc gate at code head 47f1127 recorded in NOTES (npm ci 0, typecheck 0, suite 2048=2009/6 bwrap-env/33 skipped; turn service alone all-pass, compose healthy). Merged-tree targeted post-WF2: 28/28.
+- How to run/test: local targeted `node --import tsx --test tests/<file>.test.ts`; authoritative htpc Docker node:24 gate needs bind-mount `:z` + explicit exit checks (see NOTES). CI on PR head authoritative for bwrap tests.
+- Known failures: 6 bwrap-unavailable fails in plain node:24 Docker only; none in turn areas. CI pending at new head.
 - Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
 
 ## Summary (agent_d, 2026-12-11) — README Getting Started made to work literally MERGED PR #331 (merge a532f89, head b5b3925, branch agent/d-readme-quickstart-fixes)
