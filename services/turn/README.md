@@ -62,12 +62,19 @@ do for your country.") — a public-domain recording of a US federal speech.
 complete; sha256 51a762c9eeef2d1d08e3ee89be40c11bdbe2b9b58e258ca3bafad18802cc196c).
 `cut.wav` is samples 0-80000 (the first 5 s, ending mid-sentence; sha256
 6f7b022b4670ddcad48cf097e3cc60c8ba54bd15d6a73b3ea776cadbf0b8d610). Recorded probabilities
-with the pinned model through the transformers extractor and through this service's numpy
-extractor are identical: finished 0.758 (done), cut 0.058 (not done) — see Verification.
+with the pinned model: transformers and numpy extractors identical in the experiment venv
+(finished 0.758 done, cut 0.058 not done); the Docker service test (onnxruntime 1.22.0)
+gave finished 0.634 done, cut 0.041 not done — same decisions, version-level numeric drift.
 
 ## Verification recorded for this card
 
-PENDING-RECORD (docker build + service test on the claimant's slot, filled at the final gate).
+Docker service test on htpc (claimant slot project pi-durable-web-c): image builds
+(python:3.12-slim, model sha256 verified in-build), `test_service.py` against the standalone
+container: health PASS, finished -> done (0.634), cut -> not done (0.041), empty -> 400 —
+all pass, exit 0. Latency on that shared host: 72-116 ms per /v1/turn call (5 runs), inside
+the client's 300 ms timeout. Compose: `docker compose -p pi-durable-web-c config -q` OK,
+`up -d turn` healthy, reachable by service name from the tools and private networks, not
+from an unrelated network, no published port; torn down afterwards (no volumes).
 Extractor parity (measured on htpc, transformers 5.27.1 + onnxruntime 1.32.0 venv): this
 service's numpy log-mel vs WhisperFeatureExtractor(do_normalize=True) max abs diff 1.2e-07
 (synthetic signals and real speech), mel filterbank diff 0.0. Model probability sensitivity
