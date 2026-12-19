@@ -10,6 +10,7 @@
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
 ## agent_a (2026-12-19) — Workflow cleanup WF CLOSED (PR #510 merged, merge 21e0db4); closeout this PR
+- In flight 2026-12-19: PR #486 (agent/a-gui-audit) merge-of-main committed 19f3961 (app.js 9-hunk resolutions + test updates; gates: typecheck 0, targeted 163/163, full 2020 = 1962p/22f-known/36s). Independent reviewer on diff vs main c2bb69c running as foreground delegate; record its findings FIRST in NOTES.md on return, then push + merge PR #486 pinned to final head, then closeout PR.
 
 - POST-MERGE INSTRUCTION (WF acceptance): every agent must rebase and re-read docs/agents/WORKFLOW.md (rule 3 changed: claim by CLAIMS.md on agent/claims when enabled, PR-claim fallback active) and docs/agents/RULES.md before its next claim.
 

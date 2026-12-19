@@ -126,11 +126,12 @@ test("composer quick chips are gone; the panel switches still sync and send", ()
 	assert.ok(keepGoing.includes("keepBox.checked = !!k?.on;"), "showKeepGoing still assigns #keepgoing");
 	assert.ok(keepGoing.includes("keepMax.value = String(k?.maxContinues ?? 1);"), "showKeepGoing still assigns the cap select");
 	assert.ok(segment("function showDelegates(on)", "function showKeepGoing").includes("delegatesBox.checked = on !== false;"), "showDelegates still assigns #delegates");
-	assert.ok(app.includes('reviewBox.onchange = () => void wsRequester.request({ type: "settings.review", on: reviewBox.checked }).catch(() => {});'), "#review onchange still sends review");
-	assert.ok(app.includes('void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(() => {});'), "reviewer onchange still sends review");
-	assert.ok(app.includes('keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going", on: keepBox.checked }).catch(() => {});'), "#keepgoing onchange still sends keepgoing");
-	assert.ok(app.includes('void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});'), "#keepmax onchange still sends keepgoing");
-	assert.ok(app.includes('void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});'), "#delegates onchange still sends delegates");
+	// GUI audit flip (same strength): toggles capture the new value, revert on failure, and report transport errors (no silent catch).
+	assert.ok(app.includes('reviewBox.onchange = () => { const on = reviewBox.checked; const seq = nextToggleSaveSeq("review"); void wsRequester.request({ type: "settings.review", on }).catch((err) => { if (toggleSaveIsCurrent("review", seq) && reviewBox.checked === on) reviewBox.checked = !on; reportSaveError(err); }); };'), "#review onchange still sends review (and reverts on failure, sequence-guarded)");
+	assert.ok(app.includes('void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(reportSaveError);'), "reviewer onchange still sends review");
+	assert.ok(app.includes('keepBox.onchange = () => { const on = keepBox.checked; const seq = nextToggleSaveSeq("keep-going"); void wsRequester.request({ type: "settings.keep-going", on }).catch((err) => { if (toggleSaveIsCurrent("keep-going", seq) && keepBox.checked === on) keepBox.checked = !on; reportSaveError(err); }); };'), "#keepgoing onchange still sends keepgoing (and reverts on failure, sequence-guarded)");
+	assert.ok(app.includes('void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(reportSaveError);'), "#keepmax onchange still sends keepgoing");
+	assert.ok(app.includes('delegatesBox.onchange = () => { const on = delegatesBox.checked; const seq = nextToggleSaveSeq("delegates"); void wsRequester.request({ type: "settings.delegates", on }).catch((err) => { if (toggleSaveIsCurrent("delegates", seq) && delegatesBox.checked === on) delegatesBox.checked = !on; reportSaveError(err); }); };'), "#delegates onchange still sends delegates (and reverts on failure, sequence-guarded)");
 });
 
 test("PR3-1: dock roots and buttons carry the additive card/btn parts", () => {

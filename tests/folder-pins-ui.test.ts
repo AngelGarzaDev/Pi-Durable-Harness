@@ -70,7 +70,9 @@ test("no pin row button, pin icon call or folder-pin CSS remains (2026-12-18 fli
 });
 
 test("app.js still makes folder rows draggable, and a drop keeps pin membership", () => {
-	assert.match(js, /row\.draggable = true/);
+	// Draggable except during search: a search shows a filtered subset, and reordering
+	// from it would compute the drop order over hidden folders (GUI audit guard).
+	assert.match(js, /row\.draggable = !searching;/);
 	assert.match(js, /addEventListener\("dragstart"/);
 	assert.match(js, /addEventListener\("drop"/);
 	// A drop saves the pinned folders plus the dragged one (pinned at its dropped rank), in order —

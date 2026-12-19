@@ -172,6 +172,6 @@ test("messages-ui PR3-5: socket close rejects all pending panel promises", () =>
 test("messages-ui PR3-5: opted-in panels send through wsRequester.request (fire-and-forget unchanged)", () => {
 	const converted = js.split("void wsRequester.request(").length - 1;
 	assert.ok(converted >= 30, "settings/secrets/portal/mcp/folders/schedules/voice-keys panels converted, got " + converted);
-	assert.ok(js.includes("function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }"), "the portal panel sends through the requester");
+	assert.ok(js.includes("function portalSend(payload) { void wsRequester.request(payload).catch(reportSaveError); }"), "the portal panel sends through the requester and reports transport failures (GUI audit: silent catches removed)");
 	assert.ok(js.includes('sendMsg({ type: "chat.submit"'), "chat-core fire-and-forget sends untouched");
 });

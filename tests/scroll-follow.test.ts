@@ -2,6 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 // @ts-expect-error browser module, plain JS
 import * as s from "../public/scroll-follow.js";
 
@@ -32,8 +34,25 @@ test("content growing below the reader does not stop following", () => {
 	assert.equal(s.followAfterScroll(true, { scrollTop: 300, clientHeight: 400, scrollHeight: 1200, lastTop: 300 }), true);
 });
 
+test("a resize that lands the reader at the bottom resumes following", () => {
+	assert.equal(s.followAfterResize(false, at(600)), true);
+});
+
+test("a resize that leaves the reader mid-transcript keeps the current state", () => {
+	assert.equal(s.followAfterResize(false, at(300)), false);
+	assert.equal(s.followAfterResize(true, at(300)), true, "a resize never stops following");
+});
+
 test("a smooth scroll down toward the bottom is not read as scrolling up", () => {
 	assert.equal(s.followAfterScroll(true, { ...at(100), lastTop: 50 }), true);
+});
+
+test("app.js defers refollowAfterLayout to rAF and wires resize + capture toggle", () => {
+	const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+	const app = readFileSync(join(root, "public/app.js"), "utf8");
+	assert.match(app, /function refollowAfterLayout\(\) \{[\s\S]*?requestAnimationFrame\(\(\) => \{ appState\.follow = followAfterResize/, "the follow re-measure runs after paint, not at capture time");
+	assert.match(app, /window\.addEventListener\("resize", refollowAfterLayout\);/);
+	assert.match(app, /out\.addEventListener\("toggle", refollowAfterLayout, true\);/);
 });
 
 // PLAN LE2: load-earlier paging helpers.

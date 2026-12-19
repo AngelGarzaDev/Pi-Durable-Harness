@@ -16,8 +16,9 @@ button:hover { background: #262c39; }
 </style>
 <form id="f" autocomplete="off">
   <h1>Pi Durable</h1>
-  <input id="token" type="password" placeholder="Access token" autofocus required>
+  <label for="token">Access token</label>
+  <input id="token" type="password" placeholder="Access token" autocomplete="current-password" autofocus required>
   <button>Sign in</button>
-  <p id="msg"></p>
+  <p id="msg" role="status" aria-live="polite"></p>
 </form>
 <script src="login.js"></script>

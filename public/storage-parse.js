@@ -12,6 +12,23 @@ export function tryLocalGet(key) {
 }
 
 /**
+ * Best-effort write: storage can be blocked or full (quota), and a throw here must never
+ * abort the handler that triggered the write — the in-memory state has already changed
+ * and still applies this session. Returns whether the value was persisted.
+ * @param {string} key
+ * @param {string} value
+ * @returns {boolean}
+ */
+export function tryLocalSet(key, value) {
+	try {
+		localStorage.setItem(key, value);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Parses a saved "array of strings" into a Set. Anything else — missing value, corrupt JSON,
  * a non-array, non-string entries — yields just the valid strings (or an empty Set).
  * @param {string | null} raw @returns {Set<string>}

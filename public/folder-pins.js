@@ -16,18 +16,6 @@ export function orderFolderGroups(groups, pinned) {
 	return [...pinnedGroups, ...rest];
 }
 
-// Pins or unpins a folder. Pinning appends it at the end of the pinned list; unpinning removes it.
-export function setPinned(pinned, folder, on) {
-	const without = pinned.filter((f) => f !== folder);
-	return on ? [...without, folder] : without;
-}
-
-// Moves a pinned folder one place up (dir -1) or down (dir +1). Anything that would leave the list is a no-op.
-export function movePinned(pinned, folder, dir) {
-	const i = pinned.indexOf(folder);
-	const j = i + dir;
-	if (i < 0 || j < 0 || j >= pinned.length) return pinned.slice();
-	const out = pinned.slice();
-	[out[i], out[j]] = [out[j], out[i]];
-	return out;
-}
+// (setPinned/movePinned browser mirrors removed in the GUI audit: pin/unpin is a server
+// round-trip (folder.pin) and reorder rides folder dragging; the server-side
+// pinnedSet/pinnedMove in src/folders/folder-pins.ts are the live implementations.)

@@ -113,7 +113,7 @@ body.chats-rail #sidefoot #globalbtn span { display: none; }
 #chats .folder-menu { position: absolute; top: 100%; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 11rem; padding: .3rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 #chats .folder-menu-item { text-align: left; background: none; border-color: transparent; color: var(--text-dim); font-size: var(--fs-secondary); padding: .4rem .5rem; white-space: nowrap; }
 #chats .folder-menu-item:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
-dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-lg); width: min(48rem, 92vw); max-height: 88vh; }
+dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-lg); width: min(48rem, 92vw); max-height: 88vh; max-height: 88dvh; }
 /* Settings dialog: full-viewport, unlock bar on top, sections in a left column. Gated areas are
    disabled while locked; the panel area scrolls inside the full-height dialog. */
 #globaldlg { width: 100vw; height: 100dvh; max-width: none; max-height: 100dvh; margin: 0; border-radius: 0; text-align: left; padding: 1.1rem 1.25rem; }
@@ -235,6 +235,7 @@ dialog h2 { font-size: var(--fs-heading); margin: 0 0 .75rem; }
 #aboutpanel ul { padding-left: 1.2rem; }
 #aboutpanel li { margin-bottom: .6rem; }
 dialog textarea { width: 100%; box-sizing: border-box; background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .5rem .6rem; font: inherit; }
+dialog textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus); }
 #chats .folder-row { cursor: grab; }
 #chats .folder-row.dragging { opacity: .45; }
 #chats .folder-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
@@ -265,7 +266,7 @@ dialog textarea { width: 100%; box-sizing: border-box; background: var(--surface
 #chatsplit { flex: 0 0 6px; width: 6px; cursor: col-resize; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 0; position: relative; touch-action: none; }
 #chatsplit::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: transparent; transition: background .15s; }
 #chatsplit:hover::after, #chatsplit:focus-visible::after, body.resizing #chatsplit::after { background: var(--accent); }
-#chatsplit:focus-visible { outline: none; }
+#chatsplit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 body.resizing { cursor: col-resize; user-select: none; }
 
 /* main column: a slim header, a transcript that scrolls edge to edge, and a composer. All three share one centred column (--col). */

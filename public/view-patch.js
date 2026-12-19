@@ -94,6 +94,26 @@ export function createViewPatchStore() {
 			return generation;
 		},
 		applyFull(nextConversationId, fullSeq, entries) {
+			// Validate before mutating anything: a malformed full view (non-array entries,
+			// non-integer seq) must not throw halfway through the rebaseline or leave a
+			// half-mutated store. A bad seq becomes null, which refuses patches (gap) until
+			// the next well-formed full lands. Non-array entries are a gap too (reviewer
+			// LOW-1): for the same conversation keep the last-good entries and mark stale so
+			// the caller resyncs, instead of silently blanking the transcript; a different
+			// conversation has no last-good entries to keep, so it rebaselines to empty.
+			const safeSeq = Number.isInteger(fullSeq) ? fullSeq : null;
+			if (!Array.isArray(entries)) {
+				if (nextConversationId !== conversationId) {
+					versionByKey = new Map();
+					conversationId = nextConversationId;
+					seq = safeSeq;
+					ids = [];
+					byId = new Map();
+				}
+				stale = true;
+				return { gap: true, entries: currentEntries(), versions: currentVersions(), changed: false };
+			}
+			const list = entries;
 			if (nextConversationId !== conversationId) {
 				// Versions stay monotonic across conversations (no counter reset): the render
 				// cache keys do not include the conversation, so a restarted counter could
@@ -101,19 +121,23 @@ export function createViewPatchStore() {
 				versionByKey = new Map();
 			}
 			conversationId = nextConversationId;
-			seq = fullSeq;
+			seq = safeSeq;
 			stale = false;
 			generation++;
 			ids = [];
 			heldIds = [];
 			byId = new Map();
-			(entries ?? []).forEach((entry, index) => {
+			list.forEach((entry, index) => {
 				const key = entryKey(entry) ?? `#${index}`;
 				if (byId.has(key)) return;
 				byId.set(key, entry);
 				ids.push(key);
 				versionFor(key, entry, entryKey(entry) === undefined);
 			});
+			// Versions of ids this full view no longer carries are dead weight (and an
+			// unbounded leak over a long watch window): forget them. Ids still present
+			// keep their version, so a re-parsed full view still reuses cached blocks.
+			for (const key of [...versionByKey.keys()]) if (!byId.has(key)) versionByKey.delete(key);
 			return { entries: currentEntries(), versions: currentVersions(), changed: true };
 		},
 		applyPatch(patch) {
@@ -124,6 +148,10 @@ export function createViewPatchStore() {
 			if (stale || conversationId === null || seq === null) return gap();
 			if (!patch || patch.conversationId !== conversationId) return gap();
 			if (patch.baseSeq !== seq || patch.seq !== seq + 1) return gap();
+			// A malformed patch is a gap, never a throw: non-array entries/droppedIds
+			// would otherwise blow up the iteration/.map below and abort the caller.
+			if (patch.entries != null && !Array.isArray(patch.entries)) return gap();
+			if (patch.droppedIds != null && !Array.isArray(patch.droppedIds)) return gap();
 			const added = patch.entries ?? [];
 			// Validate every appended entry before mutating anything.
 			const addedKeys = [];

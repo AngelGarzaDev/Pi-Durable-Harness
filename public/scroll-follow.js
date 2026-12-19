@@ -20,6 +20,15 @@ export function followAfterScroll(follow, { lastTop, scrollTop, clientHeight, sc
 	return follow;
 }
 
+// The follow flag after a layout change that fires no scroll event (window resize, a
+// <details> block expanding/collapsing): content can grow or shrink under a stationary
+// scrollTop, so a reader the resize just landed at the bottom resumes following, and
+// nothing else changes — in particular a resize must never stop following.
+export function followAfterResize(follow, { scrollTop, clientHeight, scrollHeight }) {
+	if (isAtBottom({ scrollTop, clientHeight, scrollHeight })) return true;
+	return follow;
+}
+
 export const EARLIER_LOAD_THRESHOLD = 240; // px from the top that triggers loading the earlier page
 
 // True when the reader is near the top, earlier entries remain unfetched, no

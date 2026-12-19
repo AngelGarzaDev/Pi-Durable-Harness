@@ -17,8 +17,8 @@ import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResult
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
-import { tryLocalGet } from "./storage-parse.js";
-import { anchoredScrollTop, followAfterScroll, shouldLoadEarlier } from "./scroll-follow.js";
+import { tryLocalGet, tryLocalSet } from "./storage-parse.js";
+import { anchoredScrollTop, followAfterScroll, followAfterResize, shouldLoadEarlier } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
 import { statusState } from "./views/status-view.js";
@@ -116,6 +116,15 @@ attachCodeSelection(out);
 // The header status: text plus a coloured dot (data-state is read by the CSS).
 const toastView = createToastView(document.getElementById("toast"), undefined, { politeEl: document.getElementById("toastpolite"), alertEl: document.getElementById("toastalert") });
 function toast(text, tone) { toastView.show(text, tone); }
+// Panel saves await wsRequester promises; their transport failures (30s timeout, socket
+// close, send on a dead socket) produce NO server reply, so without a catch they vanished
+// silently and pending "Saving…" statuses stuck forever. reportSaveError surfaces those —
+// tagged serverReported failures are skipped because the global result/error handler
+// (onGenericResultError / the audioSaving branch) already toasted them.
+function reportSaveError(err) {
+	if (err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported) return;
+	toast(err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
+}
 // Per-form status spans (PR1-2): target is the form-status span itself (or a form holding one); the tone colours it via .form-status CSS. Persists (no auto-clear), except pending ("…") texts, which are tracked and cleared on a generic error while final messages persist.
 function formStatus(target, text, tone = "info") {
 	const el = target?.classList?.contains("form-status") ? target : target?.querySelector?.(".form-status");
@@ -213,7 +222,12 @@ function folderNavButton(folder, foldersShown) {
 	btn.dataset.folder = folder;
 	btn.textContent = folder;
 	btn.classList.toggle("active", foldersShown && folder === appState.wsFolder);
-	btn.onclick = () => { appState.wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder); };
+	btn.onclick = async () => {
+		// Reviewer MEDIUM: switching folders reloads the forms; with unsaved edits that silently
+		// discards them. Route through the same discard confirmation as closing Settings.
+		if (wsFormsDirty() && !(await confirmAction({ title: "Discard unsaved folder changes?", body: "The folder settings you edited have not been saved. Leaving them now discards those edits.", confirmLabel: "Discard changes", danger: true }))) return;
+		appState.wsFolder = folder; showSettingsSection("folders"); loadWorkspace(folder);
+	};
 	return btn;
 }
 function syncFolderNav() {
@@ -915,6 +929,15 @@ out.addEventListener("scroll", () => {
 	appState.lastTop = out.scrollTop;
 	maybeLoadEarlier();
 });
+// Layout changes fire no scroll event, so the follow flag would go stale: a taller window
+// or a collapsed <details> can land the reader at the bottom without any scroll.
+function refollowAfterLayout() {
+	// Defer to after paint: the capture-phase toggle listener runs before the row's own
+	// handler paints the expanded body, so a synchronous read measures the pre-toggle height.
+	requestAnimationFrame(() => { appState.follow = followAfterResize(appState.follow, { scrollTop: out.scrollTop, clientHeight: out.clientHeight, scrollHeight: out.scrollHeight }); });
+}
+window.addEventListener("resize", refollowAfterLayout);
+out.addEventListener("toggle", refollowAfterLayout, true); // toggle does not bubble; capture sees details toggles in the transcript
 
 // Load-earlier paging (PLAN LE2): near the top, fetch the page before the oldest
 // held entry. The reply renders through onViewEarlierMessage (the HANDLERS arm);
@@ -1166,8 +1189,10 @@ function render(entries, conversationId, versions) {
 			}
 			return box;
 		});
-		ordered.push(box);
-		usedKeys.add(entryKey);
+		if (box) {
+			ordered.push(box);
+			usedKeys.add(entryKey);
+		}
 	}
 	flushRun();
 	// Reconcile the transcript with the ordered blocks in place (stale children dropped; blocks
@@ -1421,6 +1446,18 @@ function renderChats(chats, granted, pinned) {
 	if (chats) appState.lastChats = chats;
 	if (granted) appState.lastGranted = granted;
 	if (pinned) appState.lastPinned = pinned;
+	// The rebuild below destroys the focused row (server re-renders land while the person is
+	// tabbing through the list): remember the focused row's stable data-focus-key and restore
+	// focus to its rebuilt twin at the end, so keyboard navigation survives a re-render.
+	const activeEl = document.activeElement;
+	const restoreFocusKey = activeEl instanceof HTMLElement && chatList.contains(activeEl) ? activeEl.dataset.focusKey ?? null : null;
+	const restoreListFocus = () => {
+		if (restoreFocusKey === null) return;
+		for (const el of chatList.querySelectorAll("[data-focus-key]")) {
+			const candidate = /** @type {HTMLElement} */ (el);
+			if (candidate.dataset.focusKey === restoreFocusKey) { candidate.focus(); return; }
+		}
+	};
 	chatList.textContent = "";
 	const groups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
 	appState.lastGroups = groups;
@@ -1447,6 +1484,7 @@ function renderChats(chats, granted, pinned) {
 				const btn = document.createElement("button");
 				btn.type = "button";
 				btn.className = "rail-chat" + (pair[0].id === appState.openId ? " active" : "");
+				btn.dataset.focusKey = "chat:" + pair[0].id;
 				btn.textContent = chatInitials(pair[0].title);
 				btn.title = pair[0].title;
 				btn.setAttribute("aria-label", pair[0].title);
@@ -1487,6 +1525,7 @@ function renderChats(chats, granted, pinned) {
 			}
 		}
 		updateFocusDot();
+		restoreListFocus();
 		return;
 	}
 	const query = chatSearch.value.trim();
@@ -1521,10 +1560,14 @@ function renderChats(chats, granted, pinned) {
 				row.className = "folder-row";
 				const pinIndex = appState.lastPinned.indexOf(group.folder);
 				const isPinned = pinIndex >= 0;
+				// Unfiled groups sit in a reserved chat-<id> folder: the server refuses folder
+				// settings/rename/delete for it, so the row must not offer those dead ends.
+				const isUnfiled = /^chat-\d+$/.test(group.folder);
 				if (isPinned) row.classList.add("pinned");
 				const h = document.createElement("button");
 				h.type = "button";
 				h.className = "folder";
+				h.dataset.focusKey = "folder:" + group.folder;
 				h.setAttribute("aria-expanded", String(!isCollapsed));
 				const fname = document.createElement("span");
 				fname.className = "chat-title";
@@ -1556,9 +1599,10 @@ function renderChats(chats, granted, pinned) {
 				}
 				h.title = "/workspace/" + group.folder + " · " + group.chats.length + " chat(s)";
 				h.onclick = () => {
+					if (searching) return; // during a search every group renders expanded; toggling collapse now would invisibly change the persisted set
 					if (appState.collapsed.has(group.folder)) appState.collapsed.delete(group.folder);
 					else appState.collapsed.add(group.folder);
-					localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
+					tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
 					renderChats();
 				};
 				// New chat is a plus row button again (restored 2026-12-19 at the user's request,
@@ -1570,6 +1614,7 @@ function renderChats(chats, granted, pinned) {
 				const plus = document.createElement("button");
 				plus.type = "button";
 				plus.className = "folder-plus";
+				plus.dataset.focusKey = "plus:" + group.folder;
 				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
@@ -1581,6 +1626,7 @@ function renderChats(chats, granted, pinned) {
 				const more = document.createElement("button");
 				more.type = "button";
 				more.className = "folder-plus folder-more";
+				more.dataset.focusKey = "more:" + group.folder;
 				more.append(iconSvg("more"));
 				more.title = "Folder actions for " + group.folder;
 				more.setAttribute("aria-label", "Folder actions for " + group.folder);
@@ -1592,7 +1638,12 @@ function renderChats(chats, granted, pinned) {
 				folderMenu.setAttribute("role", "menu");
 				folderMenu.setAttribute("aria-label", "Folder actions");
 				folderMenu.addEventListener("keydown", (e) => {
-					if (e.key === "Tab") { closeOpenFolderMenu(false); return; }
+					// Escape owns this menu only: stop it here so the document-level handlers do not
+					// also close the chats drawer / chat panel behind the menu on the same keypress.
+					if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeOpenFolderMenu(true); return; }
+					// Tab out: close and return focus to the ⋯ trigger first, so the default Tab
+					// move continues from the trigger instead of dropping focus to <body>.
+					if (e.key === "Tab") { closeOpenFolderMenu(true); return; }
 					const items = [.../** @type {NodeListOf<HTMLElement>} */ (folderMenu.querySelectorAll(".folder-menu-item"))];
 					if (!items.length) return;
 					const current = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
@@ -1612,37 +1663,41 @@ function renderChats(chats, granted, pinned) {
 					more.setAttribute("aria-expanded", String(opening));
 					if (opening) (/** @type {HTMLElement | null} */ (folderMenu.querySelector(".folder-menu-item")))?.focus();
 				};
+				more.addEventListener("keydown", (e) => {
+					if (e.key === "ArrowDown" && folderMenu.hidden) { e.preventDefault(); more.click(); }
+				});
 				const folderMenuItem = (label, onclick) => {
 					const item = document.createElement("button");
 					item.type = "button";
 					item.className = "folder-menu-item";
 					item.textContent = label;
 					item.setAttribute("role", "menuitem");
+					item.dataset.focusKey = "more:" + group.folder; // a re-render closes the menu; focus returns to its trigger
 					item.onclick = () => { closeOpenFolderMenu(false); onclick(); };
 					folderMenu.appendChild(item);
 					return item;
 				};
-				folderMenuItem("Folder settings", () => openWorkspace(group.folder));
+				if (!isUnfiled) folderMenuItem("Folder settings", () => openWorkspace(group.folder));
 				// Pin/Unpin (moved off the row 2026-12-18; the pin button was restored 2026-12-11 and
 				// the up/down arrows removed 2026-12-12 at the user's request - dragging reorders the
 				// pinned list, and the server still accepts the old move message for old pages).
 				// The flipping label carries the pinned state (no aria-pressed: invalid on role=menuitem).
 				folderMenuItem(isPinned ? "Unpin folder from top" : "Pin folder to top", () => sendMsg({ type: "folder.pin", folder: group.folder, pinned: !isPinned }));
-				folderMenuItem("Rename folder\u2026", async () => {
+				if (!isUnfiled) folderMenuItem("Rename folder\u2026", async () => {
 					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;
 					const newFolder = typed.trim();
 					if (!newFolder || newFolder === group.folder) return;
 					sendMsg({ type: "folder.rename", folder: group.folder, newFolder });
 				});
-				folderMenuItem("Delete folder\u2026", async () => {
+				if (!isUnfiled) folderMenuItem("Delete folder\u2026", async () => {
 					if (!(await confirmAction({ title: `Delete folder "${group.folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: group.folder, inputLabel: `Type ${group.folder} to confirm` }))) return;
 					sendMsg({ type: "folder.delete", folder: group.folder });
 				});
 				moreWrap.append(more, folderMenu);
 				row.append(h, plus, moreWrap);
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
-				row.draggable = true;
+				row.draggable = !searching; // a search shows a filtered subset; reordering from it would compute over hidden folders
 				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or pin it to the top from Folder actions";
 				row.addEventListener("dragstart", (e) => {
 					e.dataTransfer.setData("text/plain", group.folder);
@@ -1658,14 +1713,19 @@ function renderChats(chats, granted, pinned) {
 					e.dataTransfer.dropEffect = "move";
 					row.classList.add("drop-target");
 				});
-				row.addEventListener("dragleave", () => row.classList.remove("drop-target"));
+				row.addEventListener("dragleave", (e) => {
+					if (e.relatedTarget instanceof Node && row.contains(e.relatedTarget)) return; // still over a child of this row
+					row.classList.remove("drop-target");
+				});
 				row.addEventListener("drop", (e) => {
 					e.preventDefault();
 					const dragged = e.dataTransfer.getData("text/plain");
 					row.classList.remove("drop-target");
 					if (!dragged || dragged === group.folder) return;
-					const visible = groups.filter((g) => g.folder !== "").map((g) => g.folder).filter((f) => f !== dragged);
-					visible.splice(groups.filter((g) => g.folder !== "").map((g) => g.folder).indexOf(group.folder), 0, dragged);
+					const all = groups.filter((g) => g.folder !== "").map((g) => g.folder);
+					const visible = all.filter((f) => f !== dragged);
+					// Land before the target when dragging up, after it when dragging down.
+					visible.splice(visible.indexOf(group.folder) + (all.indexOf(dragged) < all.indexOf(group.folder) ? 1 : 0), 0, dragged);
 					// Keep pin membership coherent with the Folder-actions pin item: a drop saves the pinned folders (plus the
 					// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
 					// silently pin all of them and wipe the curated subset. If every folder is already pinned
@@ -1682,6 +1742,7 @@ function renderChats(chats, granted, pinned) {
 				row.className = "chat-row";
 				const b = document.createElement("button");
 				b.className = "chat" + (child ? " child" : "") + (c.id === appState.openId ? " active" : "") + (hasFolder ? " in-folder" : "") + (c.id === appState.mainChatId ? " chat-main" : "");
+				b.dataset.focusKey = "chat:" + c.id;
 				const name = document.createElement("span");
 				name.className = "chat-title";
 				name.textContent = (child ? "↳ " : "") + c.title;
@@ -1736,6 +1797,7 @@ function renderChats(chats, granted, pinned) {
 					const del = document.createElement("button");
 					del.type = "button";
 					del.className = "chat-del";
+					del.dataset.focusKey = "delchat:" + c.id;
 					del.append(iconSvg("close"));
 					del.title = "Delete this chat (its history is kept on the server; it is only hidden)";
 					del.setAttribute("aria-label", "Delete chat " + c.title);
@@ -1754,12 +1816,13 @@ function renderChats(chats, granted, pinned) {
 				const more = document.createElement("button");
 				more.type = "button";
 				more.className = "chat-more";
+				more.dataset.focusKey = "showmore:" + group.folder;
 				more.textContent = hidden > 0 ? `Show ${hidden} more` : "Show fewer";
 				more.setAttribute("aria-expanded", String(isExpanded));
 				more.onclick = () => {
 					if (appState.expanded.has(group.folder)) appState.expanded.delete(group.folder);
 					else appState.expanded.add(group.folder);
-					localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded]));
+					tryLocalSet(expandedKey, JSON.stringify([...appState.expanded]));
 					renderChats();
 				};
 				chatList.appendChild(more);
@@ -1768,6 +1831,7 @@ function renderChats(chats, granted, pinned) {
 	}
 	// Focus mode hides this sidebar, so its waiting count rides on the exit-focus button instead.
 	updateFocusDot();
+	restoreListFocus();
 }
 
 // Sidebar search (Phase 5): typing filters the list; Escape clears an active query (a second
@@ -1783,6 +1847,7 @@ chatSearch.addEventListener("keydown", (e) => {
 		return;
 	}
 	if (e.key === "Enter") {
+		if (chatSearch.value.trim() === "") return; // no query: Enter must not open the first chat overall
 		const currentGroups = orderFolderGroups(groupByFolder(appState.lastChats, appState.mainChatId), appState.lastPinned);
 		const id = firstMatchId(filterSidebarGroups(currentGroups, chatSearch.value.trim()));
 		if (id !== null) {
@@ -1814,7 +1879,7 @@ if (debugMetricsBox) {
 	debugMetricsBox.checked = appState.debugMetricsOn;
 	debugMetricsBox.onchange = () => {
 		appState.debugMetricsOn = debugMetricsBox.checked;
-		localStorage.setItem("pdw.debug", debugMetricsBox.checked ? "1" : "0");
+		tryLocalSet("pdw.debug", debugMetricsBox.checked ? "1" : "0");
 		updateDebugMetricsReadout();
 	};
 }
@@ -1824,6 +1889,15 @@ updateDebugMetricsReadout();
 // (same order below). handleMessage first runs the state-guarded result/error cascade (those
 // arms are discriminated by appState flags, not by type, so they stay a cascade in the original
 // order), then the HANDLERS table by msg.type; an unguarded result/error falls to the generic arm.
+function requestViewResync() {
+	// Ask for a full resync, throttled to 1/s: one lost reply must not freeze the chat
+	// in-session, but a broken resync path must not spin full builds either (E2 review).
+	const now = performance.now();
+	if (now - appState.lastViewResyncAt > 1000) {
+		appState.lastViewResyncAt = now;
+		sendMsg({ type: "chat.resync" });
+	}
+}
 function onViewMessage(msg) {
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
 	// Reviewer M1 (load-earlier race): a full view rebaselines the store, so
@@ -1833,6 +1907,7 @@ function onViewMessage(msg) {
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
 	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries);
+	if (applied.gap) requestViewResync(); // malformed full: store kept last-good entries; ask the server for a fresh full
 	// PLAN LE2: a wholesale rebaseline clears any held-earlier segment, and the
 	// window's `before` cursor (entry just before the window, absent only at the
 	// transcript start) says whether earlier pages remain to fetch.
@@ -1903,11 +1978,7 @@ function onViewPatchMessage(msg) {
 	if (applied.gap) {
 		// Ask for a full resync, throttled to 1/s: one lost reply must not freeze the chat
 		// in-session, but a broken resync path must not spin full builds either (E2 review).
-		const now = performance.now();
-		if (now - appState.lastViewResyncAt > 1000) {
-			appState.lastViewResyncAt = now;
-			sendMsg({ type: "chat.resync" });
-		}
+		requestViewResync();
 		return;
 	}
 	const switchingConversation = msg.conversationId !== appState.viewConvId;
@@ -1996,7 +2067,7 @@ function onOpenMessage(msg) {
 	appState.autoRead = { baseline: undefined };
 	exitConversation(); // opening a (possibly different) chat ends any voice conversation
 	// Opening a chat in a collapsed folder shows that folder, so the open chat is never hidden.
-	if (msg.folder && appState.collapsed.delete(msg.folder)) localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed]));
+	if (msg.folder && appState.collapsed.delete(msg.folder)) tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
 	titleEl.textContent = msg.title;
 	if (msg.subagent && msg.subagent.parentId) {
 		appState.subagentParentId = msg.subagent.parentId;
@@ -2196,14 +2267,18 @@ function onSchedulesMessage(msg) {
 }
 function onFolderDeletedMessage(msg) {
 	if (msg.folder === appState.wsFolder) { appState.wsFolder = null; syncFolderNav(); }
+	if (appState.collapsed.delete(msg.folder)) tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
+	if (appState.expanded.delete(msg.folder)) tryLocalSet(expandedKey, JSON.stringify([...appState.expanded]));
 	formStatus(newMsg, "Deleted folder " + msg.folder + ".", "ok");
 	setStatus("ok");
 }
 function onFolderRenamedMessage(msg) {
-	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); loadWorkspace(msg.newFolder); }
+	// Reviewer MEDIUM: a rename broadcast reload must not silently discard unsaved edits;
+	// while dirty, keep the forms (they hold the same settings under the new name) and only retitle.
+	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); if (!wsFormsDirty()) loadWorkspace(msg.newFolder); else wsTitle.textContent = "Folder settings /workspace/" + msg.newFolder; }
 	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : isUnfiledFolder(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
-	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); localStorage.setItem(collapsedKey, JSON.stringify([...appState.collapsed])); }
-	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); localStorage.setItem(expandedKey, JSON.stringify([...appState.expanded])); }
+	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed])); }
+	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); tryLocalSet(expandedKey, JSON.stringify([...appState.expanded])); }
 	formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");
 	setStatus("ok");
 }
@@ -2288,6 +2363,7 @@ function handleMessage(e) {
 	// Arch F PR3-2/PR3-5: a stamped reply settles its pending panel promise (see the
 	// sendMsg comment for the removed registry); per-type routing below is unchanged.
 	wsRequester.settle(msg);
+	if (wsRequester.consumeLate(msg.requestId)) return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time
 	if (msg.type === "result" && msg.kind) { onResultKind(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) { onResultErrorRetired(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.sttPending) { onResultErrorStt(msg); return; }
@@ -2350,6 +2426,8 @@ function applyFocusMode(on, save = true) {
 focusBtn.onclick = () => applyFocusMode(true);
 focusExit.onclick = () => applyFocusMode(false);
 document.addEventListener("keydown", (e) => {
+	// An open attach menu owns Escape (its handler below closes it); do not also close the drawer/panel.
+	if (e.key === "Escape" && !attachMenu.hidden) return;
 	const dialogOpen = !!document.querySelector("dialog[open]");
 	// An open chat panel owns Esc and Ctrl+. first: Esc closes it and returns focus to its button
 	// without exiting focus mode, and Ctrl+. while it is open closes the panel only (a second
@@ -2430,20 +2508,25 @@ const { startListening } = capture;
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
 notifyBox.checked = tryLocalGet("pdw.notify") === "1";
 notifyBox.onchange = () => {
-	localStorage.setItem("pdw.notify", notifyBox.checked ? "1" : "0");
+	tryLocalSet("pdw.notify", notifyBox.checked ? "1" : "0");
 	if (!notifyBox.checked) return;
 	if (!("Notification" in window)) {
 		notifyBox.checked = false;
-		localStorage.setItem("pdw.notify", "0");
+		tryLocalSet("pdw.notify", "0");
 		toast("Browser notifications are not supported in this browser.", "warn");
 		return;
 	}
+	// Permission denied/dismissed/rejected: the pref must not stay "on" — revert the checkbox
+	// and the saved pref (unless the person already turned it back off while the prompt was up).
+	const revertNotify = () => { if (!notifyBox.checked) return false; notifyBox.checked = false; tryLocalSet("pdw.notify", "0"); return true; };
 	if (Notification.permission === "default") {
-		Notification.requestPermission().then((p) => {
-			if (p !== "granted") toast("Browser notifications stay off until permission is granted.", "warn");
-		});
+		try {
+			Promise.resolve(Notification.requestPermission()).then((p) => {
+				if (p !== "granted" && revertNotify()) toast("Browser notifications stay off until permission is granted.", "warn");
+			}, () => { if (revertNotify()) toast("Browser notifications could not be requested in this browser.", "warn"); });
+		} catch { if (revertNotify()) toast("Browser notifications could not be requested in this browser.", "warn"); } // a synchronous throw must not leave the pref stuck on
 	} else if (Notification.permission === "denied") {
-		toast("Browser notifications are blocked in the browser's site settings.", "warn");
+		if (revertNotify()) toast("Browser notifications are blocked in the browser's site settings.", "warn");
 	}
 };
 
@@ -2482,7 +2565,7 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 	}
 	if (permission !== "granted") { toast(permission === "denied" ? "Browser notifications are blocked for this site — allow notifications in your browser's site settings for this origin, then try again." : "Browser notifications stay off until permission is granted.", "warn"); return; }
 	notifyBox.checked = true;
-	localStorage.setItem("pdw.notify", "1");
+	tryLocalSet("pdw.notify", "1");
 	toast("Browser notifications on — we'll alert you when a chat is waiting.", "ok");
 	fireCurrentAttentionNotifications();
 };
@@ -2746,20 +2829,25 @@ function fillModelSelect(select, models, emptyLabel) {
 		select.appendChild(group);
 	}
 }
-reviewBox.onchange = () => void wsRequester.request({ type: "settings.review", on: reviewBox.checked }).catch(() => {});
+// Per-toggle save sequence: a stale failure (toggle flipped off-then-back-on while the
+// first request was in flight) must not revert against the newer intent (ABA race).
+const toggleSaveSeqs = new Map();
+function nextToggleSaveSeq(key) { const seq = (toggleSaveSeqs.get(key) ?? 0) + 1; toggleSaveSeqs.set(key, seq); return seq; }
+function toggleSaveIsCurrent(key, seq) { return toggleSaveSeqs.get(key) === seq; }
+reviewBox.onchange = () => { const on = reviewBox.checked; const seq = nextToggleSaveSeq("review"); void wsRequester.request({ type: "settings.review", on }).catch((err) => { if (toggleSaveIsCurrent("review", seq) && reviewBox.checked === on) reviewBox.checked = !on; reportSaveError(err); }); };
 reviewerSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(reviewerSelect.value);
-	void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(() => {});
+	void wsRequester.request({ type: "settings.review", reviewerModel: modelId, reviewerProvider: provider }).catch(reportSaveError);
 };
 
 // Keep going: the loop continues an answer until it ends with DONE, up to the chosen cap. Per chat.
-keepBox.onchange = () => void wsRequester.request({ type: "settings.keep-going", on: keepBox.checked }).catch(() => {});
-keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(() => {});
+keepBox.onchange = () => { const on = keepBox.checked; const seq = nextToggleSaveSeq("keep-going"); void wsRequester.request({ type: "settings.keep-going", on }).catch((err) => { if (toggleSaveIsCurrent("keep-going", seq) && keepBox.checked === on) keepBox.checked = !on; reportSaveError(err); }); };
+keepMax.onchange = () => void wsRequester.request({ type: "settings.keep-going", maxContinues: Number(keepMax.value) }).catch(reportSaveError);
 // Billion-context folding: per chat, on by default (server sends billionContext with each view).
-bcBox.onchange = () => void wsRequester.request({ type: "settings.billion-context", on: bcBox.checked }).catch(() => {});
+bcBox.onchange = () => { const on = bcBox.checked; const seq = nextToggleSaveSeq("billion-context"); void wsRequester.request({ type: "settings.billion-context", on }).catch((err) => { if (toggleSaveIsCurrent("billion-context", seq) && bcBox.checked === on) bcBox.checked = !on; reportSaveError(err); }); };
 function sendBcProtection() {
 	const list = (value) => value.split(",").map((name) => name.trim()).filter(Boolean);
-	return wsRequester.request({ type: "settings.billion-context", protectedTools: list(bcProtected.value), protectedLatestTools: list(bcLatest.value), compressKeepRecent: Number(bcKeepRecent.value || 3), turnAligned: bcTurnAligned.checked }).catch(() => {});
+	return wsRequester.request({ type: "settings.billion-context", protectedTools: list(bcProtected.value), protectedLatestTools: list(bcLatest.value), compressKeepRecent: Number(bcKeepRecent.value || 3), turnAligned: bcTurnAligned.checked }).catch(reportSaveError);
 }
 bcProtected.onchange = () => void sendBcProtection();
 bcLatest.onchange = () => void sendBcProtection();
@@ -2774,7 +2862,7 @@ function showBillionContext(cfg) {
 	bcTurnAligned.checked = !!c.turnAligned;
 }
 // Delegates: per chat, on by default (server sends delegates with each view).
-delegatesBox.onchange = () => void wsRequester.request({ type: "settings.delegates", on: delegatesBox.checked }).catch(() => {});
+delegatesBox.onchange = () => { const on = delegatesBox.checked; const seq = nextToggleSaveSeq("delegates"); void wsRequester.request({ type: "settings.delegates", on }).catch((err) => { if (toggleSaveIsCurrent("delegates", seq) && delegatesBox.checked === on) delegatesBox.checked = !on; reportSaveError(err); }); };
 function showDelegates(on) {
 	delegatesBox.checked = on !== false;
 }
@@ -2791,7 +2879,7 @@ function showThinking(th, model) {
 	fillThinkingSelect(thinkingChat, info?.thinkingLevels, `Use default (${th?.global ?? "off"})`);
 	thinkingChat.value = th?.level ?? "";
 }
-thinkingChat.onchange = () => void wsRequester.request({ type: "settings.thinking", level: thinkingChat.value || null }).catch(() => {});
+thinkingChat.onchange = () => void wsRequester.request({ type: "settings.thinking", level: thinkingChat.value || null }).catch(reportSaveError);
 function showChatModel(model) {
 	if (!model) return;
 	appState.lastChatModel = model;
@@ -2805,7 +2893,7 @@ function showChatModel(model) {
 }
 chatModelSelect.onchange = () => {
 	const { provider, modelId } = parseModelValue(chatModelSelect.value);
-	void wsRequester.request({ type: "settings.chat-model", provider, modelId }).catch(() => {});
+	void wsRequester.request({ type: "settings.chat-model", provider, modelId }).catch(reportSaveError);
 };
 function showReview(r) {
 	reviewBox.checked = !!r?.on;
@@ -2876,17 +2964,22 @@ unlockForm.onsubmit = (e) => {
 	const token = unlockTokenInput.value;
 	unlockTokenInput.value = "";
 	formStatus(unlockMsg, "Checking…", "info");
-	void wsRequester.request({ type: "secrets.reauth", token }).catch(() => {});
+	void wsRequester.request({ type: "secrets.reauth", token }).catch(reportSaveError);
 };
 
 // Settings sections: one panel shown at a time, chosen from the left column.
 // Scoped to buttons with a data-section: #logout also sits in the nav, and its own handler must not be overwritten here.
 function showSettingsSection(name) {
 	for (const b of settingsNav) b.classList.toggle("active", b.dataset.section === name);
+	// aria-current mirrors the final .active state once the per-folder adjustments below settle.
 	// Per-folder nav buttons (Card 4C, generated by syncFolderNav): the current folder's button
 	// is the active one for the Folders section, instead of the generic Folders button.
 	for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-nav button[data-folder]"))) b.classList.toggle("active", name === "folders" && b.dataset.folder === appState.wsFolder);
 	if (name === "folders" && appState.wsFolder) for (const b of settingsNav) if (b.dataset.section === "folders" && !b.dataset.folder) b.classList.remove("active");
+	for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-nav button[data-section], .settings-nav button[data-folder]"))) {
+		if (b.classList.contains("active")) b.setAttribute("aria-current", "page");
+		else b.removeAttribute("aria-current");
+	}
 	for (const p of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".settings-panel"))) p.hidden = p.dataset.panel !== name;
 	unlockBar.hidden = !gatedSettingsSections.has(name);
 	unlockChip.setAttribute("aria-expanded", String(!unlockBar.hidden));
@@ -2909,7 +3002,7 @@ function showApiKeys(keys) {
 		revoke.textContent = "Revoke";
 		revoke.onclick = async () => {
 			if (!(await confirmAction({ title: "Revoke this key?", body: `${k.label} will stop working immediately.`, confirmLabel: "Revoke key", danger: true }))) return;
-			void wsRequester.request({ type: "api-key.revoke", id: k.id }).catch(() => {});
+			void wsRequester.request({ type: "api-key.revoke", id: k.id }).catch(reportSaveError);
 		};
 		li.append(text, revoke);
 		voiceKeys.appendChild(li);
@@ -2918,7 +3011,7 @@ function showApiKeys(keys) {
 voiceForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(voiceMsg, "Creating…", "info");
-	void wsRequester.request({ type: "api-key.create", label: voiceLabel.value }).catch(() => {});
+	void wsRequester.request({ type: "api-key.create", label: voiceLabel.value }).catch(reportSaveError);
 };
 document.getElementById("voicecopy").onclick = () => {
 	voiceKey.select();
@@ -2928,7 +3021,24 @@ document.getElementById("voicehide").onclick = () => {
 	voiceKey.value = "";
 	voiceNew.hidden = true;
 };
-document.getElementById("globalclose").onclick = () => globalDlg.close();
+// Closing Settings with unsaved folder-form edits asks first (the folder forms carry the
+// dirty tracking + Discard button below); confirming discards by reloading the folder
+// from the server, so reopened Settings do not resurrect the abandoned edits.
+function wsFormsDirty() {
+	return appState.wsFormSnapshot !== null && wsFormValues() !== appState.wsFormSnapshot;
+}
+async function closeSettingsWithDirtyGuard() {
+	if (!wsFormsDirty()) { globalDlg.close(); return; }
+	if (!(await confirmAction({ title: "Discard unsaved folder changes?", body: "The folder settings you edited have not been saved. Closing Settings now discards those edits.", confirmLabel: "Discard changes", danger: true }))) return;
+	if (appState.wsFolder) loadWorkspace(appState.wsFolder);
+	globalDlg.close();
+}
+globalDlg.addEventListener("cancel", (e) => {
+	if (!wsFormsDirty()) return; // clean: native Escape close proceeds
+	e.preventDefault(); // dirty: the guard above decides (confirm or stay open)
+	void closeSettingsWithDirtyGuard();
+});
+document.getElementById("globalclose").onclick = () => void closeSettingsWithDirtyGuard();
 
 // Folder (workspace) settings: the Folders panel inside Settings, one /workspace/<folder> at a
 // time via the per-folder nav buttons (their state is declared near the top of this file; see there).
@@ -2945,7 +3055,7 @@ function wsFormValues() {
 	return JSON.stringify([.../** @type {NodeListOf<HTMLElement & { name: string; value: string; checked?: boolean }>} */ (document.querySelectorAll("#wscfgform input, #wscfgform select, #wscfgform textarea, #wsagentsform input, #wsagentsform select, #wsagentsform textarea"))].map((el) => [el.name || el.id, el.value, el.checked]));
 }
 function updateWsDirty() {
-	const dirty = appState.wsFormSnapshot !== null && wsFormValues() !== appState.wsFormSnapshot;
+	const dirty = wsFormsDirty();
 	wsFooter.classList.toggle("dirty", dirty);
 	wsDiscard.hidden = !dirty;
 }
@@ -2969,8 +3079,8 @@ function loadWorkspace(folder) {
 	fillWsModels();
 	wsFolderBody.hidden = false;
 	wsFolderEmpty.hidden = true;
-	void wsRequester.request({ type: "workspace.get", folder }).catch(() => {});
-	void wsRequester.request({ type: "workspace.agents-get", folder }).catch(() => {});
+	void wsRequester.request({ type: "workspace.get", folder }).catch(reportSaveError);
+	void wsRequester.request({ type: "workspace.agents-get", folder }).catch(reportSaveError);
 }
 function openWorkspace(folder) {
 	openSettings();
@@ -3035,7 +3145,7 @@ document.getElementById("wsdelete").onclick = async () => {
 	const folder = appState.wsFolder;
 	if (!(await confirmAction({ title: `Delete folder "${folder}"?`, body: "The folder and its files are deleted permanently. Its chats are hidden; their history is kept on the server.", confirmLabel: "Delete folder", danger: true, typeToConfirm: folder, inputLabel: `Type ${folder} to confirm` }))) return;
 	formStatus(wsDeleteMsg, "Deleting…", "info");
-	void wsRequester.request({ type: "folder.delete", folder }).catch(() => {});
+	void wsRequester.request({ type: "folder.delete", folder }).catch(reportSaveError);
 };
 document.getElementById("wsrename").onclick = () => {
 	if (!appState.wsFolder) return;
@@ -3044,7 +3154,7 @@ document.getElementById("wsrename").onclick = () => {
 	if (!newFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "Type the new folder name first.", "warn"); return; }
 	if (newFolder === appState.wsFolder) { if (wsRenameMsg) formStatus(wsRenameMsg, "That is already the folder's name.", "warn"); return; }
 	if (wsRenameMsg) formStatus(wsRenameMsg, "Renaming…", "info");
-	void wsRequester.request({ type: "folder.rename", folder: appState.wsFolder, newFolder }).catch(() => {});
+	void wsRequester.request({ type: "folder.rename", folder: appState.wsFolder, newFolder }).catch(reportSaveError);
 };
 function showWorkspaceAgents(msg) {
 	if (msg.folder !== appState.wsFolder) return;
@@ -3053,7 +3163,7 @@ function showWorkspaceAgents(msg) {
 	formStatus(wsAgentsMsg, msg.found ? "" : "No AGENTS.md in this folder yet.", msg.found ? "info" : "warn");
 	snapshotWsForms();
 }
-document.getElementById("wsclose").onclick = () => globalDlg.close();
+document.getElementById("wsclose").onclick = () => void closeSettingsWithDirtyGuard();
 document.getElementById("wssaveall").onclick = () => {
 	(/** @type {HTMLFormElement} */ (document.getElementById("wscfgform"))).requestSubmit();
 	(/** @type {HTMLFormElement} */ (document.getElementById("wsagentsform"))).requestSubmit();
@@ -3078,12 +3188,12 @@ document.getElementById("wscfgform").onsubmit = (e) => {
 		codemode: wsCodemode.checked,
 	};
 	formStatus(wsCfgMsg, "Saving…", "info");
-	void wsRequester.request({ type: "workspace.set-config", folder: appState.wsFolder, config }).catch(() => {});
+	void wsRequester.request({ type: "workspace.set-config", folder: appState.wsFolder, config }).catch(reportSaveError);
 };
 document.getElementById("wsagentsform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(wsAgentsMsg, "Saving…", "info");
-	void wsRequester.request({ type: "workspace.agents-save", folder: appState.wsFolder, text: wsAgents.value }).catch(() => {});
+	void wsRequester.request({ type: "workspace.agents-save", folder: appState.wsFolder, text: wsAgents.value }).catch(reportSaveError);
 };
 function showSettings(msg) {
 	const previousTtsEmotion = appState.current?.ttsEmotion;
@@ -3146,7 +3256,7 @@ maxSubagentsInput.oninput = () => (formStatus(settingsMsg, "Not applied yet.", "
 document.getElementById("instrform").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(instrMsg, "Saving…", "info");
-	void wsRequester.request({ type: "settings.chat-instructions", text: instrText.value }).catch(() => {});
+	void wsRequester.request({ type: "settings.chat-instructions", text: instrText.value }).catch(reportSaveError);
 };
 // Schedules for this chat (PLAN SE1). The server broadcasts the full list; this chat's rows are filtered by openId.
 function schedKindRows() {
@@ -3190,7 +3300,7 @@ function showSchedules(list) {
 			b.type = "button";
 			b.className = label === "Delete" ? "btn btn-sm btn-danger" : "btn btn-sm";
 			b.textContent = label;
-			b.onclick = () => void wsRequester.request({ type, id: s.id }).catch(() => {});
+			b.onclick = () => void wsRequester.request({ type, id: s.id }).catch(reportSaveError);
 			return b;
 		};
 		actions.append(mk(s.paused ? "Resume" : "Pause", "schedule.toggle"), mk("Run now", "schedule.run"), mk("Delete", "schedule.delete"));
@@ -3218,32 +3328,46 @@ document.getElementById("schedform").onsubmit = (e) => {
 		}
 	}
 	formStatus(schedMsg, "Adding…", "info");
-	void wsRequester.request({ type: "schedule.add", content, timing, chatId: appState.openId }).catch(() => {});
-	formStatus(schedMsg, "");
-	schedText.value = "";
+	// Clear the prompt only once the server accepts it, and only if the person has not
+	// typed something new since; a failed add keeps the text so nothing is lost.
+	void wsRequester.request({ type: "schedule.add", content, timing, chatId: appState.openId }).then(() => {
+		if (schedText.value.trim() === content) schedText.value = "";
+		formStatus(schedMsg, "");
+	}).catch((err) => {
+		if (!(err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported)) formStatus(schedMsg, err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
+	});
 };
 gitRemoteForm.onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(gitRemoteMsg, "Saving…", "info");
 	gitRemoteInput.blur();
-	void wsRequester.request({ type: "settings.git-remote", url: gitRemoteInput.value }).catch(() => {});
+	void wsRequester.request({ type: "settings.git-remote", url: gitRemoteInput.value }).catch(reportSaveError);
 };
 // Voice server addresses (GUI settings; AUDIO_TTS_URL/AUDIO_STT_URL, else the legacy AUDIO_URL, are only
 // the defaults). The server answers with settings and voice status.
+let audioSaveSeq = 0; // a stale failure must not clear the flag/status owned by a newer submit
+
 document.getElementById("audioform").onsubmit = (e) => {
 	e.preventDefault();
 	appState.audioSaving = true;
+	const seq = ++audioSaveSeq;
 	formStatus(audioUrlMsg, "Saving…", "info");
 	ttsUrlInput.blur();
 	sttUrlInput.blur();
 	if (ttsEmotionSelect) ttsEmotionSelect.blur();
-	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch(() => {});
+	void wsRequester.request({ type: "audio.url", ttsUrl: ttsUrlInput.value, sttUrl: sttUrlInput.value, ttsEmotion: ttsEmotionSelect ? ttsEmotionSelect.value : "" }).catch((err) => {
+		if (seq !== audioSaveSeq) return; // a newer submit owns the flag and status now
+		// A transport failure produces no server reply to clear audioSaving (its result/error
+		// branches do), so release the flag here or it eats the next unrelated error.
+		appState.audioSaving = false;
+		if (!(err && typeof err === "object" && /** @type {{ serverReported?: unknown }} */ (err).serverReported)) formStatus(audioUrlMsg, err instanceof Error && err.message ? err.message : "Request failed. Please try again.", "error");
+	});
 };
 document.getElementById("settings").onsubmit = (e) => {
 	e.preventDefault();
 	formStatus(settingsMsg, "Applying…", "info");
 	const parsed = parseModelValue(modelSelect.value);
-	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }).catch(() => {});
+	void wsRequester.request({ type: "settings.set", provider: parsed.provider, modelId: parsed.modelId, thinkingLevel: thinkingSelect.value, contextLimit: Number(limitInput.value), maxTurns: Number(maxTurnsInput.value), maxSubagents: Number(maxSubagentsInput.value) }).catch(reportSaveError);
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
@@ -3266,18 +3390,18 @@ document.getElementById("keyform").onsubmit = (e) => {
 	const key = keyInput.value.trim();
 	if (!key) return formStatus(keyMsg, "Enter a key first.", "warn");
 	formStatus(keyMsg, "Saving…", "info");
-	void wsRequester.request({ type: "auth.set", key, provider: appState.keyProvider }).catch(() => {});
+	void wsRequester.request({ type: "auth.set", key, provider: appState.keyProvider }).catch(reportSaveError);
 	keyInput.value = "";
 };
 keyClear.onclick = async () => {
 	const provider = appState.keyProvider;
 	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
-	void wsRequester.request({ type: "auth.clear", provider }).catch(() => {});
+	void wsRequester.request({ type: "auth.clear", provider }).catch(reportSaveError);
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.
 // ── Remote machines (SSH in the app) ─────────────────────────────────────────
-function portalSend(payload) { void wsRequester.request(payload).catch(() => {}); }
+function portalSend(payload) { void wsRequester.request(payload).catch(reportSaveError); }
 document.getElementById("portalkeygen").onclick = async () => {
 	const replacing = document.getElementById("portalpub").textContent !== "";
 	if (replacing && !(await confirmAction({ title: "Replace SSH key?", body: "Every host that trusts the old key stops accepting the app's key until its authorized_keys is updated.", confirmLabel: "Replace key", danger: true }))) return;
@@ -3381,7 +3505,7 @@ function renderGrants(info) {
 			box.checked = (granted[folder] || []).includes(name);
 			box.disabled = !info.reauthed;
 			box.onchange = () => {
-				void wsRequester.request({ type: "secrets.grant", name, folder, on: box.checked }).catch(() => {});
+				void wsRequester.request({ type: "secrets.grant", name, folder, on: box.checked }).catch(reportSaveError);
 			};
 			const rowLabel = document.createElement("label");
 			rowLabel.append(box, " ", folder === "" ? "workspace root" : folder);
@@ -3413,7 +3537,7 @@ function showSecrets(info) {
 		del.disabled = !info.reauthed;
 		del.onclick = async () => {
 			if (!(await confirmAction({ title: `Remove secret "${s.name}"?`, body: "The secret is deleted from the encrypted secret store.", confirmLabel: "Remove secret", danger: true }))) return;
-			void wsRequester.request({ type: "secrets.remove", name: s.name }).catch(() => {});
+			void wsRequester.request({ type: "secrets.remove", name: s.name }).catch(reportSaveError);
 		};
 		li.append(" ", del);
 		secretsList.append(li);
@@ -3427,7 +3551,7 @@ secretsForm.onsubmit = (e) => {
 	const value = (/** @type {HTMLInputElement} */ (document.getElementById("secretvalue"))).value;
 	(/** @type {HTMLInputElement} */ (document.getElementById("secretvalue"))).value = "";
 	formStatus(secretsMsg, "Saving…", "info");
-	void wsRequester.request({ type: "secrets.set", name, value }).catch(() => {});
+	void wsRequester.request({ type: "secrets.set", name, value }).catch(reportSaveError);
 };
 
 // MCP servers panel. Text is set with textContent only; server names and errors come from the server.
@@ -3478,13 +3602,13 @@ function showMcp(info) {
 		reconnect.type = "button";
 		reconnect.className = "btn btn-sm";
 		reconnect.textContent = "Reconnect";
-		reconnect.onclick = () => void wsRequester.request({ type: "mcp.reconnect", name: s.name }).catch(() => {});
+		reconnect.onclick = () => void wsRequester.request({ type: "mcp.reconnect", name: s.name }).catch(reportSaveError);
 		const remove = document.createElement("button");
 		remove.type = "button";
 		remove.className = "btn btn-sm btn-danger";
 		remove.textContent = "Remove";
 		remove.onclick = async () => {
-			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) void wsRequester.request({ type: "mcp.remove", name: s.name }).catch(() => {});
+			if (await confirmAction({ title: `Remove MCP server "${s.name}"?`, body: "The server entry is removed and the server is stopped.", confirmLabel: "Remove server", danger: true })) void wsRequester.request({ type: "mcp.remove", name: s.name }).catch(reportSaveError);
 		};
 		edit.disabled = remove.disabled = !isUnlocked();
 		const buttons = managed ? [reconnect] : [edit, reconnect, remove];
@@ -3536,7 +3660,7 @@ document.getElementById("mcpform").onsubmit = (e) => {
 	const built = buildMcpFormConfig(true);
 	if (!built) return;
 	formStatus(mcpMsg, appState.mcpEditing ? "Saving\u2026" : "Connecting\u2026", "info");
-	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name: built.name, config: built.config }).catch(() => {});
+	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name: built.name, config: built.config }).catch(reportSaveError);
 	if (appState.mcpEditing) setMcpEditing(null);
 	else {
 		for (const id of ["mcpname", "mcptarget", "mcpargs", "mcpkey"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";

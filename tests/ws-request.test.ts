@@ -59,6 +59,9 @@ test("ws-request: a request with no stamped reply rejects after the timeout", as
 	await assert.rejects(pending, /No reply to "settings\.set" within/, "timeout rejects naming the message type");
 	assert.equal(requester.pendingCount(), 0, "timed-out entry is dropped");
 	assert.equal(requester.settle({ type: "result", ok: true, requestId: "id-1" }), false, "a late reply settles nothing after timeout");
+	assert.equal(requester.consumeLate("id-1"), true, "the late reply is consumed once so app.js does not route/toast it again");
+	assert.equal(requester.consumeLate("id-1"), false, "the tombstone is one-shot");
+	assert.equal(requester.consumeLate(42), false, "a non-string id consumes nothing");
 });
 
 test("ws-request: rejectAll rejects every pending request (socket close)", async () => {
@@ -99,4 +102,38 @@ test("ws-request: settle rejects on a failed result reply and drains the entry (
 	assert.equal(requester.settle({ type: "result", ok: false, error: "Settings must be numbers.", requestId: "id-1" }), true, "failed result settles the entry");
 	await assert.rejects(pending, /Settings must be numbers\./, "ok:false result rejects the promise");
 	assert.equal(requester.pendingCount(), 0, "entry drained after failure settle");
+});
+
+test("ws-request: server-failure rejections are tagged serverReported; transport failures are not", async () => {
+	const { requester } = fakeTransport();
+	const pending = requester.request({ type: "settings.set" });
+	requester.settle({ type: "result", ok: false, error: "nope", requestId: "id-1" });
+	await assert.rejects(pending, (err: unknown) => {
+		assert.equal((err as { serverReported?: unknown }).serverReported, true, "ok:false rejection carries serverReported");
+		return true;
+	});
+	const timed = createWsRequester(() => {}, () => "t-1", 5);
+	await assert.rejects(timed.request({ type: "settings.set" }), (err: unknown) => {
+		assert.equal((err as { serverReported?: unknown }).serverReported, undefined, "timeout rejection is untagged");
+		assert.match((err as Error).message, /No reply to "settings\.set" within/);
+		return true;
+	});
+	const closed = createWsRequester(() => {}, () => "c-1");
+	const closing = closed.request({ type: "settings.set" });
+	closed.rejectAll(new Error("Connection closed."));
+	await assert.rejects(closing, (err: unknown) => {
+		assert.equal((err as { serverReported?: unknown }).serverReported, undefined, "socket-close rejection is untagged");
+		return true;
+	});
+});
+
+test("ws-request: ok:false with an empty error is untagged so panel catches surface it", async () => {
+	const { requester } = fakeTransport();
+	const pending = requester.request({ type: "settings.set" });
+	requester.settle({ type: "result", ok: false, error: "", requestId: "id-1" });
+	await assert.rejects(pending, (err: unknown) => {
+		assert.equal((err as { serverReported?: unknown }).serverReported, undefined, "an empty server error was never toasted by the global handler, so it must not be tagged reported");
+		assert.match((err as Error).message, /Request failed\./);
+		return true;
+	});
 });

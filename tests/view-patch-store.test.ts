@@ -122,6 +122,69 @@ test("an id-less patch entry is a gap and mutates nothing", () => {
 	assert.equal(store.seq, 1);
 });
 
+test("a patch with non-array entries is a gap, not a throw, and mutates nothing", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2));
+	const gap = store.applyPatch(patch({ entries: 5 }));
+	assert.deepEqual(gap, { gap: true });
+	assert.equal(store.stale, true);
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+	assert.equal(store.seq, 1);
+});
+
+test("a patch with non-array droppedIds is a gap, not a throw, and mutates nothing", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2));
+	const gap = store.applyPatch(patch({ droppedIds: "m00000" }));
+	assert.deepEqual(gap, { gap: true });
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+	assert.equal(store.seq, 1);
+});
+
+test("applyFull with non-array entries gaps and keeps last-good entries instead of throwing", () => {
+	const store = createViewPatchStore();
+	store.applyFull(7, 1, makeEntries(0, 2));
+	const result = store.applyFull(7, 4, "not entries");
+	assert.equal(result.gap, true, "malformed full reports a gap so the caller resyncs");
+	assert.deepEqual(result.entries, makeEntries(0, 2), "same-conversation last-good entries are kept, not blanked");
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+	assert.equal(store.seq, 1, "seq is not advanced by a malformed full");
+	assert.equal(store.stale, true);
+	assert.deepEqual(store.applyPatch(patch({ seq: 2, baseSeq: 1 })), { gap: true }, "patches still gap while stale");
+	// A different conversation has no last-good entries to keep.
+	const switched = store.applyFull(8, 9, "not entries either");
+	assert.equal(switched.gap, true);
+	assert.deepEqual(switched.entries, []);
+	assert.equal(store.seq, 9);
+	assert.equal(store.stale, true);
+	// A well-formed full afterwards recovers the store.
+	store.applyFull(8, 10, makeEntries(0, 1));
+	assert.equal(store.stale, false);
+	assert.deepEqual(store.entries(), makeEntries(0, 1));
+});
+
+test("applyFull with a non-integer seq stores null seq so patches gap until a good full", () => {
+	const store = createViewPatchStore();
+	const result = store.applyFull(7, "x", makeEntries(0, 2));
+	assert.deepEqual(result.entries, makeEntries(0, 2));
+	assert.equal(store.seq, null);
+	assert.deepEqual(store.applyPatch(patch({ seq: 1, baseSeq: 0 })), { gap: true });
+	// A well-formed full afterwards recovers the store.
+	store.applyFull(7, 3, makeEntries(0, 1));
+	const ok = store.applyPatch(patch({ seq: 4, baseSeq: 3, entries: [makeEntry(1)] }));
+	assert.equal(ok.gap, undefined);
+	assert.deepEqual(store.entries(), makeEntries(0, 2));
+});
+
+test("applyFull forgets versions of ids it no longer carries", () => {
+	const store = createViewPatchStore();
+	const first = store.applyFull(7, 1, [makeEntry(1), makeEntry(2)]);
+	const shrunk = store.applyFull(7, 2, [makeEntry(1)]);
+	assert.deepEqual(shrunk.versions, [first.versions[0]], "surviving id keeps its version");
+	const regrown = store.applyFull(7, 3, [makeEntry(1), makeEntry(2)]);
+	assert.notEqual(regrown.versions[1], first.versions[1], "a pruned id that returns gets a fresh version");
+});
+
 test("reset clears baseline, seq, and staleness", () => {
 	const store = createViewPatchStore();
 	store.applyFull(7, 1, makeEntries(0, 2));

@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanPins, loadFolderPins, MAX_PINNED, pinnedMove, pinnedSet, saveFolderPins } from "../src/folders/folder-pins.js";
-import { movePinned, orderFolderGroups, setPinned } from "../public/folder-pins.js";
+import { orderFolderGroups } from "../public/folder-pins.js";
 import { groupByFolder } from "../public/chat-order.js";
 
 test("storage: a missing or corrupt file loads as no pins", () => {
@@ -43,11 +43,6 @@ test("pinnedMove swaps with the neighbour and stops at the ends", () => {
 	assert.deepEqual(pinnedMove(["a"], "zz", 1), ["a"], "unknown folder is a no-op");
 });
 
-test("browser helpers match the server helpers", () => {
-	assert.deepEqual(setPinned(["a"], "b", true), pinnedSet(["a"], "b", true));
-	assert.deepEqual(movePinned(["a", "b"], "b", -1), pinnedMove(["a", "b"], "b", -1));
-});
-
 test("sidebar: pinned folders come first in pin order, the rest keep newest-first, no-folder last", () => {
 	const groups = groupByFolder([
 		{ id: 1, title: "a", folder: "" },
@@ -74,8 +69,8 @@ test("unfiled folders (chat-<id>) can be pinned: names survive storage and pin t
 	// Simplification Phase 3: a folderless chat's folder is chat-<id>, labelled "Unfiled".
 	// The pin list stores real names, so an unfiled group pins like any folder.
 	assert.deepEqual(cleanPins(["chat-12", "work"]), ["chat-12", "work"]);
-	assert.deepEqual(setPinned([], "chat-12", true), ["chat-12"]);
-	assert.deepEqual(movePinned(["chat-12", "work"], "chat-12", 1), ["work", "chat-12"]);
+	assert.deepEqual(pinnedSet([], "chat-12", true), ["chat-12"]);
+	assert.deepEqual(pinnedMove(["chat-12", "work"], "chat-12", 1), ["work", "chat-12"]);
 	const groups = groupByFolder([
 		{ id: 1, title: "a", folder: "work" },
 		{ id: 12, title: "b", folder: "chat-12" },
