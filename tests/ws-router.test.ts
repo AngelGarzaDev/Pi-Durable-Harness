@@ -6,7 +6,7 @@
 // schedule-add), same style.
 // Arch F PR2-4 adds two fake tests for the moved folder handlers (folder-pin, folder-order).
 // Arch F PR2-5 adds three fake tests for the moved interactions/system handlers
-// (push-decide, voice-tts, build-status).
+// (push-decide, build-status).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -18,12 +18,11 @@ import { handleScheduleAdd, handleScheduleDelete, handleScheduleToggle } from ".
 import { handleBillionContext, handleThinking } from "../src/ws/handlers-settings.ts";
 import { handleFolderOrder, handleFolderPin } from "../src/ws/handlers-folders.ts";
 import { handleAnswer, handleDelegateCancel, handlePushDecide } from "../src/ws/handlers-interactions.ts";
-import { handleBuildStatus, handleVoiceTts } from "../src/ws/handlers-system.ts";
+import { handleBuildStatus } from "../src/ws/handlers-system.ts";
 import { handleMcpReconnect } from "../src/ws/handlers-secrets.ts";
 import { dispatchWsMessage } from "../src/ws/router.ts";
 import type { WsSession } from "../src/ws/session.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
-import { VoiceClient, MAX_SPEECH_CHARS } from "../src/integrations/voice.ts";
 
 test("ws-router abort: the explicit-stop marker is set BEFORE active.abort() runs", async () => {
 	const order: string[] = [];
@@ -240,49 +239,6 @@ test("ws-router push-decide: no open push in this chat is refused with result ki
 	assert.deepEqual(sent, [{ type: "result", ok: false, kind: "push", taskId: "task-1", key: "push-1", error: "That push is no longer waiting for approval." }], "no open push sends result kind push ok:false");
 });
 
-test("ws-router voice-tts: a non-string text is refused with an error and nothing is spoken", async () => {
-	const sent: ServerMessage[] = [];
-	let speakCalls = 0;
-	const ctx = {
-		voice: {
-			speak: async () => {
-				speakCalls++;
-				return Buffer.alloc(0);
-			},
-		},
-	} as unknown as AppContext;
-	const socket = {
-		send: (payload: ServerMessage) => sent.push(payload),
-	} as unknown as WsSession;
-	await handleVoiceTts(ctx, socket, { type: "voice.tts", text: 42 as unknown as string });
-	assert.deepEqual(sent, [{ type: "result", ok: false, error: "Nothing to read." }], "non-string text sends the error reply");
-	assert.equal(speakCalls, 0, "the voice client is not called for a refused utterance");
-});
-
-test("ws-router voice-tts: the real VoiceClient cap refuses oversize text before any provider call; at-cap text is spoken", async () => {
-	let calls = 0;
-	const fetchImpl = (async () => {
-		calls++;
-		return new Response(Buffer.from("RIFF0000WAVEfmt ", "ascii"));
-	}) as typeof fetch;
-	const voice = new VoiceClient({ ttsBaseUrl: "http://example.invalid/", sttBaseUrl: "", sttModel: "", ttsModel: "chatterbox-turbo", fetchImpl });
-	const sent: ServerMessage[] = [];
-	const ctx = { voice } as unknown as AppContext;
-	const socket = {
-		send: (payload: ServerMessage) => sent.push(payload),
-		publicError: () => "generic failure",
-	} as unknown as WsSession;
-	await handleVoiceTts(ctx, socket, { type: "voice.tts", text: "a".repeat(MAX_SPEECH_CHARS + 1) });
-	assert.deepEqual(sent, [{ type: "result", ok: false, error: "That reply is too long to read aloud." }], "oversize text gets the cap error verbatim, exactly once");
-	assert.equal(calls, 0, "the provider was never called for oversize text");
-	assert.equal(sent.some((m) => m.type === "voice-audio"), false, "no audio frame for refused text");
-	sent.length = 0;
-	await handleVoiceTts(ctx, socket, { type: "voice.tts", text: "a".repeat(MAX_SPEECH_CHARS) });
-	assert.equal(calls, 1, "at-cap text reaches the provider");
-	assert.equal(sent.length, 1);
-	assert.equal(sent[0].type, "voice-audio", "at-cap text returns audio");
-});
-
 test("ws-router build-status: replies with the session build id", async () => {
 	const sent: ServerMessage[] = [];
 	const ctx = {} as unknown as AppContext;
@@ -487,7 +443,8 @@ test("ws-router dispatch: a throwing handler is answered with the publicError re
 	const socket = {
 		send: (payload: ServerMessage) => sent.push(payload),
 	} as unknown as WsSession;
-	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "voice.tts", text: "hi" }));
+	// V0-2 flip: voice.tts left the main socket; auth.status on this stub throws (no authPayload).
+	await dispatchWsMessage(ctx, socket, JSON.stringify({ type: "auth.status" }));
 	assert.equal(sent.length, 1, "one reply for the throwing handler");
 	assert.equal(sent[0].type, "result", "the reply is a unified result");
 	assert.match((sent[0] as { error?: string }).error ?? "", /^Something went wrong \(ref /, "the reply is the generic publicError text");
@@ -668,7 +625,7 @@ test("ws-router dispatch PR3-6: legacy names normalize across families before va
 	assert.deepEqual(sentThinking, [{ type: "result", ok: false, error: "Unknown thinking level." }], "legacy thinking reaches the settings.thinking validator");
 	const sentTts: ServerMessage[] = [];
 	await dispatchWsMessage({} as unknown as AppContext, { send: (p: ServerMessage) => sentTts.push(p) } as unknown as WsSession, JSON.stringify({ type: "voice-tts", text: 42 }));
-	assert.deepEqual(sentTts, [{ type: "result", ok: false, error: "Nothing to read." }], "legacy voice-tts reaches the voice.tts validator");
+	assert.deepEqual(sentTts, [{ type: "result", ok: false, error: "unknown message" }], "V0-2 flip: legacy voice-tts alias removed with the voice socket move, so it is now an unknown message");
 	// Handler family: the alias must rewrite before routing, so the canonical secrets
 	// handler runs its re-auth refusal (temp dataDir for the audit append).
 	const sentSecrets: ServerMessage[] = [];

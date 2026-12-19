@@ -105,7 +105,8 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	// invariant comment (pinned by the no-request-id assert below), so pin the send itself instead:
 	// speakText performs no ws.send; every chunk send lives in sendSpeechChunk.
 	assert.doesNotMatch(body, /appState.ws\.send[(]/, "speakText itself sends nothing; chunk sends live in sendSpeechChunk");
-	assert.match(fnBody("sendSpeechChunk"), /sendMsg\(\{ type: "voice.tts", text: state\.chunks\[index\] \}\)/, "sendSpeechChunk sends one chunk with the existing voice-tts shape via sendMsg");
+	// V0-2 flip: chunk sends now go through sendVoiceTts (voice socket) instead of sendMsg on the main socket.
+	assert.match(fnBody("sendSpeechChunk"), /sendVoiceTts\(state\.chunks\[index\]\)/, "sendSpeechChunk sends one chunk via sendVoiceTts on the voice socket");
 	// FLIP (conversation mode): speakText now reports started/refused with true/false (manual callers ignore
 	// it; the auto-read Conversation branch exits on false). The refusal messages themselves are unchanged.
 	// FLIP (conversation dead-end fix, Card 1): the one-outstanding-voice-tts invariant behind the
