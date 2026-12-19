@@ -28,9 +28,10 @@ test("the five labelled controls name themselves in the shell", () => {
 	assert.ok(tagById("globalbtn").includes('aria-label="Settings for every chat"'), "#globalbtn names the global Settings button");
 });
 
-test("app.js labels the own-answer input and the folder actions button", () => {
+test("app.js labels the own-answer input, the folder actions button and the folder-row New chat plus", () => {
 	assert.ok(js.includes('input.setAttribute("aria-label", "Your own answer");'), "the own-answer input is labelled at creation");
 	assert.ok(js.includes('more.setAttribute("aria-label", "Folder actions for " + group.folder);'), "the folder more-button names its folder");
+	assert.ok(js.includes('plus.setAttribute("aria-label", "New chat in " + group.folder);'), "the folder-row New chat plus names its folder (restored to the row 2026-12-19)");
 });
 
 test("sidebar dots are aria-hidden and their status folds into the owning button's aria-label", () => {
