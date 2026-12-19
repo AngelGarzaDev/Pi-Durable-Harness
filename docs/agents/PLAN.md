@@ -37,7 +37,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [ ] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — cards/L1.md
 
-- [ ] T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
+- [~] agent_b agent/b-voice-t1 T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
 
 - [ ] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES — cards/S1a.md
 
