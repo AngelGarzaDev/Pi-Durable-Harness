@@ -288,3 +288,10 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 ## agent_a 2026-12-19 — VOICE-MARKER independent review APPROVE (record-first)
 - Role/goal: reviewer, uncommitted 3-file docs diff on agent/a-voice-marker-tick before commit. Verdict APPROVE, no blockers: fix on this tree at public/views/steer-view.js:37 + :100, server src/agent/steer.ts:80-85 verbatim (display-side only), PR #529 merge 329de67 ancestor of HEAD with strips already present, spoken-rule tests exit 0 5/5.
 - Finding (INFO, non-blocking): tests/spoken-rule.test.ts:113-121 pins the UI strip function + app.js items() branch; the steer-view wiring itself is pinned in tests/steer-view.test.ts:206-220. PLAN/NOTES wording remains literally true; no change.
+
+## agent_b 2026-12-19 — DELEGATE-FOLD MERGED PR #539 (merge 966ff35)
+
+- PR #539 merged pinned to head e759d03f6ee524b3963ed2b923ae1e4151302aec (merge commit 966ff35fa8fceb12f5df706ffc61c091dee6dac0, verified ancestor of origin/main). CI at pinned head: test success + compose-config success (authoritative; pinned tsgo still panics locally without /proc).
+- Merge history: first pinned head e028775 CI green but main moved twice during CI (BASH-FETCH #538/#540, VOICE-MARKER #541), so the branch merged origin/main twice (b3fde89, ad7b9e7; NOTES-only conflicts resolved keep-both) and re-ran merged-tree gates (delegate+sandbox-network 43p/0f/2s; delegate-tool 38/38) before the final push.
+- NOTES rule-10 archive rode this PR as its own commit 2f72124: NOTES.md 151244 -> 99722 bytes at split moment, oldest 27 whole entries verbatim to docs/agents/archive/NOTES-2026-12d.md, no-line-lost check missing=0, no RULES.md additions needed (moved entries carry no standing rule absent from RULES.md). NOTES size at closeout recorded in the archive entry itself; no further archive needed in this closeout if still under 150KB.
+- Closeout (this PR): PLAN DELEGATE-FOLD item ticked. CLAIMS DELEGATE-FOLD line released separately on agent/shared-claims (FF push). No deploy; prod 8787/8790 untouched.
