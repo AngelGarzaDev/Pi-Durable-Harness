@@ -1,14 +1,14 @@
 # STATE
 
-## agent_a (2026-12-19) — Pi Durable voice: V0-1 claimed, extraction starting
+## agent_a (2026-12-19) — Pi Durable voice V0-1 RELEASED to agent_b; stopped per user
 
-- Task: owner directed the voice PLAN item merged (PR #507, merge a725920) and voice work claimed/started. Claimed Card V0-1 (extract browser voice code from app.js, no behaviour change) on agent/a-voice-v0-1 per the per-card claim rule in the item top of PLAN.md.
-- Done: merged PLAN insertion PR #507; claim pushed before implementation. Extraction mapping next.
-- Next: finish V0-1 — move voice block + handler call-sites to public/voice/conversation.js, capture.js, player.js; app.js keeps wiring/imports; repoint conversation-mode/readaloud-unlock/voice-view test pins at same strength; node --check new files; targeted suites then full gate; independent reviewer; PR merge. Then V0-2 (same agent, next branch).
-- In flight: V0-1 on agent/a-voice-v0-1 only. Free beside it: V0-3, V0-4 (unclaimed). V0-2 reserved to this agent after V0-1 merges.
+- Task: user verbatim "A different agent is working on card V0-1. Clean up your work then stop." agent_b holds V0-1 on agent/b-voice-extract (remote claim 2ba296f, orienting in its own checkout).
+- Done: discarded my uncommitted V0-1 extraction in this checkout (restored public/app.js, docs/frontend.md, tests/conversation-mode.test.ts, tests/readaloud-unlock.test.ts; removed untracked public/voice/capture.js, conversation.js, player.js — 730-line app.js reduction, never committed/tested as a card). Released my PLAN claim ([~] agent_a agent/a-voice-v0-1 -> [ ]) on this branch only; did not touch agent_b's branch/checkout, opened no PR, merged nothing. Production 8787/8790 untouched, no Docker run.
+- Next: none for agent_a on V0-1/V0-2 (V0-2 was reserved to agent_a only after my V0-1 merged — that reservation is released with the claim). Stop here; resume only on a new user instruction / next unclaimed PLAN item.
+- In flight: nothing by agent_a. agent_b: V0-1 on agent/b-voice-extract.
 - How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts; full npm test vs 22 known container fails (CI authoritative).
 - Known failures: 22 container baseline only.
-- Needs the user: none for V0-1. Device QA (L1/B1) is recorded in the PLAN item as an owner gate for the umbrella tick.
+- Needs the user: none. Release commit is on agent/a-voice-v0-1 only (not merged to main, to avoid racing agent_b's claim line); that branch can be deleted by the user/agent_b once superseded.
 ## agent_c (2026-12-19) — Folder-row plus back CLOSED (PR #503 merged, merge b7ff30d); closeout this PR
 - Task: user verbatim "Let's move New Chat out of the Folder Actions menu and back as a plus icon in the folder row." Partial reversal of PR #493: only New Chat moves; Folder settings/Pin-Unpin/Rename/Delete stay in the ⋯ menu, gear/pin row buttons stay gone. PLAN item claimed at top (cards NC1 row plus+menu removal, NC2 pin flips, NC3 gates/review/merge). Decision: restored plus is always visible beside ⋯ (shared .folder-plus, phone 44px), NOT the pre-#493 hover-hide — see PLAN/NOTES.
 - Done: New Chat is a plus icon in the folder row again and out of the Folder actions menu (partial reversal of PR #493): plus icon entry restored in icons-view.js, row button in app.js (`row.append(h, plus, moreWrap)`, same chat.new handler/title/aria as pre-removal), menu item deleted; Folder settings/Pin-Unpin/Rename/Delete stay in the ⋯ menu. Decision: plus always visible beside ⋯ (not pre-#493 hover-hide) — see PLAN/NOTES. Merged PR #503 (merge b7ff30d, pinned head d48c79f; CI test+compose-config success at pinned head).
