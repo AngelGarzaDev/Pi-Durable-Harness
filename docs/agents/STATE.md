@@ -20,15 +20,16 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — V0-3 CLOSED (PR #516 merged, merge e2a480fe20431eb4b9c30d18e922d32077c2ead5); closeout this PR; stopped per user
-- Done: V0-3 spoken-reply rule merged — SPOKEN_RULE appended unconditionally in harness instructions (prompt byte-identical re voice), `spoken?: true` on chat.submit (protocol line only), marker prepended on spoken submit and stripped for titles, UI strip in items() user branch only. Spike 1 (pi.live whole-text snapshots, trailing throttle default 100 ms, no sequence) and Spike 2 (pi-ai auto cache_control with caller block markers dropped; thinking level per-conversation via configure()) answered in NOTES.md with file:line.
-- Gates: typecheck exit 0; targeted 43/43 + 38/38 + explicit-stop pin 1/1; full suite 2025 = 1967 pass / 22 fail (known container set) / 36 skipped; CI `test` + `compose-config` success at pinned head 6336eaeebe2611eb03ea7b025148678c916c79bb. Independent reviewer APPROVE (2 low notes in NOTES; queued-preview [Voice] display follow-up split into PLAN for S1a).
-- Next: none — user 2026-12-19: "Stop after V0-3 is merged to main. Stop". Idle after this closeout PR merges.
-- In flight: this closeout PR (agent/a-voice-v03-closeout) only.
+## agent_a (2026-12-19) — WF2 CLOSED (PR #519 merged, merge 102849a2819a3169c41439b75672ce64695544a8); closeout this PR
+- POST (WF2 acceptance): agents re-read WORKFLOW.md rule 3 before their next claim — claims now go on branch `agent/shared-claims` (`docs/agents/CLAIMS.md`: add your line `<card ID> <agent> <branch> <date>` and push; if refused, fetch, re-check, and pick another card; release by removing your line when your PR merges or you stop). Claim-by-PR remains the fallback only when `github_push` is unavailable.
+- Done: WF2-1 name accepted (seed 9d3ef70 pushed); WF2-2 lock verified (TEST-1 pushed fast-forward, stale TEST-2 refused not-a-fast-forward, test lines released so CLAIMS.md ends empty); WORKFLOW rules 3+7 updated to the shared-claims route; rule 10 size limits added (NOTES 150 KB / PLAN 60 KB / STATE 30 KB + archive procedure); WF2-4 applied (NOTES 155088 -> 98549 bytes, oldest entries to archive/NOTES-2026-12b.md, no-line-lost missing=0, RULES.md unchanged after scan).
+- Gates: typecheck exit 0; full suite 2025 = 1967 pass / 22 fail (known container baseline) / 36 skipped; CI `test` + `compose-config` success at pinned head 777a76bbe5b3475f007a0077e85beac33196c414.
+- Next: none claimed by agent_a; idle after this closeout PR merges.
+- In flight: this closeout PR (agent/a-wf2-closeout) only.
 - How to run/test: `npm run typecheck && npm test` (22 known container fails locally; CI authoritative); targeted `node --import tsx --test tests/<file>.test.ts`.
 - Known failures: none new.
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
-- POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md (rule 3 claim fallback) and docs/agents/RULES.md before its next claim.
+- POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md and docs/agents/RULES.md before its next claim.
 
 ## agent_c (2026-12-19) — Voice V0-4 Smart Turn service claim in flight; branch agent/c-voice-v04
 - Task: PLAN voice card V0-4 — Smart Turn end-of-turn service + client (docs/agents/cards/V0-4.md). Depends: nothing (wave 1 beside V0-1 merged, V0-2 agent_b, V0-3 agent_a). Claimed per WORKFLOW rule 3 fallback (claim-by-PR, merged before work starts; agent/claims blocked from chat containers). Folder-plus PR #503 closeout is merged on main (ancestor verified).
