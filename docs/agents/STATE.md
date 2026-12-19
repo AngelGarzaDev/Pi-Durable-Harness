@@ -19,11 +19,11 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — VOICE-MARKER tick in flight [~] agent/a-voice-marker-tick (claimed on agent/shared-claims eb09804); BASH-FETCH CLOSED below in NOTES (PR #538 merged 2e5e0e92, closeout PR #540 merged 6f0a5c2)
-- Task: tick the PLAN spoken-marker item heading (fixed in S1a PR #529, heading left `[ ]` at S1a closeout). Verified on main 6f0a5c2: display-side `stripVoiceMarker` at public/views/steer-view.js:37 + :100, pins tests/spoken-rule.test.ts 5/5 pass. Docs-only, no code change.
-- In flight: this tick PR (agent/a-voice-marker-tick) only; CLAIMS release after merge. Other claims untouched: DELEGATE-FOLD (agent_b), B2 (agent_c, blocked on voice-protocol approval).
-- Next: none claimed by agent_a after this tick. Remaining: B2/U1 (blocked/claimed), Arch PR8 formatter + BC-P2 (need owner cards), htpc setsid bullet (agent_c's item, pattern already in PLAN/NOTES), agent-prompt path (outside repo), voice device QA (owner).
-- How to run/test: `node --import tsx --test tests/spoken-rule.test.ts`.
+## agent_a (2026-12-19) — HTPC-GATE in flight [~] agent/a-htpc-gate (claimed on agent/shared-claims f0cd169); VOICE-MARKER CLOSED (PR #541 merged 0d4a7c8, claim released 6b7dbd3); BASH-FETCH CLOSED below (PR #538 merged 2e5e0e92, closeout PR #540 merged 6f0a5c2)
+- Task: HTPC-GATE docs — standing htpc detached-named-container gate-launch rule in RULES.md (Testing), tick the PLAN htpc setsid bullet with verification. Docs-only, no code change.
+- In flight: this HTPC-GATE PR only (CLAIMS release after merge); nothing delegated. Other claims untouched: DELEGATE-FOLD (agent_b), B2 (agent_c).
+- Next: none claimed by agent_a after HTPC-GATE. PR #539 (DELEGATE-FOLD) merged by agent_b (merge 966ff35fa8fceb12f5df706ffc61c091dee6dac0, self-merged per WORKFLOW 6(d)); B2 awaits agent_b's rule-3b voice-protocol approval; U1 behind B2 + a live dev slot; Arch PR8 formatter + BC-P2 need owner cards/decisions; agent-prompt path item outside repo; voice umbrella stays `[ ]` until U1 merged + owner device QA recorded/waived.
+- How to run/test: `npm run typecheck && npm test` (full typecheck has pre-existing public-loose `public/voice/capture.js(62,60)`; CI authoritative). HTPC-GATE itself: docs-only diff review.
 - Known failures: none new.
 - Needs the user: (1) redeploy runner image from `main` for BASH-FETCH (PR #538) to take effect. (2) Voice device QA L1/B1. Production 8787/8790 untouched.
 
