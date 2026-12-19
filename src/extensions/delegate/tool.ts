@@ -255,6 +255,10 @@ export async function findDelegateReceipt(apiLike: DelegateApiLike, context: Con
 					if (entry.kind !== DELEGATE_RESULT_ENTRY_KIND) return false;
 					const data = entry.data as Partial<DelegateRunResult> | undefined;
 					if (!data || typeof data.runId !== "string" || typeof data.agent !== "string" || typeof data.status !== "string") return false;
+					// A corrupt/future payload must not reach the text builders (answer?.trim() would throw on a non-string).
+					if (data.answer !== undefined && typeof data.answer !== "string") return false;
+					if (data.reason !== undefined && typeof data.reason !== "string") return false;
+					if (data.conversationId !== undefined && typeof data.conversationId !== "string" && typeof data.conversationId !== "number") return false;
 					return (refs.runId !== undefined && data.runId === refs.runId) || (refs.conversationId !== undefined && data.conversationId !== undefined && String(data.conversationId) === String(refs.conversationId));
 				});
 				if (hit) return hit.data as unknown as DelegateRunResult;

@@ -809,6 +809,14 @@ test("DELEGATE-FOLD DF2: findDelegateReceipt matches by runId and by child id, s
 	assert.equal(await findDelegateReceipt(apiLike, BACKGROUND_CONTEXT as never, {}), undefined, "no refs misses without scanning");
 	const otherKindOnly = receiptApiLike([{ kind: "some.other.entry", data: { ...RECEIPT_DATA } }]) as never;
 	assert.equal(await findDelegateReceipt(otherKindOnly, BACKGROUND_CONTEXT as never, { runId: "run-t1" }), undefined, "a matching payload under another kind is not a receipt");
+	// Reviewer LOW: corrupt payloads are skipped, not returned to the text builders; paging works past one page.
+	const malformedThenValid = receiptApiLike([
+		{ kind: DELEGATE_RESULT_ENTRY_KIND, data: { ...RECEIPT_DATA, answer: 42 } },
+		{ kind: DELEGATE_RESULT_ENTRY_KIND, data: { ...RECEIPT_DATA } },
+	]) as never;
+	assert.deepEqual(await findDelegateReceipt(malformedThenValid, BACKGROUND_CONTEXT as never, { runId: "run-t1" }), RECEIPT_DATA, "a numeric-answer payload is skipped in favour of the valid receipt");
+	const deep = receiptApiLike([...Array.from({ length: 150 }, () => ({ kind: "noise", data: {} })), { kind: DELEGATE_RESULT_ENTRY_KIND, data: { ...RECEIPT_DATA } }]) as never;
+	assert.deepEqual(await findDelegateReceipt(deep, BACKGROUND_CONTEXT as never, { runId: "run-t1" }), RECEIPT_DATA, "a receipt beyond the first 100 entries is still found");
 });
 
 test("DELEGATE-FOLD DF2: delegate_wait falls back to the receipt when the anchor scan misses", async () => {
