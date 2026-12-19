@@ -348,6 +348,7 @@
       <input type="file" id="attachfile" hidden multiple>
       <input type="file" id="attachdirpick" hidden webkitdirectory multiple>
       <button id="convo" class="voicebtn" type="button" hidden aria-pressed="false" title="Voice conversation: talk, and replies are spoken aloud. Needs both voice servers.">Conversation</button>
+      <button id="ptt" class="voicebtn" type="button" aria-pressed="false" title="Push-to-talk mode: hold Space or this button to talk; release ends your turn. Off means hands-free voice detection.">Push-to-talk</button>
       <span class="bar-gap"></span>
       <button type="button" id="steer" title="Adds your message to the answer in progress, after the current tool step finishes. The answer does not stop.">Steer</button>
       <button type="button" id="stop" title="Stop the current answer">Stop</button>
@@ -473,5 +474,7 @@
     <button type="button" id="deletechat" class="btn btn-danger" hidden>Delete chat</button>
   </div>
 </aside>
+<script src="vendor/vad/ort.wasm.min.js"></script>
+<script src="vendor/vad/bundle.min.js"></script>
 <script type="module" src="chat-width.js"></script>
 <script type="module" src="app.js"></script>
