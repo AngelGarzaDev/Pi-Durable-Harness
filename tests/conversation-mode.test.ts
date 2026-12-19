@@ -62,7 +62,8 @@ test("Conversation mode replaced #mic and #readaloud: no leftovers, #convo exact
 });
 
 test("the #convo CSS gate needs both voice services; the old #mic gate rule is gone", () => {
-	assert.match(css, /html:not\(\.tts-on\)\s+#convo,\s*html:not\(\.stt-on\)\s+#convo\s*\{\s*display:\s*none;\s*\}/, "both-gates rule hides #convo unless TTS and STT are both on");
+	// L1 flip (same-strength): the #ptt gate joins the same display:none rule, gated on voice-on.
+	assert.match(css, /html:not\(\.tts-on\)\s+#convo,\s*html:not\(\.stt-on\)\s+#convo,\s*html:not\(\.voice-on\)\s+#ptt\s*\{\s*display:\s*none;\s*\}/, "both-gates rule hides #convo unless TTS and STT are both on (and #ptt unless voice is on)");
 	assert.doesNotMatch(css, /html:not\(\.stt-on\)\s+#mic/, "the old html:not(.stt-on) #mic rule is gone");
 	assert.doesNotMatch(css, /#mic\b/, "no #mic rule remains in app.css");
 });
@@ -93,8 +94,10 @@ test("convoBtn.onclick order: recording-exit first, then appState.convoStarting 
 // FLIP (hands-free mic, Card 2): the primary getUserMedia call is now the constrained one-liner
 // below (bare { audio: true } survives only as the OverconstrainedError fallback, pinned separately).
 test("startListening keeps the mic/STT/socket guards before getUserMedia and retires speech instead of refusing for playback/TTS", () => {
-	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
-	const gumAt = body.indexOf("navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })");
+	// L1 flip (same-strength): the clip body is now startClipListening (the RMS fallback path);
+	// startListening is the dispatcher. Guards/pins below apply to the clip entry unchanged.
+	const body = segmentIn(captureSrc, "async function startClipListening() {", "\n// --- Hands-free streaming session");
+	const gumAt = body.indexOf("stream = await openMicStream();"); // L1 flip: constraints live in the shared openMicStream helper
 	assert.ok(gumAt >= 0, "startListening calls getUserMedia");
 	for (const guard of [
 		"if (appState.micStop || appState.convoStarting) return false;",
@@ -206,7 +209,7 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	const cancelAt = handler.indexOf("if (appState.convoStarting) { appState.convoGen++; return; }");
 	const speakAt = handler.indexOf('appState.convoPhase === "speaking"');
 	assert.ok(cancelAt > handler.indexOf('if (appState.micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }') && speakAt > cancelAt, "a click during the permission prompt cancels the pending entry (gen bump, after the recording-exit branch) instead of being ignored");
-	const start = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
+	const start = segmentIn(captureSrc, "async function startClipListening() {", "\n// --- Hands-free streaming session"); // L1 flip: clip entry segment (see guards test)
 	assert.doesNotMatch(start, /classList\.contains\("busy"\)/, "the busy guard is scoped to the entry click, not shared startListening (advance/barge-in/re-listen must not exit on a queued appState.follow-up)");
 	const handlerBusyAt = handler.indexOf('document.body.classList.contains("busy")');
 	assert.ok(handlerBusyAt > handler.indexOf("if (appState.convoOn) { exitConversation(); return; }") && handlerBusyAt < handler.indexOf("unlockAudio();"), "the entry branch refuses while the model is busy, before unlocking/listening, and stays off");
@@ -263,20 +266,27 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 // Card 2: constrained getUserMedia with a single bare fallback on OverconstrainedError only; other
 // errors keep the refused-message/exit flow. The mediaDevices guard stays in place, but on a
 // non-secure origin its message names the origin and the HTTPS/localhost requirement.
-test("startListening constraints, OverconstrainedError fallback once, other errors unchanged, and the insecure-origin message", () => {
-	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
-	const primary = "navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })";
-	const primaryAt = body.indexOf(primary);
-	assert.ok(primaryAt >= 0, "getUserMedia asks for one channel with echo cancellation, noise suppression and auto gain");
-	assert.match(body, /catch \(e\) \{\s*if \(!e \|\| e\.name !== "OverconstrainedError"\) throw e;\s*stream = await navigator\.mediaDevices\.getUserMedia\(\{ audio: true \}\);/, "only OverconstrainedError falls back (once) to bare { audio: true }; anything else is rethrown");
-	const fallbackAt = body.indexOf("navigator.mediaDevices.getUserMedia({ audio: true })");
-	assert.ok(fallbackAt > primaryAt, "the bare fallback runs only after the constrained attempt");
-	assert.equal([...body.matchAll(/getUserMedia\(\{ audio: true \}\)/g)].length, 1, "the bare fallback appears exactly once");
+test("mic constraints: echoCancellation all primary, true fallback on OverconstrainedError only, insecure-origin message", () => {
+	// L1 flip (same-strength): constraints live in openMicStream (see assertions below).
+	const helper = segmentIn(captureSrc, "async function openMicStream() {", "async function startClipListening() {");
+	assert.match(helper, /\{ channelCount: 1, echoCancellation: "all", noiseSuppression: true, autoGainControl: true \}/, "primary asks one channel with echoCancellation all, noise suppression and auto gain");
+	assert.match(helper, /\{ channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true \}/, "the OverconstrainedError fallback is plain echoCancellation true");
+	assert.match(helper, /catch \(e\) \{[\s\S]*?if \(!e \|\| e\.name !== "OverconstrainedError"\) throw e;/, "only OverconstrainedError retries; anything else is rethrown unchanged");
+	const bareAt = helper.indexOf("\n\t\ttrue,\n");
+	assert.ok(bareAt > helper.indexOf("echoCancellation: true"), "the bare { audio: true } attempt runs last");
+	assert.equal([...helper.matchAll(/^\t\ttrue,$/gm)].length, 1, "the bare fallback appears exactly once");
+	assert.match(helper, /getUserMedia\(\{ audio: attempts\[i\] \}\)/, "each attempt goes through getUserMedia as { audio: attempt }");
+	assert.match(helper, /throw lastErr;/, "when every attempt is overconstrained the last error propagates to the refused flow");
+	const body = segmentIn(captureSrc, "async function startClipListening() {", "\n// --- Hands-free streaming session");
+	const openAt = body.indexOf("stream = await openMicStream();");
+	assert.ok(openAt >= 0, "the clip path opens the mic through the shared openMicStream helper");
+	// (the OverconstrainedError-only retry chain is pinned on openMicStream above)
+	// bare-fallback ordering/count pinned on openMicStream above
 	const refusedAt = body.indexOf('setVoiceMsg("Microphone access was refused.");');
-	assert.ok(refusedAt > fallbackAt, "other getUserMedia errors reach the existing refused flow");
+	assert.ok(refusedAt > openAt, "other getUserMedia errors reach the existing refused flow (openMicStream rethrows them)");
 	assert.match(body.slice(refusedAt), /if \(appState.convoOn\) exitConversation\(\);\s*return false;/, "a refused microphone still exits Conversation and returns false");
 	const guardAt = body.indexOf("if (!navigator.mediaDevices?.getUserMedia");
-	assert.ok(guardAt >= 0 && guardAt < primaryAt, "the mediaDevices guard still sits before getUserMedia");
+	assert.ok(guardAt >= 0 && guardAt < openAt, "the mediaDevices guard still sits before getUserMedia");
 	assert.match(body, /!window\.isSecureContext[\s\S]*?Recording needs HTTPS or localhost[\s\S]*?window\.location\.origin/, "on a non-secure origin the guard message names the origin and says recording needs HTTPS or localhost");
 	assert.match(body, /: "This browser cannot record audio\."\);/, "in a secure context the guard keeps today's cannot-record message");
 });
@@ -287,7 +297,7 @@ test("startListening constraints, OverconstrainedError fallback once, other erro
 // from both micStop and rec.onstop. The button's recording tap now exits/discards instead of sending,
 // while VAD endpointing and the 60s cap still send via direct micStop() calls, unchanged.
 test("startListening VAD poll wiring: start after rec.start(), suspended never counts, endpoint via appState.micStop, exactly-once cleanup in both stop paths", () => {
-	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
+	const body = segmentIn(captureSrc, "async function startClipListening() {", "\n// --- Hands-free streaming session"); // L1 flip: RMS poll wiring lives in the clip entry now
 	// FLIP (chunked player, Card 3): splitSpeechChunks joined the same voice-view import; the VAD pins are unchanged.
 	// FO T2 flip (same-strength, 2026-12-18): the duplicate voice-view import lines merged into one; applyEmotionTag/speechCacheKey joined this line.
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
@@ -357,7 +367,7 @@ test("advanceConversation echo-tail delay is 400ms, gen-checked, superseding and
 // and a decode failure is retried once (a fresh AudioContext per clipToWavBase64 call) before the
 // terminal cannot-decode exit.
 test("MediaRecorder mime selection via isTypeSupported and decode retried once before the terminal catch", () => {
-	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
+	const body = segmentIn(captureSrc, "async function startClipListening() {", "\n// --- Hands-free streaming session"); // L1 flip: clip entry segment (see guards test)
 	assert.match(body, /const mimeCandidates = \["audio\/webm;codecs=opus", "audio\/webm", "audio\/ogg;codecs=opus", "audio\/mp4"\];/, "mime candidates are tried in opus/webm, webm, opus/ogg, mp4 order");
 	assert.match(body, /typeof MediaRecorder\.isTypeSupported === "function" \? mimeCandidates\.find\(\(m\) => MediaRecorder\.isTypeSupported\(m\)\) : undefined/, "the mime is picked via isTypeSupported when available");
 	assert.match(body, /const rec = mimeType \? new MediaRecorder\(stream, \{ mimeType \}\) : new MediaRecorder\(stream\);/, "without a supported candidate (or isTypeSupported) the recorder uses default construction");
@@ -369,7 +379,7 @@ test("MediaRecorder mime selection via isTypeSupported and decode retried once b
 	assert.ok(firstAt >= 0 && retryAt > firstAt && terminalAt > retryAt, "decode is retried once before the terminal cannot-decode message");
 	assert.equal([...onstop.matchAll(/await clipToWavBase64\(blob\)/g)].length, 2, "exactly two decode attempts: the first try plus one retry");
 	assert.match(onstop.slice(terminalAt), /if \(appState.convoOn\) exitConversation\(\);/, "a second decode failure still exits Conversation with today's message");
-	const clip = segmentIn(captureSrc, "async function clipToWavBase64(blob) {", "async function startListening() {");
+	const clip = segmentIn(captureSrc, "async function clipToWavBase64(blob) {", "async function openMicStream() {"); // L1 flip: helper now sits between clipToWavBase64 and the entries
 	assert.equal([...clip.matchAll(/new AudioContext\(\)/g)].length, 1, "each clip attempt creates a fresh AudioContext, so the retry decodes on a new context");
 	assert.match(clip, /decoded = await ctx\.decodeAudioData\(await blob\.arrayBuffer\(\)\);/, "the decode itself is unchanged");
 });
@@ -423,11 +433,13 @@ test("Card 4 thinking strand: appState.pendingAutoText regardless of step.speak,
 	assert.match(clear, /if \(appState.convoThinkingGraceTimer !== null\) clearTimeout\(appState.convoThinkingGraceTimer\);\s*appState.convoThinkingGraceTimer = null;/, "clearConvoThinkingGrace clears and nulls the timer");
 	const exit = fnBody("exitConversation");
 	assert.match(exit, /clearConvoThinkingGrace\(\);\s*appState.pendingAutoText\s*=\s*null;/, "exitConversation clears the grace timer and appState.pendingAutoText");
-	const listen = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
+	const listen = segmentIn(captureSrc, "async function startClipListening() {", "\n// --- Hands-free streaming session"); // L1 flip: clip entry is one of the two grace-clear entries
 	const listenClearAt = listen.indexOf("clearConvoThinkingGrace();");
 	const micGuardAt = listen.indexOf("if (appState.micStop || appState.convoStarting) return false;");
 	assert.ok(listenClearAt >= 0 && micGuardAt > listenClearAt, "startListening entry is a central grace clear point (before its guards)");
 	assert.match(listen, /clearConvoThinkingGrace\(\);[^\n]*\n\s*appState.pendingAutoText = null;/, "startListening also drops recorded pending text so it can never be spoken over a later turn");
+	const streamEntry = segmentIn(captureSrc, "async function startStreamSession() {", "async function startListening() {");
+	assert.match(streamEntry, /clearConvoThinkingGrace\(\);\s*appState\.pendingAutoText = null;/, "the L1 streaming entry is the same grace clear point (before its guards)");
 });
 
 // FLIP (Conversation STOP trap): the recording face keeps its visible "Stop" text but its title now

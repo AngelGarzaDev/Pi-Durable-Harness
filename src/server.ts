@@ -423,7 +423,7 @@ async function handleOpenAi(req: import("node:http").IncomingMessage, res: impor
 // Always: the workspace location is part of every chat's instructions, even with no instructions of its own.
 await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
-const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".wasm": "application/wasm", ".onnx": "application/octet-stream" };
 // Only these files are served. Nothing else under public/ is reachable. The list is built from disk at
 // startup (PR7-1): recursive files-only walk with the TYPES extension allowlist, so vendor/*.txt-style
 // strays stay unreachable while new browser modules need no server edit. Membership in this set is the

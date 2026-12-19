@@ -16,7 +16,8 @@ export function createConversation(deps) {
  // the watchdog fired but audio (or an error) for pendingText may still arrive
  // ttsGen snapshot of a retired outstanding voice-tts (see retirePendingSpeech), else null
  // an auto-read reply stashed while retired/pending speech is outstanding
- // off | listening | transcribing | thinking | speak-waiting | speaking
+ // off | listening | hearing | waiting | transcribing | thinking | speak-waiting | speaking
+ // hearing/waiting are the L1 streaming phases (capture.js): speech in progress / 200ms quiet, turn still open
  // bumped on every exit/barge-in: continuations captured with an older gen are dead
  // a getUserMedia call inside startListening is in flight
  // the next rec.onstop belongs to a recording Conversation was exited during
