@@ -31,7 +31,7 @@ Every rule still in force, mined from `docs/agents/NOTES.md` (WF-1, 2026-12-19, 
 - Live-check scripts are not run by `npm test`; they need the running app and `secrets/` on disk (`NOTES.md:L26`).
 - Rename/flip cards must grep builder-return tests, not just app.js pins, and flip pins same-strength with the reason recorded (`NOTES.md:L2203`); flip field accesses with word-boundary regex and grep the diff afterwards (`.message` substring hazard) (`NOTES.md:L2205`); grep the bwrap-skipped suites whenever a reply type/field changes — they are CI-only consumers (`NOTES.md:L2213`).
 - Keep individual edit replacements shorter / split big rewrites; `/tmp` redirect targets do not persist across bash calls — write repo-local outputs and inspect/delete in the same call (`NOTES.md:L2196`).
-- Long-running htpc gate/test launches over ssh: use a detached named container (`docker run -d --rm --name <slug>-run ...`) and poll `docker logs <slug>-run`; never `setsid`/`nohup` + `&` in the ssh session — the launch dies with the session (B1 gate ffc04f9: setsid launch died, ~5 min lost; detached `pdw-c-gate-b1-run` completed) (`NOTES.md:L370`). Remove the container when done.
+- Long-running htpc gate/test launches over ssh: use a detached named container (`docker run -d --rm --name <slug>-run ...`) and poll `docker logs <slug>-run`; never `setsid`/`nohup` + `&` in the ssh session — the launch dies with the session (B1 gate ffc04f9: setsid launch died, ~5 min lost; detached `pdw-c-gate-b1-run` completed) (`NOTES.md:L253`). Remove the container when done.
 
 ## Deploys
 
