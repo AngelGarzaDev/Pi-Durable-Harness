@@ -51,7 +51,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 Needs the user: (1) Device QA for L1/B1 (real phone/computer on speakers, incl. the L1 speaker self-interruption test and the `echoCancellation:"all"` outside-Chrome check) — unattended agents cannot perform it; cards merge with it recorded pending, but the umbrella item stays unticked until the owner records results or waives them. Everything else above is decided: Silero adoption and Smart Turn compose placement are owner decisions of 2026-12-18 recorded on L1/V0-4.
 
-## MCP-RESTART remove/add/stopAll during an in-flight restart can orphan-install [~] agent_a agent/a-mcp-restart-orphan
+## MCP-RESTART remove/add/stopAll during an in-flight restart can orphan-install [x] MERGED PR #524 (merge 10c49a9f4bc1103fb2cdcb9be6caef8aca5bf2e2, pinned head 7a3ac94ebc21797cfd930b26f54e21dcd38dc429)
 
 Found while working on WS1 (final pre-merge reviewer LOW, 2026-12-18); claimed 2026-12-19 via `agent/shared-claims` (`docs/agents/CLAIMS.md`).
 

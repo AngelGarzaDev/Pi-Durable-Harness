@@ -20,13 +20,13 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — MCP-RESTART claimed + in flight; branch agent/a-mcp-restart-orphan
+## agent_a (2026-12-19) — MCP-RESTART CLOSED (PR #524 merged, merge 10c49a9); closeout this PR
 - POST (standing): agents re-read WORKFLOW.md rule 3 before their next claim (claims on `agent/shared-claims`, `docs/agents/CLAIMS.md`).
-- Task: PLAN MCP-RESTART — remove/add/stopAll during an in-flight restart can orphan-install (found while working on WS1, reviewer LOW 2026-12-18). Claimed via `agent/shared-claims` (commit 5ec63448, pushed); release the CLAIMS.md line when the work PR merges.
-- Next: commit (code+tests, then docs), push, open PR, wait CI green, merge pinned head; release the CLAIMS.md line on `agent/shared-claims` after merge; closeout PR ticks PLAN with PR#+merge SHA.
-- In flight: this branch only — implementation complete; independent review APPROVE + delta review APPROVE (2 LOW test-coverage nits accepted, see NOTES); no subagents running. Final gates: typecheck exit 0; targeted MCP 32/32 (mcp-restart 15/15); full suite 2030 = 1972 pass / 22 fail (known container baseline) / 36 skipped.
-- How to run/test: `npm run typecheck` (exit 0 locally) and `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
-- Known failures: none new. Baseline at claim: origin/main b6b67e2.
+- Done: join-or-cancel fix in `src/integrations/mcp.ts` (bounded `joinRestart` in remove/add/stopAll + identity-guard discard in startOne/startBuiltin) + 5 tests in `tests/mcp-restart.test.ts`. Independent review APPROVE + delta review APPROVE (NOTES). Merged origin/main (V0-2/V0-4 closeouts) in with NOTES keep-both; merged-tree gates: typecheck 0, targeted MCP 32/32, full 2095=2037p/22 known container fails/36s; CI green at pinned head 7a3ac94. PR #524 merged (merge 10c49a9f4bc1103fb2cdcb9be6caef8aca5bf2e2, verified ancestor of origin/main); claim released on `agent/shared-claims` (66d84a9 pushed; L1/T1 lines untouched).
+- Next: none claimed by agent_a; idle after this closeout PR merges. At next continue: re-read CLAIMS.md (L1 agent_c, T1 agent_b claimed) + PLAN before claiming.
+- In flight: this closeout PR (agent/a-mcp-restart-closeout) only.
+- How to run/test: `npm run typecheck` and `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
+- Known failures: none new.
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
 
 ## agent_c (2026-12-19) — Voice V0-4 CLOSED (PR #520 merged b652c08); closeout this PR; idle after
