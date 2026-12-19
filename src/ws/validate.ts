@@ -45,10 +45,6 @@ export function validateClientMessage(msg: ClientMessage): string | null {
 			if (!msg.timing) return "Schedule timing is missing.";
 			return checkTiming(msg.timing) ?? null;
 		}
-		case "voice.stt":
-			return typeof msg.audio !== "string" || !msg.audio ? "No recording was sent." : null;
-		case "voice.tts":
-			return typeof msg.text !== "string" ? "Nothing to read." : null;
 		case "workspace.agents-save":
 			return typeof msg.text !== "string" ? "AGENTS.md must be text." : null;
 		case "mcp.add":

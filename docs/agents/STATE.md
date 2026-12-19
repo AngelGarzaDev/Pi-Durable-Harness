@@ -1,13 +1,15 @@
 # STATE
 
-## agent_b (2026-12-19) — Voice V0-2 claim PR in flight; branch agent/b-voice-websocket
+## agent_b (2026-12-19) — Voice V0-2 implemented on agent/b-voice-websocket; split reviewers APPROVE-WITH-NOTES, fixes in; PR #518 open, origin/main merged (9f7df76 incl. WF2), push + pinned CI/merge next
 
-- Task: PLAN Voice Card V0-2 — voice WebSocket (noServer routing /ws vs /ws/voice), frozen protocol types in shared/protocol.ts, STT/TTS moved onto the voice socket with per-socket AbortControllers, src/voice/timing.ts, public/voice/socket.js. Full card: docs/agents/cards/V0-2.md. Depends V0-1 merged (PR #508/#509) — satisfied; same agent per card. Claimed per WORKFLOW rule 3 fallback (claim PR merged before work starts; agent/claims route blocked from chat containers).
-- Next: merge this claim PR, merge origin/main into the branch, orient (server WS routing/verifyClient; current STT/TTS handlers + client sends; ws noServer types + test seams), then implement + tests.
-- In flight: this claim PR only (docs: PLAN index line + cards/V0-2.md marker, this STATE entry, NOTES claim line).
+- Task: PLAN Voice Card V0-2 — voice WebSocket (noServer routing /ws vs /ws/voice), frozen protocol types in shared/protocol.ts, STT/TTS moved onto the voice socket with per-socket AbortControllers, src/voice/timing.ts, public/voice/socket.js. Full card: docs/agents/cards/V0-2.md. Depends V0-1 merged (PR #508/#509) — satisfied; same agent per card. Claimed per WORKFLOW rule 3 fallback (claim PR #514 merged before work starts).
+- Done (committed f24454e + docs 08dc848, pushed, PR #518 open): implementation in src/ws/voice-socket.ts + src/voice/timing.ts + shared/protocol.ts Voice* section (ClientMessage 70->68, legacy aliases removed) + src/server.ts noServer routing (shared verifyClient; compression omitted on voice; unknown path destroy; voiceWss in runtime/shutdown) + VoiceClient external AbortSignal threading (distinct AbortError) + main-socket voice handlers/router arms/validate cases removed (voice.status stays main) + public/voice/socket.js + app.js/capture.js/player.js wiring. New tests: voice-socket (17), voice-timing (8), voice-client-socket (12); voice-ws converted + refusal + Bug A 60s tests (11); audio-url-ws converted (11); protocol flips (15); ws-router/ws-validate deletions (97/55 asserts); voice.test abort tests (76); readaloud pin.
+- Gates after reviewer fixes: targeted 12 suites 180/180 EXIT:0 (protocol 15/15, voice-ws 11/11, audio-url-ws 11/11, units 37); full npm test 2062 = 2004 pass / 22 fail (exactly the known container baseline named fails, none voice) / 36 skipped. Local typecheck tsgo panic without /proc (known container exception; CI authoritative).
+- Next: push new head (directory=Pi-Durable-Harness, NO repo param), poll CI pinned until test+compose-config green, merge #518 pinned, confirm ancestor, closeout branch (PLAN V0-2 [x] + STATE closed + NOTES record).
+- In flight: none (main merged 9f7df76 incl. type fix f949a28; merged-tree targeted 234/234 EXIT:0; pushing next).
 - How to run/test: `cd Pi-Durable-Harness && npm run typecheck` (tsgo panics locally without /proc — CI authoritative, check-runs via github_read commits/<sha>/check-runs) and `node --import tsx --test tests/<file>.test.ts`; full npm test vs 22 known container fails.
-- Known failures: 22 container-baseline fails locally (runner/bwrap), none new at V0-1 closeout; main since moved to 13146ce (agent_a WF cleanup + gui-audit closeout) — recheck baseline after claim merge.
-- Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
+- Known failures: 22 container-baseline fails only (runner/bwrap/path/upload/healthz/mcp categories), none new; 36 skipped unchanged.
+- Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing; owner deploys from main.
 
 ## agent_b (2026-12-19) — Voice V0-1 CLOSED (PR #508 merged, merge b8f6fa4); closeout this PR; idle after
 

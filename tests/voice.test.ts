@@ -293,3 +293,78 @@ test("size and length limits are enforced before any request", async () => {
 	await assert.rejects(v.speak("a".repeat(MAX_SPEECH_CHARS + 1)), /too long to read aloud/);
 	assert.equal(calls, 0);
 });
+
+test("an already-aborted external signal rejects as AbortError before any fetch (speak and transcribe)", async () => {
+	let calls = 0;
+	const fetchImpl = (async () => {
+		calls++;
+		return new Response(wavStub);
+	}) as typeof fetch;
+	const v = new VoiceClient(opts("http://example.invalid/", "http://example.invalid/", { fetchImpl }));
+	const ac = new AbortController();
+	ac.abort();
+	const cancelled = (e: unknown) => e instanceof Error && e.name === "AbortError" && e.message === "The speech request was cancelled." && !(e instanceof VoiceError);
+	await assert.rejects(v.speak("x", ac.signal), cancelled);
+	await assert.rejects(v.transcribe(Buffer.from("a"), "audio/webm", "en", ac.signal), cancelled);
+	assert.equal(calls, 0, "no provider call for a pre-aborted request");
+});
+
+test("aborting the external signal mid-fetch rejects as AbortError, not the timeout or unreachable message", async () => {
+	const fetchImpl = (async (_url: unknown, init?: { signal?: AbortSignal | null }) => {
+		await new Promise<never>((_resolve, reject) => {
+			init?.signal?.addEventListener("abort", () => {
+				const e = new Error("The operation was aborted.");
+				e.name = "AbortError";
+				reject(e);
+			});
+		});
+		throw new Error("unreachable");
+	}) as typeof fetch;
+	const v = new VoiceClient(opts("http://example.invalid/", "http://example.invalid/", { fetchImpl }));
+	const ac = new AbortController();
+	const pending = v.speak("x", ac.signal);
+	await new Promise((r) => setTimeout(r, 0));
+	ac.abort();
+	await assert.rejects(pending, (e: unknown) => e instanceof Error && e.name === "AbortError" && e.message === "The speech request was cancelled." && !(e instanceof VoiceError));
+});
+
+test("a timeout still gets its own message when an external signal is present but not aborted", async () => {
+	const fetchImpl = (async () => {
+		throw timeoutError();
+	}) as typeof fetch;
+	const v = new VoiceClient(opts("http://example.invalid/", "http://example.invalid/", { fetchImpl }));
+	const ac = new AbortController();
+	await assert.rejects(v.speak("x", ac.signal), (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server took too long to respond.");
+});
+
+test("an abort while reading an error body maps to the cancelled AbortError, not the 500 message", async () => {
+	const ac = new AbortController();
+	const fetchImpl = (async () => {
+		return {
+			ok: false,
+			status: 500,
+			text: async () => {
+				ac.abort();
+				const e = new Error("The operation was aborted.");
+				e.name = "AbortError";
+				throw e;
+			},
+		} as unknown as Response;
+	}) as typeof fetch;
+	const v = new VoiceClient(opts("http://example.invalid/", "http://example.invalid/", { fetchImpl }));
+	await assert.rejects(v.speak("hello", ac.signal), (e: unknown) => e instanceof Error && e.name === "AbortError" && e.message === "The speech request was cancelled." && !(e instanceof VoiceError));
+});
+
+test("a timeout while reading an error body maps to the took-too-long VoiceError", async () => {
+	const fetchImpl = (async () => {
+		return {
+			ok: false,
+			status: 500,
+			text: async () => {
+				throw timeoutError();
+			},
+		} as unknown as Response;
+	}) as typeof fetch;
+	const v = new VoiceClient(opts("http://example.invalid/", "http://example.invalid/", { fetchImpl }));
+	await assert.rejects(v.speak("hello"), (e: unknown) => e instanceof VoiceError && (e as Error).message === "The speech server took too long to respond.");
+});

@@ -5,8 +5,8 @@
 import { cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey } from "../views/voice-view.js";
 
 export function createPlayer(deps) {
-	const { appState, sendMsg, setVoiceMsg, advanceConversation, settleConversation, exitConversation, refreshConvoBtn, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES } = deps;
-// Chunked player state: at most one outstanding voice-tts at a time (WS responses carry no request id, so
+	const { appState, sendVoiceTts, markFirstSoundPlayed, setVoiceMsg, advanceConversation, settleConversation, exitConversation, refreshConvoBtn, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES } = deps;
+// Chunked player state: at most one outstanding voice-tts at a time (voice-socket replies carry turn+chat ids, so
 // chunk attribution is by send order), one playSeq per sequence, and depth-1 prefetch (one chunk playing,
 // one in flight or buffered ahead). speechSeqState is the active sequence or null; speechSeqGen bumps on
 // every invalidation. deadSpeechChunks remembers an invalidated sequence's chunk count while its in-flight
@@ -161,6 +161,7 @@ function playBytes(bytes, text, gen, options = {}) {
 	};
 	appState.audioEl.onended = () => { if (gen === appState.playSeq && cgen === appState.convoGen) { pauseSpeechElement(); if (options.onEnded) options.onEnded(); else advanceConversation(); } };
 	appState.audioEl.onerror = () => report("Playback failed. Click Read aloud to try again.");
+	markFirstSoundPlayed?.();
 	const p = appState.audioEl.play();
 	if (appState.convoOn && appState.convoPhase === "speak-waiting" && gen === appState.playSeq && cgen === appState.convoGen) { appState.convoPhase = "speaking"; refreshConvoBtn(); }
 	if (p) p.then(undefined, (e) => {
@@ -264,7 +265,7 @@ function playSpeechChunk(state, index) {
 
 function sendSpeechChunk(state, index) {
 	// Send one chunk and re-arm the per-chunk watchdog (today's 390s semantics on expiry). Attribution is
-	// by send order: at most one voice-tts is outstanding, because WS responses carry no request id.
+	// by send order within the turn: at most one voice-tts is outstanding at a time.
 	if (!isValidSpeechSequence(state)) return false;
 	if (appState.ttsPending) return false;
 	// Tag this chunk at send time: the tag rides inside the voice-tts text (the WS shape is unchanged) and
@@ -272,7 +273,7 @@ function sendSpeechChunk(state, index) {
 	// once, and applyEmotionTag never stacks a second prefix, so the stored chunk stays single-tagged.
 	state.chunks[index] = applyEmotionTag(state.chunks[index], state.emotion);
 	try {
-		sendMsg({ type: "voice.tts", text: state.chunks[index] });
+		sendVoiceTts(state.chunks[index]);
 	} catch {
 		appState.ttsGen++;
 		if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
