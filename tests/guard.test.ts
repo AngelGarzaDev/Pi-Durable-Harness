@@ -64,7 +64,10 @@ test("security headers forbid framing and sniffing and restrict scripts to the o
 	assert.match(SECURITY_HEADERS["content-security-policy"], /default-src 'self'/);
 	// Read aloud plays blob: WAV URLs; without media-src blob: the media load is rejected by URL safety check (NotSupportedError).
 	assert.match(SECURITY_HEADERS["content-security-policy"], /media-src 'self' blob:/);
-	assert.doesNotMatch(SECURITY_HEADERS["content-security-policy"], /script-src[^;]*unsafe/);
+	// L1: scripts stay own-origin plus the wasm carve-out only; bare 'unsafe-eval' stays banned
+	// (the quoted-token regex does not match inside 'wasm-unsafe-eval').
+	assert.match(SECURITY_HEADERS["content-security-policy"], /script-src 'self' 'wasm-unsafe-eval';/);
+	assert.doesNotMatch(SECURITY_HEADERS["content-security-policy"], /'unsafe-eval'/);
 });
 
 test("errorRef returns a short id that differs between calls", () => {

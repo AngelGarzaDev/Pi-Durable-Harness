@@ -70,6 +70,7 @@ import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 import { dispatchWsMessage, publicError } from "./ws/router.js";
 import { attachVoiceSocket, buildVoiceBinaryFrame } from "./ws/voice-socket.js";
 import { VoiceSpeaker, conversationReplySource } from "./voice/speaker.js";
+import { makeSpokenSubmitter } from "./ws/handlers-chat.js";
 import type { WsSession } from "./ws/session.js";
 
 const config = loadConfig();
@@ -155,6 +156,7 @@ const ctx: AppContext = {
 	runnerToken: opened.runnerToken,
 	settings: post.settings,
 	voice: post.voice,
+	turn: post.turn,
 	schedules: post.schedules,
 	voiceChats: post.voiceChats,
 	folderPins: post.folderPins,
@@ -424,7 +426,7 @@ async function handleOpenAi(req: import("node:http").IncomingMessage, res: impor
 // Always: the workspace location is part of every chat's instructions, even with no instructions of its own.
 await applyChat(root, root.id);
 const publicDir = join(fileURLToPath(new URL(".", import.meta.url)), "..", "public");
-const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".wasm": "application/wasm", ".onnx": "application/octet-stream" };
 // Only these files are served. Nothing else under public/ is reachable. The list is built from disk at
 // startup (PR7-1): recursive files-only walk with the TYPES extension allowlist, so vendor/*.txt-style
 // strays stay unreachable while new browser modules need no server edit. Membership in this set is the
@@ -989,7 +991,16 @@ const voiceWss = new WebSocketServer({
 	verifyClient: verifyWsClient,
 });
 attachVoiceSocket(voiceWss, {
-	getVoiceClient: () => ctx.voice, publicError, pingMs: WS_PING_MS,
+	getVoiceClient: () => ctx.voice,
+	getTurnClient: () => ctx.turn,
+	turnFallbackSilenceMs: ctx.config.turnFallbackSilenceMs,
+	submitSpoken: makeSpokenSubmitter(ctx, {
+		folderOf: (id) => folderOf(id),
+		applyChat: (conv, id) => applyChat(conv, id),
+		stampActivity: (id) => stampActivity(id as string | number),
+		chatList: () => chatList(),
+		conversation: (chatId) => ctx.harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined),
+	}),
 	// S1a: stream the spoken reply live from the chat's run (see voice/speaker.ts).
 	// The saved reply entry is authoritative at the end (finalText); a chat that
 	// cannot be opened simply never starts (the client keeps its other paths).
@@ -1024,6 +1035,8 @@ attachVoiceSocket(voiceWss, {
 			toolRunningSince: source.toolRunningSince,
 		});
 	},
+	publicError,
+	pingMs: WS_PING_MS,
 });
 // Both servers are noServer: route the HTTP upgrade by path ourselves (/ws existing,
 // /ws/voice new); anything else is not a WebSocket endpoint we serve.

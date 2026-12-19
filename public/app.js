@@ -49,7 +49,7 @@ import {
 	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
 	subagentBannerTextEl, decided, openTools, runOpen, blockCache, viewPatchStore, collapsedKey,
 	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
-	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn,
+	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn, pttBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
 	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
 	MAX_FOLDER_BYTES, attachMenu, wsUploadMsg, newFolder, newMsg, reviewBox,
@@ -2490,6 +2490,7 @@ const voiceSocket = createVoiceSocket({
 	onText: (msg) => onVoiceTextMessage(msg),
 	onAudio: (msg) => onVoiceAudioMessage(msg),
 	onError: (msg) => onVoiceErrorMessage(msg),
+	onTurnClosed: (msg) => capture.handleTurnClosed(msg),
 });
 voiceSocket.connect();
 const player = createPlayer({
@@ -2502,11 +2503,14 @@ const player = createPlayer({
 	SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES,
 });
 const capture = createCapture({
-	appState, sendVoiceStt: (audio, mime) => voiceSocket.sendStt(audio, mime), convoBtn, MIC_MAX_MS,
+	appState, sendVoiceStt: (audio, mime) => voiceSocket.sendStt(audio, mime), convoBtn, pttBtn, MIC_MAX_MS,
+	beginTurn: () => voiceSocket.beginTurn(), sendFrame: (kind, turnId, payload) => voiceSocket.sendFrame(kind, turnId, payload),
+	sendTurnEnd: (reason) => voiceSocket.sendControl("turn.end", { reason }), sendTurnStart: () => voiceSocket.sendControl("turn.start"),
 	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
 	exitConversation: (...args) => conversation.exitConversation(...args),
 	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),
 	clearConvoThinkingGrace: (...args) => conversation.clearConvoThinkingGrace(...args),
+	armConvoThinkingGrace: (...args) => conversation.armConvoThinkingGrace(...args),
 	stopSpeech: player.stopSpeech,
 	retirePendingSpeech: player.retirePendingSpeech,
 });

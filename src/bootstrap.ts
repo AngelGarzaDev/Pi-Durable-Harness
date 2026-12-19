@@ -35,6 +35,7 @@ import { loadHiddenChats } from "./chats/hidden-chats.js";
 import { AGENTS_HEADER, stripLegacyBlock } from "./folders/agents-md.js";
 import { PortalStore } from "./secrets/portal.js";
 import { VoiceClient, DEFAULT_TIMEOUT_MS } from "./integrations/voice.js";
+import { TurnClient } from "./integrations/turn.js";
 import { loadSavedAudioUrls, resolveAudioUrls } from "./integrations/audio-settings.js";
 import { loadVoiceChats, saveVoiceChats } from "./chats/voice-chats.js";
 import { loadFolderPins } from "./folders/folder-pins.js";
@@ -204,6 +205,7 @@ export interface PostHarnessState {
 	watchTurnLimit: ReturnType<typeof createTurnLimitWatcher>;
 	settings: OpenedHarness["settings"];
 	voice: VoiceClient;
+	turn: TurnClient;
 	portalStore: PortalStore;
 	titles: Titles;
 	chatInstructions: ChatInstructions;
@@ -226,6 +228,10 @@ export function makeVoice(config: Config): VoiceClient {
 	return new VoiceClient({ ttsBaseUrl: urls.ttsUrl, sttBaseUrl: urls.sttUrl, sttModel: config.audioSttModel, ttsModel: config.audioTtsModel, timeoutMs: DEFAULT_TIMEOUT_MS });
 }
 
+export function makeTurn(config: Config): TurnClient {
+	return new TurnClient({ baseUrl: config.turnServiceUrl });
+}
+
 export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedHarness): Promise<PostHarnessState> {
 	const { config, backend, reviews, thinking, keepGoing, billionContext, delegates, narrowed } = pre;
 	const { models, secretStore, settings } = opened;
@@ -240,6 +246,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	// is on and the progress check passes (src/agent/turn-limit.ts). The voice path keeps its own wait and notice.
 	const watchTurnLimit = createTurnLimitWatcher({ context, keepGoing, reviews, models });
 	const voice = makeVoice(config);
+	const turn = makeTurn(config);
 	const portalStore = new PortalStore(config.dataDir, secretStore);
 	// One-time import from the old portal volumes when mounted read-only at those paths during the upgrade
 	// release; no-op otherwise (already imported, or neither source file is present).
@@ -272,7 +279,7 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	// Card 4D: per-chat last-activity stamps (chatList updatedAt), stamped on submit/fork/new and on
 	// the working->idle edge, saved debounced (trailing ~1s) so a burst of stamps is one write.
 	const chatActivity: ChatActivity = loadChatActivity(config.dataDir, backend);
-	return { explicitStops, chatModels, chatState, watchTurnLimit, settings, voice, portalStore, titles, chatInstructions, hiddenChats, schedules, voiceChats, folderPins, chatActivity };
+	return { explicitStops, chatModels, chatState, watchTurnLimit, settings, voice, turn, portalStore, titles, chatInstructions, hiddenChats, schedules, voiceChats, folderPins, chatActivity };
 }
 
 // Bug H: drop the given chats' entries from the per-chat maps at delete time (chat delete +

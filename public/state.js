@@ -77,6 +77,7 @@ export const focusBtn = document.getElementById("focusbtn");
 export const focusExit = document.getElementById("focusexit");
 export const focusDot = document.getElementById("focusdot");
 export const convoBtn = document.getElementById("convo");
+export const pttBtn = document.getElementById("ptt");
 export const audioMsg = document.getElementById("audiomsg");
 export const MIC_MAX_MS = 60000;
 export const CONVO_ADVANCE_DELAY_MS = 400;

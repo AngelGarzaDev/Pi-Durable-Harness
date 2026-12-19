@@ -35,9 +35,9 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [x] V0-4 Smart Turn end-of-turn service + client — Depends: nothing (runs beside V0-1/V0-3) — MERGED PR #520 (merge b652c08f45e43083f69d83e7314742d0cb2a7e2b, pinned head 7194ca1b7bcf272106f445a1fb2956740015411f); full card text in cards/V0-4.md
 
-- [ ] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — cards/L1.md
+- [x] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — MERGED PR #526 (merge 60f324cc0d2d2d1907457ee506396afb715ca19b, pinned head 57038c1b08c1d54c94ca4b24b1660d075ad8088b); full card text in cards/L1.md
 
-- [ ] T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
+- [~] agent_b agent/b-voice-t1 T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
 
 - [~] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES) — agent_a agent/a-voice-s1a — cards/S1a.md
 
@@ -88,3 +88,7 @@ Follow-up (unchecked, not PR5): [ ] reporter-side hold for idle-arrival-after-St
 ## (found while working) Spoken queued-card preview shows the raw [Voice] marker [ ]
 
 Found 2026-12-19 by the V0-3 independent reviewer (LOW, latent): `handleSubmit` marks spoken text before queueing (`src/ws/handlers-chat.ts:27`), so while a spoken message waits busy, the queued-card preview (`public/views/steer-view.js:47`, rendered `public/app.js:750`) and the failed steer-now composer restore (`src/ws/handlers-chat.ts:85`) would display the raw `[Voice]` line; the model side is correct (the marker survives drain and steer-now resubmit). Latent because no client sends `spoken: true` yet (typed-only today). Fix must be display-side only: stripping inside `queuedMessages` would corrupt `queuedSteerNowText`'s resubmit text (`src/agent/steer.ts:80-85`). Natural home is S1a (first spoken sender); needs a card with Depends/Build/Acceptance before claiming. V0-3 does not fix it (outside its Owns list).
+
+## (found while working) Agent prompt points at docs/WORKFLOW.md; AGENTS.md holds no structural rules [ ]
+
+Found 2026-12-19 by agent_c reorienting on L1 (cost ~10 min + one wrong-path read): the agent_c system prompt says "Read AGENTS.md at the repo root, then STATE/PLAN and docs/WORKFLOW.md" and describes AGENTS.md as holding "the codebase's structural rules: where new state, messages and files go". In this checkout the workflow file is docs/agents/WORKFLOW.md (docs/WORKFLOW.md does not exist), and AGENTS.md is the gitignored local copy of the agent prompt itself (290 lines of operating instructions; grep for voice/public/CSP/serving rules finds nothing — the serving authority is the comment at src/server.ts TYPES). Fix: correct the prompt paths (docs/agents/WORKFLOW.md) and either add the structural rules to AGENTS.md or point the prompt at where they actually live (README/docs). Outside-repo fix (host prompt), recorded here per the friction rule.

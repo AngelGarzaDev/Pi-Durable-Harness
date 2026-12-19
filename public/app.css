@@ -545,8 +545,8 @@ form.bar:focus-within { border-color: var(--composer-focus-border); box-shadow: 
 #f button { height: 2.1rem; padding: 0 .75rem; border-radius: var(--r-pill); font-size: var(--fs-md); }
 #f .icon { width: 2.1rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 #f svg { width: 1.05rem; height: 1.05rem; }
-#attach, #convo, #steer { background: none; border-color: transparent; color: var(--muted); }
-#attach:hover:not(:disabled), #convo:hover:not(:disabled), #steer:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
+#attach, #convo, #ptt, #steer { background: none; border-color: transparent; color: var(--muted); }
+#attach:hover:not(:disabled), #convo:hover:not(:disabled), #ptt:hover:not(:disabled), #steer:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 #steer { border-color: var(--line); color: var(--text); }
 #stop { background: none; border-color: var(--stop-border); color: var(--error-fg); }
 #stop:hover:not(:disabled) { background: var(--stop-hover-bg); border-color: var(--stop-hover-border); }
@@ -562,10 +562,10 @@ body.busy #sendlabel { display: inline; }
 .attachmenu { position: absolute; bottom: calc(100% + .5rem); left: 0; z-index: 20; display: flex; flex-direction: column; gap: .15rem; padding: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); } /* literal: scrim (shadow) */
 #f .attachmenu button { height: auto; padding: .4rem .8rem; border-radius: var(--radius-sm); border-color: transparent; background: none; text-align: left; white-space: nowrap; }
 #f .attachmenu button:hover:not(:disabled) { background: var(--ghost-hover); }
-#convo[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+#convo[aria-pressed="true"], #ptt[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 #f .voicebtn.recording { background: var(--recording-bg); color: var(--recording-fg); border-color: transparent; }
 html:not(.voice-on) #audiomsg, html:not(.tts-on) .speakbtn { display: none; }
-html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
+html:not(.tts-on) #convo, html:not(.stt-on) #convo, html:not(.voice-on) #ptt { display: none; }
 .speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: var(--fs-xs); background: transparent; border-color: transparent; color: var(--muted); }
 /* the row under the box: voice status on the left, token metrics (#chatstats) on the right */
 #actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: var(--faint); font-size: var(--fs-xs); }

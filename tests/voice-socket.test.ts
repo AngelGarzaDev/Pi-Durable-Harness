@@ -406,6 +406,225 @@ test("voice-socket: an abandoned turn is evicted on advance; its late turn.close
 	assert.match(logs[0], /speechToTranscriptMs=400/);
 });
 
+// --- T1: binary turn buffering, early transcripts, server-side turn close ---
+
+function makeTurnSession(done: boolean, transcript: string, fallbackMs = 3000) {
+	const sent: Sent[] = [];
+	const logs: string[] = [];
+	const submitted: Array<[unknown, string]> = [];
+	const client: VoiceClientLike = {
+		transcribe: async () => transcript,
+		speak: async () => Buffer.alloc(0),
+	};
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		log: (line) => logs.push(line),
+		getTurnClient: () => ({ check: async () => ({ done }) }),
+		turnFallbackSilenceMs: fallbackMs,
+		submitSpoken: (chatId, text) => {
+			submitted.push([chatId, text]);
+		},
+	});
+	return { session, sent, logs, submitted };
+}
+
+async function flushTurns(ms = 30): Promise<void> {
+	await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+test("voice-socket T1: silence done closes with transcript.final + turn.closed and one spoken submit", async () => {
+	const { session, sent, submitted } = makeTurnSession(true, "hello turn");
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(64000, 7)), true);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 1, chatId: 42, reason: "silence" }), false);
+	await flushTurns(60);
+	const finalIdx = sent.findIndex((m) => m.type === "transcript.final");
+	const closedIdx = sent.findIndex((m) => m.type === "turn.closed");
+	assert.notEqual(finalIdx, -1, "server emits transcript.final on close");
+	assert.notEqual(closedIdx, -1, "server emits turn.closed on close");
+	assert.ok(finalIdx < closedIdx, "transcript.final is sent before turn.closed");
+	assert.deepEqual(sent[finalIdx], { type: "transcript.final", turnId: 1, chatId: 42, text: "hello turn" });
+	assert.deepEqual(sent[closedIdx], { type: "turn.closed", turnId: 1, chatId: 42 });
+	assert.deepEqual(submitted, [[42, "hello turn"]], "the final transcript is submitted spoken exactly once");
+});
+
+test("voice-socket T1: an empty transcript closes the turn without submitting", async () => {
+	const { session, sent, submitted } = makeTurnSession(true, "  ");
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 1, chatId: 42, reason: "silence" }), false);
+	await flushTurns(60);
+	const fin = sent.find((m) => m.type === "transcript.final");
+	assert.deepEqual(fin, { type: "transcript.final", turnId: 1, chatId: 42, text: "" });
+	assert.ok(sent.some((m) => m.type === "turn.closed" && m.turnId === 1), "turn.closed still emitted");
+	assert.deepEqual(submitted, [], "empty text is never submitted");
+});
+
+test("voice-socket T1: a stale binary frame after turn advance is dropped, never transcribed", async () => {
+	const { session, sent, submitted } = makeTurnSession(true, "hello turn");
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.start", turnId: 2, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 9)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 2, chatId: 42, reason: "silence" }), false);
+	await flushTurns(60);
+	assert.equal(sent.some((m) => m.type === "transcript.final" && m.turnId === 1), false, "the abandoned turn emits no final");
+	assert.deepEqual(sent.find((m) => m.type === "transcript.final"), { type: "transcript.final", turnId: 2, chatId: 42, text: "" });
+	assert.deepEqual(submitted, []);
+});
+
+test("voice-socket T1: a not-done verdict closes after the fallback quiet budget, then submits", async () => {
+	const { session, sent, submitted } = makeTurnSession(false, "hello turn", 40);
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 1, chatId: 42, reason: "silence" }), false);
+	await flushTurns(200);
+	assert.ok(sent.some((m) => m.type === "turn.closed" && m.turnId === 1), "the fallback timer closes the turn anyway");
+	assert.deepEqual(submitted, [[42, "hello turn"]]);
+});
+
+async function until(fn: () => boolean, ms = 2000): Promise<void> {
+	const startedAt = Date.now();
+	while (!fn()) {
+		if (Date.now() - startedAt > ms) throw new Error("until: condition never became true");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+}
+
+test("voice-socket T1: a manual turn.end closes with final + closed and submits the transcript", async () => {
+	const { session, sent, submitted } = makeTurnSession(true, "hello manual");
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 1, chatId: 42, reason: "manual" }), false);
+	await until(() => sent.some((m) => m.type === "turn.closed"));
+	assert.deepEqual(sent.find((m) => m.type === "transcript.final"), { type: "transcript.final", turnId: 1, chatId: 42, text: "hello manual" });
+	assert.deepEqual(sent.find((m) => m.type === "turn.closed"), { type: "turn.closed", turnId: 1, chatId: 42 });
+	assert.deepEqual(submitted, [[42, "hello manual"]], "a manual close submits the final transcript spoken exactly once");
+});
+
+test("voice-socket T1: a failing final transcription still closes the turn, with a result error and no submit", async () => {
+	const sent: Sent[] = [];
+	const submitted: Array<[unknown, string]> = [];
+	const client: VoiceClientLike = {
+		transcribe: async () => {
+			throw new Error("stt down");
+		},
+		speak: async () => Buffer.alloc(0),
+	};
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		getTurnClient: () => ({ check: async () => ({ done: true }) }),
+		submitSpoken: (chatId, text) => {
+			submitted.push([chatId, text]);
+		},
+	});
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 1, chatId: 42, reason: "silence" }), false);
+	await until(() => sent.some((m) => m.type === "turn.closed"));
+	assert.deepEqual(sent.find((m) => m.type === "result"), { type: "result", ok: false, error: "generic failure", turnId: 1, chatId: 42 }, "the failure surfaces as a result error carrying the turn ids");
+	assert.deepEqual(sent.find((m) => m.type === "turn.closed"), { type: "turn.closed", turnId: 1, chatId: 42 });
+	assert.deepEqual(submitted, [], "nothing is submitted when the final transcription fails");
+});
+
+test("voice-socket T1: the silence check receives exactly the last 8 seconds when more was buffered", async () => {
+	const seen: number[] = [];
+	const sent: Sent[] = [];
+	const submitted: Array<[unknown, string]> = [];
+	const client: VoiceClientLike = {
+		transcribe: async () => "long turn",
+		speak: async () => Buffer.alloc(0),
+	};
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		getTurnClient: () => ({
+			check: async (pcm: Buffer) => {
+				seen.push(pcm.length);
+				return { done: true };
+			},
+		}),
+		submitSpoken: (chatId, text) => {
+			submitted.push([chatId, text]);
+		},
+	});
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(300000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 1, chatId: 42, reason: "silence" }), false);
+	await until(() => submitted.length === 1);
+	assert.deepEqual(seen, [256000], "the turn service sees only the last 8 s (256000 bytes), exactly");
+	assert.deepEqual(submitted, [[42, "long turn"]]);
+});
+
+test("voice-socket T1: a 2 s partial is emitted mid-turn and audio past it gets one final transcription", async () => {
+	let calls = 0;
+	const sent: Sent[] = [];
+	const submitted: Array<[unknown, string]> = [];
+	const client: VoiceClientLike = {
+		transcribe: async () => {
+			calls++;
+			return "hello turn";
+		},
+		speak: async () => Buffer.alloc(0),
+	};
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		getTurnClient: () => ({ check: async () => ({ done: true }) }),
+		submitSpoken: (chatId, text) => {
+			submitted.push([chatId, text]);
+		},
+	});
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(64000, 7)), true);
+	await until(() => sent.some((m) => m.type === "transcript.partial"));
+	assert.deepEqual(sent.find((m) => m.type === "transcript.partial"), { type: "transcript.partial", turnId: 1, chatId: 42, text: "hello turn" }, "the 2 s partial is emitted while the turn is still open");
+	assert.equal(calls, 1, "one partial transcription so far");
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 1, chatId: 42, reason: "silence" }), false);
+	await until(() => submitted.length === 1);
+	assert.equal(calls, 2, "audio past the partial triggers exactly one final transcription");
+	assert.deepEqual(submitted, [[42, "hello turn"]]);
+});
+
+test("voice-socket T1: audio from an abandoned turn is never transcribed", async () => {
+	let calls = 0;
+	const sent: Sent[] = [];
+	const submitted: Array<[unknown, string]> = [];
+	const client: VoiceClientLike = {
+		transcribe: async () => {
+			calls++;
+			return "hello turn";
+		},
+		speak: async () => Buffer.alloc(0),
+	};
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		getTurnClient: () => ({ check: async () => ({ done: true }) }),
+		submitSpoken: (chatId, text) => {
+			submitted.push([chatId, text]);
+		},
+	});
+	await session.handleMessage(j({ type: "turn.start", turnId: 1, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 7)), true);
+	await session.handleMessage(j({ type: "turn.start", turnId: 2, chatId: 42 }), false);
+	await session.handleMessage(buildVoiceBinaryFrame(1, 1, Buffer.alloc(32000, 9)), true);
+	await session.handleMessage(j({ type: "turn.end", turnId: 2, chatId: 42, reason: "silence" }), false);
+	await until(() => sent.some((m) => m.type === "transcript.final"));
+	assert.equal(sent.some((m) => m.type === "transcript.final" && m.turnId === 1), false, "the abandoned turn emits no final");
+	assert.equal(calls, 0, "the abandoned turn's audio is disposed without ever reaching STT (turn 2 buffered nothing, so its empty finish makes no call either)");
+	assert.deepEqual(submitted, []);
+});
+
 test("voice-socket S1a: reply.start starts the streamed reply once; its audio marks firstTtsAudioByte; interrupt aborts it", async () => {
 	const sent: Sent[] = [];
 	const logs: string[] = [];

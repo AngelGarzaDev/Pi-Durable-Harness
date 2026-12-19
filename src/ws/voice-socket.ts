@@ -7,6 +7,8 @@
 // (no reply): the client has already moved to a newer turn/request.
 import { MAX_AUDIO_BYTES, VoiceError } from "../integrations/voice.js";
 import { VoiceTimingCollector } from "../voice/timing.js";
+import { TurnTranscriber } from "../voice/transcriber.js";
+import { TurnEndController, type TurnEndReason } from "../voice/turn.js";
 import type { VoiceChatId, VoiceClientMessage, VoiceServerMessage, VoiceTimingMarks } from "../../shared/protocol.js";
 import type { WebSocket, WebSocketServer } from "ws";
 
@@ -34,6 +36,9 @@ export interface VoiceSocketDeps {
 	// the V0-2 reply.start stub behaviour exactly (the base64 voice.tts path is live).
 	sendAudio?: (frame: Buffer) => void;
 	startReply?: (request: VoiceReplyRequest) => Promise<void>;
+	getTurnClient?: () => { check: (pcm: Buffer) => Promise<{ done: boolean }> };
+	turnFallbackSilenceMs?: number;
+	submitSpoken?: (chatId: VoiceChatId, text: string) => void | Promise<void>;
 }
 
 export interface VoiceSocketSession {
@@ -135,6 +140,129 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	};
 	const abortBoth = (): void => { abortStt(); abortTts(); abortReply(); };
 
+	// T1 binary-turn buffer (PLAN T1): binary mic frames (kind 1) for the latest turn are
+	// buffered here, transcribed early every 2 s of new audio, and closed through the
+	// turn controller (silence -> last-8s turn-service check, manual/cap/model -> at once).
+	// Buffering only starts when the turn deps are wired (D4), so unwired sockets keep
+	// the V0-2 stub behaviour for turn.* messages.
+	let bufferTranscriber: TurnTranscriber | undefined;
+	let bufferController: TurnEndController | undefined;
+	let bufferTurnId = -1;
+	let bufferChatId: VoiceChatId = null;
+	let closingTurn = false;
+	// The transcriber detached by an in-flight closeTurn, a close queued while a previous
+	// turn finishes (latest reason wins), and the session-closed guard (no transcript,
+	// no submit after the socket goes away).
+	let finishingTranscriber: TurnTranscriber | undefined;
+	let pendingClose: TurnEndReason | undefined;
+	let sessionClosed = false;
+
+	const disposeBuffer = (): void => {
+		bufferTranscriber?.dispose();
+		bufferController?.dispose();
+		finishingTranscriber?.dispose();
+		finishingTranscriber = undefined;
+		pendingClose = undefined;
+		bufferTranscriber = undefined;
+		bufferController = undefined;
+		bufferTurnId = -1;
+		bufferChatId = null;
+	};
+
+	const closeTurn = async (reason: TurnEndReason): Promise<void> => {
+		if (closingTurn) {
+			// A previous turn is still finishing: queue this turn's close (latest reason wins)
+			// instead of dropping it. The finishing turn's finally re-invokes closeTurn.
+			pendingClose = reason;
+			return;
+		}
+		const tr = bufferTranscriber;
+		const ctl = bufferController;
+		if (tr === undefined || ctl === undefined) return;
+		closingTurn = true;
+		const turnId = bufferTurnId;
+		const chatId = bufferChatId;
+		bufferTranscriber = undefined;
+		bufferController = undefined;
+		bufferTurnId = -1;
+		bufferChatId = null;
+		finishingTranscriber = tr;
+		ctl.dispose();
+		// Binary turns have no server-side speechEnd yet; the close start is the speech end
+		// (first-write-wins, so a client-reported mark still beats this).
+		timing.mark(turnId, chatId, "speechEnd", now());
+		try {
+			const text = await tr.finish();
+			if (!sessionClosed && turnId === latestTurnId) {
+				timing.mark(turnId, chatId, "transcriptReady", now());
+				deps.send({ type: "transcript.final", turnId, chatId, text });
+				deps.send({ type: "turn.closed", turnId, chatId });
+				const rec = timing.take(turnId);
+				if (rec !== undefined) log(timing.formatLine(rec));
+				if (chatId !== null && text.trim() !== "" && deps.submitSpoken !== undefined) {
+					try { await deps.submitSpoken(chatId, text); } catch (error) {
+						log(`voice submitSpoken failed turn=${turnId}: ${deps.publicError(error)}`);
+					}
+				}
+			}
+		} catch (error) {
+			if (!sessionClosed && turnId === latestTurnId) {
+				sendError(error instanceof VoiceError ? error.message : deps.publicError(error), { turnId, chatId });
+				deps.send({ type: "turn.closed", turnId, chatId });
+				const rec = timing.take(turnId);
+				if (rec !== undefined) log(timing.formatLine(rec));
+			}
+		} finally {
+			if (finishingTranscriber === tr) finishingTranscriber = undefined;
+			tr.dispose();
+			closingTurn = false;
+			if (pendingClose !== undefined && !sessionClosed) {
+				const next = pendingClose;
+				pendingClose = undefined;
+				void closeTurn(next);
+			}
+		}
+	};
+
+	const beginBuffer = (turnId: number, chatId: VoiceChatId): void => {
+		if (bufferTurnId === turnId && bufferTranscriber !== undefined) {
+			bufferChatId = chatId; // adopt the chat from turn.start, keep buffered audio
+			return;
+		}
+		disposeBuffer();
+		const turnClient = deps.getTurnClient?.();
+		if (turnClient === undefined) return; // no turn deps wired: stub behaviour (D4)
+		const voice = deps.getVoiceClient();
+		const tr = new TurnTranscriber({
+			transcribe: (wav, signal) => voice.transcribe(wav, "audio/wav", "en", signal),
+			onPartial: (text) => {
+				// Read bufferChatId live: a binary-first buffer adopts its chat from a later turn.start.
+				if (bufferTurnId === turnId && turnId === latestTurnId) deps.send({ type: "transcript.partial", turnId, chatId: bufferChatId, text });
+			},
+		});
+		bufferTranscriber = tr;
+		bufferController = new TurnEndController({
+			check: (pcm) => turnClient.check(pcm),
+			fallbackMs: deps.turnFallbackSilenceMs ?? 3000,
+			onClose: (reason) => { void closeTurn(reason); },
+		});
+		bufferTurnId = turnId;
+		bufferChatId = chatId;
+	};
+
+	const appendBinary = (frame: VoiceBinaryFrame): void => {
+		if (frame.kind !== 1) return;
+		if (bufferTurnId !== frame.turnId) {
+			if (bufferTranscriber !== undefined) return; // another turn's buffer is still open
+			beginBuffer(frame.turnId, activeChatSet ? activeChatId : null);
+			if (bufferTranscriber === undefined) return;
+		}
+		if (bufferTranscriber === undefined || bufferController === undefined) return;
+		bufferController.noteFrames();
+		if (pendingClose === "silence") pendingClose = undefined; // speech resumed: a queued silence close is stale
+		if (bufferTranscriber.append(frame.payload)) void closeTurn("cap");
+	};
+
 	// Stale/other-chat gate for JSON messages: an older turn is dropped, a newer turn
 	// supersedes (aborts in-flight speech work), and within the latest turn a message
 	// naming another chat is dropped.
@@ -148,6 +276,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 			activeChatId = chatId;
 			activeChatSet = true;
 			abortBoth();
+			disposeBuffer(); // superseded turn: drop its buffered audio silently
 		} else if (activeChatSet && chatId !== activeChatId) {
 			return false;
 		} else {
@@ -165,6 +294,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 			latestTurnId = turnId;
 			activeChatSet = false;
 			abortBoth();
+			disposeBuffer(); // superseded turn: drop its buffered audio silently
 		}
 		return true;
 	};
@@ -226,7 +356,8 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 		if (isBinary) {
 			const frame = parseVoiceBinaryFrame(data);
 			if (frame === null) return;
-			freshTurnOnly(frame.turnId); // stub: PCM streaming lands in a later card
+			if (!freshTurnOnly(frame.turnId)) return;
+			appendBinary(frame);
 			return;
 		}
 		let parsed: unknown;
@@ -282,17 +413,23 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 				return;
 			}
 			case "turn.start":
+				beginBuffer(turnId, chatId);
+				return;
 			case "transcript.partial":
 			case "reply.end":
 			case "playback.paused":
 			case "playback.resumed":
 			case "interrupt.cancel":
 				return; // stubs: turn bookkeeping only (fresh/begin above)
-			case "turn.end":
-				if (msg.reason === "manual" || TURN_END_REASONS.has(String(msg.reason))) {
-					if (msg.reason === "manual") abortBoth();
+			case "turn.end": {
+				const reason = String(msg.reason);
+				if (reason === "manual") abortBoth();
+				if (bufferTurnId === turnId && bufferTranscriber !== undefined && bufferController !== undefined) {
+					if (reason === "silence") void bufferController.handleSilence(bufferTranscriber.tail(256000));
+					else if (reason === "model" || reason === "manual" || reason === "cap") void closeTurn(reason);
 				}
 				return;
+			}
 			case "turn.closed": {
 				const rec = timing.take(turnId);
 				if (rec !== undefined) log(timing.formatLine(rec));
@@ -324,7 +461,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 
 	return {
 		handleMessage,
-		close: () => abortBoth(),
+		close: () => { sessionClosed = true; abortBoth(); disposeBuffer(); },
 	};
 }
 
@@ -339,6 +476,9 @@ export function attachVoiceSocket(wss: WebSocketServer, deps: Omit<VoiceSocketDe
 			sendAudio: deps.startReply !== undefined || deps.sendAudio !== undefined
 				? (frame) => { if (socket.readyState === socket.OPEN) socket.send(frame); }
 				: undefined,
+			getTurnClient: deps.getTurnClient,
+			turnFallbackSilenceMs: deps.turnFallbackSilenceMs,
+			submitSpoken: deps.submitSpoken,
 			send: (msg) => {
 				if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
 			},

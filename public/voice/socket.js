@@ -28,7 +28,7 @@ export function parseVoiceBinaryFrame(data) {
 }
 
 export function createVoiceSocket(deps) {
-	const { getChatId, onText, onAudio, onError } = deps;
+	const { getChatId, onText, onAudio, onError, onTurnClosed } = deps;
 	const now = deps.now ?? Date.now;
 	const url = deps.url ?? (typeof location !== "undefined" ? `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/voice` : "ws://127.0.0.1/ws/voice");
 	const makeWebSocket = deps.makeWebSocket ?? ((u) => new WebSocket(u));
@@ -137,6 +137,13 @@ export function createVoiceSocket(deps) {
 		return sendJson({ type, turnId: currentTurnId, chatId: getChatId(), ...extra });
 	}
 
+	// Realtime mic PCM frames (kind 1) are fire-and-forget: queued sends would deliver
+	// stale audio after a reconnect, so a frame only goes out on an open socket.
+	function sendFrame(kind, turnId, payload) {
+		if (!ws || ws.readyState !== 1) return false;
+		try { ws.send(buildVoiceBinaryFrame(kind, turnId, payload)); return true; } catch { return false; }
+	}
+
 	function markTiming(field, ts = now(), turnId = currentTurnId) {
 		if (!turnId) return false;
 		return sendTimingFor(turnId, getChatId(), { [field]: ts });
@@ -179,6 +186,11 @@ export function createVoiceSocket(deps) {
 			onAudio?.(msg);
 			return true;
 		}
+		if (msg.type === "turn.closed") {
+			if (!accept(msg)) return false;
+			onTurnClosed?.(msg);
+			return true;
+		}
 		if (msg.type === "result") {
 			if (typeof msg.turnId === "number" && !accept(msg)) return false;
 			onError?.(msg);
@@ -187,5 +199,5 @@ export function createVoiceSocket(deps) {
 		return false;
 	}
 
-	return { connect, close, ensure, sendStt, sendTts, sendControl, markTiming, beginTurn, handleMessageData, currentTurnId: () => currentTurnId };
+	return { connect, close, ensure, sendStt, sendTts, sendControl, sendFrame, markTiming, beginTurn, handleMessageData, currentTurnId: () => currentTurnId };
 }
