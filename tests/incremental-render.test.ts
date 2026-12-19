@@ -13,8 +13,8 @@ test("render no longer clears the transcript wholesale", () => {
 
 test("app.js imports the block cache and routes entries and runs through it", () => {
 	assert.ok(
-		app.includes('import { createBlockCache, blockSignature, reconcileChildren } from "./block-cache.js";'),
-		"block-cache is imported next to the other public modules",
+		app.includes('import { blockSignature, reconcileChildren } from "./block-cache.js";'),
+		"block-cache helpers are imported next to the other public modules (FO T2 flip 2026-12-18: createBlockCache itself is owned by state.js, pinned below)",
 	);
 		// PR7-3 flip (same-strength): declaration moved app.js -> state.js; assert reads state.js text.
 	assert.ok(stateJs.includes("const blockCache = createBlockCache();"), "one module-level block cache (state.js)");

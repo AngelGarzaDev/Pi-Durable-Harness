@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readPublic } from "./helpers/ui-source.ts";
 import { workingDetailText } from "../public/views/working-view.js";
 
 test("workingDetailText gives null for missing or unusable detail", () => {
@@ -30,15 +29,13 @@ test("workingDetailText appends the truncated suffix only when truncated is true
 });
 
 test("working-view.js stays free of browser globals", () => {
-	const dir = join(import.meta.dirname, "..", "public");
-	const source = readFileSync(join(dir, "views", "working-view.js"), "utf8"); // PR7-2 flip: view modules in public/views/
+	const source = readPublic("views/working-view.js"); // PR7-2 flip: view modules in public/views/
 	assert.equal(source.includes("document"), false);
 	assert.equal(source.includes("window"), false);
 });
 
 test("the page working text is a button controlling a detail panel before the dock", () => {
-	const dir = join(import.meta.dirname, "..", "public");
-	const html = readFileSync(join(dir, "index.html"), "utf8");
+	const html = readPublic("index.html");
 	assert.match(html, /<div id="working" class="working" hidden role="status" aria-live="polite">/);
 	assert.match(html, /<span class="spinner" aria-hidden="true"><\/span>/);
 	assert.doesNotMatch(html, /<span id="workingtext"/);
@@ -66,8 +63,7 @@ test("the page working text is a button controlling a detail panel before the do
 });
 
 test("app.js wires the working detail into the view branch without touching the pinned chat-switch line", () => {
-	const dir = join(import.meta.dirname, "..", "public");
-	const appJs = readFileSync(join(dir, "app.js"), "utf8");
+	const appJs = readPublic("app.js");
 	assert.ok(appJs.includes("workingDetailText"), "app.js imports workingDetailText");
 	const showAt = appJs.indexOf("showWorking(msg.working);");
 	const detailAt = appJs.indexOf("showWorkingDetail(msg.workingDetail, !!workingText(msg.working));");
@@ -77,9 +73,8 @@ test("app.js wires the working detail into the view branch without touching the 
 });
 
 test("app.css styles the working detail panel in the base rules and the last phone block", () => {
-	const dir = join(import.meta.dirname, "..", "public");
-	const css = readFileSync(join(dir, "app.css"), "utf8");
-	assert.equal(css.split("@media (max-width: 760px)").length - 1, 2, "exactly two 760px blocks");
+	const css = readPublic("app.css");
+	// Exactly-two-760px ownership lives in css-tokens.test.ts (FO T5 dedup); the #workingdetail asserts below stay.
 	assert.ok(css.includes("#workingdetail { width: calc(100% - 1.5rem); }"), "phone width rule present");
 	const baseAt = css.indexOf("#workingdetail {");
 	assert.ok(baseAt >= 0, "base #workingdetail rule present");

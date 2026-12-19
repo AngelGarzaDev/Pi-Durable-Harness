@@ -39,8 +39,8 @@ test("sidebar dots are aria-hidden and their status folds into the owning button
 	assert.equal([...js.matchAll(/dot\.setAttribute\("aria-hidden", "true"\);/g)].length, 10, "all ten dots are aria-hidden");
 	assert.ok(js.includes('btn.setAttribute("aria-label", pair[0].title + ", " + att);'), "rail button folds attention into its label");
 	assert.ok(js.includes('b.setAttribute("aria-label", c.title + ", " + att);'), "chat row folds attention into its label");
-	assert.ok(js.includes('h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);'), "folder header folds its activity into its label");
-	assert.equal([...js.matchAll(/h\.setAttribute\("aria-label", folderLabel\(group\.folder\) \+ ", " \+ label\);/g)].length, 2, "folder header folds both attention and working into its label");
+	assert.ok(js.includes('h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);'), "folder header folds its activity into its label");
+	assert.equal([...js.matchAll(/h\.setAttribute\("aria-label", \(folderLabelText\(group\.folder\) \?\? ""\) \+ ", " \+ label\);/g)].length, 2, "folder header folds both attention and working into its label");
 	assert.ok(js.includes('btn.setAttribute("aria-label", pair[0].title + ", " + wl);'), "rail button folds working into its label");
 	assert.ok(js.includes('b.setAttribute("aria-label", c.title + ", " + wl);'), "chat row folds working into its label");
 	assert.ok(js.includes('pair[0].title + ", " + "Last run failed'), "rail button folds failed into its label");

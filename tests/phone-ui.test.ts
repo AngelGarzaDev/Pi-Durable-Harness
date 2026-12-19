@@ -6,39 +6,17 @@
 // the drawer is phone-only by 7B.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { last760Inner, mediaBlockInner, readPublic, rulesOf } from "./helpers/ui-source.ts";
 
-const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
-const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
-const loginHtml = readFileSync(new URL("../public/login.html", import.meta.url), "utf8");
+const css = readPublic("app.css");
+const html = readPublic("index.html");
+const js = readPublic("app.js");
+const stateJs = readPublic("state.js");
+const loginHtml = readPublic("login.html");
 
-// Inner text of the @media block whose opening is at `start` (brace-counted,
-// so later rules in the file cannot leak into the slice).
-function mediaBlockInner(start: number): string {
-	const open = css.indexOf("{", start);
-	assert.ok(open > start, "760px block opens");
-	let depth = 0;
-	for (let i = open; i < css.length; i++) {
-		if (css[i] === "{") depth++;
-		else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
-	}
-	assert.fail("760px block closes");
-}
+// mediaBlockInner/rulesOf/last760Inner: shared helpers in tests/helpers/ui-source.ts (FO T5).
 
-// Rules of a block inner text as {selector, body} pairs, comments stripped.
-function rulesOf(inner: string): { selector: string; body: string }[] {
-	const text = inner.replace(/\/\*[\s\S]*?\*\//g, "");
-	const rules: { selector: string; body: string }[] = [];
-	for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-		rules.push({ selector: m[1].trim(), body: m[2] });
-	}
-	return rules;
-}
-
-const lastStart = css.lastIndexOf("@media (max-width: 760px)");
-const lastInner = mediaBlockInner(lastStart);
+const lastInner = last760Inner(css);
 const lastRules = rulesOf(lastInner);
 // Every selector (comma-split) that carries min-height: 44px in the last block.
 const tallSelectors = lastRules
@@ -129,7 +107,7 @@ test("chat-delete is visible and 44px on touch (D9), and the splitter hides (D11
 
 test("settings-nav headings hide instead of spanning the row (D10) and safe areas apply (D7)", () => {
 	// D10 lives in the settings (first) 760px block, where flex-basis was.
-	const settingsInner = mediaBlockInner(css.indexOf("@media (max-width: 760px)"));
+	const settingsInner = mediaBlockInner(css, css.indexOf("@media (max-width: 760px)"));
 	assert.ok(settingsInner.includes(".settings-nav-heading { display: none; }"), "headings display: none at <=760px");
 	assert.ok(!settingsInner.includes("flex-basis: 100%"), "the old flex-basis: 100% pin is gone");
 	assert.ok(css.includes("env(safe-area-inset-"), "env(safe-area-inset- is used");

@@ -6,10 +6,9 @@
 // No DOM execution.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { first760Inner, last760Inner, readPublic } from "./helpers/ui-source.ts";
 
-const css = readFileSync(join(import.meta.dirname, "..", "public/app.css"), "utf8");
+const css = readPublic("app.css");
 const rootStart = css.indexOf(":root");
 assert.ok(rootStart >= 0, ":root token block exists");
 const rootEnd = css.indexOf("}", rootStart);
@@ -68,16 +67,33 @@ test("exactly two em font-sizes remain (.md code and .question-hint)", () => {
 test("breakpoints: two 760px blocks, no 40rem, #globaldlg in first block, .ws-grid in last block after its base rule", () => {
 	assert.equal([...css.matchAll(/@media \(max-width: 760px\)/g)].length, 2, "exactly two 760px blocks (first stays first for the phone-ui slice)");
 	assert.equal([...css.matchAll(/40rem/g)].length, 0, "the 40rem one-liners are gone");
-	const firstStart = css.indexOf("@media (max-width: 760px)");
-	assert.ok(firstStart >= 0, "the first 760px block exists");
-	const firstEnd = css.indexOf("\n}\n", firstStart);
-	assert.ok(firstEnd > firstStart, "the first 760px block closes");
-	const firstBlock = css.slice(firstStart, firstEnd);
-	assert.match(firstBlock, /#globaldlg \{ padding: \.85rem \.9rem; \}/, "first 760px block carries the #globaldlg padding rule moved from 40rem");
-	const lastStart = css.lastIndexOf("@media (max-width: 760px)");
-	const lastBlock = css.slice(lastStart);
-	assert.match(lastBlock, /\.ws-grid \{ grid-template-columns: 1fr; \}/, "last 760px block carries the .ws-grid rule moved from 40rem");
-	assert.ok(css.indexOf(".ws-grid { display: grid;") < lastStart, "base .ws-grid rule precedes the last 760px block so the media rule wins the cascade");
+	const firstInner = first760Inner(css);
+	assert.match(firstInner, /#globaldlg \{ padding: \.85rem \.9rem; \}/, "first 760px block carries the #globaldlg padding rule moved from 40rem");
+	const lastInner = last760Inner(css);
+	assert.match(lastInner, /\.ws-grid \{ grid-template-columns: 1fr; \}/, "last 760px block carries the .ws-grid rule moved from 40rem");
+	assert.ok(css.indexOf(".ws-grid { display: grid;") < css.lastIndexOf("@media (max-width: 760px)"), "base .ws-grid rule precedes the last 760px block so the media rule wins the cascade");
+});
+
+test("cascade order: media/override rules follow their equal-specificity bases (2026-12-18 FO T1)", () => {
+	// Presence pins cannot catch a rule placed before its base: at equal specificity the later rule wins.
+	// Each pair is [overrideAnchor, baseAnchor] with distinct unique substrings; the override must come later.
+	// (.ws-grid vs last 760px block is pinned above; not duplicated here.)
+	const pairs: [string, string][] = [
+		["#working .spinner, .chat-working-dot", "#working .spinner { flex:"],
+		[".chat-working-dot, .folder-working-spinner { animation: none; }", ".chat-working-dot { flex:"],
+		[".folder-working-spinner { animation: none; }", ".folder-working-spinner { flex:"],
+		[".chat-attention-dot, .folder-attention-dot { animation: none; }", ".chat-attention-dot { flex:"],
+		[".folder-attention-dot { animation: none; }", ".folder-attention-dot { flex:"],
+		["@media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }", ".focus-dot { flex:"],
+		["@media (hover: none) { .entry-actions { opacity: .7; }", ".entry-actions { display: flex;"],
+		["@media (hover: none) { .codewrap .copy { opacity: .7; } }", ".codewrap .copy { position: absolute"],
+		["#chatpanel select, #instrtext, #schedtext, dialog textarea { font-size: var(--fs-base); }", "#chatpanel select { max-width"],
+	];
+	for (const [override, base] of pairs) {
+		assert.ok(css.includes(override), `override anchor exists: ${override}`);
+		assert.ok(css.includes(base), `base anchor exists: ${base}`);
+		assert.ok(css.indexOf(override) > css.indexOf(base), `override must follow base in cascade: ${override} after ${base}`);
+	}
 });
 
 test("no token is defined as a reference to itself", () => {

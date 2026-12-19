@@ -1,5 +1,15 @@
 # STATE
 
+## agent_a (2026-12-18) — Frontend organization audit in flight (agent/a-frontend-org)
+
+- Task: user verbatim "analyze the front end codebase and ensure that it is organized in a cohesive and efficient manner that is less likely to lend itself to errors when AI Agents are working with it." PLAN item claimed above (FO1 audit / FO2 target+tranches / FO3 implement / FO4 gates+merge). Scope public/*.js, views/*.js, app.css, index.html, login.*, frontend tests. No framework/behaviour change; mechanical moves only, pinned by existing static tests.
+- Next: FO4 finish — independent reviewer on full branch diff origin/main..HEAD, fix confirmed findings, then PR merge at pinned head (CI green), closeout PR ticks PLAN. FO3 tranches committed: T1 b9672c4 / T2 2ace64a / T3 3169285 / T4 81c3b24 / T5 84b1d60.
+- In flight: independent reviewer (delegate) on full diff 9c5ff3b..HEAD. Lead FO4 gates done: typecheck 0, targeted 14 files 150/150, full 1945 = 1887 pass / 22 known container fails / 36 skipped (baseline 1944/22/36 +1 T1 cascade test). This commit also flips the two stale T2 import pins the full suite caught (conversation-mode voice import, incremental-render block-cache import) at same strength.
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; last full 1945 = 1887/22/36 at FO4 head).
+- Known failures: 22 container runner/bwrap baseline only.
+- Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
+- Owner items unchanged: manual 360px phone check; tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred.
+
 ## agent_a (2026-12-18) — Mobile view CLOSED (PR #495 merged); closeout in flight
 
 - Done: mobile audit+fixes merged PR #495 (merge 80f09d7320c61f8acf4445c8c38da2de2e1fcfdd, pinned head 8210b4f47467bf93176ed8aff17530270a7a840d; CI test+compose-config success at pinned head). Answer to the user's question: easy-ish — vanilla CSS/JS, Phase 7 phone layout already in place (single 760px breakpoint), so mobile work is CSS inside that breakpoint, no framework change. Fixes: touch-visible code Copy (hover:none, after base rule, 44px), 8 missed controls into grouped 44px rule, 16px phone input font vs iOS zoom (incl. ID textareas), #top flex-wrap (header overflow <450px), #focusexit opacity:1 on phone, login 44px targets. Independent reviewer CHANGES (HIGH cascade + MEDIUM textarea) — all findings fixed pre-merge. Gates: typecheck 0, targeted 103/103, full 1944 = 1886/22 known container fails/36 skipped.
