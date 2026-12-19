@@ -12,20 +12,37 @@ const css = readFileSync(join(import.meta.dirname, "..", "public", "app.css"), "
 const src = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
 const stateJs = readFileSync(join(import.meta.dirname, "..", "public", "state.js"), "utf8");
 const readme = readFileSync(join(import.meta.dirname, "..", "README.md"), "utf8");
+// V0-1 flip (same-strength): the voice functions moved from app.js into the public/voice/ factories;
+// fnBody/segmentIn search those sources too, with the same body assertions below.
+const playerSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "player.js"), "utf8");
+const captureSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "capture.js"), "utf8");
+const conversationSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "conversation.js"), "utf8");
+const voiceSrc = [src, playerSrc, captureSrc, conversationSrc].join("\n");
+const voiceSources = [src, playerSrc, captureSrc, conversationSrc];
 
 function fnBody(name: string): string {
-	const start = src.indexOf(`function ${name}(`);
-	assert.ok(start >= 0, `${name} exists in public/app.js`);
-	const next = src.indexOf("\nfunction ", start + 1);
-	return src.slice(start, next < 0 ? undefined : next);
+	for (const source of voiceSources) {
+		const start = source.indexOf(`function ${name}(`);
+		if (start < 0) continue;
+		const plain = source.indexOf("\nfunction ", start + 1);
+		const async_ = source.indexOf("\nasync function ", start + 1);
+		const candidates = [plain, async_].filter((n) => n >= 0);
+		const next = candidates.length ? Math.min(...candidates) : -1;
+		return source.slice(start, next < 0 ? undefined : next);
+	}
+	assert.fail(`${name} exists in public/app.js or public/voice/*.js`);
 }
 
 function segment(from: string, to: string): string {
-	const start = src.indexOf(from);
-	assert.ok(start >= 0, `${from} is in app.js`);
-	const end = src.indexOf(to, start);
+	return segmentIn(src, from, to);
+}
+
+function segmentIn(source: string, from: string, to: string): string {
+	const start = source.indexOf(from);
+	assert.ok(start >= 0, `${from} is in its source file`);
+	const end = source.indexOf(to, start);
 	assert.ok(end > start, `${from} is followed by ${to}`);
-	return src.slice(start, end);
+	return source.slice(start, end);
 }
 
 test("Conversation mode replaced #mic and #readaloud: no leftovers, #convo exactly once in the composer bar", () => {
@@ -53,7 +70,7 @@ test("the #convo CSS gate needs both voice services; the old #mic gate rule is g
 // FLIP (Conversation STOP trap): a recording tap now exits/discards via exitConversation instead of
 // sending the turn via a bare micStop() return; VAD/60s direct micStop sends are unchanged (pinned below).
 test("convoBtn.onclick order: recording-exit first, then appState.convoStarting cancel, then speaking barge-in, then appState.convoOn exit, then the unlock+listen entry", () => {
-	const handler = segment("convoBtn.onclick = async () => {", "\nfunction refreshConvoBtn()");
+	const handler = segment("convoBtn.onclick = async () => {", "\n// File uploads.");
 	assert.match(handler, /convoBtn\.onclick\s*=\s*async\s*\(\)\s*=>\s*\{\s*if\s*\(appState.micStop\)\s*\{\s*exitConversation\("Conversation stopped: the current recording was discarded\."\);\s*return;\s*\}/, "a recording tap exits/discards as the toggle's literal first statement");
 	assert.doesNotMatch(handler, /if \(appState.micStop\) return appState.micStop\(\);/, "a recording tap no longer sends the turn via a bare appState.micStop() return");
 	const stopAt = handler.indexOf('if (appState.micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }');
@@ -76,7 +93,7 @@ test("convoBtn.onclick order: recording-exit first, then appState.convoStarting 
 // FLIP (hands-free mic, Card 2): the primary getUserMedia call is now the constrained one-liner
 // below (bare { audio: true } survives only as the OverconstrainedError fallback, pinned separately).
 test("startListening keeps the mic/STT/socket guards before getUserMedia and retires speech instead of refusing for playback/TTS", () => {
-	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
 	const gumAt = body.indexOf("navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })");
 	assert.ok(gumAt >= 0, "startListening calls getUserMedia");
 	for (const guard of [
@@ -185,11 +202,11 @@ test("settle/advance/exit wiring: onended advances, failures and the watchdog ex
 });
 
 test("review fixes: no speaking over a recording, no entry while busy, prompt-cancel works, and every terminal exit is pinned", () => {
-	const handler = segment("convoBtn.onclick = async () => {", "\nfunction refreshConvoBtn()");
+	const handler = segment("convoBtn.onclick = async () => {", "\n// File uploads.");
 	const cancelAt = handler.indexOf("if (appState.convoStarting) { appState.convoGen++; return; }");
 	const speakAt = handler.indexOf('appState.convoPhase === "speaking"');
 	assert.ok(cancelAt > handler.indexOf('if (appState.micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }') && speakAt > cancelAt, "a click during the permission prompt cancels the pending entry (gen bump, after the recording-exit branch) instead of being ignored");
-	const start = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const start = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
 	assert.doesNotMatch(start, /classList\.contains\("busy"\)/, "the busy guard is scoped to the entry click, not shared startListening (advance/barge-in/re-listen must not exit on a queued appState.follow-up)");
 	const handlerBusyAt = handler.indexOf('document.body.classList.contains("busy")');
 	assert.ok(handlerBusyAt > handler.indexOf("if (appState.convoOn) { exitConversation(); return; }") && handlerBusyAt < handler.indexOf("unlockAudio();"), "the entry branch refuses while the model is busy, before unlocking/listening, and stays off");
@@ -201,7 +218,7 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	// FLIP (chunked player, Card 3): playWav is gone; a chunk's decode catch in handleSpeechAudio sets
 	// the same cannot-play message and fails the sequence, which settles+exits exactly as playWav did.
 	const chunkAudio = fnBody("handleSpeechAudio");
-	assert.doesNotMatch(src, /function playWav[(]/, "the single-clip playWav wrapper is replaced by the chunk player");
+	assert.doesNotMatch(voiceSrc, /function playWav[(]/, "the single-clip playWav wrapper is replaced by the chunk player");
 	assert.match(chunkAudio, /catch\s*\{[\s\S]*?setVoiceMsg\("The speech server returned audio this browser could not play\."\);[\s\S]*?failSpeechSequence\(state\);/, "the chunk decode catch sets the cannot-play message and fails the sequence");
 	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "the chunk decode failure settles and exits Conversation via failSpeechSequence");
 	const playBytes = fnBody("playBytes");
@@ -247,7 +264,7 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 // errors keep the refused-message/exit flow. The mediaDevices guard stays in place, but on a
 // non-secure origin its message names the origin and the HTTPS/localhost requirement.
 test("startListening constraints, OverconstrainedError fallback once, other errors unchanged, and the insecure-origin message", () => {
-	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
 	const primary = "navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })";
 	const primaryAt = body.indexOf(primary);
 	assert.ok(primaryAt >= 0, "getUserMedia asks for one channel with echo cancellation, noise suppression and auto gain");
@@ -270,11 +287,16 @@ test("startListening constraints, OverconstrainedError fallback once, other erro
 // from both micStop and rec.onstop. The button's recording tap now exits/discards instead of sending,
 // while VAD endpointing and the 60s cap still send via direct micStop() calls, unchanged.
 test("startListening VAD poll wiring: start after rec.start(), suspended never counts, endpoint via appState.micStop, exactly-once cleanup in both stop paths", () => {
-	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
 	// FLIP (chunked player, Card 3): splitSpeechChunks joined the same voice-view import; the VAD pins are unchanged.
 	// FO T2 flip (same-strength, 2026-12-18): the duplicate voice-view import lines merged into one; applyEmotionTag/speechCacheKey joined this line.
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
-	assert.match(src, /import \{ cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS, applyEmotionTag, speechCacheKey \} from "\.\/views\/voice-view\.js";/, "app.js imports the pure vadStep and poll constant (plus splitSpeechChunks for the chunk player)");
+	// V0-1 flip (same-strength): each voice module now imports exactly the pure helpers it uses;
+	// app.js keeps only speechCacheKey (the voice-audio handler's cache writes).
+	assert.match(playerSrc, /import \{ cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey \} from "\.\.\/views\/voice-view\.js";/, "player.js imports the pure speech helpers it uses");
+	assert.match(captureSrc, /import \{ encodeWav, vadStep, VAD_POLL_MS \} from "\.\.\/views\/voice-view\.js";/, "capture.js imports the pure vadStep and poll constant (plus encodeWav for clip conversion)");
+	assert.match(conversationSrc, /import \{ autoReadStep \} from "\.\.\/views\/voice-view\.js";/, "conversation.js imports autoReadStep");
+	assert.match(src, /import \{ speechCacheKey \} from "\.\/views\/voice-view\.js";/, "app.js keeps the speechCacheKey import its voice-audio handler uses");
 	const recStartAt = body.indexOf("rec.start();");
 	const startVadAt = body.indexOf("startVad();");
 	assert.ok(recStartAt >= 0 && startVadAt > recStartAt, "the VAD poll starts after rec.start()");
@@ -293,14 +315,14 @@ test("startListening VAD poll wiring: start after rec.start(), suspended never c
 	const vadStepAt = body.indexOf("vadStep(vadState, rms, VAD_POLL_MS)");
 	assert.ok(runningAt >= 0 && runningAt < floatAt && floatAt < vadStepAt, "the not-running guard comes before sampling/vadStep, so a suspended context's silence never counts toward an endpoint");
 	assert.match(body, /if \(vadStopped \|\| gen !== appState.convoGen \|\| appState.micStop !== stopThisMic \|\| rec\.state === "inactive"\) return;/, "stale-generation / stale-recorder ticks are no-ops");
-	const stopVad = segment("const stopVad = () => {", "const stopThisMic = () => {");
+	const stopVad = segmentIn(captureSrc, "const stopVad = () => {", "const stopThisMic = () => {");
 	assert.match(stopVad, /if \(vadStopped\) return;\s*vadStopped = true;/, "stopVad cleanup is guarded to run exactly once");
 	assert.match(stopVad, /clearInterval\(vadTimer\)/, "cleanup clears the poll interval");
 	assert.match(stopVad, /vadSource\?\.disconnect\(\)/, "cleanup disconnects the stream source");
 	assert.match(stopVad, /vadAnalyser\?\.disconnect\(\)/, "cleanup disconnects the analyser");
 	assert.match(stopVad, /ctxToClose\.close\(\)/, "cleanup closes the VAD AudioContext");
 	assert.equal([...body.matchAll(/clearInterval\(vadTimer\)/g)].length, 1, "the poll interval is cleared in exactly one place");
-	const stopBody = segment("const stopThisMic = () => {", "appState.micStop = stopThisMic;");
+	const stopBody = segmentIn(captureSrc, "const stopThisMic = () => {", "appState.micStop = stopThisMic;");
 	assert.ok(stopBody.indexOf("stopVad();") >= 0 && stopBody.indexOf("stopVad();") < stopBody.indexOf("rec.stop()"), "the appState.micStop path cleans up VAD before stopping the recorder");
 	assert.match(stopBody, /clearTimeout\(timer\);[\s\S]*?if \(appState.micStop === stopThisMic\) appState.micStop = null;/, "appState.micStop still clears the 60s timer and self-nulls as the single exit");
 	assert.match(body, /const timer = setTimeout\(\(\) => appState.micStop\?\.\(\), MIC_MAX_MS\);/, "the 60s MIC_MAX_MS cap still sends via appState.micStop");
@@ -324,7 +346,7 @@ test("advanceConversation echo-tail delay is 400ms, gen-checked, superseding and
 	assert.match(advance, /\}, CONVO_ADVANCE_DELAY_MS\);/, "the delay timer uses CONVO_ADVANCE_DELAY_MS");
 	const exit = fnBody("exitConversation");
 	assert.match(exit, /if \(appState.convoAdvanceTimer !== null\) clearTimeout\(appState.convoAdvanceTimer\);\s*appState.convoAdvanceTimer = null;/, "exitConversation cancels a pending echo-tail re-listen");
-	const handler = segment("convoBtn.onclick = async () => {", "\nfunction refreshConvoBtn()");
+	const handler = segment("convoBtn.onclick = async () => {", "\n// File uploads.");
 	const barge = handler.slice(handler.indexOf('appState.convoPhase === "speaking"'), handler.indexOf("if (appState.convoOn) { exitConversation(); return; }"));
 	assert.match(barge, /await\s+startListening\(\);/, "barge-in still listens immediately on the speaking click");
 	assert.doesNotMatch(barge, /appState.convoAdvanceTimer|CONVO_ADVANCE_DELAY|setTimeout/, "barge-in is not routed through the echo-tail delay");
@@ -335,19 +357,19 @@ test("advanceConversation echo-tail delay is 400ms, gen-checked, superseding and
 // and a decode failure is retried once (a fresh AudioContext per clipToWavBase64 call) before the
 // terminal cannot-decode exit.
 test("MediaRecorder mime selection via isTypeSupported and decode retried once before the terminal catch", () => {
-	const body = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const body = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
 	assert.match(body, /const mimeCandidates = \["audio\/webm;codecs=opus", "audio\/webm", "audio\/ogg;codecs=opus", "audio\/mp4"\];/, "mime candidates are tried in opus/webm, webm, opus/ogg, mp4 order");
 	assert.match(body, /typeof MediaRecorder\.isTypeSupported === "function" \? mimeCandidates\.find\(\(m\) => MediaRecorder\.isTypeSupported\(m\)\) : undefined/, "the mime is picked via isTypeSupported when available");
 	assert.match(body, /const rec = mimeType \? new MediaRecorder\(stream, \{ mimeType \}\) : new MediaRecorder\(stream\);/, "without a supported candidate (or isTypeSupported) the recorder uses default construction");
 	assert.match(body, /new Blob\(chunks, \{ type: rec\.mimeType \|\| "audio\/webm" \}\)/, "the recorded blob type still flows from rec.mimeType into the existing decode/send path");
-	const onstop = segment("rec.onstop = async () => {", "rec.start();");
+	const onstop = segmentIn(captureSrc, "rec.onstop = async () => {", "rec.start();");
 	const firstAt = onstop.indexOf("audio = await clipToWavBase64(blob);");
 	const retryAt = firstAt >= 0 ? onstop.indexOf("audio = await clipToWavBase64(blob);", firstAt + 1) : -1;
 	const terminalAt = onstop.indexOf("This recording could not be decoded in this browser.");
 	assert.ok(firstAt >= 0 && retryAt > firstAt && terminalAt > retryAt, "decode is retried once before the terminal cannot-decode message");
 	assert.equal([...onstop.matchAll(/await clipToWavBase64\(blob\)/g)].length, 2, "exactly two decode attempts: the first try plus one retry");
 	assert.match(onstop.slice(terminalAt), /if \(appState.convoOn\) exitConversation\(\);/, "a second decode failure still exits Conversation with today's message");
-	const clip = segment("async function clipToWavBase64(blob) {", "async function startListening() {");
+	const clip = segmentIn(captureSrc, "async function clipToWavBase64(blob) {", "async function startListening() {");
 	assert.equal([...clip.matchAll(/new AudioContext\(\)/g)].length, 1, "each clip attempt creates a fresh AudioContext, so the retry decodes on a new context");
 	assert.match(clip, /decoded = await ctx\.decodeAudioData\(await blob\.arrayBuffer\(\)\);/, "the decode itself is unchanged");
 });
@@ -401,7 +423,7 @@ test("Card 4 thinking strand: appState.pendingAutoText regardless of step.speak,
 	assert.match(clear, /if \(appState.convoThinkingGraceTimer !== null\) clearTimeout\(appState.convoThinkingGraceTimer\);\s*appState.convoThinkingGraceTimer = null;/, "clearConvoThinkingGrace clears and nulls the timer");
 	const exit = fnBody("exitConversation");
 	assert.match(exit, /clearConvoThinkingGrace\(\);\s*appState.pendingAutoText\s*=\s*null;/, "exitConversation clears the grace timer and appState.pendingAutoText");
-	const listen = segment("async function startListening() {", "convoBtn.onclick = async () => {");
+	const listen = segmentIn(captureSrc, "async function startListening() {", "\nreturn { startListening };");
 	const listenClearAt = listen.indexOf("clearConvoThinkingGrace();");
 	const micGuardAt = listen.indexOf("if (appState.micStop || appState.convoStarting) return false;");
 	assert.ok(listenClearAt >= 0 && micGuardAt > listenClearAt, "startListening entry is a central grace clear point (before its guards)");
@@ -413,7 +435,7 @@ test("Card 4 thinking strand: appState.pendingAutoText regardless of step.speak,
 test("refreshConvoBtn recording face: visible Stop text, title 'Stop conversation', no stop-and-send title anywhere", () => {
 	const refresh = fnBody("refreshConvoBtn");
 	assert.match(refresh, /else if \(appState.micStop\) \{[\s\S]*?convoBtn\.textContent = "Stop";[\s\S]*?convoBtn\.title = "Stop conversation";/, "the recording block keeps visible Stop text with the Stop conversation title");
-	assert.doesNotMatch(src, /Stop recording and send/, "the old stop-and-send recording title is gone from app.js");
+	assert.doesNotMatch(voiceSrc, /Stop recording and send/, "the old stop-and-send recording title is gone from app.js and the voice modules");
 });
 
 // FLIP (Conversation STOP trap): the README voice section no longer claims replies are read only up to

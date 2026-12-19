@@ -220,7 +220,8 @@ test("PR3-5: ws-request.js is served (PUBLIC_FILES) and checkJs-scoped (tsconfig
 	const loose = JSON.parse(read("../tsconfig.public-loose.json")) as { compilerOptions: { checkJs?: boolean; strict?: boolean }; include?: string[]; exclude?: string[] };
 	assert.equal(loose.compilerOptions.checkJs, true, "loose config runs checkJs");
 	assert.equal(loose.compilerOptions.strict, false, "loose config is strict-off (ws-request keeps the strict config)");
-	assert.deepEqual(loose.include, ["public/*.js", "public/views/*.js"], "loose config covers helpers + views + state/api/login");
+	// V0-1 flip (same-strength): the extracted public/voice/ factories join the loose gate with the helpers.
+	assert.deepEqual(loose.include, ["public/*.js", "public/views/*.js", "public/voice/*.js"], "loose config covers helpers + views + voice + state/api/login");
 	for (const ex of ["public/ws-request.js", "public/vendor"]) assert.ok(loose.exclude?.includes(ex), `${ex} excluded from the loose gate`);
 	assert.ok(!loose.exclude?.includes("public/app.js"), "app.js is inside the loose gate (CJ3 flip)");
 	const pkg = JSON.parse(read("../package.json")) as { scripts: Record<string, string> };
