@@ -739,13 +739,14 @@ const BARGE_TIMELINE = [
 	{ text: "five six seven eight", startSample: 1000, endSample: 2000 },
 ];
 
-function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; mode?: "stop" | "steer"; playedSamples?: number; timeoutMs?: number } = { transcript: "stop that" }) {
+function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; mode?: "stop" | "steer"; playedSamples?: number; timeoutMs?: number; failSubmitOnCall?: number; stopRunThrows?: boolean } = { transcript: "stop that" }) {
 	const sent: Sent[] = [];
 	const logs: string[] = [];
 	const submitted: Array<[unknown, string]> = [];
 	const stopped: unknown[] = [];
 	const replySignals: AbortSignal[] = [];
 	let transcriptCalls = 0;
+	let submitCalls = 0;
 	const client: VoiceClientLike = {
 		transcribe: async () => (opts.transcriptSeq ? (opts.transcriptSeq[Math.min(transcriptCalls++, opts.transcriptSeq.length - 1)] ?? "") : opts.transcript),
 		speak: async () => Buffer.alloc(0),
@@ -758,6 +759,8 @@ function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; 
 		getTurnClient: () => ({ check: async () => ({ done: true }) }),
 		turnFallbackSilenceMs: 40,
 		submitSpoken: (chatId, text) => {
+			submitCalls++;
+			if (opts.failSubmitOnCall === submitCalls) throw new Error("submit failed");
 			submitted.push([chatId, text]);
 		},
 		sendAudio: () => {},
@@ -771,6 +774,7 @@ function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; 
 		interruptMode: opts.mode ?? "stop",
 		interruptTimeoutMs: opts.timeoutMs,
 		stopRun: (chatId) => {
+			if (opts.stopRunThrows) throw new Error("stop failed");
 			stopped.push(chatId);
 		},
 		getReplyTimeline: () => BARGE_TIMELINE,
@@ -907,7 +911,7 @@ test("voice-socket B2 review HIGH: playback.resumed for the pending old turn set
 });
 
 test("voice-socket B2 review LOW: a heard note from a duration-confirm with an empty final prefixes the NEXT spoken submit", async () => {
-	const h = makeBargeSession({ transcript: "", transcriptSeq: ["", "hello again"], playedSamples: 1500 });
+	const h = makeBargeSession({ transcript: "", transcriptSeq: ["", "hello again", "second message"], playedSamples: 1500 });
 	await h.startReplyTurn();
 	await h.pauseAndBarge();
 	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(32000, 7)), true); // 1s: duration confirm
@@ -920,6 +924,12 @@ test("voice-socket B2 review LOW: a heard note from a duration-confirm with an e
 	await h.session.handleMessage(j({ type: "turn.end", turnId: 3, chatId: 42, reason: "manual" }), false);
 	await until(() => h.submitted.length === 1);
 	assert.deepEqual(h.submitted, [[42, "[You were cut off after: \"one two three four five six\"]\nhello again"]]);
+	// Consumed exactly once: the following submit carries no second prefix.
+	await h.session.handleMessage(j({ type: "turn.start", turnId: 4, chatId: 42 }), false);
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 4, Buffer.alloc(16000, 7)), true);
+	await h.session.handleMessage(j({ type: "turn.end", turnId: 4, chatId: 42, reason: "manual" }), false);
+	await until(() => h.submitted.length === 2);
+	assert.deepEqual(h.submitted[1], [42, "second message"], "the retained note is cleared by the successful submit that consumed it");
 });
 
 test("voice-socket B2 review LOW: adopting the barge turn does not abort an in-flight voice.tts", async () => {
@@ -961,4 +971,33 @@ test("voice-socket B2 review LOW: adopting the barge turn does not abort an in-f
 	assert.deepEqual(submitted, []);
 	tts.resolve(Buffer.alloc(0));
 	await speakPromise.catch(() => {});
+});
+
+test("voice-socket B2 review LOW: a stopRun rejection is logged and the confirmed submit still lands", async () => {
+	const h = makeBargeSession({ transcript: "stop that", playedSamples: 1500, stopRunThrows: true });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	await flushTurns(30);
+	assert.ok(h.logs.some((l) => l.includes("voice interrupt stopRun failed")), "the rejection surfaces in the session log, not swallowed: " + h.logs.join(" | "));
+	assert.deepEqual(h.submitted, [[42, "[You were cut off after: \"one two three four five six\"]\nstop that"]]);
+});
+
+test("voice-socket B2 review LOW: a failed submit keeps the retained note for the next successful submit", async () => {
+	const h = makeBargeSession({ transcript: "", transcriptSeq: ["", "hello again", "and again"], playedSamples: 1500, failSubmitOnCall: 1 });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(32000, 7)), true);
+	await h.closeBargeTurn();
+	await h.session.handleMessage(j({ type: "turn.start", turnId: 3, chatId: 42 }), false);
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 3, Buffer.alloc(16000, 7)), true);
+	await h.session.handleMessage(j({ type: "turn.end", turnId: 3, chatId: 42, reason: "manual" }), false);
+	await until(() => h.sent.some((m) => m.type === "turn.closed" && m.turnId === 3));
+	assert.deepEqual(h.submitted, [], "the first submit failed and recorded nothing");
+	await h.session.handleMessage(j({ type: "turn.start", turnId: 4, chatId: 42 }), false);
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 4, Buffer.alloc(16000, 7)), true);
+	await h.session.handleMessage(j({ type: "turn.end", turnId: 4, chatId: 42, reason: "manual" }), false);
+	await until(() => h.submitted.length === 1);
+	assert.deepEqual(h.submitted, [[42, "[You were cut off after: \"one two three four five six\"]\nand again"]], "the note survived the failed submit and prefixes this one");
 });

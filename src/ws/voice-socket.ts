@@ -148,9 +148,9 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	};
 	const abortBoth = (): void => { abortStt(); abortTts(); abortReply(); };
 
-	// A heard-note whose barge turn closed without submitting (empty final):
-	// retained here until the next spoken submit consumes it as its prefix.
-	let retainedHeardNote = "";
+	// Heard-notes whose barge turn closed without submitting (empty final),
+	// per chat: retained until that chat's next spoken submit consumes the prefix.
+	const retainedHeardNotes = new Map<string, string>();
 
 	// B2: the decision window opens on playback.paused (old reply turn) and the
 	// barge turn adopts on the first newer turn. While undecided, superseding
@@ -169,7 +169,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 					abortReply();
 					abortTts();
 					const note = heardNote(deps.getReplyTimeline?.(info.chatId), info.playedSamples);
-					if (note) retainedHeardNote = note; // survives an empty barge close: prefixes the NEXT spoken submit
+					if (note) retainedHeardNotes.set(String(info.chatId), note); // survives an empty barge close: prefixes the NEXT spoken submit
 					if (deps.interruptMode !== "steer" && deps.stopRun !== undefined) {
 						const stopRun = deps.stopRun;
 						void Promise.resolve()
@@ -260,13 +260,14 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 					bargeDecision = interrupt.noteClose(text, bufferedBytes);
 					if (bargeDecision === "confirm" && interrupt.heardNote !== "") submitText = `${interrupt.heardNote}\n${text}`;
 				}
-				if (submitText === text && retainedHeardNote !== "" && text.trim() !== "") submitText = `${retainedHeardNote}\n${text}`; // a retained note prefixes the next spoken submit
+				const retainedNote = retainedHeardNotes.get(String(chatId)) ?? "";
+				if (submitText === text && retainedNote !== "" && text.trim() !== "") submitText = `${retainedNote}\n${text}`; // a retained note prefixes that chat's next spoken submit
 				deps.send({ type: "transcript.final", turnId, chatId, text });
 				deps.send({ type: "turn.closed", turnId, chatId });
 				const rec = timing.take(turnId);
 				if (rec !== undefined) log(timing.formatLine(rec));
 				if (chatId !== null && text.trim() !== "" && deps.submitSpoken !== undefined && bargeDecision !== "cancel") {
-					try { await deps.submitSpoken(chatId, submitText); retainedHeardNote = ""; } catch (error) {
+					try { await deps.submitSpoken(chatId, submitText); retainedHeardNotes.delete(String(chatId)); } catch (error) {
 						log(`voice submitSpoken failed turn=${turnId}: ${deps.publicError(error)}`);
 					}
 				}
