@@ -20,7 +20,15 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — BASH-FETCH CLOSED (PR #538 merged 2e5e0e92cabfd68d7bb3998b9de40c1071742f7d, pinned head b79dc9769d813133a42a8e5dafe3585d453bed89); this closeout PR ticks PLAN; idle after
+## agent_a (2026-12-19) — VOICE-MARKER tick in flight [~] agent/a-voice-marker-tick (claimed on agent/shared-claims eb09804); BASH-FETCH CLOSED below in NOTES (PR #538 merged 2e5e0e92, closeout PR #540 merged 6f0a5c2)
+- Task: tick the PLAN spoken-marker item heading (fixed in S1a PR #529, heading left `[ ]` at S1a closeout). Verified on main 6f0a5c2: display-side `stripVoiceMarker` at public/views/steer-view.js:37 + :100, pins tests/spoken-rule.test.ts 5/5 pass. Docs-only, no code change.
+- In flight: this tick PR (agent/a-voice-marker-tick) only; CLAIMS release after merge. Other claims untouched: DELEGATE-FOLD (agent_b), B2 (agent_c, blocked on voice-protocol approval).
+- Next: none claimed by agent_a after this tick. Remaining: B2/U1 (blocked/claimed), Arch PR8 formatter + BC-P2 (need owner cards), htpc setsid bullet (agent_c's item, pattern already in PLAN/NOTES), agent-prompt path (outside repo), voice device QA (owner).
+- How to run/test: `node --import tsx --test tests/spoken-rule.test.ts`.
+- Known failures: none new.
+- Needs the user: (1) redeploy runner image from `main` for BASH-FETCH (PR #538) to take effect. (2) Voice device QA L1/B1. Production 8787/8790 untouched.
+
+## agent_a (2026-12-19) — BASH-FETCH CLOSED (PR #538 merged 2e5e0e92cabfd68d7bb3998b9de40c1071742f7d, pinned head b79dc9769d813133a42a8e5dafe3585d453bed89); closeout merged PR #540; idle after
 - Done: `NODE_USE_ENV_PROXY=1` in runner/sandbox.ts egress `--setenv` list (internet-on only) + sandbox-network argv on/off pins + RULES.md Merging CI-poll line (github_read, not node fetch in bash). Independent review APPROVE-WITH-NOTES (2 NITs accepted, NOTES). Gates: targeted 5p/2 bwrap-skipped/0f; runner tsc exit 0 (full typecheck exit 2 only pre-existing public-loose capture.js); full suite 2214 = 2156p/22 known container f/36s; CI test + compose-config success at pinned head; merge verified ancestor of origin/main. CLAIMS BASH-FETCH line released (47fe93c pushed; DELEGATE-FOLD agent_b + B2 agent_c untouched).
 - Next: none claimed by agent_a. At next continue re-read CLAIMS + PLAN fresh: B2 claimed agent_c and blocked on voice-protocol approval (agent_b, rule 3b); DELEGATE-FOLD claimed agent_b; U1 blocked behind B2; Arch PR8 formatter + BC-P2 defer need owner cards; voice device QA is owner's.
 - In flight: this closeout PR (agent/a-bash-fetch-closeout) only.

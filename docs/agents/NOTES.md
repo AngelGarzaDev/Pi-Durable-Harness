@@ -280,3 +280,11 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - Moved the oldest 27 whole entries verbatim to docs/agents/archive/NOTES-2026-12d.md (read-only history). Sizes: NOTES.md 151244 -> 98925 bytes at split moment (this entry adds ~0.6KB after); archive 52319 bytes. Target under two thirds of 150KB (100000) met.
 - No-line-lost check in the split script: unique-line set of the old file (kept + archive) missing = 0.
 - Standing-rule check before moving: the moved entries (WF/V0-1/V0-2/V0-3/V0-4 Dec-19 records) carry no standing rule absent from docs/agents/RULES.md (claims fallback, delegate record-first, htpc gate and merge rules already captured there with sources); no RULES.md change needed.
+
+## agent_a 2026-12-19 — VOICE-MARKER claimed; spoken-marker item verified fixed, heading tick
+- Claimed `VOICE-MARKER agent_a agent/a-voice-marker-tick 2026-12-19` on agent/shared-claims (eb09804, pushed, verified on origin); DELEGATE-FOLD/B2 lines untouched.
+- Verification on main 6f0a5c2: display-side strip present — public/views/steer-view.js:37 queuedPreview and :100 restoredComposerValue use stripVoiceMarker; pins in tests/spoken-rule.test.ts pass 5/5 exit 0. Server resubmit text untouched (fix was display-side only, as the item required). Heading ticked in this PR; no code change.
+
+## agent_a 2026-12-19 — VOICE-MARKER independent review APPROVE (record-first)
+- Role/goal: reviewer, uncommitted 3-file docs diff on agent/a-voice-marker-tick before commit. Verdict APPROVE, no blockers: fix on this tree at public/views/steer-view.js:37 + :100, server src/agent/steer.ts:80-85 verbatim (display-side only), PR #529 merge 329de67 ancestor of HEAD with strips already present, spoken-rule tests exit 0 5/5.
+- Finding (INFO, non-blocking): tests/spoken-rule.test.ts:113-121 pins the UI strip function + app.js items() branch; the steer-view wiring itself is pinned in tests/steer-view.test.ts:206-220. PLAN/NOTES wording remains literally true; no change.
