@@ -739,7 +739,7 @@ const BARGE_TIMELINE = [
 	{ text: "five six seven eight", startSample: 1000, endSample: 2000 },
 ];
 
-function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; mode?: "stop" | "steer"; playedSamples?: number; timeoutMs?: number; failSubmitOnCall?: number; stopRunThrows?: boolean } = { transcript: "stop that" }) {
+function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; mode?: "stop" | "steer"; playedSamples?: number; timeoutMs?: number; failSubmitOnCall?: number; stopRunThrows?: boolean; deferStop?: boolean } = { transcript: "stop that" }) {
 	const sent: Sent[] = [];
 	const logs: string[] = [];
 	const submitted: Array<[unknown, string]> = [];
@@ -747,6 +747,8 @@ function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; 
 	const replySignals: AbortSignal[] = [];
 	let transcriptCalls = 0;
 	let submitCalls = 0;
+	let resolveStop: (() => void) | undefined;
+	const stopGate = opts.deferStop ? new Promise<void>((resolve) => { resolveStop = resolve; }) : undefined;
 	const client: VoiceClientLike = {
 		transcribe: async () => (opts.transcriptSeq ? (opts.transcriptSeq[Math.min(transcriptCalls++, opts.transcriptSeq.length - 1)] ?? "") : opts.transcript),
 		speak: async () => Buffer.alloc(0),
@@ -773,8 +775,9 @@ function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; 
 		},
 		interruptMode: opts.mode ?? "stop",
 		interruptTimeoutMs: opts.timeoutMs,
-		stopRun: (chatId) => {
+		stopRun: async (chatId) => {
 			if (opts.stopRunThrows) throw new Error("stop failed");
+			await stopGate;
 			stopped.push(chatId);
 		},
 		getReplyTimeline: () => BARGE_TIMELINE,
@@ -794,7 +797,7 @@ function makeBargeSession(opts: { transcript: string; transcriptSeq?: string[]; 
 		await session.handleMessage(j({ type: "turn.end", turnId: 2, chatId: 42, reason: "manual" }), false);
 		await until(() => sent.some((m) => m.type === "turn.closed" && m.turnId === 2));
 	};
-	return { session, sent, logs, submitted, stopped, replySignals, startReplyTurn, pauseAndBarge, closeBargeTurn };
+	return { session, sent, logs, submitted, stopped, replySignals, startReplyTurn, pauseAndBarge, closeBargeTurn, releaseStop: () => resolveStop?.() };
 }
 
 test("voice-socket B2: adoption keeps the reply in flight; a closing 2-word barge confirms before turn.closed, prefixes the heard note, aborts TTS and stops the run (stop mode)", async () => {
@@ -814,6 +817,39 @@ test("voice-socket B2: adoption keeps the reply in flight; a closing 2-word barg
 	await flushTurns(30);
 	assert.deepEqual(h.stopped, [42], "stop mode stops the run for the chat");
 	assert.deepEqual(h.submitted, [[42, "[You were cut off after: \"one two three four five six\"]\nstop that"]], "the heard-text note prefixes the barge turn's spoken submit");
+});
+
+test("voice-socket B2 regression: a pending stopRun gates the barge submit and the new reply.start, so the previous message cannot keep playing", async () => {
+	const h = makeBargeSession({ transcript: "stop that", playedSamples: 1500, deferStop: true });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	await flushTurns(30);
+	assert.deepEqual(h.stopped, [], "stopRun has not completed yet");
+	assert.deepEqual(h.submitted, [], "the barge submit must wait for the stop to land (owner bug: previous message kept playing)");
+	// The client asks for the new reply as soon as turn.closed arrives; that must wait too.
+	await h.session.handleMessage(j({ type: "reply.start", turnId: 2, chatId: 42 }), false);
+	await flushTurns(30);
+	assert.equal(h.replySignals.length, 1, "startReply must not attach a new speaker while the old run is still stopping");
+	h.releaseStop();
+	await until(() => h.submitted.length === 1);
+	assert.deepEqual(h.stopped, [42]);
+	assert.deepEqual(h.submitted, [[42, "[You were cut off after: \"one two three four five six\"]\nstop that"]]);
+	await until(() => h.replySignals.length === 2);
+	assert.equal(h.replySignals[1].aborted, false, "the new reply starts once the stop has landed");
+});
+
+test("voice-socket B2 regression: closing the session while the stop is pending drops the barge submit", async () => {
+	const h = makeBargeSession({ transcript: "stop that", playedSamples: 1500, deferStop: true });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(16000, 7)), true);
+	await h.closeBargeTurn();
+	h.session.close();
+	h.releaseStop();
+	await flushTurns(30);
+	assert.deepEqual(h.submitted, [], "no submit after the socket goes away, even if the stop lands later");
 });
 
 test("voice-socket B2: steer mode confirms without stopping the run", async () => {

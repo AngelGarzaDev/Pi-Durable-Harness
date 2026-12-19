@@ -151,6 +151,10 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	// Heard-notes whose barge turn closed without submitting (empty final),
 	// per chat: retained until that chat's next spoken submit consumes the prefix.
 	const retainedHeardNotes = new Map<string, string>();
+	// B2 confirm in stop mode: the run stop is serialized ahead of the barge turn's
+	// spoken submit and its reply.start, so the new speaker can never attach to (and
+	// speak) the still-live previous generation. Set only while a stop is in flight.
+	let pendingStop: Promise<void> | undefined;
 
 	// B2: the decision window opens on playback.paused (old reply turn) and the
 	// barge turn adopts on the first newer turn. While undecided, superseding
@@ -172,9 +176,11 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 					if (note) retainedHeardNotes.set(String(info.chatId), note); // survives an empty barge close: prefixes the NEXT spoken submit
 					if (deps.interruptMode !== "steer" && deps.stopRun !== undefined) {
 						const stopRun = deps.stopRun;
-						void Promise.resolve()
+						const stop = Promise.resolve()
 							.then(() => stopRun(info.chatId))
 							.catch((error: unknown) => log(`voice interrupt stopRun failed turn=${info.oldTurnId}: ${deps.publicError(error)}`));
+						pendingStop = stop;
+						void stop.then(() => { if (pendingStop === stop) pendingStop = undefined; });
 					}
 					return note;
 				},
@@ -267,7 +273,10 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 				const rec = timing.take(turnId);
 				if (rec !== undefined) log(timing.formatLine(rec));
 				if (chatId !== null && text.trim() !== "" && deps.submitSpoken !== undefined && bargeDecision !== "cancel") {
-					try { await deps.submitSpoken(chatId, submitText); retainedHeardNotes.delete(String(chatId)); } catch (error) {
+					if (pendingStop !== undefined) await pendingStop; // stop-mode confirm: end the old run before this submit lands (steering into the live run would keep speaking it)
+					try {
+						if (!sessionClosed) { await deps.submitSpoken(chatId, submitText); retainedHeardNotes.delete(String(chatId)); }
+					} catch (error) {
 						log(`voice submitSpoken failed turn=${turnId}: ${deps.publicError(error)}`);
 					}
 				}
@@ -474,6 +483,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 				// with no speaker attached keeps the stub (bookkeeping only, above).
 				abortReply();
 				if (deps.startReply !== undefined && deps.sendAudio !== undefined) {
+					const startReply = deps.startReply;
 					const rec: Inflight = { turnId, chatId, controller: new AbortController() };
 					reply = rec;
 					const sendAudio = (frame: Buffer): void => {
@@ -481,7 +491,9 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 						timing.mark(turnId, chatId, "firstTtsAudioByte", now());
 						deps.sendAudio?.(frame);
 					};
-					void deps.startReply({ turnId, chatId, signal: rec.controller.signal, send: deps.send, sendAudio })
+					const startReplyNow = (): void => {
+						if (reply !== rec || rec.controller.signal.aborted) return;
+						void startReply({ turnId, chatId, signal: rec.controller.signal, send: deps.send, sendAudio })
 						.catch((error: unknown) => {
 							if (reply === rec && !rec.controller.signal.aborted && !isAbortError(error)) {
 								reply = undefined;
@@ -489,6 +501,15 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 							}
 						})
 						.then(() => { if (reply === rec) reply = undefined; });
+					};
+					if (pendingStop !== undefined) {
+						// A confirmed barge-in's new speaker must not attach while the old run is
+						// still stopping: its watch would speak the previous generation.
+						const stop = pendingStop;
+						void stop.then(() => { if (pendingStop === stop) pendingStop = undefined; startReplyNow(); });
+					} else {
+						startReplyNow();
+					}
 				}
 				return;
 			}
