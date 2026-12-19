@@ -10,7 +10,7 @@ Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/age
 - [x] WF-2 stale claims — Depends: WF-1 — cards/WF.md
 - [x] WF-3 archive finished work — Depends: WF-1, WF-2 — cards/WF.md
 - [x] WF-4 one file per card — Depends: WF-3 — cards/WF.md
-- [ ] WF-5 claims everyone can see — Depends: WF-4 — cards/WF.md
+- [x] WF-5 claims everyone can see — Depends: WF-4 — cards/WF.md (blocked route recorded; fallback active — see WORKFLOW.md rule 3 + NOTES.md WF-5 entry)
 
 Full card text: docs/agents/cards/WF.md. Archive pointer: docs/agents/archive/PLAN-2026-11-and-12.md.
 

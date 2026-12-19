@@ -17,7 +17,8 @@
 - In flight: none. Delegates done: 3 WF-1 researchers (middle range unanswered turn_limit, lead covered L901-1750 directly) + 1 WF-2 evidence researcher; all outcomes recorded first in NOTES.md.
 - WF-3 DONE in this commit: PLAN 684636->31743 bytes, STATE 260755->11157, NOTES 877097->109304 at split moment (archives under docs/agents/archive/); line-set check missing=0 for all three. Deviation: Dec15-16 NOTES entries also archived (to NOTES-2026-12a.md) because Dec15+ alone was ~308KB vs the card's <150KB target — see NOTES WF-3 entry.
 - WF-4 DONE in this commit: voice cards V0-2..U1 + WF card in docs/agents/cards/ (PLAN 11744 bytes).
-- Next: WF-5 agent/claims test (create agent/claims from main, one empty commit via github_push; if refused record + fallback), then independent review of full branch diff, gates, PR + merge (only when complete).
+- WF-5 DONE via the card's blocked fallback in this commit: agent/claims creation attempted (empty commit 0298316) and refused by github_push pattern + no askpass/token in container; recorded in NOTES.md, WORKFLOW.md rule 3/3b/7 updated with fallback + claim rule. Local test branch deleted.
+- Next: independent review of full branch diff (origin/main..HEAD), fix confirmed findings, full gates (typecheck + test with counts), open PR + merge pinned SHA — only when complete. After merge: closeout PR ticking WF [x] + STATE post telling every agent to rebase and re-read WORKFLOW.md and RULES.md before its next claim.
 - How to run/test: `npm run typecheck && npm test` (local tsgo panics without /proc — CI authoritative per WORKFLOW rule 5; 22 known container-baseline fails).
 - Known failures: 22 container baseline only (per newest entries).
 - Needs the user: none for WF. Production 8787/8790 untouched; merging deploys nothing.
