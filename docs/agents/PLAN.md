@@ -39,7 +39,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [x] T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — MERGED PR #527 (merge a53f822f6fd0bf66547629e6dd3e25737a8bcdfe, pinned head c271b30655ded16b71e40fc7b502d0d928069a90); full card text in cards/T1.md
 
-- [~] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES) — agent_a agent/a-voice-s1a — cards/S1a.md
+- [x] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES) — MERGED PR #529 merge 329de67f36367b33cce6d3522b736030695fab13 — cards/S1a.md
 
 - [ ] S1b worklet audio player (browser) — Depends: V0-1, V0-2 (not V0-3 spikes) — cards/S1b.md
 
@@ -87,7 +87,7 @@ Follow-up (unchecked, not PR5): [ ] reporter-side hold for idle-arrival-after-St
 
 ## (found while working) Spoken queued-card preview shows the raw [Voice] marker [ ]
 
-Found 2026-12-19 by the V0-3 independent reviewer (LOW, latent): `handleSubmit` marks spoken text before queueing (`src/ws/handlers-chat.ts:27`), so while a spoken message waits busy, the queued-card preview (`public/views/steer-view.js:47`, rendered `public/app.js:750`) and the failed steer-now composer restore (`src/ws/handlers-chat.ts:85`) would display the raw `[Voice]` line; the model side is correct (the marker survives drain and steer-now resubmit). Latent because no client sends `spoken: true` yet (typed-only today). Fix must be display-side only: stripping inside `queuedMessages` would corrupt `queuedSteerNowText`'s resubmit text (`src/agent/steer.ts:80-85`). Natural home is S1a (first spoken sender); needs a card with Depends/Build/Acceptance before claiming. V0-3 does not fix it (outside its Owns list).
+Found 2026-12-19 by the V0-3 independent reviewer (LOW, latent): `handleSubmit` marks spoken text before queueing (`src/ws/handlers-chat.ts:27`), so while a spoken message waits busy, the queued-card preview (`public/views/steer-view.js:47`, rendered `public/app.js:750`) and the failed steer-now composer restore (`src/ws/handlers-chat.ts:85`) would display the raw `[Voice]` line; the model side is correct (the marker survives drain and steer-now resubmit). Latent because no client sends `spoken: true` yet (typed-only today). Fix must be display-side only: stripping inside `queuedMessages` would corrupt `queuedSteerNowText`'s resubmit text (`src/agent/steer.ts:80-85`). Natural home is S1a (first spoken sender); needs a card with Depends/Build/Acceptance before claiming. V0-3 does not fix it (outside its Owns list). Fixed in S1a (PR #529, merge 329de67): display-side stripVoiceMarker in steer-view queuedPreview + restoredComposerValue; server resubmit text untouched.
 
 ## (found while working) Agent prompt points at docs/WORKFLOW.md; AGENTS.md holds no structural rules [ ]
 
