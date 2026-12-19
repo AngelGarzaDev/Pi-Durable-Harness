@@ -2,8 +2,8 @@
 
 ## agent_c (2026-12-19) — Folder-row plus back (New Chat out of Folder actions) in flight on agent/c-folder-new-chat-plus
 - Task: user verbatim "Let's move New Chat out of the Folder Actions menu and back as a plus icon in the folder row." Partial reversal of PR #493: only New Chat moves; Folder settings/Pin-Unpin/Rename/Delete stay in the ⋯ menu, gear/pin row buttons stay gone. PLAN item claimed at top (cards NC1 row plus+menu removal, NC2 pin flips, NC3 gates/review/merge). Decision: restored plus is always visible beside ⋯ (shared .folder-plus, phone 44px), NOT the pre-#493 hover-hide — see PLAN/NOTES.
-- Next: NC1+NC2 implement (icons-view.js plus entry, app.js row button + append order, drop menu item; flip folder-pins-ui/icons-view/folder-row-hover-css/phone-ui/a11y-ui pins), targeted tests, independent reviewer on full diff, PR merge at pinned head, closeout tick.
-- In flight: none. Baseline before changes: targeted folder-pins-ui+icons-view+phone-ui+folder-row-hover-css+a11y-ui 40/40; local typecheck tsgo /proc panic (known container exception, CI authoritative).
+- Next: NC3 — full suite, push branch, PR merge at pinned head (CI authoritative), closeout tick. NC1+NC2 done and independently reviewed (APPROVE-WITH-NOTES, no blockers; logged in NOTES 2026-12-19).
+- In flight: none. Gates so far: targeted folder-pins-ui+icons-view+phone-ui+folder-row-hover-css+a11y-ui 40/40 pre- and post-change (reviewer also ran 40/40); git diff --check clean; local typecheck tsgo /proc panic (known container exception, CI authoritative).
 - How to run/test: `node --import tsx --test tests/<file>.test.ts` targeted; `npm run typecheck && npm test` vs 22 known container fails (CI authoritative).
 - Known failures: 22 container runner/bwrap baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing — owner redeploys from main to see the plus.
