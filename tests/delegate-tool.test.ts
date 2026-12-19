@@ -16,7 +16,7 @@ import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/extensions/delegate/extension.ts";
 import { KeepGoingSettings, keepGoingExtension } from "../src/agent/keep-going-hook.ts";
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/extensions/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -779,4 +779,88 @@ test("bug hunt: requestDelegateCancel pages past the first 100 anchors to find a
 	assert.equal(signalled.length, 1, "exactly the target anchor was signalled");
 	const missing = await requestDelegateCancel(apiLike as never, BACKGROUND_CONTEXT as never, { runId: "run-does-not-exist" });
 	assert.equal(missing.outcome, "not_found", "an unknown runId still scans to exhaustion and reports not_found");
+});
+
+// DELEGATE-FOLD DF2: durable receipt entry + findDelegateReceipt fallbacks.
+function receiptApiLike(entries: { kind: string; data?: unknown }[]) {
+	const tx = {
+		scanTasks: async () => ({ items: [] }),
+		scanEntries: async (_query: unknown, limit: number, cursor?: { offset?: number }) => {
+			const off = cursor?.offset ?? 0;
+			const items = entries.slice(off, off + limit);
+			return off + limit < entries.length ? { items, next: { offset: off + limit } } : { items };
+		},
+		signal: async () => {},
+	};
+	return { conversationId: "parent-1", commit: async (change: never) => (change as (t: typeof tx) => unknown)(tx) };
+}
+
+const RECEIPT_DATA = { runId: "run-t1", agent: "researcher", status: "done", conversationId: 4242, answer: "RECEIPT-ANSWER" };
+
+test("DELEGATE-FOLD DF2: findDelegateReceipt matches by runId and by child id, skips other kinds, misses cleanly", async () => {
+	const entries = [
+		{ kind: "some.other.entry", data: { ...RECEIPT_DATA } },
+		{ kind: DELEGATE_RESULT_ENTRY_KIND, data: { ...RECEIPT_DATA } },
+	];
+	const apiLike = receiptApiLike(entries) as never;
+	assert.deepEqual(await findDelegateReceipt(apiLike, BACKGROUND_CONTEXT as never, { runId: "run-t1" }), RECEIPT_DATA, "by runId");
+	assert.deepEqual(await findDelegateReceipt(apiLike, BACKGROUND_CONTEXT as never, { conversationId: "4242" }), RECEIPT_DATA, "by child id (string ref vs numeric data)");
+	assert.equal(await findDelegateReceipt(apiLike, BACKGROUND_CONTEXT as never, { runId: "run-nope" }), undefined, "unknown runId misses");
+	assert.equal(await findDelegateReceipt(apiLike, BACKGROUND_CONTEXT as never, {}), undefined, "no refs misses without scanning");
+	const otherKindOnly = receiptApiLike([{ kind: "some.other.entry", data: { ...RECEIPT_DATA } }]) as never;
+	assert.equal(await findDelegateReceipt(otherKindOnly, BACKGROUND_CONTEXT as never, { runId: "run-t1" }), undefined, "a matching payload under another kind is not a receipt");
+});
+
+test("DELEGATE-FOLD DF2: delegate_wait falls back to the receipt when the anchor scan misses", async () => {
+	const bundle = createDelegateTools();
+	const api = receiptApiLike([{ kind: DELEGATE_RESULT_ENTRY_KIND, data: { ...RECEIPT_DATA } }]) as never;
+	const result = await bundle.waitTool.execute({ runId: "run-t1" }, api, BACKGROUND_CONTEXT as never) as { output: { text: string }[]; isError?: boolean; structuredOutput?: { status?: string } };
+	assert.equal(result.isError, false, "a receipt-backed wait is a finished result, not an error");
+	assert.equal(result.output[0]?.text, "RECEIPT-ANSWER", "the wait returns the receipt's answer");
+	assert.equal(result.structuredOutput?.status, "done", "structured output carries the finished status");
+});
+
+test("DELEGATE-FOLD DF2: requestDelegateCancel falls back to the receipt as finished, never not_found", async () => {
+	const apiLike = receiptApiLike([{ kind: DELEGATE_RESULT_ENTRY_KIND, data: { ...RECEIPT_DATA } }]) as never;
+	const outcome = await requestDelegateCancel(apiLike, BACKGROUND_CONTEXT as never, { conversationId: "4242" });
+	assert.equal(outcome.outcome, "finished", "a receipt means the run already finished");
+	if (outcome.outcome === "finished") {
+		assert.equal(outcome.status, "done");
+		assert.equal(outcome.result.answer, "RECEIPT-ANSWER");
+	}
+});
+
+test("DELEGATE-FOLD DF2: a background finish writes a data-only receipt entry to the parent conversation", async () => {
+	const childIds: string[] = [];
+	const h = await setup({ onChildCreated: (childId) => childIds.push(childId) });
+	const parentId = (h.conv as unknown as { id: unknown }).id;
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) { await new Promise((r) => setTimeout(r, 200)); return fauxAssistantMessage("BG-RECEIPT-ANSWER"); }
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage("PARENT-CONTINUED");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg receipt check", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate in the background");
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("PARENT-GOT-REPORT"), "the reporter still delivered the report; tail: " + t.slice(-1200));
+	const page = await h.conv.commit(async (tx: never) => (tx as unknown as { scanEntries: (q: unknown, n: number) => Promise<{ items: { kind: string; data?: { runId?: string; answer?: string; status?: string }; model?: unknown }[] }> }).scanEntries({ conversationId: parentId, order: "descending" }, 100), BACKGROUND_CONTEXT as never) as { items: { kind: string; data?: { runId?: string; answer?: string; status?: string }; model?: unknown }[] };
+	const receipt = page.items.find((e) => e.kind === DELEGATE_RESULT_ENTRY_KIND);
+	assert.ok(receipt, "a delegate.result receipt entry exists in the parent conversation");
+	assert.equal(receipt.data?.runId, "run-t1");
+	assert.equal(receipt.data?.status, "done");
+	assert.equal(receipt.data?.answer, "BG-RECEIPT-ANSWER");
+	assert.equal(receipt.model, undefined, "the receipt is data-only: no model payload, so folds cannot hide it");
+	const adapter = { conversationId: parentId, commit: (change: never, ctx: unknown) => h.conv.commit(change, ctx as never) };
+	assert.equal((await findDelegateReceipt(adapter as never, BACKGROUND_CONTEXT as never, { runId: "run-t1" }))?.answer, "BG-RECEIPT-ANSWER", "the real receipt is findable by runId through the fallback scan");
+	assert.equal((await findDelegateReceipt(adapter as never, BACKGROUND_CONTEXT as never, { conversationId: childIds[0] }))?.runId, "run-t1", "and by child chat id");
+});
+
+test("DELEGATE-FOLD DF2/D3: whitespace-only and empty answers read as empty in report and wait text", () => {
+	const base = { runId: "run-t1", agent: "researcher", status: "done", conversationId: 4242 };
+	assert.ok(delegateReportText({ ...base, answer: "  \n\t " }).includes("(it returned an empty answer)"), "whitespace-only answer gets the empty fallback in the parent report");
+	assert.ok(delegateReportText({ ...base, answer: "" }).includes("(it returned an empty answer)"), "empty answer gets the empty fallback in the parent report");
+	assert.equal(delegateWaitText({ ...base, answer: "  \n " }), "(delegate researcher returned an empty answer)", "whitespace-only answer gets the empty fallback in delegate_wait");
+	assert.equal(delegateWaitText({ ...base, answer: " real answer " }), " real answer ", "a real answer is returned verbatim");
 });
