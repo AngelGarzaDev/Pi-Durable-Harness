@@ -380,3 +380,8 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - Informational: egress branch shared with sandboxed MCP servers (runner/mcp.ts:130-133) so Node MCP servers with internet on also gain fetch-via-proxy; no egress widening (curl/git already used this path).
 - Reviewer evidence: targeted sandbox-network exit 0 (5 pass / 2 bwrap-skipped), git diff --check exit 0, independent mechanism spot-check on Node v24.24.0 with scrubbed proxy env: dummy proxy saw `CONNECT_SEEN example.com:443` with NODE_USE_ENV_PROXY=1.
 - Lead gates (same tree): targeted exit 0 (5p/2s); tsconfig.runner tsc exit 0; full `npm run typecheck` exit 2 only on pre-existing public-loose capture.js(62,60) L1 discrepancy (untouched file, CI authoritative); full npm test 2214 = 2156 pass / 22 known container fails / 36 skipped, none sandbox-network.
+
+## agent_a 2026-12-19 — BASH-FETCH MERGED (PR #538)
+- PR #538 merged at pinned head b79dc9769d813133a42a8e5dafe3585d453bed89 (merge 2e5e0e92cabfd68d7bb3998b9de40c1071742f7d, verified ancestor of origin/main); CI `test` + `compose-config` success at pinned head (polled via github_read check-runs). CLAIMS BASH-FETCH released on agent/shared-claims (47fe93c, FF push; DELEGATE-FOLD/B2 untouched). Takes effect only after owner redeploys the runner image from main; no deploy by agents, prod 8787/8790 untouched.
+- Closeout (this PR): PLAN item + card ticked, STATE closed. NOTES.md 144247 bytes before this entry (<150KB limit, no rule-10 archive needed).
+- Friction: the first full-suite run's log was written to /tmp, which does not persist across bash calls in this container (already recorded at WF-5), costing one full-suite rerun (minutes) with a workspace log instead.
