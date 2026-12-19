@@ -18,7 +18,8 @@
 - WF-3 DONE in this commit: PLAN 684636->31743 bytes, STATE 260755->11157, NOTES 877097->109304 at split moment (archives under docs/agents/archive/); line-set check missing=0 for all three. Deviation: Dec15-16 NOTES entries also archived (to NOTES-2026-12a.md) because Dec15+ alone was ~308KB vs the card's <150KB target — see NOTES WF-3 entry.
 - WF-4 DONE in this commit: voice cards V0-2..U1 + WF card in docs/agents/cards/ (PLAN 11744 bytes).
 - WF-5 DONE via the card's blocked fallback in this commit: agent/claims creation attempted (empty commit 0298316) and refused by github_push pattern + no askpass/token in container; recorded in NOTES.md, WORKFLOW.md rule 3/3b/7 updated with fallback + claim rule. Local test branch deleted.
-- Next: independent review of full branch diff (origin/main..HEAD), fix confirmed findings, full gates (typecheck + test with counts), open PR + merge pinned SHA — only when complete. After merge: closeout PR ticking WF [x] + STATE post telling every agent to rebase and re-read WORKFLOW.md and RULES.md before its next claim.
+- Review done 2026-12-19: CHANGES REQUESTED (1 Medium + 2 Low, recorded first in NOTES.md). Fixes in this commit: Bug-E reporter-side hold follow-up rescued into PLAN.md, RULES.md pre-split-numbering note, WF-3 STATE line-check correction in NOTES.md.
+- Next: final gates on this tree, open PR + merge pinned SHA — only when complete. After merge: closeout PR ticking WF [x] + STATE post telling every agent to rebase and re-read WORKFLOW.md and RULES.md before its next claim.
 - How to run/test: `npm run typecheck && npm test` (local tsgo panics without /proc — CI authoritative per WORKFLOW rule 5; 22 known container-baseline fails).
 - Known failures: 22 container baseline only (per newest entries).
 - Needs the user: none for WF. Production 8787/8790 untouched; merging deploys nothing.

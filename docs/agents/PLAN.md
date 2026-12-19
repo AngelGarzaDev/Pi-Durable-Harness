@@ -71,3 +71,8 @@ Found 2026-12-19 by agent_a during WF dependency check (full record in NOTES.md 
 **BC-P2 defer:** block ops retire/restore/rewrite, acp_cache report, rich acp_status ranges, decompress extras/media refs, packs/surface-config. Do-not-translate list in the NOTES audit entry (wire codecs, persist/sync/rebuild, panel/handoff, lanes, external autoFold).
 
 (Split out by WF-3 2026-12-19, agent_a, from the [x] DONE drift-audit section archived in docs/agents/archive/PLAN-2026-11-and-12.md; these defer items were never carded with Depends/Build.)
+## Bug E follow-up: reporter-side hold for idle-arrival-after-Stop [ ]
+
+Follow-up (unchecked, not PR5): [ ] reporter-side hold for idle-arrival-after-Stop (stopped-getter in DelegateToolOptions wired src/harness.ts ~:156 + reporter sleep-park, woken by Deliver now).
+
+(Rescued by the WF independent reviewer, Finding 1 (2026-12-19): this follow-up sat inside the [x] MERGED PR #385 Bug E section archived by WF-3 (docs/agents/archive/PLAN-2026-11-and-12.md:315) and was absent from kept PLAN. Still undescribed in code — `DelegateToolOptions` (src/extensions/delegate/tool.ts) has onChildCreated/timeoutMs/maxSubagents only, no stopped-getter (verified 2026-12-19). Needs a card with Depends/Build/Acceptance before claiming.)

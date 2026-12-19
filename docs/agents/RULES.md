@@ -1,6 +1,6 @@
 # Standing rules
 
-Every rule still in force, mined from `docs/agents/NOTES.md` (WF-1, 2026-12-19, agent_a) and `docs/agents/WORKFLOW.md`. Each line carries its source. A replaced rule keeps only its newest version, marked `replaces …`. Anything whose currency could not be told is under "Unclear — ask the owner", not dropped. Read this before starting work; `WORKFLOW.md` is the procedure, this file is the rules behind it.
+Every rule still in force, mined from `docs/agents/NOTES.md` (WF-1, 2026-12-19, agent_a) and `docs/agents/WORKFLOW.md`. Each line carries its source. `NOTES.md:L<n>` citations use the PRE-SPLIT NOTES.md numbering (WF-3 split 2026-12-19); the cited lines now live, in original order, in `docs/agents/archive/NOTES-2026-11.md`, `docs/agents/archive/NOTES-2026-12a.md` or the kept `docs/agents/NOTES.md` — grep the quoted rule in those files to find it. A replaced rule keeps only its newest version, marked `replaces …`. Anything whose currency could not be told is under "Unclear — ask the owner", not dropped. Read this before starting work; `WORKFLOW.md` is the procedure, this file is the rules behind it.
 
 ## Credentials and git
 
