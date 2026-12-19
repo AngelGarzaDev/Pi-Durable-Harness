@@ -15,6 +15,7 @@ import type { ConfineScope } from "../../shared/confine.js";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { Config } from "../lib/config.js";
 import { composeInstructions } from "../chats/chat-instructions.js";
+import { SPOKEN_RULE } from "../voice/spoken-rule.js";
 import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "../folders/chat-folder.js";
 import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, migrateLegacyDefaultContextLimit, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "../chats/settings.js";
@@ -276,7 +277,7 @@ export async function applySettings(
 		model: { provider, modelId: s.modelId },
 		thinkingLevel: model ? clampThinkingLevel(model, level) : level,
 		// Keep-going chats also get the DONE rule (see src/agent/keep-going.ts).
-		instructions: composeInstructions(options.instructions, options.location) + (options.rea ? `\n\n${REA_INSTRUCTIONS}` : "") + (options.android ? `\n\n${ANDROID_INSTRUCTIONS}` : "") + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : ""),
+		instructions: composeInstructions(options.instructions, options.location) + (options.rea ? `\n\n${REA_INSTRUCTIONS}` : "") + (options.android ? `\n\n${ANDROID_INSTRUCTIONS}` : "") + (options.keepGoing ? `\n\n${KEEP_GOING_PROMPT}` : "") + "\n\n" + SPOKEN_RULE,
 		// billion-context replaces compaction with folding (BC6); a chat with the switch off keeps compaction on.
 		compaction: { ...compactionFor(s, info), enabled: options.billionContext === false },
 		maxTurns: s.maxTurns,

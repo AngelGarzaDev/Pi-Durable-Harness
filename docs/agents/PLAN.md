@@ -31,9 +31,9 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 - [x] V0-1 extract browser voice code from app.js (no behaviour change) — Depends: nothing — MERGED PR #508 (merge b8f6fa43ede92e798cdb38d974b376924f4a6252); full card text in archive/PLAN-2026-11-and-12.md
 - [~] agent_b agent/b-voice-websocket V0-2 voice WebSocket, frozen protocol, timing — Depends: V0-1, same agent, next branch — cards/V0-2.md
 
-- [~] agent_a agent/a-voice-v03 V0-3 spoken-reply rule, `spoken` submit, two model spikes — Depends: nothing (runs beside V0-1) — cards/V0-3.md
+- [x] V0-3 spoken-reply rule, `spoken` submit, two model spikes — Depends: nothing (runs beside V0-1) — MERGED PR #516 (merge e2a480fe20431eb4b9c30d18e922d32077c2ead5, pinned head 6336eaeebe2611eb03ea7b025148678c916c79bb); full card text in cards/V0-3.md
 
-- [ ] V0-4 Smart Turn end-of-turn service + client — Depends: nothing (runs beside V0-1/V0-3) — cards/V0-4.md
+- [~] agent_c agent/c-voice-v04 V0-4 Smart Turn end-of-turn service + client — Depends: nothing (runs beside V0-1/V0-3) — cards/V0-4.md
 
 - [ ] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — cards/L1.md
 
@@ -76,3 +76,7 @@ Resolved 2026-12-19 by agent_a at the user's request ("merge it properly"): orig
 Follow-up (unchecked, not PR5): [ ] reporter-side hold for idle-arrival-after-Stop (stopped-getter in DelegateToolOptions wired src/harness.ts ~:156 + reporter sleep-park, woken by Deliver now).
 
 (Rescued by the WF independent reviewer, Finding 1 (2026-12-19): this follow-up sat inside the [x] MERGED PR #385 Bug E section archived by WF-3 (docs/agents/archive/PLAN-2026-11-and-12.md:315) and was absent from kept PLAN. Still undescribed in code — `DelegateToolOptions` (src/extensions/delegate/tool.ts) has onChildCreated/timeoutMs/maxSubagents only, no stopped-getter (verified 2026-12-19). Needs a card with Depends/Build/Acceptance before claiming.)
+
+## (found while working) Spoken queued-card preview shows the raw [Voice] marker [ ]
+
+Found 2026-12-19 by the V0-3 independent reviewer (LOW, latent): `handleSubmit` marks spoken text before queueing (`src/ws/handlers-chat.ts:27`), so while a spoken message waits busy, the queued-card preview (`public/views/steer-view.js:47`, rendered `public/app.js:750`) and the failed steer-now composer restore (`src/ws/handlers-chat.ts:85`) would display the raw `[Voice]` line; the model side is correct (the marker survives drain and steer-now resubmit). Latent because no client sends `spoken: true` yet (typed-only today). Fix must be display-side only: stripping inside `queuedMessages` would corrupt `queuedSteerNowText`'s resubmit text (`src/agent/steer.ts:80-85`). Natural home is S1a (first spoken sender); needs a card with Depends/Build/Acceptance before claiming. V0-3 does not fix it (outside its Owns list).
