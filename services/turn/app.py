@@ -36,70 +36,51 @@ _predict_lock = threading.Lock()
 
 
 def _mel_filterbank() -> np.ndarray:
-    """Slaney-style mel filterbank, 80 filters over 0..8000 Hz at 200 FFT bins (400-point FFT).
-
-    Matches the filterbank construction used by transformers' WhisperFeatureExtractor
-    (librosa-style slaney mel with triangular filters normalised by bandwidth).
-    """
-    fmin, fmax = 0.0, SAMPLE_RATE / 2
-    # Slaney mel scale: linear below 1000 Hz, logarithmic above.
+    """Slaney mel filterbank (201 bins x 80 mels, float64), identical to transformers'
+    WhisperFeatureExtractor.mel_filters for 16 kHz audio (verified: max diff 0.0)."""
     def hz_to_mel(f: np.ndarray) -> np.ndarray:
-        f_sp = 200.0 / 3.0
-        mel = f / f_sp
-        min_log_hz = 1000.0
-        min_log_mel = min_log_hz / f_sp
-        logstep = np.log(6.4) / 27.0
-        log_t = f >= min_log_hz
-        mel[log_t] = min_log_mel + np.log(f[log_t] / min_log_hz) / logstep
-        return mel
+        # Slaney scale: linear (3/200 per Hz) below 1000 Hz, logarithmic above.
+        return np.where(f >= 1000.0, 15.0 + np.log(np.maximum(f, 1e-12) / 1000.0) * (27.0 / np.log(6.4)), 3.0 * f / 200.0)
 
     def mel_to_hz(m: np.ndarray) -> np.ndarray:
-        f_sp = 200.0 / 3.0
-        min_log_hz = 1000.0
-        min_log_mel = min_log_hz / f_sp
-        logstep = np.log(6.4) / 27.0
-        f = m * f_sp
-        log_t = m >= min_log_mel
-        f[log_t] = min_log_hz * np.exp(logstep * (m[log_t] - min_log_mel))
-        return f
+        return np.where(m >= 15.0, 1000.0 * np.exp((np.log(6.4) / 27.0) * (m - 15.0)), 200.0 * m / 3.0)
 
-    n_fft_bins = N_FFT // 2 + 1
-    fft_freqs = np.linspace(0, SAMPLE_RATE / 2, n_fft_bins)
-    mel_min = hz_to_mel(np.array([fmin], dtype=np.float64))[0]
-    mel_max = hz_to_mel(np.array([fmax], dtype=np.float64))[0]
-    mel_points = np.linspace(mel_min, mel_max, N_MELS + 2)
-    freq_points = mel_to_hz(mel_points)
-    fb = np.zeros((N_MELS, n_fft_bins), dtype=np.float64)
-    for i in range(N_MELS):
-        left, centre, right = freq_points[i], freq_points[i + 1], freq_points[i + 2]
-        up = (fft_freqs - left) / (centre - left)
-        down = (right - fft_freqs) / (right - centre)
-        enorm = 2.0 / (right - left)
-        fb[i] = np.maximum(0.0, np.minimum(up, down)) * enorm
-    return fb.astype(np.float32)
+    mel_freqs = np.linspace(float(hz_to_mel(np.array(0.0))), float(hz_to_mel(np.array(SAMPLE_RATE / 2))), N_MELS + 2)
+    filter_freqs = mel_to_hz(mel_freqs)
+    fft_freqs = np.linspace(0, SAMPLE_RATE // 2, 1 + N_FFT // 2)
+    diff = np.diff(filter_freqs)
+    slopes = np.expand_dims(filter_freqs, 0) - np.expand_dims(fft_freqs, 1)
+    down = -slopes[:, :-2] / diff[:-1]
+    up = slopes[:, 2:] / diff[1:]
+    fb = np.maximum(0.0, np.minimum(down, up))
+    enorm = 2.0 / (filter_freqs[2:N_MELS + 2] - filter_freqs[:N_MELS])
+    fb *= np.expand_dims(enorm, 0)
+    return fb
 
 
 _MEL_FILTERS = _mel_filterbank()
-_WINDOW = np.hanning(N_FFT + 1)[:-1].astype(np.float32)  # periodic Hann, as torch.hann_window default
+_WINDOW = np.hanning(N_FFT + 1)[:-1]  # periodic Hann (hann_window default), float64
 
 
 def log_mel_spectrogram(audio: np.ndarray) -> np.ndarray:
     """Whisper log-mel features for exactly 8 s of 16 kHz audio -> float32 array (80, 800).
 
-    Centered STFT (reflect padding of n_fft//2 on both sides, hop 160) gives 801 frames;
-    the last frame is dropped (800 frames), matching upstream. Log compression: log10 with
-    ceiling at (max - 8), then do_normalize (subtract mean / divide by std over the whole
-    spectrogram), matching WhisperFeatureExtractor(do_normalize=True).
+    Mirrors transformers WhisperFeatureExtractor(do_normalize=True) on an already
+    128000-sample waveform (verified vs transformers 5.27.1: max abs diff 1.2e-07):
+    waveform zero-mean/unit-variance normalisation over the full window, centred
+    reflect-padded STFT (801 frames, last dropped), log10 with ceiling at (max - 8),
+    then (log + 4) / 4 scaling. Float64 spectrogram, float32 out.
     """
-    padded = np.pad(audio, N_FFT // 2, mode="reflect")
-    frames = np.lib.stride_tricks.sliding_window_view(padded, N_FFT)[::HOP_LENGTH][:800]
-    frames = frames * _WINDOW
-    spectrum = np.fft.rfft(frames, n=N_FFT, axis=-1)
-    power = (spectrum.real ** 2 + spectrum.imag ** 2).T  # (fft bins, frames)
-    mel = _MEL_FILTERS @ power
-    log_spec = np.log10(np.maximum(mel, 1e-10))
+    x = ((audio - audio.mean()) / np.sqrt(audio.var() + 1e-7)).astype(np.float32, copy=False)
+    xp = np.pad(x.astype(np.float64), N_FFT // 2, mode="reflect")
+    n_frames = 1 + (len(xp) - N_FFT) // HOP_LENGTH  # 801 for 128000 samples
+    idx = np.arange(N_FFT)[None, :] + HOP_LENGTH * np.arange(n_frames)[:, None]
+    frames = xp[idx] * _WINDOW
+    power = np.abs(np.fft.rfft(frames, n=N_FFT, axis=1)) ** 2  # (801 frames, 201 bins)
+    mel = np.maximum(1e-10, power @ _MEL_FILTERS)  # (801, 80)
+    log_spec = np.log10(mel).T[:, :-1]  # (80, 800): last frame dropped
     log_spec = np.maximum(log_spec, log_spec.max() - 8.0)
-    log_spec = (log_spec - log_spec.mean()) / (log_spec.std() if log_spec.std() > 0 else 1.0)
+    log_spec = (log_spec + 4.0) / 4.0
     return log_spec.astype(np.float32)
 
 

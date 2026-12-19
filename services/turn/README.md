@@ -54,8 +54,25 @@ finished -> done, cut -> not done:
 TURN_TEST_URL=http://127.0.0.1:8000 python3 test_service.py
 ```
 
-Sample-clip provenance: PENDING-RECORD (filled from the verified fixtures).
+Sample-clip provenance: both clips derive from `samples/jfk.wav` in the
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) repo (16 kHz mono PCM16, 11 s:
+"And so my fellow Americans, ask not what your country can do for you, ask what you can
+do for your country.") — a public-domain recording of a US federal speech.
+`finished.wav` is samples 48000-176000 (the last 8 s, ending at the recording end, sentence
+complete; sha256 51a762c9eeef2d1d08e3ee89be40c11bdbe2b9b58e258ca3bafad18802cc196c).
+`cut.wav` is samples 0-80000 (the first 5 s, ending mid-sentence; sha256
+6f7b022b4670ddcad48cf097e3cc60c8ba54bd15d6a73b3ea776cadbf0b8d610). Recorded probabilities
+with the pinned model through the transformers extractor and through this service's numpy
+extractor are identical: finished 0.758 (done), cut 0.058 (not done) — see Verification.
 
 ## Verification recorded for this card
 
-PENDING-RECORD (filled from the docker build + service test run on the claimant's slot).
+PENDING-RECORD (docker build + service test on the claimant's slot, filled at the final gate).
+Extractor parity (measured on htpc, transformers 5.27.1 + onnxruntime 1.32.0 venv): this
+service's numpy log-mel vs WhisperFeatureExtractor(do_normalize=True) max abs diff 1.2e-07
+(synthetic signals and real speech), mel filterbank diff 0.0. Model probability sensitivity
+note: v3.2-cpu changed 0.597 -> 0.792 on one clip under those 1e-7 feature diffs (both
+"done"); v3.1-cpu was bit-identical. The pinned v3.2 is the newer model (upstream benchmark
+92.63% vs 90.13% overall accuracy, 31,527 samples) and the fixture pair separates by a wide
+margin under both extractors, so the pin stands; T1/U1 should treat probabilities near 0.5
+as soft evidence (they are not calibrated certainties).
