@@ -16,7 +16,7 @@ import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/extensions/delegate/extension.ts";
 import { KeepGoingSettings, keepGoingExtension } from "../src/agent/keep-going-hook.ts";
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/extensions/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, foregroundDelegateText, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -871,4 +871,23 @@ test("DELEGATE-FOLD DF2/D3: whitespace-only and empty answers read as empty in r
 	assert.ok(delegateReportText({ ...base, answer: "" }).includes("(it returned an empty answer)"), "empty answer gets the empty fallback in the parent report");
 	assert.equal(delegateWaitText({ ...base, answer: "  \n " }), "(delegate researcher returned an empty answer)", "whitespace-only answer gets the empty fallback in delegate_wait");
 	assert.equal(delegateWaitText({ ...base, answer: " real answer " }), " real answer ", "a real answer is returned verbatim");
+});
+
+test("FG-TRIM: foregroundDelegateText trim-checks like report/wait (unit pin for the whitespace branch)", () => {
+	assert.equal(foregroundDelegateText("  \n\t  ", "researcher"), "(delegate researcher returned an empty answer)", "whitespace-only gets the empty fallback");
+	assert.equal(foregroundDelegateText("", "researcher"), "(delegate researcher returned an empty answer)", "empty gets the empty fallback");
+	assert.equal(foregroundDelegateText(" real answer ", "researcher"), " real answer ", "a real answer is returned verbatim");
+});
+
+test("FG-TRIM: a foreground child with a whitespace-only answer reads as empty to the parent", async () => {
+	const h = await setup({});
+	h.faux.setResponses([
+		h.delegate("researcher", "investigate quietly", "t1"),
+		h.say("  \n\t  "),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("delegate please");
+	const t = await h.transcript("PARENT-DONE");
+	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1200));
+	assert.ok(t.includes("(delegate researcher returned an empty answer)"), "whitespace-only foreground answer gets the empty fallback like report/wait");
 });
