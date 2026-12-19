@@ -210,6 +210,11 @@ export function delegateReportText(result: DelegateRunResult): string {
 	return `[Background subagent ${result.agent} ${result.status}] Run ${result.runId}${child}.${result.reason ? ` ${result.reason}` : ""}`;
 }
 
+/** Foreground done text (FG-TRIM): the capped child answer verbatim, or the empty fallback when it has no non-whitespace content — the same D3 semantics as delegateReportText/delegateWaitText. */
+export function foregroundDelegateText(cappedAnswer: string, role: string): string {
+	return cappedAnswer.trim() ? cappedAnswer : `(delegate ${role} returned an empty answer)`;
+}
+
 /** The text delegate_wait returns for a finished run. */
 export function delegateWaitText(result: DelegateRunResult): string {
 	if (result.status === "done") return result.answer?.trim() ? result.answer : `(delegate ${result.agent} returned an empty answer)`;
@@ -598,7 +603,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					}, context);
 					const capped = capAnswer(answer, childId);
 					limiter.release(fgKey);
-					return textResult(capped || `(delegate ${spec.role} returned an empty answer)`, false, {
+					return textResult(foregroundDelegateText(capped, spec.role), false, {
 						agent: spec.role,
 						status: "done",
 						conversationId: childId,
