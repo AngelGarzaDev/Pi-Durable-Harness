@@ -15,8 +15,8 @@ const tagById = (id: string) => html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))
 test("the page has a lang attribute and every form-status element carries role=status", () => {
 	assert.ok(html.includes("<!doctype html>\n<html lang=\"en\">"), "html lang=en sits right after the doctype");
 	const tags = [...html.matchAll(/<[^>]*\bform-status\b[^>]*>/g)].map((m) => m[0]);
-	assert.equal(tags.length, 17, "17 form-status elements");
-	assert.equal(tags.filter((t) => t.includes('role="status"')).length, 17, "every form-status element has role=status");
+	assert.equal(tags.length, 18, "18 form-status elements (GP4 adds githubpairmsg)");
+	assert.equal(tags.filter((t) => t.includes('role="status"')).length, 18, "every form-status element has role=status");
 	for (const t of tags) assert.ok(t.includes('data-tone="info"'), `form-status tag keeps data-tone before the appended role: ${t}`);
 });
 

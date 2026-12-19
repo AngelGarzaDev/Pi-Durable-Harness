@@ -133,6 +133,24 @@
             <span id="gitremotemsg" class="muted form-status" data-tone="info" role="status"></span>
           </fieldset>
         </form>
+        <form id="githubpairform" class="settings-form">
+          <fieldset data-gated disabled>
+            <h4 class="overline">GitHub repos</h4>
+            <ul id="githubreposlist" class="item-list"></ul>
+            <p class="muted hint">Pair each repository with the secret holding its key. Save the key under Secrets first, then pair it here by name. The GitHub tools take an optional repo (owner/repo); a repo with no pairing is refused, and the folder needs a grant for that repo's key under Secrets. The default Git remote above uses github_repo_token unless it is paired here.</p>
+            <div class="row">
+              <input id="githubpairrepo" placeholder="owner/repo" size="24" autocomplete="off" aria-label="Repository to pair">
+              <input id="githubpairsecret" placeholder="secret name, e.g. acme_token" size="24" autocomplete="off" aria-label="Secret name to pair">
+              <button type="submit">Pair repo</button>
+            </div>
+            <div class="row">
+              <input id="githubtestrepo" placeholder="owner/repo to test" size="24" autocomplete="off" aria-label="Repository to test">
+              <input id="githubtesttoken" type="password" placeholder="candidate token (not saved)" size="30" autocomplete="off" aria-label="Candidate token">
+              <button type="button" id="githubtestbtn" class="btn" title="Checks the repo with this token. Nothing is saved.">Test connection</button>
+            </div>
+            <span id="githubpairmsg" class="muted form-status" data-tone="info" role="status"></span>
+          </fieldset>
+        </form>
       </section>
       <section class="settings-panel" data-panel="machines" hidden>
         <h3>Remote machines</h3>
@@ -200,8 +218,8 @@
         <fieldset data-gated disabled class="gated-box">
           <ul id="secretslist" class="item-list"></ul>
           <div id="grantsbox" hidden>
-            <h4 class="overline">Folder access to github_repo_token</h4>
-            <p class="muted hint">Off by default. A folder can use the token only when its box is ticked: the git push and GitHub read tools refuse otherwise.</p>
+            <h4 class="overline">Folder access to GitHub keys</h4>
+            <p class="muted hint">Off by default. A folder can use a key only when its box is ticked: the git push and GitHub tools refuse that repo's key otherwise. Pair repos with keys under Settings &gt; GitHub remote &gt; GitHub repos.</p>
             <ul id="grantlist" class="item-list"></ul>
           </div>
           <form id="secretsform" class="settings-form">

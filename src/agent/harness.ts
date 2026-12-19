@@ -38,7 +38,8 @@ import { PortalStore } from "../secrets/portal.js";
 import { webSearchServer } from "../integrations/web-search.js";
 import { reaServer, REA_SERVER, REA_INSTRUCTIONS } from "../integrations/rea.js";
 import { androidServer, ANDROID_INSTRUCTIONS } from "../integrations/android.js";
-import { GitPushService, GITHUB_TOKEN_SECRET } from "../git/git-push.js";
+import { GitPushService } from "../git/git-push.js";
+import { loadGithubRepos } from "../git/github-repos.js";
 import { githubReadExtension } from "../git/github-read.js";
 import { githubOpenExtension } from "../git/github-open.js";
 import { githubMergeExtension } from "../git/github-merge.js";
@@ -147,7 +148,8 @@ export async function openHarness(options: OpenHarnessOptions) {
 		runnerToken,
 		remoteUrl: config.gitRemoteUrl,
 		getRemoteUrl: () => loadGitRemote(config.dataDir),
-		getToken: () => secretStore.read(GITHUB_TOKEN_SECRET),
+		readSecret: (name) => secretStore.read(name),
+		pairings: () => loadGithubRepos(config.dataDir),
 		// github_push from a remote SSH checkout (src/secrets/portal-bundle.ts): the app bundles the branch on that host
 		// itself over SSH (src/secrets/ssh-exec.ts via PortalStore — the key and pinned host keys never leave the app),
 		// allowing the full 64MB bundle cap, far above ssh-exec's 512KB chat cap. `portalStore` is created
@@ -164,7 +166,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	});
 	// folderOf here is the effective folder (openHarness receives effectiveFolderOf): a folderless chat looks
 	// up its private folder, so it matches the workspace-root grant via hasGrantForFolder (BUG-05).
-	const granted = (conversationId: string) => hasGrantForFolder(loadGrants(config.dataDir), folderOf(conversationId), GITHUB_TOKEN_SECRET);
+	const granted = (conversationId: string, secretName: string) => hasGrantForFolder(loadGrants(config.dataDir), folderOf(conversationId), secretName);
 	// Allow always: the folder-level setting (WorkspaceConfig.pushWithoutAsking) every chat in the folder inherits,
 	// read from disk per push like the grants above; a legacy per-chat entry still counts (startup migration, push-allowlist.ts).
 	const allowed = (conversationId: string) =>
@@ -174,10 +176,10 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const remoteAllowed = (conversationId: string, host: string) =>
 		!mcpDisabledFor(loadWorkspaceConfigs(config.dataDir)[folderOf(conversationId)], [`ssh-${host}`]).includes(`ssh-${host}`);
 	registry.install(githubPushExtension(githubPush, granted, folderOf, allowed, remoteAllowed));
-	registry.install(githubReadExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
-	registry.install(githubOpenExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
-	registry.install(githubMergeExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
-	registry.install(githubCloseExtension({ getToken: () => secretStore.read(GITHUB_TOKEN_SECRET), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubReadExtension({ readSecret: (name) => secretStore.read(name), pairings: () => loadGithubRepos(config.dataDir), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubOpenExtension({ readSecret: (name) => secretStore.read(name), pairings: () => loadGithubRepos(config.dataDir), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubMergeExtension({ readSecret: (name) => secretStore.read(name), pairings: () => loadGithubRepos(config.dataDir), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
+	registry.install(githubCloseExtension({ readSecret: (name) => secretStore.read(name), pairings: () => loadGithubRepos(config.dataDir), getRemoteUrl: () => loadGitRemote(config.dataDir) || config.gitRemoteUrl, granted }));
 	// MCP servers from DATA_DIR/mcp.json. Failures are recorded per server (see mcp.list()), never thrown here.
 	// Each configured SSH host becomes its own ssh-<host> server. Remote access is local: the key is in the
 	// encrypted secret store and the host list is DATA_DIR/ssh/hosts.json, both owned by PortalStore, which

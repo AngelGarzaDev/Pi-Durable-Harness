@@ -4,23 +4,24 @@
 // Closing never merges and never deletes the head branch. The model gets the URL, never the token.
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
-import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
-import { parseGithubRepo } from "./github-read.js";
+import { GITHUB_TOKEN_SECRET } from "./git-push.js";
+import { resolveGithubAccess, type GithubRepos } from "./github-repos.js";
 import { parsePullNumber } from "./github-merge.js";
-import { noGrantMessage } from "../secrets/secret-grants.js";
 import { GithubClient } from "./github-client.js";
 
 export const GITHUB_CLOSE_TOOL = "github_close";
 export const CLOSE_COMMENT_LIMIT = 20000;
 
 export type GithubCloseOptions = {
-	getToken: () => string | undefined;
+	getToken?: () => string | undefined;
+	readSecret?: (name: string) => string | undefined;
+	pairings?: () => GithubRepos;
 	getRemoteUrl: () => string;
-	granted: (conversationId: string) => boolean;
+	granted: (conversationId: string, secretName: string) => boolean;
 	fetchImpl?: typeof fetch;
 };
 
-export type CloseInput = { kind: unknown; number: unknown; comment?: unknown };
+export type CloseInput = { kind: unknown; number: unknown; comment?: unknown; repo?: unknown };
 export type CloseResult = { output: string; isError: boolean };
 export type CloseKind = "issue" | "pull";
 
@@ -60,11 +61,10 @@ function redactError(err: unknown, token: string | undefined): string {
 
 export async function githubClose(opts: GithubCloseOptions, conversationId: string, input: CloseInput): Promise<CloseResult> {
 	const fail = (text: string): CloseResult => ({ output: text, isError: true });
-	if (!opts.granted(conversationId)) return fail(noGrantMessage(GITHUB_TOKEN_SECRET));
-	const token = opts.getToken();
-	if (!token) return fail(NO_TOKEN);
-	const repo = parseGithubRepo(opts.getRemoteUrl());
-	if (!repo) return fail("The Git remote must be a https://github.com/owner/repo address. Set it in Git remote.");
+	const access = resolveGithubAccess({ requestedRepo: input.repo, remoteUrl: opts.getRemoteUrl(), repos: opts.pairings?.() ?? {}, granted: (name) => opts.granted(conversationId, name), readSecret: (name) => opts.readSecret ? opts.readSecret(name) : name === GITHUB_TOKEN_SECRET ? opts.getToken?.() : undefined });
+	if (!access.ok) return fail(access.error);
+	const token = access.token;
+	const repo = access.target.repo;
 	const problem = checkCloseInput(input);
 	if (problem) return fail(problem);
 	const kind = input.kind as CloseKind;
@@ -124,14 +124,15 @@ export function githubCloseExtension(opts: GithubCloseOptions) {
 	const tool = defineTool({
 		name: GITHUB_CLOSE_TOOL,
 		description:
-			"Close an issue or a pull request in the GitHub repository in the Git remote setting. kind is issue or pull, and number is the item number. " +
+			"Close an issue or a pull request in a GitHub repository. repo is optional: an owner/repo name or https://github.com/owner/repo address; omit it for the repository in the Git remote setting. A repo paired with its own key (Settings > Git repos) is closed with that key and that key's folder grant; an unpaired repo is refused. kind is issue or pull, and number is the item number. " +
 			"A non-blank optional comment is posted first, so a stale item can say why it is closing (for example, superseded by another pull request); if GitHub refuses that comment nothing is closed, and a whitespace-only comment is ignored. " +
 			"Refuses items that are not open (already closed, or a pull request that already merged) and an issue-kind call on a pull request number. " +
-			"Closing never merges and never deletes the head branch. Needs a grant for the GitHub token in this folder; without one it says so.",
+			"Closing never merges and never deletes the head branch. Needs a grant for that repo's key in this folder; without one it says so.",
 		parameters: obj({
 			kind: str({ minLength: 1, maxLength: 5 }),
 			number: str({ minLength: 1, maxLength: 10 }),
 			comment: opt(str({ maxLength: CLOSE_COMMENT_LIMIT })),
+			repo: opt(str({ minLength: 1, maxLength: 300 })),
 		}),
 		async execute(args, api) {
 			const r = await githubClose(opts, String(api.conversationId), args as CloseInput);

@@ -4,23 +4,24 @@
 // Needs a grant for the GitHub token in the chat's folder. Not replayed after a crash, same as github_open.
 // The model gets the result text, never the token.
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { obj, str } from "@earendil-works/pi-schema";
-import { GITHUB_TOKEN_SECRET, NO_TOKEN } from "./git-push.js";
-import { parseGithubRepo } from "./github-read.js";
-import { noGrantMessage } from "../secrets/secret-grants.js";
+import { obj, opt, str } from "@earendil-works/pi-schema";
+import { GITHUB_TOKEN_SECRET } from "./git-push.js";
+import { resolveGithubAccess, type GithubRepos } from "./github-repos.js";
 import { GithubClient } from "./github-client.js";
 import { AGENT_BRANCH } from "../../shared/git-branch.js";
 
 export const GITHUB_MERGE_TOOL = "github_merge";
 
 export type GithubMergeOptions = {
-	getToken: () => string | undefined;
+	getToken?: () => string | undefined;
+	readSecret?: (name: string) => string | undefined;
+	pairings?: () => GithubRepos;
 	getRemoteUrl: () => string;
-	granted: (conversationId: string) => boolean;
+	granted: (conversationId: string, secretName: string) => boolean;
 	fetchImpl?: typeof fetch;
 };
 
-export type MergeInput = { number: unknown; sha: unknown };
+export type MergeInput = { number: unknown; sha: unknown; repo?: unknown };
 export type MergeResult = { output: string; isError: boolean };
 
 const HEAD_PATTERN = AGENT_BRANCH;
@@ -87,11 +88,10 @@ function redactError(err: unknown, token: string | undefined): string {
 
 export async function githubMerge(opts: GithubMergeOptions, conversationId: string, input: MergeInput): Promise<MergeResult> {
 	const fail = (text: string): MergeResult => ({ output: text, isError: true });
-	if (!opts.granted(conversationId)) return fail(noGrantMessage(GITHUB_TOKEN_SECRET));
-	const token = opts.getToken();
-	if (!token) return fail(NO_TOKEN);
-	const repo = parseGithubRepo(opts.getRemoteUrl());
-	if (!repo) return fail("The Git remote must be a https://github.com/owner/repo address. Set it in Git remote.");
+	const access = resolveGithubAccess({ requestedRepo: input.repo, remoteUrl: opts.getRemoteUrl(), repos: opts.pairings?.() ?? {}, granted: (name) => opts.granted(conversationId, name), readSecret: (name) => opts.readSecret ? opts.readSecret(name) : name === GITHUB_TOKEN_SECRET ? opts.getToken?.() : undefined });
+	if (!access.ok) return fail(access.error);
+	const token = access.token;
+	const repo = access.target.repo;
 	const number = parsePullNumber(input.number);
 	if (number === undefined) return fail("number must be a positive pull request number.");
 	const expectedSha = parseExpectedSha(input.sha);
@@ -139,13 +139,14 @@ export function githubMergeExtension(opts: GithubMergeOptions) {
 	const tool = defineTool({
 		name: GITHUB_MERGE_TOOL,
 		description:
-			"Merge a pull request in the GitHub repository in the Git remote setting (into main), with a merge commit. " +
+			"Merge a pull request in a GitHub repository (into main), with a merge commit. repo is optional: an owner/repo name or https://github.com/owner/repo address; omit it for the repository in the Git remote setting. A repo paired with its own key (Settings > Git repos) is merged with that key and that key's folder grant; an unpaired repo is refused. " +
 			"Only for open, non-draft pull requests from a branch of this repository (not a fork) whose head is an agent/<name>-<task> branch, " +
 			"and only when GitHub reports mergeable=true and mergeable_state=clean. sha is required: the 40-hex-char head sha you checked; if the head has moved, the merge is refused. " +
-			"Needs a grant for the GitHub token in this folder; without one it says so. Only merge after typecheck and tests pass (advisory: this tool does not run or verify them).",
+			"Needs a grant for that repo's key in this folder; without one it says so. Only merge after typecheck and tests pass (advisory: this tool does not run or verify them).",
 		parameters: obj({
 			number: str({ minLength: 1, maxLength: 10 }),
 			sha: str({ minLength: 40, maxLength: 40 }),
+			repo: opt(str({ minLength: 1, maxLength: 300 })),
 		}),
 		async execute(args, api) {
 			const r = await githubMerge(opts, String(api.conversationId), args as { number: string; sha: string });

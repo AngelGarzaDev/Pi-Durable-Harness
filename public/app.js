@@ -58,7 +58,8 @@ import {
 	wsAgentsMsg, wsAgentsCount, wsDeleteMsg, wsDeleteHint, wsRenameMsg, wsRenameHint,
 	wsNewName, wsFooter, wsDiscard, thinkingSelect, instrText, instrMsg,
 	schedText, schedKind, schedMsg, schedList, localTz, gitRemoteForm,
-	gitRemoteInput, gitRemoteMsg, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg,
+	gitRemoteInput, gitRemoteMsg, githubReposList, githubPairForm, githubPairRepo, githubPairSecret,
+	githubPairMsg, githubTestRepo, githubTestToken, githubTestBtn, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg,
 	keySource, keyInput, keyMsg, keyClear, secretsList, secretsForm,
 	portalMsg, portalStatusLine, portalHosts, portalAdd, portalTestOut, secretsMsg,
 	secretsNote, grantList, grantsBox, GRANT_SECRET, mcpList, mcpErrors,
@@ -3824,6 +3825,7 @@ function showSettings(msg) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
 		formStatus(gitRemoteMsg, msg.gitRemoteUrl ? "Saved." : "No remote set. github_push will say so.", msg.gitRemoteUrl ? "ok" : "warn");
 	}
+	if (msg.githubRepos !== undefined) renderGithubRepos(msg.githubRepos);
 	if (msg.ttsUrl !== undefined && document.activeElement !== ttsUrlInput) ttsUrlInput.value = msg.ttsUrl;
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
 	if (msg.ttsEmotion !== undefined && ttsEmotionSelect && document.activeElement !== ttsEmotionSelect) ttsEmotionSelect.value = msg.ttsEmotion;
@@ -4079,23 +4081,35 @@ function showPortalScan(scan) {
 }
 function renderGrants(info) {
 	grantList.replaceChildren();
-	const hasSecret = info.names.some((s) => s.name === GRANT_SECRET);
-	grantsBox.hidden = !(info.available && hasSecret);
+	const saved = new Set((info.names || []).map((s) => s.name));
+	// Grantable rows: the legacy default-remote key plus every paired secret, labeled by repo.
+	const byName = new Map();
+	const addEntry = (name, label) => byName.set(name, byName.has(name) ? `${byName.get(name)}, ${label}` : label);
+	addEntry(GRANT_SECRET, `${GRANT_SECRET} (the Git remote)`);
+	if (Array.isArray(info.githubRepos)) for (const p of info.githubRepos) addEntry(p.secret, `${p.secret} (${p.repo})`);
+	const entries = [...byName.entries()].filter(([name]) => saved.has(name));
+	grantsBox.hidden = !(info.available && entries.length);
 	if (grantsBox.hidden) return;
 	const granted = info.grants || {};
-	for (const folder of info.folders || []) {
-		const li = document.createElement("li");
-		const box = document.createElement("input");
-		box.type = "checkbox";
-		box.checked = (granted[folder] || []).includes(GRANT_SECRET);
-		box.disabled = !info.reauthed;
-		box.onchange = () => {
-			void wsRequester.request({ type: "secrets.grant", name: GRANT_SECRET, folder, on: box.checked }).catch(() => {});
-		};
-		const label = document.createElement("label");
-		label.append(box, " ", folder === "" ? "workspace root" : folder);
-		li.append(label);
-		grantList.append(li);
+	for (const [name, label] of entries) {
+		const head = document.createElement("li");
+		head.className = "overline";
+		head.textContent = `Folder access to ${label}`;
+		grantList.append(head);
+		for (const folder of info.folders || []) {
+			const li = document.createElement("li");
+			const box = document.createElement("input");
+			box.type = "checkbox";
+			box.checked = (granted[folder] || []).includes(name);
+			box.disabled = !info.reauthed;
+			box.onchange = () => {
+				void wsRequester.request({ type: "secrets.grant", name, folder, on: box.checked }).catch(() => {});
+			};
+			const rowLabel = document.createElement("label");
+			rowLabel.append(box, " ", folder === "" ? "workspace root" : folder);
+			li.append(rowLabel);
+			grantList.append(li);
+		}
 	}
 }
 function showSecrets(info) {
@@ -4274,5 +4288,73 @@ document.getElementById("mcptest").onclick = async () => {
 	} finally {
 		btn.disabled = false;
 		btn.textContent = label;
+	}
+};
+function renderGithubRepos(repos) {
+	if (!githubReposList) return;
+	githubReposList.replaceChildren();
+	const list = Array.isArray(repos) ? repos : [];
+	if (!list.length) {
+		const li = document.createElement("li");
+		li.className = "muted";
+		li.textContent = "No repos paired yet \u2014 the Git remote uses github_repo_token.";
+		githubReposList.append(li);
+		return;
+	}
+	for (const p of list) {
+		const li = document.createElement("li");
+		const text = document.createElement("span");
+		text.textContent = `${p.repo} uses ${p.secret}`;
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.className = "btn btn-sm btn-danger";
+		btn.textContent = "Unpair";
+		btn.title = `Stop pairing ${p.repo} with ${p.secret}`;
+		btn.onclick = () => {
+			formStatus(githubPairMsg, "Unpairing\u2026", "info");
+			void wsRequester.request({ type: "settings.github-unpair", repo: p.repo })
+				.then(() => formStatus(githubPairMsg, `Unpaired ${p.repo}.`, "ok"))
+				.catch((err) => formStatus(githubPairMsg, err instanceof Error ? err.message : "Could not unpair the repo.", "warn"));
+		};
+		li.append(text, " ", btn);
+		githubReposList.append(li);
+	}
+}
+if (githubPairForm) githubPairForm.onsubmit = (e) => {
+	e.preventDefault();
+	const repo = (githubPairRepo?.value || "").trim();
+	const secret = (githubPairSecret?.value || "").trim();
+	if (!repo || !secret) { formStatus(githubPairMsg, "Enter a repo and a saved secret name.", "warn"); return; }
+	formStatus(githubPairMsg, "Pairing\u2026", "info");
+	void wsRequester.request({ type: "settings.github-pair", repo, secret })
+		.then(() => {
+			if (githubPairRepo) githubPairRepo.value = "";
+			if (githubPairSecret) githubPairSecret.value = "";
+			formStatus(githubPairMsg, `Paired ${repo} with ${secret}.`, "ok");
+		})
+		.catch((err) => formStatus(githubPairMsg, err instanceof Error ? err.message : "Could not pair the repo.", "warn"));
+};
+// GitHub repo test (PLAN GP4): asks the server to check one repo with a candidate
+// token, saving nothing. The github-test reply has no HANDLERS arm (protocol F3c
+// exception); it is rendered here from the request promise only, like MCP Test.
+const githubTestBtnEl = githubTestBtn;
+if (githubTestBtnEl) githubTestBtnEl.onclick = async () => {
+	const repo = (githubTestRepo?.value || "").trim();
+	const token = githubTestToken?.value || "";
+	if (githubTestToken) githubTestToken.value = "";
+	if (!repo || !token) { formStatus(githubPairMsg, "Enter a repo and a candidate token to test.", "warn"); return; }
+	const label = githubTestBtnEl.textContent;
+	githubTestBtnEl.disabled = true;
+	githubTestBtnEl.textContent = "Testing\u2026";
+	formStatus(githubPairMsg, "Testing connection\u2026", "info");
+	try {
+		const reply = /** @type {{ ok?: boolean; repo?: string; error?: string }} */ (await wsRequester.request({ type: "github.test", repo, token }));
+		if (reply.ok) formStatus(githubPairMsg, `Connected \u2014 GitHub can access ${reply.repo || repo}.`, "ok");
+		else formStatus(githubPairMsg, reply.error ? `Could not connect: ${reply.error}` : "Could not connect.", "warn");
+	} catch (err) {
+		formStatus(githubPairMsg, err instanceof Error ? err.message : "Could not connect.", "warn");
+	} finally {
+		githubTestBtnEl.disabled = false;
+		githubTestBtnEl.textContent = label;
 	}
 };

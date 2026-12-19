@@ -35,6 +35,7 @@ import { RunnerClient, type RunnerRequestInit } from "./lib/runner-client.js";
 import { scopeFor } from "../shared/confine.js";
 import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./chats/settings.js";
 import { checkRemoteUrl } from "./git/git-policy.js";
+import { listPairings, loadGithubRepos } from "./git/github-repos.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, SubmissionId, TaskId } from "@earendil-works/pi-durable";
 import { collectPages, saveTitles, titleFrom } from "./chats/chats.js";
 import { AGENTS_FILE, combineInstructions, newAgentsFileText, readFolderAgents, workspaceLocationText } from "./folders/agents-md.js";
@@ -567,7 +568,7 @@ const server = createServer(async (req, res) => {
 function settingsPayload(): ServerMessage {
 	const info = modelInfo(models, ctx.settings.modelId, providerOf(ctx.settings));
 	const urls = audioUrlsNow(config);
-	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
+	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, githubRepos: listPairings(loadGithubRepos(config.dataDir)), ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -1312,7 +1313,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	const secretsReply = (): ServerMessage => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set([...knownFolders(), ...Object.keys(grants).filter((k) => k !== "")])];
-		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants };
+		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants, githubRepos: listPairings(loadGithubRepos(config.dataDir)) };
 	};
 
 	// Arch F PR2-2: per-connection session facade for the routed chat-core handlers

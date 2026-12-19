@@ -156,7 +156,7 @@ export class SecretStore {
 }
 
 // One line per change: time, action, name, outcome. Never a value.
-export function auditSecret(dataDir: string, entry: { action: "set" | "remove" | "reauth" | "grant" | "revoke"; name?: string; outcome: "ok" | "refused" | "failed"; detail?: string }, now = new Date()): void {
+export function auditSecret(dataDir: string, entry: { action: "set" | "remove" | "reauth" | "grant" | "revoke" | "pair" | "unpair" | "test"; name?: string; outcome: "ok" | "refused" | "failed"; detail?: string }, now = new Date()): void {
 	const line = JSON.stringify({ time: now.toISOString(), ...entry }) + "\n";
 	appendFileSync(auditFile(dataDir), line, { mode: 0o600 });
 }

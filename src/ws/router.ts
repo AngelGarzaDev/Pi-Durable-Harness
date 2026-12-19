@@ -2,7 +2,7 @@
 // if/else chain in src/server.ts still handles the unrouted types). Keys are quoted so the
 // handleMessage in server.ts can be pinned against this table; a duplicate key would be a
 // silent overwrite, pinned against in tests/protocol.test.ts (F3a).
-// Arch F PR2-6: the table is now complete (all 65 types; 66 since PLAN LE1 added chat.earlier; 67 since PLAN MK2 added mcp.test), the legacy chain in src/server.ts
+// Arch F PR2-6: the table is now complete (all 65 types; 66 since PLAN LE1 added chat.earlier; 67 since PLAN MK2 added mcp.test; 70 since PLAN GP3 added settings.github-pair, settings.github-unpair and github.test), the legacy chain in src/server.ts
 // is deleted, and dispatchWsMessage below owns parse/lookup/error mapping. publicError and
 // userMessage moved verbatim from src/server.ts into ./errors.ts (re-exported below) so
 // handlers-secrets.ts can share them without an import cycle.
@@ -14,7 +14,7 @@ import { handleAnswer, handleDelegateCancel, handlePushAllowSet, handlePushDecid
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle, handleSchedules } from "./handlers-schedules.js";
 import { handleBillionContext, handleChatInstructions, handleChatModel, handleDelegates, handleGitRemote, handleKeepGoing, handleReview, handleSettings, handleThinking } from "./handlers-settings.js";
 import { handleAudioUrl, handleAuthClear, handleAuthSet, handleAuthStatus, handleBuildStatus, handleVoiceStatus, handleVoiceStt, handleVoiceTts } from "./handlers-system.js";
-import { handleMcpAdd, handleMcpList, handleMcpReconnect, handleMcpRemove, handleMcpTest, handleMcpUpdate, handlePortalHostAdd, handlePortalHostRemove, handlePortalKeygen, handlePortalScan, handlePortalStatus, handlePortalTest, handleSecretGrant, handleSecretsList, handleSecretsReauth, handleSecretsRemove, handleSecretsSet } from "./handlers-secrets.js";
+import { handleMcpAdd, handleMcpList, handleMcpReconnect, handleMcpRemove, handleMcpTest, handleMcpUpdate, handlePortalHostAdd, handlePortalHostRemove, handlePortalKeygen, handlePortalScan, handlePortalStatus, handlePortalTest, handleGithubPair, handleGithubTest, handleGithubUnpair, handleSecretGrant, handleSecretsList, handleSecretsReauth, handleSecretsRemove, handleSecretsSet } from "./handlers-secrets.js";
 import type { AppContext } from "../app-context.js";
 import { validateClientMessage } from "./validate.js";
 import type { WsHandler, WsSession } from "./session.js";
@@ -39,6 +39,8 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 	"schedule.run": handleScheduleRun,
 	"settings.set": handleSettings,
 	"settings.git-remote": handleGitRemote,
+	"settings.github-pair": handleGithubPair,
+	"settings.github-unpair": handleGithubUnpair,
 	"settings.chat-instructions": handleChatInstructions,
 	"settings.review": handleReview,
 	"settings.billion-context": handleBillionContext,
@@ -87,12 +89,13 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 	"mcp.remove": handleMcpRemove,
 	"mcp.reconnect": handleMcpReconnect,
 	"mcp.test": handleMcpTest,
+	"github.test": handleGithubTest,
 };
 
 // Arch F PR3-3: one-release inbound aliases (old name -> canonical). Written on one
 // line deliberately: the F3a route-key regex scans router.ts line-anchored quoted keys,
 // and this table must never be miscounted as routes. Replies always use current names.
-export const legacyAliases: Readonly<Record<string, string>> = { "submit": "chat.submit", "queued-delete": "chat.queued-delete", "queued-steer-now": "chat.queued-steer-now", "queued-deliver-now": "chat.queued-deliver-now", "abort": "chat.abort", "fork": "chat.fork", "new": "chat.new", "open": "chat.open", "resync": "chat.resync", "earlier": "chat.earlier", "delete": "chat.delete", "list": "chat.list", "schedules": "schedule.list", "schedule-add": "schedule.add", "schedule-delete": "schedule.delete", "schedule-toggle": "schedule.toggle", "schedule-run": "schedule.run", "settings": "settings.set", "git-remote": "settings.git-remote", "chat-instructions": "settings.chat-instructions", "review": "settings.review", "billioncontext": "settings.billion-context", "delegates": "settings.delegates", "chatmodel": "settings.chat-model", "thinking": "settings.thinking", "keepgoing": "settings.keep-going", "api-keys-get": "api-key.list", "api-key-create": "api-key.create", "api-key-revoke": "api-key.revoke", "workspace-get": "workspace.get", "workspace-config": "workspace.set-config", "workspace-agents-get": "workspace.agents-get", "workspace-agents-save": "workspace.agents-save", "folder-pin": "folder.pin", "folder-move": "folder.move", "folder-order": "folder.order", "folder-delete": "folder.delete", "folder-rename": "folder.rename", "answer": "question.answer", "delegate-cancel": "delegate.cancel", "push-decide": "push.decide", "push-allow-set": "push.allow-set", "build-status": "build.status", "auth-status": "auth.status", "auth-set": "auth.set", "auth-clear": "auth.clear", "audio-url": "audio.url", "voice-status": "voice.status", "voice-stt": "voice.stt", "voice-tts": "voice.tts", "secrets-list": "secrets.list", "secrets-reauth": "secrets.reauth", "secrets-set": "secrets.set", "secrets-remove": "secrets.remove", "secret-grant": "secrets.grant", "portal-status": "portal.status", "portal-keygen": "portal.keygen", "portal-host-add": "portal.host-add", "portal-host-remove": "portal.host-remove", "portal-scan": "portal.scan", "portal-test": "portal.test", "mcp-list": "mcp.list", "mcp-add": "mcp.add", "mcp-update": "mcp.update", "mcp-remove": "mcp.remove", "mcp-reconnect": "mcp.reconnect", "mcp-test": "mcp.test" };
+export const legacyAliases: Readonly<Record<string, string>> = { "submit": "chat.submit", "queued-delete": "chat.queued-delete", "queued-steer-now": "chat.queued-steer-now", "queued-deliver-now": "chat.queued-deliver-now", "abort": "chat.abort", "fork": "chat.fork", "new": "chat.new", "open": "chat.open", "resync": "chat.resync", "earlier": "chat.earlier", "delete": "chat.delete", "list": "chat.list", "schedules": "schedule.list", "schedule-add": "schedule.add", "schedule-delete": "schedule.delete", "schedule-toggle": "schedule.toggle", "schedule-run": "schedule.run", "settings": "settings.set", "git-remote": "settings.git-remote", "chat-instructions": "settings.chat-instructions", "review": "settings.review", "billioncontext": "settings.billion-context", "delegates": "settings.delegates", "chatmodel": "settings.chat-model", "thinking": "settings.thinking", "keepgoing": "settings.keep-going", "api-keys-get": "api-key.list", "api-key-create": "api-key.create", "api-key-revoke": "api-key.revoke", "workspace-get": "workspace.get", "workspace-config": "workspace.set-config", "workspace-agents-get": "workspace.agents-get", "workspace-agents-save": "workspace.agents-save", "folder-pin": "folder.pin", "folder-move": "folder.move", "folder-order": "folder.order", "folder-delete": "folder.delete", "folder-rename": "folder.rename", "answer": "question.answer", "delegate-cancel": "delegate.cancel", "push-decide": "push.decide", "push-allow-set": "push.allow-set", "build-status": "build.status", "auth-status": "auth.status", "auth-set": "auth.set", "auth-clear": "auth.clear", "audio-url": "audio.url", "voice-status": "voice.status", "voice-stt": "voice.stt", "voice-tts": "voice.tts", "secrets-list": "secrets.list", "secrets-reauth": "secrets.reauth", "secrets-set": "secrets.set", "secrets-remove": "secrets.remove", "secret-grant": "secrets.grant", "portal-status": "portal.status", "portal-keygen": "portal.keygen", "portal-host-add": "portal.host-add", "portal-host-remove": "portal.host-remove", "portal-scan": "portal.scan", "portal-test": "portal.test", "mcp-list": "mcp.list", "mcp-add": "mcp.add", "mcp-update": "mcp.update", "mcp-remove": "mcp.remove", "mcp-reconnect": "mcp.reconnect", "mcp-test": "mcp.test", "github-pair": "settings.github-pair", "github-unpair": "settings.github-unpair", "github-test": "github.test" };
 
 export { publicError, userMessage };
 

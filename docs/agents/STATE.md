@@ -1,5 +1,16 @@
 # STATE
 
+## agent_a (2026-12-19) — GitHub repo+secret pairing in flight (agent/a-github-repo-secrets)
+
+- Task: user verbatim "Next we need to rethink github repo and secrets. They will need to be paired as I am planning on accessing more than one repo at a time, each with its own key." PLAN GP1-GP5 claimed on agent/a-github-repo-secrets (branched from origin/main 727671f).
+- Model today (mapped): one global Git remote (settings gitRemoteUrl) + one token secret github_repo_token + per-folder grant for that single name; github tools have no repo param. Design in PLAN GP item: pairings store dataDir/github-repos.json Record<lowercase owner/repo, secretName>; explicit repo requires pairing (fail closed), no repo -> pairing for default remote else legacy pair; grant checked for resolved secret name.
+- Done: GP1-GP4 committed (090ce38, 3419d2f, de0d7de, f76921c, GP4-fix 48ecf76). Independent reviewer: CHANGES REQUESTED (HIGH: legacy repoKey pin broke legacy pushes; LOWs: legacy error order, non-string repo, pre-reauth grant probing, unaudited pair/unpair/test) \u2014 verdict + findings recorded in NOTES.md, all confirmed findings fixed (pin only explicit-or-nonlegacy, legacy grant->token->remote order restored, non-string repo guard, reauth-first grants, pair/unpair/test audited by name) with regression tests (github-read order, git-push legacy pin, push-approval non-string repo, secrets-ws audit-by-name). Gates: typecheck 0; targeted GP3 181/181, GP4 95/95, GP5 17 files 256/256; full local 1990 = 1932 pass / 22 known container fails / 36 skip (CI authoritative).
+- Next: PR for this branch -> CI check-runs both success -> merge at pinned head sha; then closeout PR (PLAN tick + STATE closed + NOTES).
+- In flight: this PR (agent/a-github-repo-secrets) only.
+- How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts; full npm test vs 22 known container fails (CI authoritative).
+- Known failures: 22 container baseline only.
+- Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
+- Owner items unchanged: manual 360px phone check; tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred.
 ## agent_c (2026-12-19) — Folder-row plus back CLOSED (PR #503 merged, merge b7ff30d); closeout this PR
 - Task: user verbatim "Let's move New Chat out of the Folder Actions menu and back as a plus icon in the folder row." Partial reversal of PR #493: only New Chat moves; Folder settings/Pin-Unpin/Rename/Delete stay in the ⋯ menu, gear/pin row buttons stay gone. PLAN item claimed at top (cards NC1 row plus+menu removal, NC2 pin flips, NC3 gates/review/merge). Decision: restored plus is always visible beside ⋯ (shared .folder-plus, phone 44px), NOT the pre-#493 hover-hide — see PLAN/NOTES.
 - Done: New Chat is a plus icon in the folder row again and out of the Folder actions menu (partial reversal of PR #493): plus icon entry restored in icons-view.js, row button in app.js (`row.append(h, plus, moreWrap)`, same chat.new handler/title/aria as pre-removal), menu item deleted; Folder settings/Pin-Unpin/Rename/Delete stay in the ⋯ menu. Decision: plus always visible beside ⋯ (not pre-#493 hover-hide) — see PLAN/NOTES. Merged PR #503 (merge b7ff30d, pinned head d48c79f; CI test+compose-config success at pinned head).
