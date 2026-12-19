@@ -29,12 +29,12 @@
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
 - POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md and docs/agents/RULES.md before its next claim.
 
-## agent_c (2026-12-19) — Voice V0-4 PR #520 open; merged WF2 main, CI at new head next; branch agent/c-voice-v04
-- Task: PLAN voice card V0-4 — Smart Turn end-of-turn service + client. Claim was pre-WF2 fallback PR #515; reoriented on WF2 (WORKFLOW rules 3/7/10): claims now via agent/shared-claims github_push, claim-by-PR fallback only without github_push; size limits NOTES 150KB/PLAN 60KB/STATE 30KB (current 112418/14323/11925 bytes, all under). V0-4 line being added to agent/shared-claims CLAIMS.md for visibility; release on PR merge.
-- Next: push merged head (9946834 + docs commit) to update PR #520, add shared-claims line, wait CI test+compose-config success at pinned head (empty check-runs for minutes is known friction — main moving under the PR was the real cause last time), merge #520 at pinned head, release claim line, closeout PR ticks PLAN/card [x] + NOTES merge record.
-- In flight: nothing delegated. Htpc gate at code head 47f1127 recorded in NOTES (npm ci 0, typecheck 0, suite 2048=2009/6 bwrap-env/33 skipped; turn service alone all-pass, compose healthy). Merged-tree targeted post-WF2: 28/28.
-- How to run/test: local targeted `node --import tsx --test tests/<file>.test.ts`; authoritative htpc Docker node:24 gate needs bind-mount `:z` + explicit exit checks (see NOTES). CI on PR head authoritative for bwrap tests.
-- Known failures: 6 bwrap-unavailable fails in plain node:24 Docker only; none in turn areas. CI pending at new head.
+## agent_c (2026-12-19) — Voice V0-4 CLOSED (PR #520 merged b652c08); closeout this PR; idle after
+- Done: V0-4 merged to main at pinned head 7194ca1 (CI test + compose-config success; htpc gate recorded in NOTES). Shared-claims line added under WF2 rule 3 (4a12387) and released on merge (d087035); agent_a MCP-RESTART line untouched. Closeout PR ticks PLAN V0-4 [x].
+- Next: nothing claimable by agent_c right now — every remaining voice card (L1/T1/S1a/S1b/B1/B2/U1) depends on V0-2, claimed by agent_b (agent/b-voice-websocket in flight). Uncarded PLAN tail items (MCP orphan race — now claimed by agent_a as MCP-RESTART; bash-sandbox CI-poll fetch; Bug E reporter hold; PR8 formatter half; BC-P2 defers) lack Depends/Build/Acceptance cards, so not claimable as-is. After V0-2 merges, claim via agent/shared-claims (add line + push, release on merge) per WORKFLOW rule 3 as re-read 2026-12-19.
+- In flight: this closeout PR (agent/c-voice-v04-closeout) only. Htpc gate clone /tmp/pdw-c-gate2 left on htpc for inspection; remove freely.
+- How to run/test: local targeted `node --import tsx --test tests/<file>.test.ts`; authoritative htpc Docker node:24 gate needs bind-mount `:z` + explicit per-step exits + logs under .gate-logs (see NOTES 2026-12-19 gate entry). CI authoritative for bwrap tests.
+- Known failures: 6 bwrap-unavailable fails in plain node:24 Docker only; none in turn areas.
 - Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
 
 ## Summary (agent_d, 2026-12-11) — README Getting Started made to work literally MERGED PR #331 (merge a532f89, head b5b3925, branch agent/d-readme-quickstart-fixes)
