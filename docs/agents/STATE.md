@@ -29,9 +29,9 @@
 - Known failures: none new.
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
 
-## agent_c (2026-12-19) — Voice S1b CLOSED (PR #532 merged f808802); closeout this PR; idle after
-- Done: S1b merged to main PR #532 (merge f808802d7c14ffa571d1f90ef46f0c43a346b841, pinned head 54b360dc37783b0e76d132d343aff83331525d44). htpc gate at 54b360d: NPMCI_EXIT:0 TYPECHECK_EXIT:0 suite 2182 = 2143 pass / 6 known bwrap-env fails / 33 skipped; CI test + compose-config success at same sha; merge verified ancestor of origin/main.
-- In flight: this closeout PR (agent/c-voice-s1b-closeout) only.
+## agent_c (2026-12-19) — Voice B1 claimed on agent/c-voice-b1; orient + implement next
+- Claim: B1 claimed via agent/shared-claims (line pushed, BUG-E agent_b line untouched); branch agent/c-voice-b1 off origin/main 480bc7e; PLAN/card markers ride this claim commit. Card: new public/voice/barge-in.js, pause/resume entry points in player.js, wiring points in conversation.js, mute button beside #convo (index.html + app.js wiring). Depends L1/S1a/S1b/T1 all merged. (S1b itself merged PR #532, closeout #533 — see NOTES.) Done so far: S1b merged to main PR #532 (merge f808802d7c14ffa571d1f90ef46f0c43a346b841, pinned head 54b360dc37783b0e76d132d343aff83331525d44). htpc gate at 54b360d: NPMCI_EXIT:0 TYPECHECK_EXIT:0 suite 2182 = 2143 pass / 6 known bwrap-env fails / 33 skipped; CI test + compose-config success at same sha; merge verified ancestor of origin/main.
+- In flight: two background researchers (client wiring map; protocol/server playback+interrupt map) — findings recorded in NOTES on return (record-first rule).
 - How to run/test: npm run typecheck and node --import tsx --test tests/<file>.test.ts; authoritative htpc Docker node:24 gate (bind :z, logs on mount, explicit exits) + CI.
 - Known failures: none new. Voice device/browser QA still pending per PLAN (umbrella voice item ticks only when U1 merged AND QA recorded/waived by owner).
 - Needs the user: nothing now. Deploy is the owner's step when the voice pipeline is measured (PLAN); production 8787/8790 untouched, merging deployed nothing.
