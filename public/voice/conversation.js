@@ -5,7 +5,7 @@
 import { autoReadStep } from "../views/voice-view.js";
 
 export function createConversation(deps) {
-	const { appState, audioMsg, convoBtn, items, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, startListening } = deps;
+	const { appState, audioMsg, convoBtn, items, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, startListening, onBargeInReset } = deps;
  // echo tail: wait this long after playback ends before re-listening
  // thinking-strand recovery grace (re-armed while busy; no absolute thinking timeout)
  // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
@@ -122,6 +122,7 @@ function exitConversation(msg) {
 	const wasOn = appState.convoOn;
 	const phase = appState.convoPhase;
 	appState.convoGen++;
+	if (onBargeInReset) { try { onBargeInReset(); } catch { /* barge-in reset is best-effort */ } }
 	if (appState.convoAdvanceTimer !== null) clearTimeout(appState.convoAdvanceTimer);
 	appState.convoAdvanceTimer = null;
 	clearConvoThinkingGrace();

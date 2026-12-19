@@ -190,7 +190,7 @@ test("the voice-text handler clears only appState.sttPending, and startListening
 	const wiringAt = src.indexOf("const { startListening } = capture;");
 	assert.ok(wiringAt >= 0, "the capture wiring that brings startListening into scope exists");
 	assert.ok(handlerStart > wiringAt, "convoBtn handler follows the capture wiring that brings startListening into scope");
-	const captureReturnAt = captureSrc.indexOf("\nreturn { startListening, handleTurnClosed, pttPress, pttRelease };", listenStart);
+	const captureReturnAt = captureSrc.indexOf("\nreturn { startListening, handleTurnClosed, pttPress, pttRelease, startBargeTurn, discardBargeTurn, setMuted };", listenStart); // B1 flip: factory return grew the barge-in/mute entries
 	assert.ok(captureReturnAt > listenStart, "startListening is followed by the capture factory return");
 	const listenBody = captureSrc.slice(listenStart, captureReturnAt);
 	const handlerNext = src.indexOf("\n// File uploads.", handlerStart);

@@ -36,6 +36,7 @@ function makeSock(chatId: unknown = 7) {
 	const audios: Record<string, unknown>[] = [];
 	const errors: Record<string, unknown>[] = [];
 	const turnClosed: Record<string, unknown>[] = [];
+	const interrupts: Record<string, unknown>[] = [];
 	let chat: unknown = chatId;
 	const sock = createVoiceSocket({
 		getChatId: () => chat,
@@ -43,6 +44,7 @@ function makeSock(chatId: unknown = 7) {
 		onAudio: (m: Record<string, unknown>) => audios.push(m),
 		onError: (m: Record<string, unknown>) => errors.push(m),
 		onTurnClosed: (m: Record<string, unknown>) => turnClosed.push(m),
+		onInterrupt: (m: Record<string, unknown>) => interrupts.push(m),
 		url: "ws://127.0.0.1:18788/ws/voice",
 		makeWebSocket: (u: string) => {
 			ws = new FakeWs(u);
@@ -63,6 +65,7 @@ function makeSock(chatId: unknown = 7) {
 		audios,
 		errors,
 		turnClosed,
+		interrupts,
 	};
 }
 
@@ -268,4 +271,27 @@ test("voice-client-socket L1: sendFrame builds kind frames on an open socket onl
 	h.sock.beginTurn(); // advance latestTurn past turnId
 	assert.equal(h.sock.handleMessageData(JSON.stringify({ type: "turn.closed", turnId, chatId: 7 })), false, "stale close dropped");
 	assert.equal(h.turnClosed.length, 1);
+});
+
+test("voice-client-socket B1: playback.paused/resumed carry the explicit turn and chatId", () => {
+	const h = makeSock(7);
+	h.sock.sendStt("QUJD", "audio/wav"); // turn 1; socket open
+	assert.equal(h.sock.sendPlaybackPaused(11), true);
+	assert.deepEqual(h.ws.sent[h.ws.sent.length - 1], { type: "playback.paused", turnId: 11, chatId: 7 });
+	assert.equal(h.sock.sendPlaybackResumed(11), true);
+	assert.deepEqual(h.ws.sent[h.ws.sent.length - 1], { type: "playback.resumed", turnId: 11, chatId: 7 });
+	const n = h.ws.sent.length;
+	assert.equal(h.sock.sendPlaybackPaused("11" as never), false);
+	assert.equal(h.ws.sent.length, n);
+});
+
+test("voice-client-socket B1: interrupt.* for the old turn is dispatched after a newer turn began; other chat dropped", () => {
+	const h = makeSock(7);
+	h.sock.sendStt("QUJD", "audio/wav"); // turn 1
+	const t2 = h.sock.beginTurn(); // turn 2 is now latest
+	assert.equal(h.sock.handleMessageData(JSON.stringify({ type: "interrupt.confirm", turnId: 1, chatId: 7 })), true);
+	assert.deepEqual(h.interrupts, [{ type: "interrupt.confirm", turnId: 1, chatId: 7 }]);
+	assert.equal(h.sock.handleMessageData(JSON.stringify({ type: "interrupt.cancel", turnId: 1, chatId: 999 })), false);
+	assert.equal(h.interrupts.length, 1, "other-chat interrupt dropped");
+	assert.equal(h.sock.handleMessageData(JSON.stringify({ type: "turn.closed", turnId: t2, chatId: 7 })), true);
 });

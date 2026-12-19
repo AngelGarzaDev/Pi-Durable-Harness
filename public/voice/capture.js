@@ -235,6 +235,7 @@ function pttModeRead() {
 	try { return globalThis.localStorage?.getItem("pdw.ptt") === "1"; } catch { return false; }
 }
 let pttModeOn = pttModeRead();
+let muted = false; // B1 mute (app.js Mute button): frames dropped, speech-start ignored
 function refreshPttBtn() { pttBtn?.setAttribute("aria-pressed", String(pttModeOn)); }
 
 async function defaultCreateDetector(handlers, stream) {
@@ -253,6 +254,7 @@ async function defaultCreateDetector(handlers, stream) {
 		startOnLoad: false,
 		onFrameProcessed: (probs, frame) => handlers.onFrame(frame, probs),
 		onSpeechStart: () => handlers.onSpeechStart(),
+		onSpeechRealStart: () => handlers.onSpeechRealStart?.(),
 		onSpeechEnd: () => handlers.onSpeechEnd(),
 		onVADMisfire: () => handlers.onVADMisfire(),
 	});
@@ -272,6 +274,7 @@ function flushPreRoll(s) { const ring = s.ring; s.ring = []; for (const f of rin
 function sessionOnFrame(frame, probs) {
 	const s = streamSession;
 	if (!s?.alive) return;
+	if (muted) return; // B1 mute: drop frames entirely (not even ring-buffered)
 	const copy = frame.slice(); // the worklet buffer is reused by the detector
 	// The ring holds only frames not yet sent, so a pre-roll flush can never re-send
 	// audio that already went out live during hearing.
@@ -284,10 +287,11 @@ function sessionOnFrame(frame, probs) {
 function replyPlaying() {
 	return (appState.replyEl && !appState.replyEl.paused) || appState.ttsPending;
 }
-function sessionOnSpeechStart() {
+function sessionOnSpeechStart(isRealStart) {
 	const s = streamSession;
-	if (!s?.alive || s.pttHeld || pttModeOn || !appState.convoOn) return; // PTT mode: the detector never starts a turn
+	if (!s?.alive || s.pttHeld || pttModeOn || !appState.convoOn || muted) return; // PTT mode: the detector never starts a turn; B1 mute drops speech too
 	const phase = appState.convoPhase;
+	if (isRealStart && (phase === "speaking" || phase === "speak-waiting") && replyPlaying()) { deps.onBargeInSpeech?.(); return; } // B1: CONFIRMED-real speech over playback pauses it; provisional starts must not pre-empt (review F3)
 	if (phase === "speaking" || phase === "speak-waiting" || phase === "thinking" || phase === "transcribing") return;
 	if (replyPlaying()) return;
 	if (phase === "listening") {
@@ -301,6 +305,40 @@ function sessionOnSpeechStart() {
 		flushPreRoll(s);
 		refreshConvoBtn();
 	}
+}
+function sessionOnSpeechRealStart() {
+	// Vendored VAD's confirmed-real speech start (>= minSpeechMs). Only this signal
+	// may pre-empt playback: the provisional onSpeechStart also fires for short blips
+	// that end in onVADMisfire, and pausing on those would strand playback paused
+	// until the barge-in decision timeout (review F3). All other phases keep the
+	// existing provisional routing inside sessionOnSpeechStart.
+	sessionOnSpeechStart(true);
+}
+function startBargeTurn() {
+	const s = streamSession;
+	if (!s?.alive || muted || s.turnId !== null) return false;
+	if (appState.convoPhase !== "speaking" && appState.convoPhase !== "speak-waiting") return false;
+	s.turnId = beginTurn();
+	appState.convoPhase = "hearing";
+	flushPreRoll(s);
+	refreshConvoBtn();
+	return true;
+}
+function discardBargeTurn() {
+	const s = streamSession;
+	if (!s?.alive || s.turnId === null || (appState.convoPhase !== "hearing" && appState.convoPhase !== "waiting")) return false; // waiting: the barge utterance already ended (silence) inside the decision window, turnId retained (review F1)
+	s.discardTurnIds.add(s.turnId); // its later turn.closed must not force thinking (mirrors the misfire path)
+	s.turnId = null;
+	s.queue.length = 0;
+	s.ring.length = 0;
+	appState.convoPhase = "speaking";
+	refreshConvoBtn();
+	return true;
+}
+function setMuted(m) {
+	muted = !!m;
+		if (muted && streamSession) { streamSession.ring.length = 0; streamSession.queue.length = 0; }
+	return muted;
 }
 function sessionOnSpeechEnd() {
 	const s = streamSession;
@@ -345,7 +383,7 @@ function handleTurnClosed(msg) {
 	}
 }
 function pttPress() {
-	if (!pttModeOn) return false;
+	if (!pttModeOn || muted) return false; // B1 mute wins over PTT (D-B1-5, review F4)
 	const s = streamSession;
 	if (!s?.alive || !appState.convoOn || s.pttHeld) return false;
 	const phase = appState.convoPhase;
@@ -439,7 +477,7 @@ async function startStreamSession() {
 	appState.convoStarting = false;
 	if (gen !== appState.convoGen) { for (const t of stream.getTracks()) t.stop(); return false; }
 	const session = { alive: true, stream, detector: null, turnId: null, discardTurnIds: new Set(), pttHeld: false, ring: [], queue: [] };
-	const handlers = { onFrame: sessionOnFrame, onSpeechStart: sessionOnSpeechStart, onSpeechEnd: sessionOnSpeechEnd, onVADMisfire: sessionOnVADMisfire };
+	const handlers = { onFrame: sessionOnFrame, onSpeechStart: sessionOnSpeechStart, onSpeechRealStart: sessionOnSpeechRealStart, onSpeechEnd: sessionOnSpeechEnd, onVADMisfire: sessionOnVADMisfire };
 	streamSession = session; // live before the detector starts, so its first frames ring-fill
 	let detector;
 	try { detector = deps.createDetector ? await deps.createDetector(handlers, stream) : await defaultCreateDetector(handlers, stream); }
@@ -474,5 +512,5 @@ async function startListening() {
 	if (started === "fallback") { streamFailed = true; return startClipListening(); }
 	return false;
 }
-return { startListening, handleTurnClosed, pttPress, pttRelease };
+return { startListening, handleTurnClosed, pttPress, pttRelease, startBargeTurn, discardBargeTurn, setMuted };
 }
