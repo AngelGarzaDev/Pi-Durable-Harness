@@ -1,27 +1,19 @@
 // Arch F PR2-5: the system/auth/voice WS handlers (build-status, auth-status, auth-set,
-// auth-clear, audio-url, voice-status, voice-stt, voice-tts), moved verbatim from
-// handleMessage in src/server.ts. The only renames are the session receivers
+// auth-clear, audio-url, voice-status), moved verbatim from handleMessage in src/server.ts.
+// (voice-stt/voice-tts moved to the voice socket in PLAN V0-2: src/ws/voice-socket.ts.)
+// The only renames are the session receivers
 // (send->socket.send, BUILD_ID->socket.buildId, reauthed/refusal closures ->
 // socket.reauthed()/socket.refusal(), and the server-local helpers these bodies call
 // authPayload/voiceMessage/publicError->socket.*) and the ctx receivers
 // (config/models->ctx.config/ctx.models); imports from the owning modules keep their
-// identical names. voiceFailure becomes handler-local below (it was a handleMessage-inner
-// function declaration); publicError itself stays server-local until PR2-6 moves it into
+// identical names. publicError itself stays server-local until PR2-6 moves it into
 // src/ws/router.ts. This module never imports src/server.ts.
 import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "../integrations/audio-settings.js";
 import { makeVoice } from "../bootstrap.js";
 import { checkProviderKeyFormat, clearProviderKey, PROVIDER_SECRET_BY_ID, setProviderKey } from "../secrets/credentials.js";
 import { auditSecret } from "../secrets/secret-store.js";
-import { MAX_AUDIO_BYTES, VoiceError } from "../integrations/voice.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler, WsSession } from "./session.js";
-
-// Voice failures carry a message that is safe to show (VoiceError); everything else is logged and generic.
-function voiceFailure(socket: WsSession, error: unknown): undefined {
-	if (error instanceof VoiceError) sendResult(socket, false, { error: error.message });
-	else sendResult(socket, false, { error: socket.publicError(error) });
-	return undefined;
-}
 
 export const handleBuildStatus: WsHandler<"build.status"> = async (ctx, socket, msg) => {
 	socket.send({ type: "build", id: socket.buildId });
@@ -98,19 +90,4 @@ export const handleAudioUrl: WsHandler<"audio.url"> = async (ctx, socket, msg) =
 
 export const handleVoiceStatus: WsHandler<"voice.status"> = async (ctx, socket, msg) => {
 	socket.send(socket.voiceMessage());
-};
-
-export const handleVoiceStt: WsHandler<"voice.stt"> = async (ctx, socket, msg) => {
-	// Base64 grows the clip by a third, so a string longer than this cannot be under the byte limit.
-	if (typeof msg.audio !== "string" || !msg.audio) return sendResult(socket, false, { error: "No recording was sent." });
-	if (msg.audio.length > Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 4) return sendResult(socket, false, { error: "The recording is too large." });
-	const audio = Buffer.from(msg.audio, "base64");
-	const text = await ctx.voice.transcribe(audio, typeof msg.mime === "string" ? msg.mime.slice(0, 100) : "", "en").catch((error) => voiceFailure(socket, error));
-	if (text !== undefined) socket.send({ type: "voice-text", text });
-};
-
-export const handleVoiceTts: WsHandler<"voice.tts"> = async (ctx, socket, msg) => {
-	if (typeof msg.text !== "string") return sendResult(socket, false, { error: "Nothing to read." });
-	const wav = await ctx.voice.speak(msg.text).catch((error) => voiceFailure(socket, error));
-	if (wav !== undefined) socket.send({ type: "voice-audio", audio: wav.toString("base64"), mime: "audio/wav" });
 };

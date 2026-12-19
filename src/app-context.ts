@@ -104,6 +104,7 @@ export interface OpenedAppContext {
 export interface AppRuntime {
 	server: Server;
 	wss: WebSocketServer;
+	voiceWss: WebSocketServer;
 	workingTracker: WorkingTracker;
 	sharedChatWatches: SharedChatWatchRegistry<ConversationWatch["value"], WebSocket>;
 	chatSockets: Map<string, Set<WebSocket>>;

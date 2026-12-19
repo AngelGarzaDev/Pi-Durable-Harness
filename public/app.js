@@ -8,6 +8,7 @@ import { speechCacheKey } from "./views/voice-view.js";
 import { createPlayer } from "./voice/player.js";
 import { createCapture } from "./voice/capture.js";
 import { createConversation } from "./voice/conversation.js";
+import { createVoiceSocket } from "./voice/socket.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./views/push-view.js";
 import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./views/tool-view.js";
@@ -83,6 +84,7 @@ document.getElementById("updatereload").onclick = () => location.reload();
 function resetSocketState() {
 	// Runs on a dead socket (api.js onClose): supersede in-flight speech/TTS waits that will
 	// never be answered, then exit Conversation. State lives in appState (state.js).
+	try { voiceSocket?.close(); } catch {}
 	appState.ttsGen++;
 	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
 	appState.ttsTimer = null;
@@ -2140,6 +2142,7 @@ function onVoiceTextMessage(msg) {
 			refreshConvoBtn();
 			armConvoThinkingGrace(); // entering thinking arms the strand-recovery grace
 			send("followUp");
+			voiceSocket.markTiming("runStarted", undefined, msg.turnId);
 		}
 	} else {
 		setVoiceMsg("");
@@ -2229,6 +2232,16 @@ function onResultErrorLate(msg) {
 	appState.retiredTtsGen = null;
 	appState.deadSpeechChunks = null;
 	if (appState.convoOn) exitConversation();
+}
+function onVoiceErrorMessage(msg) {
+	// Voice-socket failures reuse the same result-error cascade as main-socket results
+	// (retired -> stt -> tts -> late), minus the audioSaving branch (that flag belongs to
+	// the main-socket settings save, never to a voice reply).
+	if (appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) { onResultErrorRetired(msg); return; }
+	if (appState.sttPending) { onResultErrorStt(msg); return; }
+	if (appState.ttsPending) { onResultErrorTts(msg); return; }
+	if (appState.ttsLate && !appState.ttsPending) { onResultErrorLate(msg); return; }
+	onGenericResultError(msg);
 }
 function onResultErrorAudioSaving(msg) {
 	appState.audioSaving = false;
@@ -2339,8 +2352,6 @@ const HANDLERS = {
 	"chats": onChatsMessage,
 	"chats-working": onChatsWorkingMessage,
 	"voice": onVoiceMessage,
-	"voice-text": onVoiceTextMessage,
-	"voice-audio": onVoiceAudioMessage,
 	"chat-instructions": onChatInstructionsMessage,
 	"schedules": onSchedulesMessage,
 	"folder-deleted": onFolderDeletedMessage,
@@ -2474,8 +2485,15 @@ applyFocusMode(appState.savedFocusMode, false);
 // WS voice handlers above, and the button wiring (convoBtn.onclick, speakButton) further down. Cross-module
 // calls are late-bound wrappers: every wrapper fires only from events/timers/sockets after module eval.
 let conversation;
+const voiceSocket = createVoiceSocket({
+	getChatId: () => appState.openId,
+	onText: (msg) => onVoiceTextMessage(msg),
+	onAudio: (msg) => onVoiceAudioMessage(msg),
+	onError: (msg) => onVoiceErrorMessage(msg),
+});
+voiceSocket.connect();
 const player = createPlayer({
-	appState, sendMsg,
+	appState, sendVoiceTts: (text) => voiceSocket.sendTts(text), markFirstSoundPlayed: () => voiceSocket.markTiming("firstSoundPlayed"),
 	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
 	advanceConversation: (...args) => conversation.advanceConversation(...args),
 	settleConversation: (...args) => conversation.settleConversation(...args),
@@ -2484,7 +2502,7 @@ const player = createPlayer({
 	SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES,
 });
 const capture = createCapture({
-	appState, sendMsg, convoBtn, MIC_MAX_MS,
+	appState, sendVoiceStt: (audio, mime) => voiceSocket.sendStt(audio, mime), convoBtn, MIC_MAX_MS,
 	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
 	exitConversation: (...args) => conversation.exitConversation(...args),
 	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),

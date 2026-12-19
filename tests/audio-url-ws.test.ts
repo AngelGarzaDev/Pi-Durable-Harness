@@ -37,7 +37,7 @@ let ttsFake: Fake;
 let sttFake: Fake;
 let bothFake: Fake;
 
-type App = { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[] };
+type App = { child: ChildProcess; ws: WebSocket; messages: Record<string, any>[]; voiceWs: WebSocket; voiceMessages: Record<string, any>[] };
 let app: App;
 
 async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string; ttsEmotion?: string }): Promise<App> {
@@ -71,7 +71,11 @@ async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: st
 	// Voice address changes are gated: unlock this socket first.
 	ws.send(JSON.stringify({ type: "secrets-reauth", token: TOKEN }));
 	await waitFor(messages, "secrets");
-	return { child, ws, messages };
+	const voiceWs = new WebSocket(`ws://127.0.0.1:${port}/ws/voice`, { headers: { cookie, origin: base } });
+	await new Promise<void>((resolve, reject) => { voiceWs.on("open", () => resolve()); voiceWs.on("error", reject); });
+	const voiceMessages: Record<string, any>[] = [];
+	voiceWs.on("message", (d) => voiceMessages.push(JSON.parse(String(d))));
+	return { child, ws, messages, voiceWs, voiceMessages };
 }
 
 // Waits for the next reply of the given type (buffered replies are removed as they are read).
@@ -93,7 +97,7 @@ before(async () => {
 	app = await startApp(await freePort(), {});
 });
 
-after(() => { app?.ws.close(); app?.child.kill(); ttsFake?.server.close(); sttFake?.server.close(); bothFake?.server.close(); });
+after(() => { app?.voiceWs.close(); app?.ws.close(); app?.child.kill(); ttsFake?.server.close(); sttFake?.server.close(); bothFake?.server.close(); });
 
 test("settings carry both voice addresses; both default to empty when no env address is set", async () => {
 	const s = await waitFor(app.messages, "settings");
@@ -115,22 +119,22 @@ test("saving good addresses from the GUI turns both services on and the settings
 	assert.equal(v.sttAvailable, true);
 });
 
-test("voice-tts reaches the TTS server only", async () => {
+test("voice.tts reaches the TTS server only", async () => {
 	ttsFake.seen.length = 0;
 	sttFake.seen.length = 0;
-	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
-	const a = await waitFor(app.messages, "voice-audio");
+	app.voiceWs.send(JSON.stringify({ type: "voice.tts", turnId: 1, chatId: null, text: "Hello." }));
+	const a = await waitFor(app.voiceMessages, "voice-audio");
 	assert.equal(Buffer.from(a.audio, "base64").toString(), ttsFake.wav);
 	assert.deepEqual(ttsFake.seen.map((x) => x.path), ["/v1/audio/speech"]);
 	assert.equal(sttFake.seen.length, 0);
 });
 
-test("voice-stt reaches the STT server only", async () => {
+test("voice.stt reaches the STT server only", async () => {
 	ttsFake.seen.length = 0;
 	sttFake.seen.length = 0;
 	const clip = Buffer.from("fake-webm-bytes");
-	app.ws.send(JSON.stringify({ type: "voice-stt", audio: clip.toString("base64"), mime: "audio/webm" }));
-	const r = await waitFor(app.messages, "voice-text");
+	app.voiceWs.send(JSON.stringify({ type: "voice.stt", turnId: 2, chatId: null, audio: clip.toString("base64"), mime: "audio/webm" }));
+	const r = await waitFor(app.voiceMessages, "voice-text");
 	assert.equal(r.text, sttFake.text);
 	assert.deepEqual(sttFake.seen.map((x) => x.path), ["/v1/audio/transcriptions"]);
 	assert.ok(sttFake.seen[0]!.body.includes(clip), "the clip bytes are in the upload");
@@ -151,10 +155,10 @@ test("one bad field is refused and the previously effective addresses are unchan
 	assert.equal(v.sttAvailable, true);
 	ttsFake.seen.length = 0;
 	sttFake.seen.length = 0;
-	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
-	assert.equal(Buffer.from((await waitFor(app.messages, "voice-audio")).audio, "base64").toString(), ttsFake.wav);
-	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
-	assert.equal((await waitFor(app.messages, "voice-text")).text, sttFake.text);
+	app.voiceWs.send(JSON.stringify({ type: "voice.tts", turnId: 3, chatId: null, text: "Hello." }));
+	assert.equal(Buffer.from((await waitFor(app.voiceMessages, "voice-audio")).audio, "base64").toString(), ttsFake.wav);
+	app.voiceWs.send(JSON.stringify({ type: "voice.stt", turnId: 4, chatId: null, audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(app.voiceMessages, "voice-text")).text, sttFake.text);
 	assert.deepEqual(ttsFake.seen.map((x) => x.path), ["/v1/audio/speech"], "TTS still goes to the original TTS server");
 	assert.deepEqual(sttFake.seen.map((x) => x.path), ["/v1/audio/transcriptions"], "STT still goes to the original STT server");
 });
@@ -168,10 +172,10 @@ test("clearing one address leaves the other service working with correct flags",
 	assert.equal(v.available, true);
 	assert.equal(v.ttsAvailable, false);
 	assert.equal(v.sttAvailable, true);
-	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
-	assert.equal((await waitFor(app.messages, "voice-text")).text, sttFake.text);
-	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-	assert.equal((await waitFor(app.messages, "result")).error, "Text-to-speech is not set up (the TTS voice server address is empty).");
+	app.voiceWs.send(JSON.stringify({ type: "voice.stt", turnId: 5, chatId: null, audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(app.voiceMessages, "voice-text")).text, sttFake.text);
+	app.voiceWs.send(JSON.stringify({ type: "voice.tts", turnId: 6, chatId: null, text: "Hi" }));
+	assert.equal((await waitFor(app.voiceMessages, "result")).error, "Text-to-speech is not set up (the TTS voice server address is empty).");
 });
 
 test("a legacy AUDIO_URL-only app still serves both services from the one address", async () => {
@@ -187,12 +191,13 @@ test("a legacy AUDIO_URL-only app still serves both services from the one addres
 		assert.equal(v.ttsAvailable, true);
 		assert.equal(v.sttAvailable, true);
 		bothFake.seen.length = 0;
-		legacy.ws.send(JSON.stringify({ type: "voice-tts", text: "Hello." }));
-		assert.equal(Buffer.from((await waitFor(legacy.messages, "voice-audio")).audio, "base64").toString(), bothFake.wav);
-		legacy.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
-		assert.equal((await waitFor(legacy.messages, "voice-text")).text, bothFake.text);
+		legacy.voiceWs.send(JSON.stringify({ type: "voice.tts", turnId: 1, chatId: null, text: "Hello." }));
+		assert.equal(Buffer.from((await waitFor(legacy.voiceMessages, "voice-audio")).audio, "base64").toString(), bothFake.wav);
+		legacy.voiceWs.send(JSON.stringify({ type: "voice.stt", turnId: 2, chatId: null, audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+		assert.equal((await waitFor(legacy.voiceMessages, "voice-text")).text, bothFake.text);
 		assert.deepEqual(bothFake.seen.map((x) => x.path), ["/v1/audio/speech", "/v1/audio/transcriptions"]);
 	} finally {
+		legacy.voiceWs.close();
 		legacy.ws.close();
 		legacy.child.kill();
 	}
@@ -204,6 +209,7 @@ test("an AUDIO_TTS_EMOTION env default is carried in settings until a style is s
 		const s = await waitFor(emotionApp.messages, "settings");
 		assert.equal(s.ttsEmotion, "angry");
 	} finally {
+		emotionApp.voiceWs.close();
 		emotionApp.ws.close();
 		emotionApp.child.kill();
 	}
@@ -231,10 +237,10 @@ test("an invalid emotion is refused and neither the addresses nor the saved emot
 	assert.match((await waitFor(app.messages, "result")).error, /voice style/);
 	ttsFake.seen.length = 0;
 	sttFake.seen.length = 0;
-	app.ws.send(JSON.stringify({ type: "voice-tts", text: "[happy] Hello." }));
-	assert.equal(Buffer.from((await waitFor(app.messages, "voice-audio")).audio, "base64").toString(), ttsFake.wav, "TTS still goes to the original TTS server: the bad save changed nothing");
+	app.voiceWs.send(JSON.stringify({ type: "voice.tts", turnId: 7, chatId: null, text: "[happy] Hello." }));
+	assert.equal(Buffer.from((await waitFor(app.voiceMessages, "voice-audio")).audio, "base64").toString(), ttsFake.wav, "TTS still goes to the original TTS server: the bad save changed nothing");
 	assert.deepEqual(ttsFake.seen.map((x) => x.path), ["/v1/audio/speech"]);
-	assert.equal(JSON.parse(ttsFake.seen[0]!.body.toString()).input, "[happy] Hello.", "the tag rides inside the speech text, untouched, on the existing voice-tts shape");
+	assert.equal(JSON.parse(ttsFake.seen[0]!.body.toString()).input, "[happy] Hello.", "the tag rides inside the speech text, untouched, on the canonical voice.tts shape");
 	assert.equal(sttFake.seen.length, 0);
 	// A following URL-only save echoes the still-saved tag (a saved "bogus" would resolve to "").
 	app.ws.send(JSON.stringify({ type: "audio-url", ttsUrl: ttsFake.url, sttUrl: sttFake.url }));
@@ -258,8 +264,8 @@ test("clearing both addresses turns voice off with the per-service errors", asyn
 	assert.equal(v.available, false);
 	assert.equal(v.ttsAvailable, false);
 	assert.equal(v.sttAvailable, false);
-	app.ws.send(JSON.stringify({ type: "voice-tts", text: "Hi" }));
-	assert.equal((await waitFor(app.messages, "result")).error, "Text-to-speech is not set up (the TTS voice server address is empty).");
-	app.ws.send(JSON.stringify({ type: "voice-stt", audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
-	assert.equal((await waitFor(app.messages, "result")).error, "Speech-to-text is not set up (the STT voice server address is empty).");
+	app.voiceWs.send(JSON.stringify({ type: "voice.tts", turnId: 8, chatId: null, text: "Hi" }));
+	assert.equal((await waitFor(app.voiceMessages, "result")).error, "Text-to-speech is not set up (the TTS voice server address is empty).");
+	app.voiceWs.send(JSON.stringify({ type: "voice.stt", turnId: 9, chatId: null, audio: Buffer.from("fake-webm-bytes").toString("base64"), mime: "audio/webm" }));
+	assert.equal((await waitFor(app.voiceMessages, "result")).error, "Speech-to-text is not set up (the STT voice server address is empty).");
 });

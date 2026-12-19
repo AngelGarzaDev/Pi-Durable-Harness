@@ -5,7 +5,7 @@
 import { encodeWav, vadStep, VAD_POLL_MS } from "../views/voice-view.js";
 
 export function createCapture(deps) {
-	const { appState, sendMsg, setVoiceMsg, exitConversation, refreshConvoBtn, clearConvoThinkingGrace, stopSpeech, retirePendingSpeech, convoBtn, MIC_MAX_MS } = deps;
+	const { appState, sendVoiceStt, setVoiceMsg, exitConversation, refreshConvoBtn, clearConvoThinkingGrace, stopSpeech, retirePendingSpeech, convoBtn, MIC_MAX_MS } = deps;
 
 function bytesToBase64(bytes) {
 	let s = "";
@@ -175,7 +175,7 @@ async function startListening() {
 				audio = await clipToWavBase64(blob); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
 			}
 			if (gen !== appState.convoGen) { appState.sttPending = false; return; }
-			sendMsg({ type: "voice.stt", audio, mime: "audio/wav" });
+			sendVoiceStt(audio, "audio/wav");
 		} catch {
 			appState.sttPending = false;
 			setVoiceMsg("This recording could not be decoded in this browser.");
