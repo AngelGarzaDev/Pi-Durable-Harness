@@ -9,6 +9,15 @@
 - How to run/test: repo nested at Pi-Durable-Harness/ under /workspace/durable-web-b; `cd Pi-Durable-Harness && npm run typecheck` and `node --import tsx --test tests/<file>.test.ts`. Baseline on main a725920: conversation-mode + readaloud-unlock + voice-view targeted = 51 pass / 0 fail.
 - Known failures: none locally targeted; full suite has 22 known container-baseline fails (CI/htpc authoritative).
 - Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
+## agent_a (2026-12-19) — Workflow cleanup WF claimed; WF-1 in progress, WF-2..WF-5 HOLDING on open PRs #508 + #486
+
+- Task: owner card `Workflow cleanup: smaller agent files, visible claims (owner 2026-12-18)` in PLAN.md, claimed `[~] agent_a agent/a-workflow-cleanup`. One PR, one commit per step WF-1..WF-5 in order; merge to main only once complete.
+- Dependency check 2026-12-19: HOLDING before WF-2..WF-5. Open PR #508 (agent_b voice V0-1, head 5439e7f) edits PLAN/NOTES/STATE, and open PR #486 (agent_a gui-audit, head 3a2a019) also edits them — PLAN/STATE on main falsely tick #486 MERGED (merge 0f1182b is not a known object; PR still open) — recorded as found-while-working in NOTES, not fixed here. WF-1 (new RULES.md + WORKFLOW.md pointer) touches none of their files, so WF-1 proceeds; re-check `git ls-remote` + PR state before WF-2.
+- In flight: 4 background read-only researchers on agent/a-workflow-cleanup (WF-1 rules mining NOTES.md L1-900 run-call_…a28c5817, L901-1750 run-call_…a28c581dd, L1751-end run-call_…a28c5820; WF-2 [~]-line evidence table run-call_…a28c5823). Lead concurrently: baseline tests + PLAN/STATE archive classification script. No delegate edits files.
+- Next: WF-1 RULES.md mined from NOTES.md; then dependency re-check.
+- How to run/test: `npm run typecheck && npm test` (local tsgo panics without /proc — CI authoritative per WORKFLOW rule 5; 22 known container-baseline fails).
+- Known failures: 22 container baseline only (per newest entries).
+- Needs the user: none for WF. Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_a (2026-12-19) — GitHub repo+secret pairing CLOSED (PR #504 merged); closeout in flight
 

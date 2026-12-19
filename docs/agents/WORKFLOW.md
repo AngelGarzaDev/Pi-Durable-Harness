@@ -1,5 +1,7 @@
 # Workflow for several agents on one repo
 
+Standing rules: docs/agents/RULES.md — read it before starting.
+
 Agents: each agent works in its own checkout (for example `agent_a` in `/workspace/durable-web-a`; the historical `/var/home/angel/Pi/durable-web` checkout path is superseded by the per-agent checkouts).
 Other agents must name themselves in commits and PLAN claims (see below).
 
