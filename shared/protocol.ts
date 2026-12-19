@@ -20,7 +20,7 @@ export type ScheduleTiming =
 export type RequestMeta = { requestId?: string };
 
 export type ClientMessage =
-	| { type: "chat.submit"; content: string; whenBusy?: "steer" | "followUp" } & RequestMeta
+	| { type: "chat.submit"; content: string; spoken?: true; whenBusy?: "steer" | "followUp" } & RequestMeta
 	// Delete one queued steer/follow-up (its pi.inbox submission id, as sent in the view's `queued` list).
 	| { type: "chat.queued-delete"; id: number } & RequestMeta
 	// Steer one queued message now: withdraw it and resubmit its full server-side text as a steer (Card 3C).

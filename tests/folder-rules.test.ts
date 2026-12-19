@@ -11,6 +11,7 @@ import { WebSocket } from "ws";
 import { AGENTS_HEADER, combineInstructions, stripLegacyBlock, type AgentsRead } from "../src/folders/agents-md.js";
 import { FolderRules, loadLegacyRules, type LegacyRules } from "../src/folders/folder-rules.js";
 import { KEEP_GOING_PROMPT } from "../src/agent/keep-going.ts";
+import { SPOKEN_RULE } from "../src/voice/spoken-rule.ts";
 import { freePort } from "./helpers/free-port.ts";
 
 // ---- unit ----
@@ -247,7 +248,8 @@ test("saving the rules writes AGENTS.md in the folder and the model sees it on t
 	assert.equal(writes.at(-1)?.text, "Use tabs.\n");
 	const next = await ask({ type: "new", folder: "savedrules" }, "open");
 	assert.match(next.modelInstructions, FOLDER_RULES_TAIL("Use tabs."));
-	assert.ok(next.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+	assert.ok(next.modelInstructions.includes(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+	assert.ok(next.modelInstructions.endsWith(SPOKEN_RULE), "the unconditional spoken rule ends the instructions (V0-3)");
 	assert.equal(next.instructions, "");
 });
 
@@ -266,7 +268,8 @@ test("the rules dialog refuses a folder no chat uses (no AGENTS.md is read for i
 test("old workspace text is moved into AGENTS.md the first time the folder is used", async () => {
 	const opened = await ask({ type: "new", folder: "legacy" }, "open");
 	assert.match(opened.modelInstructions, FOLDER_RULES_TAIL("Use pnpm."));
-	assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+	assert.ok(opened.modelInstructions.includes(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+	assert.ok(opened.modelInstructions.endsWith(SPOKEN_RULE), "the unconditional spoken rule ends the instructions (V0-3)");
 	assert.equal(folderFiles.get("legacy"), "Use pnpm.");
 	assert.equal(writes.at(-1)?.path, "/workspace/legacy/AGENTS.md");
 	const saved = JSON.parse(readFileSync(join(dataDir, "data", "workspace-instructions.json"), "utf8"));

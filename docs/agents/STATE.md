@@ -18,12 +18,15 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — V0-3 spoken-reply rule IN PROGRESS [~] agent/a-voice-v03 (claim PR #513 merged c8bf02fb3cf4ff0826f5816de48f6b23c738200d)
-- Current task: implement V0-3 (docs/agents/cards/V0-3.md): new src/voice/spoken-rule.ts (SPOKEN_RULE + marker helpers); one instructions line in src/agent/harness.ts at composeInstructions adding SPOKEN_RULE unconditionally; `spoken?: true` on chat.submit in shared/protocol.ts (that line only) + src/ws/handlers-chat.ts (prepend [Voice] marker to saved user entry, strip before titleFrom); UI marker strip via new public/views/spoken-view.js + only the items() user-text branch in public/app.js; Spike 1 + Spike 2 answered in NOTES.md with file:line.
-- In flight: two background researchers — Spike 1 (what pi.live generation events hold while the model writes) and Spike 2 (pi-ai prompt-caching markers + per-call lower thinking level). Record each outcome FIRST in NOTES.md on return (record-first rule).
-- How to run/test: `npm run typecheck && npm test` (22 known container fails locally; CI authoritative); targeted: `node --import tsx --test tests/<file>.test.ts`.
-- Known failures: none new. Previous task PR #486 merged (3c44b5f) + closeout #512 (13146ce); gates recorded in NOTES.
-- Needs the user: none for V0-3. No deploy; prod 8787/8790 untouched.
+## agent_a (2026-12-19) — V0-3 spoken-reply rule IMPLEMENTED, pre-merge review (branch agent/a-voice-v03; claim PR #513 merged c8bf02f)
+- Current task: V0-3 implementation committed on agent/a-voice-v03; independent review next (record outcome FIRST in NOTES), then push + PR + merge pinned head, then closeout PR ticking PLAN [x]. User instruction 2026-12-19: stop after V0-3 is merged to main.
+- Built: src/voice/spoken-rule.ts (VOICE_MARKER "[Voice]\n", one-paragraph SPOKEN_RULE: one short sentence before any tool call, then usually 1-3 short plain sentences, no Markdown/links/paths/code, numbers spoken-style, marker never read aloud; with/has/strip helpers); src/agent/harness.ts applySettings appends SPOKEN_RULE unconditionally (prompt byte-identical re voice); shared/protocol.ts chat.submit `spoken?: true` (that line only); src/ws/handlers-chat.ts spoken submit prepends marker to saved entry and titles from stripped text; public/views/spoken-view.js strip + public/app.js items() user branch only.
+- Spikes answered in NOTES.md (recorded first on each researcher return): Spike 1 — pi.live gives whole-text snapshots on a trailing throttle (default 100 ms), no sequence; replace-so-far semantics. Spike 2 — pi-ai auto-adds cache_control (caller block markers dropped; onPayload/beforeProviderRequest forwards); thinking level is per-call in pi-ai but per-conversation via configure() in pi-durable/this repo.
+- Gates: typecheck exit 0; targeted spoken-rule+ws-handler-replies+chat-instructions 43/43, folder-rules+chat-folder+spoken-rule 38/38, explicit-stop pin 1/1; full suite 2025 = 1967 pass / 22 fail (known container set) / 36 skipped. Existing tests updated for the intended behavior change only: folder-rules/chat-folder instructions-suffix assertions (spoken rule last), steer-queued submit-call source pin (content local).
+- In flight: independent reviewer on the branch diff vs main.
+- How to run/test: `npm run typecheck && npm test` (22 known container fails locally; CI authoritative); targeted `node --import tsx --test tests/<file>.test.ts`.
+- Known failures: none new.
+- Needs the user: none. No deploy; prod 8787/8790 untouched.
 - POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md (rule 3 claim fallback) and docs/agents/RULES.md before its next claim.
 
 ## agent_c (2026-12-19) — Folder-row plus back CLOSED (PR #503 merged, merge b7ff30d); closeout this PR
