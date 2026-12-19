@@ -17,6 +17,7 @@
 import { tokenMatches } from "../http/auth.js";
 import { checkFolderName } from "../folders/chat-folder.js";
 import { GITHUB_TOKEN_SECRET } from "../git/git-push.js";
+import { isGrantableSecret, isPairSecretName, loadGithubRepos, normalizeRepo, saveGithubRepos, testGithubRepo, withPairing, withoutPairing } from "../git/github-repos.js";
 import { readMcpConfig } from "../integrations/mcp-config.js";
 import { loadGrants, saveGrants, withGrant } from "../secrets/secret-grants.js";
 import { auditSecret, checkSecret, PROVIDER_SECRET_NAMES } from "../secrets/secret-store.js";
@@ -87,11 +88,12 @@ export const handleSecretsSet: WsHandler<"secrets.set"> = (ctx, socket, msg) => 
 export const handleSecretsRemove: WsHandler<"secrets.remove"> = (ctx, socket, msg) => handleSecretsSetRemove(ctx, socket, msg);
 
 export const handleSecretGrant: WsHandler<"secrets.grant"> = async (ctx, socket, msg) => {
-	// Per-folder access to a secret. Needs the same re-authentication as changing secrets; GitHub token only for now.
+	// Per-folder access to a secret. Needs the same re-authentication as changing secrets; the legacy GitHub token or a paired repo key only (PLAN GP3).
 	const name = typeof msg.name === "string" ? msg.name : "";
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	const on = msg.on === true;
-	if (name !== GITHUB_TOKEN_SECRET) return sendResult(socket, false, { error: `Only ${GITHUB_TOKEN_SECRET} can be granted to a folder.` });
+	// Revoking (on=false) stays allowed for any name: unpairing must not strand an existing grant.
+	if (on && !isGrantableSecret(name, loadGithubRepos(ctx.config.dataDir))) return sendResult(socket, false, { error: `Only ${GITHUB_TOKEN_SECRET} and paired GitHub keys can be granted to a folder.` });
 	if (on && !ctx.secretStore.list().some((x) => x.name === name)) return sendResult(socket, false, { error: `Save ${name} in Secrets before granting it to a folder.` });
 	if (!socket.reauthed()) {
 		auditSecretBestEffort(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "refused", detail: "not re-authenticated" });
@@ -107,6 +109,37 @@ export const handleSecretGrant: WsHandler<"secrets.grant"> = async (ctx, socket,
 	auditSecretBestEffort(ctx.config.dataDir, { action: on ? "grant" : "revoke", name, outcome: "ok", detail: `folder ${folder}` });
 	socket.send(socket.secretsReply());
 	socket.send(await socket.chatList());
+};
+
+// Settings > Git repos pairing (PLAN GP3): pairings hold secret NAMES only; the token value stays in the
+// secret store and is granted per folder through secrets.grant above. Pair/unpair need the app token
+// again, like every other secret-adjacent change; both answer with the settings payload so the browser
+// list re-renders from the same truth every other settings change uses.
+export const handleGithubPair: WsHandler<"settings.github-pair"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) return socket.send(socket.refusal("pair a GitHub repo with a key"));
+	const normalized = normalizeRepo(msg.repo);
+	if (!normalized) return sendResult(socket, false, { error: `Repo "${String(msg.repo ?? "")}" is not an owner/repo name or a https://github.com/owner/repo address.` });
+	const secret = typeof msg.secret === "string" ? msg.secret : "";
+	if (!isPairSecretName(secret)) return sendResult(socket, false, { error: "That secret name cannot hold a GitHub key (provider key names are not allowed)." });
+	if (!ctx.secretStore.list().some((x) => x.name === secret)) return sendResult(socket, false, { error: `Save ${secret} in Secrets first, then pair it.` });
+	saveGithubRepos(ctx.config.dataDir, withPairing(loadGithubRepos(ctx.config.dataDir), normalized.key, secret));
+	socket.send(socket.settingsPayload());
+};
+
+export const handleGithubUnpair: WsHandler<"settings.github-unpair"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) return socket.send(socket.refusal("unpair a GitHub repo"));
+	const normalized = normalizeRepo(msg.repo);
+	if (!normalized) return sendResult(socket, false, { error: `Repo "${String(msg.repo ?? "")}" is not an owner/repo name or a https://github.com/owner/repo address.` });
+	saveGithubRepos(ctx.config.dataDir, withoutPairing(loadGithubRepos(ctx.config.dataDir), normalized.key));
+	socket.send(socket.settingsPayload());
+};
+
+// Ephemeral pairing-form test (PLAN GP3, MCP-test pattern): exactly one github-test reply on every path
+// after the reauth gate; the candidate token is never stored, logged, or echoed (see testGithubRepo).
+export const handleGithubTest: WsHandler<"github.test"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) return socket.send(socket.refusal("test a GitHub repo connection"));
+	const result = await testGithubRepo({ repo: msg.repo, token: msg.token });
+	socket.send(result.ok ? { type: "github-test", repo: result.repo, ok: true } : { type: "github-test", repo: typeof msg.repo === "string" ? msg.repo : "", ok: false, error: result.error });
 };
 
 export const handlePortalStatus: WsHandler<"portal.status"> = async (ctx, socket, msg) => {

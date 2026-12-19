@@ -14,6 +14,7 @@ import {
 	normalizeRepo,
 	resolveGithubTarget,
 	saveGithubRepos,
+	testGithubRepo,
 	withPairing,
 	withoutPairing,
 } from "../src/git/github-repos.ts";
@@ -136,4 +137,47 @@ test("grantable secrets are the legacy token plus paired names only", () => {
 	assert.equal(isGrantableSecret("github_token_repo", repos), true);
 	assert.equal(isGrantableSecret("some_other_secret", repos), false);
 	assert.deepEqual(grantableSecretNames(repos), ["github_repo_token", "github_token_repo"]);
+});
+
+test("testGithubRepo: 200 answers ok and sends the candidate token only as the Bearer header", async () => {
+	const seen: { url?: string; init?: RequestInit } = {};
+	const fetchImpl = (async (url: unknown, init?: RequestInit) => {
+		seen.url = String(url);
+		seen.init = init;
+		return new Response("{}", { status: 200 });
+	}) as typeof fetch;
+	const result = await testGithubRepo({ repo: "Owner/Repo", token: "tok_test_123", fetchImpl });
+	assert.deepEqual(result, { ok: true, repo: "owner/repo" });
+	assert.equal(seen.url, "https://api.github.com/repos/Owner/Repo");
+	assert.equal((seen.init?.headers as Record<string, string>).authorization, "Bearer tok_test_123");
+});
+
+test("testGithubRepo: a non-200 answer names the status and never the token", async () => {
+	const fetchImpl = (async () => new Response("{}", { status: 404 })) as typeof fetch;
+	const result = await testGithubRepo({ repo: "owner/repo", token: "tok_test_123", fetchImpl });
+	assert.equal(result.ok, false);
+	if (!result.ok) {
+		assert.match(result.error, /GitHub answered 404/);
+		assert.equal(result.error.includes("tok_test_123"), false);
+	}
+});
+
+test("testGithubRepo: bad repo and empty token never reach fetch; network errors redact the token", async () => {
+	let calls = 0;
+	const fetchImpl = (async () => {
+		calls++;
+		return new Response("{}", { status: 200 });
+	}) as typeof fetch;
+	const badRepo = await testGithubRepo({ repo: "https://gitlab.com/o/r", token: "tok_test_123", fetchImpl });
+	assert.equal(badRepo.ok, false);
+	if (!badRepo.ok) assert.match(badRepo.error, /not an owner\/repo name/);
+	const noToken = await testGithubRepo({ repo: "owner/repo", token: "", fetchImpl });
+	assert.deepEqual(noToken, { ok: false, error: "Enter a token to test." });
+	assert.equal(calls, 0);
+	const boom = (async () => {
+		throw new Error("dial failed for tok_test_123");
+	}) as typeof fetch;
+	const net = await testGithubRepo({ repo: "owner/repo", token: "tok_test_123", fetchImpl: boom });
+	assert.equal(net.ok, false);
+	if (!net.ok) assert.equal(net.error.includes("tok_test_123"), false, "candidate token is redacted from errors");
 });

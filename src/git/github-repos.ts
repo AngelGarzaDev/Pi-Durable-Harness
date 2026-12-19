@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
 import { PROVIDER_SECRET_NAMES, SECRET_NAME_RE } from "../secrets/secret-store.js";
 import { GITHUB_TOKEN_SECRET, noTokenMessage } from "./git-push.js";
+import { GithubClient } from "./github-client.js";
 import { parseGithubRepo } from "./github-read.js";
 import { noGrantMessage } from "../secrets/secret-grants.js";
 
@@ -167,4 +168,25 @@ export function resolveGithubAccess(input: {
 	const token = input.readSecret(target.secretName);
 	if (!token) return { ok: false, error: noTokenMessage(target.secretName) };
 	return { ok: true, target, token };
+}
+
+export type GithubTestResult = { ok: true; repo: string } | { ok: false; error: string };
+
+// Ephemeral connection test for the Settings pairing form (PLAN GP3, MCP-test pattern): the candidate
+// token is used for this one GET and never stored, logged, or echoed — errors are status-only, and a
+// caught network message is redacted of the token before it can travel anywhere.
+export async function testGithubRepo(input: { repo: unknown; token: unknown; fetchImpl?: typeof fetch }): Promise<GithubTestResult> {
+	const normalized = normalizeRepo(input.repo);
+	if (!normalized) return { ok: false, error: `Repo "${String(input.repo ?? "")}" is not an owner/repo name or a https://github.com/owner/repo address.` };
+	const token = typeof input.token === "string" ? input.token : "";
+	if (!token) return { ok: false, error: "Enter a token to test." };
+	try {
+		const client = new GithubClient({ getToken: () => token, ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}) });
+		const res = await client.request(`/repos/${normalized.owner}/${normalized.repo}`);
+		if (!res.ok) return { ok: false, error: `GitHub answered ${res.status}. Check the repo and that the token can access it.` };
+		return { ok: true, repo: normalized.key };
+	} catch (error) {
+		const raw = error instanceof Error ? error.message : String(error);
+		return { ok: false, error: raw.split(token).join("[redacted]").slice(0, 500) };
+	}
 }
