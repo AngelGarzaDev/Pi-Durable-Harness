@@ -16,7 +16,8 @@
 - Dependency re-check 2026-12-19: #508 MERGED (b8f6fa4). Still open: #509 (agent_b V0-1 closeout, docs-only) and #486 (agent_a's own abandoned gui-audit PR, still open, falsely ticked MERGED on main — 0f1182b not a known object). Decision: WF proceeds step-by-step with rebase-before-each-step (WF-2 touched only Arch/Consistency lines neither PR touches); WF-3 re-checks PRs first and rebases. #486 itself is NOT merged/closed by WF — needs the user (PLAN found item).
 - In flight: none. Delegates done: 3 WF-1 researchers (middle range unanswered turn_limit, lead covered L901-1750 directly) + 1 WF-2 evidence researcher; all outcomes recorded first in NOTES.md.
 - WF-3 DONE in this commit: PLAN 684636->31743 bytes, STATE 260755->11157, NOTES 877097->109304 at split moment (archives under docs/agents/archive/); line-set check missing=0 for all three. Deviation: Dec15-16 NOTES entries also archived (to NOTES-2026-12a.md) because Dec15+ alone was ~308KB vs the card's <150KB target — see NOTES WF-3 entry.
-- Next: WF-4 card files (voice + WF cards), WF-5 agent/claims test, independent review of full branch diff, PR + merge (only when complete).
+- WF-4 DONE in this commit: voice cards V0-2..U1 + WF card in docs/agents/cards/ (PLAN 11744 bytes).
+- Next: WF-5 agent/claims test (create agent/claims from main, one empty commit via github_push; if refused record + fallback), then independent review of full branch diff, gates, PR + merge (only when complete).
 - How to run/test: `npm run typecheck && npm test` (local tsgo panics without /proc — CI authoritative per WORKFLOW rule 5; 22 known container-baseline fails).
 - Known failures: 22 container baseline only (per newest entries).
 - Needs the user: none for WF. Production 8787/8790 untouched; merging deploys nothing.
