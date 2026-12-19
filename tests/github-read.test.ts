@@ -124,3 +124,19 @@ test("paired repo without a grant for its secret is refused by name", async () =
 	assert.match(r.output, /no access to acme_secret_token/);
 	assert.deepEqual(calls, []);
 });
+
+test("GP5 reviewer: legacy error order \u2014 missing token beats a bad remote with no repo given", async () => {
+	const calls: string[] = [];
+	const o = opts({
+		getToken: () => "",
+		getRemoteUrl: () => "not a repo",
+		fetchImpl: (async (url: string | URL | Request) => {
+			calls.push(String(url));
+			return new Response("[]", { status: 200 });
+		}) as typeof fetch,
+	});
+	const r = await githubRead(o, "7", "issues");
+	assert.equal(r.isError, true);
+	assert.match(r.output, /No GitHub token is set\. Add it in Secrets as github_repo_token\./);
+	assert.deepEqual(calls, []);
+});

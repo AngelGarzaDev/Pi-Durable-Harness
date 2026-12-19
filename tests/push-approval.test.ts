@@ -38,7 +38,7 @@ async function waitFor<T>(read: () => T | undefined, ms = 15000): Promise<T> {
 // Runs one github_push call with the given decision and returns what happened. The helper does not decide whether a card
 // should show: it waits until either a card or the model's final "Done." appears, and each test asserts which one.
 // allowedIds records every conversation id the allowed callback received.
-async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }, directory?: string, folderName = "", remoteAllowed: (conversationId: string, host: string) => boolean = () => true, omitRemoteAllowed = false, beforeSignal?: () => void) {
+async function run(decision: "approve" | "reject", granted = true, allowed: (conversationId: string) => boolean = () => false, branch = "main", remote?: { host: string; path?: string }, directory?: string, folderName = "", remoteAllowed: (conversationId: string, host: string) => boolean = () => true, omitRemoteAllowed = false, beforeSignal?: () => void, extraArgs: Record<string, unknown> = {}) {
 	const root = mkdtempSync(join(tmpdir(), "pdw-push-"));
 	const origin = join(root, "origin.git");
 	execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -94,7 +94,7 @@ async function run(decision: "approve" | "reject", granted = true, allowed: (con
 		const model = faux.getModel();
 		const chat = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
 		faux.setResponses([
-			fauxAssistantMessage([fauxToolCall(GITHUB_PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}), ...(directory ? { directory } : {}), ...(remote ? { host: remote.host, ...(remote.path ? { remotePath: remote.path } : {}) } : {}) }, { id: "p1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxToolCall(GITHUB_PUSH_TOOL, { reason: "Save my notes", ...(branch !== "main" ? { branch } : {}), ...(directory ? { directory } : {}), ...(remote ? { host: remote.host, ...(remote.path ? { remotePath: remote.path } : {}) } : {}), ...extraArgs }, { id: "p1" })], { stopReason: "toolUse" }),
 			fauxAssistantMessage("Done."),
 		]);
 		const watch = await chat.watch(BACKGROUND_CONTEXT);
@@ -282,4 +282,11 @@ test("push: disabling the host while the card is up discards the proposal on wak
 	const proposalsDir = join(r.dataDir, "proposals");
 	const leftovers = existsSync(proposalsDir) ? readdirSync(proposalsDir) : [];
 	assert.deepEqual(leftovers, [], "the orphaned proposal was discarded on the blocked wake");
+});
+
+test("GP5 reviewer: a non-string repo is refused as malformed before proposing", async () => {
+	const r = await run("approve", true, undefined, "main", undefined, undefined, "", undefined, false, undefined, { repo: 123 });
+	assert.equal(r.card, undefined, "no approval card");
+	assert.match(r.entries, /not an owner\/repo name or a https:\/\/github\.com\/owner\/repo address/);
+	assert.equal(r.entries.includes("Pushed"), false, "nothing was pushed");
 });

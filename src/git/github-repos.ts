@@ -161,7 +161,12 @@ export function resolveGithubAccess(input: {
 	}
 	const target = resolveGithubTarget({ requestedRepo: input.requestedRepo as string | undefined, remoteUrl: input.remoteUrl, repos: input.repos });
 	if (!target.ok) {
-		if (input.requestedRepo === undefined && !input.granted(GITHUB_TOKEN_SECRET)) return { ok: false, error: noGrantMessage(GITHUB_TOKEN_SECRET) };
+		if (input.requestedRepo === undefined) {
+			// Legacy order on the no-repo path was grant -> token -> remote, so a granted folder with no
+			// legacy token still hears about the missing token before the unusable remote.
+			if (!input.granted(GITHUB_TOKEN_SECRET)) return { ok: false, error: noGrantMessage(GITHUB_TOKEN_SECRET) };
+			if (!input.readSecret(GITHUB_TOKEN_SECRET)) return { ok: false, error: noTokenMessage(GITHUB_TOKEN_SECRET) };
+		}
 		return { ok: false, error: target.error };
 	}
 	if (!input.granted(target.secretName)) return { ok: false, error: noGrantMessage(target.secretName) };

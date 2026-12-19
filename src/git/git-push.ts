@@ -167,7 +167,9 @@ export class GitPushService {
 				directory: dir,
 				remoteTip,
 				remoteUrl,
-				...(target.repo.key ? { repoKey: target.repo.key } : {}),
+				// Pin the repo key only for an explicit repo or a paired (non-legacy) secret: an unpaired legacy
+				// proposal must take pushInner's legacy branch, not the explicit branch that demands a pairing.
+				...(target.repo.key && (target.explicit || target.secretName !== GITHUB_TOKEN_SECRET) ? { repoKey: target.repo.key } : {}),
 				secretName: target.secretName,
 				...(source ? { source } : {}),
 				commitCount: count,

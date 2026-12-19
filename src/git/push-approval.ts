@@ -81,6 +81,7 @@ export function githubPushExtension(service: GitPushService, granted: (conversat
 			// wake replay, where args return with the approval). An explicit repo needs a pairing; without one the
 			// refusal is returned here. No repo + an unusable default remote falls through so the service keeps
 			// naming that problem exactly as before.
+			if (args.repo !== undefined && typeof args.repo !== "string") return text(`Repo "${String(args.repo)}" is not an owner/repo name or a https://github.com/owner/repo address.`, true);
 			const target = service.targetFor(typeof args.repo === "string" ? args.repo : undefined);
 			if (!target.ok) {
 				if (args.repo !== undefined) return text(target.error, true);

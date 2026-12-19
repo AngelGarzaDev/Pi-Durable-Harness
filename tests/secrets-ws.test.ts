@@ -222,3 +222,11 @@ test("GP3: github.test rejects a bad repo without network or echoing the candida
 	assert.match(reply.error, /not an owner\/repo name/);
 	assert.equal(JSON.stringify(reply).includes("tok_test_value_never_leak"), false);
 });
+
+test("GP5 reviewer: pair and unpair are audited by name only", () => {
+	const log = readFileSync(join(dataDir, "secrets-audit.log"), "utf8");
+	assert.ok(log.split("\n").some((l) => l.includes('"action":"pair"') && l.includes('"outcome":"ok"') && l.includes("acme_token")));
+	assert.ok(log.split("\n").some((l) => l.includes('"action":"unpair"') && l.includes('"outcome":"ok"')));
+	assert.equal(log.includes("ghp_acme_test_value"), false);
+	assert.equal(log.includes("tok_test_value_never_leak"), false);
+});

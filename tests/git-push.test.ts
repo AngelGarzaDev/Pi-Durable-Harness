@@ -73,6 +73,20 @@ test("first push: origin is empty, the proposal lists every file, the push creat
 	assert.deepEqual(readdirSync(join(s.dataDir, "pushes")), []);
 });
 
+test("GP5 reviewer: a legacy local-origin proposal pins no repoKey, only the legacy secret", async () => {
+	const s = setup();
+	const tip = commit(s.work, "a.txt", "one", "first");
+	const svc = service(s.dataDir, s.origin, bundleFetch(s.work));
+	const proposed = await svc.propose(ID, "main");
+	assert.equal(proposed.ok, true);
+	if (!proposed.ok) return;
+	assert.equal(proposed.proposal.repoKey, undefined);
+	assert.equal(proposed.proposal.secretName, "github_repo_token");
+	const pushed = await svc.push(ID);
+	assert.equal(pushed.ok, true);
+	assert.equal(git(s.origin, ["rev-parse", "main"]), tip);
+});
+
 test("second push: fast-forward moves origin main, and the list shows only the new commit", async () => {
 	const s = setup();
 	commit(s.work, "a.txt", "one", "first");

@@ -4,8 +4,9 @@
 
 - Task: user verbatim "Next we need to rethink github repo and secrets. They will need to be paired as I am planning on accessing more than one repo at a time, each with its own key." PLAN GP1-GP5 claimed on agent/a-github-repo-secrets (branched from origin/main 727671f).
 - Model today (mapped): one global Git remote (settings gitRemoteUrl) + one token secret github_repo_token + per-folder grant for that single name; github tools have no repo param. Design in PLAN GP item: pairings store dataDir/github-repos.json Record<lowercase owner/repo, secretName>; explicit repo requires pairing (fail closed), no repo -> pairing for default remote else legacy pair; grant checked for resolved secret name.
-- Next: GP1 src/git/github-repos.ts store+resolver+tests. Then GP2 tool/push wiring, GP3 grants+WS pair/unpair/test, GP4 Settings UI, GP5 gates+reviewer+PR.
-- In flight: none (direct reads so far; independent reviewer before merge).
+- Done: GP1-GP4 committed (090ce38, 3419d2f, de0d7de, f76921c, GP4-fix 48ecf76). Independent reviewer: CHANGES REQUESTED (HIGH: legacy repoKey pin broke legacy pushes; LOWs: legacy error order, non-string repo, pre-reauth grant probing, unaudited pair/unpair/test) \u2014 verdict + findings recorded in NOTES.md, all confirmed findings fixed (pin only explicit-or-nonlegacy, legacy grant->token->remote order restored, non-string repo guard, reauth-first grants, pair/unpair/test audited by name) with regression tests (github-read order, git-push legacy pin, push-approval non-string repo, secrets-ws audit-by-name). Gates: typecheck 0; targeted GP3 181/181, GP4 95/95, GP5 17 files 256/256; full local 1990 = 1932 pass / 22 known container fails / 36 skip (CI authoritative).
+- Next: PR for this branch -> CI check-runs both success -> merge at pinned head sha; then closeout PR (PLAN tick + STATE closed + NOTES).
+- In flight: this PR (agent/a-github-repo-secrets) only.
 - How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts; full npm test vs 22 known container fails (CI authoritative).
 - Known failures: 22 container baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
