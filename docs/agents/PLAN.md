@@ -47,7 +47,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 - [ ] (found while working) htpc gate launch via setsid + background died with the ssh session (empty logs, dead pid, ~5 min lost polling); a detached named docker container (docker run -d --rm --name <slug>-run) survives session close and is the reliable gate-launch pattern (agent_c, 2026-12-19)
 - [x] B1 barge-in in the browser — Depends: L1, S1a, S1b, T1 — MERGED PR #536 merge a878d115b683bc9bca4b0c60be37e8dc130f5dd2 — cards/B1.md
 
-- [ ] B2 barge-in on the server — Depends: L1, S1a, S1b, T1 — cards/B2.md
+- [~] agent_c agent/c-voice-b2 B2 barge-in on the server — Depends: L1, S1a, S1b, T1 — cards/B2.md
 
 - [ ] U1 tune defaults from measurements — Depends: wave 3 (B1, B2 merged) — cards/U1.md
 
