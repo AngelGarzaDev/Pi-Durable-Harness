@@ -165,7 +165,7 @@ test("a grant needs the GitHub token to exist and a valid folder name", async ()
 	assert.match(missing.error, /Save github_repo_token in Secrets/);
 	await ask({ type: "secrets-set", name: "github_repo_token", value: SECRET_VALUE }, "secrets");
 	const other = await ask({ type: "secret-grant", name: "other_name", folder: "proj", on: true }, "result");
-	assert.match(other.error, /Only github_repo_token/);
+	assert.match(other.error, /Only github_repo_token and paired GitHub keys/);
 	const bad = await ask({ type: "secret-grant", name: "github_repo_token", folder: "../etc", on: true }, "result");
 	assert.ok(bad.error.length > 0);
 	const root = await ask({ type: "secret-grant", name: "github_repo_token", folder: "", on: true }, "result");
@@ -190,4 +190,43 @@ test("grant changes are audited without any value", () => {
 	assert.ok(log.split("\n").some((l) => l.includes('"action":"grant"') && l.includes('"outcome":"ok"')));
 	assert.ok(log.split("\n").some((l) => l.includes('"action":"revoke"') && l.includes('"outcome":"ok"')));
 	assert.equal(log.includes(SECRET_VALUE), false);
+});
+
+// PLAN GP3: repo -> secret-name pairing (names only; values stay in the secret store). The reauth
+// window opened by the earlier tests is still open.
+test("GP3: a repo pairs with a saved key, that key can be granted, and unpairing closes both", async () => {
+	const noSecret = await ask({ type: "settings.github-pair", repo: "acme/widgets", secret: "acme_token" }, "result");
+	assert.match(noSecret.error, /Save acme_token in Secrets first/);
+	const badRepo = await ask({ type: "settings.github-pair", repo: "not a repo", secret: "acme_token" }, "result");
+	assert.match(badRepo.error, /not an owner\/repo name/);
+	await ask({ type: "secrets-set", name: "acme_token", value: "ghp_acme_test_value_do_not_leak_0123456789" }, "secrets");
+	const paired = await ask({ type: "settings.github-pair", repo: "Acme/Widgets", secret: "acme_token" }, "settings");
+	assert.deepEqual(paired.githubRepos, [{ repo: "acme/widgets", secret: "acme_token" }]);
+	const on = await ask({ type: "secret-grant", name: "acme_token", folder: "proj", on: true }, "secrets");
+	assert.deepEqual(on.grants, { proj: ["acme_token"] });
+	assert.deepEqual(on.githubRepos, [{ repo: "acme/widgets", secret: "acme_token" }]);
+	await ask({ type: "secrets-set", name: "other_token", value: "ghp_other_test_value_do_not_leak_012345678" }, "secrets");
+	const refused = await ask({ type: "secret-grant", name: "other_token", folder: "proj", on: true }, "result");
+	assert.match(refused.error, /Only github_repo_token and paired GitHub keys/);
+	const unpaired = await ask({ type: "settings.github-unpair", repo: "acme/widgets" }, "settings");
+	assert.deepEqual(unpaired.githubRepos, []);
+	const again = await ask({ type: "secret-grant", name: "acme_token", folder: "proj", on: true }, "result");
+	assert.match(again.error, /Only github_repo_token and paired GitHub keys/);
+	const off = await ask({ type: "secret-grant", name: "acme_token", folder: "proj", on: false }, "secrets");
+	assert.deepEqual(off.grants, {});
+});
+
+test("GP3: github.test rejects a bad repo without network or echoing the candidate token", async () => {
+	const reply = await ask({ type: "github.test", repo: "bad repo", token: "tok_test_value_never_leak" }, "github-test");
+	assert.equal(reply.ok, false);
+	assert.match(reply.error, /not an owner\/repo name/);
+	assert.equal(JSON.stringify(reply).includes("tok_test_value_never_leak"), false);
+});
+
+test("GP5 reviewer: pair and unpair are audited by name only", () => {
+	const log = readFileSync(join(dataDir, "secrets-audit.log"), "utf8");
+	assert.ok(log.split("\n").some((l) => l.includes('"action":"pair"') && l.includes('"outcome":"ok"') && l.includes("acme_token")));
+	assert.ok(log.split("\n").some((l) => l.includes('"action":"unpair"') && l.includes('"outcome":"ok"')));
+	assert.equal(log.includes("ghp_acme_test_value"), false);
+	assert.equal(log.includes("tok_test_value_never_leak"), false);
 });

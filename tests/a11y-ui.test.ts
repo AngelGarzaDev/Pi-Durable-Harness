@@ -15,8 +15,8 @@ const tagById = (id: string) => html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))
 test("the page has a lang attribute and every form-status element carries role=status", () => {
 	assert.ok(html.includes("<!doctype html>\n<html lang=\"en\">"), "html lang=en sits right after the doctype");
 	const tags = [...html.matchAll(/<[^>]*\bform-status\b[^>]*>/g)].map((m) => m[0]);
-	assert.equal(tags.length, 17, "17 form-status elements");
-	assert.equal(tags.filter((t) => t.includes('role="status"')).length, 17, "every form-status element has role=status");
+	assert.equal(tags.length, 18, "18 form-status elements (GP4 adds githubpairmsg)");
+	assert.equal(tags.filter((t) => t.includes('role="status"')).length, 18, "every form-status element has role=status");
 	for (const t of tags) assert.ok(t.includes('data-tone="info"'), `form-status tag keeps data-tone before the appended role: ${t}`);
 });
 
@@ -28,9 +28,10 @@ test("the five labelled controls name themselves in the shell", () => {
 	assert.ok(tagById("globalbtn").includes('aria-label="Settings for every chat"'), "#globalbtn names the global Settings button");
 });
 
-test("app.js labels the own-answer input and the folder actions button", () => {
+test("app.js labels the own-answer input, the folder actions button and the folder-row New chat plus", () => {
 	assert.ok(js.includes('input.setAttribute("aria-label", "Your own answer");'), "the own-answer input is labelled at creation");
 	assert.ok(js.includes('more.setAttribute("aria-label", "Folder actions for " + group.folder);'), "the folder more-button names its folder");
+	assert.ok(js.includes('plus.setAttribute("aria-label", "New chat in " + group.folder);'), "the folder-row New chat plus names its folder (restored to the row 2026-12-19)");
 });
 
 test("sidebar dots are aria-hidden and their status folds into the owning button's aria-label", () => {
@@ -39,8 +40,8 @@ test("sidebar dots are aria-hidden and their status folds into the owning button
 	assert.equal([...js.matchAll(/dot\.setAttribute\("aria-hidden", "true"\);/g)].length, 10, "all ten dots are aria-hidden");
 	assert.ok(js.includes('btn.setAttribute("aria-label", pair[0].title + ", " + att);'), "rail button folds attention into its label");
 	assert.ok(js.includes('b.setAttribute("aria-label", c.title + ", " + att);'), "chat row folds attention into its label");
-	assert.ok(js.includes('h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);'), "folder header folds its activity into its label");
-	assert.equal([...js.matchAll(/h\.setAttribute\("aria-label", folderLabel\(group\.folder\) \+ ", " \+ label\);/g)].length, 2, "folder header folds both attention and working into its label");
+	assert.ok(js.includes('h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);'), "folder header folds its activity into its label");
+	assert.equal([...js.matchAll(/h\.setAttribute\("aria-label", \(folderLabelText\(group\.folder\) \?\? ""\) \+ ", " \+ label\);/g)].length, 2, "folder header folds both attention and working into its label");
 	assert.ok(js.includes('btn.setAttribute("aria-label", pair[0].title + ", " + wl);'), "rail button folds working into its label");
 	assert.ok(js.includes('b.setAttribute("aria-label", c.title + ", " + wl);'), "chat row folds working into its label");
 	assert.ok(js.includes('pair[0].title + ", " + "Last run failed'), "rail button folds failed into its label");

@@ -53,7 +53,16 @@ export function validateClientMessage(msg: ClientMessage): string | null {
 			return typeof msg.text !== "string" ? "AGENTS.md must be text." : null;
 		case "mcp.add":
 		case "mcp.update":
+		case "mcp.test":
 			return typeof msg.config !== "object" || msg.config === null || Array.isArray(msg.config) ? "config must be an object" : null;
+		case "settings.github-pair":
+			if (typeof msg.repo !== "string" || !msg.repo.trim()) return "Repo must not be empty.";
+			return typeof msg.secret !== "string" || !msg.secret ? "Secret name must not be empty." : null;
+		case "settings.github-unpair":
+			return typeof msg.repo !== "string" || !msg.repo.trim() ? "Repo must not be empty." : null;
+		case "github.test":
+			if (typeof msg.repo !== "string" || !msg.repo.trim()) return "Repo must not be empty.";
+			return typeof msg.token !== "string" || !msg.token ? "Token must not be empty." : null;
 		default:
 			return null;
 	}

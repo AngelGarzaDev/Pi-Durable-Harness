@@ -8,12 +8,25 @@ import { join } from "node:path";
 
 const src = readFileSync(join(import.meta.dirname, "..", "public", "app.js"), "utf8");
 const stateJs = readFileSync(join(import.meta.dirname, "..", "public", "state.js"), "utf8");
+// V0-1 flip (same-strength): the voice functions moved from app.js into the public/voice/ factories;
+// fnBody searches those sources too, with the same body assertions below.
+const playerSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "player.js"), "utf8");
+const captureSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "capture.js"), "utf8");
+const conversationSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "conversation.js"), "utf8");
+const voiceSrc = [src, playerSrc, captureSrc, conversationSrc].join("\n");
+const voiceSources = [src, playerSrc, captureSrc, conversationSrc];
 
 function fnBody(name: string): string {
-	const start = src.indexOf(`function ${name}(`);
-	assert.ok(start >= 0, `${name} exists in public/app.js`);
-	const next = src.indexOf("\nfunction ", start + 1);
-	return src.slice(start, next < 0 ? undefined : next);
+	for (const source of voiceSources) {
+		const start = source.indexOf(`function ${name}(`);
+		if (start < 0) continue;
+		const plain = source.indexOf("\nfunction ", start + 1);
+		const async_ = source.indexOf("\nasync function ", start + 1);
+		const candidates = [plain, async_].filter((n) => n >= 0);
+		const next = candidates.length ? Math.min(...candidates) : -1;
+		return source.slice(start, next < 0 ? undefined : next);
+	}
+	assert.fail(`${name} exists in public/app.js or public/voice/*.js`);
 }
 
 test("unlockAudio plays a silent clip on one element and restores it", () => {
@@ -40,7 +53,7 @@ test("the Conversation button and the Read aloud button both unlock audio on the
 // exactly as playWav allocated its generation before decoding.
 test("handleSpeechAudio decodes inside try/catch, buffers the chunk bytes and allocates one appState.playSeq per sequence", () => {
 	const body = fnBody("handleSpeechAudio");
-	assert.doesNotMatch(src, /function playWav[(]/, "the single-clip playWav wrapper is replaced by the chunk player");
+	assert.doesNotMatch(voiceSrc, /function playWav[(]/, "the single-clip playWav wrapper is replaced by the chunk player");
 	assert.match(body, /if [(]state[.]playGen === null[)] state[.]playGen = [\+][\+]appState.playSeq;/, "one appState.playSeq is allocated per sequence at its first playback/decode");
 	assert.match(body, /let bytes;\s*try \{\s*bytes = Uint8Array\.from\(atob\(audio\), \(c\) => c\.charCodeAt\(0\)\);/, "base64 decoding is inside try");
 	assert.match(body, /catch \{\s*if [(]state[.]playGen === null[)] state[.]playGen = [\+][\+]appState.playSeq;[\s\S]*?setVoiceMsg[(]"The speech server returned audio this browser could not play[.]"[)];\s*failSpeechSequence[(]state[)];/, "undecodable audio gets the cannot-play message and fails the sequence (settle+exit inside failSpeechSequence)");
@@ -161,12 +174,19 @@ test("the voice-text handler clears only appState.sttPending, and startListening
 	// live in startListening, before getUserMedia, so entry, advance and re-listen all behave the same
 	// way. (Card 1 then flipped the
 	// playback/TTS refusal pins below to retire-and-proceed.)
-	const listenStart = src.indexOf("async function startListening() {");
+	// V0-1 flip (same-strength): startListening moved to capture.js and refreshConvoBtn to
+	// conversation.js, so the cross-file ordering pin becomes: the app.js wiring that brings
+	// startListening into scope precedes the convoBtn.onclick registration that calls it.
+	const listenStart = captureSrc.indexOf("async function startListening() {");
 	assert.ok(listenStart >= 0, "startListening exists");
-	const handlerStart = src.indexOf("convoBtn.onclick = async () => {", listenStart);
-	assert.ok(handlerStart > listenStart, "convoBtn handler follows startListening");
-	const listenBody = src.slice(listenStart, handlerStart);
-	const handlerNext = src.indexOf("\nfunction refreshConvoBtn()", handlerStart);
+	const handlerStart = src.indexOf("convoBtn.onclick = async () => {");
+	const wiringAt = src.indexOf("const { startListening } = capture;");
+	assert.ok(wiringAt >= 0, "the capture wiring that brings startListening into scope exists");
+	assert.ok(handlerStart > wiringAt, "convoBtn handler follows the capture wiring that brings startListening into scope");
+	const captureReturnAt = captureSrc.indexOf("\nreturn { startListening };", listenStart);
+	assert.ok(captureReturnAt > listenStart, "startListening is followed by the capture factory return");
+	const listenBody = captureSrc.slice(listenStart, captureReturnAt);
+	const handlerNext = src.indexOf("\n// File uploads.", handlerStart);
 	const handlerBody = src.slice(handlerStart, handlerNext < 0 ? undefined : handlerNext);
 	assert.ok(handlerBody.trimStart().startsWith("convoBtn.onclick = async () => {\n\tif (appState.micStop) { exitConversation(\"Conversation stopped: the current recording was discarded.\"); return; }"), "a recording tap (appState.micStop set) is the toggle's literal first statement and exits/discards the clip, so Stop always ends the conversation");
 	assert.doesNotMatch(handlerBody, /if \(appState.micStop\) return appState.micStop\(\);/, "a recording tap no longer sends the turn via a bare appState.micStop() return");
@@ -242,11 +262,13 @@ test("Card 4 gesture-resume listeners: registered once near unlockAudio, capture
 	const arm = fnBody("armGestureResumeListeners");
 	assert.match(arm, /if \(appState.gestureResumeArmed\) return;\s*appState.gestureResumeArmed = true;/, "registration is guarded by the armed flag");
 	assert.match(arm, /for \(const type of \["pointerdown", "keydown", "touchend"\]\) document\.addEventListener\(type, resumeBlockedPlayOnGesture, \{ capture: true, passive: true \}\);/, "pointerdown/keydown/touchend are registered capture-phase and passive");
-	assert.equal([...src.matchAll(/addEventListener\(type, resumeBlockedPlayOnGesture/g)].length, 1, "the gesture listener is registered in exactly one place");
-	const unlockAt = src.indexOf("function unlockAudio()");
-	const armCallAt = src.indexOf("armGestureResumeListeners();", unlockAt);
+	assert.equal([...voiceSrc.matchAll(/addEventListener\(type, resumeBlockedPlayOnGesture/g)].length, 1, "the gesture listener is registered in exactly one place");
+	const unlockAt = playerSrc.indexOf("function unlockAudio()");
+	const armCallAt = playerSrc.indexOf("armGestureResumeListeners();", unlockAt);
 	// PR7-3 flip: notifyBox const moved to state.js (evaluated before app.js by import order), so the
 	// cross-file ordering pin becomes: registration call after unlockAudio in app.js + notifyBox in state.js.
+	// V0-1 flip (same-strength): unlockAudio/armGestureResumeListeners moved to player.js, so the
+	// ordering pin slices player.js (factory-end registration call after the unlockAudio definition).
 	assert.ok(unlockAt >= 0 && armCallAt > unlockAt, "the registration call sits immediately by unlockAudio");
 	assert.ok(stateJs.includes('export const notifyBox = /** @type {HTMLInputElement | null} */ (document.getElementById("notify"));'), "notification elements are grabbed in state.js (CJ1 flip: typed cast)");
 	const handler = fnBody("resumeBlockedPlayOnGesture");

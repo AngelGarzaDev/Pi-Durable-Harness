@@ -77,3 +77,66 @@ test("long bodies are cut at the limit", async () => {
 	const r = await githubRead(o, "7", "commits");
 	assert.match(r.output, /\[truncated at 20000 characters\]$/);
 });
+
+// GP2: repo<->key pairings. An explicit repo must be paired; its own secret is used (never the legacy token).
+const PAIRED_TOKEN = "ghp_pairedtoken9876543210";
+function pairedOpts(over: Partial<GithubReadOptions> & { calls?: string[] } = {}): GithubReadOptions {
+	return opts({
+		pairings: () => ({ "acme/other": "acme_secret_token" }),
+		readSecret: (name) => (name === "acme_secret_token" ? PAIRED_TOKEN : TOKEN),
+		granted: (_c, name) => name === "acme_secret_token",
+		...over,
+	});
+}
+
+test("explicit paired repo (shorthand and URL) uses its own key and repo", async () => {
+	for (const repo of ["acme/other", "https://github.com/Acme/Other.git"]) {
+		const calls: string[] = [];
+		let auth = "";
+		const o = pairedOpts({
+			calls,
+			fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+				calls.push(String(url));
+				auth = String((init?.headers as Record<string, string>).authorization);
+				return new Response("[]", { status: 200 });
+			}) as typeof fetch,
+		});
+		const r = await githubRead(o, "7", "issues", repo);
+		assert.equal(r.isError, false, repo);
+		assert.match(calls[0], /^https:\/\/api\.github\.com\/repos\/[Aa]cme\/[Oo]ther\/issues$/);
+		assert.equal(auth, `Bearer ${PAIRED_TOKEN}`);
+	}
+});
+
+test("explicit unpaired repo is refused before any call", async () => {
+	const calls: string[] = [];
+	const r = await githubRead(pairedOpts({ calls }), "7", "issues", "acme/nope");
+	assert.equal(r.isError, true);
+	assert.match(r.output, /not paired with a GitHub key/);
+	assert.deepEqual(calls, []);
+});
+
+test("paired repo without a grant for its secret is refused by name", async () => {
+	const calls: string[] = [];
+	const o = pairedOpts({ calls, granted: (_c, name) => name === "github_repo_token" });
+	const r = await githubRead(o, "7", "issues", "acme/other");
+	assert.equal(r.isError, true);
+	assert.match(r.output, /no access to acme_secret_token/);
+	assert.deepEqual(calls, []);
+});
+
+test("GP5 reviewer: legacy error order \u2014 missing token beats a bad remote with no repo given", async () => {
+	const calls: string[] = [];
+	const o = opts({
+		getToken: () => "",
+		getRemoteUrl: () => "not a repo",
+		fetchImpl: (async (url: string | URL | Request) => {
+			calls.push(String(url));
+			return new Response("[]", { status: 200 });
+		}) as typeof fetch,
+	});
+	const r = await githubRead(o, "7", "issues");
+	assert.equal(r.isError, true);
+	assert.match(r.output, /No GitHub token is set\. Add it in Secrets as github_repo_token\./);
+	assert.deepEqual(calls, []);
+});

@@ -17,6 +17,17 @@ import { auditSecret } from "../secrets/secret-store.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 
+// Auditing is observability, not the operation (mirrors auditSecretBestEffort in
+// handlers-secrets.ts): the audit gets its own catch that only logs, so a failed audit
+// append after a save/delivery can never flip the one stamped reply.
+function auditPushBestEffort(dataDir: string, entry: Parameters<typeof auditSecret>[1]): void {
+	try {
+		auditSecret(dataDir, entry);
+	} catch (error) {
+		console.error("push audit failed:", error);
+	}
+}
+
 export const handleAnswer: WsHandler<"question.answer"> = async (ctx, socket, msg) => {
 	// Only a question that is open in the chat on this socket can be answered. The answer goes to the parked tool call.
 	const open = pendingQuestions(socket.currentDocs());
@@ -54,7 +65,7 @@ export const handlePushDecide: WsHandler<"push.decide"> = async (ctx, socket, ms
 	const requested = msg.allowAlways === true;
 	// Refusal check: would this decision grant (if delivered) and is the app token window open?
 	if (grantAfterDecision(push, approve, requested, true) && !socket.reauthed()) {
-		auditSecret(ctx.config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
+		auditPushBestEffort(ctx.config.dataDir, { action: "grant", name: "push", outcome: "refused", detail: "allow always: not re-authenticated" });
 		return sendResult(socket, false, { kind: "push", taskId: msg.taskId, key: msg.key, error: "Enter the app token again to allow pushes always." });
 	}
 	const result = await ctx.harness.signal(msg.taskId as unknown as TaskId, PushDecisionSignal, msg.key, { approve }, context);
@@ -63,7 +74,7 @@ export const handlePushDecide: WsHandler<"push.decide"> = async (ctx, socket, ms
 	if (allowAlways) {
 		const folder = socket.effectiveFolderOf(socket.active.id);
 		socket.setFolderPushAllow(folder, true);
-		auditSecret(ctx.config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for folder ${folder} (chat ${socket.active.id}), branch ${push.branch}` });
+		auditPushBestEffort(ctx.config.dataDir, { action: "grant", name: "push", outcome: "ok", detail: `allow always on for folder ${folder} (chat ${socket.active.id}), branch ${push.branch}` });
 		socket.broadcastPushAllow(folder, true);
 	}
 	if (result === "delivered") sendResult(socket, true, { kind: "push", taskId: msg.taskId, key: msg.key });
@@ -76,7 +87,7 @@ export const handlePushAllowSet: WsHandler<"push.allow-set"> = async (ctx, socke
 	const on = msg.on === true;
 	const folder = socket.effectiveFolderOf(socket.active.id);
 	if (!socket.reauthed()) {
-		auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
+		auditPushBestEffort(ctx.config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
 		// Resend the real state so the checkbox goes back to what is saved.
 		socket.broadcastToChat(String(socket.active.id), { type: "push-allow", conversationId: String(socket.active.id), on: socket.pushAllowState(socket.active.id) });
 		return socket.send(socket.refusal("change push permissions"));
@@ -84,6 +95,11 @@ export const handlePushAllowSet: WsHandler<"push.allow-set"> = async (ctx, socke
 	socket.setFolderPushAllow(folder, on);
 	// A legacy per-chat entry for this chat (not yet migrated) would keep it on; drop it so off really is off.
 	if (!on && isAllowed(loadAllowances(ctx.config.dataDir), String(socket.active.id))) saveAllowances(ctx.config.dataDir, withAllowance(loadAllowances(ctx.config.dataDir), String(socket.active.id), false));
-	auditSecret(ctx.config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for folder ${folder} (chat ${socket.active.id})` });
+	auditPushBestEffort(ctx.config.dataDir, { action: on ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${on ? "on" : "off"} for folder ${folder} (chat ${socket.active.id})` });
 	socket.broadcastPushAllow(folder, on);
+	// The broadcast above is unstamped (other tabs learn the state from it), so the
+	// originator still needs its own stamped reply — without one a wsRequester caller
+	// would wait out the 30s timeout despite the setting being saved (mirrors
+	// handlePushDecide's kind:"push" success reply above).
+	sendResult(socket, true, { kind: "push" });
 };

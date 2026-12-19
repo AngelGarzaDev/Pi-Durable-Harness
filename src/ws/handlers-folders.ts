@@ -26,6 +26,18 @@ import { checkWorkspaceConfig, saveWorkspaceConfigs } from "../folders/workspace
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
 
+// Auditing is observability, not the operation (mirrors auditSecretBestEffort in
+// handlers-secrets.ts and auditPushBestEffort in handlers-interactions.ts): the audit
+// gets its own catch that only logs, so a failed audit append after a save can never
+// flip the reply or skip the broadcast/refusal that follows it.
+function auditFolderBestEffort(dataDir: string, entry: Parameters<typeof auditSecret>[1]): void {
+	try {
+		auditSecret(dataDir, entry);
+	} catch (error) {
+		console.error("folder audit failed:", error);
+	}
+}
+
 export const handleWorkspaceAgentsGet: WsHandler<"workspace.agents-get"> = async (ctx, socket, msg) => {
 	const folder = typeof msg.folder === "string" ? msg.folder : "";
 	if (!socket.chatUsesFolder(folder)) return sendResult(socket, false, { error: "No chat uses that folder." });
@@ -113,7 +125,7 @@ export const handleWorkspaceConfig: WsHandler<"workspace.set-config"> = async (c
 	const pushNow = checked.config.pushWithoutAsking === true;
 	const pushChanged = "pushWithoutAsking" in checked.config && pushNow !== (ctx.workspaceConfigs[folder]?.pushWithoutAsking === true);
 	if (pushChanged && !socket.reauthed()) {
-		auditSecret(ctx.config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
+		auditFolderBestEffort(ctx.config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "refused", detail: `allow always: not re-authenticated (folder ${folder})` });
 		// Review fix: refusal FIRST, then the resent workspaceReply. Both are direct (stamped)
 		// replies carrying the same requestId, so sending the reply first settled the caller's
 		// wsRequester as success and the ok:false refusal could never reject it.
@@ -124,7 +136,7 @@ export const handleWorkspaceConfig: WsHandler<"workspace.set-config"> = async (c
 	else delete ctx.workspaceConfigs[folder];
 	saveWorkspaceConfigs(ctx.config.dataDir, ctx.workspaceConfigs);
 	if (pushChanged) {
-		auditSecret(ctx.config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${pushNow ? "on" : "off"} for folder ${folder} (folder settings)` });
+		auditFolderBestEffort(ctx.config.dataDir, { action: pushNow ? "grant" : "revoke", name: "push", outcome: "ok", detail: `allow always ${pushNow ? "on" : "off"} for folder ${folder} (folder settings)` });
 		socket.broadcastPushAllow(folder, pushNow);
 	}
 	await socket.applyFolder(folder);
@@ -138,7 +150,7 @@ export const handleFolderDelete: WsHandler<"folder.delete"> = async (ctx, socket
 	if (problem) return sendResult(socket, false, { error: problem });
 	if (!socket.chatUsesFolder(folder)) return sendResult(socket, false, { error: "No chat uses that folder." });
 	if (!socket.reauthed()) {
-		auditSecret(ctx.config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "refused", detail: "not re-authenticated" });
+		auditFolderBestEffort(ctx.config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "refused", detail: "not re-authenticated" });
 		return socket.send(socket.refusal("delete a folder"));
 	}
 	if (!(await socket.deleteFolderOnRunner(folder))) return sendResult(socket, false, { error: "Could not delete that folder on the runner." });
@@ -156,7 +168,7 @@ export const handleFolderDelete: WsHandler<"folder.delete"> = async (ctx, socket
 	pruneChatMapsFor(ctx, new Set(plan.chatIds.map((chatId) => String(chatId))));
 	ctx.folderRules.set(folder, "");
 	ctx.folderRules.forgetLegacy(folder);
-	auditSecret(ctx.config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
+	auditFolderBestEffort(ctx.config.dataDir, { action: "remove", name: `folder:${folder}`, outcome: "ok", detail: `${plan.chatIds.length} chat(s) hidden` });
 	if (plan.chatIds.includes(String(socket.active.id))) {
 		// Same index query/predicate as the chat-delete fallback above (task-owned
 		// included, hidden excluded, ascending); folder chats are hidden+tombstoned already.

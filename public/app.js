@@ -3,36 +3,36 @@ import { isReviewContinuation } from "./views/review-view.js";
 import { isKeepGoingContinuation } from "./views/keep-going-view.js";
 import { isTurnLimitContinuation } from "./views/turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./views/ask-view.js";
-import { cleanForSpeech, autoReadStep, encodeWav, splitSpeechChunks, vadStep, VAD_POLL_MS } from "./views/voice-view.js";
-import { applyEmotionTag, speechCacheKey } from "./views/voice-view.js";
+import { speechCacheKey } from "./views/voice-view.js";
+import { createPlayer } from "./voice/player.js";
+import { createCapture } from "./voice/capture.js";
+import { createConversation } from "./voice/conversation.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./views/push-view.js";
 import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./views/tool-view.js";
 import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
 import { pillFor } from "./views/event-view.js";
-import { createBlockCache, blockSignature, reconcileChildren } from "./block-cache.js";
+import { blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
 import { orderFolderGroups } from "./folder-pins.js";
 import { sidebarSections, filterSidebarGroups, firstMatchId, folderOptions, settingsFolderOptions, NEW_FOLDER_OPTION, parseRail, RAIL_KEY, RAIL_WIDTH, chatInitials } from "./views/sidebar-view.js";
-import { wsUrl } from "./ws-url.js";
 import { tryLocalGet, tryLocalSet } from "./storage-parse.js";
 import { anchoredScrollTop, followAfterScroll, followAfterResize, shouldLoadEarlier } from "./scroll-follow.js";
 import { workingText, workingDetailText, workingLabelFor, workingByIdFromChats, folderWorkingChats, folderAttentionChats, folderActivityState, unreadIdsFromWorkingFlip, attentionLabelFor, formatRelativeTime, formatAbsoluteDate, failedLabelFor, failedByIdFromChats } from "./views/working-view.js";
 import { tabActivityState, tabTitle, iconHref } from "./views/tab-view.js";
 import { statusState } from "./views/status-view.js";
 import { forgetDismissedFor, messageDuration, noticeAction, noticeKey } from "./views/message-view.js";
-import { createWsRequester } from "./ws-request.js";
 import { createToastView, normalizeMessage } from "./views/toast-view.js";
 import { createConfirmAction } from "./views/confirm-view.js";
 import { ICONS } from "./views/icons-view.js";
 import { chatStatsText } from "./views/chat-stats-view.js";
 import { queuedCards, queuedDeleteMessage, queuedSteerNowMessage, queuedDeliverNowMessage, restoredComposerValue } from "./views/steer-view.js";
 import { waitingCount, dockHeaderText } from "./views/dock-view.js";
-import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./views/header-view.js";
+import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, isUnfiledFolder } from "./views/header-view.js";
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./views/notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
-import { LAST_CHAT_KEY, parseLastChatId, lastChatDecision } from "./last-chat.js";
+import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
 import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./views/focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
@@ -61,7 +61,8 @@ import {
 	wsAgentsMsg, wsAgentsCount, wsDeleteMsg, wsDeleteHint, wsRenameMsg, wsRenameHint,
 	wsNewName, wsFooter, wsDiscard, thinkingSelect, instrText, instrMsg,
 	schedText, schedKind, schedMsg, schedList, localTz, gitRemoteForm,
-	gitRemoteInput, gitRemoteMsg, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg,
+	gitRemoteInput, gitRemoteMsg, githubReposList, githubPairForm, githubPairRepo, githubPairSecret,
+	githubPairMsg, githubTestRepo, githubTestToken, githubTestBtn, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg,
 	keySource, keyInput, keyMsg, keyClear, secretsList, secretsForm,
 	portalMsg, portalStatusLine, portalHosts, portalAdd, portalTestOut, secretsMsg,
 	secretsNote, grantList, grantsBox, GRANT_SECRET, mcpList, mcpErrors,
@@ -1409,7 +1410,6 @@ function noteAttentionMap(next) {
 	if (!suppressedSig) appState.dedupeNotifyStatusSig = "";
 }
 // Chats without a real folder sit in server folders named chat-<digits>; label those groups "Unfiled" in the sidebar (display only).
-const folderLabel = (name) => /^chat-\d+$/.test(name) ? "Unfiled" : name;
 function iconSvg(name) {
 	const entry = ICONS[name];
 	const svgNs = "http://www.w3.org/2000/svg";
@@ -1571,7 +1571,7 @@ function renderChats(chats, granted, pinned) {
 				h.setAttribute("aria-expanded", String(!isCollapsed));
 				const fname = document.createElement("span");
 				fname.className = "chat-title";
-				fname.textContent = (isCollapsed ? "▸ " : "▾ ") + folderLabel(group.folder);
+				fname.textContent = (isCollapsed ? "▸ " : "▾ ") + (folderLabelText(group.folder) ?? "");
 				h.append(fname);
 				if (isCollapsed && activityState === "attention") {
 					const dot = document.createElement("span");
@@ -1579,7 +1579,7 @@ function renderChats(chats, granted, pinned) {
 					const label = "Waiting for your input: " + waitingChats.map((c) => (c.title || "Chat") + " \u2014 " + attentionLabelFor(appState.attentionById, c.id)).join("; ");
 					dot.title = label;
 					dot.setAttribute("aria-hidden", "true");
-					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
+					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
 					h.append(dot);
 				} else if (isCollapsed && activityState === "working") {
 					const dot = document.createElement("span");
@@ -1587,7 +1587,7 @@ function renderChats(chats, granted, pinned) {
 					const label = workingChats.map((c) => (c.title || "Chat") + " \u2014 " + workingLabelFor(appState.workingById, c.id)).join("; ");
 					dot.title = label;
 					dot.setAttribute("aria-hidden", "true");
-					h.setAttribute("aria-label", folderLabel(group.folder) + ", " + label);
+					h.setAttribute("aria-label", (folderLabelText(group.folder) ?? "") + ", " + label);
 					h.append(dot);
 				}
 				if (appState.lastGranted.includes(group.folder)) {
@@ -1605,38 +1605,22 @@ function renderChats(chats, granted, pinned) {
 					tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed]));
 					renderChats();
 				};
+				// New chat is a plus row button again (restored 2026-12-19 at the user's request,
+				// out of the Folder actions menu). It is always visible beside the Folder actions
+				// button (shared .folder-plus sizing), not hover-hidden like the pre-2026-12-18 row
+				// icons. There is no gear row button (removed 2026-12-18): Folder settings lives in
+				// the menu. Pin/Unpin used to be a row button here (restored 2026-12-11); it moved
+				// into the Folder actions menu below on 2026-12-18 at the user's request.
 				const plus = document.createElement("button");
 				plus.type = "button";
 				plus.className = "folder-plus";
-				const gear = document.createElement("button");
-				gear.type = "button";
-				gear.className = "folder-plus";
-				gear.append(iconSvg("gear"));
-				gear.dataset.focusKey = "gear:" + group.folder;
-				gear.title = "Settings for /workspace/" + group.folder;
-				gear.setAttribute("aria-label", "Settings for " + group.folder);
-				gear.onclick = () => openWorkspace(group.folder);
 				plus.dataset.focusKey = "plus:" + group.folder;
 				plus.append(iconSvg("plus"));
 				plus.title = "New chat in /workspace/" + group.folder;
 				plus.setAttribute("aria-label", "New chat in " + group.folder);
 				plus.onclick = () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); };
-				// Pin: same place and look as the other row buttons. (Pin restored 2026-12-11 at the
-				// user's request; the up/down arrows were removed again 2026-12-12 at the user's
-				// request — dragging reorders the pinned list, and the server still accepts the
-				// old move message for compatibility with already-open old pages.)
-				const pin = document.createElement("button");
-				pin.type = "button";
-				pin.className = "folder-plus folder-pin" + (isPinned ? " on" : "");
-				// Monochrome pushpin in currentColor, like the ⚙ and + glyphs (the colour pin emoji rendered off-style).
-				pin.dataset.focusKey = "pin:" + group.folder;
-				pin.append(iconSvg("pin"));
-				pin.title = isPinned ? "Unpin " + group.folder + " from the top" : "Pin " + group.folder + " to the top";
-				pin.setAttribute("aria-label", pin.title);
-				pin.setAttribute("aria-pressed", String(isPinned));
-				pin.onclick = () => sendMsg({ type: "folder.pin", folder: group.folder, pinned: !isPinned });
-				// \u22ef menu (Card 4C): the pin/gear/+ buttons above are hover/focus-only; this menu repeats
-				// their two actions and adds the rename/delete prompts from the Folders panel.
+				// Folder actions menu (Card 4C; row gear/pin buttons removed 2026-12-18): settings
+				// and pin/unpin, plus the rename/delete prompts from the Folders panel.
 				const moreWrap = document.createElement("span");
 				moreWrap.className = "folder-morewrap";
 				const more = document.createElement("button");
@@ -1694,7 +1678,11 @@ function renderChats(chats, granted, pinned) {
 					return item;
 				};
 				if (!isUnfiled) folderMenuItem("Folder settings", () => openWorkspace(group.folder));
-				folderMenuItem("New chat", () => { closeChatsDrawer(false); sendMsg({ type: "chat.new", folder: group.folder }); });
+				// Pin/Unpin (moved off the row 2026-12-18; the pin button was restored 2026-12-11 and
+				// the up/down arrows removed 2026-12-12 at the user's request - dragging reorders the
+				// pinned list, and the server still accepts the old move message for old pages).
+				// The flipping label carries the pinned state (no aria-pressed: invalid on role=menuitem).
+				folderMenuItem(isPinned ? "Unpin folder from top" : "Pin folder to top", () => sendMsg({ type: "folder.pin", folder: group.folder, pinned: !isPinned }));
 				if (!isUnfiled) folderMenuItem("Rename folder\u2026", async () => {
 					const typed = await confirmAction({ title: "Rename folder?", body: "The folder is renamed on disk; its chats and settings follow it.", confirmLabel: "Rename", inputLabel: "Folder name", initial: group.folder });
 					if (typed === null) return;
@@ -1707,12 +1695,10 @@ function renderChats(chats, granted, pinned) {
 					sendMsg({ type: "folder.delete", folder: group.folder });
 				});
 				moreWrap.append(more, folderMenu);
-				row.append(h, pin);
-				if (!isUnfiled) row.append(gear);
-				row.append(plus, moreWrap);
+				row.append(h, plus, moreWrap);
 				// Drag the row itself to reorder folders. The drop computes the full visible folder order and sends it once.
 				row.draggable = !searching; // a search shows a filtered subset; reordering from it would compute over hidden folders
-				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or use the pin to keep it at the top";
+				row.title = "/workspace/" + group.folder + " \u00b7 drag to reorder, or pin it to the top from Folder actions";
 				row.addEventListener("dragstart", (e) => {
 					e.dataTransfer.setData("text/plain", group.folder);
 					e.dataTransfer.effectAllowed = "move";
@@ -1740,7 +1726,7 @@ function renderChats(chats, granted, pinned) {
 					const visible = all.filter((f) => f !== dragged);
 					// Land before the target when dragging up, after it when dragging down.
 					visible.splice(visible.indexOf(group.folder) + (all.indexOf(dragged) < all.indexOf(group.folder) ? 1 : 0), 0, dragged);
-					// Keep pin membership coherent with the pin button: a drop saves the pinned folders (plus the
+					// Keep pin membership coherent with the Folder-actions pin item: a drop saves the pinned folders (plus the
 					// dragged one, pinned at its dropped rank) in their new order — not every folder, which would
 					// silently pin all of them and wipe the curated subset. If every folder is already pinned
 					// (an older full drag order), this is still the whole visible order.
@@ -2096,7 +2082,7 @@ function onOpenMessage(msg) {
 	appState.openFolder = typeof msg.folder === "string" ? msg.folder : "";
 	crumbEl.textContent = folderLabelText(appState.openFolder) ?? "";
 	crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : "";
-	folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
+	folderNoteEl.textContent = !appState.openFolder ? "" : isUnfiledFolder(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`;
 	setStatus("ok");
 	formStatus(newMsg, "");
 	input.focus(); // a newly opened (or created) chat is ready to type in, no click needed
@@ -2290,7 +2276,7 @@ function onFolderRenamedMessage(msg) {
 	// Reviewer MEDIUM: a rename broadcast reload must not silently discard unsaved edits;
 	// while dirty, keep the forms (they hold the same settings under the new name) and only retitle.
 	if (msg.folder === appState.wsFolder) { appState.wsFolder = msg.newFolder; syncFolderNav(); if (!wsFormsDirty()) loadWorkspace(msg.newFolder); else wsTitle.textContent = "Folder settings /workspace/" + msg.newFolder; }
-	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : /^chat-\d+$/.test(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
+	if (msg.folder === appState.openFolder) { appState.openFolder = msg.newFolder; crumbEl.textContent = folderLabelText(appState.openFolder) ?? ""; crumbEl.title = appState.openFolder ? `/workspace/${appState.openFolder}` : ""; folderNoteEl.textContent = !appState.openFolder ? "" : isUnfiledFolder(appState.openFolder) ? `Unfiled — this chat has its own folder /workspace/${appState.openFolder}.` : `Folder /workspace/${appState.openFolder} — folder settings (model, pushes without asking) apply to every chat here.`; }
 	if (appState.collapsed.delete(msg.folder)) { appState.collapsed.add(msg.newFolder); tryLocalSet(collapsedKey, JSON.stringify([...appState.collapsed])); }
 	if (appState.expanded.delete(msg.folder)) { appState.expanded.add(msg.newFolder); tryLocalSet(expandedKey, JSON.stringify([...appState.expanded])); }
 	formStatus(newMsg, `Renamed folder ${msg.folder} to ${msg.newFolder}.`, "ok");
@@ -2483,154 +2469,41 @@ applyFocusMode(appState.savedFocusMode, false);
 // Voice (audio.cpp via the app server). Audio is not stored: a clip is sent and its text goes into the input box for
 // checking, replies are spoken on request, or — with Conversation on — in a loop: listen, transcribe, send,
 // speak the reply, then listen again until the toggle is pressed or a playback/TTS error ends it.
- // echo tail: wait this long after playback ends before re-listening
- // thinking-strand recovery grace (re-armed while busy; no absolute thinking timeout)
- // an STT wait (transcribing) — TTS waits use ttsPending below, never this flag
-// Read-aloud watchdog: the server timeout is DEFAULT_TIMEOUT_MS (360s) in src/voice.ts, so this
-// client wait must stay above it (SPEAK_TIMEOUT_MS must stay above DEFAULT_TIMEOUT_MS).
- // one voice-tts per chunk, each well under the server 4000-char cap
- // emotion snapshot taken when pendingText was sent, so a late single chunk is cached under its own tag
- // the watchdog fired but audio (or an error) for pendingText may still arrive
- // ttsGen snapshot of a retired outstanding voice-tts (see retirePendingSpeech), else null
- // an auto-read reply stashed while retired/pending speech is outstanding
-// Chunked player state: at most one outstanding voice-tts at a time (WS responses carry no request id, so
-// chunk attribution is by send order), one playSeq per sequence, and depth-1 prefetch (one chunk playing,
-// one in flight or buffered ahead). speechSeqState is the active sequence or null; speechSeqGen bumps on
-// every invalidation. deadSpeechChunks remembers an invalidated sequence's chunk count while its in-flight
-// chunk may still arrive, so retired/late/discard handling can cache a single chunk yet never a partial multi.
- // conversation chunk retained after a NotAllowedError block, replayed on the next gesture
- // the capture-phase gesture-resume listeners are registered exactly once
-function finishVoiceWait(gen) {
-	// TTS wait only: clears the watchdog timer and ttsPending. It must never touch sttPending, so a
-	// retired/abandoned TTS response can never clear a new turn's STT wait.
-	if (gen !== undefined && gen !== appState.ttsGen) return;
-	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
-	appState.ttsTimer = null;
-	appState.ttsPending = false;
-}
-function invalidateSpeechSequence() {
-	// Bump the sequence generation and drop the active sequence and its buffered chunks, so no further
-	// chunk is sent and no buffered chunk plays afterward. The chunk count is kept in deadSpeechChunks
-	// for the retired/late/discard handling of a chunk that may still be in flight.
-	appState.speechSeqGen++;
-	appState.pendingBlockedPlay = null; // superseding/invalidating ends any gesture-resume retention for the old sequence
-	if (!appState.speechSeqState) return;
-	// While a retired outstanding chunk is still awaited, its snapshot count must survive: an unrelated
-	// invalidation (e.g. a cache replay) must not overwrite it, or a partial multi-chunk chunk could be
-	// cached under the retired text (replay is then blocked by the bytes/chunks length guard, wasting the slot).
-	if (appState.retiredTtsGen === null) appState.deadSpeechChunks = appState.speechSeqState.chunks.length;
-	appState.speechSeqState.dead = true;
-	appState.speechSeqState.bytes = [];
-	appState.speechSeqState = null;
-}
-function isValidSpeechSequence(state) {
-	return !!state && !state.dead && state === appState.speechSeqState && state.gen === appState.speechSeqGen;
-}
-function retirePendingSpeech() {
-	// Retire the outstanding voice-tts (if any): clear the watchdog timer, mark it late and keep
-	// pendingText so its eventual voice-audio/error can be consumed (and the audio cached) under
-	// that text. The send generation is snapshotted so consumption is unambiguous. An already-late
-	// (watchdog-fired) outstanding request is retired the same way, so its late arrival is consumed
-	// quietly instead of ending a conversation the user has since re-entered. The chunk sequence is
-	// invalidated first (even when nothing is outstanding), so a retired sequence never sends or plays more.
-	invalidateSpeechSequence();
-	if (!appState.ttsPending && !(appState.ttsLate && appState.pendingText)) return;
-	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
-	appState.ttsTimer = null;
-	appState.ttsPending = false;
-	appState.ttsLate = true;
-	appState.retiredTtsGen = appState.ttsGen;
-}
-function consumeRetiredSpeech() {
-	// Consume a retired outstanding response (late voice-audio or error): clear the retired/late
-	// state and replay a deferred auto-read (deferredAutoText) when Conversation is still thinking.
-	appState.retiredTtsGen = null;
-	appState.ttsLate = false;
-	appState.pendingText = null;
-	appState.pendingSpeechTag = "";
-	appState.deadSpeechChunks = null;
-	const deferred = appState.deferredAutoText;
-	appState.deferredAutoText = null;
-	if (deferred && appState.convoOn && appState.convoPhase === "thinking") {
-		clearConvoThinkingGrace(); // leaving thinking: the grace recovery must not also fire for this reply
-		appState.pendingAutoText = null;
-		appState.convoPhase = "speak-waiting";
-		refreshConvoBtn();
-		const started = speakText(deferred, true);
-		if (!started) exitConversation("Conversation stopped: the reply could not be read aloud.");
-	}
-}
- // off | listening | transcribing | thinking | speak-waiting | speaking
- // bumped on every exit/barge-in: continuations captured with an older gen are dead
- // a getUserMedia call inside startListening is in flight
- // the next rec.onstop belongs to a recording Conversation was exited during
- // pending echo-tail delay before advanceConversation re-listens; cancelled on exit
- // thinking-phase reply text recorded for grace recovery when autoReadStep does not speak it
- // thinking-strand grace timer (gen-guarded; re-armed while the agent stays busy)
- // playSeq generation already settled (advanced or exited) exactly once
- // { text, bytes: Uint8Array[] } of a complete played sequence (one entry per chunk), kept for instant replay
- // speechCacheKey(cachedSpeech.text, its emotion tag); a replay must match on both text and tag
- // one element for all replies; unlocked by a click, then given each reply's src in playWav
-// A 0.1 s silent 16 kHz mono WAV, so the unlock play() has a real source.
-function silentWavUrl() {
-	const n = 1600;
-	const buf = new ArrayBuffer(44 + n * 2);
-	const v = new DataView(buf);
-	const put = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-	put(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); put(8, "WAVE"); put(12, "fmt ");
-	v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-	v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-	put(36, "data"); v.setUint32(40, n * 2, true);
-	return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
-}
-function unlockAudio() {
-	try {
-		if (appState.replyEl && !appState.replyEl.paused) return; // never interrupt a reply that is playing
-		if (!appState.replyEl) appState.replyEl = new Audio();
-		if (!appState.silentUrl) appState.silentUrl = silentWavUrl();
-		appState.replyEl.muted = true;
-		appState.replyEl.src = appState.silentUrl; // always the silent clip here, never a reply URL
-		const p = appState.replyEl.play();
-		// Only touch the element while it still holds the silent clip: a reply may have replaced it meanwhile.
-		const done = () => {
-			if (appState.replyEl.src !== appState.silentUrl) return;
-			appState.replyEl.pause();
-			appState.replyEl.currentTime = 0;
-			appState.replyEl.muted = false;
-		};
-		if (p && typeof p.then === "function") p.then(done, done);
-		else done();
-	} catch {
-		// Unlock is best effort; playWav reports a real autoplay block.
-	}
-}
-// Gesture-resume for an autoplay-blocked conversation chunk: unlockAudio seeds the shared element
-// from the Conversation click, but after a long think+generation the first play() can still reject
-// NotAllowedError. That chunk is retained (pendingBlockedPlay) instead of settling/exiting; the next
-// genuine gesture unlocks the element and replays the retained chunk through playSpeechChunk, whose
-// onended continues the sequence normally. The listeners are capture-phase and passive (never
-// preventDefault), registered exactly once here, and no-op unless a blocked chunk is waiting.
-function resumeBlockedPlayOnGesture(e) {
-	if (e?.target instanceof Element && e.target.closest("#convo")) return;
-	if (!appState.pendingBlockedPlay || !appState.convoOn) return;
-	if (appState.replyEl && !appState.replyEl.paused) return; // never interrupt audio that is already playing (unlockAudio guards the same way)
-	const blocked = appState.pendingBlockedPlay;
-	const state = blocked.state;
-	if (!isValidSpeechSequence(state) || state.gen !== blocked.seqGen || state.playGen !== blocked.playGen || blocked.cgen !== appState.convoGen) {
-		appState.pendingBlockedPlay = null; // the blocked sequence was superseded/invalidated: a late gesture is a no-op
-		return;
-	}
-	appState.pendingBlockedPlay = null;
-	state.gestureResumed = true; // one gesture-resume per sequence: a second block of the replayed chunk fails terminally
-	unlockAudio();
-	playSpeechChunk(state, blocked.index);
-}
-function armGestureResumeListeners() {
-	if (appState.gestureResumeArmed) return;
-	appState.gestureResumeArmed = true;
-	for (const type of ["pointerdown", "keydown", "touchend"]) document.addEventListener(type, resumeBlockedPlayOnGesture, { capture: true, passive: true });
-}
-armGestureResumeListeners();
+// The voice functions live in public/voice/ (PLAN Voice V0-1); app.js keeps only the wiring below, the
+// WS voice handlers above, and the button wiring (convoBtn.onclick, speakButton) further down. Cross-module
+// calls are late-bound wrappers: every wrapper fires only from events/timers/sockets after module eval.
+let conversation;
+const player = createPlayer({
+	appState, sendMsg,
+	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
+	advanceConversation: (...args) => conversation.advanceConversation(...args),
+	settleConversation: (...args) => conversation.settleConversation(...args),
+	exitConversation: (...args) => conversation.exitConversation(...args),
+	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),
+	SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES,
+});
+const capture = createCapture({
+	appState, sendMsg, convoBtn, MIC_MAX_MS,
+	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
+	exitConversation: (...args) => conversation.exitConversation(...args),
+	refreshConvoBtn: (...args) => conversation.refreshConvoBtn(...args),
+	clearConvoThinkingGrace: (...args) => conversation.clearConvoThinkingGrace(...args),
+	stopSpeech: player.stopSpeech,
+	retirePendingSpeech: player.retirePendingSpeech,
+});
+conversation = createConversation({
+	appState, audioMsg, convoBtn, items,
+	CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS,
+	speakText: player.speakText,
+	stopSpeech: player.stopSpeech,
+	invalidateSpeechSequence: player.invalidateSpeechSequence,
+	retirePendingSpeech: player.retirePendingSpeech,
+	startListening: capture.startListening,
+});
+const { voiceOn, setVoiceMsg, consumeRetiredSpeech, maybeReadAloud, refreshConvoBtn, exitConversation, settleConversation, armConvoThinkingGrace } = conversation;
+const { speakText, stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;
+const { startListening } = capture;
+
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
 // on requests Notification permission from that click. Both the pref and permission are required to notify.
 notifyBox.checked = tryLocalGet("pdw.notify") === "1";
@@ -2698,250 +2571,6 @@ if (notifyAllow) notifyAllow.onclick = async () => {
 };
 if (notifyNotNow) notifyNotNow.onclick = () => { appState.notifyPromptDismissed = true; if (notifyBar) notifyBar.hidden = true; };
 
-function voiceOn(ttsAvailable, sttAvailable) {
-	document.documentElement.classList.toggle("voice-on", ttsAvailable === true || sttAvailable === true);
-	document.documentElement.classList.toggle("tts-on", ttsAvailable === true);
-	document.documentElement.classList.toggle("stt-on", sttAvailable === true);
-	convoBtn.hidden = !(ttsAvailable === true && sttAvailable === true);
-	if (!(ttsAvailable === true && sttAvailable === true)) exitConversation(appState.convoOn ? "Conversation needs both voice servers." : undefined);
-	if (!ttsAvailable) { stopSpeech(); appState.cachedSpeech = null; } // TTS off ends speech and drops the replay cache
-}
-function setVoiceMsg(text) {
-	audioMsg.textContent = text;
-}
-function bytesToBase64(bytes) {
-	let s = "";
-	for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-	return btoa(s);
-}
-function pauseSpeechElement() {
-	// Low-level element pause only (no sequence invalidation): internal playback transitions use this
-	// so starting the next chunk of a sequence cannot invalidate that same sequence. External stops
-	// go through stopSpeech below.
-	if (appState.audioEl) appState.audioEl.pause();
-	if (appState.audioUrl) URL.revokeObjectURL(appState.audioUrl);
-	appState.audioUrl = null;
-}
-function stopSpeech() {
-	invalidateSpeechSequence();
-	pauseSpeechElement();
-}
-function playBytes(bytes, text, gen, options = {}) {
-	if (gen === undefined) gen = ++appState.playSeq;
-	const cgen = appState.convoGen; // a barge-in/exit after this playback starts supersedes its reporting below
-	pauseSpeechElement();
-	try {
-		appState.audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-	} catch {
-		setVoiceMsg("The speech server returned audio this browser could not play.");
-		if (options.onFailure) options.onFailure();
-		else if (settleConversation()) exitConversation();
-		return false;
-	}
-	if (!appState.replyEl) appState.replyEl = new Audio();
-	appState.audioEl = appState.replyEl;
-	appState.audioEl.muted = false;
-	appState.audioEl.src = appState.audioUrl;
-	let reported = false;
-	const report = (msg) => {
-		if (reported || gen !== appState.playSeq || cgen !== appState.convoGen) return;
-		reported = true;
-		setVoiceMsg(msg);
-		if (options.onFailure) options.onFailure();
-		else if (settleConversation()) exitConversation();
-	};
-	appState.audioEl.onended = () => { if (gen === appState.playSeq && cgen === appState.convoGen) { pauseSpeechElement(); if (options.onEnded) options.onEnded(); else advanceConversation(); } };
-	appState.audioEl.onerror = () => report("Playback failed. Click Read aloud to try again.");
-	const p = appState.audioEl.play();
-	if (appState.convoOn && appState.convoPhase === "speak-waiting" && gen === appState.playSeq && cgen === appState.convoGen) { appState.convoPhase = "speaking"; refreshConvoBtn(); }
-	if (p) p.then(undefined, (e) => {
-		if (e && e.name === "NotAllowedError") {
-			// Conversation (auto) sequences get one gesture-resume: retain the blocked chunk and wait
-			// for a tap instead of reporting/settling/exiting. Manual playback (onBlocked declines)
-			// keeps today's exact blocked message and failure path below.
-			const retained = !reported && gen === appState.playSeq && cgen === appState.convoGen && options.onBlocked ? options.onBlocked() : false;
-			if (retained) { reported = true; return; }
-			report("Playback was blocked. Click Read aloud on this reply to play it.");
-		}
-		else report(`Playback failed (${(e && e.name) || "error"}). Click Read aloud to try again.`);
-	});
-	return true;
-}
-function newSpeechSequenceState(text, chunks, bytes, auto, fromCache, emotion = "") {
-	return {
-		gen: ++appState.speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
-		// Emotion tag snapshotted in speakText: every chunk is sent with this tag inside its text, and the
-		// completed sequence is cached under speechCacheKey(text, emotion), never under another tag.
-		emotion: typeof emotion === "string" ? emotion : "",
-		dead: false, nextToSend: fromCache ? chunks.length : 0, inFlight: -1, nextToPlay: 0, playingIndex: -1, started: false,
-	};
-}
-function storeCachedSpeech(state) {
-	// Only a complete sequence is cached, and only within the chunk/byte caps; an over-cap sequence still plays.
-	if (state.chunks.length > SPEECH_CACHE_MAX_CHUNKS) return;
-	let total = 0;
-	for (const bytes of state.bytes) {
-		if (!bytes) return;
-		total += bytes.byteLength;
-		if (total > SPEECH_CACHE_MAX_BYTES) return;
-	}
-	appState.cachedSpeech = { text: state.text, bytes: state.bytes.slice() };
-	appState.cachedSpeechKey = speechCacheKey(state.text, state.emotion);
-}
-function failSpeechSequence(state) {
-	// Sequence failure (the caller has set today's message: playBytes has already reported it, and the
-	// chunk decode catch sets the cannot-play message before calling here): drop buffered chunks, stop
-	// playback, then settle+exit exactly as a single-chunk playback failure did. A chunk still in flight
-	// keeps ttsPending/pendingText, so its late audio is consumed by the retired/discard branches (the
-	// auto path retires it via exitConversation) and is never played or cached as a partial sequence.
-	if (!isValidSpeechSequence(state)) return;
-	pauseSpeechElement();
-	invalidateSpeechSequence();
-	if (settleConversation()) exitConversation();
-}
-function advanceSpeechPlayback(state, finishedIndex) {
-	// Intermediate onended: play the next buffered chunk in this sequence, or wait for the in-flight
-	// chunk (phase stays "speaking" for auto). Only the final chunk's onended settles/advances.
-	if (!isValidSpeechSequence(state)) return;
-	if (state.playingIndex !== finishedIndex) return;
-	state.playingIndex = -1;
-	if (finishedIndex === state.chunks.length - 1) {
-		invalidateSpeechSequence();
-		appState.deadSpeechChunks = null;
-		advanceConversation();
-		return;
-	}
-	state.nextToPlay = finishedIndex + 1;
-	if (state.bytes[state.nextToPlay]) playSpeechChunk(state, state.nextToPlay);
-}
-function retainBlockedPlay(state, index) {
-	// Retain an autoplay-blocked conversation chunk for gesture-resume (see resumeBlockedPlayOnGesture):
-	// the bytes stay in the sequence state (a buffered next chunk stays buffered) and the phase stays
-	// "speaking" — no settle, no exit, no failure. Declines (returns false) for manual sequences, an
-	// invalidated sequence, or a sequence that already consumed its one gesture-resume, so playBytes
-	// falls through to today's blocked report and failSpeechSequence.
-	if (!state.auto || state.gestureResumed || !isValidSpeechSequence(state)) return false;
-	appState.pendingBlockedPlay = { state, seqGen: state.gen, index, playGen: state.playGen, cgen: appState.convoGen };
-	setVoiceMsg("Playback blocked by the browser — tap anywhere to continue.");
-	return true;
-}
-function playSpeechChunk(state, index) {
-	if (!isValidSpeechSequence(state)) return;
-	const bytes = state.bytes[index];
-	if (!bytes) return;
-	if (state.playGen === null) state.playGen = ++appState.playSeq; // one playSeq is allocated per sequence, at its first playback
-	state.started = true;
-	state.playingIndex = index;
-	state.nextToPlay = index + 1;
-	const ok = playBytes(bytes, state.text, state.playGen, {
-		onEnded: () => advanceSpeechPlayback(state, index),
-		onFailure: () => failSpeechSequence(state),
-		onBlocked: () => retainBlockedPlay(state, index),
-	});
-	if (!ok) return;
-	if (index === state.chunks.length - 1) storeCachedSpeech(state);
-	// Depth-1 prefetch: a chunk starting playback sends the next unsent chunk (one in flight ahead),
-	// so a chunk that lands while an earlier one plays is buffered without sending further ahead.
-	if (!state.fromCache && state.inFlight < 0 && state.nextToSend < state.chunks.length) {
-		sendSpeechChunk(state, state.nextToSend);
-	}
-}
-function sendSpeechChunk(state, index) {
-	// Send one chunk and re-arm the per-chunk watchdog (today's 390s semantics on expiry). Attribution is
-	// by send order: at most one voice-tts is outstanding, because WS responses carry no request id.
-	if (!isValidSpeechSequence(state)) return false;
-	if (appState.ttsPending) return false;
-	// Tag this chunk at send time: the tag rides inside the voice-tts text (the WS shape is unchanged) and
-	// the speech server consumes it. Tagging in place records exactly what was sent; each index is sent
-	// once, and applyEmotionTag never stacks a second prefix, so the stored chunk stays single-tagged.
-	state.chunks[index] = applyEmotionTag(state.chunks[index], state.emotion);
-	try {
-		sendMsg({ type: "voice.tts", text: state.chunks[index] });
-	} catch {
-		appState.ttsGen++;
-		if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
-		appState.ttsTimer = null;
-		appState.ttsPending = false;
-		appState.pendingText = null;
-		appState.pendingSpeechTag = "";
-		appState.ttsLate = false;
-		appState.retiredTtsGen = null;
-		const started = state.started;
-		if (started) pauseSpeechElement();
-		invalidateSpeechSequence();
-		appState.deadSpeechChunks = null;
-		setVoiceMsg("The speech request could not be sent. Click Read aloud to try again.");
-		if (started) { if (settleConversation()) exitConversation(); }
-		else settleConversation();
-		return false;
-	}
-	appState.ttsPending = true;
-	appState.pendingText = state.text;
-	appState.pendingSpeechTag = state.emotion || "";
-	appState.ttsLate = false;
-	appState.retiredTtsGen = null;
-	state.inFlight = index;
-	state.nextToSend = index + 1;
-	if (!state.started) setVoiceMsg("Reading…");
-	const gen = ++appState.ttsGen;
-	if (appState.ttsTimer) clearTimeout(appState.ttsTimer);
-	appState.ttsTimer = setTimeout(() => {
-		if (gen !== appState.ttsGen) return;
-		appState.ttsTimer = null;
-		appState.ttsPending = false;
-		appState.ttsLate = true;
-		if (isValidSpeechSequence(state)) invalidateSpeechSequence(); // pendingText kept for the late chunk
-		setVoiceMsg("Reading… took too long. Click Read aloud to try again.");
-		if (appState.convoOn) exitConversation();
-	}, SPEAK_TIMEOUT_MS);
-	return true;
-}
-function handleSpeechAudio(audio) {
-	// A normal (not retired, not watchdog-late) voice-audio landing for the one outstanding chunk.
-	const state = appState.speechSeqState;
-	const expected = state && isValidSpeechSequence(state) ? state.inFlight : -1;
-	if (!state || expected < 0) {
-		// Its sequence already died (playback failure, a superseding replay, a stop): discard it quietly,
-		// caching only a single chunk exactly as the retired branch does — never play, never exit.
-		const discardedChunks = appState.deadSpeechChunks;
-		const discardedText = appState.pendingText;
-		const discardedTag = appState.pendingSpeechTag;
-		appState.pendingText = null;
-		appState.pendingSpeechTag = "";
-		appState.ttsLate = false;
-		appState.deadSpeechChunks = null;
-		if (discardedChunks === 1 && discardedText) {
-			try {
-				const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-				appState.cachedSpeech = { text: discardedText, bytes: [bytes] };
-				appState.cachedSpeechKey = speechCacheKey(discardedText, discardedTag);
-				if (!appState.convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
-			} catch {
-				if (!appState.convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
-			}
-		}
-		return;
-	}
-	state.inFlight = -1;
-	let bytes;
-	try {
-		bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-	} catch {
-		if (state.playGen === null) state.playGen = ++appState.playSeq;
-		appState.pendingText = null;
-		appState.pendingSpeechTag = "";
-		appState.ttsLate = false;
-		setVoiceMsg("The speech server returned audio this browser could not play.");
-		failSpeechSequence(state);
-		return;
-	}
-	state.bytes[expected] = bytes;
-	appState.pendingText = expected === state.chunks.length - 1 ? null : state.text;
-	if (expected === state.chunks.length - 1) appState.pendingSpeechTag = "";
-	setVoiceMsg("");
-	if (state.playingIndex < 0 && state.nextToPlay === expected) playSpeechChunk(state, expected);
-	// Otherwise the chunk is buffered ahead of the playing chunk; advanceSpeechPlayback starts it on onended.
-}
 function copyButton(text) {
 	const b = document.createElement("button");
 	b.type = "button";
@@ -2973,266 +2602,6 @@ function speakButton(text) {
 	};
 	return b;
 }
-// The current TTS emotion tag from the settings payload (the same client-side state that carries ttsUrl/
-// sttUrl), snapshotted at speakText start so a settings change mid-sequence cannot retag later chunks.
-function snapshotTtsEmotion() {
-	return typeof appState.current?.ttsEmotion === "string" ? appState.current.ttsEmotion : "";
-}
-function speakText(text, auto = false) {
-	// One chunk player for manual and auto speech: the cleaned text is split at SPEECH_CHUNK_CHARS and
-	// played as a sequence (a single chunk is the degenerate case and behaves exactly as before).
-	const clean = cleanForSpeech(text);
-	if (!clean) return false;
-	const emotion = snapshotTtsEmotion();
-	const chunks = splitSpeechChunks(clean, SPEECH_CHUNK_CHARS);
-	if (appState.cachedSpeech && appState.cachedSpeech.text === clean && Array.isArray(appState.cachedSpeech.bytes) && appState.cachedSpeech.bytes.length === chunks.length) {
-		if (appState.cachedSpeechKey === speechCacheKey(clean, emotion)) {
-			// Cache hit: replay the complete sequence through the same player, with zero sends.
-			const cachedBytes = appState.cachedSpeech.bytes.slice();
-			invalidateSpeechSequence();
-			const state = newSpeechSequenceState(clean, chunks, cachedBytes, auto, true, emotion);
-			appState.speechSeqState = state;
-			playSpeechChunk(state, 0);
-			return true;
-		}
-		// Same text cached under a different (or no) emotion tag: never replay it as this tag; fall
-		// through and synthesize fresh below.
-	}
-	// At most one outstanding voice-tts at a time (one chunk of one sequence): this invariant is
-	// load-bearing because WS responses carry no request id, so two outstanding requests would be
-	// indistinguishable and chunk attribution by send order would break — the guards below refuse
-	// to overwrite a pending or late/retired outstanding chunk.
-	if (appState.ttsPending) {
-		if (!auto) setVoiceMsg("Still reading the previous reply…");
-		return false;
-	}
-	if (appState.ttsLate && appState.pendingText) {
-		if (!auto) setVoiceMsg("The previous reply is still finishing. Click Read aloud again in a moment.");
-		return false;
-	}
-	if (!appState.ws || appState.ws.readyState !== WebSocket.OPEN) {
-		setVoiceMsg("Not connected. Click Read aloud to try again.");
-		return false;
-	}
-	invalidateSpeechSequence(); // supersede any previous playback sequence (its element keeps playing until chunk 0 lands)
-	appState.deadSpeechChunks = null;
-	const state = newSpeechSequenceState(clean, chunks, new Array(chunks.length).fill(null), auto, false, emotion);
-	appState.speechSeqState = state;
-	return sendSpeechChunk(state, 0);
-}
-// The newest reply is the last transcript item when it is assistant text (not a tool step).
-function maybeReadAloud(entries) {
-	const all = entries.flatMap((e) => items(e));
-	const last = all[all.length - 1];
-	const text = last && last.cls === "assistant" ? last.text : null;
-	const step = autoReadStep(appState.autoRead, text);
-	appState.autoRead = step.state;
-	// Thinking-strand recovery: record the reply text for the grace timer whenever Conversation is
-	// thinking, REGARDLESS of step.speak. autoReadStep consumes the baseline before the phase gate
-	// above it, so identical replies, the first reply in a chat (baseline reset on open) and
-	// tool-ending replies (text null) would otherwise strand phase="thinking" forever. A null text
-	// (the run ended in a tool item) clears any earlier recorded text: there is nothing to speak.
-	if (text && appState.convoOn && appState.convoPhase === "thinking") appState.pendingAutoText = text;
-	else if (appState.convoOn && appState.convoPhase === "thinking") appState.pendingAutoText = null;
-	// Only a reply to a conversation turn (phase "thinking") is spoken: a reply to an earlier message
-	// finishing while we are listening must never play over the live microphone.
-	if (step.speak && appState.convoOn && appState.convoPhase === "thinking" && document.documentElement.classList.contains("tts-on")) {
-		clearConvoThinkingGrace(); // leaving thinking for speak-waiting: the grace must not fire for this reply
-		appState.pendingAutoText = null; // the normal path speaks this text now (the speak-waiting transition is the guard against double-speak)
-		appState.convoPhase = "speak-waiting";
-		refreshConvoBtn();
-		const started = speakText(text, true);
-		if (!started) {
-			if ((appState.ttsPending || appState.retiredTtsGen !== null) && appState.convoOn) {
-				// The refusal is solely pending/retired speech: do not exit. Retire any still-pending
-				// request first (a no-op when nothing is outstanding, idempotent when already retired)
-				// so its eventual audio/error reaches consumeRetiredSpeech via the retired branches —
-				// a merely pending request resolved below would play and never consume the stash.
-				// Then stash this reply and stay in thinking for the replay there.
-				retirePendingSpeech();
-				appState.deferredAutoText = text;
-				appState.convoPhase = "thinking";
-				refreshConvoBtn();
-			} else {
-				exitConversation("Conversation stopped: the reply could not be read aloud.");
-			}
-		}
-	}
-}
-// Browser clip (webm/ogg/mp4) -> 16 kHz mono WAV, the format the speech model takes.
-async function clipToWavBase64(blob) {
-	const ctx = new AudioContext();
-	let decoded;
-	try {
-		decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
-	} finally {
-		await ctx.close();
-	}
-	const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
-	const src = off.createBufferSource();
-	src.buffer = decoded;
-	src.connect(off.destination);
-	src.start();
-	const rendered = await off.startRendering();
-	const wav = await encodeWav(rendered.getChannelData(0), 16000).arrayBuffer();
-	return bytesToBase64(new Uint8Array(wav));
-}
-async function startListening() {
-	clearConvoThinkingGrace(); // central clear point: listening supersedes any thinking-strand grace
-	appState.pendingAutoText = null; // a recorded thinking reply must never be spoken over a later turn
-	const gen = appState.convoGen;
-	if (appState.micStop || appState.convoStarting) return false;
-	if (appState.sttPending) {
-		setVoiceMsg("Still transcribing the previous recording…");
-		return false;
-	}
-	if (!appState.ws || appState.ws.readyState !== WebSocket.OPEN) {
-		setVoiceMsg("Not connected. Click Conversation to try again.");
-		return false;
-	}
-	if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-		setVoiceMsg(!window.isSecureContext
-			? `Recording needs HTTPS or localhost \u2014 this origin (${window.location.origin}) is not a secure context.`
-			: "This browser cannot record audio.");
-		return false;
-	}
-	// Barge-in at entry too: playing or still-being-read speech never refuses listening. Stop any
-	// playback and retire the outstanding TTS (its late response is consumed quietly), then listen.
-	if ((appState.replyEl && !appState.replyEl.paused) || appState.ttsPending || appState.ttsLate) {
-		stopSpeech();
-		retirePendingSpeech();
-	}
-	appState.convoStarting = true;
-	let stream;
-	try {
-		try {
-			stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-		} catch (e) {
-			if (!e || e.name !== "OverconstrainedError") throw e;
-			stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-		}
-	} catch {
-		appState.convoStarting = false;
-		setVoiceMsg("Microphone access was refused.");
-		if (appState.convoOn) exitConversation();
-		return false;
-	}
-	appState.convoStarting = false;
-	if (gen !== appState.convoGen) {
-		for (const t of stream.getTracks()) t.stop();
-		return false;
-	}
-	appState.convoOn = true;
-	appState.convoPhase = "listening";
-	// discardNextClip is deliberately not cleared here: a still-pending onstop from an exited
-	// recording must be the one to consume it (see rec.onstop).
-	const chunks = [];
-	const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
-	const mimeType = typeof MediaRecorder.isTypeSupported === "function" ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) : undefined;
-	const rec = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-	const timer = setTimeout(() => appState.micStop?.(), MIC_MAX_MS);
-	convoBtn.classList.add("recording");
-	// Hands-free VAD polls the live stream after rec.start(): RMS from an AnalyserNode feeds vadStep, and an
-	// endpoint stops through this recording's micStop directly (the send path), so micStop self-nulling is
-	// the single exit and a turn can never send twice. VAD cleanup is exactly-once (vadStopped) from both
-	// micStop and rec.onstop; ticks from a stale generation/recorder are no-ops.
-	let vadState = { speechMs: 0, silenceMs: 0, armed: false };
-	let vadCtx = null;
-	let vadSource = null;
-	let vadAnalyser = null;
-	let vadTimer = null;
-	let vadStopped = false;
-	const stopVad = () => {
-		if (vadStopped) return;
-		vadStopped = true;
-		if (vadTimer !== null) clearInterval(vadTimer);
-		vadTimer = null;
-		try { vadSource?.disconnect(); } catch { /* best-effort VAD teardown */ }
-		try { vadAnalyser?.disconnect(); } catch { /* best-effort VAD teardown */ }
-		vadSource = null;
-		vadAnalyser = null;
-		const ctxToClose = vadCtx;
-		vadCtx = null;
-		if (ctxToClose) {
-			const closing = ctxToClose.close();
-			if (closing && typeof closing.catch === "function") closing.catch(() => { /* best-effort VAD teardown */ });
-		}
-	};
-	const stopThisMic = () => {
-		clearTimeout(timer);
-		stopVad();
-		if (appState.micStop === stopThisMic) appState.micStop = null;
-		convoBtn.classList.remove("recording");
-		refreshConvoBtn();
-		if (rec.state !== "inactive") rec.stop();
-	};
-	appState.micStop = stopThisMic;
-	const startVad = () => {
-		try {
-			vadCtx = new AudioContext();
-			vadCtx.resume()?.catch(() => { /* best-effort VAD resume */ });
-			vadSource = vadCtx.createMediaStreamSource(stream);
-			vadAnalyser = vadCtx.createAnalyser();
-			vadAnalyser.fftSize = 1024;
-			if (typeof vadAnalyser.getFloatTimeDomainData !== "function") throw new Error("getFloatTimeDomainData unavailable");
-			vadSource.connect(vadAnalyser);
-		} catch {
-			stopVad(); // VAD is best-effort: manual Stop and the 60s cap still end the recording
-			return;
-		}
-		const samples = new Float32Array(vadAnalyser.fftSize);
-		vadTimer = setInterval(() => {
-			if (vadStopped || gen !== appState.convoGen || appState.micStop !== stopThisMic || rec.state === "inactive") return;
-			if (!vadCtx || vadCtx.state !== "running") return; // a suspended context reports silence: never count it toward an endpoint
-			vadAnalyser.getFloatTimeDomainData(samples);
-			let sum = 0;
-			for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
-			const rms = Math.sqrt(sum / samples.length);
-			const step = vadStep(vadState, rms, VAD_POLL_MS);
-			vadState = step.state;
-			if (step.endpoint) appState.micStop();
-		}, VAD_POLL_MS);
-	};
-	rec.ondataavailable = (e) => chunks.push(e.data);
-	rec.onstop = async () => {
-		stopVad();
-		for (const t of stream.getTracks()) t.stop();
-		if (appState.discardNextClip) { appState.discardNextClip = false; return; }
-		const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
-		if (blob.size === 0) {
-			setVoiceMsg("Nothing was recorded.");
-			if (appState.convoOn) {
-				appState.convoPhase = "listening";
-				refreshConvoBtn();
-				startListening().then((started) => { if (!started && appState.convoOn) exitConversation(); });
-			}
-			return;
-		}
-		appState.sttPending = true;
-		if (appState.convoOn) appState.convoPhase = "transcribing";
-		refreshConvoBtn();
-		setVoiceMsg("Transcribing…");
-		try {
-			let audio;
-			try {
-				audio = await clipToWavBase64(blob);
-			} catch {
-				audio = await clipToWavBase64(blob); // retry once with a fresh AudioContext (clipToWavBase64 creates one per call)
-			}
-			if (gen !== appState.convoGen) { appState.sttPending = false; return; }
-			sendMsg({ type: "voice.stt", audio, mime: "audio/wav" });
-		} catch {
-			appState.sttPending = false;
-			setVoiceMsg("This recording could not be decoded in this browser.");
-			if (appState.convoOn) exitConversation();
-		}
-	};
-	rec.start();
-	startVad();
-	refreshConvoBtn();
-	setVoiceMsg("Listening… pause to send, or click Stop to end the conversation and discard this recording.");
-	return true;
-}
 convoBtn.onclick = async () => {
 	if (appState.micStop) { exitConversation("Conversation stopped: the current recording was discarded."); return; }
 	if (appState.convoStarting) { appState.convoGen++; return; } // a click during the permission prompt cancels the pending entry
@@ -3258,114 +2627,6 @@ convoBtn.onclick = async () => {
 	const started = await startListening();
 	if (!started) { appState.convoOn = false; appState.convoPhase = "off"; refreshConvoBtn(); }
 };
-function refreshConvoBtn() {
-	convoBtn.setAttribute("aria-pressed", String(appState.convoOn));
-	if (!appState.convoOn) {
-		convoBtn.textContent = "Conversation";
-		convoBtn.title = "Voice conversation: talk, and replies are spoken aloud. Needs both voice servers.";
-	} else if (appState.micStop) {
-		convoBtn.textContent = "Stop";
-		convoBtn.title = "Stop conversation";
-	} else if (appState.convoPhase === "speaking") {
-		convoBtn.textContent = "Conversation";
-		convoBtn.title = "Click to interrupt and talk";
-	} else {
-		convoBtn.textContent = "Conversation";
-		convoBtn.title = "Click to end conversation";
-	}
-}
-function exitConversation(msg) {
-	const wasOn = appState.convoOn;
-	const phase = appState.convoPhase;
-	appState.convoGen++;
-	if (appState.convoAdvanceTimer !== null) clearTimeout(appState.convoAdvanceTimer);
-	appState.convoAdvanceTimer = null;
-	clearConvoThinkingGrace();
-	appState.pendingAutoText = null;
-	appState.pendingBlockedPlay = null;
-	appState.convoOn = false;
-	appState.convoPhase = "off";
-	appState.deferredAutoText = null;
-	invalidateSpeechSequence(); // an exit (toggle, chat switch, socket close, failure) ends the chunk sequence
-	convoBtn.setAttribute("aria-pressed", "false");
-	if (wasOn) retirePendingSpeech(); // speaking still being prepared is retired as late/cached, never played
-	if (wasOn && appState.micStop) {
-		appState.discardNextClip = true;
-		appState.micStop();
-	}
-	if (wasOn && phase === "speaking") stopSpeech();
-	refreshConvoBtn();
-	if (msg !== undefined) setVoiceMsg(msg);
-}
-function settleConversation() {
-	if (appState.convoSettledSeq === appState.playSeq) return false;
-	appState.convoSettledSeq = appState.playSeq;
-	return true;
-}
-function clearConvoThinkingGrace() {
-	if (appState.convoThinkingGraceTimer !== null) clearTimeout(appState.convoThinkingGraceTimer);
-	appState.convoThinkingGraceTimer = null;
-}
-function armConvoThinkingGrace() {
-	// Arm the thinking-strand recovery grace, superseding any existing grace timer. Armed on entering
-	// thinking and on the busy->idle edge. At fire time: leave quietly if Conversation ended or the
-	// phase moved on; if the agent is still busy, re-arm another grace interval (long tool runs
-	// legitimately stay busy — there is NO absolute thinking timeout, and partial text is never spoken
-	// nor is listening reopened mid-run); if idle and a deferred retired-response replay owns the
-	// reply, keep waiting for consumeRetiredSpeech; if idle with recorded text, speak it through the
-	// normal speakText entry (pending/retired refusals take the existing deferredAutoText stash);
-	// if idle with nothing to speak, re-listen via advanceConversation's delayed path.
-	clearConvoThinkingGrace();
-	if (!appState.convoOn || appState.convoPhase !== "thinking") return;
-	const gen = appState.convoGen;
-	appState.convoThinkingGraceTimer = setTimeout(() => {
-		appState.convoThinkingGraceTimer = null;
-		if (gen !== appState.convoGen) return;
-		if (!appState.convoOn || appState.convoPhase !== "thinking") { appState.pendingAutoText = null; return; }
-		if (document.body.classList.contains("busy")) { armConvoThinkingGrace(); return; }
-		if (appState.deferredAutoText) { armConvoThinkingGrace(); return; }
-		const pending = appState.pendingAutoText;
-		appState.pendingAutoText = null;
-		if (!pending) {
-			setVoiceMsg("No spoken reply this time — listening again.");
-			advanceConversation();
-			return;
-		}
-		appState.convoPhase = "speak-waiting";
-		refreshConvoBtn();
-		const started = speakText(pending, true);
-		if (!started) {
-			if ((appState.ttsPending || appState.retiredTtsGen !== null) && appState.convoOn) {
-				retirePendingSpeech();
-				appState.deferredAutoText = pending;
-				appState.convoPhase = "thinking";
-				refreshConvoBtn();
-			} else {
-				exitConversation("Conversation stopped: the reply could not be read aloud.");
-			}
-		}
-	}, CONVO_THINKING_GRACE_MS);
-}
-function advanceConversation() {
-	// The thinking phase is admitted only for the grace timer's nothing-to-speak recovery: it has no
-	// playback generation to settle (playSeq unchanged since the last turn already settled), so the
-	// settle exactly-once guard below is skipped for that entry alone; speaking entries still settle.
-	if (!appState.convoOn || (appState.convoPhase !== "speaking" && appState.convoPhase !== "speak-waiting" && appState.convoPhase !== "thinking")) return;
-	if (appState.convoPhase !== "thinking" && !settleConversation()) return;
-	appState.convoPhase = "listening";
-	refreshConvoBtn();
-	// Echo tail: delay the re-listen so the reply's tail in the room is not picked up as the next
-	// turn. Gen-checked (an exit/barge-in supersedes it) and cancelled in exitConversation; a new
-	// schedule supersedes any pending one. Barge-in does not come through here and stays immediate.
-	const gen = appState.convoGen;
-	if (appState.convoAdvanceTimer !== null) clearTimeout(appState.convoAdvanceTimer);
-	appState.convoAdvanceTimer = setTimeout(() => {
-		appState.convoAdvanceTimer = null;
-		if (gen !== appState.convoGen || !appState.convoOn) return;
-		startListening().then((started) => { if (!started && appState.convoOn) exitConversation(); });
-	}, CONVO_ADVANCE_DELAY_MS);
-}
-
 // File uploads. The server saves each file under a safe name and returns its path in the workspace.
 // A whole folder is limited by its total size, not its file count. Files are still sent one request each.
 function cancelUpload() {
@@ -3952,6 +3213,7 @@ function showSettings(msg) {
 		gitRemoteInput.value = msg.gitRemoteUrl;
 		formStatus(gitRemoteMsg, msg.gitRemoteUrl ? "Saved." : "No remote set. github_push will say so.", msg.gitRemoteUrl ? "ok" : "warn");
 	}
+	if (msg.githubRepos !== undefined) renderGithubRepos(msg.githubRepos);
 	if (msg.ttsUrl !== undefined && document.activeElement !== ttsUrlInput) ttsUrlInput.value = msg.ttsUrl;
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
 	if (msg.ttsEmotion !== undefined && ttsEmotionSelect && document.activeElement !== ttsEmotionSelect) ttsEmotionSelect.value = msg.ttsEmotion;
@@ -4221,23 +3483,35 @@ function showPortalScan(scan) {
 }
 function renderGrants(info) {
 	grantList.replaceChildren();
-	const hasSecret = info.names.some((s) => s.name === GRANT_SECRET);
-	grantsBox.hidden = !(info.available && hasSecret);
+	const saved = new Set((info.names || []).map((s) => s.name));
+	// Grantable rows: the legacy default-remote key plus every paired secret, labeled by repo.
+	const byName = new Map();
+	const addEntry = (name, label) => byName.set(name, byName.has(name) ? `${byName.get(name)}, ${label}` : label);
+	addEntry(GRANT_SECRET, `${GRANT_SECRET} (the Git remote)`);
+	if (Array.isArray(info.githubRepos)) for (const p of info.githubRepos) addEntry(p.secret, `${p.secret} (${p.repo})`);
+	const entries = [...byName.entries()].filter(([name]) => saved.has(name));
+	grantsBox.hidden = !(info.available && entries.length);
 	if (grantsBox.hidden) return;
 	const granted = info.grants || {};
-	for (const folder of info.folders || []) {
-		const li = document.createElement("li");
-		const box = document.createElement("input");
-		box.type = "checkbox";
-		box.checked = (granted[folder] || []).includes(GRANT_SECRET);
-		box.disabled = !info.reauthed;
-		box.onchange = () => {
-			void wsRequester.request({ type: "secrets.grant", name: GRANT_SECRET, folder, on: box.checked }).catch(reportSaveError);
-		};
-		const label = document.createElement("label");
-		label.append(box, " ", folder === "" ? "workspace root" : folder);
-		li.append(label);
-		grantList.append(li);
+	for (const [name, label] of entries) {
+		const head = document.createElement("li");
+		head.className = "overline";
+		head.textContent = `Folder access to ${label}`;
+		grantList.append(head);
+		for (const folder of info.folders || []) {
+			const li = document.createElement("li");
+			const box = document.createElement("input");
+			box.type = "checkbox";
+			box.checked = (granted[folder] || []).includes(name);
+			box.disabled = !info.reauthed;
+			box.onchange = () => {
+				void wsRequester.request({ type: "secrets.grant", name, folder, on: box.checked }).catch(reportSaveError);
+			};
+			const rowLabel = document.createElement("label");
+			rowLabel.append(box, " ", folder === "" ? "workspace root" : folder);
+			li.append(rowLabel);
+			grantList.append(li);
+		}
 	}
 }
 function showSecrets(info) {
@@ -4288,7 +3562,7 @@ function setMcpEditing(name) {
 	document.getElementById("mcpsubmit").textContent = name ? "Save changes" : "Add server";
 	document.getElementById("mcpcancel").hidden = !name;
 	if (!name) {
-		for (const id of ["mcpname", "mcptarget", "mcpargs"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
+		for (const id of ["mcpname", "mcptarget", "mcpargs", "mcpkey"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
 		(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = false;
 	}
 }
@@ -4300,7 +3574,9 @@ function editMcp(name) {
 	(/** @type {HTMLInputElement} */ (document.getElementById("mcptarget"))).value = cfg.url ?? cfg.command ?? "";
 	(/** @type {HTMLInputElement} */ (document.getElementById("mcpargs"))).value = Array.isArray(cfg.args) ? cfg.args.join(" ") : "";
 	(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = cfg.internet === true;
-	formStatus(mcpMsg, "Editing. Headers and env are kept as they are.", "info");
+	// The saved key is never shown: the field starts blank, and a blank key keeps it.
+	(/** @type {HTMLInputElement} */ (document.getElementById("mcpkey"))).value = "";
+	formStatus(mcpMsg, "Editing. Headers and env are kept as they are; type an API key to replace the saved one.", "info");
 	document.getElementById("mcptarget").focus();
 }
 function showMcp(info) {
@@ -4343,26 +3619,144 @@ function showMcp(info) {
 	mcpErrors.textContent = info.configErrors.length ? "Problems in mcp.json: " + info.configErrors.join("; ") : "";
 	formStatus(mcpMsg, "");
 }
-document.getElementById("mcpform").onsubmit = (e) => {
-	e.preventDefault();
+// Builds the mcpServers entry from the form, shared by Add/Save and Test connection.
+// A typed API key replaces the saved credential (Authorization: Bearer <key> for a
+// remote URL, env.API_KEY for a local program); a blank key keeps whatever headers/env
+// editing already carries over, and the key field is never pre-filled. requireName is
+// true for saving; testing only needs a target, so it falls back to the name "test".
+function buildMcpFormConfig(requireName) {
 	const name = (/** @type {HTMLInputElement} */ (document.getElementById("mcpname"))).value.trim();
 	const target = (/** @type {HTMLInputElement} */ (document.getElementById("mcptarget"))).value.trim();
 	const args = (/** @type {HTMLInputElement} */ (document.getElementById("mcpargs"))).value.trim();
-	if (!name || !target) return formStatus(mcpMsg, "Enter a name and a URL or program.", "warn");
-	const isUrl = /^https?:\/\//.test(target);
+	if ((!name && requireName) || !target) {
+		formStatus(mcpMsg, requireName ? "Enter a name and a URL or program." : "Enter a URL or program to test.", "warn");
+		return null;
+	}
+	const isUrl = /^https?:\/\//i.test(target);
 	// When editing, keep the other fields (headers, env, flags) and replace only the target and arguments.
 	const base = appState.mcpEditing ? { ...(appState.mcpConfigs[appState.mcpEditing] ?? {}) } : {};
 	delete base.url; delete base.command; delete base.args; delete base.internet;
+	const key = (/** @type {HTMLInputElement} */ (document.getElementById("mcpkey"))).value.trim();
+	if (key) {
+		if (isUrl) {
+			const headers = base.headers && typeof base.headers === "object" && !Array.isArray(base.headers) ? { ...base.headers } : {};
+			headers.Authorization = `Bearer ${key}`;
+			base.headers = headers;
+		} else {
+			const env = base.env && typeof base.env === "object" && !Array.isArray(base.env) ? { ...base.env } : {};
+			env.API_KEY = key;
+			base.env = env;
+		}
+	}
 	// Internet access applies to local programs only; it is stored per server in mcp.json.
 	const internet = (/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked && !isUrl;
 	const config = isUrl
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
-	formStatus(mcpMsg, appState.mcpEditing ? "Saving…" : "Connecting…", "info");
-	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(reportSaveError);
+	return { name: name || "test", config };
+}
+document.getElementById("mcpform").onsubmit = (e) => {
+	e.preventDefault();
+	const built = buildMcpFormConfig(true);
+	if (!built) return;
+	formStatus(mcpMsg, appState.mcpEditing ? "Saving\u2026" : "Connecting\u2026", "info");
+	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name: built.name, config: built.config }).catch(reportSaveError);
 	if (appState.mcpEditing) setMcpEditing(null);
 	else {
-		for (const id of ["mcpname", "mcptarget", "mcpargs"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
+		for (const id of ["mcpname", "mcptarget", "mcpargs", "mcpkey"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
 		(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = false;
+	}
+};
+// Test connection: asks the server to connect ephemerally and list tools, saving
+// nothing. The mcp-test reply has no HANDLERS arm (protocol F3c exception); it is
+// rendered here from the request promise only, or the status would render twice.
+document.getElementById("mcptest").onclick = async () => {
+	const built = buildMcpFormConfig(false);
+	if (!built) return;
+	const btn = /** @type {HTMLButtonElement} */ (document.getElementById("mcptest"));
+	const label = btn.textContent;
+	btn.disabled = true;
+	btn.textContent = "Testing\u2026";
+	formStatus(mcpMsg, "Testing connection\u2026", "info");
+	try {
+		const reply = /** @type {{ ok?: boolean; tools?: string[]; error?: string }} */ (await wsRequester.request({ type: "mcp.test", name: built.name, config: built.config }));
+		if (reply.ok) {
+			const tools = Array.isArray(reply.tools) ? reply.tools : [];
+			const names = tools.slice(0, 8).join(", ");
+			formStatus(mcpMsg, `Connected \u2014 ${tools.length} tool${tools.length === 1 ? "" : "s"}${names ? `: ${names}${tools.length > 8 ? "\u2026" : ""}` : ""}`, "ok");
+		} else formStatus(mcpMsg, reply.error ? `Could not connect: ${reply.error}` : "Could not connect.", "warn");
+	} catch (err) {
+		formStatus(mcpMsg, err instanceof Error ? err.message : "Could not connect.", "warn");
+	} finally {
+		btn.disabled = false;
+		btn.textContent = label;
+	}
+};
+function renderGithubRepos(repos) {
+	if (!githubReposList) return;
+	githubReposList.replaceChildren();
+	const list = Array.isArray(repos) ? repos : [];
+	if (!list.length) {
+		const li = document.createElement("li");
+		li.className = "muted";
+		li.textContent = "No repos paired yet \u2014 the Git remote uses github_repo_token.";
+		githubReposList.append(li);
+		return;
+	}
+	for (const p of list) {
+		const li = document.createElement("li");
+		const text = document.createElement("span");
+		text.textContent = `${p.repo} uses ${p.secret}`;
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.className = "btn btn-sm btn-danger";
+		btn.textContent = "Unpair";
+		btn.title = `Stop pairing ${p.repo} with ${p.secret}`;
+		btn.onclick = () => {
+			formStatus(githubPairMsg, "Unpairing\u2026", "info");
+			void wsRequester.request({ type: "settings.github-unpair", repo: p.repo })
+				.then(() => formStatus(githubPairMsg, `Unpaired ${p.repo}.`, "ok"))
+				.catch((err) => formStatus(githubPairMsg, err instanceof Error ? err.message : "Could not unpair the repo.", "warn"));
+		};
+		li.append(text, " ", btn);
+		githubReposList.append(li);
+	}
+}
+if (githubPairForm) githubPairForm.onsubmit = (e) => {
+	e.preventDefault();
+	const repo = (githubPairRepo?.value || "").trim();
+	const secret = (githubPairSecret?.value || "").trim();
+	if (!repo || !secret) { formStatus(githubPairMsg, "Enter a repo and a saved secret name.", "warn"); return; }
+	formStatus(githubPairMsg, "Pairing\u2026", "info");
+	void wsRequester.request({ type: "settings.github-pair", repo, secret })
+		.then(() => {
+			if (githubPairRepo) githubPairRepo.value = "";
+			if (githubPairSecret) githubPairSecret.value = "";
+			formStatus(githubPairMsg, `Paired ${repo} with ${secret}.`, "ok");
+		})
+		.catch((err) => formStatus(githubPairMsg, err instanceof Error ? err.message : "Could not pair the repo.", "warn"));
+};
+// GitHub repo test (PLAN GP4): asks the server to check one repo with a candidate
+// token, saving nothing. The github-test reply has no HANDLERS arm (protocol F3c
+// exception); it is rendered here from the request promise only, like MCP Test.
+const githubTestBtnEl = githubTestBtn;
+if (githubTestBtnEl) githubTestBtnEl.onclick = async () => {
+	const repo = (githubTestRepo?.value || "").trim();
+	const token = githubTestToken?.value || "";
+	if (githubTestToken) githubTestToken.value = "";
+	if (!repo || !token) { formStatus(githubPairMsg, "Enter a repo and a candidate token to test.", "warn"); return; }
+	const label = githubTestBtnEl.textContent;
+	githubTestBtnEl.disabled = true;
+	githubTestBtnEl.textContent = "Testing\u2026";
+	formStatus(githubPairMsg, "Testing connection\u2026", "info");
+	try {
+		const reply = /** @type {{ ok?: boolean; repo?: string; error?: string }} */ (await wsRequester.request({ type: "github.test", repo, token }));
+		if (reply.ok) formStatus(githubPairMsg, `Connected \u2014 GitHub can access ${reply.repo || repo}.`, "ok");
+		else formStatus(githubPairMsg, reply.error ? `Could not connect: ${reply.error}` : "Could not connect.", "warn");
+	} catch (err) {
+		formStatus(githubPairMsg, err instanceof Error ? err.message : "Could not connect.", "warn");
+	} finally {
+		githubTestBtnEl.disabled = false;
+		githubTestBtnEl.textContent = label;
 	}
 };

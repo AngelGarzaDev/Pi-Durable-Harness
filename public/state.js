@@ -8,7 +8,7 @@ import { LAST_CHAT_KEY, parseLastChatId } from "./last-chat.js";
 import { parseStringSet, tryLocalGet } from "./storage-parse.js";
 
 function readSavedLastChat() {
-	try { return parseLastChatId(localStorage.getItem(LAST_CHAT_KEY)); } catch { return null; }
+	return parseLastChatId(tryLocalGet(LAST_CHAT_KEY));
 }
 
 export const pageBuild = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="pdw-build"]'))?.content ?? ""; // PR7-6 checkJs cast
@@ -161,6 +161,14 @@ export const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const gitRemoteForm = document.getElementById("gitremote");
 export const gitRemoteInput = /** @type {HTMLInputElement | null} */ (document.getElementById("gitremoteurl"));
 export const gitRemoteMsg = document.getElementById("gitremotemsg");
+export const githubReposList = document.getElementById("githubreposlist");
+export const githubPairForm = document.getElementById("githubpairform");
+export const githubPairRepo = /** @type {HTMLInputElement | null} */ (document.getElementById("githubpairrepo"));
+export const githubPairSecret = /** @type {HTMLInputElement | null} */ (document.getElementById("githubpairsecret"));
+export const githubPairMsg = document.getElementById("githubpairmsg");
+export const githubTestRepo = /** @type {HTMLInputElement | null} */ (document.getElementById("githubtestrepo"));
+export const githubTestToken = /** @type {HTMLInputElement | null} */ (document.getElementById("githubtesttoken"));
+export const githubTestBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("githubtestbtn"));
 export const ttsUrlInput = /** @type {HTMLInputElement | null} */ (document.getElementById("ttsurl"));
 export const sttUrlInput = /** @type {HTMLInputElement | null} */ (document.getElementById("stturl"));
 export const ttsEmotionSelect = /** @type {HTMLSelectElement | null} */ (document.getElementById("ttsEmotion"));

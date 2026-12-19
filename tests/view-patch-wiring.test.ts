@@ -193,3 +193,70 @@ test("throwing socket: fan-out continues to the others and its baseline stays st
 	assert.equal(a.last().seq, 3);
 	assert.equal(maps.baselines.get(bad), 1, "baseline still stale after the fallback throw");
 });
+
+// Residual (c): pending-join window. A socket that joined chatSockets but has no
+// baseline yet (its initial view is still in flight) must never receive an inapplicable
+// patch — the baseline-mismatch fallback sends it the full view instead (benign).
+test("pending join: a no-baseline socket gets the full view for the flush, never the patch", () => {
+	const { fanout, maps, join, flush } = makeFanout();
+	const a = new FakeSocket();
+	join("c1", a);
+	flush("c1", [entry(1)]);
+	assert.equal(maps.baselines.get(a), 1);
+	const pending = new FakeSocket();
+	join("c1", pending); // in socketsFor, but no baseline and no initial view yet
+	const text = fanout.buildText("c1", { entries: [entry(1), entry(2)] });
+	assert.equal(JSON.parse(text).type, "view-patch");
+	fanout.deliver("c1", text);
+	assert.equal(a.last().type, "view-patch", "the baselined socket gets the patch");
+	const pLast = pending.last();
+	assert.equal(pLast.type, "view", "the pending joiner falls back to the full view, not the patch");
+	assert.equal(pLast.seq, 2);
+	assert.equal(pLast.view.entries.length, 2);
+	assert.equal(maps.baselines.get(pending), 2, "its baseline is now established at the flushed seq");
+});
+
+// Residual (c) tidy: when the caller passes the registry subscriber list, deliver
+// honors it over chatSockets — a socketsFor-only socket receives nothing this flush.
+test("deliver honors an explicit subscribers list over socketsFor", () => {
+	const { fanout, maps, join, flush } = makeFanout();
+	const a = new FakeSocket();
+	const p = new FakeSocket();
+	join("c1", a);
+	join("c1", p);
+	flush("c1", [entry(1)]);
+	assert.equal(maps.baselines.get(a), 1);
+	assert.equal(maps.baselines.get(p), 1);
+	const text = fanout.buildText("c1", { entries: [entry(1), entry(2)] });
+	const pSentBefore = p.sent.length;
+	fanout.deliver("c1", text, [a]);
+	assert.equal(a.last().type, "view-patch");
+	assert.equal(a.last().seq, 2);
+	assert.equal(p.sent.length, pSentBefore, "a non-subscriber in socketsFor receives nothing");
+	assert.equal(maps.baselines.get(p), 1, "its baseline is untouched by a flush it did not receive");
+});
+
+// Reviewer LOW-5 (WS residuals): an explicit empty subscriber list delivers to nobody
+// and leaves baselines untouched, so the next unfiltered flush self-heals via the
+// baseline-mismatch full-view fallback rather than sending an inapplicable patch.
+test("deliver with an explicit empty subscriber list sends nothing; next flush falls back to the full view", () => {
+	const { fanout, maps, join, flush } = makeFanout();
+	const a = new FakeSocket();
+	join("c1", a);
+	flush("c1", [entry(1)]);
+	assert.equal(maps.baselines.get(a), 1);
+	const text2 = fanout.buildText("c1", { entries: [entry(1), entry(2)] });
+	assert.equal(JSON.parse(text2).seq, 2);
+	const sentBefore = a.sent.length;
+	fanout.deliver("c1", text2, []);
+	assert.equal(a.sent.length, sentBefore, "an explicit empty subscriber list delivers to nobody");
+	assert.equal(maps.baselines.get(a), 1, "the baseline is untouched by the undelivered flush");
+	const text3 = fanout.buildText("c1", { entries: [entry(1), entry(2), entry(3)] });
+	assert.equal(JSON.parse(text3).seq, 3);
+	fanout.deliver("c1", text3);
+	const last = a.last();
+	assert.equal(last.type, "view", "the stale-baseline socket self-heals with the full view, not the patch");
+	assert.equal(last.seq, 3);
+	assert.equal(last.view.entries.length, 3);
+	assert.equal(maps.baselines.get(a), 3, "its baseline is re-established at the flushed seq");
+});

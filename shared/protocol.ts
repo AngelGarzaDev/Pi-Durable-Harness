@@ -94,6 +94,8 @@ export type ClientMessage =
 	| { type: "mcp.update"; name: string; config: Record<string, unknown> } & RequestMeta
 	| { type: "mcp.remove"; name: string } & RequestMeta
 	| { type: "mcp.reconnect"; name: string } & RequestMeta
+	| { type: "mcp.test"; name: string; config: Record<string, unknown> } & RequestMeta
+	| { type: "github.test"; repo: string; token: string } & RequestMeta
 	// Remote machines (portal-mcp-server). Keygen, add and remove need the app token again, like secrets.
 	| { type: "portal.status" } & RequestMeta
 	| { type: "portal.keygen"; replace?: boolean } & RequestMeta
@@ -102,6 +104,9 @@ export type ClientMessage =
 	| { type: "portal.host-remove"; name: string } & RequestMeta
 	| { type: "portal.test"; name: string } & RequestMeta
 	| { type: "settings.git-remote"; url: string } & RequestMeta
+	// GitHub repo <-> secret pairings (PLAN GP3): secret NAMES only; values stay in the secret store.
+	| { type: "settings.github-pair"; repo: string; secret: string } & RequestMeta
+	| { type: "settings.github-unpair"; repo: string } & RequestMeta
 	| { type: "secrets.list" } & RequestMeta
 	| { type: "secrets.reauth"; token: string } & RequestMeta
 	| { type: "secrets.set"; name: string; value: string } & RequestMeta
@@ -159,7 +164,7 @@ export type ServerMessage =
 	| { type: "error"; message: string }
 	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
-	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; ttsUrl: string; sttUrl: string; ttsEmotion: string; version: string; gitSha: string }
+	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; githubRepos: { repo: string; secret: string }[]; ttsUrl: string; sttUrl: string; ttsEmotion: string; version: string; gitSha: string }
 	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; mainId: number; attention: unknown }
 	| { type: "chats-working"; working: Record<string, string>; attention: unknown; failed: Record<string, string> }
 	| { type: "schedules"; schedules: unknown }
@@ -179,11 +184,13 @@ export type ServerMessage =
 	| { type: "push-allow"; conversationId: string; on: boolean }
 	| { type: "build"; id: string }
 	| { type: "auth"; anthropic: unknown; providers: Record<string, unknown> }
-	| { type: "secrets"; available: boolean; names: unknown; reauthed: boolean; reauthLeftMs: number; folders: string[]; grants: unknown }
+	| { type: "secrets"; available: boolean; names: unknown; reauthed: boolean; reauthLeftMs: number; folders: string[]; grants: unknown; githubRepos: { repo: string; secret: string }[] }
 	| { type: "portal"; configured: boolean; reauthed: boolean; keyPresent: boolean; fingerprint: string; publicKey: string; hosts: unknown; connected: boolean; error?: string }
 	| { type: "portal-scan"; scanId: string; host: string; port: number; keyType: string; fingerprint: string }
 	| { type: "portal-test"; name: string; ok: boolean; output: string }
 	| { type: "mcp"; servers: unknown; configs: Record<string, unknown>; configErrors: string[] }
+	| { type: "mcp-test"; name: string; ok: boolean; tools?: string[]; error?: string }
+	| { type: "github-test"; repo: string; ok: boolean; error?: string }
 	| { type: "voice"; available: boolean; ttsAvailable: boolean; sttAvailable: boolean; maxSpeechChars: number }
 	| { type: "voice-text"; text: string }
 	| { type: "voice-audio"; audio: string; mime: string };

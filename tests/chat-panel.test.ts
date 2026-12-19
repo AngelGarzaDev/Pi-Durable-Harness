@@ -54,7 +54,7 @@ test("openChatPanel/closeChatPanel/setChatTab own the drawer: aria-expanded, foc
 
 test("app.js imports the header-view helpers and reads the Part B elements once, with pathLength set for the ring", () => {
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
-	assert.ok(app.includes('import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText } from "./views/header-view.js";'), "the Part B helpers join folderLabelText in one import");
+	assert.ok(app.includes('import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, isUnfiledFolder } from "./views/header-view.js";'), "the Part B helpers join folderLabelText in one import");
 	for (const [name, id] of [["modelChipEl", "modelchip"], ["ctxRingEl", "ctxring"], ["ringFillEl", "ringfill"], ["ctxPctEl", "ctxpcttext"], ["usageListEl", "usagelist"], ["workingElapsedEl", "workingelapsed"], ["branchBtn", "branchchat"], ["deleteBtn", "deletechat"]] as const) {
 		// checkJs CJ1 flip (same-strength): branchBtn carries the JSDoc HTMLButtonElement cast in state.js.
 		const expected = name === "branchBtn" ? `const branchBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("branchchat"));` : `const ${name} = document.getElementById("${id}");`;
@@ -182,7 +182,7 @@ test("reviewer fixes: shortcuts are exempt from outside-click, branch/timer rese
 
 test("the drawer and ring CSS live in the existing tokens, and focus mode hides the drawer", () => {
 	assert.match(css, /#chatpanel \{ position: fixed; top: 0; right: 0;/, "the drawer is a fixed right-hand panel");
-	assert.match(css, /#chatpanel\[hidden\] \{ display: none; \}/, "the hidden drawer takes no space");
+	assert.match(css, /\[hidden\] \{ display: none !important; \}/, "the hidden drawer takes no space (global [hidden] rule; narrower #chatpanel[hidden] removed 2026-12-18 FO T3)");
 	assert.match(css, /\.ring-fill\.lvl-attn \{ stroke: var\(--attn\); \}/, "the attn ring level has its colour");
 	assert.match(css, /\.ring-fill\.lvl-err \{ stroke: var\(--err\); \}/, "the err ring level has its colour");
 	assert.match(css, /body\.focus-mode #chatpanel \{ display: none !important; \}/, "focus mode hides the drawer");
@@ -234,7 +234,7 @@ test("Card 4A: four group headings in order, every control id exactly once, help
 	assert.ok(!unlock.includes("pushAllowLockTag"), "applyUnlock no longer reads a pushallow lock tag");
 	assert.match(css, /#chatpanel \.opt \{ display: flex; flex-wrap: wrap;/, ".opt wraps so the help line can take its own row");
 	assert.match(css, /#chatpanel \.opt-help \{ flex-basis: 100%;/, "the help line spans the full row");
-	assert.match(css, /#chatpanel \.tag \{/, "tag chips are styled");
+	assert.doesNotMatch(css, /#chatpanel \.tag/, "tag chips are gone with the push-allow row (2026-12-18 FO T3; styling for a removed feature)");
 });
 
 test("opening the chat panel closes the phone chats drawer (Phase 7 Card 7B mutual exclusion)", () => {

@@ -10,12 +10,17 @@ import { checkRemoteSource, type RemoteSource } from "../secrets/portal-bundle.j
 import { writeJsonAtomic } from "../lib/json-file.js";
 import { normalizeRepoDirectory } from "../../shared/confine.js";
 import { RunnerClient } from "../lib/runner-client.js";
+import { normalizeRepo, resolveGithubTarget, type GithubRepos, type GithubTarget } from "./github-repos.js";
 
 export const GITHUB_TOKEN_SECRET = "github_repo_token";
-export const NO_TOKEN = `No GitHub token is set. Add it in Secrets as ${GITHUB_TOKEN_SECRET}.`;
+// The missing-token message for one secret name (the legacy name keeps the original wording byte-for-byte).
+export function noTokenMessage(secretName: string): string {
+	return `No GitHub token is set. Add it in Secrets as ${secretName}.`;
+}
+export const NO_TOKEN = noTokenMessage(GITHUB_TOKEN_SECRET);
 
 // source, when set, is "<host>:<path>" of the remote SSH checkout the bundle came from (see portal-bundle.ts).
-export type Proposal = { id: string; branch: string; tip: string; directory?: string; remoteTip?: string; remoteUrl?: string; source?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
+export type Proposal = { id: string; branch: string; tip: string; directory?: string; remoteTip?: string; remoteUrl?: string; repoKey?: string; secretName?: string; source?: string; commitCount: number; commits: CommitLine[]; files: NameStatus[] };
 export type PushOutcome = { ok: true; message: string } | { ok: false; error: string };
 
 export type PushServiceOptions = {
@@ -25,8 +30,13 @@ export type PushServiceOptions = {
 	// Fallback remote (GIT_REMOTE_URL). The remote set in the browser wins when present.
 	remoteUrl: string;
 	getRemoteUrl?: () => string;
-	// Returns the GitHub token from the secret store, or undefined when none is set.
-	getToken: () => string | undefined;
+	// Returns the legacy GitHub token from the secret store, or undefined when none is set. Kept for
+	// existing callers/tests; new wiring passes readSecret.
+	getToken?: () => string | undefined;
+	// Returns a named secret's value from the secret store (repo pairings name their keys). Wins over getToken.
+	readSecret?: (name: string) => string | undefined;
+	// The repo -> secret-name pairings (src/git/github-repos.ts). Absent means no pairings (legacy behavior).
+	pairings?: () => GithubRepos;
 	fetchImpl?: typeof fetch;
 	// Bundles a branch in a checkout on a remote SSH host and returns the bundle bytes (wired to the portal in
 	// harness.ts; src/secrets/portal-bundle.ts). Undefined when remote hosts are not configured: a remote proposal is refused.
@@ -40,6 +50,10 @@ export class GitPushService {
 	// Serialises mirror mutations (propose/push). Concurrent calls would race on the shared mirror:
 	// ensureMirror re-points origin, and each proposal fetches into refs/bundles/<id> and then deletes it.
 	private queue: Promise<unknown> = Promise.resolve();
+	// The secret + remote the current propose/push resolves to. Set at the start of proposeInner/pushInner and
+	// read by gitRaw/env/clean; safe because propose/push are serialised through the queue above.
+	private activeSecretName: string = GITHUB_TOKEN_SECRET;
+	private activeRemoteUrl = "";
 
 	private serial<T>(fn: () => Promise<T>): Promise<T> {
 		const run = this.queue.then(fn, fn);
@@ -51,6 +65,17 @@ export class GitPushService {
 		return this.opts.getRemoteUrl?.() || this.opts.remoteUrl;
 	}
 
+	private readSecret(name: string): string | undefined {
+		if (this.opts.readSecret) return this.opts.readSecret(name);
+		return name === GITHUB_TOKEN_SECRET ? this.opts.getToken?.() : undefined;
+	}
+
+	// Which repo + secret a push would use: an explicit paired repo, else the pairing (if any) for the default
+	// remote's repo, else the legacy pair. Used by the tool to grant-check before proposing.
+	targetFor(requestedRepo?: string): GithubTarget {
+		return resolveGithubTarget({ requestedRepo, remoteUrl: this.remote(), repos: this.opts.pairings?.() ?? {} });
+	}
+
 	constructor(private readonly opts: PushServiceOptions) {
 		this.dir = join(opts.dataDir, "pushes");
 		this.mirror = join(opts.dataDir, "git-mirror.git");
@@ -59,11 +84,11 @@ export class GitPushService {
 
 	// Asks the runner (or, with `remote`, a checkout on a remote SSH host) for a bundle, checks it and lists what it
 	// would send. Nothing is pushed here. `id` is the approval's id (memoized by the tool), so a rerun writes the same files.
-	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = "", directory = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
-		return this.serial(() => this.proposeInner(id, branch, folder, directory, remote));
+	async propose(id: string, branch: unknown = PUSH_BRANCH, folder = "", directory = "", remote?: RemoteSource, repo?: string): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+		return this.serial(() => this.proposeInner(id, branch, folder, directory, remote, repo));
 	}
 
-	private async proposeInner(id: string, branch: unknown = PUSH_BRANCH, folder = "", directory = "", remote?: RemoteSource): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
+	private async proposeInner(id: string, branch: unknown = PUSH_BRANCH, folder = "", directory = "", remote?: RemoteSource, repo?: string): Promise<{ ok: true; proposal: Proposal } | { ok: false; error: string }> {
 		const policy = checkBranch(branch);
 		if (!policy.ok) return policy;
 		const name = branch as string;
@@ -78,9 +103,17 @@ export class GitPushService {
 			if (!this.opts.remoteBundle) return { ok: false, error: "Pushing from a remote SSH host is not available: remote hosts are not configured." };
 			source = `${checked.source.host}:${checked.source.path}`;
 		}
-		if (!this.remote()) return { ok: false, error: "No git remote is set. Enter it under Settings, Git remote." };
-		const remoteUrl = this.remote();
-		if (!this.opts.getToken()) return { ok: false, error: NO_TOKEN };
+		if (repo === undefined && !this.remote()) return { ok: false, error: "No git remote is set. Enter it under Settings, Git remote." };
+		const resolved = this.targetFor(repo);
+		// Legacy fallback: a non-GitHub remote (the local-path origins used by the tests and local dev) was
+		// accepted before pairings existed. Keep it working with the legacy token and the raw remote; the token
+		// is still only offered to github.com over https (tokenGitConfig), so this cannot leak it.
+		const target: GithubTarget = resolved.ok ? resolved : repo === undefined && this.remote() ? { ok: true, repo: { owner: "", repo: "", key: "", remoteUrl: this.remote() }, remoteUrl: this.remote(), secretName: GITHUB_TOKEN_SECRET, explicit: false } : resolved;
+		if (!target.ok) return { ok: false, error: target.error };
+		const remoteUrl = target.remoteUrl;
+		this.activeSecretName = target.secretName;
+		this.activeRemoteUrl = remoteUrl;
+		if (!this.readSecret(target.secretName)) return { ok: false, error: noTokenMessage(target.secretName) };
 		mkdirSync(this.dir, { recursive: true });
 		const bundlePath = join(this.dir, `${id}.bundle`);
 		let bytes: Buffer;
@@ -134,6 +167,10 @@ export class GitPushService {
 				directory: dir,
 				remoteTip,
 				remoteUrl,
+				// Pin the repo key only for an explicit repo or a paired (non-legacy) secret: an unpaired legacy
+				// proposal must take pushInner's legacy branch, not the explicit branch that demands a pairing.
+				...(target.repo.key && (target.explicit || target.secretName !== GITHUB_TOKEN_SECRET) ? { repoKey: target.repo.key } : {}),
+				secretName: target.secretName,
 				...(source ? { source } : {}),
 				commitCount: count,
 				commits,
@@ -164,9 +201,31 @@ export class GitPushService {
 			// cleanly here and the finally discard removes it instead of orphaning it.
 			const proposal = JSON.parse(readFileSync(file, "utf8")) as Proposal;
 			const branch = proposal.branch ?? PUSH_BRANCH;
-			// The push goes where the proposal was made for. If the remote setting changed since,
-			// refuse and make the caller propose again, rather than pushing to a different origin.
-			if (proposal.remoteUrl && proposal.remoteUrl !== this.remote()) return { ok: false, error: "The git remote changed since this push was proposed; propose it again." };
+			// The push goes where the proposal was made for. If the remote setting (or the repo's pairing)
+			// changed since, refuse and make the caller propose again, rather than pushing to a different origin
+			// or with a different repo's key. Legacy proposals pin no secret name: they mean the legacy token.
+			const wantSecret = proposal.secretName ?? GITHUB_TOKEN_SECRET;
+			let changed = false;
+			if (proposal.remoteUrl) {
+				if (proposal.repoKey) {
+					// An explicit or paired repo: the pairing must still resolve to the same key + secret. Compare
+					// normalised keys, not raw URLs (the settings remote may omit the ".git" suffix).
+					const expected = this.targetFor(proposal.repoKey);
+					changed = !expected.ok || normalizeRepo(proposal.remoteUrl)?.key !== proposal.repoKey || expected.secretName !== wantSecret;
+				} else if (wantSecret !== GITHUB_TOKEN_SECRET) {
+					const expected = this.targetFor(undefined);
+					changed = !expected.ok || expected.remoteUrl !== proposal.remoteUrl || expected.secretName !== wantSecret;
+				} else {
+					// Legacy proposal: same secret through the default resolution when it resolves;
+					// a raw-remote fallback proposal (local path) compares the raw remote, as before pairings.
+					const expected = this.targetFor(undefined);
+					changed = expected.ok ? expected.remoteUrl !== proposal.remoteUrl || expected.secretName !== wantSecret : proposal.remoteUrl !== this.remote();
+				}
+			}
+			if (changed) return { ok: false, error: "The git remote changed since this push was proposed; propose it again." };
+			this.activeSecretName = wantSecret;
+			this.activeRemoteUrl = proposal.remoteUrl ?? this.remote();
+			await this.ensureMirror();
 			const remoteTip = await this.fetchRemoteBranch(branch);
 			const ancestor = remoteTip === undefined ? true : await this.isAncestor(remoteTip, proposal.tip);
 			const ff = checkFastForward(remoteTip, proposal.tip, ancestor);
@@ -206,7 +265,7 @@ export class GitPushService {
 		if (!existsSync(join(this.mirror, "HEAD"))) await this.gitRaw(["init", "--bare", "--quiet", this.mirror]);
 		// Point origin at the current remote, so a changed remote takes effect without deleting the mirror.
 		// Callers run under the serial lock, so this cannot race another propose/push.
-		const want = this.remote();
+		const want = this.activeRemoteUrl || this.remote();
 		const current = await this.git(["remote", "get-url", "origin"]).catch(() => "");
 		if (current.trim() === want) return;
 		if (current) await this.git(["remote", "set-url", "origin", want]);
@@ -252,8 +311,8 @@ export class GitPushService {
 	}
 
 	private gitRaw(args: string[], withToken = false): Promise<string> {
-		const token = withToken ? this.opts.getToken() : undefined;
-		if (withToken && !token) return Promise.reject(new Error(NO_TOKEN));
+		const token = withToken ? this.readSecret(this.activeSecretName) : undefined;
+		if (withToken && !token) return Promise.reject(new Error(noTokenMessage(this.activeSecretName)));
 		return new Promise((resolve, reject) => {
 			execFile("git", args, { env: this.env(token), maxBuffer: 16 * 1024 * 1024, timeout: 300_000 }, (err, stdout, stderr) => {
 				if (err) return reject(new Error(this.clean(String(stderr || err.message))));
@@ -272,15 +331,15 @@ export class GitPushService {
 			GIT_CONFIG_GLOBAL: "/dev/null",
 		};
 		// The token goes only to github.com over https (audit H1); tokenGitConfig decides.
-		const config = token ? tokenGitConfig(this.remote(), token) : undefined;
+		const config = token ? tokenGitConfig(this.activeRemoteUrl || this.remote(), token) : undefined;
 		return config ? { ...env, ...config } : env;
 	}
 
 	// Removes the token (and its base64 form) from any text that could reach a log or the browser.
 	private clean(text: string): string {
 		let out = text;
-		const token = this.opts.getToken();
-		if (token) out = out.split(token).join("[token]").split(Buffer.from(`x-access-token:${token}`).toString("base64")).join("[token]");
+		const tokens = [...new Set([this.readSecret(this.activeSecretName), this.readSecret(GITHUB_TOKEN_SECRET)].filter((t): t is string => !!t))];
+		for (const token of tokens) out = out.split(token).join("[token]").split(Buffer.from(`x-access-token:${token}`).toString("base64")).join("[token]");
 		return out.trim().slice(0, 500);
 	}
 }

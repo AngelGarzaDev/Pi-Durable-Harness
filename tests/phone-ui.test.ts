@@ -6,38 +6,17 @@
 // the drawer is phone-only by 7B.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { last760Inner, mediaBlockInner, readPublic, rulesOf } from "./helpers/ui-source.ts";
 
-const css = readFileSync(new URL("../public/app.css", import.meta.url), "utf8");
-const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-const stateJs = readFileSync(new URL("../public/state.js", import.meta.url), "utf8");
+const css = readPublic("app.css");
+const html = readPublic("index.html");
+const js = readPublic("app.js");
+const stateJs = readPublic("state.js");
+const loginHtml = readPublic("login.html");
 
-// Inner text of the @media block whose opening is at `start` (brace-counted,
-// so later rules in the file cannot leak into the slice).
-function mediaBlockInner(start: number): string {
-	const open = css.indexOf("{", start);
-	assert.ok(open > start, "760px block opens");
-	let depth = 0;
-	for (let i = open; i < css.length; i++) {
-		if (css[i] === "{") depth++;
-		else if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
-	}
-	assert.fail("760px block closes");
-}
+// mediaBlockInner/rulesOf/last760Inner: shared helpers in tests/helpers/ui-source.ts (FO T5).
 
-// Rules of a block inner text as {selector, body} pairs, comments stripped.
-function rulesOf(inner: string): { selector: string; body: string }[] {
-	const text = inner.replace(/\/\*[\s\S]*?\*\//g, "");
-	const rules: { selector: string; body: string }[] = [];
-	for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-		rules.push({ selector: m[1].trim(), body: m[2] });
-	}
-	return rules;
-}
-
-const lastStart = css.lastIndexOf("@media (max-width: 760px)");
-const lastInner = mediaBlockInner(lastStart);
+const lastInner = last760Inner(css);
 const lastRules = rulesOf(lastInner);
 // Every selector (comma-split) that carries min-height: 44px in the last block.
 const tallSelectors = lastRules
@@ -60,7 +39,6 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		"#chats button.chat",
 		"#chats button.folder",
 		"#chats button.chat-more",
-		"#chats button.folder-pin",
 		"#sidefoot #globalbtn",
 		"#f button",
 		"#dock button",
@@ -84,13 +62,26 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		".folder-menu-item",
 		"#chatpanel .chatpanel-foot button",
 		".entry-actions button",
+		// 2026-12-18 mobile audit: visible phone controls Phase 7 missed join the grouped rule.
+		"#focusexit",
+		"#globalclose",
+		"#subagentparent",
+		"#updatereload",
+		".uploadcancel",
+		"#workingtext:not(:disabled)",
+		"#chatpanel select",
+		".sched-wd label",
+		".codewrap .copy",
 	]) {
 		assert.ok(tallSelectors.includes(sel), `${sel} has min-height: 44px at <=760px`);
 	}
-	// Folder pin/gear/plus share .folder-plus in app.js.
+	// Both folder-row buttons share .folder-plus in app.js: the New chat plus (restored
+	// to the row 2026-12-19, out of the Folder actions menu) and the Folder actions
+	// button. Row gear/pin buttons were removed 2026-12-18 (pin/unpin is a menu item,
+	// covered by .folder-menu-item).
 	assert.ok(
 		tallSelectors.includes("#chats button.folder-plus"),
-		"folder pin/gear/plus are 44px via .folder-plus",
+		"the folder-row .folder-plus buttons (New chat plus and Folder actions) are 44px via .folder-plus",
 	);
 	// 44px exists only inside the last 760px block: the grouped rule + chat-del.
 	assert.equal([...css.matchAll(/min-height:\s*44px/g)].length, 2, "no 44px sizing outside the phone block");
@@ -100,7 +91,9 @@ test("the recorded exceptions carry no 44px sizing in the last 760px block", () 
 	// Strip :not(...) first: the exclusion names .linkish only to
 	// keep it out, so judge what each selector actually targets.
 	const targets = tallSelectors.map((s) => s.replace(/:not\([^)]*\)/g, "")).join("\n");
-	for (const exception of [".codewrap", ".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
+	// .codewrap left this list 2026-12-18: the code Copy button is now touch-visible
+	// (@media hover:none) and 44px on phone, like chat-delete — it was hover-only before.
+	for (const exception of [".linkish", ".rail-chat", "#railnew", "#railbtn"]) {
 		assert.ok(!targets.includes(exception), `${exception} is not a 44px target`);
 	}
 });
@@ -116,7 +109,7 @@ test("chat-delete is visible and 44px on touch (D9), and the splitter hides (D11
 
 test("settings-nav headings hide instead of spanning the row (D10) and safe areas apply (D7)", () => {
 	// D10 lives in the settings (first) 760px block, where flex-basis was.
-	const settingsInner = mediaBlockInner(css.indexOf("@media (max-width: 760px)"));
+	const settingsInner = mediaBlockInner(css, css.indexOf("@media (max-width: 760px)"));
 	assert.ok(settingsInner.includes(".settings-nav-heading { display: none; }"), "headings display: none at <=760px");
 	assert.ok(!settingsInner.includes("flex-basis: 100%"), "the old flex-basis: 100% pin is gone");
 	assert.ok(css.includes("env(safe-area-inset-"), "env(safe-area-inset- is used");
@@ -192,7 +185,7 @@ test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-clo
 	assert.ok(cpEsc >= 0 && cdEsc > cpEsc && ctrlDot > cdEsc, "drawer Esc comes after chatpanel Esc and before Ctrl+.");
 	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
 	assert.match(js, /!chatsEl\.contains\(\/\*\* @type \{Node\} \*\/ \(e\.target\)\) && e\.target !== chatsBtn && !chatsBtn\.contains\(\/\*\* @type \{Node\} \*\/ \(e\.target\)\)/, "outside-tap exemptions: #chats, the toggle, and dialogs (CJ2 flip: e.target Node-casts)");
-	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 10, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder plus (PR8-3), folder-menu New chat (PR8-3)");
+	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 9, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder-row New chat plus (2026-12-19 flip: back on the row, was the folder-menu New chat (PR8-3); row plus removed 2026-12-18, restored 2026-12-19)");
 	assert.match(js, /if \(appState\.railOn && !phoneMq\.matches\) \{/); // PR7-3 flip: railOn is appState.*
 	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
 });
@@ -214,4 +207,26 @@ test("PR7-2 phone safe-area extensions, header chip and grouped min-width (last 
 	assert.ok(lastInner.includes("top: calc(.55rem + env(safe-area-inset-top))"), "#focusexit top takes the top inset");
 	const barTools = rule(".bar-tools");
 	assert.ok(barTools && /flex-wrap:\s*wrap/.test(barTools.body), ".bar-tools wraps on phone");
+});
+
+test("mobile audit 2026-12-18: touch-visible code Copy, no iOS zoom, wrapping header, full-opacity focus exit, 44px login", () => {
+	const rule = (sel: string) => lastRules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(sel));
+	// The code Copy button was opacity:0 until hover with no touch reveal (unlike .entry-actions).
+	// Cascade pin (reviewer HIGH 2026-12-18): the touch reveal must come AFTER the base
+	// .codewrap .copy{opacity:0} rule at equal specificity, or the base wins and it stays invisible.
+	const baseCopy = css.indexOf(".codewrap .copy { position: absolute");
+	const touchCopy = css.indexOf("@media (hover: none) { .codewrap .copy { opacity: .7; } }");
+	assert.ok(baseCopy >= 0 && touchCopy > baseCopy, "the touch Copy reveal follows the base opacity:0 rule so it wins the cascade");
+	// iOS Safari auto-zooms on focus below 16px; phone inputs inherit body's 15px and
+	// #chatpanel select sets .85rem at base (ID specificity needs its own phone rule).
+	assert.ok(lastInner.includes("input, select, textarea { font-size: var(--fs-base); }"), "phone inputs/selects/textareas at --fs-base (1rem = 16px, no iOS zoom)");
+	assert.ok(lastInner.includes("#chatpanel select, #instrtext, #schedtext, dialog textarea { font-size: var(--fs-base); }"), "ID/dialog textareas and #chatpanel select reach --fs-base despite base font:inherit/.85rem");
+	// Header crowding (open lever from Phase 7): fixed buttons alone overflow <450px.
+	const top = rule("#top");
+	assert.ok(top && /flex-wrap:\s*wrap/.test(top.body), "#top wraps on phone instead of clipping its last buttons");
+	// Focus-exit is the only way out of focus mode on touch; at rest it was dimmed to .55.
+	const focusexit = lastRules.find((r) => r.selector.trim() === "#focusexit");
+	assert.ok(focusexit && /opacity:\s*1/.test(focusexit.body), "#focusexit full opacity on phone");
+	// Login page (inline styles, no app.css): token field + submit are primary phone targets.
+	assert.ok([...loginHtml.matchAll(/min-height:\s*44px/g)].length >= 2, "login input and button carry min-height: 44px");
 });

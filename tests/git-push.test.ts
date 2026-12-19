@@ -73,6 +73,20 @@ test("first push: origin is empty, the proposal lists every file, the push creat
 	assert.deepEqual(readdirSync(join(s.dataDir, "pushes")), []);
 });
 
+test("GP5 reviewer: a legacy local-origin proposal pins no repoKey, only the legacy secret", async () => {
+	const s = setup();
+	const tip = commit(s.work, "a.txt", "one", "first");
+	const svc = service(s.dataDir, s.origin, bundleFetch(s.work));
+	const proposed = await svc.propose(ID, "main");
+	assert.equal(proposed.ok, true);
+	if (!proposed.ok) return;
+	assert.equal(proposed.proposal.repoKey, undefined);
+	assert.equal(proposed.proposal.secretName, "github_repo_token");
+	const pushed = await svc.push(ID);
+	assert.equal(pushed.ok, true);
+	assert.equal(git(s.origin, ["rev-parse", "main"]), tip);
+});
+
 test("second push: fast-forward moves origin main, and the list shows only the new commit", async () => {
 	const s = setup();
 	commit(s.work, "a.txt", "one", "first");
@@ -363,4 +377,47 @@ test("push: a corrupt proposal file fails cleanly (no throw) and is discarded", 
 	assert.equal(outcome.ok, false);
 	if (!outcome.ok) assert.match(outcome.error, /corrupt; propose the push again/);
 	assert.equal(existsSync(file), false, "corrupt proposal discarded, not orphaned");
+});
+
+// GP2: repo<->key pairings refuse before the runner is ever asked.
+test("GP2: explicit unpaired repo is refused before the runner is called", async () => {
+	const s = setup();
+	let fetches = 0;
+	const svc = new GitPushService({
+		dataDir: s.dataDir,
+		runnerUrl: "http://runner.test",
+		runnerToken: "r".repeat(32),
+		remoteUrl: s.origin,
+		readSecret: () => "test-token",
+		pairings: () => ({}),
+		fetchImpl: (async () => {
+			fetches++;
+			throw new Error("must not be called");
+		}) as typeof fetch,
+	});
+	const r = await svc.propose("22222222-3333-4444-8555-666666666666", "main", "", "", undefined, "acme/nope");
+	assert.equal(r.ok, false);
+	if (!r.ok) assert.match(r.error, /not paired with a GitHub key/);
+	assert.equal(fetches, 0);
+});
+
+test("GP2: paired default repo names its own secret when the key is missing", async () => {
+	const s = setup();
+	let fetches = 0;
+	const svc = new GitPushService({
+		dataDir: s.dataDir,
+		runnerUrl: "http://runner.test",
+		runnerToken: "r".repeat(32),
+		remoteUrl: "https://github.com/acme/widgets.git",
+		readSecret: () => undefined,
+		pairings: () => ({ "acme/widgets": "acme_secret_token" }),
+		fetchImpl: (async () => {
+			fetches++;
+			throw new Error("must not be called");
+		}) as typeof fetch,
+	});
+	const r = await svc.propose("22222222-3333-4444-8666-777777777777", "main");
+	assert.equal(r.ok, false);
+	if (!r.ok) assert.equal(r.error, "No GitHub token is set. Add it in Secrets as acme_secret_token.");
+	assert.equal(fetches, 0);
 });

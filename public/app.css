@@ -23,8 +23,8 @@
   /* hairline + ghost hover, shared by the main area (MA2), the chats column and Settings */
   --ghost-hover: var(--line);
   --fs-xs: .72rem; --fs-sm: .8rem; --fs-md: .9rem; --fs-base: 1rem; --fs-lg: 1.12rem; --fs-secondary: .85rem; --fs-title: .95rem; --fs-heading: 1.05rem; --fs-hero: 1.25rem;
-  /* spacing tokens: new parts only, PR3+ (do not migrate existing paddings) */
-  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+  /* spacing: only --sp-4 is used (rail icons); unused --sp-1/2/3/5/6 removed 2026-12-18 FO T3 */
+  --sp-4: 16px;
   --r-pill: 999px; --r-round: 50%; --r-xs: 6px; --r-2xs: 4px; --r-xl: 18px;
   --accent-tint: rgba(122,162,247,.14); --accent-tint-soft: rgba(122,162,247,.05); --accent-tint-ring: rgba(122,162,247,.12);
 }
@@ -69,7 +69,6 @@ button.linkish:hover:not(:disabled) { color: var(--text); background: none; }
 #chatsearch, #newfolder { width: 100%; box-sizing: border-box; margin-bottom: .4rem; }
 #newmsg { font-size: var(--fs-sm); }
 #notifybar { border: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius-sm); padding: .5rem .6rem; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: .4rem; }
-#notifybar[hidden] { display: none; }
 #notifybar button { padding: .3rem .6rem; font-size: var(--fs-sm); }
 #new { width: 100%; background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 #new svg { width: 1rem; height: 1rem; vertical-align: -.15em; }
@@ -112,7 +111,6 @@ body.chats-rail #sidefoot #globalbtn span { display: none; }
 /* Folder-row \u22ef menu (Card 4C): tokens only, no literals. */
 #chats .folder-morewrap { position: relative; flex: 0 0 auto; display: flex; }
 #chats .folder-menu { position: absolute; top: 100%; right: 0; z-index: 5; display: flex; flex-direction: column; min-width: 11rem; padding: .3rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); }
-#chats .folder-menu[hidden] { display: none; }
 #chats .folder-menu-item { text-align: left; background: none; border-color: transparent; color: var(--text-dim); font-size: var(--fs-secondary); padding: .4rem .5rem; white-space: nowrap; }
 #chats .folder-menu-item:hover:not(:disabled) { background: var(--ghost-hover); border-color: transparent; color: var(--text); }
 dialog { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-lg); width: min(48rem, 92vw); max-height: 88vh; max-height: 88dvh; }
@@ -124,7 +122,6 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 .settings-head h2 { margin: 0; font-size: var(--fs-lg); }
 .settings-intro { margin: .45rem 0 .8rem; font-size: var(--fs-md); }
 .unlockbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .55rem .8rem; margin-bottom: .9rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); flex: 0 0 auto; font-size: var(--fs-md); }
-.unlockbar[hidden] { display: none; }
 .unlockbar.open { border-color: var(--ok-border); background: var(--ok-bg); }
 .unlock-text { flex: 1 1 16rem; display: flex; flex-direction: column; gap: .1rem; }
 .unlockbar .keyrow { margin: 0; }
@@ -202,7 +199,6 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); } /* literal: scrim */
 #confirmtitle { margin: 0; font-size: var(--fs-heading); }
 #confirmbody { margin: 0; color: var(--muted); white-space: pre-wrap; }
 #confirmrow { display: flex; flex-direction: column; gap: .35rem; }
-#confirmrow[hidden] { display: none; }
 #confirmrow label { font-size: var(--fs-secondary); color: var(--muted); }
 #confirmdlg input { width: 100%; box-sizing: border-box; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .4rem .6rem; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: .5rem; }
@@ -244,14 +240,11 @@ dialog textarea:focus { outline: none; border-color: var(--accent); box-shadow: 
 #chats .folder-row.dragging { opacity: .45; }
 #chats .folder-row.drop-target { box-shadow: inset 0 2px 0 var(--text); }
 #chats .folder-row:active { cursor: grabbing; }
-/* Folder pin button (restored 2026-12-11): monochrome
-   pushpin in currentColor like the gear/+ glyphs; ".on" marks a pinned folder. */
-#chats button.folder-pin svg { width: 1em; height: 1em; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#chats button.folder-pin.on { color: var(--text); background: var(--surface-2); border-color: var(--line); }
+/* Both .folder-plus row buttons are always visible: the New chat plus (restored to the
+   row 2026-12-19, out of the Folder actions menu) and the Folder actions button. The
+   gear/pin row buttons and their hover-hide rules were removed 2026-12-18 (those actions
+   live in the menu now); no opacity-0 hover-hide is restored for the plus. */
 #chats button.folder-plus:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
-#chats button.folder-plus:not(.folder-more) { opacity: 0; transition: opacity .12s; }
-#chats .folder-row:hover button.folder-plus:not(.folder-more), #chats .folder-row:focus-within button.folder-plus:not(.folder-more) { opacity: 1; }
-@media (hover: none) { #chats button.folder-plus:not(.folder-more) { opacity: 1; } }
 #chats button.folder:hover:not(:disabled) { color: var(--text); background: var(--ghost-hover); border-color: transparent; }
 #chats button.chat.in-folder { padding-left: 1.25rem; }
 #chats .grant-badge { flex: 0 0 auto; font-size: var(--fs-xs); opacity: .75; border: 1px solid currentColor; border-radius: var(--r-2xs); padding: 0 .25rem; margin-left: .3rem; }
@@ -286,9 +279,7 @@ body.focus-mode #chatpanel { display: none !important; }
 body.focus-mode #main { --col: 64rem; }
 #focusexit { position: fixed; top: .55rem; right: .8rem; z-index: 30; display: inline-flex; align-items: center; gap: .45rem; opacity: .55; }
 #focusexit:hover, #focusexit:focus-visible { opacity: 1; }
-#focusexit[hidden] { display: none; }
 .focus-dot { flex: 0 0 auto; display: inline-block; width: .55rem; height: .55rem; border-radius: var(--r-round); background: var(--attn); animation: pdw-pulse 1.2s ease-in-out infinite; }
-.focus-dot[hidden] { display: none; }
 #top { flex: 0 0 auto; display: flex; align-items: center; gap: .35rem; height: 3.25rem; padding: 0 .9rem 0 1.5rem; border-bottom: 1px solid var(--line); }
 #title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-title); }
 /* connection state: a coloured dot and short text. app.js sets data-state to ok, off or error (public/status-view.js). */
@@ -325,7 +316,6 @@ body.focus-mode #main { --col: 64rem; }
    toggled hidden by app.js. The options that used to sit in a header popover are a static column
    inside the open tab section now; the drawer itself scrolls. */
 #chatpanel { position: fixed; top: 0; right: 0; height: 100dvh; width: min(380px, 100vw); background: var(--surface); border-left: 1px solid var(--line); z-index: 40; overflow-y: auto; padding: 1rem .9rem; box-shadow: -8px 0 24px rgba(0, 0, 0, .35); color: var(--text); font-size: var(--fs-md); } /* literal: scrim (drawer shadow) */
-#chatpanel[hidden] { display: none; }
 .chatpanel-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-bottom: .6rem; }
 .chatpanel-title { font-weight: 600; }
 /* tab strip in the .settings-nav idiom (muted text, accent when current), underlined instead of boxed */
@@ -341,9 +331,6 @@ body.focus-mode #main { --col: 64rem; }
 #chatpanel .opt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.2rem; padding: .25rem .5rem; border-radius: var(--radius-sm); cursor: pointer; }
 #chatpanel .opt:hover { background: var(--ghost-hover); }
 #chatpanel .opt-help { flex-basis: 100%; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; cursor: default; }
-#chatpanel .tag { flex: none; display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; padding: .05rem .45rem; margin-left: .35rem; vertical-align: middle; }
-#chatpanel .tag[hidden] { display: none; }
-#chatpanel .tag-locked { color: var(--attn); border-color: var(--attn); }
 #chatpanel .opt-sub { padding-left: 1.25rem; color: var(--muted); }
 #chatpanel select { max-width: 12rem; padding: .25rem .45rem; font-size: var(--fs-secondary); }
 .chatpanel-foot { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .7rem; }
@@ -391,7 +378,6 @@ body.focus-mode #main { --col: 64rem; }
 #transcript:empty::before { content: "What are we working on?"; margin: auto; color: var(--muted); font-size: var(--fs-hero); font-weight: 500; letter-spacing: -.01em; }
 /* child-chat banner (Card 4E): shown only when the open chat is a delegate child */
 #subagentbanner { flex: none; display: flex; align-items: center; gap: .75rem; padding: .45rem 1.5rem; background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-secondary); }
-#subagentbanner[hidden] { display: none; }
 #subagentbannertext { flex: 1 1 auto; }
 #subagentparent { flex: none; padding: .2rem .6rem; font-size: var(--fs-sm); }
 /* One .entry per transcript entry. Your messages are bubbles on the right; Claude's text sits on the page with no box. */
@@ -405,7 +391,9 @@ body.focus-mode #main { --col: 64rem; }
 .entry:hover .entry-actions, .entry-actions:focus-within { opacity: 1; }
 /* an entry that ends in a tool row gets no extra line: its branch button floats at the right end of that row */
 .entry-tools .entry-actions { position: absolute; bottom: 0; right: 0; height: 1.6rem; padding-left: .5rem; background: var(--bg); }
-/* no hover on touch screens: message actions stay faintly visible, entries that end in a tool row show none */
+/* no hover on touch screens: message actions stay faintly visible, entries that end in a tool row show none.
+   The code-block Copy button gets the same reveal in its own (hover: none) block below, after its
+   base rule — the entry-actions base rule precedes this block, the .codewrap base rule follows it. */
 @media (hover: none) { .entry-actions { opacity: .7; } .entry-tools .entry-actions { display: none; } }
 .branch { padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: var(--fs-xs); }
 .branch:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text); }
@@ -428,6 +416,9 @@ body.focus-mode #main { --col: 64rem; }
 .codewrap { position: relative; }
 .codewrap .copy { position: absolute; top: .4rem; right: .4rem; font-size: var(--fs-xs); padding: .15rem .5rem; opacity: 0; background: var(--surface); }
 .codewrap:hover .copy, .codewrap .copy:focus-visible { opacity: 1; }
+/* touch screens have no hover to reveal the Copy button: keep it faintly visible (must follow
+   the base opacity:0 rule above at equal specificity, or the base wins — reviewer HIGH 2026-12-18) */
+@media (hover: none) { .codewrap .copy { opacity: .7; } }
 /* Tool steps: one quiet line each (a coloured dot, the tool name, the first line of its text). Click a line to read the full text. */
 details.tool { --tool: var(--call-fg); margin-top: 1px; font-family: 'JetBrains Mono', ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: var(--fs-sm); color: var(--muted); }
 details.tool-result { --tool: var(--result-fg); }
@@ -447,7 +438,6 @@ details.tool[open] .tool-sum { visibility: hidden; }
 /* entries with no message (for example a compaction) are a thin labelled divider */
 .other { display: flex; align-items: center; gap: .75rem; margin-top: .9rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .04em; }
 .other::before, .other::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.review { margin-top: .5rem; padding: .1rem 0 .1rem .75rem; border-left: 2px solid var(--line); color: var(--muted); font-size: var(--fs-sm); white-space: pre-wrap; }
 /* Collapsed tool runs: one summary line per run, the steps expand inside it. */
 .run { margin-top: .6rem; }
 .run-summary { display: flex; align-items: baseline; gap: .4rem; padding: .2rem .5rem; border-radius: var(--r-xs); cursor: pointer; list-style: none; color: var(--muted); font-size: var(--fs-sm); }
@@ -526,9 +516,6 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 #workingdetail { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; margin-top: .4rem; background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: .5rem .75rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12rem; overflow: auto; }
 @keyframes pdw-spin { to { transform: rotate(360deg); } }
 @keyframes pdw-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-spinner { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
-@media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }
 /* Sidebar working markers (SWI/FSPIN1/UNREAD1/QN1): a small spinner after a working chat's name, ONE
    aggregated indicator next to a collapsed folder's name (spinning ring while any chat in the folder works;
    blinking solid dot when any chat there waits for the user's input, open chat included), a solid dot for a
@@ -542,6 +529,10 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .chat-time { flex: 0 0 auto; margin-left: .35rem; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
 .folder-working-spinner { flex: 0 0 auto; display: inline-block; width: .6rem; height: .6rem; margin-left: .45rem; border-radius: var(--r-round); border: 2px solid var(--line); border-top-color: var(--accent); animation: pdw-spin 1s linear infinite; }
 .folder-attention-dot { flex: 0 0 auto; display: inline-block; width: .5rem; height: .5rem; margin-left: .45rem; border-radius: var(--r-round); background: var(--attn); border: 2px solid var(--attn); animation: pdw-pulse 1.2s ease-in-out infinite; }
+/* Reduced-motion overrides MUST follow every base animation rule at equal specificity (cascade order is load-bearing — see docs/frontend.md). They sat before the marker bases above until 2026-12-18, so 4 of 6 lost. */
+@media (prefers-reduced-motion: reduce) { #working .spinner, .chat-working-dot, .folder-working-spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); transition: border-color .15s, box-shadow .15s; }
@@ -614,7 +605,10 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   body.chats-rail #chats #sidefoot { justify-content: space-between; }
   body.chats-rail #railnew { display: none; }
   #main { flex: 1 1 auto; height: auto; min-height: 0; }
-  #top { padding: env(safe-area-inset-top) .5rem 0 .9rem; height: auto; min-height: calc(3.25rem + env(safe-area-inset-top)); }
+  /* flex-wrap (2026-12-18, mobile audit): the header's fixed buttons alone (~418px with a long
+     model-chip text) overflowed <450px viewports with the last buttons clipped unreachable;
+     wrapping keeps one row when it fits and drops the rest to a second row when it does not. */
+  #top { padding: env(safe-area-inset-top) .5rem 0 .9rem; height: auto; min-height: calc(3.25rem + env(safe-area-inset-top)); flex-wrap: wrap; }
   #top .chipbtn { min-width: 0; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
   #top .ghost span { display: none; }
   #transcript { min-height: 0; padding: 1rem .9rem; }
@@ -622,26 +616,37 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo { display: none; }
   #workingdetail { width: calc(100% - 1.5rem); }
   .entry > .user { max-width: 90%; }
   .keyrow input { width: 100%; }
+  /* iOS Safari auto-zooms on focus below 16px: body text is 15px and inputs inherit it;
+     #chatpanel select (.85rem), #instrtext/#schedtext (font:inherit from #chatpanel .9rem) and
+     dialog textarea (font:inherit, beats the generic rule on specificity) each need an explicit
+     phone rule to reach --fs-base = 1rem = 16px. */
+  input, select, textarea { font-size: var(--fs-base); }
+  #chatpanel select, #instrtext, #schedtext, dialog textarea { font-size: var(--fs-base); }
   /* Phone chrome (Phase 7 Card 7A, D7/D8/D9/D11): safe-area insets, 44px touch targets,
      a touch-visible chat-delete, and no splitter strip. Desktop CSS outside this block
-     is unchanged; the recorded exceptions deliberately get no 44px sizing here. */
+     is unchanged; the recorded exceptions deliberately get no 44px sizing here (the code
+     Copy button left that list 2026-12-18: it is touch-visible now, see hover:none above). */
   #actions { margin-bottom: calc(.7rem + env(safe-area-inset-bottom)); }
   #top .ghost, #chatsbtn, #chatsclose, #chatsearch, #newfolder, #new, #notifybar button,
   #chats button.chat, #chats button.folder, #chats button.chat-more,
-  #chats button.folder-pin, #chats button.folder-plus,
+  #chats button.folder-plus,
   #sidefoot #globalbtn, #f button, #dock button, .settings-nav button:not(.linkish),
   .chatpanel-tabs button, #chatpanelclose, #chatpanel .opt,
   .settings-form button, .settings-form input:not([type="checkbox"]), .settings-form select,
   #unlockchip, #wsfooter button, #confirmdlg button, #instrform button, #schedform button,
   .sched-row .sched-actions button, .folder-menu-item, #chatpanel .chatpanel-foot button,
-  .run-summary, details.tool > summary, details.event-pill > summary, .entry-actions button { min-height: 44px; min-width: 44px; }
+  .run-summary, details.tool > summary, details.event-pill > summary, .entry-actions button,
+  /* 2026-12-18 mobile audit: visible phone controls Phase 7 missed (focus-mode exit, Settings
+     Close, back-to-parent, update Reload, upload cancels, working toggle, chat-panel selects,
+     schedule weekday labels) plus the code Copy button, now touch-visible (hover:none above). */
+  #focusexit, #globalclose, #subagentparent, #updatereload, .uploadcancel, #workingtext:not(:disabled),
+  #chatpanel select, .sched-wd label, .codewrap .copy { min-height: 44px; min-width: 44px; }
   .entry-actions{height:auto}
   #chats button.chat-del { opacity: 1; min-width: 44px; min-height: 44px; }
-  #chats button.folder-plus:not(.folder-more) { opacity: 1; }
   #chatsplit { display: none; }
   #globaldlg { padding-top: calc(.85rem + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom); }
   #wsfooter { padding-bottom: calc(.75rem + env(safe-area-inset-bottom)); }
-  #focusexit { top: calc(.55rem + env(safe-area-inset-top)); }
+  #focusexit { top: calc(.55rem + env(safe-area-inset-top)); opacity: 1; }
   .bar-tools { flex-wrap: wrap; }
   .ws-grid { grid-template-columns: 1fr; }
 }

@@ -2,10 +2,11 @@
 // Each server becomes one pi-durable extension named mcp:<server>, with tools named mcp__<server>__<tool>.
 // Exposure: "direct" (default) offers the tools to the model; "hidden" keeps them callable by programs only;
 // "deferred" offers them only after the model loads them with tool_search (see src/agent/harness.ts).
+import { randomUUID } from "node:crypto";
 import { McpClient, StdioTransport, StreamableHttpTransport, toLlmContent, type McpServerConfig, type Tool } from "@earendil-works/pi-mcp";
 import { defineExtension, defineTool, type Registry } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
-import { readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
+import { checkServer, readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
 import type { SshExecOptions, SshExecResult } from "../secrets/ssh-exec.js";
 import { RunnerClient } from "../lib/runner-client.js";
 
@@ -62,6 +63,9 @@ type RunnerReply = { ok: boolean; tools?: Tool[]; content?: unknown[]; isError?:
 
 export class McpManager {
 	private live = new Map<string, Live>();
+	// One in-flight (re)start per server: a manual reconnect and a lazy restart-after-idle-stop
+	// for the same server join the same start instead of racing two startBuiltin/startOne calls.
+	private restarts = new Map<string, Promise<void>>();
 	private readonly builtin = new Map<string, BuiltinServer>();
 	private readonly client: RunnerClient;
 	// Runs when the set of servers changes (a server or portal host added, removed or connected), so chats can be re-applied.
@@ -137,11 +141,57 @@ export class McpManager {
 		const l = this.live.get(name);
 		if (!l) return `No server named "${name}".`;
 		const b = this.builtin.get(name);
-		if (b) await this.startBuiltin(b);
+		if (b) await this.startCoalesced(name, () => this.startBuiltin(b));
 		else if (l.status.kind === "ssh") { await this.stopOne(name); await this.refreshHosts(); }
-		else await this.startOne(l.entry);
+		else await this.startCoalesced(name, () => this.startOne(l.entry));
 		this.onChange?.();
 		return undefined;
+	}
+
+	// Ephemeral connection test for the Settings form (PLAN MK2): validates the raw config the way add()
+	// does, connects, lists tools, then disconnects. Persists nothing, installs nothing, touches no
+	// live entry, and never throws for connect failures. Stdio runs under a throwaway runner name and
+	// is stopped in a finally; http uses a throwaway client, closed in a finally (a leaked client
+	// leaks its GET stream). The whole test runs against a 25 s deadline (reviewer F1): per-request
+	// timeouts alone let sequential connect+listTools steps overrun the browser wsRequester's 30 s
+	// timeout (false-negative for slow-but-valid servers) and leave paths with no library timer
+	// (e.g. the notifications/initialized POST inside connect) unbounded.
+	async testConnection(name: string, raw: Record<string, unknown>): Promise<{ ok: true; tools: string[] } | { ok: false; error: string }> {
+		const checked = checkServer(name, raw);
+		if ("error" in checked) return { ok: false, error: checked.error };
+		const entry = checked.entry;
+		const withDeadline = async <T>(work: Promise<T>): Promise<T> => {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			try {
+				return await Promise.race([work, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Connection test timed out after 25s.")), 25_000); })]);
+			} finally { if (timer) clearTimeout(timer); }
+		};
+		try {
+			if ("command" in entry.config) {
+				let ephemeral = `__mcp_test_${randomUUID().slice(0, 12)}`;
+				while (this.live.has(ephemeral) || this.builtin.has(ephemeral)) ephemeral = `__mcp_test_${randomUUID().slice(0, 12)}`;
+				const testEntry = { name: ephemeral, config: { ...entry.config, timeoutMs: 20_000 } } as McpEntry;
+				try {
+					const tools = await withDeadline(this.runnerStart(testEntry));
+					return { ok: true, tools: tools.map((t) => t.name) };
+				} finally {
+					await this.runner("stop", { name: ephemeral }, 5_000).catch(() => {});
+				}
+			}
+			const config = entry.config as McpServerConfig & { url: string; headers?: Record<string, string> };
+			const transport = new StreamableHttpTransport({ url: config.url, headers: config.headers });
+			const client = new McpClient({ name: "pi-durable-web", version: "1.0.0", requestTimeoutMs: Math.min(config.timeout ?? 60, 20) * 1000 });
+			try {
+				const tools = await withDeadline((async () => { await client.connect(transport); return client.listTools(); })());
+				return { ok: true, tools: tools.map((t) => t.name) };
+			} finally {
+				// Guarded close: after a deadline rejection the transport may be wedged (e.g. a
+				// never-answered notification POST); never let close() hang the reply.
+				await Promise.race([client.close().catch(() => {}), new Promise<void>((r) => setTimeout(r, 3_000))]);
+			}
+		} catch (error) {
+			return { ok: false, error: error instanceof Error ? error.message : String(error) };
+		}
 	}
 
 	async stopAll(): Promise<void> {
@@ -293,6 +343,50 @@ export class McpManager {
 		return reply.tools ?? [];
 	}
 
+	// Runs start(), or joins the start already in flight for this server, so concurrent restarts
+	// (lazy restart-on-idle-stop and manual reconnect) coalesce into one runner start.
+	private async startCoalesced(name: string, start: () => Promise<void>): Promise<void> {
+		const existing = this.restarts.get(name);
+		if (existing) { await existing; return; }
+		const pending = start();
+		this.restarts.set(name, pending);
+		try { await pending; } finally { if (this.restarts.get(name) === pending) this.restarts.delete(name); }
+	}
+
+	// A runner stdio call failed with exactly "server is not running": the runner idle-stopped the
+	// instance after 120s (or timeout-stopped it), and the attempt provably never executed — callTool
+	// in runner/mcp.ts throws that before calling the tool. Restart the server once (coalesced with
+	// any concurrent restart/reconnect; builtins via startBuiltin, mcp.json stdio servers via
+	// startOne, as reconnect does) and retry the call once BY NAME on the fresh instance inside this
+	// same execute, so the caller's scope context is unchanged; the snapshot tool is never re-fetched
+	// or re-executed (that would recurse). Returns undefined when no retry may happen — the server
+	// was removed under the in-flight call (no current live to restart), the restart failed, the tool is absent after
+	// restart, or the retry itself failed — and the caller surfaces the original error. Exactly one
+	// restart and one retry, never a loop.
+	private async retryAfterRestart(server: string, toolName: string, args: Record<string, unknown>): Promise<{ output: any; isError: boolean } | undefined> {
+		const builtin = this.builtin.get(server);
+		try {
+			const pending = this.restarts.get(server);
+			if (pending) await pending;
+			else {
+				// Restart the CURRENT live generation, not only the captured one: a snapshot tool
+				// object outlives a restart (every restart replaces the live object), so requiring
+				// captured === current would make the lazy restart one-shot per tool object and a
+				// second idle stop within the same long turn would fail again. A removed server has
+				// no current live at all, so bailing here still never resurrects a removed server.
+				const current = this.live.get(server);
+				if (!current) return undefined;
+				await this.startCoalesced(server, () => builtin ? this.startBuiltin(builtin) : this.startOne(current.entry));
+			}
+		} catch { return undefined; }
+		const fresh = this.live.get(server);
+		if (!fresh || fresh.status.kind !== "stdio" || fresh.status.state !== "ready" || !fresh.tools.some((t) => t.name === toolName)) return undefined;
+		try {
+			const reply = await this.runner("call", { name: server, tool: toolName, arguments: args }, fresh.timeoutMs);
+			return { output: (reply.content ?? []) as any, isError: reply.isError === true };
+		} catch { return undefined; }
+	}
+
 	private toolFor(server: string, tool: Tool, exposure: "direct" | "hidden" | "deferred", live: Live) {
 		return defineTool({
 			name: `mcp__${server}__${tool.name}`,
@@ -312,7 +406,16 @@ export class McpManager {
 					const result = await live.client!.callTool(tool.name, args, { timeoutMs: live.timeoutMs ?? 60_000 });
 					return { output: toLlmContent(result) as any, isError: result.isError === true };
 				} catch (error) {
-					return { output: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] as any, isError: true };
+					const message = error instanceof Error ? error.message : String(error);
+					// Runner stdio servers idle-stop after 120s in the runner; the first call after that
+					// fails with exactly "server is not running" and used to surface for every chat until
+					// a manual reconnect or app restart. Restart once and retry once (stdio branch only:
+					// an HTTP/local tool raising the same words must not trigger a runner start).
+					if (live.status.kind === "stdio" && message === "server is not running") {
+						const retried = await this.retryAfterRestart(server, tool.name, args);
+						if (retried) return retried;
+					}
+					return { output: [{ type: "text", text: message }] as any, isError: true };
 				}
 			},
 		} as any);
