@@ -92,7 +92,7 @@ def log_mel_spectrogram(audio: np.ndarray) -> np.ndarray:
     spectrogram), matching WhisperFeatureExtractor(do_normalize=True).
     """
     padded = np.pad(audio, N_FFT // 2, mode="reflect")
-    frames = np.lib.stride_tricks.sliding_window_view(padded, N_FFT)[::HOP_LENGTH]
+    frames = np.lib.stride_tricks.sliding_window_view(padded, N_FFT)[::HOP_LENGTH][:800]
     frames = frames * _WINDOW
     spectrum = np.fft.rfft(frames, n=N_FFT, axis=-1)
     power = (spectrum.real ** 2 + spectrum.imag ** 2).T  # (fft bins, frames)
@@ -174,7 +174,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": str(e)})
             return
         except Exception:
-            sys.stderr.write("inference failed\n")
+            import traceback
+            traceback.print_exc()  # server log only; the client gets a generic 500
             self._json(500, {"error": "inference failed"})
             return
         self._json(200, {"done": done, "probability": probability})
