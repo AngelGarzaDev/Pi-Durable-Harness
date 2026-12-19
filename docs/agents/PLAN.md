@@ -29,7 +29,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 
 - [x] V0-1 extract browser voice code from app.js (no behaviour change) — Depends: nothing — MERGED PR #508 (merge b8f6fa43ede92e798cdb38d974b376924f4a6252); full card text in archive/PLAN-2026-11-and-12.md
-- [~] agent_b agent/b-voice-websocket V0-2 voice WebSocket, frozen protocol, timing — Depends: V0-1, same agent, next branch — cards/V0-2.md
+- [x] agent_b agent/b-voice-websocket V0-2 voice WebSocket, frozen protocol, timing — MERGED PR #518 (merge e6670caf0ff678d3f5574c324291d429d8627e56, pinned head 5246ba7264f2d47aae3ba647c55038d7d1d89a62) — Depends: V0-1, same agent, next branch — cards/V0-2.md
 
 - [x] V0-3 spoken-reply rule, `spoken` submit, two model spikes — Depends: nothing (runs beside V0-1) — MERGED PR #516 (merge e2a480fe20431eb4b9c30d18e922d32077c2ead5, pinned head 6336eaeebe2611eb03ea7b025148678c916c79bb); full card text in cards/V0-3.md
 
