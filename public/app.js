@@ -1,6 +1,7 @@
 // Browser client: chat list, transcript, settings, and chat actions (send, steer, fork).
 import { isReviewContinuation } from "./views/review-view.js";
 import { isKeepGoingContinuation } from "./views/keep-going-view.js";
+import { stripVoiceMarker } from "./views/spoken-view.js";
 import { isTurnLimitContinuation } from "./views/turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./views/ask-view.js";
 import { speechCacheKey } from "./views/voice-view.js";
@@ -328,7 +329,7 @@ function items(entry) {
 	for (const [msgIndex, msg] of msgs.entries()) {
 		if (msg.role === "system") continue;
 		if (msg.role === "user") {
-			result.push({ cls: "user", label: "you", text: blockText(msg.content) });
+			result.push({ cls: "user", label: "you", text: stripVoiceMarker(blockText(msg.content)) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
 			const text = blockText(msg.content);

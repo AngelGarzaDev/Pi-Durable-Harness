@@ -15,6 +15,7 @@ import { saveChatInstructions } from "../chats/chat-instructions.js";
 import { context } from "../agent/harness.js";
 import { nextVisibleChat, saveHiddenChats } from "../chats/hidden-chats.js";
 import { queuedMessages, queuedSteerNowText } from "../agent/steer.js";
+import { stripVoiceMarker, withVoiceMarker } from "../voice/spoken-rule.js";
 import { saveWorkspaceConfigs } from "../folders/workspace-config.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler } from "./session.js";
@@ -22,6 +23,8 @@ import type { WsHandler } from "./session.js";
 export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) => {
 	// steer: joins the running answer after the current tool step. followUp (default): waits for the answer to finish.
 	const whenBusy = msg.whenBusy === "steer" ? "steer" : "followUp";
+	// A spoken submit (V0-3) saves the [Voice] marker line on the user entry; typed submits save the text as-is.
+	const content = msg.spoken === true ? withVoiceMarker(msg.content) : msg.content;
 	// The folder's AGENTS.md is read again first, so an edit reaches this answer. A read error keeps the last rules
 	// and stops the submit: reporting failure and then submitting anyway would show an error toast for a delivered
 	// message (and a retry would duplicate it). The message is not sent, so the retry is clean.
@@ -31,12 +34,13 @@ export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) =
 		if (refreshed.error) return sendResult(socket, false, { error: refreshed.error });
 		if (refreshed.changed) await socket.applyChat(socket.active, socket.active.id);
 	}
-	ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content: msg.content, whenBusy }, context));
+	ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "input", content, whenBusy }, context));
 	ctx.explicitStops.clear(socket.active.id);
 	socket.stampActivity(socket.active.id);
 	const key = String(socket.active.id);
 	if (!ctx.titles[key] || ctx.titles[key] === "Chat") {
-		ctx.titles[key] = titleFrom(msg.content);
+		// Strip before titleFrom so a chat title never shows the [Voice] marker.
+		ctx.titles[key] = titleFrom(stripVoiceMarker(content));
 		saveTitles(ctx.config.dataDir, ctx.titles, ctx.backend);
 	}
 	socket.send(await socket.chatList());

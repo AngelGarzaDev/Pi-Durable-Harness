@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { WebSocket } from "ws";
 import { checkFolderName, defaultFolderFor, folderPath, isReservedFolderName, isUnfiledFolderName, loadChatFolders, saveChatFolders } from "../src/folders/chat-folder.js";
 import { KEEP_GOING_PROMPT } from "../src/agent/keep-going.ts";
+import { SPOKEN_RULE } from "../src/voice/spoken-rule.ts";
 import { closeSharedChatStateBackend, sharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
 import { chatStateDbPath, openChatStateBackend } from "../src/chats/chat-state-db.ts";
 
@@ -238,7 +239,8 @@ test("a new chat in a folder with AGENTS.md: the model gets the file, the chat b
 		const opened = await ask({ type: "new", folder: "withagents" }, "open");
 		assert.equal(opened.instructions, "");
 		assert.match(opened.modelInstructions, /Instructions from the person[^\n]*:\nUse tabs\.\nRun npm test\.(?:\n\n[\s\S]*)?$/);
-		assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+		assert.ok(opened.modelInstructions.includes(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+		assert.ok(opened.modelInstructions.endsWith(SPOKEN_RULE), "the unconditional spoken rule ends the instructions (V0-3)");
 	} finally {
 		agentsText = null;
 	}
@@ -256,7 +258,8 @@ test("the folder rules reach the model without the chat's own note being copied 
 	try {
 		const opened = await ask({ type: "new", folder: "ownnote" }, "open");
 		assert.match(opened.modelInstructions, /:\nFolder rule\.(?:\n\n[\s\S]*)?$/);
-		assert.ok(opened.modelInstructions.endsWith(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+		assert.ok(opened.modelInstructions.includes(KEEP_GOING_PROMPT), "keep-going prompt follows the folder rules by default");
+		assert.ok(opened.modelInstructions.endsWith(SPOKEN_RULE), "the unconditional spoken rule ends the instructions (V0-3)");
 		await ask({ type: "chat-instructions", text: "My own note." }, "chat-instructions");
 		const reopened = await ask({ type: "chat-instructions", text: "My own note." }, "chat-instructions");
 		assert.equal(reopened.instructions, "My own note.");
