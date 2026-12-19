@@ -8,6 +8,6 @@
 		"skipLibCheck": true,
 		"noEmit": true
 	},
-	"include": ["public/*.js", "public/views/*.js"],
+	"include": ["public/*.js", "public/views/*.js", "public/voice/*.js"],
 	"exclude": ["public/ws-request.js", "public/vendor"]
 }
