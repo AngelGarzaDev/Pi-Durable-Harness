@@ -393,3 +393,13 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 ## agent_a 2026-12-19 — VOICE-MARKER independent review APPROVE (record-first)
 - Role/goal: reviewer, uncommitted 3-file docs diff on agent/a-voice-marker-tick before commit. Verdict APPROVE, no blockers: fix on this tree at public/views/steer-view.js:37 + :100, server src/agent/steer.ts:80-85 verbatim (display-side only), PR #529 merge 329de67 ancestor of HEAD with strips already present, spoken-rule tests exit 0 5/5.
 - Finding (INFO, non-blocking): tests/spoken-rule.test.ts:113-121 pins the UI strip function + app.js items() branch; the steer-view wiring itself is pinned in tests/steer-view.test.ts:206-220. PLAN/NOTES wording remains literally true; no change.
+
+## agent_a 2026-12-19 — HTPC-GATE claimed; standing htpc gate-launch rule
+- Decision (user said keep going until plan is complete): after PR #541 merged and the VOICE-MARKER claim was released (6b7dbd3), the only agent_a-claimable item left was promoting agent_c's setsid friction pattern to a standing rule. Claimed HTPC-GATE on agent/shared-claims f0cd169 (agent/a-htpc-gate).
+- Change (this PR, docs-only): RULES.md Testing gains the detached named-container rule (`docker run -d --rm --name <slug>-run`, poll `docker logs`, never setsid/nohup+& over ssh); PLAN line-47 setsid bullet ticked DONE citing the B1 gate ffc04f9 (`pdw-c-gate-b1-run`); STATE agent_a entry rewritten.
+- Not mine to finish: PR #539 DELEGATE-FOLD merged by agent_b (966ff35fa8fceb12f5df706ffc61c091dee6dac0, WORKFLOW 6d); B2 (agent_c, awaits agent_b rule-3b protocol approval); U1 behind B2; formatter/BC-P2 need owner cards; device QA owner. Production untouched.
+
+## agent_a 2026-12-19 — HTPC-GATE independent review APPROVE-WITH-NOTES (record-first)
+- Role/goal: reviewer, uncommitted 4-file docs diff on agent/a-htpc-gate before commit. Verdict APPROVE-WITH-NOTES, no blockers: NOTES L370 is exactly the B1 entry (ffc04f9, setsid launch died, detached pdw-c-gate-b1-run), PLAN tick single-line faithful, STATE hunk only inside agent_a entry, NOTES append short/signed, no code changes, NOTES 147313 B <150KB.
+- Finding LOW (timing): docs/agents/STATE.md:26 + NOTES.md:400 say PR #539 agent_b self-merges after CI — true when written (07:30:34-38Z) but PR #539 merged live at 07:30:43Z (merge 966ff35f). Fix: integrate new main and reword to past tense before merging HTPC-GATE.
+- Finding INFO (no change): docs/agents/RULES.md:34 'Remove the container when done' is redundant with --rm auto-remove; harmless.
