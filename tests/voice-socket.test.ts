@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+	attachVoiceSocket,
 	buildVoiceBinaryFrame,
 	createVoiceSocketSession,
 	parseVoiceBinaryFrame,
@@ -622,4 +623,111 @@ test("voice-socket T1: audio from an abandoned turn is never transcribed", async
 	assert.equal(sent.some((m) => m.type === "transcript.final" && m.turnId === 1), false, "the abandoned turn emits no final");
 	assert.equal(calls, 0, "the abandoned turn's audio is disposed without ever reaching STT (turn 2 buffered nothing, so its empty finish makes no call either)");
 	assert.deepEqual(submitted, []);
+});
+
+test("voice-socket S1a: reply.start starts the streamed reply once; its audio marks firstTtsAudioByte; interrupt aborts it", async () => {
+	const sent: Sent[] = [];
+	const logs: string[] = [];
+	const frames: Buffer[] = [];
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => { release = resolve; });
+	let seen: { turnId: number; chatId: unknown; signal: AbortSignal } | undefined;
+	let t = 1000;
+	const client: VoiceClientLike = { transcribe: async () => "", speak: async () => Buffer.alloc(0) };
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		now: () => t,
+		log: (line) => logs.push(line),
+		sendAudio: (frame) => frames.push(frame),
+		startReply: async (req) => {
+			seen = { turnId: req.turnId, chatId: req.chatId, signal: req.signal };
+			req.sendAudio(buildVoiceBinaryFrame(2, req.turnId, Buffer.alloc(4)));
+			await gate;
+		},
+	});
+	await session.handleMessage(j({ type: "timing", turnId: 3, chatId: 7, marks: { firstModelText: 1000 } }), false);
+	t = 1250;
+	await session.handleMessage(j({ type: "reply.start", turnId: 3, chatId: 7 }), false);
+	assert.equal(seen?.turnId, 3);
+	assert.equal(seen?.chatId, 7);
+	assert.ok(seen !== undefined && seen.signal instanceof AbortSignal && !seen.signal.aborted, "the speaker gets a live AbortSignal");
+	assert.equal(frames.length, 1, "the first streamed frame is forwarded");
+	assert.equal(parseVoiceBinaryFrame(frames[0])?.kind, 2);
+	assert.equal(parseVoiceBinaryFrame(frames[0])?.turnId, 3);
+	await session.handleMessage(j({ type: "interrupt.confirm", turnId: 3, chatId: 7 }), false);
+	assert.equal(seen?.signal.aborted, true, "interrupt.confirm aborts the streamed reply");
+	release();
+	await session.handleMessage(j({ type: "turn.closed", turnId: 3, chatId: 7 }), false);
+	assert.equal(logs.length, 1);
+	assert.match(logs[0], /firstTextToTtsMs=250/, "streamed audio marks firstTtsAudioByte in the turn timing");
+});
+
+test("voice-socket S1a: reply.start with no speaker attached stays a silent stub", async () => {
+	const client: VoiceClientLike = { transcribe: async () => "", speak: async () => Buffer.alloc(0) };
+	const { session, sent } = makeSession(client);
+	await session.handleMessage(j({ type: "reply.start", turnId: 1, chatId: 7 }), false);
+	assert.equal(sent.length, 0);
+});
+
+test("voice-socket S1a: a superseding turn aborts the in-flight streamed reply", async () => {
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => { release = resolve; });
+	let seenSignal: AbortSignal | undefined;
+	const client: VoiceClientLike = { transcribe: async () => "", speak: async () => Buffer.alloc(0) };
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: () => {},
+		publicError: () => "generic failure",
+		now: () => 1000,
+		log: () => {},
+		sendAudio: () => {},
+		startReply: async (req) => { seenSignal = req.signal; await gate; },
+	});
+	await session.handleMessage(j({ type: "reply.start", turnId: 1, chatId: 7 }), false);
+	assert.ok(seenSignal !== undefined && !seenSignal.aborted);
+	await session.handleMessage(j({ type: "turn.start", turnId: 2, chatId: 7 }), false);
+	assert.equal(seenSignal?.aborted, true, "superseding aborts the streamed reply silently");
+	release();
+});
+
+test("voice-socket S1a attach: server-style deps (startReply, no sendAudio) still stream frames to the socket", async () => {
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	const frames: Buffer[] = [];
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	const handlers = new Map<string, (...args: any[]) => void>();
+	const socket = {
+		OPEN: 1,
+		readyState: 1,
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		on: (event: string, cb: (...args: any[]) => void) => { handlers.set(event, cb); },
+		send: (data: unknown) => { frames.push(Buffer.from(data as Buffer)); },
+		ping: () => {},
+		terminate: () => {},
+	};
+	let connection: ((sock: unknown) => void) | undefined;
+	const wss = {
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		on: (event: string, cb: (...args: any[]) => void) => {
+			if (event === "connection") connection = cb as (sock: unknown) => void;
+		},
+	};
+	const client: VoiceClientLike = { transcribe: async () => "", speak: async () => Buffer.alloc(0) };
+	attachVoiceSocket(wss as never, {
+		getVoiceClient: () => client,
+		publicError: () => "generic failure",
+		pingMs: 60000,
+		startReply: async (req) => { req.sendAudio(buildVoiceBinaryFrame(2, req.turnId, Buffer.alloc(4))); },
+	});
+	assert.ok(connection !== undefined);
+	connection(socket);
+	const onMessage = handlers.get("message");
+	assert.ok(onMessage !== undefined);
+	onMessage(JSON.stringify({ type: "reply.start", turnId: 4, chatId: 7 }), false);
+	for (let i = 0; i < 200 && frames.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+	assert.equal(frames.length, 1, "attach supplies the socket-bound sendAudio when startReply is present");
+	assert.equal(parseVoiceBinaryFrame(frames[0])?.kind, 2);
+	assert.equal(parseVoiceBinaryFrame(frames[0])?.turnId, 4);
+	handlers.get("close")?.();
 });

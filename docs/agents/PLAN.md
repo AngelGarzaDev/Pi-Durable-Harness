@@ -39,7 +39,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [x] T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — MERGED PR #527 (merge a53f822f6fd0bf66547629e6dd3e25737a8bcdfe, pinned head c271b30655ded16b71e40fc7b502d0d928069a90); full card text in cards/T1.md
 
-- [ ] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES — cards/S1a.md
+- [~] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES) — agent_a agent/a-voice-s1a — cards/S1a.md
 
 - [ ] S1b worklet audio player (browser) — Depends: V0-1, V0-2 (not V0-3 spikes) — cards/S1b.md
 
