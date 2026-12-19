@@ -1,17 +1,15 @@
 # STATE
 
-## agent_a (2026-12-19) — MCP API key field + Test button CLOSED (PR #501 merged) (agent/a-mcp-keyfield)
+## agent_a (2026-12-19) — GitHub repo+secret pairing in flight (agent/a-github-repo-secrets)
 
-- Task: user verbatim "Yes, let's add an API key field, and a test button, to test the connection before saving it." PLAN MK1/MK2/MK3.
-- Done MK2 (commit a41cd8f): McpManager.testConnection ephemeral (checkServer; stdio throwaway __mcp_test_ runner name + stop; HTTP temp client clamped 20s), WS mcp.test reauth-gated, custom mcp-test reply (F3c exception, no HANDLERS arm), protocol pins 66->67 / ServerMessage 34->35 deliberate same-strength flips incl F3b counts; tests/mcp-test.test.ts (5 cases, fake runner + in-process HTTP fixture). Targeted 44/44, typecheck 0.
-- Done MK1 (this commit): index.html #mcpkey password + #mcptest type=button; app.js buildMcpFormConfig() shared by save/test (typed key -> Bearer header for URL / env.API_KEY for program, blank keeps saved headers/env, field cleared on edit/cancel/add and never pre-filled); tests/mcp-ui.test.ts 5 pins; docs/frontend.md file-map note. typecheck 0, mcp-ui 5/5 (one pin regex paren-count fixed same-strength).
-- Done: merged PR #501 (merge dd120e2d2ca98bbc4201b90fc8f3c6f26b4fb847, pinned head 4267aa8e9a38d76049e19c2a503ecfa7cda1c293; CI test+compose-config success at pinned head). Key semantics: URL target -> headers.Authorization Bearer, program target -> env.API_KEY; blank key keeps saved headers/env; field never pre-filled, cleared after add/save/cancel; Test button is ephemeral (connect, list tools, disconnect, persists nothing) and reauth-gated. Gates: typecheck 0, full pre-fix 1965 = 1907 pass / 22 known container fails / 36 skipped, targeted post-fix 80/80. Independent reviewer APPROVE-WITH-NOTES (no blocking defects); F1 25s deadline/F2 bounded stop/F4 scheme case/F5a+F5b tests fixed in 4267aa8, F3 + F5c/F5d accepted per PLAN.
-- In flight: this closeout PR (agent/a-mcp-closeout) only — PLAN tick + NOTES merge record. Next after it merges: PLAN top unclaimed item (no unchecked agent_a items remain except others' claims and (found while working) items).
+- Task: user verbatim "Next we need to rethink github repo and secrets. They will need to be paired as I am planning on accessing more than one repo at a time, each with its own key." PLAN GP1-GP5 claimed on agent/a-github-repo-secrets (branched from origin/main 727671f).
+- Model today (mapped): one global Git remote (settings gitRemoteUrl) + one token secret github_repo_token + per-folder grant for that single name; github tools have no repo param. Design in PLAN GP item: pairings store dataDir/github-repos.json Record<lowercase owner/repo, secretName>; explicit repo requires pairing (fail closed), no repo -> pairing for default remote else legacy pair; grant checked for resolved secret name.
+- Next: GP1 src/git/github-repos.ts store+resolver+tests. Then GP2 tool/push wiring, GP3 grants+WS pair/unpair/test, GP4 Settings UI, GP5 gates+reviewer+PR.
+- In flight: none (direct reads so far; independent reviewer before merge).
 - How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts; full npm test vs 22 known container fails (CI authoritative).
-- Known failures: 22 container runner/bwrap baseline only.
+- Known failures: 22 container baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
 - Owner items unchanged: manual 360px phone check; tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred.
-
 ## agent_a (2026-12-18) — Mobile view CLOSED (PR #495 merged); closeout in flight
 
 - Done: mobile audit+fixes merged PR #495 (merge 80f09d7320c61f8acf4445c8c38da2de2e1fcfdd, pinned head 8210b4f47467bf93176ed8aff17530270a7a840d; CI test+compose-config success at pinned head). Answer to the user's question: easy-ish — vanilla CSS/JS, Phase 7 phone layout already in place (single 760px breakpoint), so mobile work is CSS inside that breakpoint, no framework change. Fixes: touch-visible code Copy (hover:none, after base rule, 44px), 8 missed controls into grouped 44px rule, 16px phone input font vs iOS zoom (incl. ID textareas), #top flex-wrap (header overflow <450px), #focusexit opacity:1 on phone, login 44px targets. Independent reviewer CHANGES (HIGH cascade + MEDIUM textarea) — all findings fixed pre-merge. Gates: typecheck 0, targeted 103/103, full 1944 = 1886/22 known container fails/36 skipped.
