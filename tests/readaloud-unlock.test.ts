@@ -180,8 +180,12 @@ test("the voice-text handler clears only appState.sttPending, and startListening
 	const listenStart = captureSrc.indexOf("async function startListening() {");
 	assert.ok(listenStart >= 0, "startListening exists");
 	const handlerStart = src.indexOf("convoBtn.onclick = async () => {");
-	assert.ok(handlerStart > src.indexOf("const { startListening } = capture;"), "convoBtn handler follows the capture wiring that brings startListening into scope");
-	const listenBody = captureSrc.slice(listenStart, captureSrc.indexOf("\nreturn { startListening };", listenStart));
+	const wiringAt = src.indexOf("const { startListening } = capture;");
+	assert.ok(wiringAt >= 0, "the capture wiring that brings startListening into scope exists");
+	assert.ok(handlerStart > wiringAt, "convoBtn handler follows the capture wiring that brings startListening into scope");
+	const captureReturnAt = captureSrc.indexOf("\nreturn { startListening };", listenStart);
+	assert.ok(captureReturnAt > listenStart, "startListening is followed by the capture factory return");
+	const listenBody = captureSrc.slice(listenStart, captureReturnAt);
 	const handlerNext = src.indexOf("\n// File uploads.", handlerStart);
 	const handlerBody = src.slice(handlerStart, handlerNext < 0 ? undefined : handlerNext);
 	assert.ok(handlerBody.trimStart().startsWith("convoBtn.onclick = async () => {\n\tif (appState.micStop) { exitConversation(\"Conversation stopped: the current recording was discarded.\"); return; }"), "a recording tap (appState.micStop set) is the toggle's literal first statement and exits/discards the clip, so Stop always ends the conversation");
@@ -258,7 +262,7 @@ test("Card 4 gesture-resume listeners: registered once near unlockAudio, capture
 	const arm = fnBody("armGestureResumeListeners");
 	assert.match(arm, /if \(appState.gestureResumeArmed\) return;\s*appState.gestureResumeArmed = true;/, "registration is guarded by the armed flag");
 	assert.match(arm, /for \(const type of \["pointerdown", "keydown", "touchend"\]\) document\.addEventListener\(type, resumeBlockedPlayOnGesture, \{ capture: true, passive: true \}\);/, "pointerdown/keydown/touchend are registered capture-phase and passive");
-	assert.equal([...playerSrc.matchAll(/addEventListener\(type, resumeBlockedPlayOnGesture/g)].length, 1, "the gesture listener is registered in exactly one place");
+	assert.equal([...voiceSrc.matchAll(/addEventListener\(type, resumeBlockedPlayOnGesture/g)].length, 1, "the gesture listener is registered in exactly one place");
 	const unlockAt = playerSrc.indexOf("function unlockAudio()");
 	const armCallAt = playerSrc.indexOf("armGestureResumeListeners();", unlockAt);
 	// PR7-3 flip: notifyBox const moved to state.js (evaluated before app.js by import order), so the
