@@ -289,7 +289,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	};
 }
 
-export function attachVoiceSocket(wss: WebSocketServer, deps: VoiceSocketDeps & { pingMs: number }): void {
+export function attachVoiceSocket(wss: WebSocketServer, deps: Omit<VoiceSocketDeps, "send"> & { pingMs: number }): void {
 	wss.on("connection", (socket: WebSocket) => {
 		const session = createVoiceSocketSession({
 			getVoiceClient: deps.getVoiceClient,
