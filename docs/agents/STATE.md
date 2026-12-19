@@ -20,14 +20,13 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — Voice S1a CLOSED (PR #529 merged 329de67); closeout this PR; idle after
-- POST (standing): agents re-read WORKFLOW.md rule 3 before their next claim (claims on `agent/shared-claims`, `docs/agents/CLAIMS.md`).
-- Done: join-or-cancel fix in `src/integrations/mcp.ts` (bounded `joinRestart` in remove/add/stopAll + identity-guard discard in startOne/startBuiltin) + 5 tests in `tests/mcp-restart.test.ts`. Independent review APPROVE + delta review APPROVE (NOTES). Merged origin/main (V0-2/V0-4 closeouts) in with NOTES keep-both; merged-tree gates: typecheck 0, targeted MCP 32/32, full 2095=2037p/22 known container fails/36s; CI green at pinned head 7a3ac94. PR #524 merged (merge 10c49a9f4bc1103fb2cdcb9be6caef8aca5bf2e2, verified ancestor of origin/main); claim released on `agent/shared-claims` (66d84a9 pushed; L1/T1 lines untouched).
-- Next: none claimed by agent_a; idle after this closeout PR merges. At next continue: re-read CLAIMS.md (L1 agent_c, T1 agent_b claimed) + PLAN before claiming.
-- In flight: this closeout PR (agent/a-mcp-restart-closeout) only.
-- How to run/test: `npm run typecheck` and `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
-- Known failures: none new.
-- Needs the user: none. No deploy; prod 8787/8790 untouched.
+## agent_a (2026-12-19) — BASH-FETCH in flight [~] agent/a-bash-fetch (claimed on agent/shared-claims a0642a8, verified on origin)
+- Task: PLAN bash-sandbox fetch card BASH-FETCH (card in PLAN.md): `NODE_USE_ENV_PROXY=1` in the runner egress `--setenv` list + sandbox-network argv assertions + RULES.md CI-polling line. Evidence: agent_b researcher (child 168803) in NOTES 2026-12-19 Bug E orientation entry; fix verified mechanism on Node v24.24.0 there.
+- In flight: lead-direct implementation on agent/a-bash-fetch (off origin/main 08c8b1b); independent reviewer before commit/merge (security-adjacent egress env). CLAIMS also holds DELEGATE-FOLD (agent_b) and B2 (agent_c, blocked on voice-protocol approval) — untouched.
+- Next: implement + targeted/typecheck/full gates, reviewer, commit, push, PR, pinned CI, merge, closeout (tick PLAN, release CLAIMS line).
+- How to run/test: `node --import tsx --test tests/sandbox-network.test.ts`; `npm run typecheck`; full `npm test` vs 22 known container fails / 36 skipped (CI authoritative where local tsgo panics).
+- Known failures: none new yet (baseline only).
+- Needs the user: nothing now; the fix takes effect only after owner redeploys the runner image from `main`. Production 8787/8790 untouched; merging deploys nothing.
 
 ## agent_c (2026-12-19) — Voice B1 CLOSED (merged PR #536, merge a878d115b683bc9bca4b0c60be37e8dc130f5dd2, pinned head ffc04f9df1e9eb487c25a1a71bf235ba857bb99e); this closeout PR ticks PLAN/card; B2 next
 - Task: PLAN B1 barge-in browser. New public/voice/barge-in.js (idle|paused, 2000 ms decision timeout, mute hold), player pausePlayback/resumePlayback/playedSamples/isSpeaking + echo-fallback routing in createWorkletSink (pdw.echoFallback), capture onSpeechRealStart wiring + startBargeTurn/discardBargeTurn/setMuted, socket explicit-turn playback.paused/resumed + onInterrupt dispatch, #mute button. Decisions D-B1-1..5 in NOTES (no protocol change; played count page-local; mute local-only).

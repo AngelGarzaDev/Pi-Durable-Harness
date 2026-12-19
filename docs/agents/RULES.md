@@ -64,6 +64,7 @@ Every rule still in force, mined from `docs/agents/NOTES.md` (WF-1, 2026-12-19, 
 - Merge only at a pinned head/SHA with CI `test`+`compose-config` green at that head; re-poll CI if the head moved (`NOTES.md:L2159`, `NOTES.md:L2213`, `NOTES.md:L2243`).
 - Confirm the merge commit is an ancestor of `origin/main` after merging (`NOTES.md:L2213`, `NOTES.md:L2236`), and tick PLAN only after the merge lands (`NOTES.md:L2088`).
 - On `mergeable_state` unknown/unstable/dirty: wait and re-poll; if `main` moved, merge/rebase `main`, re-run targeted/CI before merging (`NOTES.md:L1889`, `NOTES.md:L1924`).
+- Poll CI with `github_read commits/<sha>/check-runs`, not node fetch in bash: bash network exists only with the folder internet switch on, and sandboxed Node fetch needs `NODE_USE_ENV_PROXY=1` to honour the proxy vars (interim: prefix it until the runner redeploy) (PLAN BASH-FETCH).
 - Do not rebase/rewrite another agent's branch; merge `origin/main` into it and push fast-forward, no force-push (`NOTES.md:L600`).
 
 ## Delegates

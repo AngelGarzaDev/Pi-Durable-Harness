@@ -65,7 +65,8 @@ export function sandboxArgvForDir(folderHost: string, program: string, args: str
 		const nodeDir = dirname(egress.node);
 		argv.push("--ro-bind", nodeDir, nodeDir, "--ro-bind", egress.socketDir, EGRESS_SANDBOX_DIR);
 		const proxy = `http://127.0.0.1:${EGRESS_PORT}`;
-		for (const [k, v] of [["HTTP_PROXY", proxy], ["HTTPS_PROXY", proxy], ["http_proxy", proxy], ["https_proxy", proxy], ["NO_PROXY", "localhost,127.0.0.1"]]) argv.push("--setenv", k!, v!);
+		// NODE_USE_ENV_PROXY=1: Node's fetch ignores *_PROXY unless this is set (Node 24+; harmless on older Node). Prefer it over NODE_OPTIONS (PLAN BASH-FETCH).
+		for (const [k, v] of [["HTTP_PROXY", proxy], ["HTTPS_PROXY", proxy], ["http_proxy", proxy], ["https_proxy", proxy], ["NODE_USE_ENV_PROXY", "1"], ["NO_PROXY", "localhost,127.0.0.1"]]) argv.push("--setenv", k!, v!);
 		argv.push("--", "/bin/sh", "-c", bridgeScript(egress.node), program, ...args);
 		return argv;
 	}
