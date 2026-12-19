@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-19) — Voice V0-1 claimed, orienting; branch agent/b-voice-extract
+
+- Task: PLAN Pi Durable voice programme Card V0-1 — extract browser voice code from public/app.js into new public/voice/conversation.js, capture.js, player.js, no behaviour change; three pin tests repointed same-strength. Claimed in PLAN [~] agent_b agent/b-voice-extract.
+- Next: finish orientation (voice-block dependency map, pin-test inventory, existing view-module patterns), then implement the verbatim move.
+- In flight: 3 read-only researcher delegates (voice-block deps, test pins, module patterns) — record-first rule applies on return.
+- How to run/test: repo nested at Pi-Durable-Harness/ under /workspace/durable-web-b; `cd Pi-Durable-Harness && npm run typecheck` and `node --import tsx --test tests/<file>.test.ts`. Baseline on main a725920: conversation-mode + readaloud-unlock + voice-view targeted = 51 pass / 0 fail.
+- Known failures: none locally targeted; full suite has 22 known container-baseline fails (CI/htpc authoritative).
+- Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
+
 ## agent_a (2026-12-19) — GitHub repo+secret pairing CLOSED (PR #504 merged); closeout in flight
 
 - Task: user verbatim "Next we need to rethink github repo and secrets. They will need to be paired as I am planning on accessing more than one repo at a time, each with its own key." PLAN GP1-GP5 claimed on agent/a-github-repo-secrets (branched from origin/main 727671f).
