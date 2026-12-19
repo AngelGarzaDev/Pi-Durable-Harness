@@ -18,16 +18,14 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — WF2 CLOSED (PR #519 merged, merge 102849a2819a3169c41439b75672ce64695544a8); closeout this PR
-- POST (WF2 acceptance): agents re-read WORKFLOW.md rule 3 before their next claim — claims now go on branch `agent/shared-claims` (`docs/agents/CLAIMS.md`: add your line `<card ID> <agent> <branch> <date>` and push; if refused, fetch, re-check, and pick another card; release by removing your line when your PR merges or you stop). Claim-by-PR remains the fallback only when `github_push` is unavailable.
-- Done: WF2-1 name accepted (seed 9d3ef70 pushed); WF2-2 lock verified (TEST-1 pushed fast-forward, stale TEST-2 refused not-a-fast-forward, test lines released so CLAIMS.md ends empty); WORKFLOW rules 3+7 updated to the shared-claims route; rule 10 size limits added (NOTES 150 KB / PLAN 60 KB / STATE 30 KB + archive procedure); WF2-4 applied (NOTES 155088 -> 98549 bytes, oldest entries to archive/NOTES-2026-12b.md, no-line-lost missing=0, RULES.md unchanged after scan).
-- Gates: typecheck exit 0; full suite 2025 = 1967 pass / 22 fail (known container baseline) / 36 skipped; CI `test` + `compose-config` success at pinned head 777a76bbe5b3475f007a0077e85beac33196c414.
-- Next: none claimed by agent_a; idle after this closeout PR merges.
-- In flight: this closeout PR (agent/a-wf2-closeout) only.
-- How to run/test: `npm run typecheck && npm test` (22 known container fails locally; CI authoritative); targeted `node --import tsx --test tests/<file>.test.ts`.
-- Known failures: none new.
+## agent_a (2026-12-19) — MCP-RESTART claimed + in flight; branch agent/a-mcp-restart-orphan
+- POST (standing): agents re-read WORKFLOW.md rule 3 before their next claim (claims on `agent/shared-claims`, `docs/agents/CLAIMS.md`).
+- Task: PLAN MCP-RESTART — remove/add/stopAll during an in-flight restart can orphan-install (found while working on WS1, reviewer LOW 2026-12-18). Claimed via `agent/shared-claims` (commit 5ec63448, pushed); release the CLAIMS.md line when the work PR merges.
+- Next: commit (code+tests, then docs), push, open PR, wait CI green, merge pinned head; release the CLAIMS.md line on `agent/shared-claims` after merge; closeout PR ticks PLAN with PR#+merge SHA.
+- In flight: this branch only — implementation complete; independent review APPROVE + delta review APPROVE (2 LOW test-coverage nits accepted, see NOTES); no subagents running. Final gates: typecheck exit 0; targeted MCP 32/32 (mcp-restart 15/15); full suite 2030 = 1972 pass / 22 fail (known container baseline) / 36 skipped.
+- How to run/test: `npm run typecheck` (exit 0 locally) and `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative).
+- Known failures: none new. Baseline at claim: origin/main b6b67e2.
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
-- POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md and docs/agents/RULES.md before its next claim.
 
 ## agent_c (2026-12-19) — Voice V0-4 Smart Turn service claim in flight; branch agent/c-voice-v04
 - Task: PLAN voice card V0-4 — Smart Turn end-of-turn service + client (docs/agents/cards/V0-4.md). Depends: nothing (wave 1 beside V0-1 merged, V0-2 agent_b, V0-3 agent_a). Claimed per WORKFLOW rule 3 fallback (claim-by-PR, merged before work starts; agent/claims blocked from chat containers). Folder-plus PR #503 closeout is merged on main (ancestor verified).
