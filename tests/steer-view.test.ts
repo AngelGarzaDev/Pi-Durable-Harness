@@ -202,3 +202,20 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	assert.match(handlersChat, /q\.id === msg\.id/, "only a still-queued id of the open chat is deleted");
 	assert.match(css, /\.btn-sm \{/, "queued delete button is sized by the shared .btn-sm rule (queued-trio rule deleted in PR8-1)");
 });
+
+test("queued preview/cards strip the [Voice] marker for display only (S1a)", () => {
+	assert.equal(queuedPreview("[Voice]\nhello there"), "hello there");
+	assert.equal(queuedPreview("[Voice]\n"), null, "a marker-only spoken text previews as nothing");
+	assert.equal(queuedPreview("plain [Voice]\nnot leading"), "plain [Voice]\nnot leading", "only a leading marker line is stripped");
+	const cards = queuedCards([{ kind: "steer", text: "[Voice]\nspoken steer", id: 9 }]);
+	assert.equal(cards.length, 1);
+	assert.equal(cards[0].text, "spoken steer");
+	assert.equal(cards[0].id, 9, "the card keeps its submission id (the server resubmits the full text)");
+	assert.equal(queuedCards([{ kind: "followUp", text: "[Voice]\n" }]).length, 0, "a marker-only card is dropped");
+});
+
+test("restoredComposerValue strips the [Voice] marker from restored text (S1a)", () => {
+	assert.equal(restoredComposerValue("", "[Voice]\nspoken words"), "spoken words");
+	assert.equal(restoredComposerValue("typing since", "[Voice]\nspoken words"), "spoken words\n\ntyping since");
+	assert.equal(restoredComposerValue("typing since", "[Voice]\n"), "typing since", "a marker-only restore leaves the composer unchanged");
+});

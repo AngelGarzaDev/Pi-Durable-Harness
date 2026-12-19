@@ -8,6 +8,11 @@
 // (src/server.ts `queued-delete`). The card is not removed optimistically — it leaves with the next view,
 // whose `queued` list no longer carries the item, exactly as it arrived.
 
+// Display-only: a spoken (voice) queued message carries the [Voice] marker line, which is never shown
+// on a card or restored into the composer (same rule as the transcript, spoken-view.js). The server-side
+// text is untouched — queuedSteerNowText resubmits the full text, marker included.
+import { stripVoiceMarker } from "./spoken-view.js";
+
 export const QUEUED_STEER_LABEL = "Queued — will join after the current step";
 export const QUEUED_FOLLOWUP_LABEL = "Queued — will run after the current answer";
 // A background delegate's report (server-tagged delegateReport): not the user's message, and the
@@ -28,9 +33,11 @@ export function queuedLabel(kind) {
 }
 
 export function queuedPreview(text, max = QUEUED_PREVIEW_MAX) {
-	if (typeof text !== "string" || text === "") return null;
-	if (text.length <= max) return text;
-	return text.slice(0, max - 1) + "…";
+	if (typeof text !== "string") return null;
+	const clean = stripVoiceMarker(text);
+	if (clean === "") return null;
+	if (clean.length <= max) return clean;
+	return clean.slice(0, max - 1) + "…";
 }
 
 // Normalises the server list into render-ready cards, tolerating odd shapes (the server extractor already
@@ -90,7 +97,7 @@ export function queuedDeliverNowMessage(card) {
 // an empty restored text leaves the current composer value unchanged.
 export function restoredComposerValue(current, restored) {
 	const cur = typeof current === "string" ? current : "";
-	const res = typeof restored === "string" ? restored : "";
+	const res = stripVoiceMarker(typeof restored === "string" ? restored : "");
 	if (res === "") return cur;
 	if (cur.trim() !== "") return res + "\n\n" + cur;
 	return res;

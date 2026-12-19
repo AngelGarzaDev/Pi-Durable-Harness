@@ -5,7 +5,7 @@ import { stripVoiceMarker } from "./views/spoken-view.js";
 import { isTurnLimitContinuation } from "./views/turn-limit-view.js";
 import { answerMessage, questionHint, optionForKey } from "./views/ask-view.js";
 import { speechCacheKey } from "./views/voice-view.js";
-import { createPlayer } from "./voice/player.js";
+import { createPlayer, wavToPcm16 } from "./voice/player.js";
 import { createCapture } from "./voice/capture.js";
 import { createConversation } from "./voice/conversation.js";
 import { createVoiceSocket } from "./voice/socket.js";
@@ -2163,8 +2163,8 @@ function onVoiceAudioMessage(msg) {
 		const lateText = appState.pendingText;
 		const retiredChunks = appState.deadSpeechChunks;
 		try {
-			const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
-			if (retiredChunks === 1 && lateText) appState.cachedSpeech = { text: lateText, bytes: [bytes] };
+			const samples = wavToPcm16(Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0)));
+			if (retiredChunks === 1 && lateText) appState.cachedSpeech = { text: lateText, samples: [samples] };
 			if (retiredChunks === 1 && lateText) appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
 			if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 		} catch {
@@ -2177,9 +2177,9 @@ function onVoiceAudioMessage(msg) {
 			const lateText = appState.pendingText;
 			const lateChunks = appState.deadSpeechChunks;
 			try {
-				const bytes = Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0));
+				const samples = wavToPcm16(Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0)));
 				if (lateChunks === 1) {
-					appState.cachedSpeech = { text: lateText, bytes: [bytes] };
+					appState.cachedSpeech = { text: lateText, samples: [samples] };
 					appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
 					setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 				}
@@ -2491,10 +2491,13 @@ const voiceSocket = createVoiceSocket({
 	onAudio: (msg) => onVoiceAudioMessage(msg),
 	onError: (msg) => onVoiceErrorMessage(msg),
 	onTurnClosed: (msg) => capture.handleTurnClosed(msg),
+	onReplyFrame: (frame) => player.handleReplyFrame(frame),
+	onReplyEnd: (msg) => player.handleReplyEnd(msg),
 });
 voiceSocket.connect();
 const player = createPlayer({
 	appState, sendVoiceTts: (text) => voiceSocket.sendTts(text), markFirstSoundPlayed: () => voiceSocket.markTiming("firstSoundPlayed"),
+	sendReplyTextPlayed: (turnId) => voiceSocket.sendReplyTextPlayed(turnId),
 	setVoiceMsg: (text) => conversation.setVoiceMsg(text),
 	advanceConversation: (...args) => conversation.advanceConversation(...args),
 	settleConversation: (...args) => conversation.settleConversation(...args),
