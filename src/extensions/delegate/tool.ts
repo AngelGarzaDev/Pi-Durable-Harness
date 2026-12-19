@@ -25,6 +25,8 @@ export const DELEGATE_EXTENSION = "delegate";
 /** Anchor/reporter task kinds for background runs (Phase 2). The anchor tasks are the run registry. */
 export const DELEGATE_ANCHOR_TASK = "delegate-anchor";
 export const DELEGATE_REPORTER_TASK = "delegate-reporter";
+/** Data-only receipt entry kind (DELEGATE-FOLD D1): one finished run's full result, appended to the parent conversation in the same commit that finishes its anchor. No model payload, so folds/compaction can never hide it from a raw scanEntries lookup. */
+export const DELEGATE_RESULT_ENTRY_KIND = "delegate.result";
 /** How often delegate_wait re-checks its anchor while parked. The reporter still delivers promptly. */
 export const DELEGATE_WAIT_POLL_MS = 1000;
 /** `delegate_cancel` delivers this to the run's anchor task (early signals are kept until it sleeps). */
@@ -203,13 +205,14 @@ type DelegateReporterInput = DelegateRunResult;
 /** The report text a reporter posts into the parent chat when a background run ends. */
 export function delegateReportText(result: DelegateRunResult): string {
 	const child = result.conversationId !== undefined ? `, child chat ${result.conversationId}` : "";
-	if (result.status === "done") return `[Background subagent ${result.agent} finished] Run ${result.runId}${child}.\n\n${result.answer ?? "(it returned an empty answer)"}`;
+	// DELEGATE-FOLD D3: childAnswerText can return "" (or whitespace-only), which is not nullish, so the empty fallback must test trimmed content, not just absence.
+	if (result.status === "done") return `[Background subagent ${result.agent} finished] Run ${result.runId}${child}.\n\n${result.answer?.trim() ? result.answer : "(it returned an empty answer)"}`;
 	return `[Background subagent ${result.agent} ${result.status}] Run ${result.runId}${child}.${result.reason ? ` ${result.reason}` : ""}`;
 }
 
 /** The text delegate_wait returns for a finished run. */
 export function delegateWaitText(result: DelegateRunResult): string {
-	if (result.status === "done") return result.answer && result.answer.length > 0 ? result.answer : `(delegate ${result.agent} returned an empty answer)`;
+	if (result.status === "done") return result.answer?.trim() ? result.answer : `(delegate ${result.agent} returned an empty answer)`;
 	const child = result.conversationId !== undefined ? ` Its transcript is child chat ${result.conversationId}.` : "";
 	return `Background delegate ${result.agent} (run ${result.runId}) ended with status ${result.status}${result.reason ? `: ${result.reason}` : ""}.${child}`;
 }
@@ -235,13 +238,54 @@ export type DelegateCancelOutcome =
 	| { outcome: "not_found"; runId?: string };
 
 /**
+ * DELEGATE-FOLD D2: find a finished run's durable receipt entry in `apiLike`'s conversation by
+ * runId or child conversation id. Consulted only when the anchor lookup misses (a receipt always
+ * means finished, so wait/cancel never fabricate a running record from one). Fail-open undefined:
+ * a broken scan reads as no receipt, preserving today's not_found behaviour (hasParkedReporter shape).
+ */
+export async function findDelegateReceipt(apiLike: DelegateApiLike, context: Context, refs: { runId?: string; conversationId?: string | number }): Promise<DelegateRunResult | undefined> {
+	if (refs.runId === undefined && refs.conversationId === undefined) return undefined;
+	try {
+		return await apiLike.commit(async (tx) => {
+			let cursor: Cursor | undefined;
+			let scanned = 0;
+			while (scanned < 10_000) {
+				const page = await tx.scanEntries({ conversationId: apiLike.conversationId, order: "descending" }, 100, cursor);
+				const hit = page.items.find((entry) => {
+					if (entry.kind !== DELEGATE_RESULT_ENTRY_KIND) return false;
+					const data = entry.data as Partial<DelegateRunResult> | undefined;
+					if (!data || typeof data.runId !== "string" || typeof data.agent !== "string" || typeof data.status !== "string") return false;
+					// A corrupt/future payload must not reach the text builders (answer?.trim() would throw on a non-string).
+					if (data.answer !== undefined && typeof data.answer !== "string") return false;
+					if (data.reason !== undefined && typeof data.reason !== "string") return false;
+					if (data.conversationId !== undefined && typeof data.conversationId !== "string" && typeof data.conversationId !== "number") return false;
+					return (refs.runId !== undefined && data.runId === refs.runId) || (refs.conversationId !== undefined && data.conversationId !== undefined && String(data.conversationId) === String(refs.conversationId));
+				});
+				if (hit) return hit.data as unknown as DelegateRunResult;
+				scanned += page.items.length;
+				if (!page.next || page.items.length === 0) break;
+				cursor = page.next;
+			}
+			return undefined;
+		}, context);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
  * Request cancellation of a background run by runId or child conversation id: find its anchor in
  * `apiLike`'s conversation and signal it (the anchor aborts the child and reports cancelled).
  * Shared by the `delegate_cancel` model tool and the server's delegate-cancel handler fallback.
+ * A run whose anchor scan misses but whose durable receipt exists is already finished (D2).
  */
 export async function requestDelegateCancel(apiLike: DelegateApiLike, context: Context, refs: { runId?: string; conversationId?: string | number }): Promise<DelegateCancelOutcome> {
 	const record = await findAnchor(apiLike, context, refs.runId, refs.conversationId !== undefined ? String(refs.conversationId) : undefined);
-	if (!record) return { outcome: "not_found", ...(refs.runId !== undefined ? { runId: refs.runId } : {}) };
+	if (!record) {
+		const receipt = await findDelegateReceipt(apiLike, context, refs);
+		if (receipt) return { outcome: "finished", runId: receipt.runId, agent: receipt.agent, status: receipt.status, result: receipt };
+		return { outcome: "not_found", ...(refs.runId !== undefined ? { runId: refs.runId } : {}) };
+	}
 	const input = record.input as unknown as DelegateAnchorInput;
 	const result = anchorOutcome(record);
 	if (result) return { outcome: "finished", runId: result.runId, agent: result.agent, status: result.status, result };
@@ -385,6 +429,10 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 	async function finishAnchor(runtime: TaskRuntime<DelegateAnchorInput, DelegateAnchorState, DelegateRunResult, object>, context: Context, result: DelegateRunResult) {
 		limiter.release(bgKey(runtime.conversationId, result.runId));
 		await runtime.commit(async (tx) => {
+			// DELEGATE-FOLD D1: the durable receipt rides the same commit as the reporter task, so a
+			// finished run stays findable even if the reporter's steer is later folded away or the
+			// anchor scan misses. Data-only entry (no model field): invisible in model context.
+			await tx.appendEntry(runtime.conversationId, { kind: DELEGATE_RESULT_ENTRY_KIND, data: result as unknown as JsonValue });
 			await tx.createTask(reporterTask, { ...result }, { ownership: { kind: "conversation" }, conversationId: runtime.conversationId, background: true });
 			return { status: "terminal" as const, outcome: { status: "completed" as const, result } };
 		}, context);
@@ -479,7 +527,12 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 				await finishAnchor(runtime, context, result);
 			} catch {
 				limiter.release(bgKey(runtime.conversationId, input.runId));
-				await runtime.commit(() => ({ status: "terminal" as const, outcome: { status: "completed" as const, result } }), context).catch(() => {});
+				// Best-effort receipt (D1): the fallback commit appends it too, but a failed append
+				// must not lose the terminal outcome, so the append is swallowed inside the commit.
+				await runtime.commit(async (tx) => {
+					try { await tx.appendEntry(runtime.conversationId, { kind: DELEGATE_RESULT_ENTRY_KIND, data: result as unknown as JsonValue }); } catch { /* receipt is best-effort here */ }
+					return { status: "terminal" as const, outcome: { status: "completed" as const, result } };
+				}, context).catch(() => {});
 			}
 		},
 	});
@@ -670,8 +723,17 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 			if (runId === undefined && conversationId === undefined)
 				return textResult("delegate_wait needs runId (from the background delegate result) or conversationId (the child chat id).", true, { status: "invalid" });
 			const record = await findAnchor(api, context, runId, conversationId);
-			if (!record)
+			if (!record) {
+				// DELEGATE-FOLD D2: the anchor scan missed (exact-match/scope), but a durable receipt
+				// still proves the run finished — return it as finished, never as a running record.
+				const receipt = await findDelegateReceipt(api, context, { runId, conversationId });
+				if (receipt) {
+					const details: { [key: string]: JsonValue } = { agent: receipt.agent, status: receipt.status, background: true, runId: receipt.runId };
+					if (receipt.conversationId !== undefined) details.conversationId = receipt.conversationId;
+					return textResult(delegateWaitText(receipt), receipt.status !== "done", details, details);
+				}
 				return textResult(`No background delegate run ${runId !== undefined ? `"${runId}" ` : ""}in this chat. Background runs are started with delegate background:true; the run id is in that call's result.`, true, { status: "not_found", ...(runId !== undefined ? { runId } : {}) });
+			}
 			const input = record.input as unknown as DelegateAnchorInput;
 			const result = anchorOutcome(record);
 			if (result) {
