@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeSharedChatStateBackend } from "../src/chats/chat-state-shared.ts";
-import { makeSpokenSubmitter } from "../src/ws/handlers-chat.ts";
+import { handleQueuedDeliverNow, makeSpokenSubmitter } from "../src/ws/handlers-chat.ts";
 import type { AppContext } from "../src/app-context.ts";
 
 const flush = async (): Promise<void> => {
@@ -343,4 +343,56 @@ test("makeSpokenSubmitter: submits spoken+steer through the real chat.submit pat
 		closeSharedChatStateBackend(dir);
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+// Deliver-now gate (BUG-E2): a parked reporter (no queued report text yet) must be
+// releasable by clearing the stop marker; nothing-held stays a no-op that keeps it.
+function deliverFake(tx: unknown, docs: unknown) {
+	const cleared: unknown[] = [];
+	const submits: unknown[] = [];
+	const ctx = {
+		explicitStops: { isStopped: () => true, clear: (id: unknown) => { cleared.push(id); } },
+		watchTurnLimit: () => {},
+	} as never;
+	const active = {
+		id: 7,
+		commit: async (change: (t: unknown) => Promise<boolean>) => change(tx),
+		submit: async (msg: unknown) => { submits.push(msg); return 1; },
+	};
+	const socket = { active, currentDocs: () => docs } as never;
+	return { ctx, socket, cleared, submits };
+}
+const txParked = { scanTasks: async () => ({ items: [{ state: { status: "sleeping", checkpoint: { phase: "report" } } }], next: undefined }) };
+const txEmpty = { scanTasks: async () => ({ items: [], next: undefined }) };
+
+test("deliver-now with only a parked reporter: clears the marker, sends no continue (the reporter polls free within 1s)", async () => {
+	const f = deliverFake(txParked, undefined);
+	await handleQueuedDeliverNow(f.ctx, f.socket, { type: "chat.queued-deliver-now" } as never);
+	assert.deepEqual(f.cleared, [7], "the stop marker is cleared so the parked report can land");
+	assert.deepEqual(f.submits, [], "no continue submit while only the reporter is parked");
+});
+
+test("deliver-now with nothing held: marker kept, nothing sent (the nothing-held no-op pin)", async () => {
+	const f = deliverFake(txEmpty, undefined);
+	await handleQueuedDeliverNow(f.ctx, f.socket, { type: "chat.queued-deliver-now" } as never);
+	assert.deepEqual(f.cleared, [], "the marker stays: Deliver now was a no-op");
+	assert.deepEqual(f.submits, []);
+});
+
+test("deliver-now with a queued report: clears the marker and submits continue (pre-existing path)", async () => {
+	const reportText = "[Background subagent researcher finished] Run run-t1.\n\nANSWER";
+	const docs = { "pi.inbox": { items: [{ id: 21, mode: "followUp", content: reportText }] } };
+	const f = deliverFake(txEmpty, docs);
+	await handleQueuedDeliverNow(f.ctx, f.socket, { type: "chat.queued-deliver-now" } as never);
+	assert.deepEqual(f.cleared, [7]);
+	assert.deepEqual(f.submits, [{ type: "continue" }], "a queued report still resumes the run with continue");
+});
+
+test("deliver-now with both a queued report and a parked reporter: clears and submits continue once", async () => {
+	const reportText = "[Background subagent researcher finished] Run run-t2.\n\nANSWER2";
+	const docs = { "pi.inbox": { items: [{ id: 22, mode: "followUp", content: reportText }] } };
+	const f = deliverFake(txParked, docs);
+	await handleQueuedDeliverNow(f.ctx, f.socket, { type: "chat.queued-deliver-now" } as never);
+	assert.deepEqual(f.cleared, [7], "the marker is cleared exactly once when both are held");
+	assert.deepEqual(f.submits, [{ type: "continue" }], "exactly one continue; the parked reporter then polls free into the run");
 });

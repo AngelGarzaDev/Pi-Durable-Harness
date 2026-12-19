@@ -797,11 +797,16 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	assert.ok(deliverClearAt >= 0 && continueAt > deliverClearAt, "the marker is cleared before the continue submit");
 	assert.doesNotMatch(deliverSegment, /msg\.id/, "deliver-now is chat-scoped: no submission id in the branch");
 
-	// Drain gate carries the marker; the literal `queued: queuedMessages(` prefix (pinned in steer-view) is kept in the shared builder.
+	// Drain gate carries the marker.
 	// Duplicated literal collapsed to single buildViewPayload: gated exactly once in the builder used by both sends.
+	// BUG-E2 flip: the gated queued computation moved into the viewQueuedMessages helper (it also merges the
+	// synthetic parked-reporter held card); the payload sends `queued: viewQueuedMessages(conv, value.docs)`.
 	assert.match(server, /hasStrandedQueuedMessage\(docs, explicitStops\.isStopped\(conv\.id\)\)/, "the drain is gated on the marker");
-	assert.equal(server.split("queuedMessages(value.docs, explicitStops").length - 1, 1, "the shared view builder is gated exactly once");
-	assert.match(server, /queued: queuedMessages\(/, "the literal view-send prefix is kept");
+	assert.equal(server.split("queuedMessages(docs, explicitStops.isStopped(conv.id))").length - 1, 1, "the shared view builder is gated exactly once");
+	assert.match(server, /queued: viewQueuedMessages\(conv, value\.docs\)/, "the literal view-send prefix is kept");
+	// BUG-E2: server-side pin for the synthetic parked-reporter held card shape (steer-view renders hand-made held items).
+	assert.match(server, /kind: "steer", delegateReport: true, held: true/, "the synthetic held card carries the steer/delegateReport/held shape");
+	assert.match(server, /Subagent response held — deliver it when ready/, "the synthetic held card text is the deliver prompt");
 
 	// Prune: pruneChatMapsFor drops the markers for deleted chats.
 	// F5-2 flip: pruneChatMapsFor moved to src/bootstrap.ts (ctx-parameterized export, last in file); slice targets bootstrap.ts.

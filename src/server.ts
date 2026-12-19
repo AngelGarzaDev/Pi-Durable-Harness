@@ -21,7 +21,7 @@ import { hasStrandedQueuedMessage, queuedMessages, queuedSteerNowText } from "./
 import { withChatModel } from "./chats/chat-model.js";
 import { closeSharedChatStateBackend } from "./chats/chat-state-shared.js";
 import { PushDecisionSignal, pendingPushes } from "./git/push-approval.js";
-import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, requestDelegateCancel } from "./extensions/delegate/tool.js";
+import { runningSubagents, DelegateCancelledSignal, foregroundCancelKey, hasParkedReporter, requestDelegateCancel } from "./extensions/delegate/tool.js";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1134,8 +1134,24 @@ function statsForConversation(conv: Conversation) {
 // per-socket in-flight guard, so this runs at most once at a time per chat; the initial-open
 // call below still fires (and forgets) it per joining socket, as before.
 async function drainStrandedQueued(conv: Conversation, docs: Record<string, unknown> | undefined): Promise<void> {
+	void refreshParkedReporter(conv);
 	if (!hasStrandedQueuedMessage(docs, explicitStops.isStopped(conv.id))) return;
 	await conv.submit({ type: "continue" }, context).catch(() => {});
+}
+// Bug E follow-up: a report parked behind a Stop has no queued inbox item, so no held card
+// exists to click. This per-chat cache (refreshed fire-and-forget at open/drain) lets the
+// view synthesise the same held card; deliver-now re-checks server-side regardless, and
+// the card may appear on the next view tick after the reporter parks.
+const parkedReporters = new Map<string, boolean>();
+const parkedRefreshSeq = new Map<string, number>();
+async function refreshParkedReporter(conv: Conversation): Promise<void> {
+	const key = String(conv.id);
+	const seq = (parkedRefreshSeq.get(key) ?? 0) + 1;
+	parkedRefreshSeq.set(key, seq);
+	const parked = await hasParkedReporter({ conversationId: conv.id, commit: (change, ctx2) => conv.commit(change, ctx2) }, context);
+	if (parkedRefreshSeq.get(key) !== seq) return; // superseded by a newer refresh: never overwrite its result
+	if (parked) parkedReporters.set(key, true);
+	else parkedReporters.delete(key);
 }
 const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"], WebSocket>({
 	coalesceMs: VIEW_COALESCE_MS,
@@ -1291,9 +1307,16 @@ async function tickSchedules(): Promise<void> {
 		scheduleTickRunning = false;
 	}
 }
+function viewQueuedMessages(conv: Conversation, docs: Record<string, unknown> | undefined) {
+	const queued = queuedMessages(docs, explicitStops.isStopped(conv.id));
+	if (explicitStops.isStopped(conv.id) && parkedReporters.get(String(conv.id)) === true && !queued.some((q) => q.delegateReport)) {
+		queued.push({ text: "Subagent response held — deliver it when ready", kind: "steer", delegateReport: true, held: true });
+	}
+	return queued;
+}
 // Shared view payload for the streaming watch callback and the initial openChat payload (Arch C C2).
 function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>, seq = 0): ViewMessage {
-	return { type: "view", view: { entries: value.entries, before: value.before }, conversationId: conv.id, seq, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.configFor(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: queuedMessages(value.docs, explicitStops.isStopped(conv.id)), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
+	return { type: "view", view: { entries: value.entries, before: value.before }, conversationId: conv.id, seq, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.configFor(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: viewQueuedMessages(conv, value.docs), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
 }
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
