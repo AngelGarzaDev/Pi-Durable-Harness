@@ -4,7 +4,7 @@ Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/age
 
 
 
-## Workflow cleanup: smaller agent files, visible claims (owner 2026-12-18) [~] agent_a agent/a-workflow-cleanup
+## Workflow cleanup: smaller agent files, visible claims (owner 2026-12-18) [x] agent_a agent/a-workflow-cleanup — MERGED PR #510 (merge 21e0db485866f35b2acb534db5b84e592c3aeb87, pinned head b19a44135c2dacf10e916357188730655f2f5972)
 
 - [x] WF-1 standing rules first — Depends: nothing — cards/WF.md
 - [x] WF-2 stale claims — Depends: WF-1 — cards/WF.md
