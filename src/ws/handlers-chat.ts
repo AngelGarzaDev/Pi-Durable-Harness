@@ -15,6 +15,7 @@ import { saveChatInstructions } from "../chats/chat-instructions.js";
 import { context } from "../agent/harness.js";
 import { nextVisibleChat, saveHiddenChats } from "../chats/hidden-chats.js";
 import { queuedMessages, queuedSteerNowText } from "../agent/steer.js";
+import { hasParkedReporter } from "../extensions/delegate/tool.js";
 import { stripVoiceMarker, withVoiceMarker } from "../voice/spoken-rule.js";
 import { saveWorkspaceConfigs } from "../folders/workspace-config.js";
 import { sendResult } from "./errors.js";
@@ -129,8 +130,16 @@ export const handleQueuedDeliverNow: WsHandler<"chat.queued-deliver-now"> = asyn
 	// held) is a quiet no-op. The marker is cleared BEFORE the submit; a busy-reject race
 	// is harmless (the next user submit clears anyway, and repeat clicks fail the re-check).
 	// Whole-inbox delivery via a continue, exactly like the stranded drain.
-	if (!(ctx.explicitStops.isStopped(socket.active.id) && queuedMessages(socket.currentDocs()).some((q) => q.delegateReport))) return;
+	if (!ctx.explicitStops.isStopped(socket.active.id)) return;
+	const queuedReport = queuedMessages(socket.currentDocs()).some((q) => q.delegateReport);
+	// Idle-arrival follow-up: with no run running the reporter never queued an inbox item —
+	// it is parked (sleeping) in its report phase. Deliver-now then only clears the marker;
+	// the reporter's ≤1s poll re-checks, admits the report as a steer, and that admission
+	// itself starts the run on the idle chat. No continue submit (nothing is queued).
+	const parked = queuedReport ? false : await hasParkedReporter({ conversationId: socket.active.id, commit: (change, ctx2) => socket.active.commit(change, ctx2) }, context);
+	if (!queuedReport && !parked) return;
 	ctx.explicitStops.clear(socket.active.id);
+	if (!queuedReport) return;
 	try {
 		ctx.watchTurnLimit(socket.active, await socket.active.submit({ type: "continue" }, context));
 	} catch {

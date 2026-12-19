@@ -189,7 +189,8 @@ test("the queued card is rendered from msg.queued, has a container + CSS, and is
 	// F1 flip: union-carries pins read shared/protocol.ts; handler pins below stay on src/server.ts.
 	// PR2-2 flip: queued-delete handler moved to src/ws/handlers-chat.ts (ctx/socket receivers).
 	const protocol = readFileSync(join(root, "shared", "protocol.ts"), "utf8");
-	assert.match(server, /queued: queuedMessages\(/, "the server sends server-derived queued items on view");
+	// BUG-E2 flip: the payload now sends `queued: viewQueuedMessages(conv, value.docs)` (helper merges the synthetic parked-reporter held card; server-derived queued items unchanged).
+	assert.match(server, /queued: viewQueuedMessages\(conv, value\.docs\)/, "the server sends server-derived queued items on view");
 	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 	// Deleting a queued message: the card's Delete button sends queued-delete, and the server withdraws
 	// exactly that submission of the open chat (scoped, and only while it is still queued there).

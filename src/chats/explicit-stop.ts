@@ -3,7 +3,8 @@
 // Cleared only after a successful admission (user submit, schedule submit, steer-now resubmit, or
 // Deliver now). Stored in the chat-state backend under "explicitStops" (migrated from the
 // settings.json section by chat-state-migration.ts), keyed by conversation id, clone of
-// DelegateSettings (src/delegate/settings.ts). Server-only: the harness never reads it.
+// DelegateSettings (src/delegate/settings.ts). The harness delegate reporter reads it
+// (via HarnessSettings.explicitStops) to park reports into stopped parents; the drain gates stay server-side.
 import type { ChatStateBackend } from "./chat-state-db.js";
 import { sharedChatStateBackend } from "./chat-state-shared.js";
 

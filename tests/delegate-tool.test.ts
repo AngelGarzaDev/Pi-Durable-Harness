@@ -34,14 +34,14 @@ const extraExtension = defineExtension({
 	],
 });
 
-async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string, agent: string) => void; extraTools?: boolean; keepGoing?: boolean } = {}) {
+async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildCreated?: (childId: string, parentId: string, agent: string) => void; isStopped?: (parentId: string | number) => boolean; extraTools?: boolean; keepGoing?: boolean } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-delegate-"));
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	registry.install(createCodingTools());
-	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated }));
+	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated, isStopped: opts.isStopped }));
 	// The real app installs keep-going for every conversation (src/agent/harness.ts); opt in here to
 	// reproduce the bare-DONE child loss that the plain setup cannot see.
 	if (opts.keepGoing) registry.install(keepGoingExtension(new KeepGoingSettings(dir)));
@@ -503,6 +503,34 @@ test("delegate phase 2: a background delegate returns at once and its reporter p
 	assert.equal(childIds.length, 1, "exactly one child conversation was created");
 	const childCtx = h.seenCtx.find((c) => c.includes("You are a subagent")) ?? "";
 	assert.equal(childCtx.includes('"delegate"'), false, "the background child still cannot delegate");
+});
+
+test("delegate phase 2 (bug E follow-up): a stopped parent parks its reporter until the marker clears", async () => {
+	let stopped = true;
+	const h = await setup({ isStopped: () => stopped });
+	const router = async (ctx: unknown) => {
+		const s = JSON.stringify(ctx);
+		if (s.includes("You are a subagent")) {
+			await new Promise((r) => setTimeout(r, 300));
+			return fauxAssistantMessage("BG-CHILD-ANSWER");
+		}
+		if (s.includes("[Background subagent")) return fauxAssistantMessage("PARENT-GOT-REPORT");
+		if (s.includes("Background delegate researcher started")) return fauxAssistantMessage("PARENT-CONTINUED");
+		return fauxAssistantMessage([fauxToolCall(DELEGATE_TOOL_NAME, { agent: "researcher", task: "bg investigate", background: true }, { id: "t1" })], { stopReason: "toolUse" });
+	};
+	h.faux.setResponses([router, router, router, router, router, router]);
+	await h.send("delegate in the background");
+	const continued = await h.transcript("PARENT-CONTINUED");
+	assert.ok(continued.includes("PARENT-CONTINUED"), "parent continued without waiting for the child");
+	// Child finishes ~300ms in; the reporter re-checks its park every 1s while stopped. Give
+	// it several poll cycles: the report must NOT land while the marker is set.
+	await new Promise((r) => setTimeout(r, 2500));
+	const held = await h.transcript("PARENT-CONTINUED");
+	assert.equal(held.includes("[Background subagent researcher finished]"), false, "no report posted while stopped; tail: " + held.slice(-800));
+	stopped = false;
+	const t = await h.transcript("PARENT-GOT-REPORT");
+	assert.ok(t.includes("[Background subagent researcher finished]"), "report released after the marker cleared; tail: " + t.slice(-1500));
+	assert.ok(t.includes("BG-CHILD-ANSWER"), "the child's answer was posted back after release");
 });
 
 test("delegate phase 2: a background report steers into a busy parent run instead of waiting for its answer", async () => {
