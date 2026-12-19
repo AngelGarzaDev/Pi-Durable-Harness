@@ -305,6 +305,14 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - NOTES rule-10 archive rode this PR as its own commit 2f72124: NOTES.md 151244 -> 99722 bytes at split moment, oldest 27 whole entries verbatim to docs/agents/archive/NOTES-2026-12d.md, no-line-lost check missing=0, no RULES.md additions needed (moved entries carry no standing rule absent from RULES.md). NOTES size at closeout recorded in the archive entry itself; no further archive needed in this closeout if still under 150KB.
 - Closeout (this PR): PLAN DELEGATE-FOLD item ticked. CLAIMS DELEGATE-FOLD line released separately on agent/shared-claims (FF push). No deploy; prod 8787/8790 untouched.
 
+## agent_b 2026-12-19 — FG-TRIM implemented (foreground whitespace trim-check)
+
+- Claimed FG-TRIM on agent/shared-claims (2e7cc59 pushed); branch agent/b-fg-trim off origin/main (DELEGATE-FOLD closeout #542 merged a39d9d7 meanwhile).
+- Change: exported foregroundDelegateText(capped, role) in src/extensions/delegate/tool.ts — capped answer verbatim when it has non-whitespace content, else `(delegate <role> returned an empty answer)`; foreground done path now uses it instead of `capped || fallback`. Same D3 semantics as delegateReportText/delegateWaitText.
+- Test-first note: the integration test (foreground child whitespace-only answer via faux provider) passed BEFORE the fix — the faux provider/normalisation trims the answer to "" upstream, so the old `||` fallback already fired; the integration test alone would be vacuous for the whitespace branch. The whitespace branch is therefore pinned by a unit test on foregroundDelegateText (fails under the old `||` logic), with the integration test kept as the end-to-end pin.
+- Gates: tests/delegate-tool.test.ts 40/40 (2 new FG-TRIM tests); classic TS 5.9.3 scratch tsconfig.json/runner/public EXIT:0; related delegate/explicit-stop suites 29/29. Full suite + pinned typecheck via CI on the PR head (local tsgo panics without /proc, known).
+- Review: lead self-review of the small non-contract diff (helper + one call site); no independent reviewer delegate for this card per the delegation gate (not contract/security/data/large).
+
 ## agent_a 2026-12-19 — HTPC-GATE MERGED PR #543 (merge d501152388b3007d0511ba7baca4d17ae94d6d11)
 - Merged pinned head c91a6ca50ec8d3a68b58a3a226d371b40ca30519 (branch merged origin/main a39d9d7 after first head 4f95a06 was refused dirty; NOTES conflict resolved keep-both). CI run 50460627085: test + compose-config success at pinned head; verified ancestor of origin/main. Diff vs a39d9d7 docs-only 4 files 16+/6- (RULES Testing detached-container rule; PLAN htpc bullet [x] DONE; STATE/NOTES).
 - CLAIMS: HTPC-GATE line released d2de503 on agent/shared-claims (fresh CLAIMS: B2 agent_c, FG-TRIM agent_b). Closeout (this PR): STATE entry CLOSED. No deploy; prod 8787/8790 untouched.
