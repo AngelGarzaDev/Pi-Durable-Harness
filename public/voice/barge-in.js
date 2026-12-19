@@ -28,8 +28,12 @@ export function createBargeIn(deps) {
 		mode = "idle";
 		pausedTurnId = null;
 		playedCount = 0;
-		resumePlayback?.();
-		if (typeof turnId === "number") sendPlaybackResumed?.(turnId);
+		if (muted) {
+			muteHold = true; // the decision says resume, but mute wins (D-B1-5, review F2): stay held until unmute, and send no playback.resumed (nothing resumed)
+		} else {
+			resumePlayback?.();
+			if (typeof turnId === "number") sendPlaybackResumed?.(turnId);
+		}
 		discardBargeTurn?.(); // the tentative barge turn is abandoned locally (mirrors the misfire path)
 		refreshConvoBtn?.();
 	}
@@ -58,6 +62,7 @@ export function createBargeIn(deps) {
 	function handleInterrupt(msg) {
 		if (mode !== "paused" || !msg) return false;
 		if (typeof msg.turnId === "number" && pausedTurnId !== null && msg.turnId !== pausedTurnId) return false; // stale decision for another reply
+		if (pausedTurnId === null && typeof msg.turnId === "number") return false; // numeric decisions pertain to a streamed turn, never to this seq/element pause (review F6)
 		if (msg.type === "interrupt.confirm") {
 			disarm();
 			mode = "idle";
@@ -93,6 +98,7 @@ export function createBargeIn(deps) {
 		pausedTurnId = null;
 		playedCount = 0;
 		muteHold = false;
+		if (muted) { muted = false; setMutedCapture?.(false); } // mute must not leak into the next conversation (review F4)
 	}
 
 	function getState() {

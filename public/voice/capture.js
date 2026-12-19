@@ -287,11 +287,11 @@ function sessionOnFrame(frame, probs) {
 function replyPlaying() {
 	return (appState.replyEl && !appState.replyEl.paused) || appState.ttsPending;
 }
-function sessionOnSpeechStart() {
+function sessionOnSpeechStart(isRealStart) {
 	const s = streamSession;
 	if (!s?.alive || s.pttHeld || pttModeOn || !appState.convoOn || muted) return; // PTT mode: the detector never starts a turn; B1 mute drops speech too
 	const phase = appState.convoPhase;
-	if ((phase === "speaking" || phase === "speak-waiting") && replyPlaying()) { deps.onBargeInSpeech?.(); return; } // B1: real speech over playback pauses it (barge-in.js decides)
+	if (isRealStart && (phase === "speaking" || phase === "speak-waiting") && replyPlaying()) { deps.onBargeInSpeech?.(); return; } // B1: CONFIRMED-real speech over playback pauses it; provisional starts must not pre-empt (review F3)
 	if (phase === "speaking" || phase === "speak-waiting" || phase === "thinking" || phase === "transcribing") return;
 	if (replyPlaying()) return;
 	if (phase === "listening") {
@@ -307,10 +307,12 @@ function sessionOnSpeechStart() {
 	}
 }
 function sessionOnSpeechRealStart() {
-	// Vendored VAD's confirmed-real speech start; same routing as onSpeechStart
-	// (minSpeechMs already gates both). Barge-in dedupes double-fires while paused,
-	// and turn-start branches are phase-gated, so a second fire is a no-op there.
-	sessionOnSpeechStart();
+	// Vendored VAD's confirmed-real speech start (>= minSpeechMs). Only this signal
+	// may pre-empt playback: the provisional onSpeechStart also fires for short blips
+	// that end in onVADMisfire, and pausing on those would strand playback paused
+	// until the barge-in decision timeout (review F3). All other phases keep the
+	// existing provisional routing inside sessionOnSpeechStart.
+	sessionOnSpeechStart(true);
 }
 function startBargeTurn() {
 	const s = streamSession;
@@ -324,7 +326,7 @@ function startBargeTurn() {
 }
 function discardBargeTurn() {
 	const s = streamSession;
-	if (!s?.alive || s.turnId === null || appState.convoPhase !== "hearing") return false;
+	if (!s?.alive || s.turnId === null || (appState.convoPhase !== "hearing" && appState.convoPhase !== "waiting")) return false; // waiting: the barge utterance already ended (silence) inside the decision window, turnId retained (review F1)
 	s.discardTurnIds.add(s.turnId); // its later turn.closed must not force thinking (mirrors the misfire path)
 	s.turnId = null;
 	s.queue.length = 0;
@@ -381,7 +383,7 @@ function handleTurnClosed(msg) {
 	}
 }
 function pttPress() {
-	if (!pttModeOn) return false;
+	if (!pttModeOn || muted) return false; // B1 mute wins over PTT (D-B1-5, review F4)
 	const s = streamSession;
 	if (!s?.alive || !appState.convoOn || s.pttHeld) return false;
 	const phase = appState.convoPhase;

@@ -63,7 +63,7 @@ test("Conversation mode replaced #mic and #readaloud: no leftovers, #convo exact
 
 test("the #convo CSS gate needs both voice services; the old #mic gate rule is gone", () => {
 	// L1 flip (same-strength): the #ptt gate joins the same display:none rule, gated on voice-on.
-	assert.match(css, /html:not\(\.tts-on\)\s+#convo,\s*html:not\(\.stt-on\)\s+#convo,\s*html:not\(\.voice-on\)\s+#ptt\s*\{\s*display:\s*none;\s*\}/, "both-gates rule hides #convo unless TTS and STT are both on (and #ptt unless voice is on)");
+	assert.match(css, /html:not\(\.tts-on\)\s+#convo,\s*html:not\(\.stt-on\)\s+#convo,\s*html:not\(\.voice-on\)\s+#ptt,\s*html:not\(\.voice-on\)\s+#mute\s*\{\s*display:\s*none;\s*\}/, "both-gates rule hides #convo unless TTS and STT are both on (#ptt/#mute unless voice is on; B1 review F4)");
 	assert.doesNotMatch(css, /html:not\(\.stt-on\)\s+#mic/, "the old html:not(.stt-on) #mic rule is gone");
 	assert.doesNotMatch(css, /#mic\b/, "no #mic rule remains in app.css");
 });

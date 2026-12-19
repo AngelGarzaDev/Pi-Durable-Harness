@@ -3,6 +3,7 @@
 // timeout, stale-turn guards, mute hold, reset.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createBargeIn } from "../public/voice/barge-in.js";
 
 function makeBarge(opts: { pauseResult?: unknown } = {}) {
@@ -105,7 +106,9 @@ test("barge-in: speakText sequence (no streamed turnId) pauses locally without p
 	assert.equal(h.barge.handleSpeechStart(), true);
 	assert.equal(h.calls.filter((c) => c.startsWith("paused:")).length, 0);
 	assert.equal(h.count("begin"), 1);
-	assert.equal(h.barge.handleInterrupt({ type: "interrupt.confirm", turnId: 5 } as never), true);
+	assert.equal(h.barge.handleInterrupt({ type: "interrupt.confirm", turnId: 5 } as never), false, "numeric decisions pertain to streamed turns, not a seq pause (review F6)");
+	assert.equal(h.count("clear"), 0);
+	assert.equal(h.barge.handleInterrupt({ type: "interrupt.confirm" } as never), true, "a turn-less local decision still settles a seq pause");
 	assert.equal(h.count("clear"), 1);
 });
 
@@ -142,4 +145,33 @@ test("barge-in reset: disarms timer and returns to idle without resuming", () =>
 	assert.equal(h.calls.length, before);
 	assert.equal(h.barge.handleSpeechStart(), true, "a later barge-in works after reset");
 	assert.equal(h.count("pause"), 2);
+});
+
+test("barge-in review F2: mute during a pending decision holds the decision-resume until unmute", () => {
+	const h = makeBarge();
+	h.barge.handleSpeechStart();
+	h.barge.setMuted(true);
+	h.fireTimers(); // 2s timeout -> resumeAfterDecision while muted
+	assert.equal(h.count("resume"), 0, "muted decision-resume must not play aloud");
+	assert.equal(h.count("resumed:11"), 0, "nothing resumed: no playback.resumed send");
+	assert.equal(h.count("discard"), 1, "the tentative barge turn is still discarded");
+	assert.equal(h.barge.getState().muteHold, true);
+	assert.equal(h.barge.getState().mode, "idle");
+	h.barge.setMuted(false);
+	assert.equal(h.count("resume"), 1, "unmute resumes the held playback");
+	assert.equal(h.barge.getState().muteHold, false);
+});
+
+test("barge-in review F4: reset unmutes capture so mute cannot leak into the next conversation", () => {
+	const h = makeBarge();
+	h.barge.setMuted(true);
+	h.calls.length = 0;
+	h.barge.reset();
+	assert.equal(h.barge.getState().muted, false);
+	assert.deepEqual(h.calls, ["muted:false"]);
+});
+
+test("barge-in review F4: #mute is hidden outside voice mode like #ptt", () => {
+	const css = readFileSync("public/app.css", "utf8");
+	assert.match(css, /html:not\(\.voice-on\) #mute \{ display: none; \}/);
 });

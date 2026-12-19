@@ -2542,7 +2542,7 @@ conversation = createConversation({
 	invalidateSpeechSequence: player.invalidateSpeechSequence,
 	retirePendingSpeech: player.retirePendingSpeech,
 	startListening: capture.startListening,
-	onBargeInReset: () => bargeIn?.reset(),
+	onBargeInReset: () => { bargeIn?.reset(); muteBtn?.setAttribute("aria-pressed", "false"); }, // reset unmutes capture (review F4): keep the button in sync
 });
 const { voiceOn, setVoiceMsg, consumeRetiredSpeech, maybeReadAloud, refreshConvoBtn, exitConversation, settleConversation, armConvoThinkingGrace } = conversation;
 const { speakText, stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;

@@ -710,3 +710,62 @@ test("B1: echoFallback setup failure falls back to the direct destination", asyn
 	setGlobal("RTCPeerConnection", undefined);
 });
 
+test("B1 review F5: echo negotiation failure closes constructed peers and falls back to destination", async () => {
+	class FakeNode {
+		static instance: FakeNode | null = null;
+		connects: unknown[] = [];
+		port: { postMessage: (m: unknown) => void; onmessage: ((e: { data: { played?: unknown } }) => void) | null };
+		constructor(_ctx: unknown, _name: string, _opts: unknown) {
+			this.port = { postMessage: (_m: unknown) => {}, onmessage: null };
+			FakeNode.instance = this;
+		}
+		connect(dest: unknown): void { this.connects.push(dest); }
+		disconnect(_dest?: unknown): void {}
+	}
+	const pcInstances: FakePC[] = [];
+	class FakePC {
+		closed = false;
+		constructor() { pcInstances.push(this); }
+		addEventListener(_t: string, _f: unknown): void {}
+		addTrack(_track: unknown, _stream: unknown): void {}
+		async createOffer(): Promise<unknown> { throw new Error("offer failed"); }
+		async createAnswer(): Promise<unknown> { return { type: "answer" }; }
+		setLocalDescription(_d: unknown): void {}
+		setRemoteDescription(_d: unknown): void {}
+		async addIceCandidate(_c: unknown): Promise<void> {}
+		close(): void { this.closed = true; }
+	}
+	const destNode = {
+		id: "streamDest",
+		stream: { getTracks: () => [{ kind: "audio" }] },
+		connect: (_d: unknown) => {},
+		disconnect: (_d?: unknown) => {},
+	};
+	const fakeCtx = {
+		sampleRate: 24000,
+		destination: { id: "dest" },
+		state: "running",
+		audioWorklet: { addModule: async (_u: string) => {} },
+		resume: async () => {},
+		close: async () => {},
+		createMediaStreamDestination: () => destNode,
+	};
+	setGlobal("AudioWorkletNode", FakeNode);
+	setGlobal("RTCPeerConnection", FakePC);
+	const sink = await createWorkletSink({
+		audioContextFactory: () => fakeCtx,
+		onPlayed: () => {},
+		workletUrl: "fake://player-worklet.js",
+		echoFallback: true,
+	} as never);
+	const node = FakeNode.instance;
+	assert.ok(node);
+	assert.equal(pcInstances.length, 2, "both peers constructed before the offer failed");
+	assert.ok(pcInstances.every((pc) => pc.closed), "failed negotiation closes every constructed peer (no leak)");
+	assert.ok(node.connects.includes(fakeCtx.destination), "direct destination used after echo failure");
+	sink.push(new Int16Array([9]));
+	await sink.dispose();
+	setGlobal("AudioWorkletNode", undefined);
+	setGlobal("RTCPeerConnection", undefined);
+});
+

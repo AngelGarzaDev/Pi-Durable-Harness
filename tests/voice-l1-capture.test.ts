@@ -289,10 +289,12 @@ test("L1 B1: speech start while speaking with reply playing routes to onBargeInS
 	assert.equal(await h.capture.startListening(), true);
 	h.appState.convoPhase = "speaking";
 	h.appState.replyEl = { paused: false };
+	h.handlers.onSpeechStart();
+	assert.equal(barges, 0, "provisional start must not pre-empt playback (review F3)");
 	h.handlers.onSpeechRealStart?.();
 	assert.equal(barges, 1);
 	h.handlers.onSpeechStart();
-	assert.equal(barges, 2, "capture routes both signals; barge-in dedupes by mode");
+	assert.equal(barges, 1, "provisional starts never route while speaking");
 	assert.deepEqual(h.beginTurns, []);
 	assert.equal(h.appState.convoPhase, "speaking");
 });
@@ -320,6 +322,28 @@ test("L1 B1: discardBargeTurn returns to speaking and ignores the late turn.clos
 	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 1, chatId: 7 });
 	assert.equal(h.appState.convoPhase, "speaking", "discarded barge turn must not arm thinking");
 	assert.equal(h.capture.discardBargeTurn(), false);
+});
+
+test("L1 B1 review F1: discardBargeTurn works after the utterance ended (waiting)", async () => {
+	const h = makeCapture();
+	assert.equal(await h.capture.startListening(), true);
+	h.appState.convoPhase = "speaking";
+	assert.equal(h.capture.startBargeTurn(), true);
+	assert.equal(h.appState.convoPhase, "hearing");
+	h.handlers.onSpeechEnd();
+	assert.equal(h.appState.convoPhase, "waiting", "silence ends the utterance but retains the turn id");
+	assert.equal(h.capture.discardBargeTurn(), true);
+	assert.equal(h.appState.convoPhase, "speaking");
+	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 1, chatId: 7 });
+	assert.equal(h.appState.convoPhase, "speaking", "discarded turn.closed must not force thinking");
+});
+
+test("L1 B1 review F4: pttPress is a no-op while muted", async () => {
+	const h = makeCapture({ ptt: true });
+	assert.equal(await h.capture.startListening(), true);
+	h.capture.setMuted(true);
+	assert.equal(h.capture.pttPress(), false);
+	assert.deepEqual(h.beginTurns, []);
 });
 
 test("L1 B1: muted capture drops frames and speech starts until unmuted", async () => {

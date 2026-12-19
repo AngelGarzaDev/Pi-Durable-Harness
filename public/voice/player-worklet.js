@@ -153,6 +153,7 @@ export async function createWorkletSink(deps = {}) {
     outputChannelCount: [1],
   });
   let echoPc = null;
+  const echoPcs = []; // tracked from construction so a negotiation failure closes every peer instead of leaking it (review F5)
   if (deps.echoFallback === true) {
     // B1 echo fallback (D-B1-4): route worklet output through a
     // MediaStreamDestination into a local RTCPeerConnection pair and play
@@ -164,8 +165,10 @@ export async function createWorkletSink(deps = {}) {
       destNode = ctx.createMediaStreamDestination();
       node.connect(destNode);
       const pc1 = new RTCPeerConnection();
+      echoPcs.push(pc1);
+      echoPc = echoPcs;
       const pc2 = new RTCPeerConnection();
-      echoPc = [pc1, pc2];
+      echoPcs.push(pc2);
       pc1.addEventListener("icecandidate", (e) => { if (e.candidate) pc2.addIceCandidate(e.candidate).catch(() => {}); });
       pc2.addEventListener("icecandidate", (e) => { if (e.candidate) pc1.addIceCandidate(e.candidate).catch(() => {}); });
       pc2.addEventListener("track", (e) => {
@@ -184,7 +187,8 @@ export async function createWorkletSink(deps = {}) {
       await pc1.setRemoteDescription(pc2.localDescription ?? answer);
     } catch {
       echoPc = null;
-      try { if (destNode) node.disconnect(destNode); } catch { /* not connected */ }
+      for (const pc of echoPcs) { try { pc.close(); } catch { /* already gone */ } }
+      try { if (destNode) node.disconnect(destNode); } catch { try { node.disconnect(); } catch { /* not connected */ } } // never double-route: drop every echo connection before the direct one
       try { node.connect(ctx.destination); } catch { /* already connected */ }
     }
   } else {
