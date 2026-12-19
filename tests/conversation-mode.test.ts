@@ -164,7 +164,10 @@ test("settle/advance/exit wiring: onended advances, failures and the watchdog ex
 	assert.match(playBytes, /const report\s*=\s*\(msg\)\s*=>\s*\{[\s\S]*?setVoiceMsg\(msg\);\s*if\s*\(options\.onFailure\)\s*options\.onFailure\(\);\s*else if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "a playback failure report fails its sequence (onFailure) or, by default, settles its generation and exits Conversation");
 	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if\s*\(settleConversation\(\)\)\s*exitConversation\(\);/, "failSpeechSequence invalidates the sequence, then settles (exactly once per appState.playSeq) and exits Conversation");
 	const advancePlayback = fnBody("advanceSpeechPlayback");
-	assert.match(advancePlayback, /finishedIndex === state\.chunks\.length - 1\) \{\s*invalidateSpeechSequence\(\);\s*appState.deadSpeechChunks = null;\s*advanceConversation\(\);/, "only the final chunk's onended advances Conversation");
+	// FLIP (S1b): the final-boundary branch clears the worklet sink (useWorklet block) between
+	// deadSpeechChunks=null and advanceConversation(); guards and ordering otherwise unchanged.
+	assert.match(advancePlayback, /finishedIndex === state\.chunks\.length - 1\) \{[\s\S]*?invalidateSpeechSequence\(\);\s*appState\.deadSpeechChunks = null;[\s\S]*?advanceConversation\(\);/, "only the final chunk advances Conversation (after the S1b worklet clear)");
+	assert.match(advancePlayback, /if \(useWorklet\) \{[\s\S]*?sink\.clear\(\)[\s\S]*?setReplyPaused\(true\)/, "final chunk clears the worklet sink and pauses the reply shim before advancing");
 	assert.doesNotMatch(advancePlayback.slice(0, advancePlayback.indexOf("finishedIndex === state.chunks.length")), /settleConversation|advanceConversation/, "intermediate onended never settles or advances Conversation");
 	const settle = fnBody("settleConversation");
 	assert.match(settle, /if\s*\(appState.convoSettledSeq\s*===\s*appState.playSeq\)\s*return false;/, "settleConversation settles each appState.playSeq generation exactly once");
@@ -232,17 +235,17 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	const retiredAudioAt = voiceErr.indexOf("if (retired) {");
 	assert.ok(retiredAudioAt >= 0, "the retired voice-audio branch exists");
 	const retiredAudio = voiceErr.slice(retiredAudioAt, voiceErr.indexOf("finishVoiceWait();", retiredAudioAt));
-	// FLIP (chunked player, Card 3): the cache shape is {text, bytes[]} and a retired chunk is cached
+	// FLIP (chunked player, Card 3): the cache shape is {text, samples[]} (S1b: PCM Int16Array per chunk, was WAV bytes[]) and a retired chunk is cached
 	// only when the dead sequence had exactly one chunk (a complete sequence); multi-chunk retired
 	// audio is discarded (never a partial cache), and the audio-ready message follows the same guard.
-	assert.match(retiredAudio, /retiredChunks === 1 && lateText\) appState.cachedSpeech\s*=\s*\{ text: lateText, bytes: \[bytes\] \}/, "retired late audio from a single-chunk sequence is cached under appState.pendingText (lateText) as before, in the bytes[] shape");
+	assert.match(retiredAudio, /retiredChunks === 1 && lateText\) appState.cachedSpeech\s*=\s*\{ text: lateText, samples: \[samples\] \}/, "retired late audio from a single-chunk sequence is cached under appState.pendingText (lateText) as before, in the samples[] shape");
 	assert.match(retiredAudio, /if\s*\(!appState.convoOn && retiredChunks === 1\)\s*setVoiceMsg\("Audio is ready \u2014 click Read aloud again to play it\."\);/, "the audio-ready message is kept only when Conversation is off and the retired sequence was single-chunk (no phase-message overwrite when on)");
 	assert.match(retiredAudio, /consumeRetiredSpeech\(\);/, "retired late audio is consumed via consumeRetiredSpeech");
 	assert.doesNotMatch(retiredAudio, /exitConversation\(\)/, "retired late audio never exits Conversation");
 	const lateAudioAt = voiceErr.indexOf("if (late && appState.pendingText) {");
 	// FLIP (chunked player, Card 3): the normal branch now calls handleSpeechAudio instead of playWav.
 	const lateAudio = voiceErr.slice(lateAudioAt, voiceErr.indexOf("handleSpeechAudio(msg.audio)", lateAudioAt));
-	assert.match(lateAudio, /lateChunks === 1\) \{\s*appState.cachedSpeech\s*=\s*\{ text: lateText, bytes: \[bytes\] \}/, "watchdog-late audio from a single-chunk sequence is cached (bytes[] shape) as before; a multi-chunk late chunk is discarded, never a partial cache");
+	assert.match(lateAudio, /lateChunks === 1\) \{\s*appState.cachedSpeech\s*=\s*\{ text: lateText, samples: \[samples\] \}/, "watchdog-late audio from a single-chunk sequence is cached (samples[] shape) as before; a multi-chunk late chunk is discarded, never a partial cache");
 	assert.match(lateAudio, /if\s*\(appState.convoOn\)\s*exitConversation\(\);/, "non-retired watchdog-late audio still exits Conversation (existing behavior kept)");
 	// PR7-5 flip: cascade bodies are named fns now; ordering pin reads the guard conditions in
 	// handleMessage (same order), body asserts read the named cascade fns (same-strength).
@@ -303,7 +306,8 @@ test("startListening VAD poll wiring: start after rec.start(), suspended never c
 	// PR7-2 flip (same-strength): view modules moved to public/views/; app.js spec is ./views/<name>.js.
 	// V0-1 flip (same-strength): each voice module now imports exactly the pure helpers it uses;
 	// app.js keeps only speechCacheKey (the voice-audio handler's cache writes).
-	assert.match(playerSrc, /import \{ cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey \} from "\.\.\/views\/voice-view\.js";/, "player.js imports the pure speech helpers it uses");
+		// S1b flip (same-strength): encodeWav joined the player import for the element fallback encode.
+	assert.match(playerSrc, /import \{ cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey, encodeWav \} from "\.\.\/views\/voice-view\.js";/, "player.js imports the pure speech helpers it uses");
 	assert.match(captureSrc, /import \{ encodeWav, vadStep, VAD_POLL_MS \} from "\.\.\/views\/voice-view\.js";/, "capture.js imports the pure vadStep and poll constant (plus encodeWav for clip conversion)");
 	assert.match(conversationSrc, /import \{ autoReadStep \} from "\.\.\/views\/voice-view\.js";/, "conversation.js imports autoReadStep");
 	assert.match(src, /import \{ speechCacheKey \} from "\.\/views\/voice-view\.js";/, "app.js keeps the speechCacheKey import its voice-audio handler uses");

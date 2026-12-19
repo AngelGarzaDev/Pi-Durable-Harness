@@ -29,8 +29,13 @@ function fnBody(name: string): string {
 	assert.fail(`${name} exists in public/app.js or public/voice/*.js`);
 }
 
-test("unlockAudio plays a silent clip on one element and restores it", () => {
-	const body = fnBody("unlockAudio");
+// FLIP (S1b): unlockAudio now dispatches to the worklet sink by default; the element
+// unlock body is retained verbatim as elementUnlock (init-failure fallback), pinned same-strength.
+test("elementUnlock plays a silent clip on one element and restores it", () => {
+	const body = fnBody("elementUnlock");
+	const dispatch = fnBody("unlockAudio");
+	assert.match(dispatch, /ensureSink\(\)\.then\(\(s\) => s\.resumeCtx\(\)\)/, "unlockAudio creates/resumes the worklet sink inside the gesture");
+	assert.match(dispatch, /sinkMode = "element"; elementUnlock\(\);/, "worklet init failure falls back to the element unlock");
 	assert.match(body, /appState.replyEl\.src = appState.silentUrl;/, "unlock loads the silent clip, never a reply URL");
 	assert.match(body, /appState.replyEl\.muted = true;/, "unlock is muted");
 	assert.match(body, /appState.replyEl\.play\(\)/, "unlock calls play()");
@@ -51,13 +56,14 @@ test("the Conversation button and the Read aloud button both unlock audio on the
 // voice-audio lands in handleSpeechAudio (the bytes must be buffered for later chunks and for the
 // complete-sequence cache), allocating the sequence's one playSeq on a first-chunk decode failure
 // exactly as playWav allocated its generation before decoding.
-test("handleSpeechAudio decodes inside try/catch, buffers the chunk bytes and allocates one appState.playSeq per sequence", () => {
+// FLIP (S1b): chunks are buffered as decoded PCM samples (wavToPcm16 at landing), not WAV bytes.
+test("handleSpeechAudio decodes inside try/catch, buffers the chunk PCM samples and allocates one appState.playSeq per sequence", () => {
 	const body = fnBody("handleSpeechAudio");
 	assert.doesNotMatch(voiceSrc, /function playWav[(]/, "the single-clip playWav wrapper is replaced by the chunk player");
 	assert.match(body, /if [(]state[.]playGen === null[)] state[.]playGen = [\+][\+]appState.playSeq;/, "one appState.playSeq is allocated per sequence at its first playback/decode");
-	assert.match(body, /let bytes;\s*try \{\s*bytes = Uint8Array\.from\(atob\(audio\), \(c\) => c\.charCodeAt\(0\)\);/, "base64 decoding is inside try");
+	assert.match(body, /let samples;\s*try \{\s*const bytes = Uint8Array\.from\(atob\(audio\), \(c\) => c\.charCodeAt\(0\)\);\s*samples = wavToPcm16\(bytes\);/, "base64 decoding and WAV-to-PCM conversion are inside try");
 	assert.match(body, /catch \{\s*if [(]state[.]playGen === null[)] state[.]playGen = [\+][\+]appState.playSeq;[\s\S]*?setVoiceMsg[(]"The speech server returned audio this browser could not play[.]"[)];\s*failSpeechSequence[(]state[)];/, "undecodable audio gets the cannot-play message and fails the sequence (settle+exit inside failSpeechSequence)");
-	assert.match(body, /state\.bytes\[expected\] = bytes;/, "decoded chunk bytes are buffered at their send-order index");
+	assert.match(body, /state\.samples\[expected\] = samples;/, "decoded chunk PCM samples are buffered at their send-order index");
 	assert.match(body, /state\.playingIndex < 0 && state\.nextToPlay === expected\) playSpeechChunk\(state, expected\);/, "a landed chunk starts playing only when the player is waiting for exactly it (otherwise it stays buffered)");
 });
 
@@ -95,7 +101,7 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	assert.match(body, /const chunks = splitSpeechChunks\(clean, SPEECH_CHUNK_CHARS\);/, "speakText splits the cleaned text into chunk-player sequences");
 		// PR7-3 flip: declaration moved app.js -> state.js.
 	assert.match(stateJs, /const SPEECH_CHUNK_CHARS = 1000;/, "the chunk size constant is 1000 chars (state.js)");
-	assert.match(body, /if \(appState.cachedSpeech && appState.cachedSpeech\.text === clean && Array\.isArray\(appState.cachedSpeech\.bytes\) && appState.cachedSpeech\.bytes\.length === chunks\.length\) \{[\s\S]*?playSpeechChunk\(state, 0\);/, "cached speech for the same text replays through the chunk player (zero sends) without a request");
+	assert.match(body, /if \(appState.cachedSpeech && appState.cachedSpeech\.text === clean && Array\.isArray\(appState.cachedSpeech\.samples\) && appState.cachedSpeech\.samples\.length === chunks\.length\) \{[\s\S]*?playSpeechChunk\(state, 0\);/, "cached speech for the same text replays through the chunk player (zero sends) without a request");
 	const cacheAt = body.indexOf("appState.cachedSpeech.text === clean");
 	const pendingAt = body.indexOf("if (appState.ttsPending) {");
 	const lateAt = body.indexOf("if (appState.ttsLate && appState.pendingText) {");
@@ -305,8 +311,13 @@ test("Card 4 blocked conversation play: retain with tap-anywhere message (no exi
 	assert.match(retain, /setVoiceMsg\("Playback blocked by the browser \u2014 tap anywhere to continue\."\);/, "retention sets the tap-anywhere continue message");
 	assert.doesNotMatch(retain.slice(retain.indexOf("if (!state.auto")), /appState.convoPhase\s*=|settleConversation|exitConversation|failSpeechSequence/, "retention leaves the phase speaking and never settles/exits/fails (code after the explanatory comment)");
 	assert.match(fnBody("newSpeechSequenceState"), /gestureResumed: false/, "each sequence starts without a gesture-resume consumed");
-	assert.match(fnBody("playSpeechChunk"), /onBlocked: \(\) => retainBlockedPlay\(state, index\),/, "chunk playback offers its blocks to retainBlockedPlay");
-	assert.match(fnBody("playSpeechChunk"), /onEnded: \(\) => advanceSpeechPlayback\(state, index\),/, "the replayed chunk's onended continues the sequence through advanceSpeechPlayback (buffered next chunk stays buffered)");
+	// FLIP (S1b): playSpeechChunk now dispatches (worklet by default, element on init failure);
+	// the element chunk player offers its blocks to retainBlockedPlay exactly as before, and the
+	// worklet starter offers a suspended-context block to the same retention (same-strength).
+	assert.match(fnBody("playSpeechChunk"), /sinkMode === "worklet"/, "playSpeechChunk dispatches to the worklet starter by default (S1b)");
+	assert.match(fnBody("startWorkletChunk"), /const retained = retainBlockedPlay\(state, index\);/, "worklet chunk playback offers a suspended-context block to retainBlockedPlay");
+	assert.match(fnBody("playElementChunk"), /onBlocked: \(\) => retainBlockedPlay\(state, index\),/, "element chunk playback offers its blocks to retainBlockedPlay");
+	assert.match(fnBody("playElementChunk"), /onEnded: \(\) => advanceSpeechPlayback\(state, index\),/, "the replayed chunk's onended continues the sequence through advanceSpeechPlayback (buffered next chunk stays buffered)");
 	// Second block terminal: a gesture-resumed sequence is declined by retainBlockedPlay, so the
 	// replay's NotAllowedError reaches report below and fails the sequence exactly as today.
 	const handler = fnBody("resumeBlockedPlayOnGesture");

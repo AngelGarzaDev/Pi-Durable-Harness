@@ -2,10 +2,91 @@
 // Extracted verbatim from public/app.js (PLAN Voice Card V0-1; no behaviour change).
 // Class D driver (docs/frontend.md): state, elements and cross-module calls are injected
 // by app.js through deps; this module imports no app.js/state.js state.
-import { cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey } from "../views/voice-view.js";
+import { cleanForSpeech, splitSpeechChunks, applyEmotionTag, speechCacheKey, encodeWav } from "../views/voice-view.js";
+import { createWorkletSink } from "./player-worklet.js";
+
+// Decode a PCM16 WAV (mono or multi-channel, any sample rate) to mono Int16Array
+// at 24 kHz (linear resampling when the source rate differs). Throws on anything
+// that is not a well-formed PCM16 WAV so callers keep the cannot-play path.
+export function wavToPcm16(bytes) {
+	if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+	if (bytes.length < 44 || tag(0) !== "RIFF" || tag(8) !== "WAVE") throw new Error("not a WAV");
+	let fmt = null;
+	let data = null;
+	for (let o = 12; o + 8 <= bytes.length && (!fmt || !data);) {
+		const id = tag(o);
+		const size = view.getUint32(o + 4, true);
+		const start = o + 8;
+		if (id === "fmt " && size >= 16) {
+			fmt = { format: view.getUint16(start, true), channels: view.getUint16(start + 2, true), rate: view.getUint32(start + 4, true), bits: view.getUint16(start + 14, true), chunkSize: size, start };
+		} else if (id === "data") {
+			data = { start, size: Math.min(size, bytes.length - start) };
+		}
+		if (start + size <= o) break;
+		o = start + size + (size % 2);
+	}
+	if (!fmt || !data || !fmt.channels || !fmt.rate) throw new Error("unsupported WAV");
+	let format = fmt.format;
+	let bits = fmt.bits;
+	if (format === 65534) { // WAVE_FORMAT_EXTENSIBLE: the SubFormat tag carries the effective format
+		if (fmt.chunkSize < 40) throw new Error("unsupported WAV");
+		format = view.getUint16(fmt.start + 24, true);
+		bits = view.getUint16(fmt.start + 18, true) || bits;
+	}
+	const bytesPerSample = bits === 16 ? 2 : bits === 24 ? 3 : bits === 32 ? 4 : 0;
+	if (!(format === 1 && bytesPerSample) && !(format === 3 && bits === 32)) throw new Error("unsupported WAV");
+	const frameBytes = bytesPerSample * fmt.channels;
+	const frames = Math.floor(data.size / frameBytes);
+	const readSample = (pos) => {
+		if (format === 3) return Math.max(-1, Math.min(1, view.getFloat32(pos, true))) * 32767;
+		if (bits === 16) return view.getInt16(pos, true);
+		if (bits === 24) {
+			let v = view.getUint8(pos) | (view.getUint8(pos + 1) << 8) | (view.getUint8(pos + 2) << 16);
+			if (v >= 0x800000) v -= 0x1000000;
+			return v / 256;
+		}
+		return Math.max(-32768, Math.min(32767, view.getInt32(pos, true) / 65536));
+	};
+	const mono = new Float32Array(frames);
+	for (let i = 0; i < frames; i++) {
+		let sum = 0;
+		for (let c = 0; c < fmt.channels; c++) sum += readSample(data.start + i * frameBytes + c * bytesPerSample);
+		mono[i] = sum / fmt.channels;
+	}
+	const clamp16 = (v) => Math.max(-32768, Math.min(32767, Math.round(v)));
+	if (fmt.rate === 24000) {
+		const out = new Int16Array(frames);
+		for (let i = 0; i < frames; i++) out[i] = clamp16(mono[i]);
+		return out;
+	}
+	const n = Math.max(0, Math.round(frames * 24000 / fmt.rate));
+	const out = new Int16Array(n);
+	for (let i = 0; i < n; i++) {
+		const pos = i * fmt.rate / 24000;
+		const j = Math.floor(pos);
+		const a = frames ? mono[Math.min(j, frames - 1)] : 0;
+		const b = frames ? mono[Math.min(j + 1, frames - 1)] : 0;
+		out[i] = clamp16(a + (b - a) * (pos - j));
+	}
+	return out;
+}
 
 export function createPlayer(deps) {
 	const { appState, sendVoiceTts, markFirstSoundPlayed, setVoiceMsg, advanceConversation, settleConversation, exitConversation, refreshConvoBtn, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS, SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES } = deps;
+const makeWorkletSink = deps.makeWorkletSink ?? createWorkletSink;
+// Worklet sink lifecycle: "pending" until init settles, then "worklet" (default)
+// or "element" when init fails (playBytes fallback for the player lifetime).
+let sink = null;
+let sinkPromise = null;
+let sinkFailed = false;
+let sinkMode = "pending";
+// The one playback the sink played reports currently belong to:
+// {kind:"seq", state} for a speakText sequence, {kind:"stream", turnId} for streamed reply PCM.
+let activeCtx = null;
+// Streamed reply turns, page-local: turnId -> {turnId, pushed, played, ended, textPlayedSent, live, pending}
+const streamTurns = new Map();
 // Chunked player state: at most one outstanding voice-tts at a time (voice-socket replies carry turn+chat ids, so
 // chunk attribution is by send order), one playSeq per sequence, and depth-1 prefetch (one chunk playing,
 // one in flight or buffered ahead). speechSeqState is the active sequence or null; speechSeqGen bumps on
@@ -34,7 +115,7 @@ function invalidateSpeechSequence() {
 	// cached under the retired text (replay is then blocked by the bytes/chunks length guard, wasting the slot).
 	if (appState.retiredTtsGen === null) appState.deadSpeechChunks = appState.speechSeqState.chunks.length;
 	appState.speechSeqState.dead = true;
-	appState.speechSeqState.bytes = [];
+	appState.speechSeqState.samples = [];
 	appState.speechSeqState = null;
 }
 
@@ -72,9 +153,20 @@ function silentWavUrl() {
 }
 
 function unlockAudio() {
+	if (appState.replyEl && !appState.replyEl.paused) return; // never interrupt audio that is playing
+	if (!sinkFailed) {
+		// Worklet default (S1b): create/resume the AudioContext inside the gesture. If init
+		// fails, fall back to the element unlock so a later Read aloud still has a chance.
+		ensureSink().then((s) => s.resumeCtx()).catch(() => { sinkFailed = true; sinkMode = "element"; elementUnlock(); });
+		return;
+	}
+	elementUnlock();
+}
+
+function elementUnlock() {
 	try {
 		if (appState.replyEl && !appState.replyEl.paused) return; // never interrupt a reply that is playing
-		if (!appState.replyEl) appState.replyEl = new Audio();
+		if (!appState.replyEl || typeof appState.replyEl.play !== "function") appState.replyEl = new Audio();
 		if (!appState.silentUrl) appState.silentUrl = silentWavUrl();
 		appState.replyEl.muted = true;
 		appState.replyEl.src = appState.silentUrl; // always the silent clip here, never a reply URL
@@ -121,7 +213,110 @@ function armGestureResumeListeners() {
 	for (const type of ["pointerdown", "keydown", "touchend"]) document.addEventListener(type, resumeBlockedPlayOnGesture, { capture: true, passive: true });
 }
 
+function isShim(el) {
+	return !!el && typeof el.play !== "function";
+}
+
+function setReplyPaused(paused) {
+	if (isShim(appState.replyEl)) appState.replyEl.paused = paused;
+}
+
+function ensureSink() {
+	if (sink) return Promise.resolve(sink);
+	if (sinkFailed) return Promise.reject(new Error("worklet sink unavailable"));
+	if (!sinkPromise) {
+		sinkPromise = Promise.resolve().then(() => makeWorkletSink({ onPlayed: handleSinkPlayed })).then((s) => {
+			sink = s;
+			sinkMode = "worklet";
+			appState.replyEl = { paused: true }; // player-owned shim; capture.js only reads .paused
+			return s;
+		}).catch((e) => { sinkFailed = true; sinkMode = "element"; sinkPromise = null; throw e; });
+	}
+	return sinkPromise;
+}
+
+// Stale-report guard (review F2): reports carry only a cumulative count, and one generated
+// before a clear() can be delivered after the next playback owns the sink. Legitimate
+// post-clear reports are strictly increasing, never exceed what was pushed, and the first
+// one lands in [2400, 2527] (100ms prime, reports every 100ms plus a final drain report),
+// with later gaps of at most 2527 samples. Anything else belongs to the previous playback.
+function acceptPlayedReport(cumPlayed, holder, maxPushed) {
+	if (typeof cumPlayed !== "number" || !Number.isFinite(cumPlayed)) return false;
+	if (cumPlayed <= holder.repReported || cumPlayed > maxPushed) return false;
+	if (!holder.repSynced) {
+		if (cumPlayed < 2400 || cumPlayed > 2527) return false;
+		holder.repSynced = true;
+	} else if (cumPlayed - holder.repReported > 2527) return false;
+	holder.repReported = cumPlayed;
+	return true;
+}
+
+function handleSinkPlayed(cumPlayed) {
+	if (typeof cumPlayed !== "number") return;
+	const ctx = activeCtx;
+	if (!ctx) return;
+	if (ctx.kind === "seq") {
+		const state = ctx.state;
+		if (!isValidSpeechSequence(state)) return;
+		if (!acceptPlayedReport(cumPlayed, state, state.cumPushed)) return;
+		if (cumPlayed > 0 && !state.firstSoundMarked) { state.firstSoundMarked = true; markFirstSoundPlayed?.(); }
+		while (state.boundaryIdx < state.boundaries.length) {
+			const boundary = state.boundaries[state.boundaryIdx];
+			if (boundary === undefined || boundary === null || cumPlayed < boundary) break;
+			const finished = state.boundaryIdx;
+			state.boundaryIdx++;
+			advanceSpeechPlayback(state, finished);
+			if (!isValidSpeechSequence(state) || activeCtx !== ctx) break;
+		}
+		return;
+	}
+	if (ctx.kind === "stream") {
+		const st = streamTurns.get(ctx.turnId);
+		if (!st) return;
+		if (!acceptPlayedReport(cumPlayed, st, st.pushed)) return;
+		st.played = cumPlayed;
+		if (cumPlayed > 0 && !st.textPlayedSent) {
+			let sent;
+			try { sent = deps.sendReplyTextPlayed?.(st.turnId); } catch { sent = false; }
+			if (sent !== false) st.textPlayedSent = true; // retry on the next report if the send failed
+		}
+		if (st.ended && cumPlayed >= st.pushed) finishStream(st);
+	}
+}
+
+function finishStream(st) {
+	setReplyPaused(true);
+	if (activeCtx && activeCtx.kind === "stream" && activeCtx.turnId === st.turnId) {
+		activeCtx = null;
+		try { sink?.clear(); } catch { /* already gone */ }
+	}
+	st.live = false;
+}
+
+function payloadToPcm16(payload) {
+	if (payload instanceof Int16Array) return payload;
+	let bytes;
+	if (payload instanceof ArrayBuffer) bytes = new Uint8Array(payload);
+	else if (ArrayBuffer.isView(payload)) bytes = new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength);
+	else return new Int16Array(0);
+	const n = bytes.byteLength >> 1;
+	const out = new Int16Array(n);
+	const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	for (let i = 0; i < n; i++) out[i] = dv.getInt16(i * 2, true);
+	return out;
+}
+
 function pauseSpeechElement() {
+	for (const st of streamTurns.values()) { st.live = false; st.pending.length = 0; st.cancelled = true; } // stop cancels streamed turns in every sink mode (review F3c)
+	if (sinkMode === "worklet" && sink) {
+		try { sink.clear(); } catch { /* already gone */ }
+		activeCtx = null;
+		for (const st of streamTurns.values()) st.live = false;
+		setReplyPaused(true);
+		if (appState.audioUrl) URL.revokeObjectURL(appState.audioUrl);
+		appState.audioUrl = null;
+		return;
+	}
 	// Low-level element pause only (no sequence invalidation): internal playback transitions use this
 	// so starting the next chunk of a sequence cannot invalidate that same sequence. External stops
 	// go through stopSpeech below.
@@ -135,19 +330,21 @@ function stopSpeech() {
 	pauseSpeechElement();
 }
 
-function playBytes(bytes, text, gen, options = {}) {
+function playBytes(samples, text, gen, options = {}) {
 	if (gen === undefined) gen = ++appState.playSeq;
 	const cgen = appState.convoGen; // a barge-in/exit after this playback starts supersedes its reporting below
 	pauseSpeechElement();
 	try {
-		appState.audioUrl = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+		const floats = new Float32Array(samples.length);
+		for (let i = 0; i < samples.length; i++) floats[i] = samples[i] / 32768;
+		appState.audioUrl = URL.createObjectURL(encodeWav(floats, 24000));
 	} catch {
 		setVoiceMsg("The speech server returned audio this browser could not play.");
 		if (options.onFailure) options.onFailure();
 		else if (settleConversation()) exitConversation();
 		return false;
 	}
-	if (!appState.replyEl) appState.replyEl = new Audio();
+	if (!appState.replyEl || typeof appState.replyEl.play !== "function") appState.replyEl = new Audio();
 	appState.audioEl = appState.replyEl;
 	appState.audioEl.muted = false;
 	appState.audioEl.src = appState.audioUrl;
@@ -178,13 +375,14 @@ function playBytes(bytes, text, gen, options = {}) {
 	return true;
 }
 
-function newSpeechSequenceState(text, chunks, bytes, auto, fromCache, emotion = "") {
+function newSpeechSequenceState(text, chunks, samples, auto, fromCache, emotion = "") {
 	return {
-		gen: ++appState.speechSeqGen, playGen: null, text, chunks, bytes, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
+		gen: ++appState.speechSeqGen, playGen: null, playCgen: null, text, chunks, samples, auto: !!auto, fromCache: !!fromCache, gestureResumed: false,
 		// Emotion tag snapshotted in speakText: every chunk is sent with this tag inside its text, and the
 		// completed sequence is cached under speechCacheKey(text, emotion), never under another tag.
 		emotion: typeof emotion === "string" ? emotion : "",
 		dead: false, nextToSend: fromCache ? chunks.length : 0, inFlight: -1, nextToPlay: 0, playingIndex: -1, started: false,
+		sinkLive: false, sinkPushed: [], boundaries: [], cumPushed: 0, boundaryIdx: 0, firstSoundMarked: false, repReported: 0, repSynced: false, padded: false,
 	};
 }
 
@@ -192,12 +390,12 @@ function storeCachedSpeech(state) {
 	// Only a complete sequence is cached, and only within the chunk/byte caps; an over-cap sequence still plays.
 	if (state.chunks.length > SPEECH_CACHE_MAX_CHUNKS) return;
 	let total = 0;
-	for (const bytes of state.bytes) {
-		if (!bytes) return;
-		total += bytes.byteLength;
+	for (const samples of state.samples) {
+		if (!samples) return;
+		total += samples.length * 2;
 		if (total > SPEECH_CACHE_MAX_BYTES) return;
 	}
-	appState.cachedSpeech = { text: state.text, bytes: state.bytes.slice() };
+	appState.cachedSpeech = { text: state.text, samples: state.samples.slice() };
 	appState.cachedSpeechKey = speechCacheKey(state.text, state.emotion);
 }
 
@@ -218,15 +416,29 @@ function advanceSpeechPlayback(state, finishedIndex) {
 	// chunk (phase stays "speaking" for auto). Only the final chunk's onended settles/advances.
 	if (!isValidSpeechSequence(state)) return;
 	if (state.playingIndex !== finishedIndex) return;
-	state.playingIndex = -1;
 	if (finishedIndex === state.chunks.length - 1) {
+		const useWorklet = sinkMode === "worklet" && !!sink && state.sinkLive;
 		invalidateSpeechSequence();
 		appState.deadSpeechChunks = null;
+		if (useWorklet) {
+			if (activeCtx && activeCtx.kind === "seq" && activeCtx.state === state) activeCtx = null;
+			try { sink.clear(); } catch { /* already gone */ }
+			setReplyPaused(true);
+		}
 		advanceConversation();
 		return;
 	}
 	state.nextToPlay = finishedIndex + 1;
-	if (state.bytes[state.nextToPlay]) playSpeechChunk(state, state.nextToPlay);
+	if (sinkMode === "worklet" && sink && state.sinkLive) {
+		// Gapless: the next chunk is already queued in the sink (pushed when it landed);
+		// crossing this boundary only moves bookkeeping and pumps the depth-1 prefetch.
+		state.playingIndex = finishedIndex + 1;
+		if (state.samples[state.nextToPlay] && !state.sinkPushed[state.nextToPlay]) pushChunkToSink(state, state.nextToPlay);
+		if (!state.fromCache && state.inFlight < 0 && state.nextToSend < state.chunks.length) sendSpeechChunk(state, state.nextToSend);
+		return;
+	}
+	state.playingIndex = -1;
+	if (state.samples[state.nextToPlay]) playSpeechChunk(state, state.nextToPlay);
 }
 
 function retainBlockedPlay(state, index) {
@@ -241,15 +453,83 @@ function retainBlockedPlay(state, index) {
 	return true;
 }
 
+function pushChunkToSink(state, index) {
+	if (!sink || sinkMode !== "worklet") return false;
+	const samples = state.samples[index];
+	if (!samples || state.sinkPushed[index]) return !!samples;
+	sink.push(samples);
+	state.sinkPushed[index] = true;
+	state.cumPushed += samples.length;
+	state.boundaries[index] = state.cumPushed;
+	if (index === state.chunks.length - 1) storeCachedSpeech(state);
+	if (index === state.chunks.length - 1 && !state.padded && state.cumPushed < 2400) {
+		// Complete utterance shorter than the 100ms prime: pad with silence so playback can
+		// start; the boundary above stays at the true chunk end and completion clears the pad.
+		const pad = new Int16Array(2400 - state.cumPushed);
+		sink.push(pad);
+		state.cumPushed += pad.length;
+		state.padded = true;
+	}
+	return true;
+}
+
+function flushLanded(state, fromIndex) {
+	for (let i = fromIndex; i < state.samples.length; i++) {
+		if (!state.samples[i]) break;
+		pushChunkToSink(state, i);
+	}
+}
+
+async function startWorkletChunk(state, index) {
+	const s = sink;
+	if (!s) return;
+	if (!state.sinkLive) {
+		if (s.ctx && (s.ctx.state === "suspended" || s.ctx.state === "interrupted")) { try { await s.resumeCtx(); } catch { /* rechecked below */ } }
+		if (!isValidSpeechSequence(state)) return;
+		if (s.ctx && (s.ctx.state === "suspended" || s.ctx.state === "interrupted")) {
+			const retained = retainBlockedPlay(state, index);
+			if (!retained) {
+				if (state.playGen === null) state.playGen = ++appState.playSeq;
+				setVoiceMsg("Playback was blocked. Click Read aloud to try again.");
+				failSpeechSequence(state);
+			}
+			return;
+		}
+		for (const st of streamTurns.values()) { st.live = false; st.pending.length = 0; st.cancelled = true; } // seq supersedes streams (review F3)
+		sink.clear();
+		state.cumPushed = 0;
+		state.boundaries = [];
+		state.sinkPushed = new Array(state.chunks.length).fill(false);
+		state.boundaryIdx = 0;
+		state.firstSoundMarked = false;
+		state.repReported = 0;
+		state.repSynced = false;
+		state.padded = false;
+		state.sinkLive = true;
+		activeCtx = { kind: "seq", state };
+		setReplyPaused(false);
+	}
+	if (!isValidSpeechSequence(state)) return;
+	if (appState.convoOn && appState.convoPhase === "speak-waiting" && state.playGen === appState.playSeq && state.playCgen === appState.convoGen) { appState.convoPhase = "speaking"; refreshConvoBtn(); }
+	flushLanded(state, index);
+	if (!state.fromCache && state.inFlight < 0 && state.nextToSend < state.chunks.length) sendSpeechChunk(state, state.nextToSend);
+}
+
 function playSpeechChunk(state, index) {
 	if (!isValidSpeechSequence(state)) return;
-	const bytes = state.bytes[index];
-	if (!bytes) return;
+	if (!state.samples[index]) return;
 	if (state.playGen === null) state.playGen = ++appState.playSeq; // one playSeq is allocated per sequence, at its first playback
+	state.playCgen = appState.convoGen;
 	state.started = true;
 	state.playingIndex = index;
 	state.nextToPlay = index + 1;
-	const ok = playBytes(bytes, state.text, state.playGen, {
+	if (sink && sinkMode === "worklet") { void startWorkletChunk(state, index); return; }
+	if (sinkFailed) { playElementChunk(state, index); return; }
+	ensureSink().then(() => { if (isValidSpeechSequence(state)) void startWorkletChunk(state, index); }).catch(() => { if (isValidSpeechSequence(state)) playElementChunk(state, index); });
+}
+
+function playElementChunk(state, index) {
+	const ok = playBytes(state.samples[index], state.text, state.playGen, {
 		onEnded: () => advanceSpeechPlayback(state, index),
 		onFailure: () => failSpeechSequence(state),
 		onBlocked: () => retainBlockedPlay(state, index),
@@ -330,8 +610,8 @@ function handleSpeechAudio(audio) {
 		appState.deadSpeechChunks = null;
 		if (discardedChunks === 1 && discardedText) {
 			try {
-				const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-				appState.cachedSpeech = { text: discardedText, bytes: [bytes] };
+				const samples = wavToPcm16(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)));
+				appState.cachedSpeech = { text: discardedText, samples: [samples] };
 				appState.cachedSpeechKey = speechCacheKey(discardedText, discardedTag);
 				if (!appState.convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
@@ -341,9 +621,10 @@ function handleSpeechAudio(audio) {
 		return;
 	}
 	state.inFlight = -1;
-	let bytes;
+	let samples;
 	try {
-		bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+		const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+		samples = wavToPcm16(bytes);
 	} catch {
 		if (state.playGen === null) state.playGen = ++appState.playSeq;
 		appState.pendingText = null;
@@ -353,18 +634,66 @@ function handleSpeechAudio(audio) {
 		failSpeechSequence(state);
 		return;
 	}
-	state.bytes[expected] = bytes;
+	state.samples[expected] = samples;
 	appState.pendingText = expected === state.chunks.length - 1 ? null : state.text;
 	if (expected === state.chunks.length - 1) appState.pendingSpeechTag = "";
 	setVoiceMsg("");
 	if (state.playingIndex < 0 && state.nextToPlay === expected) playSpeechChunk(state, expected);
-	// Otherwise the chunk is buffered ahead of the playing chunk; advanceSpeechPlayback starts it on onended.
+	else if (sink && sinkMode === "worklet" && activeCtx && activeCtx.kind === "seq" && activeCtx.state === state) pushChunkToSink(state, expected);
+	// Otherwise the chunk is buffered ahead: element advance plays it via playSpeechChunk, and a
+	// pending-init worklet start flushes the landed prefix when the sink becomes ready.
 }
 
 // The current TTS emotion tag from the settings payload (the same client-side state that carries ttsUrl/
 // sttUrl), snapshotted at speakText start so a settings change mid-sequence cannot retag later chunks.
 function snapshotTtsEmotion() {
 	return typeof appState.current?.ttsEmotion === "string" ? appState.current.ttsEmotion : "";
+}
+
+function flushStream(st) {
+	if (!sink || sinkMode !== "worklet") return;
+	if (st.cancelled) return;
+	if (appState.speechSeqState && isValidSpeechSequence(appState.speechSeqState)) return; // a speakText sequence owns the sink (D4)
+	if (!st.live) {
+		for (const other of streamTurns.values()) { if (other !== st && other.live) { other.live = false; other.pending.length = 0; other.cancelled = true; } }
+		st.repReported = 0;
+		st.repSynced = false;
+		sink.clear();
+		st.live = true;
+		activeCtx = { kind: "stream", turnId: st.turnId };
+		setReplyPaused(false);
+	}
+	while (st.pending.length) sink.push(st.pending.shift());
+	if (st.ended && st.played >= st.pushed) finishStream(st);
+}
+
+function handleReplyFrame(frame) {
+	if (!frame || typeof frame.turnId !== "number") return;
+	if (appState.speechSeqState && isValidSpeechSequence(appState.speechSeqState)) return; // dropped during a speakText sequence (D4; B1 arbitrates)
+	let st = streamTurns.get(frame.turnId);
+	if (!st) {
+		st = { turnId: frame.turnId, pushed: 0, played: 0, ended: false, textPlayedSent: false, live: false, pending: [], cancelled: false, repReported: 0, repSynced: false };
+		streamTurns.set(frame.turnId, st);
+	}
+	if (st.ended || st.cancelled) return; // late frames never resurrect a finished or stopped turn (review F3)
+	const pcm = payloadToPcm16(frame.payload);
+	if (pcm.length) { st.pending.push(pcm); st.pushed += pcm.length; }
+	ensureSink().then(() => flushStream(st)).catch(() => { st.cancelled = true; st.pending.length = 0; st.pushed = 0; }); // element fallback cannot stream (review F5)
+}
+
+function handleReplyEnd(msg) {
+	const turnId = typeof msg === "number" ? msg : msg?.turnId;
+	if (typeof turnId !== "number") return;
+	let st = streamTurns.get(turnId);
+	if (!st) {
+		st = { turnId, pushed: 0, played: 0, ended: false, textPlayedSent: false, live: false, pending: [], cancelled: false, repReported: 0, repSynced: false };
+		streamTurns.set(turnId, st);
+	}
+	st.ended = true;
+	if (st.cancelled) { st.live = false; return; }
+	if (st.pushed < 2400) { const pad = new Int16Array(2400 - st.pushed); st.pending.push(pad); st.pushed += pad.length; } // prime a short final utterance (review F1)
+	if (sink && sinkMode === "worklet") flushStream(st);
+	else if (st.played >= st.pushed) finishStream(st);
 }
 
 function speakText(text, auto = false) {
@@ -374,12 +703,12 @@ function speakText(text, auto = false) {
 	if (!clean) return false;
 	const emotion = snapshotTtsEmotion();
 	const chunks = splitSpeechChunks(clean, SPEECH_CHUNK_CHARS);
-	if (appState.cachedSpeech && appState.cachedSpeech.text === clean && Array.isArray(appState.cachedSpeech.bytes) && appState.cachedSpeech.bytes.length === chunks.length) {
+	if (appState.cachedSpeech && appState.cachedSpeech.text === clean && Array.isArray(appState.cachedSpeech.samples) && appState.cachedSpeech.samples.length === chunks.length) {
 		if (appState.cachedSpeechKey === speechCacheKey(clean, emotion)) {
 			// Cache hit: replay the complete sequence through the same player, with zero sends.
-			const cachedBytes = appState.cachedSpeech.bytes.slice();
+			const cachedSamples = appState.cachedSpeech.samples.slice();
 			invalidateSpeechSequence();
-			const state = newSpeechSequenceState(clean, chunks, cachedBytes, auto, true, emotion);
+			const state = newSpeechSequenceState(clean, chunks, cachedSamples, auto, true, emotion);
 			appState.speechSeqState = state;
 			playSpeechChunk(state, 0);
 			return true;
@@ -410,5 +739,5 @@ function speakText(text, auto = false) {
 	return sendSpeechChunk(state, 0);
 }
 armGestureResumeListeners();
-return { speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, finishVoiceWait, handleSpeechAudio, unlockAudio };
+return { speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, finishVoiceWait, handleSpeechAudio, unlockAudio, handleReplyFrame, handleReplyEnd, streamedPlayed: (turnId) => streamTurns.get(turnId)?.played ?? 0 };
 }
