@@ -212,7 +212,7 @@ services:
 
 networks:
   edge: {}                 # normal bridge: app and egress reach the outside
-  tools: { internal: true } # no route to the outside world: app <-> runner only
+  tools: { internal: true } # no route to the outside world: app <-> runner <-> turn only
   private: { internal: true } # runner <-> browser <-> egress <-> turn only: no route out except through egress
 
 secrets:

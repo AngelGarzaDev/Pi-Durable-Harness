@@ -22,8 +22,13 @@ test("TURN_FALLBACK_SILENCE_MS parses a non-negative whole number of ms", () => 
 	assert.equal(loadConfig({ TURN_FALLBACK_SILENCE_MS: "0" }).turnFallbackSilenceMs, 0);
 });
 
+test("TURN_FALLBACK_SILENCE_MS accepts 60000 but not above", () => {
+	assert.equal(loadConfig({ TURN_FALLBACK_SILENCE_MS: "60000" }).turnFallbackSilenceMs, 60000);
+	assert.equal(loadConfig({ TURN_FALLBACK_SILENCE_MS: "60001" }).turnFallbackSilenceMs, 3000);
+});
+
 test("TURN_FALLBACK_SILENCE_MS falls back to 3000 for empty, non-numeric, negative or fractional values", () => {
-	for (const bad of ["", "   ", "abc", "-1", "1.5", "3000ms"]) {
+	for (const bad of ["", "   ", "abc", "-1", "1.5", "3000ms", "1e3", "0x10", "999999999999999999999"]) {
 		assert.equal(loadConfig({ TURN_FALLBACK_SILENCE_MS: bad }).turnFallbackSilenceMs, 3000, "value: " + JSON.stringify(bad));
 	}
 });

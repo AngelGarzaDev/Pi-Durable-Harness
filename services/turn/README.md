@@ -13,7 +13,7 @@ client (`src/integrations/turn.ts`) into the voice socket.
 | `GET /health` | — | `{"status": "ok"}` once the model is loaded (loads before listen) |
 | `POST /v1/turn` | raw 16 kHz mono PCM16; last 8 s used, zero-padded at the start when shorter | `{"done": bool, "probability": 0.0-1.0}` where `done = probability > 0.5` |
 
-Errors: empty or odd-length audio -> 400; body over 1 MiB -> 413; anything else -> 404/500
+Errors: empty or odd-length audio or missing/invalid Content-Length -> 400; body over 1 MiB -> 413; service busy (more than 4 concurrent checks) -> 503; anything else -> 404/500
 JSON. The client treats every failure as "done" (silence-only endpointing fallback), so a
 service error can never hang endpointing; this service still errors loudly in its own logs.
 
@@ -28,9 +28,9 @@ service error can never hang endpointing; this service still errors loudly in it
   WhisperFeatureExtractor(`chunk_length=8`) features, ONNX `input_features`,
   probability = `outputs[0][0]`, done when probability > 0.5.
 - Feature extraction in `app.py` is a numpy reimplementation of that Whisper log-mel
-  extraction (80 mels, n_fft=400, hop=160, reflect-centred STFT dropping the last frame,
-  log10 clamped at max-8, then mean/std normalisation), so the image needs no
-  transformers/torch. Pinned comparison numbers: see "Verification" below.
+  extraction (80 mels, n_fft=400, hop=160, waveform mean/std normalisation first,
+  then reflect-centred STFT dropping the last frame, log10 clamped at max-8,
+  then (log+4)/4 scaling), so the image needs no transformers/torch. Pinned comparison numbers: see "Verification" below.
 
 ## Run
 

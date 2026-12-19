@@ -113,17 +113,24 @@ def build_session(model_path: str) -> ort.InferenceSession:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 10  # socket timeout (seconds): a stalled client cannot hold a thread forever
     session: ort.InferenceSession  # set in main before serving
+    # Bounded inference concurrency: at most 4 calls compute at once, extra calls get a
+    # fast 503 (the TS client answers "done" on any failure, so shedding load is safe).
+    slots = threading.BoundedSemaphore(4)
 
     def log_message(self, fmt: str, *args) -> None:  # one short line per request, no audio data
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
         sys.stderr.flush()
 
-    def _json(self, status: int, obj: dict) -> None:
+    def _json(self, status: int, obj: dict, close: bool = False) -> None:
         body = json.dumps(obj).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if close:  # body unread / framing untrusted: do not reuse this keep-alive connection
+            self.send_header("Connection", "close")
+            self.close_connection = True
         self.end_headers()
         self.wfile.write(body)
 
@@ -135,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if self.path != "/v1/turn":
-            self._json(404, {"error": "not found"})
+            self._json(404, {"error": "not found"}, close=True)
             return
         raw_length = self.headers.get("Content-Length")
         try:
@@ -143,12 +150,15 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             length = -1
         if length < 0:
-            self._json(400, {"error": "missing or invalid Content-Length"})
+            self._json(400, {"error": "missing or invalid Content-Length"}, close=True)
             return
         if length > MAX_BODY_BYTES:
-            self._json(413, {"error": "audio too large"})
+            self._json(413, {"error": "audio too large"}, close=True)
             return
         pcm = self.rfile.read(length) if length > 0 else b""
+        if not self.slots.acquire(blocking=False):
+            self._json(503, {"error": "busy"})
+            return
         try:
             done, probability = predict(pcm, self.session)
         except ValueError as e:
@@ -159,6 +169,8 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()  # server log only; the client gets a generic 500
             self._json(500, {"error": "inference failed"})
             return
+        finally:
+            self.slots.release()
         self._json(200, {"done": done, "probability": probability})
 
 

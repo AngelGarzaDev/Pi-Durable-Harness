@@ -33,6 +33,13 @@ test("turn health-checks its /health endpoint", () => {
 	assert.match(turn, /127\.0\.0\.1:8000\/health/);
 });
 
+test("turn runs hardened: read-only rootfs, all caps dropped, no-new-privileges, no secrets", () => {
+	assert.match(turn, /read_only: true/);
+	assert.match(turn, /cap_drop: \[ALL\]/);
+	assert.match(turn, /no-new-privileges:true/);
+	assert.doesNotMatch(turn, /secrets:/);
+});
+
 test("app carries TURN_* env pass-throughs (service off unless set)", () => {
 	assert.match(compose, /TURN_SERVICE_URL: \$\{TURN_SERVICE_URL:-\}/);
 	assert.match(compose, /TURN_FALLBACK_SILENCE_MS: \$\{TURN_FALLBACK_SILENCE_MS:-3000\}/);
@@ -41,8 +48,9 @@ test("app carries TURN_* env pass-throughs (service off unless set)", () => {
 test("turn service files exist (Dockerfile, app, README) and the model is fetched, not committed", () => {
 	const dockerfile = readFileSync(join(repoRoot, "services/turn/Dockerfile"), "utf8");
 	assert.match(dockerfile, /FROM python:3\.12-slim/);
-	assert.match(dockerfile, /smart-turn-v3\.2-cpu\.onnx|smart-turn-v3\.1-cpu\.onnx/);
-	assert.match(dockerfile, /sha256/);
+	assert.match(dockerfile, /smart-turn-v3\.2-cpu\.onnx/);
+	assert.ok(dockerfile.includes("2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"), "pinned model sha256 recorded in the Dockerfile");
+	assert.doesNotMatch(dockerfile, /smart-turn-v3\.1-cpu\.onnx/, "the pin is v3.2-cpu, not v3.1-cpu");
 	assert.ok(dockerfile.includes("f766f81d3cfdf7737ac64aad813d91bbfd56bf93"), "pinned HF revision recorded in the Dockerfile");
 	// no model blob committed anywhere under services/turn
 	assert.equal(readdirSync(join(repoRoot, "services/turn")).filter((f) => f.endsWith(".onnx")).length, 0);

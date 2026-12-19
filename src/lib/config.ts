@@ -147,13 +147,13 @@ export function proxyClientKey(input: {
 	return input.peer ?? "unknown";
 }
 
-// TURN_FALLBACK_SILENCE_MS: a non-negative whole number of milliseconds, else the 3000 default
+// TURN_FALLBACK_SILENCE_MS: decimal digits only, at most 60000 ms, else the 3000 default
 // (a typo must not make turns hang or close instantly; 0 is allowed and means close at once).
 function turnFallbackSilenceMs(value: string | undefined): number {
 	const text = (value ?? "").trim();
-	if (text === "") return 3000;
+	if (!/^\d+$/.test(text)) return 3000;
 	const n = Number(text);
-	return Number.isInteger(n) && n >= 0 ? n : 3000;
+	return n <= 60000 ? n : 3000;
 }
 
 export function loadConfig(env = process.env): Config {

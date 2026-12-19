@@ -118,6 +118,8 @@ test("bad answers answer done-fallback (bad JSON, wrong types, probability out o
 		JSON.stringify({ done: true, probability: 1.4 }),
 		JSON.stringify({ done: false, probability: -0.1 }),
 		JSON.stringify({ done: true, probability: "high" }),
+		JSON.stringify({ done: true, probability: 0.1 }), // contradicts done = probability > 0.5
+		JSON.stringify({ done: false, probability: 0.9 }),
 	];
 	for (const body of badBodies) {
 		const fetchImpl = (async () => new Response(body, { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
@@ -144,4 +146,21 @@ test("timeout answers done-fallback promptly instead of waiting for the service"
 	const started = Date.now();
 	assert.deepEqual(await client.check(pcm), { done: true, probability: null, source: "fallback" });
 	assert.ok(Date.now() - started < 1000, "fallback must not wait for the slow service");
+});
+
+test("fallback results are independent objects (mutating one cannot corrupt the next)", async () => {
+	const client = new TurnClient({ baseUrl: "" });
+	const first = await client.check(pcm);
+	first.done = false;
+	first.probability = 0.01;
+	assert.deepEqual(await client.check(pcm), { done: true, probability: null, source: "fallback" });
+});
+
+test("a fetchImpl resolving undefined, and an undefined baseUrl, still answer done-fallback", async () => {
+	const fetchImpl = (async () => undefined) as unknown as typeof fetch;
+	const client = new TurnClient({ baseUrl: "http://turn.invalid", fetchImpl });
+	assert.deepEqual(await client.check(pcm), { done: true, probability: null, source: "fallback" });
+	const off = new TurnClient({ baseUrl: undefined as unknown as string });
+	assert.equal(off.available, false);
+	assert.deepEqual(await off.check(pcm), { done: true, probability: null, source: "fallback" });
 });
