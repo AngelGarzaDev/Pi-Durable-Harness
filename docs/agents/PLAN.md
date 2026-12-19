@@ -37,7 +37,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [x] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — MERGED PR #526 (merge 60f324cc0d2d2d1907457ee506396afb715ca19b, pinned head 57038c1b08c1d54c94ca4b24b1660d075ad8088b); full card text in cards/L1.md
 
-- [ ] T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
+- [~] agent_b agent/b-voice-t1 T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
 
 - [ ] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES — cards/S1a.md
 

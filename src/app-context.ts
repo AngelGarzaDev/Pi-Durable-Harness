@@ -41,6 +41,7 @@ import type { ThinkingSettings } from "./chats/thinking.js";
 import type { createTurnLimitWatcher } from "./agent/turn-limit.js";
 import type { ViewMetrics } from "./ws/view-metrics.js";
 import type { VoiceClient } from "./integrations/voice.js";
+import type { TurnClient } from "./integrations/turn.js";
 import type { WorkingTracker } from "./agent/working-watch.js";
 import type { WorkspaceConfigs } from "./folders/workspace-config.js";
 
@@ -72,6 +73,7 @@ export interface OpenedAppContext {
 	// Mutable fields: reassigned at runtime, always read/written as ctx.<field> (see header).
 	settings: OpenedHarness["settings"];
 	voice: VoiceClient;
+	turn: TurnClient;
 	schedules: ScheduleRecord[];
 	voiceChats: Record<string, string>;
 	folderPins: string[];

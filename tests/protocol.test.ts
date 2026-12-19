@@ -167,11 +167,14 @@ assert.deepEqual(typeDiscriminants(protocolBlock("export type ViewMessage")), ["
 // to VoiceServerMessage (/ws/voice); derived here by filtering that block's discriminants
 // (not hardcoded) so the F3b bijection stays exact (their producers in
 // src/ws/voice-socket.ts are already covered by the src/ws/*.ts scan below).
+// T1 flip (deliberate, same strength): transcript.partial/transcript.final/turn.closed
+// are now emitted by the server turn close path on /ws/voice (src/ws/voice-socket.ts),
+// so the same filtered pin extends to them; counts rise 36 -> 39 in F3b/PR3-4 below.
 const voiceServerDiscriminants = typeDiscriminants(protocolBlock("export type VoiceServerMessage"));
 const serverMessageDiscriminants = [
 	...typeDiscriminants(protocolBlock("export type ServerMessage")),
 	"view",
-	...voiceServerDiscriminants.filter((d) => d === "voice-text" || d === "voice-audio"),
+	...voiceServerDiscriminants.filter((d) => d === "voice-text" || d === "voice-audio" || d === "transcript.partial" || d === "transcript.final" || d === "turn.closed"),
 ];
 
 // Producer side: every `type: "..."` literal in src/server.ts PLUS src/ws/handlers-chat.ts,
@@ -188,15 +191,20 @@ const serverMessageDiscriminants = [
 // PR3-4 flip (same strength): answer/push/delegate-cancel/api-key-error variants deleted,
 // unified result added (35 -> 32 discriminants); producer literals converted mechanically.
 const wsSources = readdirSync(join(root, "src", "ws")).filter((f) => f.endsWith(".ts")).sort().map((f) => readFileSync(join(root, "src", "ws", f), "utf8"));
-const producerDiscriminants = typeDiscriminants(server + "\n" + wsSources.join("\n")).filter((d) => d !== "input" && d !== "continue");
+// T1 flip (deliberate, same strength): server.ts constructs { type: "chat.submit", ... }
+// internally to reuse the real handleSubmit for voice-turn submission (submitSpoken);
+// that literal is a ClientMessage discriminant (pinned exactly by F3a route keys), not a
+// ServerMessage producer, so it is excluded here like the input/continue payloads above.
+const producerDiscriminants = typeDiscriminants(server + "\n" + wsSources.join("\n")).filter((d) => d !== "input" && d !== "continue" && d !== "chat.submit");
 
 // Arch E2 flip: +view-patch raises both F3b counts 32 -> 33 (producer in server.ts buildText, consumer HANDLERS arm in app.js).
 // PLAN LE1 flip (deliberate, same strength): +view-earlier raises both F3b counts 33 -> 34 (producer in handlers-chat.ts handleEarlier, consumer HANDLERS arm in app.js).
 // PLAN MK2 flip (deliberate, same strength): +mcp-test raises both F3b counts 34 -> 35 (producer in handlers-secrets.ts handleMcpTest; deliberately NO consumer HANDLERS arm - F3c exception, rendered from the Test button's wsRequester .then()).
 // PLAN GP3 flip (deliberate, same strength): +github-test raises both F3b counts 35 -> 36 (producer in handlers-secrets.ts handleGithubTest; deliberately NO consumer HANDLERS arm - F3c exception, rendered from the Git repos Test button's wsRequester .then()).
+// PLAN T1 flip (deliberate, same strength): +transcript.partial/+transcript.final/+turn.closed raises both F3b counts 36 -> 39 (producers in src/ws/voice-socket.ts close path; deliberately NO consumer HANDLERS arm yet - F3c exception, emitted on /ws/voice but not yet consumed (socket.js handles only result so far; L1 adds the consumer)).
 test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/*.ts (exact bijection)", () => {
-	assert.equal(sortedUnique(serverMessageDiscriminants).length, 36, "expected 36 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", ")); 
-	assert.equal(sortedUnique(producerDiscriminants).length, 36, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", ")); 
+	assert.equal(sortedUnique(serverMessageDiscriminants).length, 39, "expected 39 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", ")); 
+	assert.equal(sortedUnique(producerDiscriminants).length, 39, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", ")); 
 	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
 });
 
@@ -242,7 +250,10 @@ const consumerDiscriminants = [
 //   deliberately with no HANDLERS entry (same double-render reason as mcp-test).
 // V0-2 flip (deliberate, same strength): voice-text/voice-audio are consumed by
 // public/voice/socket.js callbacks (wired in app.js), deliberately with no HANDLERS arm.
-const consumerExceptions = ["delegates", "push-allow", "mcp-test", "github-test", "voice-text", "voice-audio"];
+// T1 flip (deliberate, same strength): transcript.partial/transcript.final/turn.closed are
+// emitted on /ws/voice by the server turn close path; app.js has no HANDLERS arm for them
+// yet (client consumption lands with the listening cards), so they join the exceptions.
+const consumerExceptions = ["delegates", "push-allow", "mcp-test", "github-test", "voice-text", "voice-audio", "transcript.partial", "transcript.final", "turn.closed"];
 
 test("protocol F3c: every ServerMessage discriminant except the documented view/open exceptions has an app.js consumer branch", () => {
 	const expected = sortedUnique(serverMessageDiscriminants).filter((d) => !consumerExceptions.includes(d));
@@ -290,8 +301,9 @@ test("protocol PR3-4: unified result variant carries ok and the preserved contex
 // PLAN LE1 flip: +view-earlier (34 = 33 + view-earlier).
 // PLAN MK2 flip: +mcp-test (35 = 34 + mcp-test).
 // PLAN GP3 flip: +github-test (36 = 35 + github-test).
-test("protocol PR3-4: ServerMessage is 36 discriminants with result in and the deleted four out", () => {
-	assert.equal(serverMessageDiscriminants.length, 35 - 4 + 1 + 1 + 1 + 1 + 1 - 2 + 2, "36 = 35 - 4 deleted + result + view-patch + view-earlier + mcp-test + github-test - voice-text/voice-audio (moved to VoiceServerMessage, pinned in F3b) + their pin");
+// PLAN T1 flip: +transcript.partial/+transcript.final/+turn.closed (39 = 36 + those three, pinned from VoiceServerMessage).
+test("protocol PR3-4: ServerMessage is 39 discriminants with result in and the deleted four out", () => {
+	assert.equal(serverMessageDiscriminants.length, 35 - 4 + 1 + 1 + 1 + 1 + 1 - 2 + 2 + 3, "39 = 35 - 4 deleted + result + view-patch + view-earlier + mcp-test + github-test - voice-text/voice-audio (moved to VoiceServerMessage, pinned in F3b) + their pin + transcript.partial/transcript.final/turn.closed (T1)");
 	assert.ok(serverMessageDiscriminants.includes("result") && serverMessageDiscriminants.includes("error"), "result and fan-out error both present");
 	for (const gone of ["answer-result", "push-result", "delegate-cancel-result", "api-key-error"]) assert.ok(!serverMessageDiscriminants.includes(gone), gone + " absent");
 });
