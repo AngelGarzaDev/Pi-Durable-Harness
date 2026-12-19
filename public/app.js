@@ -4138,7 +4138,7 @@ function setMcpEditing(name) {
 	document.getElementById("mcpsubmit").textContent = name ? "Save changes" : "Add server";
 	document.getElementById("mcpcancel").hidden = !name;
 	if (!name) {
-		for (const id of ["mcpname", "mcptarget", "mcpargs"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
+		for (const id of ["mcpname", "mcptarget", "mcpargs", "mcpkey"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
 		(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = false;
 	}
 }
@@ -4150,7 +4150,9 @@ function editMcp(name) {
 	(/** @type {HTMLInputElement} */ (document.getElementById("mcptarget"))).value = cfg.url ?? cfg.command ?? "";
 	(/** @type {HTMLInputElement} */ (document.getElementById("mcpargs"))).value = Array.isArray(cfg.args) ? cfg.args.join(" ") : "";
 	(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = cfg.internet === true;
-	formStatus(mcpMsg, "Editing. Headers and env are kept as they are.", "info");
+	// The saved key is never shown: the field starts blank, and a blank key keeps it.
+	(/** @type {HTMLInputElement} */ (document.getElementById("mcpkey"))).value = "";
+	formStatus(mcpMsg, "Editing. Headers and env are kept as they are; type an API key to replace the saved one.", "info");
 	document.getElementById("mcptarget").focus();
 }
 function showMcp(info) {
@@ -4193,26 +4195,76 @@ function showMcp(info) {
 	mcpErrors.textContent = info.configErrors.length ? "Problems in mcp.json: " + info.configErrors.join("; ") : "";
 	formStatus(mcpMsg, "");
 }
-document.getElementById("mcpform").onsubmit = (e) => {
-	e.preventDefault();
+// Builds the mcpServers entry from the form, shared by Add/Save and Test connection.
+// A typed API key replaces the saved credential (Authorization: Bearer <key> for a
+// remote URL, env.API_KEY for a local program); a blank key keeps whatever headers/env
+// editing already carries over, and the key field is never pre-filled. requireName is
+// true for saving; testing only needs a target, so it falls back to the name "test".
+function buildMcpFormConfig(requireName) {
 	const name = (/** @type {HTMLInputElement} */ (document.getElementById("mcpname"))).value.trim();
 	const target = (/** @type {HTMLInputElement} */ (document.getElementById("mcptarget"))).value.trim();
 	const args = (/** @type {HTMLInputElement} */ (document.getElementById("mcpargs"))).value.trim();
-	if (!name || !target) return formStatus(mcpMsg, "Enter a name and a URL or program.", "warn");
+	if ((!name && requireName) || !target) {
+		formStatus(mcpMsg, requireName ? "Enter a name and a URL or program." : "Enter a URL or program to test.", "warn");
+		return null;
+	}
 	const isUrl = /^https?:\/\//.test(target);
 	// When editing, keep the other fields (headers, env, flags) and replace only the target and arguments.
 	const base = appState.mcpEditing ? { ...(appState.mcpConfigs[appState.mcpEditing] ?? {}) } : {};
 	delete base.url; delete base.command; delete base.args; delete base.internet;
+	const key = (/** @type {HTMLInputElement} */ (document.getElementById("mcpkey"))).value.trim();
+	if (key) {
+		if (isUrl) {
+			const headers = base.headers && typeof base.headers === "object" && !Array.isArray(base.headers) ? { ...base.headers } : {};
+			headers.Authorization = `Bearer ${key}`;
+			base.headers = headers;
+		} else {
+			const env = base.env && typeof base.env === "object" && !Array.isArray(base.env) ? { ...base.env } : {};
+			env.API_KEY = key;
+			base.env = env;
+		}
+	}
 	// Internet access applies to local programs only; it is stored per server in mcp.json.
 	const internet = (/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked && !isUrl;
 	const config = isUrl
 		? { ...base, url: target }
 		: { ...base, command: target, ...(args ? { args: args.split(/\s+/) } : {}), ...(internet ? { internet: true } : {}) };
-	formStatus(mcpMsg, appState.mcpEditing ? "Saving…" : "Connecting…", "info");
-	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name, config }).catch(() => {});
+	return { name: name || "test", config };
+}
+document.getElementById("mcpform").onsubmit = (e) => {
+	e.preventDefault();
+	const built = buildMcpFormConfig(true);
+	if (!built) return;
+	formStatus(mcpMsg, appState.mcpEditing ? "Saving\u2026" : "Connecting\u2026", "info");
+	void wsRequester.request({ type: appState.mcpEditing ? "mcp.update" : "mcp.add", name: built.name, config: built.config }).catch(() => {});
 	if (appState.mcpEditing) setMcpEditing(null);
 	else {
-		for (const id of ["mcpname", "mcptarget", "mcpargs"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
+		for (const id of ["mcpname", "mcptarget", "mcpargs", "mcpkey"]) (/** @type {HTMLInputElement} */ (document.getElementById(id))).value = "";
 		(/** @type {HTMLInputElement} */ (document.getElementById("mcpinternet"))).checked = false;
+	}
+};
+// Test connection: asks the server to connect ephemerally and list tools, saving
+// nothing. The mcp-test reply has no HANDLERS arm (protocol F3c exception); it is
+// rendered here from the request promise only, or the status would render twice.
+document.getElementById("mcptest").onclick = async () => {
+	const built = buildMcpFormConfig(false);
+	if (!built) return;
+	const btn = /** @type {HTMLButtonElement} */ (document.getElementById("mcptest"));
+	const label = btn.textContent;
+	btn.disabled = true;
+	btn.textContent = "Testing\u2026";
+	formStatus(mcpMsg, "Testing connection\u2026", "info");
+	try {
+		const reply = /** @type {{ ok?: boolean; tools?: string[]; error?: string }} */ (await wsRequester.request({ type: "mcp.test", name: built.name, config: built.config }));
+		if (reply.ok) {
+			const tools = Array.isArray(reply.tools) ? reply.tools : [];
+			const names = tools.slice(0, 8).join(", ");
+			formStatus(mcpMsg, `Connected \u2014 ${tools.length} tool${tools.length === 1 ? "" : "s"}${names ? `: ${names}${tools.length > 8 ? "\u2026" : ""}` : ""}`, "ok");
+		} else formStatus(mcpMsg, reply.error ? `Could not connect: ${reply.error}` : "Could not connect.", "warn");
+	} catch (err) {
+		formStatus(mcpMsg, err instanceof Error ? err.message : "Could not connect.", "warn");
+	} finally {
+		btn.disabled = false;
+		btn.textContent = label;
 	}
 };

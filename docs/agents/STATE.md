@@ -1,11 +1,13 @@
 # STATE
 
-## agent_a (2026-12-19) — MCP API key field + Test button in flight (agent/a-mcp-keyfield)
+## agent_a (2026-12-19) — MCP API key field + Test button: MK1+MK2 done, MK3 gates next (agent/a-mcp-keyfield)
 
-- Task: user verbatim "Yes, let's add an API key field, and a test button, to test the connection before saving it." PLAN item claimed above (MK1 UI key field, MK2 ephemeral server mcp.test, MK3 gates/review/PR). Semantics: URL target -> headers.Authorization Bearer <key>; program target -> env.API_KEY; empty key on edit keeps saved headers/env; password input never pre-filled with a saved key.
-- Next: MK1 index.html #mcpkey/#mcptest + app.js shared form-config builder; MK2 McpManager.test ephemeral (http temp client / runner throwaway name + stop) + WS mcp.test handler reauth-gated + validate/router + sendResult; tests with fakes; docs/frontend.md note. Then gates + independent reviewer + PR at pinned head.
-- In flight: researcher delegate (background, run-call_01a28bf1ecde74f19860a4fdd6d5bf47) mapping McpManager test seams, WS result reply, mcp-restart test harness — log outcome in NOTES as first call after it returns. Lead: branch + PLAN claim done, reading seams in parallel.
-- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; baseline 1945 = 1887/22/36).
+- Task: user verbatim "Yes, let's add an API key field, and a test button, to test the connection before saving it." PLAN MK1/MK2/MK3.
+- Done MK2 (commit a41cd8f): McpManager.testConnection ephemeral (checkServer; stdio throwaway __mcp_test_ runner name + stop; HTTP temp client clamped 20s), WS mcp.test reauth-gated, custom mcp-test reply (F3c exception, no HANDLERS arm), protocol pins 66->67 / ServerMessage 34->35 deliberate same-strength flips incl F3b counts; tests/mcp-test.test.ts (5 cases, fake runner + in-process HTTP fixture). Targeted 44/44, typecheck 0.
+- Done MK1 (this commit): index.html #mcpkey password + #mcptest type=button; app.js buildMcpFormConfig() shared by save/test (typed key -> Bearer header for URL / env.API_KEY for program, blank keeps saved headers/env, field cleared on edit/cancel/add and never pre-filled); tests/mcp-ui.test.ts 5 pins; docs/frontend.md file-map note. typecheck 0, mcp-ui 5/5 (one pin regex paren-count fixed same-strength).
+- Next (MK3): full npm test vs baseline 1945=1887/22/36 (expect +5 mcp-test +5 mcp-ui, recount honestly); independent reviewer on origin/main..HEAD (FIRST call after return = NOTES append with verdict+findings); fix confirmed only; github_push + PR at pinned head sha after CI green; merge; closeout PR ticking PLAN MK item [x].
+- In flight: none. Researcher done earlier (NOTES entry committed in a41cd8f).
+- How to run/test: npm run typecheck; node --import tsx --test tests/<file>.test.ts; full npm test vs 22 known container fails (CI authoritative).
 - Known failures: 22 container runner/bwrap baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
 - Owner items unchanged: manual 360px phone check; tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred.

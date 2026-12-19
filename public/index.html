@@ -180,11 +180,13 @@
               <input id="mcpname" placeholder="name (letters, digits, - _)" size="18" autocomplete="off" aria-label="Server name">
               <input id="mcptarget" placeholder="https://… (remote) or program, e.g. node" size="30" autocomplete="off" aria-label="URL or program">
               <input id="mcpargs" placeholder="arguments (program only, space-separated)" size="26" autocomplete="off" aria-label="Arguments">
+              <input id="mcpkey" type="password" placeholder="API key (optional)" size="24" autocomplete="off" aria-label="API key" title="For a remote URL, sent as the Authorization: Bearer token. For a local program, sent as its API_KEY environment variable. Leave blank to keep the saved key.">
               <label class="check" title="Local programs only. Off: the program runs in the sandbox with no network. On: it can reach public web addresses on ports 80 and 443 through the runner's filter, and nothing else. Other containers are never reachable.">
                 <input type="checkbox" id="mcpinternet"> Internet access for this server
               </label>
             </div>
             <div class="row">
+              <button type="button" id="mcptest" class="btn" title="Connects, lists the server's tools, then disconnects. Nothing is saved.">Test connection</button>
               <button type="submit" id="mcpsubmit" title="Local programs run inside the runner, which has no credentials. Remote URLs are reached from the app.">Add server</button>
               <button type="button" id="mcpcancel" class="btn" hidden>Cancel edit</button>
               <span id="mcpmsg" class="muted form-status" data-tone="info" role="status"></span>
