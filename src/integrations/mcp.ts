@@ -120,6 +120,9 @@ export class McpManager {
 		if (this.isReserved(name)) return `"${name}" is a built-in server name.`;
 		const err = addServer(this.path, name, raw, replace);
 		if (err) return err;
+		// Join any in-flight restart of the old generation first, so it cannot settle after
+		// the replacement start below and install its (old-config) extension over it.
+		await this.joinRestart(name);
 		await this.stopOne(name);
 		const checked = readMcpConfig(this.path).entries.find((e) => e.name === name);
 		if (checked) await this.startOne(checked);
@@ -132,6 +135,9 @@ export class McpManager {
 		if (this.isReserved(name)) return `"${name}" is a built-in server; it cannot be removed.`;
 		const err = removeServer(this.path, name);
 		if (err) return err;
+		// Join any in-flight restart before stopping its live entry: otherwise the start
+		// settling after stopOne would install an orphan extension for the removed server.
+		await this.joinRestart(name);
 		await this.stopOne(name);
 		this.onChange?.();
 		return undefined;
@@ -195,7 +201,13 @@ export class McpManager {
 	}
 
 	async stopAll(): Promise<void> {
-		await Promise.all([...this.live.keys()].map((n) => this.stopOne(n)));
+		// Join in-flight restarts before stopping (over the union of live and restarting
+		// names), so a start settling during stopAll cannot install an orphan.
+		const names = new Set([...this.live.keys(), ...this.restarts.keys()]);
+		await Promise.all([...names].map(async (n) => {
+			await this.joinRestart(n);
+			await this.stopOne(n);
+		}));
 	}
 
 	private async startOne(entry: McpEntry): Promise<void> {
@@ -207,12 +219,15 @@ export class McpManager {
 		this.live.set(entry.name, live);
 		try {
 			const tools = kind === "stdio" ? await this.runnerStart(entry) : await this.httpConnect(live, entry.config as McpServerConfig & { url: string });
+			// Removed (or replaced) while connecting: this generation must never install.
+			if (this.live.get(entry.name) !== live) { await this.discardSuperseded(entry.name, live); return; }
 			live.tools = tools;
 			live.extension = defineExtension({ name: `mcp:${entry.name}`, namespace: mcpNamespace(entry.name, entry.config.description), tools: tools.map((t) => this.toolFor(entry.name, t, exposure, live)) });
 			this.registry.install(live.extension);
 			status.toolCount = tools.length;
 			status.state = "ready";
 		} catch (error) {
+			if (this.live.get(entry.name) !== live) { await this.discardSuperseded(entry.name, live); return; }
 			status.state = "error";
 			status.error = error instanceof Error ? error.message : String(error);
 		}
@@ -307,6 +322,8 @@ export class McpManager {
 				await client.connect(new StdioTransport({ command: b.command, args: b.args, inheritEnv: false, env: b.env, stderr: "pipe", maxStderrBytes: 8192 }));
 				tools = await client.listTools();
 			}
+			// Removed/superseded while connecting: never install (see startOne).
+			if (this.live.get(b.name) !== live) { await this.discardSuperseded(b.name, live); return; }
 			if (b.allowedTools) tools = tools.filter((t) => b.allowedTools!.has(t.name));
 			live.tools = tools;
 			live.extension = defineExtension({ name: `mcp:${b.name}`, namespace: mcpNamespace(b.name, b.description), tools: tools.map((t) => this.toolFor(b.name, t, "direct", live)) });
@@ -314,6 +331,7 @@ export class McpManager {
 			status.toolCount = tools.length;
 			status.state = "ready";
 		} catch (error) {
+			if (this.live.get(b.name) !== live) { await this.discardSuperseded(b.name, live); return; }
 			status.state = "error";
 			status.error = error instanceof Error ? error.message : String(error);
 		}
@@ -341,6 +359,38 @@ export class McpManager {
 		// internet: per-server switch (mcp.json, set in Settings). Off means the server has no network in the runner's sandbox.
 		const reply = await this.runner("start", { name: entry.name, command: c.command, args: c.args, env: c.env, cwd: c.cwd, internet: c.internet === true, timeoutMs: c.timeoutMs }, c.timeoutMs);
 		return reply.tools ?? [];
+	}
+
+	// Waits for the in-flight (re)start of one server to settle (errors swallowed: startOne/
+	// startBuiltin record failures in status instead of rejecting). remove/add/stopAll join
+	// through here so they never delete the live entry under a start that then installs an
+	// orphan extension for a server that is gone (or has been replaced). Bounded at 25s (the
+	// testConnection deadline precedent): an HTTP connect can wedge on a path with no library
+	// timer (see testConnection), and an unbounded join would hang the caller where stopOne's
+	// client.close() used to abort it. On timeout the caller proceeds to stopOne and the
+	// identity guard discards the generation when it eventually settles, so the bound cannot
+	// reintroduce an orphan.
+	private joinTimeoutMs = 25_000;
+	private async joinRestart(name: string): Promise<void> {
+		const pending = this.restarts.get(name);
+		if (!pending) return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await Promise.race([
+				pending.catch(() => {}),
+				new Promise<void>((resolve) => { timer = setTimeout(resolve, this.joinTimeoutMs); }),
+			]);
+		} finally { if (timer) clearTimeout(timer); }
+	}
+
+	// A generation whose connect settled after stopOne deleted (or a replacement superseded)
+	// its live entry must never install. Close its client; stop the runner instance only when
+	// no replacement live owns the runner name (a replacement's own start (re)starts it, so an
+	// orphan stopping it by name would kill the replacement).
+	private async discardSuperseded(name: string, live: Live): Promise<void> {
+		const stopRunner = live.status.kind === "stdio" && !this.live.get(name);
+		if (live.client) await live.client.close().catch(() => {});
+		if (stopRunner) await this.runner("stop", { name }).catch(() => {});
 	}
 
 	// Runs start(), or joins the start already in flight for this server, so concurrent restarts

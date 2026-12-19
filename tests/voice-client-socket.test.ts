@@ -13,13 +13,15 @@ class FakeWs {
 	static OPEN = 1;
 	readyState = 1;
 	sent: Record<string, unknown>[] = [];
+	rawSent: unknown[] = [];
 	onopen: (() => void) | null = null;
 	onmessage: ((e: { data: unknown }) => void) | null = null;
 	onclose: (() => void) | null = null;
 	onerror: (() => void) | null = null;
 	constructor(public url: string) {}
-	send(data: string): void {
-		this.sent.push(JSON.parse(data) as Record<string, unknown>);
+	send(data: unknown): void {
+		if (typeof data === "string") this.sent.push(JSON.parse(data) as Record<string, unknown>);
+		else this.rawSent.push(data);
 	}
 	close(): void {
 		this.readyState = 3;
@@ -33,12 +35,14 @@ function makeSock(chatId: unknown = 7) {
 	const texts: Record<string, unknown>[] = [];
 	const audios: Record<string, unknown>[] = [];
 	const errors: Record<string, unknown>[] = [];
+	const turnClosed: Record<string, unknown>[] = [];
 	let chat: unknown = chatId;
 	const sock = createVoiceSocket({
 		getChatId: () => chat,
 		onText: (m: Record<string, unknown>) => texts.push(m),
 		onAudio: (m: Record<string, unknown>) => audios.push(m),
 		onError: (m: Record<string, unknown>) => errors.push(m),
+		onTurnClosed: (m: Record<string, unknown>) => turnClosed.push(m),
 		url: "ws://127.0.0.1:18788/ws/voice",
 		makeWebSocket: (u: string) => {
 			ws = new FakeWs(u);
@@ -58,6 +62,7 @@ function makeSock(chatId: unknown = 7) {
 		texts,
 		audios,
 		errors,
+		turnClosed,
 	};
 }
 
@@ -241,4 +246,26 @@ test("voice-client-socket: markTiming can stamp an explicit turn; sendControl ne
 	});
 	assert.equal(h.sock.sendControl("turn.end", { reason: "manual" }), true);
 	assert.deepEqual(h.ws.sent[h.ws.sent.length - 1], { type: "turn.end", turnId: 1, chatId: 7, reason: "manual" });
+});
+
+test("voice-client-socket L1: sendFrame builds kind frames on an open socket only; turn.closed dispatched with accept guards", () => {
+	const h = makeSock(7);
+	h.sock.sendStt("QUJD", "audio/wav"); // turn 1; ws created open
+	const turnId = h.sock.beginTurn();
+	assert.equal(h.sock.sendFrame(1, turnId, new Uint8Array([1, 2, 3, 4])), true);
+	const frame = parseVoiceBinaryFrame(h.ws.rawSent[h.ws.rawSent.length - 1]);
+	assert.equal(frame?.kind, 1);
+	assert.equal(frame?.turnId, turnId);
+	assert.deepEqual([...(frame?.payload ?? [])], [1, 2, 3, 4]);
+	h.ws.readyState = 3;
+	const before = h.ws.rawSent.length;
+	assert.equal(h.sock.sendFrame(1, turnId, new Uint8Array([9])), false);
+	assert.equal(h.ws.rawSent.length, before, "frames never queue on a closed socket");
+	h.ws.readyState = 1;
+	assert.equal(h.sock.handleMessageData(JSON.stringify({ type: "turn.closed", turnId, chatId: 7 })), true);
+	assert.deepEqual(h.turnClosed, [{ type: "turn.closed", turnId, chatId: 7 }]);
+	assert.equal(h.sock.handleMessageData(JSON.stringify({ type: "turn.closed", turnId, chatId: 999 })), false, "other-chat close dropped");
+	h.sock.beginTurn(); // advance latestTurn past turnId
+	assert.equal(h.sock.handleMessageData(JSON.stringify({ type: "turn.closed", turnId, chatId: 7 })), false, "stale close dropped");
+	assert.equal(h.turnClosed.length, 1);
 });

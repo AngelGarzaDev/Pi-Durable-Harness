@@ -47,6 +47,9 @@ test("markdown modules are served to a signed-in browser", async () => {
 		["/views/markdown-view.js", "text/javascript"],
 		["/vendor/marked.esm.js", "text/javascript"],
 		["/vendor/purify.es.mjs", "text/javascript"],
+		// L1 flipped same-strength: vendored Silero/ORT assets are served with their MIME types.
+		["/vendor/vad/ort-wasm-simd-threaded.wasm", "application/wasm"],
+		["/vendor/vad/silero_vad_v5.onnx", "application/octet-stream"],
 	] as const) {
 		const r = await fetch(BASE + path, { headers: { cookie } });
 		assert.equal(r.status, 200, path);
@@ -103,7 +106,7 @@ test("every relative ES module import in public/*.js is served to a signed-in br
 test("the served set is exactly the allowlisted files on disk under public/", async () => {
 	const { readdirSync } = await import("node:fs");
 	const dir = join(import.meta.dirname, "..", "public");
-	const EXT = new Set([".html", ".js", ".mjs", ".css", ".woff2"]);
+	const EXT = new Set([".html", ".js", ".mjs", ".css", ".woff2", ".wasm", ".onnx"]);
 	const allowed: string[] = [];
 	const denied: string[] = [];
 	const walk = (d: string, prefix = ""): void => {

@@ -26,6 +26,9 @@ function fakeState(tools: FakeTool[]) {
 		callError: undefined as string | undefined,
 		toolError: false,
 		startDelayMs: 0,
+		startGate: null as Promise<void> | null,
+		startRelease: null as (() => void) | null,
+		startArgs: [] as unknown[][],
 		tools,
 	};
 }
@@ -42,6 +45,8 @@ async function startFakeRunner(state: ReturnType<typeof fakeState>): Promise<{ u
 			const send = (payload: unknown) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(payload)); };
 			if (req.url?.endsWith("/v1/mcp/start")) {
 				state.starts++;
+				state.startArgs.push(Array.isArray(msg.args) ? msg.args : []);
+				if (state.startGate) await state.startGate;
 				if (state.startDelayMs) await new Promise((r) => setTimeout(r, state.startDelayMs));
 				if (state.failStarts) return send({ ok: false, error: { message: "start boom" } });
 				if (!state.stayStopped) state.running = true;
@@ -60,13 +65,32 @@ async function startFakeRunner(state: ReturnType<typeof fakeState>): Promise<{ u
 	});
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
 	const url = "http://127.0.0.1:" + String((server.address() as { port: number }).port);
-	return { url, close: () => new Promise<void>((r) => server.close(() => r())) };
+	return { url, close: () => { state.startRelease?.(); return new Promise<void>((r) => server.close(() => r())); } };
 }
 
 function registryTool(registry: ReturnType<typeof createRegistry>, name: string): any {
 	const tool = registry.snapshot().tools().find((x) => x.tool.name === name)?.tool as any;
 	assert.ok(tool, "tool " + name + " installed");
 	return tool;
+}
+
+async function waitFor(cond: () => boolean, label: string): Promise<void> {
+	for (let i = 0; i < 200; i++) {
+		if (cond()) return;
+		await new Promise((r) => setTimeout(r, 5));
+	}
+	assert.fail("timed out waiting for " + label);
+}
+
+// Holds the next runner /start reply until release() is called, so a remove/add/stopAll can
+// land while a restart's start is genuinely in flight (deterministic, no fixed sleeps). The
+// release is also stored on the state so the fake's close() unblocks a held start on failure
+// paths — a failed waitFor then fails fast instead of hanging the suite inside finally.
+function holdStart(state: ReturnType<typeof fakeState>): () => void {
+	let release!: () => void;
+	state.startGate = new Promise<void>((r) => { release = r; });
+	state.startRelease = release;
+	return release;
 }
 
 const resultText = (r: any) => JSON.stringify(r?.output ?? r);
@@ -266,4 +290,143 @@ test("(viii) an HTTP server tool raising exactly 'server is not running' trigger
 		assert.equal(state.starts, 0, "HTTP branch must never start a runner server");
 		assert.equal(state.calls, 0);
 	} finally { await fake.close(); await new Promise<void>((r) => httpServer.close(() => r())); }
+});
+
+// MCP-RESTART: remove/add/stopAll landing while a lazy restart's runner start is in flight
+// must not leave an orphan extension installed (or a runner process) for the gone/replaced
+// server. The held start settles only after the entry point has joined it, so these pin the
+// settled end state rather than a timing window. Pre-fix, the held start installed an orphan
+// extension and left the runner instance running after remove/stopAll returned.
+test("remove() during an in-flight restart installs no orphan and stops the runner instance", async () => {
+	const state = fakeState([{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }]);
+	const fake = await startFakeRunner(state);
+	const dir = mkdtempSync(join(tmpdir(), "mcp-restart-remove-mid-"));
+	const path = join(dir, "mcp.json");
+	writeFileSync(path, JSON.stringify({ mcpServers: { localfix: { command: "node", args: ["x.js"] } } }));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, path, fake.url, "t".repeat(48));
+	try {
+		assert.deepEqual(await mcp.start(), []);
+		assert.equal(state.starts, 1);
+		const tool = registryTool(registry, "mcp__localfix__ping");
+		state.running = false;
+		const release = holdStart(state);
+		const inflight = tool.execute({}, {} as any); // triggers the lazy restart; its start is held
+		await waitFor(() => state.starts === 2, "held restart start");
+		const removing = mcp.remove("localfix");
+		release();
+		assert.equal(await removing, undefined);
+		// Settles either way: the by-name retry may succeed before the removal stop lands, or
+		// surface the original error once the server is gone. The end state below is the pin.
+		await inflight;
+		assert.equal(state.starts, 2, "boot + held restart only, no resurrection start");
+		assert.equal(mcp.list().find((s) => s.name === "localfix"), undefined, "no live entry after remove");
+		assert.equal(registry.snapshot().tools().find((x) => x.tool.name === "mcp__localfix__ping"), undefined, "no orphan extension installed");
+		assert.equal(state.running, false, "runner instance stopped after remove");
+		assert.ok(state.stops >= 2, "stops=" + state.stops);
+	} finally { await fake.close(); }
+});
+
+test("add() (replace) during an in-flight restart installs exactly the new generation", async () => {
+	const state = fakeState([{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }]);
+	const fake = await startFakeRunner(state);
+	const dir = mkdtempSync(join(tmpdir(), "mcp-restart-add-mid-"));
+	const path = join(dir, "mcp.json");
+	writeFileSync(path, JSON.stringify({ mcpServers: { localfix: { command: "node", args: ["x.js"] } } }));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, path, fake.url, "t".repeat(48));
+	try {
+		assert.deepEqual(await mcp.start(), []);
+		assert.equal(state.starts, 1);
+		const tool = registryTool(registry, "mcp__localfix__ping");
+		state.running = false;
+		const release = holdStart(state);
+		const inflight = tool.execute({}, {} as any); // triggers the lazy restart (old config); its start is held
+		await waitFor(() => state.starts === 2, "held restart start");
+		const adding = mcp.add("localfix", { command: "node", args: ["y.js"] }, true);
+		release();
+		assert.equal(await adding, undefined);
+		await inflight;
+		assert.equal(state.starts, 3, "boot + held restart + replacement start");
+		assert.deepEqual(state.startArgs[1], ["x.js"], "held restart kept the old config");
+		assert.deepEqual(state.startArgs[2], ["y.js"], "replacement start uses the new config");
+		const status = mcp.list().find((s) => s.name === "localfix");
+		assert.equal(status?.state, "ready");
+		assert.equal(status?.toolCount, 1);
+		const installed = registry.snapshot().tools().filter((x) => x.tool.name === "mcp__localfix__ping");
+		assert.equal(installed.length, 1, "exactly one generation's tools are installed");
+		const result = await registryTool(registry, "mcp__localfix__ping").execute({}, {} as any);
+		assert.equal(result.isError, false, resultText(result));
+		assert.match(resultText(result), /ok:ping/);
+		assert.equal(state.running, true);
+	} finally { await fake.close(); }
+});
+
+test("stopAll() during an in-flight restart leaves nothing installed, ready or running", async () => {
+	const h = await setupWeb();
+	try {
+		h.state.running = false;
+		const release = holdStart(h.state);
+		const inflight = h.tool.execute({ query: "x" }, {} as any); // triggers the lazy restart; its start is held
+		await waitFor(() => h.state.starts === 2, "held restart start");
+		const stopping = h.mcp.stopAll();
+		release();
+		await stopping;
+		await inflight;
+		assert.equal(h.state.starts, 2, "boot + held restart only");
+		assert.equal(h.mcp.list().length, 0, "stopAll leaves no live servers");
+		assert.equal(h.registry.snapshot().tools().find((x) => x.tool.name === "mcp__web__web_search"), undefined, "no orphan extension for the restarted builtin");
+		assert.equal(h.state.running, false, "runner instance stopped");
+	} finally { await h.fake.close(); }
+});
+
+// The boot path calls startOne directly (it never enters `restarts`), so remove() during
+// start() cannot join it — the identity guard is the only thing preventing an orphan install.
+// Hold the boot start, remove, then release: the generation must be discarded (never
+// installed) and its runner instance stopped by discardSuperseded. The MCP-RESTART tests
+// above all exercise the join path; this one pins the guard branch itself.
+test("remove() during the boot start discards the generation instead of installing it", async () => {
+	const state = fakeState([{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }]);
+	const fake = await startFakeRunner(state);
+	const dir = mkdtempSync(join(tmpdir(), "mcp-restart-boot-discard-"));
+	const path = join(dir, "mcp.json");
+	writeFileSync(path, JSON.stringify({ mcpServers: { localfix: { command: "node", args: ["x.js"] } } }));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, path, fake.url, "t".repeat(48));
+	try {
+		const release = holdStart(state);
+		const booting = mcp.start(); // direct startOne, held in the runner start reply
+		await waitFor(() => state.starts === 1, "held boot start");
+		assert.equal(await mcp.remove("localfix"), undefined);
+		release();
+		assert.deepEqual(await booting, []);
+		assert.equal(state.starts, 1, "boot start only");
+		assert.equal(mcp.list().find((s) => s.name === "localfix"), undefined, "no live entry after remove");
+		assert.equal(registry.snapshot().tools().find((x) => x.tool.name === "mcp__localfix__ping"), undefined, "discarded generation never installs");
+		assert.equal(state.stops, 2, "remove stopOne + discardSuperseded stop");
+		assert.equal(state.running, false, "runner instance stopped by the discard");
+	} finally { await fake.close(); }
+});
+
+// joinRestart is bounded: a wedged in-flight start (e.g. an HTTP connect stuck on a path with
+// no library timer) must not hang stopAll/remove/add forever. The pending promise injected
+// here never settles; with a 60ms bound stopAll proceeds to stopOne and completes. (Injected
+// through the private fields because a real wedged connect cannot be timed deterministically.)
+test("a wedged in-flight start cannot hang stopAll (joinRestart bound)", async () => {
+	const state = fakeState(WEB_TOOLS);
+	const fake = await startFakeRunner(state);
+	const dir = mkdtempSync(join(tmpdir(), "mcp-restart-join-bound-"));
+	const registry = createRegistry();
+	const mcp = new McpManager(registry, join(dir, "mcp.json"), fake.url, "t".repeat(48), [webSearchServer()]);
+	try {
+		assert.deepEqual(await mcp.start(), []);
+		registryTool(registry, "mcp__web__web_search"); // installed pre-condition
+		(mcp as any).joinTimeoutMs = 60;
+		(mcp as any).restarts.set("web", new Promise<void>(() => {})); // never settles
+		const t0 = Date.now();
+		await mcp.stopAll();
+		assert.ok(Date.now() - t0 < 5_000, "stopAll bounded by the join timeout, not the wedged start");
+		assert.equal(mcp.list().length, 0, "stopAll still stops the live server");
+		assert.equal(registry.snapshot().tools().find((x) => x.tool.name === "mcp__web__web_search"), undefined, "tools uninstalled");
+	} finally { await fake.close(); }
 });

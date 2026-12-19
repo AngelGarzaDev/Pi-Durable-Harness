@@ -35,7 +35,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [x] V0-4 Smart Turn end-of-turn service + client — Depends: nothing (runs beside V0-1/V0-3) — MERGED PR #520 (merge b652c08f45e43083f69d83e7314742d0cb2a7e2b, pinned head 7194ca1b7bcf272106f445a1fb2956740015411f); full card text in cards/V0-4.md
 
-- [ ] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — cards/L1.md
+- [x] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — MERGED PR #526 (merge 60f324cc0d2d2d1907457ee506396afb715ca19b, pinned head 57038c1b08c1d54c94ca4b24b1660d075ad8088b); full card text in cards/L1.md
 
 - [~] agent_b agent/b-voice-t1 T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
 
@@ -51,9 +51,17 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 Needs the user: (1) Device QA for L1/B1 (real phone/computer on speakers, incl. the L1 speaker self-interruption test and the `echoCancellation:"all"` outside-Chrome check) — unattended agents cannot perform it; cards merge with it recorded pending, but the umbrella item stays unticked until the owner records results or waives them. Everything else above is decided: Silero adoption and Smart Turn compose placement are owner decisions of 2026-12-18 recorded on L1/V0-4.
 
-## MCP remove/add during an in-flight restart can orphan-install [ ]
-(found while working on WS1; final pre-merge reviewer LOW, 2026-12-18)
-remove()/add()/stopAll() in src/integrations/mcp.ts do not join or cancel the `restarts` map: if a removal lands while a restart's runnerStart is awaited, stopOne deletes the live entry but the in-flight startOne/startBuiltin then unconditionally installs its extension and marks ready. Pre-existing race shape (manual reconnect had it before WS1); retryAfterRestart itself will not retry (fresh live gone) and builtins cannot be removed, so exposure is mcp.json stdio servers removed in the exact seconds a restart runs. Follow-up card: make remove/add/stopAll consult `restarts` (join or cancel the in-flight start), with a fake-runner test that removes mid-restart. Not triggered by WS1 happy paths.
+## MCP-RESTART remove/add/stopAll during an in-flight restart can orphan-install [x] MERGED PR #524 (merge 10c49a9f4bc1103fb2cdcb9be6caef8aca5bf2e2, pinned head 7a3ac94ebc21797cfd930b26f54e21dcd38dc429)
+
+Found while working on WS1 (final pre-merge reviewer LOW, 2026-12-18); claimed 2026-12-19 via `agent/shared-claims` (`docs/agents/CLAIMS.md`).
+
+Depends: nothing.
+Needs: decided — join-or-cancel: the entry points join the in-flight start, and a superseded generation must never install (identity guard), so no orphan extension or runner process survives removal, replacement or stop. `retryAfterRestart` already refuses to retry a removed server (fresh live gone) and builtins cannot be removed, so exposure is mcp.json servers removed in the exact seconds a restart runs.
+Build:
+- `src/integrations/mcp.ts`: (1) in `startOne`/`startBuiltin`, after the connect await, if `this.live.get(name) !== live` the generation was superseded/removed mid-start: skip `registry.install` and ready marking, close `live.client` if set, and issue runner `stop` by name only when no replacement live exists for that name (the replacement owns the runner name); same discard on the error path. (2) `remove()`/`add()` await `restarts.get(name)` (settled, errors swallowed) before `stopOne`; `stopAll()` joins per name over the union of `live` and `restarts` keys, then stops each.
+- Tests (`tests/mcp-restart.test.ts`, fake runner whose `start` reply is held pending): remove mid-restart → after the held start settles, no extension for the server is installed and the runner saw a stop for it; add/replace mid-restart → exactly the new generation installs; stopAll mid-restart → nothing installs or stays ready after settle.
+Acceptance: the three new tests pass; targeted MCP tests (`mcp-restart`, `runner-mcp`, `mcp-ws`, `mcp-config`, `mcp-http`) green; `npm run typecheck` exit 0; full suite vs baseline at claim time (2025 = 1967 pass / 22 known container fails / 36 skipped); independent reviewer APPROVE on the diff.
+Owns: `src/integrations/mcp.ts`, `tests/mcp-restart.test.ts`.
 
 ## (found while working) Bash-sandbox node fetch cannot poll GitHub CI — it ignores the proxy env and fails for ~13 minutes before failing over to github_read [ ]
 Found 2026-12-18 during Mobile M3 CI polling (agent_a): `node -e fetch(api.github.com...)` from bash failed every poll (`fetch failed`, undici does not use HTTP(S)_PROXY env) while git fetch and the github_* tools worked; the loop burned ~13 min before the lead fell back to github_read check-runs. Repro: in a chat container bash, `node -e "fetch('https://api.github.com').then(r=>console.log(r.status))"`. Fix belongs to the harness bash tool/sandbox env (make node fetch honour the egress proxy, or document that bash has no direct egress and CI polling must use github_read). Workaround used: github_read commits/<sha>/check-runs.
@@ -80,3 +88,7 @@ Follow-up (unchecked, not PR5): [ ] reporter-side hold for idle-arrival-after-St
 ## (found while working) Spoken queued-card preview shows the raw [Voice] marker [ ]
 
 Found 2026-12-19 by the V0-3 independent reviewer (LOW, latent): `handleSubmit` marks spoken text before queueing (`src/ws/handlers-chat.ts:27`), so while a spoken message waits busy, the queued-card preview (`public/views/steer-view.js:47`, rendered `public/app.js:750`) and the failed steer-now composer restore (`src/ws/handlers-chat.ts:85`) would display the raw `[Voice]` line; the model side is correct (the marker survives drain and steer-now resubmit). Latent because no client sends `spoken: true` yet (typed-only today). Fix must be display-side only: stripping inside `queuedMessages` would corrupt `queuedSteerNowText`'s resubmit text (`src/agent/steer.ts:80-85`). Natural home is S1a (first spoken sender); needs a card with Depends/Build/Acceptance before claiming. V0-3 does not fix it (outside its Owns list).
+
+## (found while working) Agent prompt points at docs/WORKFLOW.md; AGENTS.md holds no structural rules [ ]
+
+Found 2026-12-19 by agent_c reorienting on L1 (cost ~10 min + one wrong-path read): the agent_c system prompt says "Read AGENTS.md at the repo root, then STATE/PLAN and docs/WORKFLOW.md" and describes AGENTS.md as holding "the codebase's structural rules: where new state, messages and files go". In this checkout the workflow file is docs/agents/WORKFLOW.md (docs/WORKFLOW.md does not exist), and AGENTS.md is the gitignored local copy of the agent prompt itself (290 lines of operating instructions; grep for voice/public/CSP/serving rules finds nothing — the serving authority is the comment at src/server.ts TYPES). Fix: correct the prompt paths (docs/agents/WORKFLOW.md) and either add the structural rules to AGENTS.md or point the prompt at where they actually live (README/docs). Outside-repo fix (host prompt), recorded here per the friction rule.

@@ -178,13 +178,13 @@ test("the voice-text handler clears only appState.sttPending, and startListening
 	// V0-1 flip (same-strength): startListening moved to capture.js and refreshConvoBtn to
 	// conversation.js, so the cross-file ordering pin becomes: the app.js wiring that brings
 	// startListening into scope precedes the convoBtn.onclick registration that calls it.
-	const listenStart = captureSrc.indexOf("async function startListening() {");
+	const listenStart = captureSrc.indexOf("async function startClipListening() {"); // L1 flip: guards/retire pins live in the clip entry (dispatcher delegates to it)
 	assert.ok(listenStart >= 0, "startListening exists");
 	const handlerStart = src.indexOf("convoBtn.onclick = async () => {");
 	const wiringAt = src.indexOf("const { startListening } = capture;");
 	assert.ok(wiringAt >= 0, "the capture wiring that brings startListening into scope exists");
 	assert.ok(handlerStart > wiringAt, "convoBtn handler follows the capture wiring that brings startListening into scope");
-	const captureReturnAt = captureSrc.indexOf("\nreturn { startListening };", listenStart);
+	const captureReturnAt = captureSrc.indexOf("\nreturn { startListening, handleTurnClosed, pttPress, pttRelease };", listenStart);
 	assert.ok(captureReturnAt > listenStart, "startListening is followed by the capture factory return");
 	const listenBody = captureSrc.slice(listenStart, captureReturnAt);
 	const handlerNext = src.indexOf("\n// File uploads.", handlerStart);
@@ -196,9 +196,9 @@ test("the voice-text handler clears only appState.sttPending, and startListening
 	assert.ok(stopAt >= 0 && listenCallAt > stopAt, "the toggle checks the recording-exit branch before it ever starts listening");
 	const sttGuardAt = listenBody.indexOf("if (appState.sttPending) {");
 	const retireAt = listenBody.indexOf("retirePendingSpeech();");
-	const gumAt = listenBody.indexOf("getUserMedia({ audio: true })");
-	assert.ok(sttGuardAt >= 0 && gumAt > sttGuardAt, "the appState.sttPending guard comes before getUserMedia");
-	assert.ok(retireAt >= 0 && gumAt > retireAt, "retirePendingSpeech (barge-in) comes before getUserMedia");
+	const gumAt = listenBody.indexOf("stream = await openMicStream();"); // L1 flip: shared mic helper (constraints pinned in conversation-mode.test.ts)
+	assert.ok(sttGuardAt >= 0 && gumAt > sttGuardAt, "the appState.sttPending guard comes before the mic is opened");
+	assert.ok(retireAt >= 0 && gumAt > retireAt, "retirePendingSpeech (barge-in) comes before the mic is opened");
 	assert.match(listenBody, /if \(\(appState.replyEl && !appState.replyEl\.paused\) \|\| appState.ttsPending \|\| appState.ttsLate\) \{\s*stopSpeech\(\);\s*retirePendingSpeech\(\);\s*\}/, "playing/pending speech is stopped and retired, then listening proceeds");
 	assert.doesNotMatch(listenBody, /setVoiceMsg\("Still reading the previous reply\u2026"\)/, "starting to listen during TTS is no longer refused with the still-reading message");
 	assert.doesNotMatch(listenBody, /voiceBusy/, "startListening guards on appState.sttPending, not the removed voiceBusy flag");
