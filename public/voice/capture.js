@@ -235,6 +235,7 @@ function pttModeRead() {
 	try { return globalThis.localStorage?.getItem("pdw.ptt") === "1"; } catch { return false; }
 }
 let pttModeOn = pttModeRead();
+let muted = false; // B1 mute (app.js Mute button): frames dropped, speech-start ignored
 function refreshPttBtn() { pttBtn?.setAttribute("aria-pressed", String(pttModeOn)); }
 
 async function defaultCreateDetector(handlers, stream) {
@@ -253,6 +254,7 @@ async function defaultCreateDetector(handlers, stream) {
 		startOnLoad: false,
 		onFrameProcessed: (probs, frame) => handlers.onFrame(frame, probs),
 		onSpeechStart: () => handlers.onSpeechStart(),
+		onSpeechRealStart: () => handlers.onSpeechRealStart?.(),
 		onSpeechEnd: () => handlers.onSpeechEnd(),
 		onVADMisfire: () => handlers.onVADMisfire(),
 	});
@@ -272,6 +274,7 @@ function flushPreRoll(s) { const ring = s.ring; s.ring = []; for (const f of rin
 function sessionOnFrame(frame, probs) {
 	const s = streamSession;
 	if (!s?.alive) return;
+	if (muted) return; // B1 mute: drop frames entirely (not even ring-buffered)
 	const copy = frame.slice(); // the worklet buffer is reused by the detector
 	// The ring holds only frames not yet sent, so a pre-roll flush can never re-send
 	// audio that already went out live during hearing.
@@ -286,8 +289,9 @@ function replyPlaying() {
 }
 function sessionOnSpeechStart() {
 	const s = streamSession;
-	if (!s?.alive || s.pttHeld || pttModeOn || !appState.convoOn) return; // PTT mode: the detector never starts a turn
+	if (!s?.alive || s.pttHeld || pttModeOn || !appState.convoOn || muted) return; // PTT mode: the detector never starts a turn; B1 mute drops speech too
 	const phase = appState.convoPhase;
+	if ((phase === "speaking" || phase === "speak-waiting") && replyPlaying()) { deps.onBargeInSpeech?.(); return; } // B1: real speech over playback pauses it (barge-in.js decides)
 	if (phase === "speaking" || phase === "speak-waiting" || phase === "thinking" || phase === "transcribing") return;
 	if (replyPlaying()) return;
 	if (phase === "listening") {
@@ -301,6 +305,38 @@ function sessionOnSpeechStart() {
 		flushPreRoll(s);
 		refreshConvoBtn();
 	}
+}
+function sessionOnSpeechRealStart() {
+	// Vendored VAD's confirmed-real speech start; same routing as onSpeechStart
+	// (minSpeechMs already gates both). Barge-in dedupes double-fires while paused,
+	// and turn-start branches are phase-gated, so a second fire is a no-op there.
+	sessionOnSpeechStart();
+}
+function startBargeTurn() {
+	const s = streamSession;
+	if (!s?.alive || muted || s.turnId !== null) return false;
+	if (appState.convoPhase !== "speaking" && appState.convoPhase !== "speak-waiting") return false;
+	s.turnId = beginTurn();
+	appState.convoPhase = "hearing";
+	flushPreRoll(s);
+	refreshConvoBtn();
+	return true;
+}
+function discardBargeTurn() {
+	const s = streamSession;
+	if (!s?.alive || s.turnId === null || appState.convoPhase !== "hearing") return false;
+	s.discardTurnIds.add(s.turnId); // its later turn.closed must not force thinking (mirrors the misfire path)
+	s.turnId = null;
+	s.queue.length = 0;
+	s.ring.length = 0;
+	appState.convoPhase = "speaking";
+	refreshConvoBtn();
+	return true;
+}
+function setMuted(m) {
+	muted = !!m;
+		if (muted && streamSession) { streamSession.ring.length = 0; streamSession.queue.length = 0; }
+	return muted;
 }
 function sessionOnSpeechEnd() {
 	const s = streamSession;
@@ -439,7 +475,7 @@ async function startStreamSession() {
 	appState.convoStarting = false;
 	if (gen !== appState.convoGen) { for (const t of stream.getTracks()) t.stop(); return false; }
 	const session = { alive: true, stream, detector: null, turnId: null, discardTurnIds: new Set(), pttHeld: false, ring: [], queue: [] };
-	const handlers = { onFrame: sessionOnFrame, onSpeechStart: sessionOnSpeechStart, onSpeechEnd: sessionOnSpeechEnd, onVADMisfire: sessionOnVADMisfire };
+	const handlers = { onFrame: sessionOnFrame, onSpeechStart: sessionOnSpeechStart, onSpeechRealStart: sessionOnSpeechRealStart, onSpeechEnd: sessionOnSpeechEnd, onVADMisfire: sessionOnVADMisfire };
 	streamSession = session; // live before the detector starts, so its first frames ring-fill
 	let detector;
 	try { detector = deps.createDetector ? await deps.createDetector(handlers, stream) : await defaultCreateDetector(handlers, stream); }
@@ -474,5 +510,5 @@ async function startListening() {
 	if (started === "fallback") { streamFailed = true; return startClipListening(); }
 	return false;
 }
-return { startListening, handleTurnClosed, pttPress, pttRelease };
+return { startListening, handleTurnClosed, pttPress, pttRelease, startBargeTurn, discardBargeTurn, setMuted };
 }

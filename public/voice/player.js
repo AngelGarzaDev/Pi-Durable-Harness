@@ -221,11 +221,15 @@ function setReplyPaused(paused) {
 	if (isShim(appState.replyEl)) appState.replyEl.paused = paused;
 }
 
+function echoFallbackEnabled() {
+	try { return globalThis.localStorage?.getItem("pdw.echoFallback") === "1"; } catch { return false; }
+}
+
 function ensureSink() {
 	if (sink) return Promise.resolve(sink);
 	if (sinkFailed) return Promise.reject(new Error("worklet sink unavailable"));
 	if (!sinkPromise) {
-		sinkPromise = Promise.resolve().then(() => makeWorkletSink({ onPlayed: handleSinkPlayed })).then((s) => {
+		sinkPromise = Promise.resolve().then(() => makeWorkletSink({ onPlayed: handleSinkPlayed, echoFallback: echoFallbackEnabled() })).then((s) => {
 			sink = s;
 			sinkMode = "worklet";
 			appState.replyEl = { paused: true }; // player-owned shim; capture.js only reads .paused
@@ -739,5 +743,48 @@ function speakText(text, auto = false) {
 	return sendSpeechChunk(state, 0);
 }
 armGestureResumeListeners();
-return { speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, finishVoiceWait, handleSpeechAudio, unlockAudio, handleReplyFrame, handleReplyEnd, streamedPlayed: (turnId) => streamTurns.get(turnId)?.played ?? 0 };
+function currentPlayedCount() {
+	if (activeCtx?.kind === "stream") return streamTurns.get(activeCtx.turnId)?.played ?? 0;
+	if (activeCtx?.kind === "seq") return activeCtx.state.repReported ?? 0;
+	return 0;
+}
+
+// B1 barge-in entry points: NON-destructive pause/resume of current playback.
+// Unlike pauseSpeechElement (the stop path), these keep the sink queue, the
+// speakText sequence and any streamed turn alive, so a cancelled or timed-out
+// barge-in resumes from the paused point. Returns {played, turnId} (turnId is
+// the streamed reply turn, else null) or null when nothing is playing.
+function pausePlayback() {
+	const shimPlaying = isShim(appState.replyEl) && appState.replyEl.paused === false;
+	const elementPlaying = !!appState.audioEl && !appState.audioEl.paused;
+	if (!shimPlaying && !elementPlaying) return null;
+	const played = currentPlayedCount();
+	const turnId = activeCtx?.kind === "stream" ? activeCtx.turnId : null;
+	if (sinkMode === "worklet" && sink) {
+		try { sink.pause(); } catch { return null; }
+	} else if (appState.audioEl) {
+		try { appState.audioEl.pause(); } catch { /* already paused */ }
+	}
+	setReplyPaused(true);
+	return { played, turnId };
+}
+
+function resumePlayback() {
+	if (sinkMode === "worklet" && sink) {
+		try { sink.resume(); } catch { return false; }
+		setReplyPaused(false);
+		return true;
+	}
+	if (appState.audioEl) {
+		try { const p = appState.audioEl.play(); if (p && typeof p.catch === "function") p.catch(() => {}); } catch { return false; }
+		setReplyPaused(false);
+		return true;
+	}
+	return false;
+}
+
+function isSpeaking() {
+	return (isShim(appState.replyEl) && appState.replyEl.paused === false) || (!!appState.audioEl && !appState.audioEl.paused);
+}
+return { speakText, stopSpeech, invalidateSpeechSequence, retirePendingSpeech, finishVoiceWait, handleSpeechAudio, unlockAudio, handleReplyFrame, handleReplyEnd, pausePlayback, resumePlayback, playedSamples: currentPlayedCount, isSpeaking, streamedPlayed: (turnId) => streamTurns.get(turnId)?.played ?? 0 };
 }

@@ -152,7 +152,44 @@ export async function createWorkletSink(deps = {}) {
     numberOfOutputs: 1,
     outputChannelCount: [1],
   });
-  node.connect(ctx.destination);
+  let echoPc = null;
+  if (deps.echoFallback === true) {
+    // B1 echo fallback (D-B1-4): route worklet output through a
+    // MediaStreamDestination into a local RTCPeerConnection pair and play
+    // the received stream in an <audio> element, so Chrome's echo canceller
+    // treats playback as far-end call audio. Any failure falls back to the
+    // direct destination connection below's counterpart (never double-routed).
+    let destNode = null;
+    try {
+      destNode = ctx.createMediaStreamDestination();
+      node.connect(destNode);
+      const pc1 = new RTCPeerConnection();
+      const pc2 = new RTCPeerConnection();
+      echoPc = [pc1, pc2];
+      pc1.addEventListener("icecandidate", (e) => { if (e.candidate) pc2.addIceCandidate(e.candidate).catch(() => {}); });
+      pc2.addEventListener("icecandidate", (e) => { if (e.candidate) pc1.addIceCandidate(e.candidate).catch(() => {}); });
+      pc2.addEventListener("track", (e) => {
+        const el = new Audio();
+        el.srcObject = e.streams && e.streams[0] ? e.streams[0] : null;
+        el.autoplay = true;
+        const played = el.play();
+        if (played && typeof played.catch === "function") played.catch(() => {});
+      });
+      for (const track of destNode.stream.getTracks()) pc1.addTrack(track, destNode.stream);
+      const offer = await pc1.createOffer();
+      await pc1.setLocalDescription(offer);
+      await pc2.setRemoteDescription(pc1.localDescription ?? offer);
+      const answer = await pc2.createAnswer();
+      await pc2.setLocalDescription(answer);
+      await pc1.setRemoteDescription(pc2.localDescription ?? answer);
+    } catch {
+      echoPc = null;
+      try { if (destNode) node.disconnect(destNode); } catch { /* not connected */ }
+      try { node.connect(ctx.destination); } catch { /* already connected */ }
+    }
+  } else {
+    node.connect(ctx.destination);
+  }
   node.port.onmessage = (event) => {
     const played = event.data && (typeof event.data.samples === "number" ? event.data.samples : event.data.played);
     if (typeof played === "number" && deps.onPlayed) deps.onPlayed(played);
@@ -165,6 +202,7 @@ export async function createWorkletSink(deps = {}) {
     resume() { node.port.postMessage({ type: "resume" }); },
     async resumeCtx() { if (ctx.state === "suspended" || ctx.state === "interrupted") await ctx.resume(); },
     async dispose() {
+      try { echoPc?.forEach((pc) => { try { pc.close(); } catch { /* already gone */ } }); } catch { /* already gone */ }
       try { node.disconnect(); } catch { /* already gone */ }
       try { await ctx.close(); } catch { /* already closed */ }
     },

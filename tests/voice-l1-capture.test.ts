@@ -8,6 +8,7 @@ import { createCapture } from "../public/voice/capture.js";
 type DetectorHandlers = {
 	onFrame: (frame: Float32Array, probs?: { isSpeech?: boolean }) => void;
 	onSpeechStart: () => void;
+	onSpeechRealStart?: () => void;
 	onSpeechEnd: () => void;
 	onVADMisfire: () => void;
 };
@@ -38,7 +39,7 @@ function firstSample(payload: Uint8Array): number {
 
 function pcm(v: number): number { return Math.round(v * 0x7fff); }
 
-function makeCapture(opts: { ptt?: boolean; createDetector?: unknown; detectorHook?: (s: Record<string, unknown>) => void; detectorThrows?: boolean } = {}) {
+function makeCapture(opts: { ptt?: boolean; createDetector?: unknown; detectorHook?: (s: Record<string, unknown>) => void; detectorThrows?: boolean; onBargeInSpeech?: () => void } = {}) {
 	const storage = new Map<string, string>();
 	setGlobal("localStorage", {
 		getItem: (k: string) => storage.get(k) ?? null,
@@ -80,6 +81,7 @@ function makeCapture(opts: { ptt?: boolean; createDetector?: unknown; detectorHo
 		armConvoThinkingGrace: () => { armGrace++; },
 		stopSpeech: () => {},
 		retirePendingSpeech: () => {},
+		onBargeInSpeech: opts.onBargeInSpeech,
 		beginTurn: () => { const id = ++turnSeq; beginTurns.push(id); return id; },
 		sendTurnStart: () => { turnStarts++; return true; },
 		sendTurnEnd: (reason: string) => { turnEnds.push(reason); return true; },
@@ -280,3 +282,58 @@ test("L1 exit during detector load: rejection after exit does not resurrect via 
 		delete (globalThis as Record<string, unknown>).MediaRecorder;
 	}
 });
+
+test("L1 B1: speech start while speaking with reply playing routes to onBargeInSpeech (no turn begun)", async () => {
+	let barges = 0;
+	const h = makeCapture({ onBargeInSpeech: () => { barges++; } });
+	assert.equal(await h.capture.startListening(), true);
+	h.appState.convoPhase = "speaking";
+	h.appState.replyEl = { paused: false };
+	h.handlers.onSpeechRealStart?.();
+	assert.equal(barges, 1);
+	h.handlers.onSpeechStart();
+	assert.equal(barges, 2, "capture routes both signals; barge-in dedupes by mode");
+	assert.deepEqual(h.beginTurns, []);
+	assert.equal(h.appState.convoPhase, "speaking");
+});
+
+test("L1 B1: startBargeTurn begins a turn and flushes pre-roll while speaking", async () => {
+	const h = makeCapture();
+	assert.equal(await h.capture.startListening(), true);
+	h.appState.convoPhase = "speaking";
+	feed(h.handlers, 0.2, 3);
+	assert.equal(h.capture.startBargeTurn(), true);
+	assert.deepEqual(h.beginTurns, [1]);
+	assert.equal(h.appState.convoPhase, "hearing");
+	assert.ok(h.frames.length > 0);
+	assert.ok(h.frames.every((f) => f.kind === 1 && f.turnId === 1));
+	assert.equal(h.capture.startBargeTurn(), false, "second call is a no-op outside speaking phases");
+});
+
+test("L1 B1: discardBargeTurn returns to speaking and ignores the late turn.closed", async () => {
+	const h = makeCapture();
+	assert.equal(await h.capture.startListening(), true);
+	h.appState.convoPhase = "speaking";
+	assert.equal(h.capture.startBargeTurn(), true);
+	assert.equal(h.capture.discardBargeTurn(), true);
+	assert.equal(h.appState.convoPhase, "speaking");
+	h.capture.handleTurnClosed({ type: "turn.closed", turnId: 1, chatId: 7 });
+	assert.equal(h.appState.convoPhase, "speaking", "discarded barge turn must not arm thinking");
+	assert.equal(h.capture.discardBargeTurn(), false);
+});
+
+test("L1 B1: muted capture drops frames and speech starts until unmuted", async () => {
+	const h = makeCapture();
+	assert.equal(await h.capture.startListening(), true);
+	h.capture.setMuted(true);
+	h.handlers.onSpeechStart();
+	assert.deepEqual(h.beginTurns, []);
+	assert.equal(h.appState.convoPhase, "listening");
+	feed(h.handlers, 0.2, 3);
+	assert.equal(h.frames.length, 0);
+	h.capture.setMuted(false);
+	h.handlers.onSpeechStart();
+	assert.deepEqual(h.beginTurns, [1]);
+	assert.equal(h.appState.convoPhase, "hearing");
+});
+
