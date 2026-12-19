@@ -1,6 +1,6 @@
 # PLAN
 
-## Folder row: New Chat back as a plus icon, out of Folder actions [~] agent_c agent/c-folder-new-chat-plus
+## Folder row: New Chat back as a plus icon, out of Folder actions [x] MERGED PR #503 (merge b7ff30d296b19f87d39c18aebc5cc474d82cdc87, pinned head d48c79f95a599d621be01a7399481be98a5639b7; CI test+compose-config success at pinned head) agent_c agent/c-folder-new-chat-plus
 
 User request 2026-12-19 (verbatim): "Let's move New Chat out of the Folder Actions menu and back as a plus icon in the folder row." Partial reversal of PR #493 (agent_a folder-row cleanup): the row gear stays off (Folder settings stays in the \u22ef menu), Pin/Unpin stays in the menu, Rename/Delete stay in the menu; only New Chat moves back to the row. Server `chat.new` unchanged (same handler the menu item used). Lead decision: the restored plus is **always visible** beside \u22ef (shared `.folder-plus` sizing/hover, 44px on phone), not the pre-#493 hover-hide (`:not(.folder-more)` opacity 0 until row hover) \u2014 moving the action out of the menu only helps if it is discoverable without opening anything, like the always-visible \u22ef next to it; recorded in NOTES. Cheap to flip to hover-hide later if the user prefers.
 
