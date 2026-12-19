@@ -72,6 +72,8 @@ services:
       AUDIO_URL: ${AUDIO_URL:-}
       AUDIO_TTS_URL: ${AUDIO_TTS_URL:-}
       AUDIO_STT_URL: ${AUDIO_STT_URL:-}
+      TURN_SERVICE_URL: ${TURN_SERVICE_URL:-}
+      TURN_FALLBACK_SILENCE_MS: ${TURN_FALLBACK_SILENCE_MS:-3000}
     secrets: [anthropic_api_key, app_token, runner_token, master_key]
     volumes: ["app-data:/data"]
     # Published on all interfaces by default (LAN access). Set APP_BIND=127.0.0.1 in the env file to keep it on this machine only.
@@ -157,6 +159,31 @@ services:
       timeout: 5s
       retries: 3
 
+  # Smart Turn end-of-turn service (V0-4): semantic VAD from the app's own stack, internal only.
+  # No published port and no outbound route of its own (model is baked into the image at build);
+  # the app reaches it by service name as http://turn:8000 when TURN_SERVICE_URL is set.
+  # Networks: private (card wording, internal) plus tools - the app is on [edge, tools],
+  # not on private, so a private-only service would be unreachable from the app by name.
+  # Both networks are internal:true and the app's own networks are unchanged.
+  turn:
+    build:
+      context: ./services/turn
+    image: ${PDW_IMAGE_PREFIX:-pi-durable-web}/turn:${PDW_TAG:-local}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      TURN_HOST: 0.0.0.0
+      TURN_PORT: "8000"
+    networks: [private, tools]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   # Optional HTTPS terminator: Caddy reverse-proxies the app and obtains/renews certificates for
   # PDW_DOMAIN (deploy/Caddyfile). Off by default; enable with --profile https, set PDW_DOMAIN to a
   # public hostname that resolves to this host, and set TRUST_PROXY=1 + SECURE_COOKIES=1 in the env
@@ -185,8 +212,8 @@ services:
 
 networks:
   edge: {}                 # normal bridge: app and egress reach the outside
-  tools: { internal: true } # no route to the outside world: app <-> runner only
-  private: { internal: true } # runner <-> browser <-> egress only: no route out except through egress
+  tools: { internal: true } # no route to the outside world: app <-> runner <-> turn only
+  private: { internal: true } # runner <-> browser <-> egress <-> turn only: no route out except through egress
 
 secrets:
   anthropic_api_key:

@@ -68,6 +68,7 @@ import type { ClientMessage } from "../shared/protocol.js";
 // Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 import { dispatchWsMessage, publicError } from "./ws/router.js";
+import { attachVoiceSocket } from "./ws/voice-socket.js";
 import type { WsSession } from "./ws/session.js";
 
 const config = loadConfig();
@@ -958,8 +959,12 @@ const WS_PING_MS = Number(process.env.WS_PING_MS ?? 25_000);
 // Arch D1: coalesce shared-view flushes per chat to at most one per 100ms (registry-side;
 // a joiner's own initial build in openChat is exempt and stays immediate).
 const VIEW_COALESCE_MS = 100;
+// Cross-site WebSocket hijacking: a browser page from another origin sends its own Origin header, so refuse it.
+// Both servers share this one check (main /ws and voice /ws/voice, PLAN V0-2).
+const verifyWsClient = ({ req }: { req: import("node:http").IncomingMessage }) =>
+	originAllowed(req.headers.origin, req.headers.host) && isAuthed(req.headers.cookie, accessToken);
 const wss = new WebSocketServer({
-	server,
+	noServer: true,
 	path: "/ws",
 	maxPayload: MAX_WS_MESSAGE,
 	// Arch D2: per-message deflate with context takeover deliberately ON — the *NoContextTakeover keys are
@@ -971,9 +976,38 @@ const wss = new WebSocketServer({
 		concurrencyLimit: 4,
 		zlibDeflateOptions: { level: 3, memLevel: 8 },
 	},
-	// Cross-site WebSocket hijacking: a browser page from another origin sends its own Origin header, so refuse it.
-	verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) =>
-		originAllowed(req.headers.origin, req.headers.host) && isAuthed(req.headers.cookie, accessToken),
+	verifyClient: verifyWsClient,
+});
+// Voice socket (PLAN V0-2): per-message compression stays off (the ws default), so a slow
+// speech call on this socket can never delay the main socket. ctx.voice is read fresh per
+// request inside the session, so an audio-url save rebuild takes effect at once.
+const voiceWss = new WebSocketServer({
+	noServer: true,
+	path: "/ws/voice",
+	maxPayload: MAX_WS_MESSAGE,
+	verifyClient: verifyWsClient,
+});
+attachVoiceSocket(voiceWss, { getVoiceClient: () => ctx.voice, publicError, pingMs: WS_PING_MS });
+// Both servers are noServer: route the HTTP upgrade by path ourselves (/ws existing,
+// /ws/voice new); anything else is not a WebSocket endpoint we serve.
+server.on("upgrade", (req, socket, head) => {
+	let pathname = "";
+	try {
+		pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+	} catch {
+		socket.destroy();
+		return;
+	}
+	const target = pathname === "/ws" ? wss : pathname === "/ws/voice" ? voiceWss : undefined;
+	if (!target) {
+		socket.destroy();
+		return;
+	}
+	try {
+		target.handleUpgrade(req, socket, head, (client) => target.emit("connection", client, req));
+	} catch {
+		socket.destroy();
+	}
 });
 // Open sockets per chat (conversation id), so a change made in one tab reaches the other tabs showing that chat.
 const chatSockets = new Map<string, Set<WebSocket>>();
@@ -1156,7 +1190,7 @@ const sharedChatWatches = new SharedChatWatchRegistry<ConversationWatch["value"]
 // F5-3 (PR2-1): assemble the runtime singletons into ctx now that every construction above
 // exists. Nothing fires before this line (both ctors store deps only; first callbacks need a
 // connection), and everything after reads ctx.runtime.* at fire/use time.
-ctx.runtime = { server, wss, workingTracker, sharedChatWatches, chatSockets, viewMetrics, watchConversations, fanoutStringifyMs };
+ctx.runtime = { server, wss, voiceWss, workingTracker, sharedChatWatches, chatSockets, viewMetrics, watchConversations, fanoutStringifyMs };
 function broadcastSchedules(): void {
 	const payload = JSON.stringify(schedulesPayload());
 	for (const client of ctx.runtime.wss.clients) if (client.readyState === client.OPEN) client.send(payload);
@@ -1471,6 +1505,7 @@ const shutdown = async () => {
 	const force = setTimeout(() => process.exit(1), 10_000);
 	force.unref();
 	for (const client of ctx.runtime.wss.clients) client.terminate();
+	for (const client of ctx.runtime.voiceWss.clients) client.terminate();
 	ctx.runtime.server.close();
 	await ctx.runtime.workingTracker.stopAll().catch(() => {});
 	await ctx.runtime.sharedChatWatches.stopAll().catch((error) => console.error("shared chat watch stop-all failed:", error));

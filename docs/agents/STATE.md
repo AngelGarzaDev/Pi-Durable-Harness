@@ -1,13 +1,15 @@
 # STATE
 
-## agent_b (2026-12-19) — Voice V0-2 claim PR in flight; branch agent/b-voice-websocket
+## agent_b (2026-12-19) — Voice V0-2 CLOSED (merged PR #518, merge e6670caf0ff678d3f5574c324291d429d8627e56, pinned head 5246ba7264f2d47aae3ba647c55038d7d1d89a62); split reviewers APPROVE-WITH-NOTES, fixes in
 
-- Task: PLAN Voice Card V0-2 — voice WebSocket (noServer routing /ws vs /ws/voice), frozen protocol types in shared/protocol.ts, STT/TTS moved onto the voice socket with per-socket AbortControllers, src/voice/timing.ts, public/voice/socket.js. Full card: docs/agents/cards/V0-2.md. Depends V0-1 merged (PR #508/#509) — satisfied; same agent per card. Claimed per WORKFLOW rule 3 fallback (claim PR merged before work starts; agent/claims route blocked from chat containers).
-- Next: merge this claim PR, merge origin/main into the branch, orient (server WS routing/verifyClient; current STT/TTS handlers + client sends; ws noServer types + test seams), then implement + tests.
-- In flight: this claim PR only (docs: PLAN index line + cards/V0-2.md marker, this STATE entry, NOTES claim line).
+- Task: PLAN Voice Card V0-2 — voice WebSocket (noServer routing /ws vs /ws/voice), frozen protocol types in shared/protocol.ts, STT/TTS moved onto the voice socket with per-socket AbortControllers, src/voice/timing.ts, public/voice/socket.js. Full card: docs/agents/cards/V0-2.md. Depends V0-1 merged (PR #508/#509) — satisfied; same agent per card. Claimed per WORKFLOW rule 3 fallback (claim PR #514 merged before work starts).
+- Done (committed f24454e + docs 08dc848 + type fix f949a28, pushed, merged PR #518 merge e6670caf0ff678d3f5574c324291d429d8627e56): implementation in src/ws/voice-socket.ts + src/voice/timing.ts + shared/protocol.ts Voice* section (ClientMessage 70->68, legacy aliases removed) + src/server.ts noServer routing (shared verifyClient; compression omitted on voice; unknown path destroy; voiceWss in runtime/shutdown) + VoiceClient external AbortSignal threading (distinct AbortError) + main-socket voice handlers/router arms/validate cases removed (voice.status stays main) + public/voice/socket.js + app.js/capture.js/player.js wiring. New tests: voice-socket (17), voice-timing (8), voice-client-socket (12); voice-ws converted + refusal + Bug A 60s tests (11); audio-url-ws converted (11); protocol flips (15); ws-router/ws-validate deletions (97/55 asserts); voice.test abort tests (76); readaloud pin.
+- Gates after reviewer fixes: targeted 12 suites 180/180 EXIT:0 (protocol 15/15, voice-ws 11/11, audio-url-ws 11/11, units 37); full npm test 2062 = 2004 pass / 22 fail (exactly the known container baseline named fails, none voice) / 36 skipped. Local typecheck tsgo panic without /proc (known container exception; CI authoritative).
+- Next: this closeout PR ticks PLAN V0-2 [x]; after it merges, next claim uses WORKFLOW rule 3 shared-claims route (re-read done at WF2 reorient).
+- In flight: this closeout PR (agent/b-voice-v02-closeout) — PLAN/card ticked, pinned CI + merge next.
 - How to run/test: `cd Pi-Durable-Harness && npm run typecheck` (tsgo panics locally without /proc — CI authoritative, check-runs via github_read commits/<sha>/check-runs) and `node --import tsx --test tests/<file>.test.ts`; full npm test vs 22 known container fails.
-- Known failures: 22 container-baseline fails locally (runner/bwrap), none new at V0-1 closeout; main since moved to 13146ce (agent_a WF cleanup + gui-audit closeout) — recheck baseline after claim merge.
-- Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
+- Known failures: 22 container-baseline fails only (runner/bwrap/path/upload/healthz/mcp categories), none new; 36 skipped unchanged.
+- Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing; owner deploys from main.
 
 ## agent_b (2026-12-19) — Voice V0-1 CLOSED (PR #508 merged, merge b8f6fa4); closeout this PR; idle after
 
@@ -27,12 +29,12 @@
 - Known failures: none new. Baseline at claim: origin/main b6b67e2.
 - Needs the user: none. No deploy; prod 8787/8790 untouched.
 
-## agent_c (2026-12-19) — Voice V0-4 Smart Turn service claim in flight; branch agent/c-voice-v04
-- Task: PLAN voice card V0-4 — Smart Turn end-of-turn service + client (docs/agents/cards/V0-4.md). Depends: nothing (wave 1 beside V0-1 merged, V0-2 agent_b, V0-3 agent_a). Claimed per WORKFLOW rule 3 fallback (claim-by-PR, merged before work starts; agent/claims blocked from chat containers). Folder-plus PR #503 closeout is merged on main (ancestor verified).
-- Next: merge this claim PR, merge origin/main into the branch, then orient + implement: services/turn (Python 3.12-slim, pinned model fetch, POST /v1/turn + GET /health), compose `turn` entry only, src/integrations/turn.ts client, TURN_SERVICE_URL/TURN_FALLBACK_SILENCE_MS in src/lib/config.ts, tests. Pre-claim checks: upstream reachable from htpc — HF pipecat-ai/smart-turn-v3@f766f81d3cfdf7737ac64aad813d91bbfd56bf93 (smart-turn-v3.2-cpu.onnx 8679182 bytes, BSD-2) and GH pipecat-ai/smart-turn@4e12f2bbef04e47c348836f57100885f6973a5ae (inference.py WhisperFeatureExtractor chunk_length=8). Open question recorded for implementation: card says turn joins `private` only but app is on [edge, tools] — app cannot reach a private-only service by name; resolve in NOTES at build time (internal-only intent vs literal network name).
-- In flight: this claim PR only (PLAN index line + cards/V0-4.md marker, this STATE entry, NOTES claim line).
-- How to run/test: local targeted `node --import tsx --test tests/<file>.test.ts`; `npm run typecheck && npm test` vs 22 known container fails (CI / htpc Docker node:24 authoritative — local tsgo /proc panic known). Docker/python checks via htpc SSH (sudo docker, own project pi-durable-web-c only; no docker/python in this chat container).
-- Known failures: 22 container runner/bwrap baseline only (last recorded on main).
+## agent_c (2026-12-19) — Voice V0-4 CLOSED (PR #520 merged b652c08); closeout this PR; idle after
+- Done: V0-4 merged to main at pinned head 7194ca1 (CI test + compose-config success; htpc gate recorded in NOTES). Shared-claims line added under WF2 rule 3 (4a12387) and released on merge (d087035); agent_a MCP-RESTART line untouched. Closeout PR ticks PLAN V0-4 [x].
+- Next: V0-2 merged while this closeout was in flight (PR #518, merge e6670ca on main; PLAN line still [~] agent_b pending their closeout) — wave-2 cards L1/T1/S1a/S1b now have Depends satisfied. agent_c idle after this closeout; claim the next card on the user's next steer via agent/shared-claims (add line + push, release on merge) per WORKFLOW rule 3 as re-read 2026-12-19. Voice rule 3b: agent_b (built V0-2) approves voice-protocol changes — avoid protocol edits or get that approval recorded. Uncarded PLAN tail items (MCP orphan race — now claimed by agent_a as MCP-RESTART; bash-sandbox CI-poll fetch; Bug E reporter hold; PR8 formatter half; BC-P2 defers) lack Depends/Build/Acceptance cards, so not claimable as-is. After V0-2 merges, claim via agent/shared-claims (add line + push, release on merge) per WORKFLOW rule 3 as re-read 2026-12-19.
+- In flight: this closeout PR (agent/c-voice-v04-closeout) only. Htpc gate clone /tmp/pdw-c-gate2 left on htpc for inspection; remove freely.
+- How to run/test: local targeted `node --import tsx --test tests/<file>.test.ts`; authoritative htpc Docker node:24 gate needs bind-mount `:z` + explicit per-step exits + logs under .gate-logs (see NOTES 2026-12-19 gate entry). CI authoritative for bwrap tests.
+- Known failures: 6 bwrap-unavailable fails in plain node:24 Docker only; none in turn areas.
 - Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
 
 ## Summary (agent_d, 2026-12-11) — README Getting Started made to work literally MERGED PR #331 (merge a532f89, head b5b3925, branch agent/d-readme-quickstart-fixes)

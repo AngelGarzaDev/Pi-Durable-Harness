@@ -28,10 +28,9 @@ export type ClientMessage =
 	// Deliver a delegate report held behind an explicit Stop (bug E): chat-scoped, deliberately no id
 	// (reports carry none); the whole held inbox is delivered via a continue.
 	| { type: "chat.queued-deliver-now" } & RequestMeta
-	// Voice (audio.cpp). audio is base64 of the browser clip; text is the reply to read aloud.
+	// Voice status (audio.cpp) stays on the main socket; voice.stt/voice.tts moved to the
+	// voice socket (the VoiceClientMessage union below, PLAN V0-2).
 	| { type: "voice.status" } & RequestMeta
-	| { type: "voice.stt"; audio: string; mime?: string } & RequestMeta
-	| { type: "voice.tts"; text: string } & RequestMeta
 	| { type: "audio.url"; ttsUrl: string; sttUrl: string; ttsEmotion?: string } & RequestMeta
 	| { type: "chat.abort" } & RequestMeta
 	| { type: "chat.fork"; entryId: number } & RequestMeta
@@ -191,6 +190,46 @@ export type ServerMessage =
 	| { type: "mcp"; servers: unknown; configs: Record<string, unknown>; configErrors: string[] }
 	| { type: "mcp-test"; name: string; ok: boolean; tools?: string[]; error?: string }
 	| { type: "github-test"; repo: string; ok: boolean; error?: string }
-	| { type: "voice"; available: boolean; ttsAvailable: boolean; sttAvailable: boolean; maxSpeechChars: number }
-	| { type: "voice-text"; text: string }
-	| { type: "voice-audio"; audio: string; mime: string };
+	| { type: "voice"; available: boolean; ttsAvailable: boolean; sttAvailable: boolean; maxSpeechChars: number };
+
+// Voice socket (/ws/voice, PLAN V0-2): STT/TTS and turn control on their own socket so a slow
+// speech server never blocks the main socket's serial queue (Bug A). Every message carries
+// turnId + chatId; both sides drop messages for an older turn or another chat. Binary frames:
+// byte 0 kind (1 mic audio up, 2 reply audio down), bytes 1-4 turn uint32 LE, then PCM16 LE mono.
+export type VoiceChatId = number | string | null;
+
+export interface VoiceTimingMarks {
+	speechEnd?: number;
+	transcriptReady?: number;
+	runStarted?: number;
+	firstModelText?: number;
+	firstTtsAudioByte?: number;
+	firstSoundPlayed?: number;
+}
+
+export type VoiceClientMessage =
+	| { type: "turn.start"; turnId: number; chatId: VoiceChatId }
+	| { type: "turn.end"; turnId: number; chatId: VoiceChatId; reason: "silence" | "model" | "manual" | "cap" }
+	| { type: "turn.closed"; turnId: number; chatId: VoiceChatId }
+	| { type: "transcript.partial"; turnId: number; chatId: VoiceChatId; text: string }
+	| { type: "transcript.final"; turnId: number; chatId: VoiceChatId; text: string }
+	| { type: "reply.start"; turnId: number; chatId: VoiceChatId }
+	| { type: "reply.end"; turnId: number; chatId: VoiceChatId }
+	| { type: "reply.text-played"; turnId: number; chatId: VoiceChatId }
+	| { type: "playback.paused"; turnId: number; chatId: VoiceChatId }
+	| { type: "playback.resumed"; turnId: number; chatId: VoiceChatId }
+	| { type: "interrupt.confirm"; turnId: number; chatId: VoiceChatId }
+	| { type: "interrupt.cancel"; turnId: number; chatId: VoiceChatId }
+	| { type: "timing"; turnId: number; chatId: VoiceChatId; marks: VoiceTimingMarks }
+	| { type: "voice.stt"; turnId: number; chatId: VoiceChatId; audio: string; mime?: string } & RequestMeta
+	| { type: "voice.tts"; turnId: number; chatId: VoiceChatId; text: string } & RequestMeta;
+
+export type VoiceServerMessage =
+	| { type: "voice-text"; turnId: number; chatId: VoiceChatId; requestId?: string; text: string }
+	| { type: "voice-audio"; turnId: number; chatId: VoiceChatId; requestId?: string; audio: string; mime: string }
+	| { type: "result"; ok: false; error: string; turnId?: number; chatId?: VoiceChatId; requestId?: string }
+	| { type: "transcript.partial"; turnId: number; chatId: VoiceChatId; text: string }
+	| { type: "transcript.final"; turnId: number; chatId: VoiceChatId; text: string }
+	| { type: "reply.start"; turnId: number; chatId: VoiceChatId }
+	| { type: "reply.end"; turnId: number; chatId: VoiceChatId }
+	| { type: "turn.closed"; turnId: number; chatId: VoiceChatId };

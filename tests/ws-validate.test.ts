@@ -68,15 +68,6 @@ test("ws-validate schedule-add: timing mirrors checkTiming exactly", () => {
 	assert.equal(check({ ...base, timing: { kind: "hourly" } }), "Time must be HH:mm (00:00-23:59).", "unknown kind falls through checkTiming like the handler");
 });
 
-test("ws-validate voice: stt audio must be non-empty text, tts text must be a string", () => {
-	assert.equal(check({ type: "voice.stt", audio: 42 }), "No recording was sent.", "non-string audio refused");
-	assert.equal(check({ type: "voice.stt", audio: "" }), "No recording was sent.", "empty audio refused");
-	assert.equal(check({ type: "voice.stt", audio: "QUJD" }), null, "base64 text passes");
-	assert.equal(check({ type: "voice.tts", text: 42 }), "Nothing to read.", "non-string text refused");
-	assert.equal(check({ type: "voice.tts", text: "" }), null, "empty string is a string, as the handler sees it");
-	assert.equal(check({ type: "voice.tts", text: "hi" }), null, "real text passes");
-});
-
 test("ws-validate workspace-agents-save: text must be a string", () => {
 	assert.equal(check({ type: "workspace.agents-save", folder: "f", text: 42 }), "AGENTS.md must be text.", "non-string text refused");
 	assert.equal(check({ type: "workspace.agents-save", folder: "f" }), "AGENTS.md must be text.", "missing text refused");
