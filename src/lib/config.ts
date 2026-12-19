@@ -39,6 +39,12 @@ export interface Config {
 	audioSttModel: string;
 	audioTtsModel: string;
 	audioTtsEmotion: string;
+	// Smart Turn end-of-turn service (V0-4): TURN_SERVICE_URL is its base address, empty = off
+	// (the turn client then answers "done" at once — silence-only endpointing). TURN_FALLBACK_SILENCE_MS
+	// is how long T1 waits in silence before closing a turn anyway when the service says "not done"
+	// or is unavailable; default 3000 (the 3 s total-quiet cap in the T1 card).
+	turnServiceUrl: string;
+	turnFallbackSilenceMs: number;
 }
 
 // One whitespace-free token, else the fallback (a version/SHA with spaces is a misconfiguration, not data).
@@ -141,6 +147,15 @@ export function proxyClientKey(input: {
 	return input.peer ?? "unknown";
 }
 
+// TURN_FALLBACK_SILENCE_MS: a non-negative whole number of milliseconds, else the 3000 default
+// (a typo must not make turns hang or close instantly; 0 is allowed and means close at once).
+function turnFallbackSilenceMs(value: string | undefined): number {
+	const text = (value ?? "").trim();
+	if (text === "") return 3000;
+	const n = Number(text);
+	return Number.isInteger(n) && n >= 0 ? n : 3000;
+}
+
 export function loadConfig(env = process.env): Config {
 	return {
 		version: versionToken(env.PDW_VERSION, "dev"),
@@ -165,6 +180,8 @@ export function loadConfig(env = process.env): Config {
 		audioSttModel: env.AUDIO_STT_MODEL ?? "citrinet-asr",
 		audioTtsModel: env.AUDIO_TTS_MODEL ?? "chatterbox-turbo",
 		audioTtsEmotion: (env.AUDIO_TTS_EMOTION ?? "").trim(),
+		turnServiceUrl: (env.TURN_SERVICE_URL ?? "").trim(),
+		turnFallbackSilenceMs: turnFallbackSilenceMs(env.TURN_FALLBACK_SILENCE_MS),
 	};
 }
 
