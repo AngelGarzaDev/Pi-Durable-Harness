@@ -27,6 +27,7 @@ import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "../extensions/billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "../extensions/billion-context/extension.js";
 import { DelegateSettings } from "../extensions/delegate/settings.js";
+import { ExplicitStopSettings } from "../chats/explicit-stop.js";
 import { delegateExtensionFromBundle, delegateOffStub } from "../extensions/delegate/extension.js";
 import { createDelegateTools, DELEGATE_CANCEL_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME } from "../extensions/delegate/tool.js";
 import { ASK_TOOL, askExtension } from "./ask.js";
@@ -67,6 +68,8 @@ export interface HarnessSettings {
 	keepGoing: KeepGoingSettings;
 	billionContext: BillionContextSettings;
 	delegates: DelegateSettings;
+	/** Bug E: explicit-stop markers, read by the delegate reporter to park reports into stopped parents. */
+	explicitStops?: ExplicitStopSettings;
 }
 
 export interface OpenHarnessOptions {
@@ -191,7 +194,8 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
 	const delegates = harnessSettings?.delegates ?? new DelegateSettings(config.dataDir);
-	const delegateBundle = createDelegateTools({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning() });
+	const explicitStops = harnessSettings?.explicitStops ?? new ExplicitStopSettings(config.dataDir);
+	const delegateBundle = createDelegateTools({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning(), isStopped: (id) => explicitStops.isStopped(id) });
 	registry.install(delegateExtensionFromBundle(delegateBundle));
 	const harness = await Harness.open(storage, {
 		models,

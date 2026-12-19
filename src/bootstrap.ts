@@ -62,6 +62,7 @@ export interface PreHarnessState {
 	keepGoing: KeepGoingSettings;
 	billionContext: BillionContextSettings;
 	delegates: DelegateSettings;
+	explicitStops: ExplicitStopSettings;
 	conversationIndex: ConversationIndex;
 	harnessSettings: HarnessSettings;
 }
@@ -182,13 +183,17 @@ export async function bootstrapPreHarness(config: Config): Promise<PreHarnessSta
 	const keepGoing = new KeepGoingSettings(config.dataDir, backend);
 	const billionContext = new BillionContextSettings(config.dataDir, backend);
 	const delegates = new DelegateSettings(config.dataDir, backend);
+	// Bug E follow-up: explicit-stop markers are constructed pre-harness (like the settings above)
+	// so the delegate reporter gate exists before harness.resume() can run reporter phases (BUG-19 TDZ)
+	// and server.ts re-aliases this same instance post-harness.
+	const explicitStops = new ExplicitStopSettings(config.dataDir, backend);
 	// Conversation index (Arch C C1): filled once at the startup-prune site below and kept
 	// current at the creation seams, so chatList() never rescans the harness. Declared BEFORE
 	// openHarness like the settings above, because the registerChildFolder closure can fire
 	// while openHarness resumes chats (TDZ otherwise). Fill replaces its contents wholesale.
 	const conversationIndex = new ConversationIndex();
-	const harnessSettings: HarnessSettings = { reviews, thinking, keepGoing, billionContext, delegates };
-	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, narrowed, reviews, thinking, keepGoing, billionContext, delegates, conversationIndex, harnessSettings };
+	const harnessSettings: HarnessSettings = { reviews, thinking, keepGoing, billionContext, delegates, explicitStops };
+	return { config, accessToken, backend, pendingFolderNotice, chatFolders, workspaceConfigs, subagentParents, narrowed, reviews, thinking, keepGoing, billionContext, delegates, explicitStops, conversationIndex, harnessSettings };
 }
 
 type OpenedHarness = Awaited<ReturnType<typeof openHarness>>;
@@ -236,8 +241,9 @@ export async function bootstrapPostHarness(pre: PreHarnessState, opened: OpenedH
 	const { config, backend, reviews, thinking, keepGoing, billionContext, delegates, narrowed } = pre;
 	const { models, secretStore, settings } = opened;
 	// Bug E: explicit-stop markers (set on Stop, gate the stranded drain, cleared after a successful
-	// admission). Server-only — the harness never reads them; backed by the shared chat-state backend.
-	const explicitStops = new ExplicitStopSettings(config.dataDir, backend);
+	// admission). Constructed pre-harness so the delegate reporter can read them from the first
+	// resumed phase; this is the same instance, backed by the shared chat-state backend.
+	const explicitStops = pre.explicitStops;
 	// Per-chat model overrides (chat-state backend kind "chatModels"). Server-only — the harness never reads them;
 	// settingsFor overlays the chat's entry on its folder>global settings before applySettings.
 	const chatModels = new ChatModelSettings(config.dataDir, backend);

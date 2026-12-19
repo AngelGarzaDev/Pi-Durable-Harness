@@ -49,6 +49,12 @@ export interface DelegateToolOptions {
 	 * saving the setting applies at once). Default: the settings default (4) via DEFAULT_MAX_SUBAGENTS.
 	 */
 	maxSubagents?: number | (() => number);
+	/**
+	 * Bug E: whether the parent chat was explicitly stopped (the Stop button). Read by the
+	 * reporter at report time; a stopped parent parks the report instead of admitting its steer.
+	 * A getter that throws is fail-open (the report is admitted) so a broken store cannot strand it.
+	 */
+	isStopped?: (parentId: string | number) => boolean;
 }
 
 /**
@@ -245,6 +251,36 @@ export async function requestDelegateCancel(apiLike: DelegateApiLike, context: C
 	return { outcome: "cancelling", runId: input.runId, agent: input.agent };
 }
 
+/**
+ * True while a background delegate's reporter is parked (sleeping) in its report phase for
+ * `apiLike`'s conversation — the idle-arrival hold behind an explicit Stop (bug E follow-up):
+ * the report has no queued inbox item yet, so deliver-now and the view's held card both key
+ * off this scan. Fail-open false: any scan error reads as not parked (the reporter's own
+ * ≤1s poll still releases it once the marker clears).
+ */
+export async function hasParkedReporter(apiLike: DelegateApiLike, context: Context): Promise<boolean> {
+	try {
+		return await apiLike.commit(async (tx) => {
+			let cursor: Cursor | undefined;
+			let scanned = 0;
+			while (scanned < 10_000) {
+				const page = await tx.scanTasks({ kind: DELEGATE_REPORTER_TASK, conversationId: apiLike.conversationId, order: "descending" }, 100, cursor);
+				const hit = page.items.some((record) => {
+					const state = record.state as { status?: unknown; checkpoint?: { phase?: unknown } };
+					return state.status === "sleeping" && state.checkpoint?.phase === "report";
+				});
+				if (hit) return true;
+				scanned += page.items.length;
+				if (!page.next || page.items.length === 0) break;
+				cursor = page.next;
+			}
+			return false;
+		}, context);
+	} catch {
+		return false;
+	}
+}
+
 async function findAnchor(api: DelegateApiLike, context: Context, runId: string | undefined, childRef: string | undefined): Promise<TaskRecord<JsonValue, JsonValue, JsonValue> | undefined> {
 	const matches = (record: TaskRecord<JsonValue, JsonValue, JsonValue>) => {
 		const input = record.input as unknown as DelegateAnchorInput;
@@ -316,8 +352,25 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 		initial: () => ({ phase: "report" }),
 		phases: {
 			report: async (task, runtime, context) => {
+				// Bug E follow-up: never admit into an explicitly stopped parent (Stop). The marker is
+				// re-read inside the commit callback too, so a Stop landing between this check and the
+				// commit still parks instead of admitting; the sleep-park wakes on the next poll, where
+				// Deliver now (or the getter clearing) lets the same report through exactly once.
+				const stoppedHere = (): boolean => {
+					try {
+						return options.isStopped?.(runtime.conversationId) ?? false;
+					} catch {
+						return false;
+					}
+				};
+				const park = () => ({ status: "sleeping" as const, until: Date.now() + DELEGATE_WAIT_POLL_MS, checkpoint: { phase: "report" as const } });
+				if (stoppedHere()) {
+					await runtime.commit(() => park(), context);
+					return;
+				}
 				const handle = (await runtime.conversation(runtime.conversationId, context))!;
 				await runtime.commit(async (tx) => {
+					if (stoppedHere()) return park();
 					await handle.admit(tx, { type: "input", content: delegateReportText(task.input), whenBusy: "steer", onAbort: "keep", requestId: `delegate-report:${task.input.runId}` });
 					return { status: "terminal" as const, outcome: { status: "completed" as const, result: { reported: true } } };
 				}, context);
