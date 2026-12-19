@@ -18,6 +18,7 @@ test("every sandboxed command runs in its own network namespace", () => {
 	assert.ok(argv.includes("--unshare-net"));
 	assert.equal(argv.includes("--ro-bind"), false, "no proxy binds without internet");
 	assert.equal(argv.some((a) => a.startsWith("HTTPS_PROXY")), false);
+	assert.equal(argv.some((a) => a.startsWith("NODE_USE_ENV_PROXY")), false, "no NODE_USE_ENV_PROXY without internet");
 });
 
 test("internet off: no socket and no proxy variables; internet on: the socket dir and the proxy variables only", () => {
@@ -28,6 +29,9 @@ test("internet off: no socket and no proxy variables; internet on: the socket di
 	const i = on.indexOf(EGRESS.socketDir);
 	assert.ok(i > 0 && on[i - 1] === "--ro-bind" && on[i + 1] === EGRESS_SANDBOX_DIR, "socket dir bound read-only at the sandbox path");
 	assert.ok(on.includes("HTTPS_PROXY") && on.includes("http://127.0.0.1:3128"), "proxy variables set");
+	const ni = on.indexOf("NODE_USE_ENV_PROXY");
+	assert.ok(ni > 0 && on[ni - 1] === "--setenv" && on[ni + 1] === "1", "NODE_USE_ENV_PROXY=1 set so sandboxed Node fetch honours the proxy vars");
+	assert.equal(off.includes("NODE_USE_ENV_PROXY"), false, "a scope without internet gets no NODE_USE_ENV_PROXY");
 	assert.ok(on.includes("--unshare-net"), "still no network: only the proxy socket is reachable");
 });
 
