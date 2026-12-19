@@ -2,10 +2,11 @@
 // Each server becomes one pi-durable extension named mcp:<server>, with tools named mcp__<server>__<tool>.
 // Exposure: "direct" (default) offers the tools to the model; "hidden" keeps them callable by programs only;
 // "deferred" offers them only after the model loads them with tool_search (see src/agent/harness.ts).
+import { randomUUID } from "node:crypto";
 import { McpClient, StdioTransport, StreamableHttpTransport, toLlmContent, type McpServerConfig, type Tool } from "@earendil-works/pi-mcp";
 import { defineExtension, defineTool, type Registry } from "@earendil-works/pi-durable";
 import { unsafe } from "@earendil-works/pi-schema";
-import { readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
+import { checkServer, readMcpConfig, addServer, removeServer, type McpEntry } from "./mcp-config.js";
 import type { SshExecOptions, SshExecResult } from "../secrets/ssh-exec.js";
 import { RunnerClient } from "../lib/runner-client.js";
 
@@ -145,6 +146,52 @@ export class McpManager {
 		else await this.startCoalesced(name, () => this.startOne(l.entry));
 		this.onChange?.();
 		return undefined;
+	}
+
+	// Ephemeral connection test for the Settings form (PLAN MK2): validates the raw config the way add()
+	// does, connects, lists tools, then disconnects. Persists nothing, installs nothing, touches no
+	// live entry, and never throws for connect failures. Stdio runs under a throwaway runner name and
+	// is stopped in a finally; http uses a throwaway client, closed in a finally (a leaked client
+	// leaks its GET stream). The whole test runs against a 25 s deadline (reviewer F1): per-request
+	// timeouts alone let sequential connect+listTools steps overrun the browser wsRequester's 30 s
+	// timeout (false-negative for slow-but-valid servers) and leave paths with no library timer
+	// (e.g. the notifications/initialized POST inside connect) unbounded.
+	async testConnection(name: string, raw: Record<string, unknown>): Promise<{ ok: true; tools: string[] } | { ok: false; error: string }> {
+		const checked = checkServer(name, raw);
+		if ("error" in checked) return { ok: false, error: checked.error };
+		const entry = checked.entry;
+		const withDeadline = async <T>(work: Promise<T>): Promise<T> => {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			try {
+				return await Promise.race([work, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("Connection test timed out after 25s.")), 25_000); })]);
+			} finally { if (timer) clearTimeout(timer); }
+		};
+		try {
+			if ("command" in entry.config) {
+				let ephemeral = `__mcp_test_${randomUUID().slice(0, 12)}`;
+				while (this.live.has(ephemeral) || this.builtin.has(ephemeral)) ephemeral = `__mcp_test_${randomUUID().slice(0, 12)}`;
+				const testEntry = { name: ephemeral, config: { ...entry.config, timeoutMs: 20_000 } } as McpEntry;
+				try {
+					const tools = await withDeadline(this.runnerStart(testEntry));
+					return { ok: true, tools: tools.map((t) => t.name) };
+				} finally {
+					await this.runner("stop", { name: ephemeral }, 5_000).catch(() => {});
+				}
+			}
+			const config = entry.config as McpServerConfig & { url: string; headers?: Record<string, string> };
+			const transport = new StreamableHttpTransport({ url: config.url, headers: config.headers });
+			const client = new McpClient({ name: "pi-durable-web", version: "1.0.0", requestTimeoutMs: Math.min(config.timeout ?? 60, 20) * 1000 });
+			try {
+				const tools = await withDeadline((async () => { await client.connect(transport); return client.listTools(); })());
+				return { ok: true, tools: tools.map((t) => t.name) };
+			} finally {
+				// Guarded close: after a deadline rejection the transport may be wedged (e.g. a
+				// never-answered notification POST); never let close() hang the reply.
+				await Promise.race([client.close().catch(() => {}), new Promise<void>((r) => setTimeout(r, 3_000))]);
+			}
+		} catch (error) {
+			return { ok: false, error: error instanceof Error ? error.message : String(error) };
+		}
 	}
 
 	async stopAll(): Promise<void> {

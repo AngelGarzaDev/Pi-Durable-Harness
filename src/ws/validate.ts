@@ -53,6 +53,7 @@ export function validateClientMessage(msg: ClientMessage): string | null {
 			return typeof msg.text !== "string" ? "AGENTS.md must be text." : null;
 		case "mcp.add":
 		case "mcp.update":
+		case "mcp.test":
 			return typeof msg.config !== "object" || msg.config === null || Array.isArray(msg.config) ? "config must be an object" : null;
 		default:
 			return null;
