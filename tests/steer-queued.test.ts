@@ -760,7 +760,7 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	const submitStart = handlers.indexOf("handleSubmit");
 	const submitEnd = handlers.indexOf("handleQueuedDelete", submitStart);
 	const submitSegment = handlers.slice(submitStart, submitEnd);
-	const userSubmitAt = submitSegment.indexOf('socket.active.submit({ type: "input", content: msg.content, whenBusy }');
+	const userSubmitAt = submitSegment.indexOf('socket.active.submit({ type: "input", content, whenBusy }');
 	const userClearAt = submitSegment.indexOf("ctx.explicitStops.clear(socket.active.id)", userSubmitAt);
 	assert.ok(userSubmitAt >= 0, "the user submit call is present");
 	assert.ok(userClearAt > userSubmitAt, "the user-submit clear is after the successful submit");
