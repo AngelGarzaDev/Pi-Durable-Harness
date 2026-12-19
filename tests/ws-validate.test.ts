@@ -83,12 +83,14 @@ test("ws-validate workspace-agents-save: text must be a string", () => {
 	assert.equal(check({ type: "workspace.agents-save", folder: "f", text: "# hi" }), null, "real text passes");
 });
 
-test("ws-validate mcp-add/mcp-update: config must be a plain object", () => {
+test("ws-validate mcp-add/mcp-update/mcp-test: config must be a plain object", () => {
 	for (const config of [[], null, "x", 5]) {
 		assert.equal(check({ type: "mcp.add", name: "s", config }), "config must be an object", `mcp-add config ${JSON.stringify(config)} refused`);
 		assert.equal(check({ type: "mcp.update", name: "s", config }), "config must be an object", `mcp-update config ${JSON.stringify(config)} refused`);
+		assert.equal(check({ type: "mcp.test", name: "s", config }), "config must be an object", `mcp-test config ${JSON.stringify(config)} refused`);
 	}
 	assert.equal(check({ type: "mcp.add", name: "s", config: {} }), null, "object config passes");
+	assert.equal(check({ type: "mcp.test", name: "s", config: {} }), null, "object config passes for mcp.test (PLAN MK2)");
 });
 
 test("ws-validate coercions: shapes handlers coerce or answer themselves all pass", () => {

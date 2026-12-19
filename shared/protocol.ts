@@ -94,6 +94,7 @@ export type ClientMessage =
 	| { type: "mcp.update"; name: string; config: Record<string, unknown> } & RequestMeta
 	| { type: "mcp.remove"; name: string } & RequestMeta
 	| { type: "mcp.reconnect"; name: string } & RequestMeta
+	| { type: "mcp.test"; name: string; config: Record<string, unknown> } & RequestMeta
 	// Remote machines (portal-mcp-server). Keygen, add and remove need the app token again, like secrets.
 	| { type: "portal.status" } & RequestMeta
 	| { type: "portal.keygen"; replace?: boolean } & RequestMeta
@@ -184,6 +185,7 @@ export type ServerMessage =
 	| { type: "portal-scan"; scanId: string; host: string; port: number; keyType: string; fingerprint: string }
 	| { type: "portal-test"; name: string; ok: boolean; output: string }
 	| { type: "mcp"; servers: unknown; configs: Record<string, unknown>; configErrors: string[] }
+	| { type: "mcp-test"; name: string; ok: boolean; tools?: string[]; error?: string }
 	| { type: "voice"; available: boolean; ttsAvailable: boolean; sttAvailable: boolean; maxSpeechChars: number }
 	| { type: "voice-text"; text: string }
 	| { type: "voice-audio"; audio: string; mime: string };

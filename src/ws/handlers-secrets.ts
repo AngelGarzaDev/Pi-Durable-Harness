@@ -218,3 +218,17 @@ export const handleMcpUpdate: WsHandler<"mcp.update"> = (ctx, socket, msg) => ha
 export const handleMcpRemove: WsHandler<"mcp.remove"> = (ctx, socket, msg) => handleMcpChange(ctx, socket, msg);
 
 export const handleMcpReconnect: WsHandler<"mcp.reconnect"> = (ctx, socket, msg) => handleMcpChange(ctx, socket, msg);
+
+// Settings "Test connection" (PLAN MK2): reauth-gated like add, ephemeral on the manager side.
+// Exactly one custom mcp-test reply on every path (never mcpReply, which would wipe the form
+// status the button is about to render); requestId stamping is the router's job.
+export const handleMcpTest: WsHandler<"mcp.test"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) return socket.send(socket.refusal("test an MCP server connection"));
+	const name = typeof msg.name === "string" ? msg.name : "";
+	if (typeof msg.config !== "object" || msg.config === null || Array.isArray(msg.config)) {
+		socket.send({ type: "mcp-test", name, ok: false, error: "config must be an object" });
+		return;
+	}
+	const result = await ctx.mcp.testConnection(name, msg.config);
+	socket.send(result.ok ? { type: "mcp-test", name, ok: true, tools: result.tools } : { type: "mcp-test", name, ok: false, error: result.error });
+};
