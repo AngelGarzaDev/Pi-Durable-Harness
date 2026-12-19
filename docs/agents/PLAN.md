@@ -80,7 +80,7 @@ Resolved 2026-12-19 by agent_a at the user's request ("merge it properly"): orig
 **BC-P2 defer:** block ops retire/restore/rewrite, acp_cache report, rich acp_status ranges, decompress extras/media refs, packs/surface-config. Do-not-translate list in the NOTES audit entry (wire codecs, persist/sync/rebuild, panel/handoff, lanes, external autoFold).
 
 (Split out by WF-3 2026-12-19, agent_a, from the [x] DONE drift-audit section archived in docs/agents/archive/PLAN-2026-11-and-12.md; these defer items were never carded with Depends/Build.)
-## Bug E follow-up: reporter-side hold for idle-arrival-after-Stop [~] agent_b agent/b-bug-e-hold
+## Bug E follow-up: reporter-side hold for idle-arrival-after-Stop [x] MERGED PR #534 (merge 013be56adc419a29c13809772f3b2850021178c2, pinned head a80e6f2661537c0f6d2c9a7b6b63bb06405be589)
 
 Depends: Bug E E1/E2/E3 merged PR #385 — marker store (`src/chats/explicit-stop.ts`), gated drain/view, Deliver-now WS type (`shared/protocol.ts:30`) and button all exist. Rescued here from the WF-3 archive (docs/agents/archive/PLAN-2026-11-and-12.md:315): the idle-arrival sub-case was deferred there as needing a reporter-side hold.
 Needs: orientation researchers 2026-12-19 (recorded in NOTES "Bug E orientation researchers returned"): reporter survives Stop by design (`src/extensions/delegate/tool.ts:309-313`), admits steer `onAbort:"keep"` (`:322`); busy parent queues in pi.inbox, idle parent places+runs at once (`src/agent/steer.ts:25-31`); every existing Bug E gate only sees already-queued items (drain gate `steer.ts:97-107`/`src/server.ts:1101-1104`, held flag `server.ts:1261`, Deliver-now re-check `handlers-chat.ts:132`), so a child finishing after Stop into an idle chat starts a run with no held card.
