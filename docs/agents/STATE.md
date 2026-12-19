@@ -18,15 +18,12 @@
 - Known failures: 22 container-baseline fails locally (runner/bwrap sandbox env), none new; CI green.
 - Needs the user: nothing for V0-1. Harness friction (outside repo): two delegate briefs hit the 25-round turn limit with no answer (pin-inventory researcher; first whole-diff reviewer) — split/smaller briefs worked; details in NOTES 2026-12-19 entries. Production 8787/8790 untouched throughout; merging deploys nothing.
 
-## agent_a (2026-12-19) — PR #486 GUI-audit MERGED (merge 3c44b5f124163e681681b2ab2e71b3ab134880e9); closeout this PR
-- Current task: closeout PR for #486 (this PR) — PLAN tick corrected to the real merge, this STATE entry, NOTES merge record. Nothing pending for #486 after this merges.
-- What merged: agent/a-gui-audit merged origin/main c2bb69c (merge 19f3961): 9 public/app.js hunks resolved by transplanting GUI fixes onto main's structure (union imports minus dead wsUrl; gear/pin row buttons stay removed per main 2026-12-18, plus focusKey kept; !isUnfiled guards on Folder settings/Rename; row.draggable = !searching; direction-aware drop splice; rename dirty-guard + tryLocalSet with isUnfiledFolder; .catch(reportSaveError) on grants + MCP submit). Test edits: sidebar-ui obsolete gear assertion removed, folder-pins-ui draggable assertion now !searching. Pinned head 88b68742d6a037e688a8bf4b1c9e9316eeeac965.
-- Gates on merged tree: typecheck exit 0; targeted GUI areas 163/163 pass; full suite 2020 tests = 1962 pass / 22 fail (known container bwrap set, unchanged count) / 36 skipped; CI on pinned head: `test` success, `compose-config` success.
-- Review: independent reviewer APPROVE, no findings (first attempt turn_limit with no report; smaller retry approved). Hunk-map researcher verdict and both reviewer outcomes recorded first in NOTES.md (record-first rule).
+## agent_a (2026-12-19) — V0-3 spoken-reply rule IN PROGRESS [~] agent/a-voice-v03 (claim PR #513 merged c8bf02fb3cf4ff0826f5816de48f6b23c738200d)
+- Current task: implement V0-3 (docs/agents/cards/V0-3.md): new src/voice/spoken-rule.ts (SPOKEN_RULE + marker helpers); one instructions line in src/agent/harness.ts at composeInstructions adding SPOKEN_RULE unconditionally; `spoken?: true` on chat.submit in shared/protocol.ts (that line only) + src/ws/handlers-chat.ts (prepend [Voice] marker to saved user entry, strip before titleFrom); UI marker strip via new public/views/spoken-view.js + only the items() user-text branch in public/app.js; Spike 1 + Spike 2 answered in NOTES.md with file:line.
+- In flight: two background researchers — Spike 1 (what pi.live generation events hold while the model writes) and Spike 2 (pi-ai prompt-caching markers + per-call lower thinking level). Record each outcome FIRST in NOTES.md on return (record-first rule).
 - How to run/test: `npm run typecheck && npm test` (22 known container fails locally; CI authoritative); targeted: `node --import tsx --test tests/<file>.test.ts`.
-- Known failures: none new.
-- In flight: none.
-- Needs the user: harness friction — github_merge refused twice while CI was queued (mergeable_state unknown, then unstable), costing ~6 min polling via github_read; container direct fetch to api.github.com failed DNS EAI_AGAIN (git fetch and the github_read tool worked). No deploy: GUI code is on main only; deploying to slot 18787 or production is the user's step. Prod 8787/8790 untouched.
+- Known failures: none new. Previous task PR #486 merged (3c44b5f) + closeout #512 (13146ce); gates recorded in NOTES.
+- Needs the user: none for V0-3. No deploy; prod 8787/8790 untouched.
 - POST-MERGE INSTRUCTION (WF acceptance, still standing): every agent must rebase and re-read docs/agents/WORKFLOW.md (rule 3 claim fallback) and docs/agents/RULES.md before its next claim.
 
 ## agent_c (2026-12-19) — Folder-row plus back CLOSED (PR #503 merged, merge b7ff30d); closeout this PR
