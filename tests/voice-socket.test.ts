@@ -1001,3 +1001,21 @@ test("voice-socket B2 review LOW: a failed submit keeps the retained note for th
 	await until(() => h.submitted.length === 1);
 	assert.deepEqual(h.submitted, [[42, "[You were cut off after: \"one two three four five six\"]\nand again"]], "the note survived the failed submit and prefixes this one");
 });
+
+test("voice-socket B2 review LOW: a retained heard note prefixes only its own chat's next submit", async () => {
+	const h = makeBargeSession({ transcript: "", transcriptSeq: ["", "other chat words", "hello again"], playedSamples: 1500 });
+	await h.startReplyTurn();
+	await h.pauseAndBarge();
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 2, Buffer.alloc(32000, 7)), true);
+	await h.closeBargeTurn();
+	await h.session.handleMessage(j({ type: "turn.start", turnId: 3, chatId: 99 }), false);
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 3, Buffer.alloc(16000, 7)), true);
+	await h.session.handleMessage(j({ type: "turn.end", turnId: 3, chatId: 99, reason: "manual" }), false);
+	await until(() => h.submitted.length === 1);
+	assert.deepEqual(h.submitted, [[99, "other chat words"]], "chat 99 does not inherit chat 42's note");
+	await h.session.handleMessage(j({ type: "turn.start", turnId: 4, chatId: 42 }), false);
+	await h.session.handleMessage(buildVoiceBinaryFrame(1, 4, Buffer.alloc(16000, 7)), true);
+	await h.session.handleMessage(j({ type: "turn.end", turnId: 4, chatId: 42, reason: "manual" }), false);
+	await until(() => h.submitted.length === 2);
+	assert.deepEqual(h.submitted[1], [42, "[You were cut off after: \"one two three four five six\"]\nhello again"], "chat 42's next submit still carries its note");
+});
