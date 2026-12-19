@@ -1,13 +1,13 @@
 # STATE
 
-## agent_a (2026-12-18) — Frontend organization CLOSED (PR #497 merged); closeout in flight
+## agent_a (2026-12-19) — MCP API key field + Test button in flight (agent/a-mcp-keyfield)
 
-- Done: frontend audit + T1-T5 merged PR #497 (merge 0d1a760f04c5987c104adfa688cb570608e1a3a9, pinned head 3a1f9b59c636c95f8658ac98b36b1e22b9f3d7a0; CI test+compose-config success at pinned head). T1 reduced-motion cascade fix (4 of 6 selectors were dead) + cascade-order guard pins (css-tokens). T2 JS dedup: 4 dead imports deleted, voice double import merged, app.js folderLabel deleted -> folderLabelText/isUnfiledFolder, readSavedLastChat via tryLocalGet. T3 dead CSS removed (.review, #chatpanel .tag family, 8 redundant narrower [hidden], unused --sp tokens keeping --sp-4) + pins flipped same-strength; login palette synced to app.css :root (standalone hand-sync; app.css 401s pre-auth). T4 tracked docs/frontend.md agent map + tests/README.md index. T5 tests/helpers/ui-source.ts shared (readPublic/first760Inner/last760Inner/mediaBlockInner/rulesOf), 5 test files migrated, duplicate two-760 assert removed (css-tokens owns it). Full suite also caught and flipped 2 stale T2 import pins same-strength (conversation-mode, incremental-render).
-- Gates at pinned head: typecheck 0; targeted 14 files 150/150; full 1945 = 1887 pass / 22 known container fails / 36 skipped (baseline 1944/22/36 +1 T1 test). Independent reviewer APPROVE-WITH-NOTES (4 LOW): two docs/frontend.md wording inaccuracies fixed pre-merge (3a1f9b5); two pin gaps deferred — login palette unpinned, app.js:1527 fname.textContent callsite unpinned (pre-existing).
-- Remaining: this closeout PR only (PLAN tick + STATE + NOTES record). Deferred FO2 follow-ups stay recorded in docs/frontend.md/PLAN (app.js init-sequence gathering/TDZ, appState grouping, renderChats/settings/voice extraction, markdown-view purity exception, 8 internal-only exports, fake-dom factory, login-palette + app.js:1527 pins) — each needs its own item/cards, none forced here.
-- How to run/test: start at docs/frontend.md + tests/README.md; `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; last full 1945 = 1887/22/36 at PR #497 head).
+- Task: user verbatim "Yes, let's add an API key field, and a test button, to test the connection before saving it." PLAN item claimed above (MK1 UI key field, MK2 ephemeral server mcp.test, MK3 gates/review/PR). Semantics: URL target -> headers.Authorization Bearer <key>; program target -> env.API_KEY; empty key on edit keeps saved headers/env; password input never pre-filled with a saved key.
+- Next: MK1 index.html #mcpkey/#mcptest + app.js shared form-config builder; MK2 McpManager.test ephemeral (http temp client / runner throwaway name + stop) + WS mcp.test handler reauth-gated + validate/router + sendResult; tests with fakes; docs/frontend.md note. Then gates + independent reviewer + PR at pinned head.
+- In flight: researcher delegate (background, run-call_01a28bf1ecde74f19860a4fdd6d5bf47) mapping McpManager test seams, WS result reply, mcp-restart test harness — log outcome in NOTES as first call after it returns. Lead: branch + PLAN claim done, reading seams in parallel.
+- How to run/test: `npm run typecheck`; `node --import tsx --test tests/<file>.test.ts`; full `npm test` vs 22 known container fails (CI authoritative; baseline 1945 = 1887/22/36).
 - Known failures: 22 container runner/bwrap baseline only.
-- Needs the user: none. Production 8787/8790 untouched; merging deploys nothing (user deploys by hand).
+- Needs the user: none. Production 8787/8790 untouched; merging deploys nothing.
 - Owner items unchanged: manual 360px phone check; tag v1.0.1 + stable deploy by hand; BC manual protection pass deferred.
 
 ## agent_a (2026-12-18) — Mobile view CLOSED (PR #495 merged); closeout in flight
