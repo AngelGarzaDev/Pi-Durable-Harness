@@ -515,6 +515,32 @@ test("ws-router dispatch: a structurally invalid frame is refused by validation 
 	assert.equal(addCalls, 0, "the MCP handler never ran");
 });
 
+test("ws-router dispatch: mcp.test is reauth-gated and replies mcp-test exactly once (PLAN MK2, reviewer F5a)", async () => {
+	const sent: ServerMessage[] = [];
+	let testCalls = 0;
+	const ctx = {
+		mcp: {
+			testConnection: async () => {
+				testCalls++;
+				return { ok: true, tools: ["ping"] };
+			},
+		},
+	} as unknown as AppContext;
+	const makeSocket = (authed: boolean) => ({
+		reauthed: () => authed,
+		refusal: (what: string) => ({ type: "result", ok: false, error: `refused:${what}` }),
+		send: (payload: ServerMessage) => sent.push(payload),
+	}) as unknown as WsSession;
+	const frame = JSON.stringify({ type: "mcp.test", name: "s", config: { url: "http://127.0.0.1:9/mcp" } });
+	await dispatchWsMessage(ctx, makeSocket(false), frame);
+	assert.deepEqual(sent, [{ type: "result", ok: false, error: "refused:test an MCP server connection" }], "locked socket gets the reauth refusal");
+	assert.equal(testCalls, 0, "testConnection never ran while locked");
+	sent.length = 0;
+	await dispatchWsMessage(ctx, makeSocket(true), frame);
+	assert.deepEqual(sent, [{ type: "mcp-test", name: "s", ok: true, tools: ["ping"] }], "authed socket gets exactly one mcp-test reply");
+	assert.equal(testCalls, 1, "testConnection ran once authed");
+});
+
 test("ws-router dispatch: null, array and primitive frames answer unknown message (PR3-1 gate)", async () => {
 	const sent: ServerMessage[] = [];
 	const ctx = {} as unknown as AppContext;

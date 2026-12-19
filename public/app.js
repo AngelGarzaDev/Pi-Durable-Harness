@@ -4208,7 +4208,7 @@ function buildMcpFormConfig(requireName) {
 		formStatus(mcpMsg, requireName ? "Enter a name and a URL or program." : "Enter a URL or program to test.", "warn");
 		return null;
 	}
-	const isUrl = /^https?:\/\//.test(target);
+	const isUrl = /^https?:\/\//i.test(target);
 	// When editing, keep the other fields (headers, env, flags) and replace only the target and arguments.
 	const base = appState.mcpEditing ? { ...(appState.mcpConfigs[appState.mcpEditing] ?? {}) } : {};
 	delete base.url; delete base.command; delete base.args; delete base.internet;

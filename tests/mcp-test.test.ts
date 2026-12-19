@@ -149,9 +149,10 @@ test("testConnection http success: tools listed, Authorization header sent, runn
 test("testConnection http failure: ok:false with a non-empty error, nothing persisted", async () => {
 	const h = await setup();
 	try {
-		const r = await h.mcp.testConnection("remote", { url: "http://127.0.0.1:9/mcp", timeout: 1 });
+		const r = await h.mcp.testConnection("remote", { url: "http://127.0.0.1:9/mcp", timeout: 1, headers: { Authorization: "Bearer sekrit" } });
 		assert.equal(r.ok, false);
 		if (!r.ok) assert.ok(r.error.length > 0, "error message present");
+		assert.equal(r.error.includes("sekrit"), false, "error must not echo the typed key");
 		assertPersistedNothing(h);
 	} finally { await h.fake.close(); }
 });

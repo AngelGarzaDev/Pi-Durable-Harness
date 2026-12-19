@@ -32,6 +32,7 @@ test("typed key maps to Bearer for URLs and env.API_KEY for programs", () => {
 	assert.ok(app.includes("env.API_KEY = key"), "program targets send env.API_KEY");
 	assert.ok(app.includes('"mcp.test"'), "the test button sends mcp.test");
 	assert.ok(app.includes('"mcp.update"') && app.includes('"mcp.add"'), "save still sends mcp.add/mcp.update");
+	assert.ok(app.includes("/^https?:\\/\\//i"), "URL scheme match is case-insensitive (HTTPS:// targets take the Bearer path, reviewer F4)");
 });
 
 test("key field is cleared on edit, cancel/reset and after add; saved key never pre-filled", () => {
