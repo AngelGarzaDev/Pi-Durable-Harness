@@ -68,7 +68,8 @@ import type { ClientMessage } from "../shared/protocol.js";
 // Kept as its own line: tests/protocol.test.ts pins the ClientMessage-only import above verbatim.
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 import { dispatchWsMessage, publicError } from "./ws/router.js";
-import { attachVoiceSocket } from "./ws/voice-socket.js";
+import { attachVoiceSocket, buildVoiceBinaryFrame } from "./ws/voice-socket.js";
+import { VoiceSpeaker, conversationReplySource } from "./voice/speaker.js";
 import type { WsSession } from "./ws/session.js";
 
 const config = loadConfig();
@@ -987,7 +988,33 @@ const voiceWss = new WebSocketServer({
 	maxPayload: MAX_WS_MESSAGE,
 	verifyClient: verifyWsClient,
 });
-attachVoiceSocket(voiceWss, { getVoiceClient: () => ctx.voice, publicError, pingMs: WS_PING_MS });
+attachVoiceSocket(voiceWss, {
+	getVoiceClient: () => ctx.voice, publicError, pingMs: WS_PING_MS,
+	// S1a: stream the spoken reply live from the chat's run (see voice/speaker.ts).
+	// The saved reply entry is authoritative at the end (finalText); a chat that
+	// cannot be opened simply never starts (the client keeps its other paths).
+	startReply: async ({ turnId, chatId, signal, send, sendAudio }) => {
+		if (typeof chatId !== "number" && typeof chatId !== "string") return;
+		let conv = watchConversations.get(String(chatId));
+		conv ??= await harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined);
+		if (conv === undefined) return;
+		const speaker = new VoiceSpeaker({
+			speakStream: (text, onPcm, sig) => ctx.voice.speakStream(text, onPcm, sig),
+			sendPcm: (id, pcm) => sendAudio(buildVoiceBinaryFrame(2, id, pcm)),
+			sendText: send,
+		});
+		const source = conversationReplySource({ watch: () => conv.watch(context) }, { signal });
+		await speaker.speakTurn({
+			turnId, chatId, signal,
+			snapshots: source.snapshots,
+			finalText: async () => {
+				const page = await conv.entries({}, 10, undefined, context);
+				return latestAnswer(page.items) ?? "";
+			},
+			toolRunningSince: source.toolRunningSince,
+		});
+	},
+});
 // Both servers are noServer: route the HTTP upgrade by path ourselves (/ws existing,
 // /ws/voice new); anything else is not a WebSocket endpoint we serve.
 server.on("upgrade", (req, socket, head) => {

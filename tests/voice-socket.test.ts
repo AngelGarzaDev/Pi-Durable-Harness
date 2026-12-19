@@ -404,3 +404,49 @@ test("voice-socket: an abandoned turn is evicted on advance; its late turn.close
 	assert.match(logs[0], /^voice-timing turn=2 chat=5 /);
 	assert.match(logs[0], /speechToTranscriptMs=400/);
 });
+
+test("voice-socket S1a: reply.start starts the streamed reply once; its audio marks firstTtsAudioByte; interrupt aborts it", async () => {
+	const sent: Sent[] = [];
+	const logs: string[] = [];
+	const frames: Buffer[] = [];
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => { release = resolve; });
+	let seen: { turnId: number; chatId: unknown; signal: AbortSignal } | undefined;
+	let t = 1000;
+	const client: VoiceClientLike = { transcribe: async () => "", speak: async () => Buffer.alloc(0) };
+	const session = createVoiceSocketSession({
+		getVoiceClient: () => client,
+		send: (msg) => sent.push(msg as Sent),
+		publicError: () => "generic failure",
+		now: () => t,
+		log: (line) => logs.push(line),
+		sendAudio: (frame) => frames.push(frame),
+		startReply: async (req) => {
+			seen = { turnId: req.turnId, chatId: req.chatId, signal: req.signal };
+			req.sendAudio(buildVoiceBinaryFrame(2, req.turnId, Buffer.alloc(4)));
+			await gate;
+		},
+	});
+	await session.handleMessage(j({ type: "timing", turnId: 3, chatId: 7, marks: { firstModelText: 1000 } }), false);
+	t = 1250;
+	await session.handleMessage(j({ type: "reply.start", turnId: 3, chatId: 7 }), false);
+	assert.equal(seen?.turnId, 3);
+	assert.equal(seen?.chatId, 7);
+	assert.ok(seen !== undefined && seen.signal instanceof AbortSignal && !seen.signal.aborted, "the speaker gets a live AbortSignal");
+	assert.equal(frames.length, 1, "the first streamed frame is forwarded");
+	assert.equal(parseVoiceBinaryFrame(frames[0])?.kind, 2);
+	assert.equal(parseVoiceBinaryFrame(frames[0])?.turnId, 3);
+	await session.handleMessage(j({ type: "interrupt.confirm", turnId: 3, chatId: 7 }), false);
+	assert.equal(seen?.signal.aborted, true, "interrupt.confirm aborts the streamed reply");
+	release();
+	await session.handleMessage(j({ type: "turn.closed", turnId: 3, chatId: 7 }), false);
+	assert.equal(logs.length, 1);
+	assert.match(logs[0], /firstTextToTtsMs=250/, "streamed audio marks firstTtsAudioByte in the turn timing");
+});
+
+test("voice-socket S1a: reply.start with no speaker attached stays a silent stub", async () => {
+	const client: VoiceClientLike = { transcribe: async () => "", speak: async () => Buffer.alloc(0) };
+	const { session, sent } = makeSession(client);
+	await session.handleMessage(j({ type: "reply.start", turnId: 1, chatId: 7 }), false);
+	assert.equal(sent.length, 0);
+});

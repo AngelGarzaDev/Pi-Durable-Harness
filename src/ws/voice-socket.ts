@@ -15,12 +15,25 @@ export interface VoiceClientLike {
 	speak(text: string, signal?: AbortSignal): Promise<Buffer>;
 }
 
+export interface VoiceReplyRequest {
+	turnId: number;
+	chatId: VoiceChatId;
+	signal: AbortSignal;
+	send: (msg: VoiceServerMessage) => void;
+	sendAudio: (frame: Buffer) => void;
+}
+
 export interface VoiceSocketDeps {
 	getVoiceClient: () => VoiceClientLike;
 	send: (msg: VoiceServerMessage) => void;
 	publicError: (error: unknown) => string;
 	now?: () => number;
 	log?: (line: string) => void;
+	// S1a streaming reply speech: binary kind-2 frames out, and the speaker attached
+	// to the chat's live run. Both optional and additive: sessions without them keep
+	// the V0-2 reply.start stub behaviour exactly (the base64 voice.tts path is live).
+	sendAudio?: (frame: Buffer) => void;
+	startReply?: (request: VoiceReplyRequest) => Promise<void>;
 }
 
 export interface VoiceSocketSession {
@@ -100,6 +113,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	let activeChatSet = false;
 	let stt: Inflight | undefined;
 	let tts: Inflight | undefined;
+	let reply: Inflight | undefined;
 
 	const sendError = (error: string, ids: { turnId?: number; chatId?: VoiceChatId; requestId?: string }): void => {
 		deps.send({
@@ -116,7 +130,10 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 	const abortTts = (): void => {
 		if (tts !== undefined) { tts.controller.abort(); tts = undefined; }
 	};
-	const abortBoth = (): void => { abortStt(); abortTts(); };
+	const abortReply = (): void => {
+		if (reply !== undefined) { reply.controller.abort(); reply = undefined; }
+	};
+	const abortBoth = (): void => { abortStt(); abortTts(); abortReply(); };
 
 	// Stale/other-chat gate for JSON messages: an older turn is dropped, a newer turn
 	// supersedes (aborts in-flight speech work), and within the latest turn a message
@@ -241,9 +258,30 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 		if (!fresh(turnId, chatId, msg.type !== "turn.closed")) return; // older turn or another chat: drop
 		const ids = { turnId, chatId, ...(requestId !== undefined ? { requestId } : {}) };
 		switch (msg.type as VoiceClientMessage["type"]) {
+			case "reply.start": {
+				// S1a: the client asks for the streamed spoken reply of this turn. A socket
+				// with no speaker attached keeps the stub (bookkeeping only, above).
+				abortReply();
+				if (deps.startReply !== undefined && deps.sendAudio !== undefined) {
+					const rec: Inflight = { turnId, chatId, controller: new AbortController() };
+					reply = rec;
+					const sendAudio = (frame: Buffer): void => {
+						timing.mark(turnId, chatId, "firstTtsAudioByte", now());
+						deps.sendAudio?.(frame);
+					};
+					void deps.startReply({ turnId, chatId, signal: rec.controller.signal, send: deps.send, sendAudio })
+						.catch((error: unknown) => {
+							if (reply === rec && !rec.controller.signal.aborted && !isAbortError(error)) {
+								reply = undefined;
+								sendError(error instanceof VoiceError ? error.message : deps.publicError(error), { turnId, chatId });
+							}
+						})
+						.then(() => { if (reply === rec) reply = undefined; });
+				}
+				return;
+			}
 			case "turn.start":
 			case "transcript.partial":
-			case "reply.start":
 			case "reply.end":
 			case "playback.paused":
 			case "playback.resumed":
@@ -296,6 +334,10 @@ export function attachVoiceSocket(wss: WebSocketServer, deps: Omit<VoiceSocketDe
 			publicError: deps.publicError,
 			now: deps.now,
 			log: deps.log,
+			startReply: deps.startReply,
+			sendAudio: deps.sendAudio !== undefined
+				? (frame) => { if (socket.readyState === socket.OPEN) socket.send(frame); }
+				: undefined,
 			send: (msg) => {
 				if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
 			},
