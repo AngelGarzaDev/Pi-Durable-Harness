@@ -116,8 +116,13 @@ export class PlayerCore {
   }
 }
 
-if (typeof registerProcessor === "function") {
-  class PdwPlayerProcessor extends AudioWorkletProcessor {
+// The worklet globals (AudioWorkletProcessor/registerProcessor) are not in
+// the DOM lib the public tsconfig checks against, so reach them through
+// globalThis (any), like capture.js reaches the vendored VAD globals.
+const PdwAudioWorkletProcessor = /** @type {any} */ (globalThis).AudioWorkletProcessor;
+const pdwRegisterProcessor = /** @type {any} */ (globalThis).registerProcessor;
+if (typeof pdwRegisterProcessor === "function" && typeof PdwAudioWorkletProcessor === "function") {
+  class PdwPlayerProcessor extends PdwAudioWorkletProcessor {
     constructor() {
       super();
       this.core = new PlayerCore();
@@ -131,7 +136,7 @@ if (typeof registerProcessor === "function") {
       return true;
     }
   }
-  registerProcessor("pdw-player", PdwPlayerProcessor);
+  pdwRegisterProcessor("pdw-player", PdwPlayerProcessor);
 }
 
 export async function createWorkletSink(deps = {}) {
