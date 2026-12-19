@@ -4,8 +4,9 @@
 import { join } from "node:path";
 import { readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
 import { PROVIDER_SECRET_NAMES, SECRET_NAME_RE } from "../secrets/secret-store.js";
-import { GITHUB_TOKEN_SECRET } from "./git-push.js";
+import { GITHUB_TOKEN_SECRET, noTokenMessage } from "./git-push.js";
 import { parseGithubRepo } from "./github-read.js";
+import { noGrantMessage } from "../secrets/secret-grants.js";
 
 export type GithubRepos = Record<string, string>;
 
@@ -139,4 +140,31 @@ export function resolveGithubTarget(input: { requestedRepo?: string; remoteUrl: 
 	const secretName = input.repos[repo.key];
 	if (secretName) return { ok: true, repo, remoteUrl, secretName, explicit: false };
 	return { ok: true, repo, remoteUrl, secretName: GITHUB_TOKEN_SECRET, explicit: false };
+}
+
+export type GithubAccess = { ok: true; target: Extract<GithubTarget, { ok: true }>; token: string } | { ok: false; error: string };
+
+// One gate for every GitHub tool call: resolve the repo + its paired secret, require the folder's grant for
+// THAT secret, then read the token. Fails closed at each step and never names a token's value.
+// Legacy order preserved for the no-repo path: when the default remote is unusable and the folder has no
+// legacy grant, the grant message wins over the remote message, exactly as before pairings existed.
+export function resolveGithubAccess(input: {
+	requestedRepo?: unknown;
+	remoteUrl: string;
+	repos: GithubRepos;
+	granted: (secretName: string) => boolean;
+	readSecret: (name: string) => string | undefined;
+}): GithubAccess {
+	if (input.requestedRepo !== undefined && typeof input.requestedRepo !== "string") {
+		return { ok: false, error: `Repo "${String(input.requestedRepo)}" is not an owner/repo name or a https://github.com/owner/repo address.` };
+	}
+	const target = resolveGithubTarget({ requestedRepo: input.requestedRepo as string | undefined, remoteUrl: input.remoteUrl, repos: input.repos });
+	if (!target.ok) {
+		if (input.requestedRepo === undefined && !input.granted(GITHUB_TOKEN_SECRET)) return { ok: false, error: noGrantMessage(GITHUB_TOKEN_SECRET) };
+		return { ok: false, error: target.error };
+	}
+	if (!input.granted(target.secretName)) return { ok: false, error: noGrantMessage(target.secretName) };
+	const token = input.readSecret(target.secretName);
+	if (!token) return { ok: false, error: noTokenMessage(target.secretName) };
+	return { ok: true, target, token };
 }
