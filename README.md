@@ -119,6 +119,8 @@ Browser-saved global settings in `DATA_DIR/settings.json` win over `ANTHROPIC_MO
 | `AUDIO_TTS_URL` / `AUDIO_STT_URL` | empty | Text-to-speech / speech-to-text server defaults (until saved in Settings); else the legacy `AUDIO_URL` default applies to that service too. |
 | `AUDIO_URL` / `AUDIO_STT_MODEL` / `AUDIO_TTS_MODEL` | empty / `citrinet-asr` / `chatterbox-turbo` | Legacy voice server default for both services, and model names. Saved app settings win over these env defaults. |
 | `AUDIO_TTS_EMOTION` | empty | Default chatterbox-turbo emotion tag (a bare name such as `happy`; empty = no tag), until a Voice style is saved in Settings. |
+| `TURN_SERVICE_URL` | empty | Smart Turn end-of-turn service base address (Compose: `http://turn:8000`); empty = off, and the turn client answers "done" at once (silence-only endpointing). See `services/turn/README.md`. |
+| `TURN_FALLBACK_SILENCE_MS` | `3000` | Milliseconds of quiet after which a turn closes anyway when the Smart Turn service says "not done" or is unavailable. |
 | `SECURE_COOKIES` / `TRUST_PROXY` | off | Set `1` behind HTTPS / a proxy you control that sets `X-Forwarded-For` (the `https` profile needs both — see below). |
 | `TRUSTED_PROXY_CIDRS` | empty | CIDRs whose `X-Forwarded-For` the app trusts for per-client rate limits. With the `https` profile this must list Caddy's edge-network IP; empty means forwarded headers are ignored and everyone shares one bucket. |
 | `HOST_UID` / `HOST_GID` | `1000` | IDs the containers build and run as; `setup-secrets.sh` writes your real IDs into `.env`. |
