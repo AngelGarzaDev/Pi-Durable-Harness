@@ -35,7 +35,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [x] V0-4 Smart Turn end-of-turn service + client — Depends: nothing (runs beside V0-1/V0-3) — MERGED PR #520 (merge b652c08f45e43083f69d83e7314742d0cb2a7e2b, pinned head 7194ca1b7bcf272106f445a1fb2956740015411f); full card text in cards/V0-4.md
 
-- [ ] L1 hands-free listening in the browser — Depends: V0-1, V0-2 — cards/L1.md
+- [~] agent_c agent/c-voice-l1 L1 hands-free listening in the browser — Depends: V0-1, V0-2 — cards/L1.md
 
 - [ ] T1 server end-of-turn and early transcripts — Depends: V0-2, V0-4 — cards/T1.md
 
