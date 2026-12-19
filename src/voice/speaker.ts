@@ -101,17 +101,23 @@ export class VoiceSpeaker {
 	}
 
 	async speakTurn(input: SpeakTurnInput): Promise<SpeakTurnResult> {
+		if (input.signal?.aborted) {
+			this.#timeline = [];
+			return { timeline: [], samples: 0, aborted: true };
+		}
 		const now = this.deps.now ?? Date.now;
 		const controller = new AbortController();
 		const signal = controller.signal;
 		let failure: unknown;
+		let externalAborted = false;
 		const fail = (e: unknown): void => {
 			if (failure === undefined) failure = e;
 			controller.abort();
 		};
 		const linkAbort = (): void => {
-			if (input.signal?.aborted) controller.abort();
-			else input.signal?.addEventListener("abort", () => controller.abort(), { once: true });
+			const onAbort = (): void => { externalAborted = true; controller.abort(); };
+			if (input.signal?.aborted) onAbort();
+			else input.signal?.addEventListener("abort", onAbort, { once: true });
 		};
 		linkAbort();
 
@@ -147,22 +153,24 @@ export class VoiceSpeaker {
 		const statusTimer = setInterval(maybeStatus, STATUS_POLL_MS);
 
 		const producer = async (): Promise<void> => {
+			let it: AsyncIterator<string> | undefined;
 			try {
-				const it = input.snapshots[Symbol.asyncIterator]();
+				it = input.snapshots[Symbol.asyncIterator]();
+				const iter = it;
 				const abortPromise = new Promise<"aborted">((res) => {
 					if (signal.aborted) res("aborted");
 					else signal.addEventListener("abort", () => res("aborted"), { once: true });
 				});
 				for (;;) {
 					if (signal.aborted) {
-						void it.return?.().catch(() => {});
+						void iter.return?.().catch(() => {});
 						break;
 					}
-					const nextP = it.next();
+					const nextP = iter.next();
 					nextP.catch(() => {});
 					const raced = await Promise.race([nextP.then((n) => ({ n })), abortPromise.then(() => ({ aborted: true as const }))]);
 					if ("aborted" in raced) {
-						void it.return?.().catch(() => {});
+						void iter.return?.().catch(() => {});
 						break;
 					}
 					if (raced.n.done) break;
@@ -174,9 +182,12 @@ export class VoiceSpeaker {
 					for (const phrase of cutter.finish(final !== "" ? final : undefined)) phraseQueue.push({ text: phrase });
 				}
 			} catch (e) {
-				if (!signal.aborted) fail(e);
+				if (!externalAborted) fail(e);
 			} finally {
 				phraseQueue.close();
+				// Every producer exit returns the iterator: the watch source stops its
+				// handle here on natural completion too, not only on abort.
+				void it?.return?.().catch(() => {});
 			}
 		};
 
@@ -206,7 +217,7 @@ export class VoiceSpeaker {
 					readyQueue.push({ text: job.text, pcm });
 				}
 			} catch (e) {
-				if (!signal.aborted) fail(e);
+				if (!externalAborted) fail(e);
 			} finally {
 				readyQueue.close();
 			}
@@ -218,16 +229,18 @@ export class VoiceSpeaker {
 					const ready = await readyQueue.pop();
 					if (ready === undefined) break;
 					const startSample = samplesSent;
+					let sentBytes = 0;
 					for (let off = 0; off < ready.pcm.length; off += FRAME_BYTES) {
 						if (signal.aborted) break;
 						this.deps.sendPcm(input.turnId, ready.pcm.subarray(off, off + FRAME_BYTES));
+						sentBytes += Math.min(FRAME_BYTES, ready.pcm.length - off);
 					}
-					samplesSent += Math.floor(ready.pcm.length / 2);
-					timeline.push({ text: ready.text, startSample, endSample: samplesSent });
+					samplesSent += Math.floor(sentBytes / 2);
+					if (sentBytes > 0) timeline.push({ text: ready.text, startSample, endSample: samplesSent });
 					if (signal.aborted) break;
 				}
 			} catch (e) {
-				if (!signal.aborted) fail(e);
+				if (!externalAborted) fail(e);
 			}
 		};
 
@@ -237,8 +250,8 @@ export class VoiceSpeaker {
 		} finally {
 			clearInterval(statusTimer);
 		}
-		if (failure !== undefined && !signal.aborted) throw failure;
-		const aborted = signal.aborted;
+		if (failure !== undefined && !externalAborted) throw failure;
+		const aborted = externalAborted || signal.aborted;
 		if (!aborted) this.deps.sendText?.({ type: "reply.end", turnId: input.turnId, chatId: input.chatId });
 		return { timeline, samples: samplesSent, aborted };
 	}
@@ -250,7 +263,7 @@ export class VoiceSpeaker {
 export interface ReplyWatchHandle {
 	value?: unknown;
 	start(cb: (call: { kind: string; value?: unknown }) => void): void;
-	stop(): Promise<void> | void;
+	stop(): Promise<unknown> | void;
 }
 export interface ReplyWatchConv {
 	watch(): Promise<ReplyWatchHandle>;
@@ -261,9 +274,22 @@ export interface ReplySource {
 	toolRunningSince: () => number | null;
 }
 
-function snapshotText(value: unknown): string {
-	if (typeof value !== "object" || value === null) return "";
-	const gen = (value as { generation?: unknown }).generation;
+// A conversation watch yields a ConversationView {entries, docs, before}; the live
+// state (run/generation/tools) is the "pi.live" document inside docs. A bare
+// document-style handle (watchDoc) carries the live state directly.
+function liveOf(value: unknown): Record<string, unknown> | undefined {
+	if (typeof value !== "object" || value === null) return undefined;
+	const docs = (value as { docs?: unknown }).docs;
+	if (typeof docs === "object" && docs !== null) {
+		const live = (docs as Record<string, unknown>)["pi.live"];
+		if (typeof live === "object" && live !== null) return live as Record<string, unknown>;
+	}
+	return value as Record<string, unknown>;
+}
+
+function snapshotText(live: Record<string, unknown> | undefined): string {
+	if (live === undefined) return "";
+	const gen = live.generation;
 	if (typeof gen !== "object" || gen === null) return "";
 	const msg = (gen as { message?: unknown }).message;
 	if (typeof msg !== "object" || msg === null) return "";
@@ -279,15 +305,22 @@ function snapshotText(value: unknown): string {
 	return text;
 }
 
-function hasGeneration(value: unknown): boolean {
-	if (typeof value !== "object" || value === null) return false;
-	const gen = (value as { generation?: unknown }).generation;
+function hasGeneration(live: Record<string, unknown> | undefined): boolean {
+	if (live === undefined) return false;
+	const gen = live.generation;
 	return typeof gen === "object" && gen !== null;
 }
 
+function hasRun(live: Record<string, unknown> | undefined): boolean {
+	if (live === undefined) return false;
+	const run = live.run;
+	return typeof run === "object" && run !== null;
+}
+
 // Builds the snapshot source for one spoken turn from a conversation watch: yields
-// whole generation texts as they commit, ends when the generation disappears (the
-// terminal message is committed separately), and tracks tool slots for status lines.
+// whole generation texts as they commit, ends when the run disappears (pi.live.run
+// is present exactly while a run is busy; the generation alone can vanish mid-run
+// across tool phases), and tracks tool slots for status lines.
 export function conversationReplySource(
 	conv: ReplyWatchConv,
 	opts: { signal?: AbortSignal; now?: () => number },
@@ -297,8 +330,8 @@ export function conversationReplySource(
 	let handle: ReplyWatchHandle | undefined;
 	let cleaned = false;
 
-	const noteTools = (value: unknown): void => {
-		const tools = typeof value === "object" && value !== null ? (value as { tools?: unknown }).tools : undefined;
+	const noteTools = (live: Record<string, unknown> | undefined): void => {
+		const tools = live?.tools;
 		const running = new Set<string>();
 		if (Array.isArray(tools)) {
 			for (const slot of tools) {
@@ -326,6 +359,18 @@ export function conversationReplySource(
 			let waiter: ((r: IteratorResult<string>) => void) | undefined;
 			let ended = false;
 			let seenGeneration = false;
+			let seenRun = false;
+			const cleanup = async (): Promise<void> => {
+				// No handle yet (watch() still pending): leave cleaned=false so the
+				// init path stops the handle when it lands on an ended iterator.
+				if (cleaned || handle === undefined) return;
+				cleaned = true;
+				try {
+					await handle.stop();
+				} catch {
+					// A failed watch stop must not mask the turn outcome.
+				}
+			};
 			const finish = (): void => {
 				if (ended) return;
 				ended = true;
@@ -334,6 +379,7 @@ export function conversationReplySource(
 					waiter = undefined;
 					w({ done: true, value: undefined });
 				}
+				void cleanup();
 			};
 			const deliver = (text: string): void => {
 				if (waiter) {
@@ -344,27 +390,20 @@ export function conversationReplySource(
 			};
 			const onValue = (value: unknown): void => {
 				if (ended) return;
-				noteTools(value);
-				if (hasGeneration(value)) {
+				const live = liveOf(value);
+				noteTools(live);
+				const gen = hasGeneration(live);
+				if (gen) {
 					seenGeneration = true;
-					const text = snapshotText(value);
+					const text = snapshotText(live);
 					if (text !== "") deliver(text);
-				} else if (seenGeneration) {
-					finish();
 				}
-			};
-			const cleanup = async (): Promise<void> => {
-				if (cleaned) return;
-				cleaned = true;
-				try {
-					await handle?.stop();
-				} catch {
-					// A failed watch stop must not mask the turn outcome.
-				}
+				if (hasRun(live)) seenRun = true;
+				else if (seenRun) finish();
+				else if (seenGeneration && !gen) finish();
 			};
 			const onAbort = (): void => {
 				finish();
-				void cleanup();
 			};
 			if (opts.signal?.aborted) {
 				// Still create (and immediately stop) nothing: just end.

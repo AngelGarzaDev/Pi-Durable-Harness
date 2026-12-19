@@ -998,12 +998,22 @@ attachVoiceSocket(voiceWss, {
 		let conv = watchConversations.get(String(chatId));
 		conv ??= await harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined);
 		if (conv === undefined) return;
+		if (signal.aborted) return;
 		const speaker = new VoiceSpeaker({
 			speakStream: (text, onPcm, sig) => ctx.voice.speakStream(text, onPcm, sig),
 			sendPcm: (id, pcm) => sendAudio(buildVoiceBinaryFrame(2, id, pcm)),
 			sendText: send,
 		});
-		const source = conversationReplySource({ watch: () => conv.watch(context) }, { signal });
+		const source = conversationReplySource({
+			watch: async () => {
+				const h = await conv.watch(context);
+				return {
+					value: h.value,
+					start: (cb) => { h.start(async (call) => { cb(call.kind === "value" ? { kind: "value", value: call.value } : { kind: call.kind }); }); },
+					stop: () => h.stop(),
+				};
+			},
+		}, { signal });
 		await speaker.speakTurn({
 			turnId, chatId, signal,
 			snapshots: source.snapshots,

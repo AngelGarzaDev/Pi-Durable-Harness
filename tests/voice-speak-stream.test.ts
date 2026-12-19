@@ -128,3 +128,30 @@ test("parseWavPcm: odd trailing data byte dropped; non-WAV rejected", () => {
 	const stereo = wav(pcmBytes(4), { channels: 2 });
 	assert.throws(() => parseWavPcm(stereo), /unexpected format/);
 });
+
+test("speakStream: abort mid-body cancels the reader and rejects AbortError promptly", async () => {
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) { controller.enqueue(pcmBytes(100)); },
+	});
+	const { client } = clientWith(async () => new Response(stream, { headers: { "content-type": "audio/L16" } }));
+	const ac = new AbortController();
+	let first = true;
+	const pending = client.speakStream("Streaming please.", () => { if (first) { first = false; ac.abort(); } }, ac.signal);
+	const outcome = await Promise.race([
+		pending.then(() => "resolved" as const, (e: unknown) => e),
+		new Promise<string>((res) => setTimeout(() => res("hung"), 3000)),
+	]);
+	assert.ok(outcome instanceof Error && outcome.name === "AbortError", `expected AbortError, got ${String(outcome)}`);
+});
+
+test("speakStream: a throwing onPcm rejects with that error and cancels the reader", async () => {
+	let cancelled = false;
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) { controller.enqueue(pcmBytes(100)); controller.enqueue(pcmBytes(100)); },
+		cancel() { cancelled = true; },
+	});
+	const { client } = clientWith(async () => new Response(stream, { headers: { "content-type": "audio/L16" } }));
+	await assert.rejects(client.speakStream("Streaming please.", () => { throw new Error("consumer boom"); }), /consumer boom/);
+	await new Promise((r) => setTimeout(r, 20));
+	assert.equal(cancelled, true);
+});

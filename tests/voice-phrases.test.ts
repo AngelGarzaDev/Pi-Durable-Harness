@@ -110,3 +110,11 @@ test("phrases: cleanForSpeech strips markdown, tags, urls and keeps code words",
 	assert.equal(cleanForSpeech("**bold** [link](https://x.example) https://y.example `code` <laugh> # head"), "bold link code head");
 	assert.equal(cleanForSpeech("## Title\n- item one\n> quoted words"), "Title item one quoted words");
 });
+
+test("phrases: later phrases cap at 240 chars even inside a long sentence", () => {
+	const c = new PhraseCutter();
+	const long = "word ".repeat(80).trim();
+	const out = c.push(`One two three four five six. ${long} more words here now.`);
+	assert.equal(out[0], "One two three four five six.");
+	assert.ok(out.length > 1 && out[1].length <= 240, `second phrase capped at 240, got ${out[1]?.length}`);
+});

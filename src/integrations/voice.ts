@@ -203,8 +203,13 @@ export class VoiceClient {
 			totalBytes += chunk.length;
 			onPcm(chunk);
 		};
+		let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+		const cancelReader = (): void => { void reader?.cancel().catch(() => {}); };
+		const readTimeout = AbortSignal.timeout(this.timeoutMs);
 		try {
-			const reader = res.body?.getReader();
+			reader = res.body?.getReader();
+			signal?.addEventListener("abort", cancelReader, { once: true });
+			readTimeout.addEventListener("abort", cancelReader, { once: true });
 			if (reader === undefined || reader === null) {
 				const buf = new Uint8Array(await res.arrayBuffer());
 				if (buf.length === 0) throw new VoiceError("Speech server returned no audio.");
@@ -238,6 +243,11 @@ export class VoiceClient {
 						}
 					}
 				}
+				if (signal?.aborted) throw makeExternalAbortError();
+				if (readTimeout.aborted) {
+					rethrowTimeout(readTimeout.reason);
+					throw new VoiceError("The speech server took too long to respond.");
+				}
 				if (mode === "wav") {
 					const buf = concatUint8(wavChunks);
 					if (buf.length === 0) throw new VoiceError("Speech server returned no audio.");
@@ -249,10 +259,15 @@ export class VoiceClient {
 				}
 			}
 		} catch (e) {
+			signal?.removeEventListener("abort", cancelReader);
+			readTimeout.removeEventListener("abort", cancelReader);
+			void reader?.cancel().catch(() => {});
 			if (signal?.aborted) throw makeExternalAbortError();
 			rethrowTimeout(e);
 			throw e;
 		}
+		signal?.removeEventListener("abort", cancelReader);
+		readTimeout.removeEventListener("abort", cancelReader);
 		if (totalBytes === 0) throw new VoiceError("Speech server returned no audio.");
 		return { samples: Math.floor(totalBytes / 2) };
 	}

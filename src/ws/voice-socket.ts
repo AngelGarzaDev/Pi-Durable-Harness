@@ -266,6 +266,7 @@ export function createVoiceSocketSession(deps: VoiceSocketDeps): VoiceSocketSess
 					const rec: Inflight = { turnId, chatId, controller: new AbortController() };
 					reply = rec;
 					const sendAudio = (frame: Buffer): void => {
+						if (reply !== rec || rec.controller.signal.aborted) return;
 						timing.mark(turnId, chatId, "firstTtsAudioByte", now());
 						deps.sendAudio?.(frame);
 					};
@@ -335,7 +336,7 @@ export function attachVoiceSocket(wss: WebSocketServer, deps: Omit<VoiceSocketDe
 			now: deps.now,
 			log: deps.log,
 			startReply: deps.startReply,
-			sendAudio: deps.sendAudio !== undefined
+			sendAudio: deps.startReply !== undefined || deps.sendAudio !== undefined
 				? (frame) => { if (socket.readyState === socket.OPEN) socket.send(frame); }
 				: undefined,
 			send: (msg) => {

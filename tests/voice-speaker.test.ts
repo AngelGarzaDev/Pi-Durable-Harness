@@ -159,7 +159,7 @@ test("speaker: empty authoritative final text keeps the watched tail", async () 
 	assert.equal(res.aborted, false);
 });
 
-test("reply source: extracts generation text, ends when generation ends, tracks tools", async () => {
+test("reply source: extracts generation text from the pi.live doc, ends when the run ends, tracks tools", async () => {
 	let fakeNow = 5000;
 	let emit: ((v: unknown) => void) | undefined;
 	let stopped = false;
@@ -174,25 +174,59 @@ test("reply source: extracts generation text, ends when generation ends, tracks 
 	};
 	const conv: ReplyWatchConv = { watch: async () => handle };
 	const source = conversationReplySource(conv, { now: () => fakeNow });
+	// The real watch shape: a ConversationView whose pi.live doc carries the live state.
+	const view = (live: unknown) => ({ entries: [], docs: { "pi.live": live } });
 	const it = source.snapshots[Symbol.asyncIterator]();
 	await until(() => emit !== undefined, "watch started");
 	const first = it.next();
-	emit!({
+	emit!(view({
+		run: {},
 		generation: { message: { content: [{ type: "thinking", text: "secret" }, { type: "text", text: "Hello " }, { type: "text", text: "world" }] } },
 		tools: [{ name: "bash", status: "running" }],
-	});
+	}));
 	const r1 = await first;
 	assert.deepEqual(r1, { done: false, value: "Hello world" });
 	assert.equal(source.toolRunningSince(), 5000);
 	fakeNow = 9000;
-	emit!({ generation: { message: { content: [{ type: "text", text: "Hello world again" }] } }, tools: [{ name: "bash", status: "done" }] });
+	emit!(view({ run: {}, generation: { message: { content: [{ type: "text", text: "Hello world again" }] } }, tools: [{ name: "bash", status: "done" }] }));
 	const r2 = await it.next();
 	assert.deepEqual(r2, { done: false, value: "Hello world again" });
 	assert.equal(source.toolRunningSince(), null);
 	const last = it.next();
-	emit!({ tools: [] });
+	emit!(view({ run: null, generation: null, tools: [] }));
 	const r3 = await last;
 	assert.equal(r3.done, true);
+	await until(() => stopped, "watch stopped on natural end");
 	await it.return?.();
 	assert.equal(stopped, true);
+});
+
+test("speaker: a TTS failure rejects (not silent abort) and sends no reply.end", async () => {
+	async function* snaps(): AsyncGenerator<string> {
+		yield "One two three four five six.";
+	}
+	const sent: VoiceServerMessage[] = [];
+	const speaker = new VoiceSpeaker({
+		speakStream: async () => { throw new Error("TTSBOOM"); },
+		sendPcm: () => {},
+		sendText: (msg) => sent.push(msg),
+	});
+	await assert.rejects(
+		speaker.speakTurn({ turnId: 6, chatId: 7, snapshots: snaps(), finalText: () => "One two three four five six." }),
+		/TTSBOOM/,
+	);
+	assert.deepEqual(sent.map((m) => m.type), ["reply.start"]);
+});
+
+test("speaker: an already-aborted signal returns silently with no reply.start", async () => {
+	async function* snaps(): AsyncGenerator<string> {
+		yield "One two three four five six.";
+	}
+	const { speaker, synthCalls, sent } = fakeSpeaker();
+	const ac = new AbortController();
+	ac.abort();
+	const res = await speaker.speakTurn({ turnId: 6, chatId: 7, snapshots: snaps(), finalText: () => "", signal: ac.signal });
+	assert.deepEqual(res, { timeline: [], samples: 0, aborted: true });
+	assert.deepEqual(synthCalls, []);
+	assert.deepEqual(sent, []);
 });

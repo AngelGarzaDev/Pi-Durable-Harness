@@ -116,6 +116,11 @@ function findCut(pending: string, first: boolean, final: boolean): number | null
 			}
 		}
 		if (candidateEnd !== null) {
+			// Later phrases never exceed the 240-char cap, even when the sentence does.
+			if (!first && candidateEnd > MAX_PHRASE_CHARS) {
+				const cut = pending.lastIndexOf(" ", MAX_PHRASE_CHARS);
+				if (cut > 0) return cut;
+			}
 			if (final || countWords(pending.slice(0, candidateEnd)) >= minWords) return candidateEnd;
 			i = candidateEnd; // too short: hold and keep scanning
 			continue;
@@ -144,6 +149,20 @@ function chunkByChars(text: string, max: number): string[] {
 	return out;
 }
 
+// On a diverged snapshot, resume from the common prefix (backed off to a word
+// boundary) instead of replaying the whole text: already-spoken words stay spoken,
+// only the diverged tail is re-cut. A snapshot that is a prefix of what was emitted
+// simply consumes nothing more.
+function alignedPrefix(emitted: string, next: string): string {
+	let i = 0;
+	const n = Math.min(emitted.length, next.length);
+	while (i < n && emitted[i] === next[i]) i++;
+	if (i === next.length) return next;
+	let cut = i;
+	while (cut > 0 && !/\s/.test(next[cut - 1])) cut--;
+	return next.slice(0, cut);
+}
+
 export class PhraseCutter {
 	#emitted = "";
 	#phrases = 0;
@@ -152,7 +171,7 @@ export class PhraseCutter {
 	// Feed a whole-text snapshot; returns newly cut, cleaned phrases to speak now.
 	push(snapshot: string): string[] {
 		this.#lastSnapshot = snapshot;
-		if (!snapshot.startsWith(this.#emitted)) this.#emitted = ""; // diverged snapshot: reprocess whole
+		if (!snapshot.startsWith(this.#emitted)) this.#emitted = alignedPrefix(this.#emitted, snapshot); // diverged: resume past the spoken prefix
 		const out: string[] = [];
 		let pending = snapshot.slice(this.#emitted.length);
 		for (;;) {
@@ -174,7 +193,7 @@ export class PhraseCutter {
 	// emit the cleaned remainder (an unclosed fence becomes CODE_PHRASE).
 	finish(finalText?: string): string[] {
 		const text = finalText ?? this.#lastSnapshot;
-		if (!text.startsWith(this.#emitted)) this.#emitted = "";
+		if (!text.startsWith(this.#emitted)) this.#emitted = alignedPrefix(this.#emitted, text);
 		let pending = text.slice(this.#emitted.length);
 		const out: string[] = [];
 		for (;;) {
