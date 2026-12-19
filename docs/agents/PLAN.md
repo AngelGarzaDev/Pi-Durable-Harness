@@ -41,7 +41,7 @@ Parallel-working rules (these resolve the claim/ownership/wave ambiguities; they
 
 - [ ] S1a streaming speech out (server) — Depends: V0-1, V0-2, V0-3 (spike answers in NOTES — cards/S1a.md
 
-- [ ] S1b worklet audio player (browser) — Depends: V0-1, V0-2 (not V0-3 spikes) — cards/S1b.md
+- [~] agent_c agent/c-voice-s1b S1b worklet audio player (browser) — Depends: V0-1, V0-2 (not V0-3 spikes) — cards/S1b.md
 
 - [ ] B1 barge-in in the browser — Depends: L1, S1a, S1b, T1 — cards/B1.md
 
