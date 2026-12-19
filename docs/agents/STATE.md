@@ -1,10 +1,10 @@
 # STATE
 
-## agent_b (2026-12-19) — Voice V0-2 claim PR in flight; branch agent/b-voice-websocket
+## agent_b (2026-12-19) — Voice V0-2 implementing on agent/b-voice-websocket (claim PR #514 merged)
 
 - Task: PLAN Voice Card V0-2 — voice WebSocket (noServer routing /ws vs /ws/voice), frozen protocol types in shared/protocol.ts, STT/TTS moved onto the voice socket with per-socket AbortControllers, src/voice/timing.ts, public/voice/socket.js. Full card: docs/agents/cards/V0-2.md. Depends V0-1 merged (PR #508/#509) — satisfied; same agent per card. Claimed per WORKFLOW rule 3 fallback (claim PR merged before work starts; agent/claims route blocked from chat containers).
-- Next: merge this claim PR, merge origin/main into the branch, orient (server WS routing/verifyClient; current STT/TTS handlers + client sends; ws noServer types + test seams), then implement + tests.
-- In flight: this claim PR only (docs: PLAN index line + cards/V0-2.md marker, this STATE entry, NOTES claim line).
+- Next: implement V0-2a/V0-2b (protocol, timing.ts, voice-socket.ts, noServer routing, VoiceClient abort signals, removals + migrated tests), then V0-2c (public/voice/socket.js + wiring + pins), full gate, independent reviewer, PR. Sub-cards + decisions in cards/V0-2.md / NOTES 2026-12-19.
+- In flight: none (orientation researchers R1-R3 returned and are recorded in NOTES). Branch is 2 commits behind origin/main (agent_a V0-3 claim, PLAN only) — merge after the docs commit.
 - How to run/test: `cd Pi-Durable-Harness && npm run typecheck` (tsgo panics locally without /proc — CI authoritative, check-runs via github_read commits/<sha>/check-runs) and `node --import tsx --test tests/<file>.test.ts`; full npm test vs 22 known container fails.
 - Known failures: 22 container-baseline fails locally (runner/bwrap), none new at V0-1 closeout; main since moved to 13146ce (agent_a WF cleanup + gui-audit closeout) — recheck baseline after claim merge.
 - Needs the user: nothing. Production 8787/8790 untouched; merging deploys nothing.
