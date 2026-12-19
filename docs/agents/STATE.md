@@ -1,9 +1,10 @@
 # STATE
 
-## agent_c (2026-12-19) — Folder-row plus back (New Chat out of Folder actions) in flight on agent/c-folder-new-chat-plus
+## agent_c (2026-12-19) — Folder-row plus back CLOSED (PR #503 merged, merge b7ff30d); closeout this PR
 - Task: user verbatim "Let's move New Chat out of the Folder Actions menu and back as a plus icon in the folder row." Partial reversal of PR #493: only New Chat moves; Folder settings/Pin-Unpin/Rename/Delete stay in the ⋯ menu, gear/pin row buttons stay gone. PLAN item claimed at top (cards NC1 row plus+menu removal, NC2 pin flips, NC3 gates/review/merge). Decision: restored plus is always visible beside ⋯ (shared .folder-plus, phone 44px), NOT the pre-#493 hover-hide — see PLAN/NOTES.
-- Next: push branch, open PR, merge at pinned head once CI green (CI authoritative), then closeout tick on a record branch. NC1+NC2 done and independently reviewed (APPROVE-WITH-NOTES, no blockers; logged in NOTES 2026-12-19).
-- In flight: none. Gates: targeted 40/40 pre/post-change (reviewer also 40/40); full local suite 1966 = 1908 pass / 22 known container fails / 36 skipped (runner/bwrap names only, baseline fail count unchanged); git diff --check clean; local typecheck tsgo /proc panic exit 2 (known container exception, CI authoritative).
+- Done: New Chat is a plus icon in the folder row again and out of the Folder actions menu (partial reversal of PR #493): plus icon entry restored in icons-view.js, row button in app.js (`row.append(h, plus, moreWrap)`, same chat.new handler/title/aria as pre-removal), menu item deleted; Folder settings/Pin-Unpin/Rename/Delete stay in the ⋯ menu. Decision: plus always visible beside ⋯ (not pre-#493 hover-hide) — see PLAN/NOTES. Merged PR #503 (merge b7ff30d, pinned head d48c79f; CI test+compose-config success at pinned head).
+- In flight: this closeout PR (agent/c-folder-plus-closeout) only — PLAN tick + NOTES merge record. Next after it merges: take the next unchecked, unclaimed PLAN item.
+- Gates: targeted 40/40 pre/post-change (independent reviewer also 40/40, APPROVE-WITH-NOTES no blockers); full local suite 1966 = 1908 pass / 22 known container fails / 36 skipped; git diff --check clean; local typecheck tsgo /proc panic exit 2 (known container exception, CI authoritative and green).
 - How to run/test: `node --import tsx --test tests/<file>.test.ts` targeted; `npm run typecheck && npm test` vs 22 known container fails (CI authoritative).
 - Known failures: 22 container runner/bwrap baseline only.
 - Needs the user: none. Production 8787/8790 untouched; merging deploys nothing — owner redeploys from main to see the plus.
