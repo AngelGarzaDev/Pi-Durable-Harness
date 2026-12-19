@@ -18,7 +18,8 @@ import { queuedMessages, queuedSteerNowText } from "../agent/steer.js";
 import { stripVoiceMarker, withVoiceMarker } from "../voice/spoken-rule.js";
 import { saveWorkspaceConfigs } from "../folders/workspace-config.js";
 import { sendResult } from "./errors.js";
-import type { WsHandler } from "./session.js";
+import type { WsHandler, WsSession } from "./session.js";
+import type { AppContext } from "../app-context.js";
 
 export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) => {
 	// steer: joins the running answer after the current tool step. followUp (default): waits for the answer to finish.
@@ -45,6 +46,41 @@ export const handleSubmit: WsHandler<"chat.submit"> = async (ctx, socket, msg) =
 	}
 	socket.send(await socket.chatList());
 };
+
+export interface SpokenSubmitterLocals {
+	folderOf: WsSession["folderOf"];
+	applyChat: WsSession["applyChat"];
+	stampActivity: WsSession["stampActivity"];
+	chatList: WsSession["chatList"];
+	conversation: (chatId: unknown) => Promise<WsSession["active"] | undefined>;
+}
+
+/**
+ * Builds the voice session's submitSpoken dep (Card T1): resolves the chat's
+ * Conversation and replays the real chat.submit handler verbatim with
+ * spoken+steer, so a spoken close lands exactly like a typed steer submit.
+ * Unknown/null chats are silent no-ops (the turn still closes on the voice
+ * socket). Exported so tests pin the verbatim payload.
+ */
+export function makeSpokenSubmitter(
+	ctx: AppContext,
+	locals: SpokenSubmitterLocals,
+): (chatId: unknown, text: string) => Promise<void> {
+	return async (chatId, text) => {
+		if (chatId === null || chatId === undefined) return;
+		const conv = await locals.conversation(chatId).catch(() => undefined);
+		if (conv === undefined) return;
+		const session = {
+			active: conv,
+			folderOf: locals.folderOf,
+			applyChat: locals.applyChat,
+			stampActivity: locals.stampActivity,
+			chatList: locals.chatList,
+			send: () => {},
+		} as unknown as WsSession;
+		await handleSubmit(ctx, session, { type: "chat.submit", content: text, spoken: true, whenBusy: "steer" });
+	};
+}
 
 export const handleQueuedDelete: WsHandler<"chat.queued-delete"> = async (ctx, socket, msg) => {
 	// Withdraw one queued steer/follow-up so it never joins the run. Only an id still queued in the

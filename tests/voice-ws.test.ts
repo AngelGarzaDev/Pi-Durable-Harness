@@ -27,7 +27,8 @@ async function makeFake(wav: string, text: string): Promise<Fake> {
 				if (fake.status !== 200) { res.writeHead(fake.status).end(fake.statusBody); return; }
 				if (req.url === "/v1/audio/transcriptions") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ text }));
 				else if (req.url === "/v1/audio/speech") res.writeHead(200, { "content-type": "audio/wav" }).end(Buffer.from(wav));
-				else res.writeHead(404).end("{}");
+				else if (req.url === "/v1/turn") res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ done: true, probability: 0.9 }));
+			else res.writeHead(404).end("{}");
 			};
 			// delayMs simulates a hung speech server (Bug A regression test); unref so a pending
 			// delayed reply never keeps the test process alive after teardown.
@@ -47,10 +48,11 @@ async function makeFake(wav: string, text: string): Promise<Fake> {
 let ttsFake: Fake;
 let sttFake: Fake;
 let bothFake: Fake;
+let turnFake: Fake;
 // Minimal valid WAV stub: "RIFF" at 0-3 and "WAVE" at 8-11, as src/integrations/voice.ts speak() now requires.
 const fakeWav = "RIFF0000WAVEfmt ";
 
-async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string }): Promise<{ child: ChildProcess; ws: WebSocket; messages: Record<string, any>[]; voiceWs: WebSocket; voiceMessages: Record<string, any>[]; cookie: string; base: string }> {
+async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: string; sttUrl?: string; turnUrl?: string }): Promise<{ child: ChildProcess; ws: WebSocket; messages: Record<string, any>[]; voiceWs: WebSocket; voiceMessages: Record<string, any>[]; cookie: string; base: string }> {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-voice-ws-"));
 	writeFileSync(join(dir, "key"), "sk-ant-test-not-real\n");
 	writeFileSync(join(dir, "token"), TOKEN + "\n");
@@ -61,7 +63,7 @@ async function startApp(port: number, audioEnv: { audioUrl?: string; ttsUrl?: st
 		env: {
 			...process.env, HOST: "127.0.0.1", PORT: String(port), DATA_DIR: join(dir, "data"),
 			ANTHROPIC_API_KEY_FILE: join(dir, "key"), APP_TOKEN_FILE: join(dir, "token"), RUNNER_TOKEN_FILE: join(dir, "runner_token"), MASTER_KEY_FILE: join(dir, "master_key"), RUNNER_URL: "http://127.0.0.1:9",
-			AUDIO_URL: audioEnv.audioUrl ?? "", AUDIO_TTS_URL: audioEnv.ttsUrl ?? "", AUDIO_STT_URL: audioEnv.sttUrl ?? "",
+			AUDIO_URL: audioEnv.audioUrl ?? "", AUDIO_TTS_URL: audioEnv.ttsUrl ?? "", AUDIO_STT_URL: audioEnv.sttUrl ?? "", TURN_SERVICE_URL: audioEnv.turnUrl ?? "",
 		},
 		stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -106,15 +108,16 @@ before(async () => {
 	ttsFake = await makeFake("RIFF0000WAVEtts!", "wrong tts transcription");
 	sttFake = await makeFake("RIFF0000WAVEwrong", "  hello there  ");
 	bothFake = await makeFake(fakeWav, "hello there");
-	split = await startApp(await freePort(), { ttsUrl: ttsFake.url, sttUrl: sttFake.url });
+	turnFake = await makeFake(fakeWav, "unused");
+	split = await startApp(await freePort(), { ttsUrl: ttsFake.url, sttUrl: sttFake.url, turnUrl: turnFake.url });
 	legacy = await startApp(await freePort(), { audioUrl: bothFake.url });
 	off = await startApp(await freePort(), {});
 });
 
 after(() => {
 	split?.voiceWs.close(); split?.ws.close(); split?.child.kill(); legacy?.voiceWs.close(); legacy?.ws.close(); legacy?.child.kill(); off?.voiceWs.close(); off?.ws.close(); off?.child.kill();
-	ttsFake?.server.closeAllConnections?.(); sttFake?.server.closeAllConnections?.(); bothFake?.server.closeAllConnections?.();
-	ttsFake?.server.close(); sttFake?.server.close(); bothFake?.server.close();
+	ttsFake?.server.closeAllConnections?.(); sttFake?.server.closeAllConnections?.(); bothFake?.server.closeAllConnections?.(); turnFake?.server.closeAllConnections?.();
+	ttsFake?.server.close(); sttFake?.server.close(); bothFake?.server.close(); turnFake?.server.close();
 });
 
 test("voice-status reports both services available when AUDIO_TTS_URL/AUDIO_STT_URL are set", async () => {
@@ -253,4 +256,33 @@ test("a hung speech server does not block the main socket (Bug A)", async () => 
 	} finally {
 		sttFake.delayMs = 0;
 	}
+});
+
+test("a binary turn ending in silence closes with the final transcript (T1)", async () => {
+	const turnId = 901;
+	sttFake.seen.length = 0;
+	turnFake.seen.length = 0;
+	const frame = (payload: Buffer) => {
+		const b = Buffer.alloc(5 + payload.length);
+		b[0] = 1;
+		b.writeUInt32LE(turnId, 1);
+		payload.copy(b, 5);
+		return b;
+	};
+	split.voiceWs.send(JSON.stringify({ type: "turn.start", turnId, chatId: null }));
+	split.voiceWs.send(frame(Buffer.alloc(64000, 7)));
+	split.voiceWs.send(frame(Buffer.alloc(32000, 9)));
+	split.voiceWs.send(JSON.stringify({ type: "turn.end", turnId, chatId: null, reason: "silence" }));
+	const fin = await waitFor(split.voiceMessages, "transcript.final");
+	assert.deepEqual(
+		{ type: fin.type, turnId: fin.turnId, chatId: fin.chatId, text: fin.text },
+		{ type: "transcript.final", turnId, chatId: null, text: "hello there" },
+	);
+	const closed = await waitFor(split.voiceMessages, "turn.closed");
+	assert.deepEqual(
+		{ type: closed.type, turnId: closed.turnId, chatId: closed.chatId },
+		{ type: "turn.closed", turnId, chatId: null },
+	);
+	assert.deepEqual(turnFake.seen.map((x) => x.path), ["/v1/turn"], "the silence verdict came from the turn service");
+	assert.ok(sttFake.seen.filter((x) => x.path === "/v1/audio/transcriptions").length >= 1, "audio was transcribed");
 });

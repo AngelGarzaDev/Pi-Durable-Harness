@@ -69,6 +69,7 @@ import type { ClientMessage } from "../shared/protocol.js";
 import type { ServerMessage, ViewMessage } from "../shared/protocol.js";
 import { dispatchWsMessage, publicError } from "./ws/router.js";
 import { attachVoiceSocket } from "./ws/voice-socket.js";
+import { makeSpokenSubmitter } from "./ws/handlers-chat.js";
 import type { WsSession } from "./ws/session.js";
 
 const config = loadConfig();
@@ -154,6 +155,7 @@ const ctx: AppContext = {
 	runnerToken: opened.runnerToken,
 	settings: post.settings,
 	voice: post.voice,
+	turn: post.turn,
 	schedules: post.schedules,
 	voiceChats: post.voiceChats,
 	folderPins: post.folderPins,
@@ -987,7 +989,20 @@ const voiceWss = new WebSocketServer({
 	maxPayload: MAX_WS_MESSAGE,
 	verifyClient: verifyWsClient,
 });
-attachVoiceSocket(voiceWss, { getVoiceClient: () => ctx.voice, publicError, pingMs: WS_PING_MS });
+attachVoiceSocket(voiceWss, {
+		getVoiceClient: () => ctx.voice,
+		getTurnClient: () => ctx.turn,
+		turnFallbackSilenceMs: ctx.config.turnFallbackSilenceMs,
+		submitSpoken: makeSpokenSubmitter(ctx, {
+			folderOf: (id) => folderOf(id),
+			applyChat: (conv, id) => applyChat(conv, id),
+			stampActivity: (id) => stampActivity(id as string | number),
+			chatList: () => chatList(),
+			conversation: (chatId) => ctx.harness.conversation(chatId as unknown as ConversationId, context).catch(() => undefined),
+		}),
+		publicError,
+		pingMs: WS_PING_MS,
+	});
 // Both servers are noServer: route the HTTP upgrade by path ourselves (/ws existing,
 // /ws/voice new); anything else is not a WebSocket endpoint we serve.
 server.on("upgrade", (req, socket, head) => {
