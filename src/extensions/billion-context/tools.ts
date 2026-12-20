@@ -12,6 +12,14 @@ import { COMPRESS_EXCHANGE_KEEP_RECENT, FOLD_KIND, foldSpanKeptNote, planFold, p
 export type ProtectionResolver = (conversationId: number) => ProtectionConfig | undefined;
 import { MAX_RULES, RULE_KIND, RULE_REMOVE_KIND, formatRulesForPrompt, rulesState, validateRuleText } from "./rules.js";
 import { parseCompressArgs } from "./parse-compress-input.js";
+import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
+import type { Message } from "@earendil-works/pi-ai";
+
+/** Automatic compress-nudge thresholds (fraction of the chat's context limit): gentle at 80%,
+ *  emergency at 90%. Owned here so `acp_status` can report them without a tools↔nudge import
+ *  cycle; `nudge.ts` re-exports both (existing imports unchanged). */
+export const GENTLE_AT = 0.8;
+export const EMERGENCY_AT = 0.9;
 
 export const COMPRESS_TOOL_NAME = "compress";
 export const DECOMPRESS_TOOL_NAME = "decompress";
@@ -328,20 +336,53 @@ export const acpRuleTool = defineTool({
 	},
 });
 
-export function makeAcpStatusTool(resolveProtection?: ProtectionResolver) {
+export function makeAcpStatusTool(resolveProtection?: ProtectionResolver, resolveContextLimit?: (conversationId: number) => number | undefined) {
 	return defineTool({
 	name: ACP_STATUS_TOOL_NAME,
-	description: "Show how many transcript entries have refs, how many folds are active and refs are folded, the newest ref, the first unfolded ref outside fold spans, the newest tool-result ref, protected-ref and rule counts, when one exists a suggested next fold, the valid ref range, and a repeat of the compress boundary and end-snapping guidance.",
+	description: "Show how many transcript entries have refs, how many folds are active and refs are folded, the newest ref, the first unfolded ref outside fold spans, the newest tool-result ref, protected-ref and rule counts, when one exists a suggested next fold, the compress-nudge context limit, gentle/emergency thresholds and the current token estimate, the valid ref range, and a repeat of the compress boundary and end-snapping guidance.",
 	parameters: obj({}),
 	replay: "safe",
 	async execute(_args, api, context) {
 		const conversationId = api.conversationId;
-		const s = await api.commit(async (tx) => statusOf(await allEntries(tx, conversationId), resolveProtection?.(Number(conversationId))), context);
+		let estEntries: EntryRecord[] = [];
+		const s = await api.commit(async (tx) => {
+			estEntries = await allEntries(tx, conversationId);
+			return statusOf(estEntries, resolveProtection?.(Number(conversationId)));
+		}, context);
+		// Nudge diagnostics (docs/bugs/billion-context-nudge-not-delivered.md): surface whether an
+		// automatic compress nudge is due, disabled (no limit), or simply not yet at threshold.
+		// The estimate runs over stored transcript messages, so it can diverge from the hook's
+		// prepared-view measurement (fold edits applied, oversized results elided, system/tools
+		// included) — worded as an approximation below; when anchored, pi-ai's usage-anchored
+		// estimate matches the hook's trailing-segment math.
+		let limit: number | undefined;
+		let limitReadFailed = false;
+		try { limit = resolveContextLimit?.(Number(conversationId)); } catch { limitReadFailed = true; }
+		let nudgeTextPart: string;
+		if (limit !== undefined && limit > 0) {
+			const messages = estEntries.flatMap((e) => (e.model ?? []) as Message[]);
+			let tokens: number;
+			let anchored: boolean;
+			try {
+				const est = estimateContextTokens(messages);
+				tokens = est.tokens;
+				anchored = est.lastUsageIndex !== null;
+			} catch {
+				anchored = false;
+				try { tokens = Math.ceil(JSON.stringify(messages).length / 4); } catch { tokens = 0; }
+			}
+			const pct = Math.round((tokens / limit) * 100);
+			nudgeTextPart = ` Compress nudge: context limit ${limit} tokens — gentle at ${Math.round(GENTLE_AT * 100)}% (${Math.round(GENTLE_AT * limit)} tokens), emergency at ${Math.round(EMERGENCY_AT * 100)}% (${Math.round(EMERGENCY_AT * limit)} tokens); stored-transcript estimate ~${tokens} tokens (${pct}% of limit${anchored ? ", anchored on provider usage" : ", unanchored estimate"}; the live request view may differ after folds/elision) — automatic nudges fire past the gentle line (gentle pauses for a few entries right after a fold; emergency never pauses).`;
+		} else if (limitReadFailed) {
+			nudgeTextPart = " Compress nudge: context limit could not be read (resolver error) — automatic compress nudges may be disabled.";
+		} else {
+			nudgeTextPart = " Compress nudge: no context limit configured for this chat — automatic compress nudges are disabled.";
+		}
 		return text(
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
 				`First unfolded ref outside fold spans: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
 				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — start the next block at the following tool call. There is no maximum ref-span (content is capped at 200,000 chars). An end ref past the newest ref snaps to it. ` +
-				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : ""),
+				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : "") + nudgeTextPart,
 		);
 	},
 	});

@@ -32,13 +32,13 @@ test("tool descriptions carry the current semantics (carve/failed/snap, status f
 	assert.ok(sd.includes("protected-ref and rule counts"), "acp_status description lists protected/rule counts");
 });
 
-async function setup() {
+async function setup(contextLimit?: number) {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-tools-"));
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
-	registry.install(billionContextExtension());
+	registry.install(billionContextExtension(contextLimit !== undefined ? { contextLimit: () => contextLimit } : {}));
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -110,6 +110,35 @@ test("compress folds a range from the model's own tool call; the next request se
 	assert.ok(last.includes('"text":"SUMMARY-OF-FIRST-TURN'), "the model sees the summary as a message (the fold text also carries the restore hint)");
 	assert.equal(last.includes("FIRST-QUESTION-TEXT"), false, "the folded question is gone from the request");
 	assert.ok((await h.transcript()).includes("FIRST-QUESTION-TEXT"), "the transcript keeps the original");
+});
+
+test("acp_status reports the compress-nudge limit, thresholds and current estimate; with no limit it says nudges are disabled", async () => {
+	const h = await setup(100000);
+	h.faux.setResponses([
+		h.say("answer one"),
+		h.tool(ACP_STATUS_TOOL_NAME, {}, "s1"),
+		h.say("status shown"),
+	]);
+	await h.send("FIRST-QUESTION-TEXT");
+	await h.send("SECOND-QUESTION-TEXT");
+	const statusSeen = h.seen.find((s) => s.includes("Compress nudge:"));
+	assert.ok(statusSeen, "acp_status output reaches the model");
+	assert.ok(statusSeen!.includes("context limit 100000 tokens"), "limit reported");
+	assert.ok(statusSeen!.includes("gentle at 80% (80000 tokens)"), "gentle threshold reported in % and tokens");
+	assert.ok(statusSeen!.includes("emergency at 90% (90000 tokens)"), "emergency threshold reported in % and tokens");
+	assert.ok(statusSeen!.includes("stored-transcript estimate ~"), "current estimate reported (honestly scoped to the stored transcript)");
+	assert.ok(statusSeen!.includes("gentle pauses for a few entries right after a fold"), "cadence suppression disclosed");
+	assert.ok(statusSeen!.includes("of limit"), "estimate shown as a fraction of the limit");
+
+	const h2 = await setup();
+	h2.faux.setResponses([
+		h2.say("answer one"),
+		h2.tool(ACP_STATUS_TOOL_NAME, {}, "s1"),
+		h2.say("status shown"),
+	]);
+	await h2.send("FIRST-QUESTION-TEXT");
+	await h2.send("SECOND-QUESTION-TEXT");
+	assert.ok(h2.seen.some((s) => s.includes("no context limit configured for this chat — automatic compress nudges are disabled")), "no-limit wording states nudges are disabled");
 });
 
 test("decompress restores a folded range, and acp_status reports folds", async () => {

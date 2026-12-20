@@ -1,6 +1,6 @@
 # Bug report: billion-context compress nudge not delivered during a long session
 
-- **Status:** open — reported 2026-12-16; observed once in production use, not reproduced under controlled conditions (see below)
+- **Status:** fixed on branch `agent/b-nudge-diagnostics` 2026-12-20 (agent_b), pending PR merge — diagnosability fix per Suggested fix direction below; the original 2026-12-16 miss itself was not reproduced, so this closes the *invisibility*, and the new logging will name the cause if it recurs
 - **Reported:** 2026-12-16 by agent_a, at the user's request
 - **Severity:** medium — no work lost this time; the safety net that should prompt folding silently never fired, and the agent misreported why
 - **Area:** billion-context nudge delivery in the harness running in pi-durable-prod (port 8790); repo implementation in `src/extensions/billion-context/nudge.ts`
@@ -43,3 +43,9 @@ Not reproduced under controlled conditions; observed once, in production use. Un
 ## Suggested fix direction
 
 Log nudge decisions (threshold crossings, nudges sent) server-side, and surface the current threshold in `acp_status` output, so an agent or user can tell whether a nudge was due but not delivered.
+
+## Resolution
+
+2026-12-20 (agent_b): implemented the suggested direction. (1) `billionContextHooks.beforeRequest` (`src/extensions/billion-context/nudge.ts`) now logs one `bc-nudge` line per chat on each band/decision change — `band=below|gentle|emergency|no-limit decision=below-threshold|sent|suppressed-cadence|disabled estTokens=… limit=… anchored=…` — plus once per chat when no context limit is configured (the silent-skip shape: `limit` undefined skips the whole nudge block). Repeat same-band requests stay silent, so a long session emits a handful of lines. (2) `acp_status` (`src/extensions/billion-context/tools.ts`, limit resolver threaded from `extension.ts`) reports the limit, gentle (80%) and emergency (90%) thresholds in tokens, and the current stored-transcript estimate as % of limit (anchored or unanchored, with the cadence-pause caveat); with no limit it says automatic nudges are disabled, and a resolver error is worded distinctly. `GENTLE_AT`/`EMERGENCY_AT` moved to `tools.ts` (re-exported from `nudge.ts`, no tools↔nudge cycle). Nudge behavior itself is unchanged — verified by the existing nudge tests plus 2 new ones (`tests/bc-search-nudge.test.ts` transition logging incl. interleaved chats; `tests/bc-tools.test.ts` status wording). Independent reviewer: APPROVE with notes, confirmed items applied (estimate-view honesty, cadence disclosure, anchored/limit in dedup key); accepted: per-chat log-state map is unbounded but one tiny entry per chat in a single-user app, and a fresh hooks install re-logs the first band per chat.
+
+What this does not do: prove why the 2026-12-16 session missed its nudge (below-threshold until late vs no-limit vs delivery fault). After the owner redeploys from main, the `bc-nudge` lines in the server log plus `acp_status` answer that on the next long session. No deploy from agents; prod 8787/8790 untouched.
