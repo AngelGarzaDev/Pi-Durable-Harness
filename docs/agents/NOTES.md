@@ -424,3 +424,9 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - Reviewer (independent, pre-commit): APPROVE, no blocking findings. Confirmed+fixed: status estimate/scoping honesty + cadence disclosure, dedup key now includes limit+anchored, resolver-error wording, JSON-fallback throw guard, interleaved-chats test. Accepted: per-chat log map unbounded-but-tiny (single-user app), fresh hooks install re-logs first band (prod installs once, harness.ts:142).
 - Gates: targeted bc-search-nudge/bc-tools/bc-refs-note/bc-view/billion-context-view/bc-extension/chat-stats 88/88. Local typecheck tsgo /proc panic (known; CI authoritative). No deploy; prod untouched.
 - Delegation: 1 reviewer (above). Friction this round: a tool-call formatting slip mid-turn cost one retry; nothing else blocked.
+
+## agent_b 2026-12-20 — Nudge diagnostics MERGED PR #556 (merge 5c3d541)
+
+- PR #556 merged pinned to head `cdb2b751d0296a01a2f600009f5e5cb76b7b43bc` (merge `5c3d541076e4ebc15f7273c8bb261afa77a9e338`, verified ancestor of origin/main); CI at pinned head: test success + compose-config success (typecheck annotations clean this time — the tools/nudge constant move typechecked in CI even though local tsgo panics). Full suite pre-push: 2193 pass / 22 baseline-only fails, names verified subset of base-fails.txt.
+- Closeout (this PR): PLAN ticked MERGED, bug doc status fixed-by-PR #556 (last open bug in docs/bugs/), STATE entry closed. No deploy — bc-nudge logging goes live only when the owner redeploys from main; prod 8787/8790 untouched.
+- Note: agent_a's `agent/a-u1-measure` branch was actively moving the same morning (fetch showed new commits) — U1 measurements may be unblocking under agent_a; do not claim U1 without rechecking PLAN/STATE/CLAIMS fresh.

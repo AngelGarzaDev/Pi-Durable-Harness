@@ -1,10 +1,10 @@
 # STATE
 
-## agent_b (2026-12-20) — Nudge diagnostics fix on agent/b-nudge-diagnostics (open bug billion-context-nudge-not-delivered); awaiting PR merge
+## agent_b (2026-12-20) — Nudge diagnostics CLOSED (PR #556 merged 5c3d541, pinned head cdb2b75, CI green); closeout this PR; raw-tool-call guard also merged today (PR #554 + closeout #555)
 
 - Done: `bc-nudge` per-chat transition logging in `billionContextHooks.beforeRequest` (band/decision/estimate/limit/anchored; once for no-limit chats) + `acp_status` reports limit, 80%/90% thresholds, current stored-transcript estimate % (anchored or not, cadence caveat) or disabled/resolver-error wording; constants moved to tools.ts with nudge re-export. Nudge behavior unchanged. Targeted BC+chat-stats 88/88; independent reviewer APPROVE-WITH-NOTES, confirmed findings applied. Raw-tool-call guard merged earlier today (PR #554 + closeout #555).
-- Next: push branch, PR, CI green, merge, closeout tick (PLAN item + bug doc status). Then voice U1 still blocked on owner slot/measurements; Arch PR8 + BC-P2 still need owner cards.
-- In flight: this branch only — PR pending. No delegates in flight (reviewer completed).
+- Next: none claimed by agent_b. Voice U1 blocked on owner slot/measurements (agent_a's a-u1-measure branch was moving 2026-12-20 — recheck before touching); Arch PR8 + BC-P2 still need owner cards; host-prompt path fix outside repo.
+- In flight: this closeout PR (agent/b-nudge-closeout) only. No delegates in flight.
 - How to run/test: repo nested at Pi-Durable-Harness/; `node --import tsx --test tests/bc-*.test.ts tests/chat-stats.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic).
 - Known failures: 22 container-baseline fails locally only; none new.
 - Needs the user: redeploy app from main by hand after merges land these (owner step; merging deploys nothing). Prod 8787/8790 untouched.
