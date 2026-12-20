@@ -18,7 +18,7 @@ export type WorkspaceConfig = {
 	// Lets the voice chat of this folder (Home Assistant) use the folder's tools. Off by default: voice chats get no tools.
 	voiceTools?: boolean;
 	// Codemode: chats in this folder offer only the codemode funnel (codemode + parked tools) instead of
-	// every tool directly. Off by default (absent = today's behaviour, exactly like voiceTools).
+	// every tool directly. On by default: absent means on; only an explicit false opts the folder out.
 	codemode?: boolean;
 	// "Scope": "folder" (the default when absent) confines chats to /workspace/<folder>; "workspace" lets chats
 	// use the whole workspace (the parent and its subdirectories). Enforced by the runner (runner/confine.ts).
@@ -43,6 +43,13 @@ const FIELDS = ["provider", "modelId", "thinkingLevel", "contextLimit", "maxTurn
 export function mcpDisabledFor(cfg: WorkspaceConfig | undefined, names: string[]): string[] {
 	if (cfg?.enabledMcp) return names.filter((n) => !cfg.enabledMcp!.includes(n));
 	return cfg?.disabledMcp ?? [];
+}
+
+// Codemode is on by default in every folder (owner 2026-12-19): only an explicit `codemode: false`
+// opts a folder out. The stored config stays absent for default folders; the effective value is
+// computed here for both the workspace settings payload and chat apply.
+export function codemodeOnFor(cfg: WorkspaceConfig | undefined): boolean {
+	return cfg?.codemode !== false;
 }
 
 function uniqueNames(list: unknown[]): string[] {
