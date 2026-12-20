@@ -17,7 +17,7 @@ export type ServerState = "connecting" | "ready" | "error" | "stopped";
 // allowedTools, when set, filters the tools the server advertises down to that allowlist.
 // timeoutMs, when set, is the per-call timeout for this server (default 60 s).
 // internet, when true, lets a runner builtin reach the internet through the runner's filtered egress (Gradle downloads).
-export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string; runner?: boolean; allowedTools?: ReadonlySet<string>; timeoutMs?: number; internet?: boolean };
+export type BuiltinServer = { name: string; command: string; args: string[]; env: Record<string, string>; description?: string; runner?: boolean; allowedTools?: ReadonlySet<string>; timeoutMs?: number; internet?: boolean; spawnNow?: () => { env?: Record<string, string>; files?: Record<string, string> } | Promise<{ env?: Record<string, string>; files?: Record<string, string> } | undefined> };
 // The "portal" name (remote machines over SSH) is reserved even though there is no portal server entry:
 // SSH runs in this process (src/secrets/ssh-exec.ts) via the PortalStore's PortalAccess, and its tools are used
 // through the per-host ssh-<host> servers. mcp.json cannot use "portal" or any ssh-<host> name.
@@ -66,6 +66,8 @@ export class McpManager {
 	// One in-flight (re)start per server: a manual reconnect and a lazy restart-after-idle-stop
 	// for the same server join the same start instead of racing two startBuiltin/startOne calls.
 	private restarts = new Map<string, Promise<void>>();
+	private builtinRestartEpoch = new Map<string, number>();
+	private builtinSnapEpoch = new Map<string, number>();
 	private readonly builtin = new Map<string, BuiltinServer>();
 	private readonly client: RunnerClient;
 	// Runs when the set of servers changes (a server or portal host added, removed or connected), so chats can be re-applied.
@@ -309,7 +311,14 @@ export class McpManager {
 		await this.stopOne(b.name);
 		const kind = b.runner ? "stdio" : "builtin";
 		const status: ServerStatus = { name: b.name, kind, state: "connecting", toolCount: 0, exposure: "direct", description: b.description };
-		const entry = { name: b.name, config: { command: b.command, args: b.args, env: b.env, description: b.description, ...(b.timeoutMs ? { timeoutMs: b.timeoutMs } : {}), ...(b.internet ? { internet: true } : {}) } } as McpEntry;
+		// Dynamic env/files are resolved at every (re)start so a settings save + restartBuiltin picks them up;
+		// a failing resolver falls back to the static env alone rather than failing the server.
+		const snapEpoch = this.builtinRestartEpoch.get(b.name) ?? 0;
+		const snap = await Promise.resolve().then(() => b.spawnNow?.()).catch(() => undefined);
+		this.builtinSnapEpoch.set(b.name, snapEpoch);
+		const extraEnv = snap?.env ?? {};
+		const files = snap?.files;
+		const entry = { name: b.name, config: { command: b.command, args: b.args, env: { ...b.env, ...extraEnv }, description: b.description, ...(b.timeoutMs ? { timeoutMs: b.timeoutMs } : {}), ...(b.internet ? { internet: true } : {}), ...(files && Object.keys(files).length > 0 ? { files } : {}) } } as McpEntry;
 		const live: Live = { entry, status, tools: [], extension: defineExtension({ name: `mcp:${b.name}`, namespace: mcpNamespace(b.name, b.description), tools: [] }), timeoutMs: b.timeoutMs };
 		this.live.set(b.name, live);
 		try {
@@ -337,6 +346,23 @@ export class McpManager {
 		}
 	}
 
+	// Restarts one built-in now (a settings save): bump the restart epoch ONCE, then join/start until a
+	// start whose spawn snapshot resolved at or after that bump has completed. startBuiltin records the
+	// snapshot epoch it read (builtinSnapEpoch); a joined pre-save start therefore cannot satisfy a later
+	// save, and concurrent callers share the bump comparison instead of invalidating each other.
+	async restartBuiltin(name: string): Promise<boolean> {
+		const b = this.builtin.get(name);
+		if (!b) return false;
+		const epoch = (this.builtinRestartEpoch.get(name) ?? 0) + 1;
+		this.builtinRestartEpoch.set(name, epoch);
+		for (;;) {
+			await this.startCoalesced(name, () => this.startBuiltin(b));
+			if (!this.builtin.get(name)) return false;
+			if ((this.builtinSnapEpoch.get(name) ?? 0) >= epoch) break;
+		}
+		return true;
+	}
+
 	private async stopOne(name: string): Promise<void> {
 		const l = this.live.get(name);
 		if (!l) return;
@@ -355,9 +381,9 @@ export class McpManager {
 	}
 
 	private async runnerStart(entry: McpEntry): Promise<Tool[]> {
-		const c = entry.config as McpServerConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean; timeoutMs?: number };
+		const c = entry.config as McpServerConfig & { command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean; timeoutMs?: number; files?: Record<string, string> };
 		// internet: per-server switch (mcp.json, set in Settings). Off means the server has no network in the runner's sandbox.
-		const reply = await this.runner("start", { name: entry.name, command: c.command, args: c.args, env: c.env, cwd: c.cwd, internet: c.internet === true, timeoutMs: c.timeoutMs }, c.timeoutMs);
+		const reply = await this.runner("start", { name: entry.name, command: c.command, args: c.args, env: c.env, cwd: c.cwd, internet: c.internet === true, timeoutMs: c.timeoutMs, ...(c.files ? { files: c.files } : {}) }, c.timeoutMs);
 		return reply.tools ?? [];
 	}
 

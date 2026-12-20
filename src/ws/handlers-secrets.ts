@@ -59,6 +59,7 @@ async function handleSecretsSetRemove(ctx: AppContext, socket: WsSession, msg: P
 	const name = typeof msg.name === "string" ? msg.name : "";
 	const action = msg.type === "secrets.set" ? "set" : "remove";
 	if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return sendResult(socket, false, { error: "A provider key is changed in its provider key section, not here." });
+	if (name.startsWith("search_")) return sendResult(socket, false, { error: "A search provider key is changed in its Search section, not here." });
 	if (!socket.reauthed()) {
 		auditSecretBestEffort(ctx.config.dataDir, { action, name, outcome: "refused", detail: "not re-authenticated" });
 		return sendResult(socket, false, { error: "Enter the app token again to change secrets." });

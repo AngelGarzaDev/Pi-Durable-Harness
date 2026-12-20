@@ -87,6 +87,11 @@ export type ClientMessage =
 	| { type: "build.status" } & RequestMeta
 	| { type: "auth.set"; key: string; provider?: string } & RequestMeta
 	| { type: "auth.clear"; provider?: string } & RequestMeta
+	// Search-engine settings (Settings page): provider choice + self-hosted base URL (non-secret, stored server-side),
+	// and per-provider API keys (sent TO the server only, stored encrypted, never returned — payloads carry hasKey).
+	| { type: "search.set"; provider?: string; baseUrl?: string } & RequestMeta
+	| { type: "search.key"; provider: string; key: string } & RequestMeta
+	| { type: "search.key-remove"; provider: string } & RequestMeta
 	// MCP servers (goal 8). mcp-add takes one entry in Pi's mcpServers shape; a name already in use is refused.
 	| { type: "mcp.list" } & RequestMeta
 	| { type: "mcp.add"; name: string; config: Record<string, unknown> } & RequestMeta
@@ -163,7 +168,7 @@ export type ServerMessage =
 	| { type: "error"; message: string }
 	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }
-	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; githubRepos: { repo: string; secret: string }[]; ttsUrl: string; sttUrl: string; ttsEmotion: string; version: string; gitSha: string }
+	| { type: "settings"; settings: unknown; models: unknown; contextWindow: number; gitRemoteUrl: string; githubRepos: { repo: string; secret: string }[]; ttsUrl: string; sttUrl: string; ttsEmotion: string; search: { provider: string; baseUrl: string | null; providers: { id: string; label: string; hasKey: boolean; needsKey: boolean; customUrl: boolean }[] }; version: string; gitSha: string }
 	| { type: "chats"; chats: unknown; granted: string[]; pinned: string[]; mainId: number; attention: unknown }
 	| { type: "chats-working"; working: Record<string, string>; attention: unknown; failed: Record<string, string> }
 	| { type: "schedules"; schedules: unknown }

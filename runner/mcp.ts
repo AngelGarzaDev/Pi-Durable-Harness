@@ -8,9 +8,10 @@
 // read a sibling folder: the bind simply does not contain it. Instances stop after an idle period
 // (MCP_IDLE_STOP_MS) and when a call times out, so a chat that goes away does not leave servers running.
 import { McpClient, StdioTransport, toLlmContent, type LlmContent, type Tool } from "@earendil-works/pi-mcp";
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
 import { sandboxArgvForDir, type EgressSetup } from "./sandbox.js";
 
 // `internet` (per server, from mcp.json, default off) lets the server reach the internet on ports 80/443 through the
@@ -19,7 +20,7 @@ import { sandboxArgvForDir, type EgressSetup } from "./sandbox.js";
 // the server runs in the sandbox with no network at all (security audit D1).
 // `timeoutMs` (per server, default 60 s) is the MCP request/call timeout: servers that analyse large inputs
 // (REA) need more than 60 s, so the app passes its per-server value through start and the runner keeps it.
-export type McpStartInput = { name: string; command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean; timeoutMs?: number };
+export type McpStartInput = { name: string; command: string; args?: string[]; env?: Record<string, string>; cwd?: string; internet?: boolean; timeoutMs?: number; files?: Record<string, string> };
 
 // Read-only paths a server's program may need: /usr/local (the runner image's node) and the install root of the node
 // running the runner, which is the same directory in the image and elsewhere under ~/.local or nvm.
@@ -47,7 +48,7 @@ export const MCP_SANDBOX_UNAVAILABLE = "MCP server cannot start: the sandbox (bw
 // An instance with no start/call/list for this long is stopped (Phase 2 idle stop).
 export const MCP_IDLE_STOP_MS = 120_000;
 
-type Running = { client: McpClient; transport: StdioTransport; tools: Tool[]; timeoutMs: number; bindKey: string; timer?: NodeJS.Timeout };
+type Running = { client: McpClient; transport: StdioTransport; tools: Tool[]; timeoutMs: number; bindKey: string; timer?: NodeJS.Timeout; filesDir?: string };
 const running = new Map<string, Running>();
 
 const NAME = /^[A-Za-z0-9_-]{1,40}$/;
@@ -118,6 +119,36 @@ export async function startServer(input: McpStartInput, cwd: string, sandbox?: M
 	await stopInstance(key);
 	const userEnv = Object.fromEntries(Object.entries(input.env ?? {}).map(([k, v]) => [k, String(v)]));
 	const env = { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: serverCwd ?? cwd, ...userEnv };
+	// Caller-supplied files (e.g. a generated web-search.json): in the sandbox they are bind-mounted writable
+	// over the server's agent dir from a fresh tmpdir (removed on stop); otherwise written straight into it.
+	const agentDir = typeof userEnv.PI_CODING_AGENT_DIR === "string" && userEnv.PI_CODING_AGENT_DIR.startsWith("/") ? userEnv.PI_CODING_AGENT_DIR : serverCwd;
+	const fileEntries: [string, string][] = [];
+	const extraBinds: { host: string; mount: string }[] = [];
+	let filesDir: string | undefined;
+	if (input.files) {
+		for (const [rel, content] of Object.entries(input.files)) {
+			const parts = rel.split("/");
+			if (!rel || rel.startsWith("/") || parts.some((p) => !p || p === "." || p === "..")) throw new Error(`bad mcp file path: ${rel}`);
+			fileEntries.push([rel, String(content)]);
+		}
+		if (fileEntries.length > 0 && sandbox) {
+			filesDir = mkdtempSync(join(tmpdir(), "pdw-mcp-files-"));
+			try {
+				for (const [rel, content] of fileEntries) {
+					const dest = join(filesDir, rel);
+					mkdirSync(dirname(dest), { recursive: true });
+					writeFileSync(dest, content, { mode: 0o600 });
+				}
+			} catch (error) {
+				rmSync(filesDir, { recursive: true, force: true });
+				filesDir = undefined;
+				throw error;
+			}
+			extraBinds.push({ host: filesDir, mount: agentDir });
+		}
+	}
+	let client: McpClient | undefined;
+	try {
 	const transportBase = { inheritEnv: false, stderr: "pipe" as const, maxStderrBytes: MAX_STDERR };
 	let transport: StdioTransport;
 	if (sandbox) {
@@ -130,19 +161,43 @@ export async function startServer(input: McpStartInput, cwd: string, sandbox?: M
 		// switch when the request carried a scope. sandboxArgvForDir then sets the proxy variables; otherwise none.
 		const wantNet = input.internet === true || isWebAccess;
 		const egress = wantNet && sandbox.internet !== false ? sandbox.egress : undefined;
-		const argv = sandboxArgvForDir(hostBind, command, args, sandbox.bwrap, mount, egress, sandboxCwd, [...NODE_RO, ...extraRo]);
+		const argv = sandboxArgvForDir(hostBind, command, args, sandbox.bwrap, mount, egress, sandboxCwd, [...NODE_RO, ...extraRo], extraBinds);
 		const [bwrapBin, ...bwrapArgs] = argv;
 		transport = new StdioTransport({ ...transportBase, command: bwrapBin!, args: bwrapArgs, cwd: sandbox.root, env: { ...env, HOME: sandboxCwd } });
 	} else {
+		if (fileEntries.length > 0) {
+			let ancestor = agentDir;
+			while (!lstatSync(ancestor, { throwIfNoEntry: false })) ancestor = dirname(ancestor);
+			const realAgentDir = join(realpathSync(ancestor), relative(ancestor, agentDir));
+			mkdirSync(realAgentDir, { recursive: true });
+			for (const [rel, content] of fileEntries) {
+				const destDir = join(realAgentDir, dirname(rel));
+				let destAncestor = destDir;
+				while (!lstatSync(destAncestor, { throwIfNoEntry: false })) destAncestor = dirname(destAncestor);
+				const containedDestDir = join(realpathSync(destAncestor), relative(destAncestor, destDir));
+				if (containedDestDir !== realAgentDir && !containedDestDir.startsWith(realAgentDir + "/")) throw new Error(`bad mcp file path: ${rel}`);
+				mkdirSync(containedDestDir, { recursive: true });
+				const realDestDir = realpathSync(containedDestDir);
+				if (realDestDir !== realAgentDir && !realDestDir.startsWith(realAgentDir + "/")) throw new Error(`bad mcp file path: ${rel}`);
+				const dest = join(realDestDir, basename(rel));
+				if (lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`bad mcp file path: ${rel}`);
+				writeFileSync(dest, content, { mode: 0o600 });
+			}
+		}
 		transport = new StdioTransport({ ...transportBase, command, args, cwd: serverCwd, env });
 	}
 	const timeoutMs = input.timeoutMs && input.timeoutMs > 0 ? input.timeoutMs : 60_000;
-	const client = new McpClient({ name: "pi-durable-runner", version: "1.0.0", requestTimeoutMs: timeoutMs });
+	client = new McpClient({ name: "pi-durable-runner", version: "1.0.0", requestTimeoutMs: timeoutMs });
 	await client.connect(transport);
 	const tools = await client.listTools();
-	running.set(key, { client, transport, tools, timeoutMs, bindKey });
+	running.set(key, { client, transport, tools, timeoutMs, bindKey, ...(filesDir ? { filesDir } : {}) });
 	touch(key);
 	return { tools, bindKey };
+	} catch (error) {
+		await client?.close().catch(() => {});
+		if (filesDir) rmSync(filesDir, { recursive: true, force: true });
+		throw error;
+	}
 }
 
 async function stopInstance(key: string): Promise<void> {
@@ -151,6 +206,7 @@ async function stopInstance(key: string): Promise<void> {
 	running.delete(key);
 	if (r.timer) clearTimeout(r.timer);
 	await r.client.close().catch(() => {});
+	if (r.filesDir) rmSync(r.filesDir, { recursive: true, force: true });
 }
 
 // Stops an instance. With a bindKey, only that (server, bind) instance; without, every instance of the server

@@ -526,7 +526,7 @@ async function handleMcp(op: string, body: any): Promise<unknown> {
 			const mount = scope && !scope.orchestrator ? `${VIRTUAL_ROOT}/${scope.folder}` : VIRTUAL_ROOT;
 			const egress = body.internet === true || body.name === "web" ? await egressSetup() : undefined;
 			const sandbox = { bwrap: BWRAP_BIN, root: ROOT, virtualRoot: VIRTUAL_ROOT, egress, bindDir, mount, internet: scope ? scope.internet === true : undefined };
-			const { tools } = await startServer({ name: body.name, command: body.command, args: body.args, env: body.env, internet: body.internet === true, timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined, cwd: requested === undefined ? undefined : toHost(requested) }, ROOT, sandbox);
+			const { tools } = await startServer({ name: body.name, command: body.command, args: body.args, env: body.env, internet: body.internet === true, timeoutMs: typeof body.timeoutMs === "number" ? body.timeoutMs : undefined, cwd: requested === undefined ? undefined : toHost(requested), files: body.files }, ROOT, sandbox);
 			return { ok: true, tools: tools.map((t) => ({ name: t.name, description: t.description ?? "", inputSchema: t.inputSchema })) };
 		}
 		if (op === "stop") {

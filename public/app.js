@@ -2296,8 +2296,36 @@ showWorkspace(msg);
 function onWorkspaceAgentsMessage(msg) {
 showWorkspaceAgents(msg);
 }
+// Search-engine settings (Settings page): options are built once from the server payload (provider list +
+// has-key booleans only — key values never reach the browser); the key field stays blank and a typed key
+// replaces the saved one. The self-hosted URL row shows only for SearXNG.
+function showSearchSettings(search) {
+	const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById("searchprovider"));
+	const url = /** @type {HTMLInputElement | null} */ (document.getElementById("searchurl"));
+	if (!sel || !url || !search) return;
+	if (document.activeElement !== sel) {
+		sel.replaceChildren();
+		const auto = document.createElement("option");
+		auto.value = "";
+		auto.textContent = "Automatic (zero-config default)";
+		sel.append(auto);
+		for (const p of search.providers ?? []) {
+			const opt = document.createElement("option");
+			opt.value = p.id;
+			opt.textContent = p.label + (p.hasKey ? " — key saved" : p.needsKey ? " — no key saved" : "");
+			sel.append(opt);
+		}
+	}
+	if (document.activeElement !== sel) sel.value = search.provider ?? "";
+	if (document.activeElement !== url) url.value = search.baseUrl ?? "";
+	url.style.display = sel.value === "searxng" ? "" : "none";
+	const selDef = (search.providers ?? []).find((p) => p.id === sel.value);
+	const msgEl = document.getElementById("searchmsg");
+	if (msgEl) msgEl.textContent = selDef ? `Selected: ${selDef.label}. Applies when saved.` : "Automatic provider selection (zero-config default).";
+}
 function onSettingsMessage(msg) {
 showSettings(msg);
+showSearchSettings(msg.search);
 }
 function onAuthMessage(msg) {
 showKey(msg.anthropic, msg.providers);
@@ -3563,6 +3591,38 @@ secretsForm.onsubmit = (e) => {
 	(/** @type {HTMLInputElement} */ (document.getElementById("secretvalue"))).value = "";
 	formStatus(secretsMsg, "Saving…", "info");
 	void wsRequester.request({ type: "secrets.set", name, value }).catch(reportSaveError);
+};
+const searchForm = document.getElementById("searchform");
+const searchProviderEl = /** @type {HTMLSelectElement} */ (document.getElementById("searchprovider"));
+const searchUrlEl = /** @type {HTMLInputElement} */ (document.getElementById("searchurl"));
+const searchKeyEl = /** @type {HTMLInputElement} */ (document.getElementById("searchkey"));
+const searchMsgEl = document.getElementById("searchmsg");
+searchProviderEl.addEventListener("change", () => {
+	searchUrlEl.style.display = searchProviderEl.value === "searxng" ? "" : "none";
+});
+searchForm.onsubmit = (e) => {
+	e.preventDefault();
+	const provider = searchProviderEl.value;
+	const key = searchKeyEl.value.trim();
+	if (key && !provider) {
+		formStatus(searchMsgEl, "Pick a provider first — Automatic has no key.", "warn");
+		return;
+	}
+	searchKeyEl.value = "";
+	formStatus(searchMsgEl, "Saving…", "info");
+	const baseUrl = provider === "searxng" ? searchUrlEl.value.trim() : "";
+	const saveSettings = () => wsRequester.request({ type: "search.set", provider, baseUrl });
+	if (key) void wsRequester.request({ type: "search.key", provider, key }).then(saveSettings).catch(reportSaveError);
+	else void saveSettings().catch(reportSaveError);
+};
+document.getElementById("searchkeyclear").onclick = () => {
+	const provider = searchProviderEl.value;
+	if (!provider) {
+		formStatus(searchMsgEl, "Pick a provider first.", "warn");
+		return;
+	}
+	formStatus(searchMsgEl, "Clearing…", "info");
+	void wsRequester.request({ type: "search.key-remove", provider }).catch(reportSaveError);
 };
 
 // MCP servers panel. Text is set with textContent only; server names and errors come from the server.
