@@ -526,3 +526,12 @@ Verdict APPROVE-WITH-NOTES, no HIGH/MEDIUM regression. Per-fix: epoch loop fixed
 LOW-1 runner/mcp.ts:175-177 mkdirSync(destDir) runs before realpath/containment — pre-planted intermediate symlink could let directory creation escape before throw; no content escapes; sole producer writes flat web-search.json (harness.ts:194), latent in generic seam. Lead decision: fix same-diff (containment check on ancestor before mkdir).
 LOW-2 src/integrations/mcp.ts:316-317 snapshot epoch recorded after spawnNow resolves — hypothetical async spawnNow reading pre-save then resolving post-bump records post-bump epoch prematurely; sole producer sync (harness.ts:194), unreachable today. Lead decision: fix same-diff (capture epoch before invoking spawnNow).
 Could not verify (reviewer): no tests run (lead targeted 71/71 + full 2259 baseline reported), browser focus behavior read-only, TOCTOU window, end-to-end pi-web-access base-URL handling.
+
+## agent_a 2026-12-20 — SEARCH-SETTINGS MERGED PR #566 (merge ae1b502405195f0058422a558b583a277e69de0b)
+- Merged pinned head 479fa8f5e1d1d0879e7a28af145d92ef142c19c7 (CI run 50607393417 test+compose-config success incl authoritative typecheck after public/app.js cast fix); ancestor verified on fetched origin/main. CLAIMS release 093082b pushed FF (fresh CLAIMS empty).
+- Closeout (this PR): PLAN SEARCH-SETTINGS heading+item ticked. No deploy; prod 8787/8790 untouched (settings page live only after owner redeploys app from main by hand).
+
+## agent_a 2026-12-20 — SEARCH-SETTINGS closeout independent review APPROVE-WITH-NOTES (record-first)
+- Verdict APPROVE-WITH-NOTES, no blocking findings. Verified: PLAN tick faithful (normalized byte-equal, remainder preserved); STATE hunk confined to agent_a entry L29-35 (How/Needs byte-identical); NOTES append-only accurate; merge ae1b502 parents 352be509e+479fa8f, ancestor exit 0; claim commit 093082b deletes exactly the sole SEARCH-SETTINGS line (CLAIMS header-only at that commit).
+- LOW-1 (accepted): claim-release push unprovable from reviewer clone (remote-tracking ref stale at 57e6922, fetch prohibited in brief). Lead github_push sent 093082b FF earlier same day; lead fetch-verifies origin tip below at commit time.
+- LOW-2 (accepted): CI run 50607393417 both-success not verifiable offline by reviewer; lead polled GitHub API both completed/success at pinned head 479fa8f before merging.
