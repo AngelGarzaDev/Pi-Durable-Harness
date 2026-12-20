@@ -15,15 +15,16 @@ const tagById = (id: string) => html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`))
 test("the page has a lang attribute and every form-status element carries role=status", () => {
 	assert.ok(html.includes("<!doctype html>\n<html lang=\"en\">"), "html lang=en sits right after the doctype");
 	const tags = [...html.matchAll(/<[^>]*\bform-status\b[^>]*>/g)].map((m) => m[0]);
-	assert.equal(tags.length, 18, "18 form-status elements (GP4 adds githubpairmsg)");
-	assert.equal(tags.filter((t) => t.includes('role="status"')).length, 18, "every form-status element has role=status");
+	assert.equal(tags.length, 17, "17 form-status elements (GP4 adds githubpairmsg; Settings upload section removed 2026-12-20)");
+	assert.equal(tags.filter((t) => t.includes('role="status"')).length, 17, "every form-status element has role=status");
 	for (const t of tags) assert.ok(t.includes('data-tone="info"'), `form-status tag keeps data-tone before the appended role: ${t}`);
 });
 
-test("the five labelled controls name themselves in the shell", () => {
+test("the four labelled controls name themselves in the shell", () => {
 	assert.ok(tagById("msg").includes('aria-label="Message Pi Durable"'), "#msg names the composer");
 	assert.ok(tagById("wsagents").includes('aria-labelledby="wsrules-h"'), "#wsagents is labelled by the rules heading");
-	assert.ok(tagById("wsupload").includes('aria-label="Upload files to this folder"'), "#wsupload names the file input");
+	assert.equal(tagById("wsupload"), "", "Settings #wsupload removed (redundant with composer Attach)");
+	assert.ok(tagById("attachfile").includes("multiple"), "composer Attach file input remains");
 	assert.ok(tagById("voicekey").includes('aria-label="New Home Assistant key"'), "#voicekey names the new-key field");
 	assert.ok(tagById("globalbtn").includes('aria-label="Settings for every chat"'), "#globalbtn names the global Settings button");
 });

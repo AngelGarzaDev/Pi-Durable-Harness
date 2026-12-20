@@ -96,12 +96,12 @@ test(".btn-sm is defined with a token size and applied nowhere static", () => {
 	assert.equal(count(html, "btn-sm"), 0, "btn-sm appears zero times in index.html (PR3 applies it)");
 });
 
-test("overline parts apply to the settings-nav-heading and opt-title divs, the six folder h3s, the PR8-1 h4/label sites and the GP4 GitHub repos h4", () => {
+test("overline parts apply to the settings-nav-heading and opt-title divs, the five folder h3s, the PR8-1 h4/label sites and the GP4 GitHub repos h4", () => {
 	assert.match(css, /^\.overline \{ font-size: var\(--fs-xs\); font-weight: 600; letter-spacing: \.08em; text-transform: uppercase; color: var\(--muted\); \}/m, ".overline rule");
 	assert.match(css, /^\.overline-faint \{ color: var\(--faint\); \}/m, ".overline-faint rule");
 	assert.equal(count(html, 'class="settings-nav-heading overline overline-faint"'), 4, "four nav headings gain overline overline-faint");
 	assert.equal(count(html, 'class="opt-title overline"'), 5, "five opt-title divs gain overline");
-	assert.equal(count(html, 'class="overline"'), 12, "twelve class=\"overline\" sites: six folder h3s, four settings h4s (the GP4 GitHub repos h4 joins the three), #instrform label and #schedform Prompt label (the four sched .opt labels gain opt overline instead)");
+	assert.equal(count(html, 'class="overline"'), 11, "eleven class=\"overline\" sites: five folder h3s (Files upload h3 removed 2026-12-20), four settings h4s (the GP4 GitHub repos h4 joins the three), #instrform label and #schedform Prompt label (the four sched .opt labels gain opt overline instead)");
 	// The pre-existing rules stay for their own padding/margin.
 	assert.match(css, /\.settings-nav-heading \{ color: var\(--faint\);/, ".settings-nav-heading rule unchanged");
 	assert.match(css, /#chatpanel \.opt-title \{ padding: \.3rem \.5rem \.4rem;/, "#chatpanel .opt-title rule unchanged");
