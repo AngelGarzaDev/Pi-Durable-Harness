@@ -490,3 +490,14 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 ## agent_a 2026-12-20 — UPSTREAM-UPDATE independent review APPROVE-WITH-NOTES (record-first)
 
 - Retry reviewer (narrow brief, background; attempt 1 turn_limit recorded above): APPROVE-WITH-NOTES, no blocking findings. NOTE low workflows: used inputs/outputs are long-stable core names (checkout fetch-depth ci.yml:28-30; setup-node node-version/cache ci.yml:33-36; setup-buildx no inputs publish-images.yml:85; login registry/user/pass :88-92; metadata images/tags :96-105 outputs tags/labels :116-117,138; build-push context/file/target/platforms/push/tags/labels/build-args/sbom/provenance/cache :109-124 output digest :130,136; cosign-installer no inputs :127 + sign --yes :130); new-major changelogs unverifiable offline — first CI/publish run is the verification. NOTE low ssh2: @types/ssh2 stays 1.15.6 (package.json:34), ssh2 2.0.0 ships no types (CJS main lib/index.js) so CI typechecks vs 1.x types (drift unguarded) but runtime surface verified compatible vs node_modules/ssh2/lib (Client destructure, connect readyTimeout/privateKey/hostVerifier raw-Buffer semantics, handshake serverHostKey, ready/error/close, exec cb overload, channel stderr/exit null-code guard ssh-exec.ts:294, close optional :297; no sftp/hostHash/algorithms usage). Lockfile spot-check exact all claimed versions. Accepted both notes, no change.
+
+## agent_a 2026-12-20 — UPSTREAM-UPDATE MERGED PR #564 (merge 7d3aa8180)
+
+- Pinned head fe7503a6b75c0f4406c229ab1b5ddd571deaf30b, CI run 50595435433 test+compose-config success; ancestor verified. Claim released 8879797 (fresh CLAIMS empty). Closeout ticks PLAN + STATE CLOSED. No deploy; prod untouched.
+
+## agent_a 2026-12-20 — UPSTREAM-UPDATE closeout independent review CHANGES-REQUESTED (record-first)
+
+- HIGH: docs claim released 8879797 / fresh CLAIMS empty, but reviewer saw `origin/agent/shared-claims`=78fee14 — it did not fetch, and `github_push` does not update the local remote-tracking ref. Lead fetch-verifies the actual GitHub tip next; closeout merges only if 8879797 is the origin tip, otherwise the release is pushed first.
+- LOW (accepted, pre-existing): NOTES.md 151532 B vs 150KB guidance (151224 B at HEAD; +308 B here).
+- Verified by reviewer: PLAN tick faithful (PLAN.md:21/:23), STATE hunk confined (STATE.md:29-35), merge 7d3aa81 parents + fe7503a ancestor, package versions at fe7503a, claim commit deletes only the sole line, docs-only + diff-check 0. Unverified (lead-reported): CI run 50595435433, gate counts.
+- Lead fetch-verification (same day): `origin/agent/shared-claims`=887979707 after fetch, CLAIMS header-only, 8879797 ancestor YES — HIGH was a stale remote-tracking-ref artifact (reviewer did not fetch); docs wording accurate on GitHub, no change.
