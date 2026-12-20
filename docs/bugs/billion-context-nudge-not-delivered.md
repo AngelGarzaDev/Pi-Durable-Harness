@@ -1,10 +1,10 @@
 # Bug report: billion-context compress nudge not delivered during a long session
 
-- **Status:** fixed on branch `agent/b-nudge-diagnostics` 2026-12-20 (agent_b), pending PR merge — diagnosability fix per Suggested fix direction below; the original 2026-12-16 miss itself was not reproduced, so this closes the *invisibility*, and the new logging will name the cause if it recurs
+- **Status:** fixed 2026-12-20 — merged in PR #556 (merge `5c3d541076e4ebc15f7273c8bb261afa77a9e338`, pinned head `cdb2b751d0296a01a2f600009f5e5cb76b7b43bc`; CI test+compose-config success). Diagnosability fix per Suggested fix direction below; the original 2026-12-16 miss itself was not reproduced, so this closes the *invisibility*, and the new logging will name the cause if it recurs
 - **Reported:** 2026-12-16 by agent_a, at the user's request
 - **Severity:** medium — no work lost this time; the safety net that should prompt folding silently never fired, and the agent misreported why
 - **Area:** billion-context nudge delivery in the harness running in pi-durable-prod (port 8790); repo implementation in `src/extensions/billion-context/nudge.ts`
-- **Fixed in:** —
+- **Fixed in:** PR #556 (merge `5c3d541076e4ebc15f7273c8bb261afa77a9e338`)
 
 ## What happened
 
