@@ -109,10 +109,19 @@ export class SearchSettings {
 	}
 }
 
-/** The generated pi-web-access config file content carrying only the provider choice ("{}" = no file needed). */
+/** The generated pi-web-access config file content carrying the provider choice (plus the SearXNG ssrf block) ("{}" = no file needed). */
 export function buildSearchConfigJson(data: SearchSettingsData): string {
-	const out: Record<string, string> = {};
+	const out: Record<string, unknown> = {};
 	if (data.provider) out.provider = data.provider;
+	// SearXNG is the self-hosted/custom-endpoint provider. In the runner sandbox the
+	// search process has no resolver of its own, so its SSRF pre-check fails with
+	// "Failed to resolve" for LAN-only hostnames. trustEnvProxy makes the upstream
+	// validator skip the local lookup and trust the env egress proxy (the default
+	// no-proxy-param path: proxy undefined -> shouldTrustEnvProxy), which resolves
+	// and routes to the LAN host. Scoped to searxng selections only; the ssrf block
+	// is process-global while selected (IP literals still asserted, localhost still
+	// blocked, and the egress proxy re-checks addresses on ports 80/443 only).
+	if (data.provider === "searxng") out.ssrf = { trustEnvProxy: true };
 	return JSON.stringify(out);
 }
 
