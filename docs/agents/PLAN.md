@@ -147,7 +147,7 @@ User task 2026-12-20. The Folders settings panel section (`public/index.html` `#
 - Build: delete the `#wsuploadform` block from `public/index.html`; delete the `#wsupload`/`#wsuploaddir` onchange handlers in `public/app.js`; delete the `wsUploadMsg` export in `public/state.js` and its import in `public/app.js`; update pinning tests (`tests/workspace-dialog.test.ts` headings/ids/sections, `tests/messages-ui.test.ts` msg-id lists, `tests/a11y-ui.test.ts` wsupload label) to assert the section is gone and the composer Attach inputs remain.
 - Acceptance: targeted UI tests green; no `wsupload`/`wsuploaddir`/`wsuploadmsg` references remain in `public/`; full suite vs 22-fail container baseline; independent reviewer on the diff before merge.
 
-## Remove the "Read aloud" button [~] agent_b agent/b-remove-readaloud
+## Remove the "Read aloud" button [x] MERGED PR #561 (merge be19530e099892cd2afb10974000128e2fd8b536, pinned head 3f89aa3e898925646343a308f7b848d77312adbe)
 
 User task 2026-12-20. The per-reply Read aloud button (`speakButton()` in `public/app.js`, built for every assistant item and shown under `html.tts-on`) is removed. Scope decided here: button only — automatic playback (Conversation mode, spoken voice replies via `player.speakText`) and the speech server stay. Because the button was the retry affordance named in playback-failure messages, those messages lose their "Click Read aloud…" clauses (wording-only change in `public/voice/player.js` and `public/app.js`); the generic phrase "the reply could not be read aloud" in Conversation-mode exits stays (it names no button). The `speak: true` item flag stays because the Copy button alongside it uses the same gate.
 
