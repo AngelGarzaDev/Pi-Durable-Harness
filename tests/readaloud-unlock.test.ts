@@ -1,6 +1,7 @@
-// Read aloud reliability (public/app.js): one reply element, unlocked by the click that starts Conversation
-// or presses Read aloud; playWav/playBytes guard superseded generations and report playback failures, and
-// speakText caches audio and arms a watchdog. Static checks of the source, in the style of tests/chat-stats.test.ts.
+// Playback reliability (public/voice/player.js): one reply element, unlocked by the click that starts
+// Conversation (the per-reply Read aloud button was removed 2026-12-20; automatic playback remains);
+// playWav/playBytes guard superseded generations and report playback failures, and speakText caches
+// audio and arms a watchdog. Static checks of the source, in the style of tests/chat-stats.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -13,6 +14,7 @@ const stateJs = readFileSync(join(import.meta.dirname, "..", "public", "state.js
 const playerSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "player.js"), "utf8");
 const captureSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "capture.js"), "utf8");
 const conversationSrc = readFileSync(join(import.meta.dirname, "..", "public", "voice", "conversation.js"), "utf8");
+const cssSrc = readFileSync(join(import.meta.dirname, "..", "public", "app.css"), "utf8");
 const voiceSrc = [src, playerSrc, captureSrc, conversationSrc].join("\n");
 const voiceSources = [src, playerSrc, captureSrc, conversationSrc];
 
@@ -45,11 +47,13 @@ test("elementUnlock plays a silent clip on one element and restores it", () => {
 	assert.match(body, /p\.then\(done, done\)/, "both play() outcomes run done");
 });
 
-test("the Conversation button and the Read aloud button both unlock audio on the click", () => {
+test("the Conversation button unlocks audio on the click; the per-reply Read aloud button is gone", () => {
 	// FLIP (conversation mode): the checkbox onchange unlock pin is gone with the checkbox; the Conversation
 	// entry click now unlocks first, synchronously, before startListening collects the entry recording.
 	assert.match(src, /convoBtn\.onclick = async \(\) => \{[\s\S]*?unlockAudio\(\);\s*const started = await startListening\(\);/, "Conversation entry unlocks on the click before listening");
-	assert.match(src, /b\.onclick = \(\) => \{\s*unlockAudio\(\);\s*speakText\(text\);\s*\};/, "Read aloud button unlocks before speaking");
+	assert.doesNotMatch(voiceSrc, /function speakButton\(/, "no per-reply Read aloud button builder remains in app/player sources");
+	assert.doesNotMatch(voiceSrc, /speakbtn/, "no Read aloud button class remains in the JS sources");
+	assert.doesNotMatch(cssSrc, /speakbtn/, "no Read aloud button CSS remains");
 });
 
 // FLIP (chunked TTS player, Card 3): playWav is gone. Base64 decoding now happens when a chunk's
@@ -84,15 +88,15 @@ test("playBytes reuses the unlocked element, guards superseded generations and r
 	assert.doesNotMatch(body, /appState.cachedSpeech/, "playBytes itself never caches a chunk; only a complete sequence is cached");
 	assert.doesNotMatch(body, /stopSpeech[(][)]/, "internal playback transitions pause the element without invalidating their own sequence");
 	assert.match(body, /e\.name === "NotAllowedError"/, "a real autoplay block is recognised");
-	assert.match(body, /report\("Playback was blocked\. Click Read aloud on this reply to play it\."\);/, "exact blocked message for NotAllowedError goes through report");
-	assert.match(body, /report\(`Playback failed \(\$\{\(e && e\.name\) \|\| "error"\}\)\. Click Read aloud to try again\.`\);/, "other play() errors get the generic playback-failure message naming the error, via report");
+	assert.match(body, /report\("Playback was blocked\."\);/, "exact blocked message for NotAllowedError goes through report");
+	assert.match(body, /report\(`Playback failed \(\$\{\(e && e\.name\) \|\| "error"\}\)\.`\);/, "other play() errors get the generic playback-failure message naming the error, via report");
 	// FLIP (chunked player): the element pause is pauseSpeechElement (stopSpeech would invalidate the
 	// playing chunk's own sequence), and a sequence chunk's onEnded replaces the default advance —
 	// a single-chunk sequence's onEnded ends in advanceConversation, so the degenerate case is unchanged.
 	// FLIP (conversation mode): onended still only stops speech for the current (un-superseded) generation,
 	// and now also advances the conversation loop from that settled playback.
 	assert.match(body, /appState.audioEl\.onended = \(\) => \{ if \(gen === appState.playSeq && cgen === appState.convoGen\) \{ pauseSpeechElement\(\); if \(options\.onEnded\) options\.onEnded\(\); else advanceConversation\(\); \} \};/, "onended only pauses and advances Conversation for the appState.current generation, via onEnded for sequence chunks");
-	assert.match(body, /appState.audioEl\.onerror = \(\) => report\("Playback failed\. Click Read aloud to try again\."\);/, "onerror goes through report so it and a play() rejection cannot both message");
+	assert.match(body, /appState.audioEl\.onerror = \(\) => report\("Playback failed\."\);/, "onerror goes through report so it and a play() rejection cannot both message");
 });
 
 test("speakText checks the cache before sending and arms the watchdog only on a live socket", () => {
@@ -119,8 +123,8 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	// guards below is now documented in speakText — WS responses carry no request id, so two
 	// outstanding requests would be indistinguishable. Guard behavior/messages are unchanged.
 	assert.match(body, /no request id/, "speakText documents the load-bearing one-outstanding invariant (WS responses carry no request id)");
-	assert.match(body, /if \(appState.ttsPending\) \{\s*if \(!auto\) setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return false;\s*\}/, "a second speak while one is pending is refused (message only for a manual click)");
-	assert.match(body, /if \(appState.ttsLate && appState.pendingText\) \{\s*if \(!auto\) setVoiceMsg\("The previous reply is still finishing\. Click Read aloud again in a moment\."\);\s*return false;\s*\}/, "a late outstanding request is not overwritten either (message only for a manual click)");
+	assert.match(body, /if \(appState.ttsPending\) \{\s*if \(!auto\) setVoiceMsg\("Still reading the previous reply\u2026"\);\s*return false;\s*\}/, "a second speak while one is pending is refused (message only for non-auto playback)");
+	assert.match(body, /if \(appState.ttsLate && appState.pendingText\) \{\s*if \(!auto\) setVoiceMsg\("The previous reply is still finishing\."\);\s*return false;\s*\}/, "a late outstanding request is not overwritten either (message only for non-auto playback)");
 	assert.match(body, /if \(!appState.ws \|\| appState.ws\.readyState !== WebSocket\.OPEN\) \{/, "speakText refuses to send on a socket that is not open");
 	// FLIP (chunked player, Card 3): the send-failure catch and the watchdog moved from speakText to
 	// sendSpeechChunk, re-armed per chunk; the pins are unchanged apart from the owning function.
@@ -129,7 +133,8 @@ test("speakText checks the cache before sending and arms the watchdog only on a 
 	assert.match(sendBody, /catch \{\s*appState.ttsGen\+\+;\s*if \(appState.ttsTimer\) clearTimeout\(appState.ttsTimer\);\s*appState.ttsTimer = null;/, "a failed appState.ws.send supersedes the generation and clears any watchdog timer");
 	assert.match(sendBody, /appState.ttsTimer = setTimeout\(\(\) => \{/, "sendSpeechChunk arms the per-chunk watchdog timer");
 	assert.match(sendBody, /if \(gen !== appState.ttsGen\) return;/, "the watchdog ignores a superseded request");
-	assert.match(sendBody, /Reading\u2026 took too long\. Click Read aloud to try again\./, "the watchdog fires its took-too-long message");
+	assert.match(sendBody, /Reading\u2026 took too long\./, "the watchdog fires its took-too-long message");
+	assert.doesNotMatch(sendBody, /Click Read aloud/, "watchdog message carries no dead button-retry clause");
 	assert.match(sendBody, /\}, SPEAK_TIMEOUT_MS\);/, "the watchdog timer is armed with SPEAK_TIMEOUT_MS");
 		// PR7-3 flip: declaration moved app.js -> state.js.
 	assert.match(stateJs, /const SPEAK_TIMEOUT_MS = 390_000;/, "the watchdog timeout constant is defined (state.js)");
@@ -153,7 +158,7 @@ test("resetSocketState (dead socket) clears the speak watchdog timer and resets 
 	assert.match(body, /appState.ttsGen\+\+;/, "onclose supersedes any in-flight speak watchdog");
 	assert.match(body, /if \(appState.ttsTimer\) clearTimeout\(appState.ttsTimer\);/, "onclose clears the watchdog timer");
 	assert.match(body, /appState.ttsTimer = null;/, "onclose nulls the watchdog timer");
-	assert.match(body, /if \(appState.ttsPending\) \{\s*appState.ttsPending = false;\s*setVoiceMsg\("Connection lost while reading\. Click Read aloud to try again\."\);\s*\}/, "onclose clears a pending TTS wait with the connection-lost message");
+	assert.match(body, /if \(appState.ttsPending\) \{\s*appState.ttsPending = false;\s*setVoiceMsg\("Connection lost while reading\."\);\s*\}/, "onclose clears a pending TTS wait with the connection-lost message");
 	assert.match(body, /const wasTtsPending = appState.ttsPending;/, "onclose captures whether a TTS wait was outstanding before clearing it, so the two message variants stay exclusive");
 	assert.match(body, /if \(!appState.ttsPending && appState.sttPending\) \{\s*appState.sttPending = false;\s*if \(!wasTtsPending\) setVoiceMsg\(""\);\s*\}/, "onclose also resets an in-flight STT wait that a dead socket will never answer, but only sets the empty message when the lost-while-reading message was not set (both waits outstanding)");
 	assert.match(body, /appState.ttsLate = false;\s*appState.pendingText = null;\s*appState.pendingSpeechTag = "";\s*appState.retiredTtsGen = null;/, "onclose clears late/pending speech (and its emotion tag) and any retired-outstanding marker");
@@ -300,7 +305,7 @@ test("Card 4 gesture-resume listeners: registered once near unlockAudio, capture
 test("Card 4 blocked conversation play: retain with tap-anywhere message (no exit on first block), resume continues the sequence, second block is terminal, manual block unchanged", () => {
 	const body = fnBody("playBytes");
 	const onBlockedAt = body.indexOf("options.onBlocked()");
-	const blockedReportAt = body.indexOf('report("Playback was blocked. Click Read aloud on this reply to play it.");');
+	const blockedReportAt = body.indexOf('report("Playback was blocked.");');
 	assert.ok(onBlockedAt >= 0 && blockedReportAt > onBlockedAt, "the NotAllowedError path first offers the block to onBlocked retention, then falls through to today's blocked report");
 	const retainedSlice = body.slice(body.indexOf('e.name === "NotAllowedError"'), blockedReportAt);
 	assert.match(retainedSlice, /if \(retained\) \{ reported = true; return; \}/, "a retained block returns without reporting or failing the sequence");
@@ -322,7 +327,7 @@ test("Card 4 blocked conversation play: retain with tap-anywhere message (no exi
 	// replay's NotAllowedError reaches report below and fails the sequence exactly as today.
 	const handler = fnBody("resumeBlockedPlayOnGesture");
 	assert.match(handler, /state\.gestureResumed = true;/, "replaying sets gestureResumed, so a second block of the resumed chunk is declined and fails terminally via report -> onFailure -> failSpeechSequence");
-	assert.match(body, /report\("Playback was blocked\. Click Read aloud on this reply to play it\."\);/, "manual (and terminally re-blocked) playback keeps today's exact blocked message");
+	assert.match(body, /report\("Playback was blocked\."\);/, "non-auto (and terminally re-blocked) playback keeps today's exact blocked message");
 	assert.match(body, /setVoiceMsg\(msg\);\s*if \(options\.onFailure\) options\.onFailure\(\);\s*else if \(settleConversation\(\)\) exitConversation\(\);/, "a declined block still goes through report's settle/exit failure path unchanged");
 	assert.match(fnBody("failSpeechSequence"), /invalidateSpeechSequence\(\);\s*if \(settleConversation\(\)\) exitConversation\(\);/, "the terminal second block fails the sequence (settle exactly once, exit) via failSpeechSequence");
 	// Retention clears: invalidation/supersede, exitConversation, and ws.onclose.

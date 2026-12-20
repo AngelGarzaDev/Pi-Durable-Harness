@@ -156,7 +156,7 @@ function unlockAudio() {
 	if (appState.replyEl && !appState.replyEl.paused) return; // never interrupt audio that is playing
 	if (!sinkFailed) {
 		// Worklet default (S1b): create/resume the AudioContext inside the gesture. If init
-		// fails, fall back to the element unlock so a later Read aloud still has a chance.
+		// fails, fall back to the element unlock so a later playback attempt still has a chance.
 		ensureSink().then((s) => s.resumeCtx()).catch(() => { sinkFailed = true; sinkMode = "element"; elementUnlock(); });
 		return;
 	}
@@ -361,7 +361,7 @@ function playBytes(samples, text, gen, options = {}) {
 		else if (settleConversation()) exitConversation();
 	};
 	appState.audioEl.onended = () => { if (gen === appState.playSeq && cgen === appState.convoGen) { pauseSpeechElement(); if (options.onEnded) options.onEnded(); else advanceConversation(); } };
-	appState.audioEl.onerror = () => report("Playback failed. Click Read aloud to try again.");
+	appState.audioEl.onerror = () => report("Playback failed.");
 	markFirstSoundPlayed?.();
 	const p = appState.audioEl.play();
 	if (appState.convoOn && appState.convoPhase === "speak-waiting" && gen === appState.playSeq && cgen === appState.convoGen) { appState.convoPhase = "speaking"; refreshConvoBtn(); }
@@ -372,9 +372,9 @@ function playBytes(samples, text, gen, options = {}) {
 			// keeps today's exact blocked message and failure path below.
 			const retained = !reported && gen === appState.playSeq && cgen === appState.convoGen && options.onBlocked ? options.onBlocked() : false;
 			if (retained) { reported = true; return; }
-			report("Playback was blocked. Click Read aloud on this reply to play it.");
+			report("Playback was blocked.");
 		}
-		else report(`Playback failed (${(e && e.name) || "error"}). Click Read aloud to try again.`);
+		else report(`Playback failed (${(e && e.name) || "error"}).`);
 	});
 	return true;
 }
@@ -494,7 +494,7 @@ async function startWorkletChunk(state, index) {
 			const retained = retainBlockedPlay(state, index);
 			if (!retained) {
 				if (state.playGen === null) state.playGen = ++appState.playSeq;
-				setVoiceMsg("Playback was blocked. Click Read aloud to try again.");
+				setVoiceMsg("Playback was blocked.");
 				failSpeechSequence(state);
 			}
 			return;
@@ -571,7 +571,7 @@ function sendSpeechChunk(state, index) {
 		if (started) pauseSpeechElement();
 		invalidateSpeechSequence();
 		appState.deadSpeechChunks = null;
-		setVoiceMsg("The speech request could not be sent. Click Read aloud to try again.");
+		setVoiceMsg("The speech request could not be sent.");
 		if (started) { if (settleConversation()) exitConversation(); }
 		else settleConversation();
 		return false;
@@ -592,7 +592,7 @@ function sendSpeechChunk(state, index) {
 		appState.ttsPending = false;
 		appState.ttsLate = true;
 		if (isValidSpeechSequence(state)) invalidateSpeechSequence(); // pendingText kept for the late chunk
-		setVoiceMsg("Reading… took too long. Click Read aloud to try again.");
+		setVoiceMsg("Reading… took too long.");
 		if (appState.convoOn) exitConversation();
 	}, SPEAK_TIMEOUT_MS);
 	return true;
@@ -617,7 +617,6 @@ function handleSpeechAudio(audio) {
 				const samples = wavToPcm16(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)));
 				appState.cachedSpeech = { text: discardedText, samples: [samples] };
 				appState.cachedSpeechKey = speechCacheKey(discardedText, discardedTag);
-				if (!appState.convoOn) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 			} catch {
 				if (!appState.convoOn) setVoiceMsg("The speech server returned audio this browser could not play.");
 			}
@@ -729,11 +728,11 @@ function speakText(text, auto = false) {
 		return false;
 	}
 	if (appState.ttsLate && appState.pendingText) {
-		if (!auto) setVoiceMsg("The previous reply is still finishing. Click Read aloud again in a moment.");
+		if (!auto) setVoiceMsg("The previous reply is still finishing.");
 		return false;
 	}
 	if (!appState.ws || appState.ws.readyState !== WebSocket.OPEN) {
-		setVoiceMsg("Not connected. Click Read aloud to try again.");
+		setVoiceMsg("Not connected.");
 		return false;
 	}
 	invalidateSpeechSequence(); // supersede any previous playback sequence (its element keeps playing until chunk 0 lands)

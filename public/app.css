@@ -465,7 +465,6 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 .entry > .pill, .entry > .event-pill { align-self: flex-start; }
 .entry-actions .copybtn { padding: .05rem .4rem; border: 0; background: none; color: var(--muted); font-size: var(--fs-xs); }
 .entry-actions .copybtn:hover:not(:disabled) { background: var(--ghost-hover); color: var(--text-dim); }
-.entry-actions .speakbtn { margin: 0; }
 
 /* Everything between the transcript and the composer (notice, working line, questions) sits in the same column. */
 #notice, #working, #dock, form.bar, #actions, #main > .uploadcancel { width: calc(100% - 3rem); max-width: var(--col); margin-left: auto; margin-right: auto; }
@@ -564,9 +563,8 @@ body.busy #sendlabel { display: inline; }
 #f .attachmenu button:hover:not(:disabled) { background: var(--ghost-hover); }
 #convo[aria-pressed="true"], #ptt[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 #f .voicebtn.recording { background: var(--recording-bg); color: var(--recording-fg); border-color: transparent; }
-html:not(.voice-on) #audiomsg, html:not(.tts-on) .speakbtn { display: none; }
+html:not(.voice-on) #audiomsg { display: none; }
 html:not(.tts-on) #convo, html:not(.stt-on) #convo, html:not(.voice-on) #ptt, html:not(.voice-on) #mute { display: none; } // #mute is voice-only like #ptt (B1 review F4)
-.speakbtn { margin-top: .35rem; padding: .1rem .5rem; font-size: var(--fs-xs); background: transparent; border-color: transparent; color: var(--muted); }
 /* the row under the box: voice status on the left, token metrics (#chatstats) on the right */
 #actions { flex: none; display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; margin-top: .35rem; margin-bottom: .7rem; padding: 0 .6rem; color: var(--faint); font-size: var(--fs-xs); }
 #actions #chatstats { margin-left: auto; }
