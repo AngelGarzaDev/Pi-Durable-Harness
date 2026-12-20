@@ -92,7 +92,7 @@ function resetSocketState() {
 	const wasTtsPending = appState.ttsPending;
 	if (appState.ttsPending) {
 		appState.ttsPending = false;
-		setVoiceMsg("Connection lost while reading. Click Read aloud to try again.");
+		setVoiceMsg("Connection lost while reading.");
 	}
 	// Both waits can be outstanding: the "" variant must not overwrite the lost-while-reading
 	// message above (wasTtsPending), though the sttPending reset still happens either way.
@@ -1131,14 +1131,12 @@ function render(entries, conversationId, versions) {
 		if (!flushedAtEntryStart) flushRun();
 		const entryKey = `entry:${e.id ?? entryIndex}`;
 		const showActions = Boolean((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length);
-		// Read aloud buttons are built for every assistant item; html.tts-on only shows or hides
-		// them in CSS (app.css), so a cached box stays valid when that class toggles.
+		// Copy buttons are built for every assistant item (cached boxes stay valid across toggles).
 		const box = blockCache.get(entryKey, useVersions ? blockSignature({ id: e.id ?? null, ver, kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key) }) : blockSignature({ kind: e.kind ?? null, actions: showActions, endsWithTool: Boolean(list.at(-1).key), contentItems }), () => {
 			// One box per entry, so the branch button can sit under the whole entry and show on hover.
 			const box = document.createElement("div");
 			box.className = "entry" + (e.kind === "pi.user" ? " entry-user" : "") + (list.at(-1).key ? " entry-tools" : "");
 			const copyButtons = [];
-			const speakButtons = [];
 			for (const it of contentItems) {
 				if (it.cls === "pill") {
 					if (it.pill.detail) {
@@ -1171,10 +1169,7 @@ function render(entries, conversationId, versions) {
 					body.innerHTML = renderMarkdown(it.text);
 					enhanceCode(body);
 					div.append(role, body);
-					if (it.speak) {
-						copyButtons.push(copyButton(it.text));
-						speakButtons.push(speakButton(it.text));
-					}
+					if (it.speak) copyButtons.push(copyButton(it.text));
 				} else div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
 				box.appendChild(div);
 			}
@@ -1188,7 +1183,7 @@ function render(entries, conversationId, versions) {
 				b.onclick = async () => {
 					if (await confirmAction({ title: "Branch from here?", body: "The new chat gets the history up to and including this message, and you switch to it. Files and folder stay shared.", confirmLabel: "Branch" })) sendMsg({ type: "chat.fork", entryId: e.id });
 				};
-				actions.append(...copyButtons, ...speakButtons, b);
+				actions.append(...copyButtons, b);
 				box.appendChild(actions);
 			}
 			return box;
@@ -2167,7 +2162,6 @@ function onVoiceAudioMessage(msg) {
 			const samples = wavToPcm16(Uint8Array.from(atob(msg.audio), (c) => c.charCodeAt(0)));
 			if (retiredChunks === 1 && lateText) appState.cachedSpeech = { text: lateText, samples: [samples] };
 			if (retiredChunks === 1 && lateText) appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
-			if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 		} catch {
 			if (!appState.convoOn && retiredChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
 		}
@@ -2182,7 +2176,6 @@ function onVoiceAudioMessage(msg) {
 				if (lateChunks === 1) {
 					appState.cachedSpeech = { text: lateText, samples: [samples] };
 					appState.cachedSpeechKey = speechCacheKey(lateText, appState.pendingSpeechTag);
-					setVoiceMsg("Audio is ready — click Read aloud again to play it.");
 				}
 			} catch {
 				if (lateChunks === 1) setVoiceMsg("The speech server returned audio this browser could not play.");
@@ -2483,7 +2476,7 @@ applyFocusMode(appState.savedFocusMode, false);
 // checking, replies are spoken on request, or — with Conversation on — in a loop: listen, transcribe, send,
 // speak the reply, then listen again until the toggle is pressed or a playback/TTS error ends it.
 // The voice functions live in public/voice/ (PLAN Voice V0-1); app.js keeps only the wiring below, the
-// WS voice handlers above, and the button wiring (convoBtn.onclick, speakButton) further down. Cross-module
+// WS voice handlers above, and the Conversation button wiring (convoBtn.onclick) further down. Cross-module
 // calls are late-bound wrappers: every wrapper fires only from events/timers/sockets after module eval.
 let conversation;
 let bargeIn = null;
@@ -2545,7 +2538,7 @@ conversation = createConversation({
 	onBargeInReset: () => { bargeIn?.reset(); muteBtn?.setAttribute("aria-pressed", "false"); }, // reset unmutes capture (review F4): keep the button in sync
 });
 const { voiceOn, setVoiceMsg, consumeRetiredSpeech, maybeReadAloud, refreshConvoBtn, exitConversation, settleConversation, armConvoThinkingGrace } = conversation;
-const { speakText, stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;
+const { stopSpeech, unlockAudio, invalidateSpeechSequence, finishVoiceWait, handleSpeechAudio } = player;
 const { startListening } = capture;
 
 // Browser notifications opt-in (BN): the choice lives in this browser only (localStorage), and turning it
@@ -2631,18 +2624,6 @@ function copyButton(text) {
 		}
 		clearTimeout(copyTimer);
 		copyTimer = setTimeout(() => (b.textContent = "Copy"), 1500);
-	};
-	return b;
-}
-function speakButton(text) {
-	const b = document.createElement("button");
-	b.type = "button";
-	b.className = "speakbtn";
-	b.textContent = "Read aloud";
-	b.title = "Reads this reply aloud with the local speech server.";
-	b.onclick = () => {
-		unlockAudio();
-		speakText(text);
 	};
 	return b;
 }
