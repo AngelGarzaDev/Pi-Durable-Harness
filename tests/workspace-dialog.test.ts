@@ -76,9 +76,10 @@ test("codemode: the checkbox loads from and saves to the folder config, beside p
 	assert.doesNotMatch(panel.slice(panel.indexOf('id="wspushallow"'), panel.indexOf('id="wscodemode"')), /id="(?!wspushallow")/, "no other control sits between #wspushallow and #wscodemode");
 		// PR7-3 flip: declaration moved app.js -> state.js.
 	assert.match(stateJs, /wsCodemode\s*=\s*\/\*\* @type \{HTMLInputElement \| null\} \*\/ \(document\.getElementById\("wscodemode"\)\)/);
-	assert.match(js, /wsCodemode\.checked = cfg\.codemode === true/);
+	assert.match(js, /wsCodemode\.checked = msg\.codemode === true/);
 	assert.match(js, /codemode: wsCodemode\.checked/);
 	assert.match(panel, /Codemode: chats in this folder are offered only the codemode funnel/);
+	assert.match(panel, /On \(default\)/);
 });
 
 test("codemode transcript: a codemode result renders its details.calls nested lines", () => {

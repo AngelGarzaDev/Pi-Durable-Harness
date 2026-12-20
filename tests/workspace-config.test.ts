@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
-import { checkWorkspaceConfig, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "../src/folders/workspace-config.js";
+import { checkWorkspaceConfig, codemodeOnFor, loadWorkspaceConfigs, resolveSettings, saveWorkspaceConfigs, type WorkspaceConfigs } from "../src/folders/workspace-config.js";
 import type { ModelInfo } from "../src/chats/settings.js";
 import { freePort } from "./helpers/free-port.ts";
 
@@ -54,10 +54,10 @@ test("voice tools: a boolean, off unless the folder turns it on", () => {
 	assert.match((checkWorkspaceConfig({ voiceTools: "yes" }, global, lookup) as { error: string }).error, /on or off/);
 });
 
-test("codemode: a boolean, off unless the folder turns it on", () => {
+test("codemode: a boolean, on unless the folder turns it off (stored config)", () => {
 	assert.deepEqual(checkWorkspaceConfig({ codemode: true }, global, lookup), { config: { codemode: true } });
 	assert.deepEqual(checkWorkspaceConfig({ codemode: false }, global, lookup), { config: { codemode: false } });
-	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "absent codemode stays absent (default off)");
+	assert.deepEqual(checkWorkspaceConfig({}, global, lookup), { config: {} }, "absent codemode stays absent in stored config (effective default on)");
 	assert.deepEqual(checkWorkspaceConfig({ codemode: null }, global, lookup), { config: {} }, "null means inherit and is dropped");
 	assert.match((checkWorkspaceConfig({ codemode: "yes" }, global, lookup) as { error: string }).error, /Codemode must be on or off/);
 	// Store round-trip: a saved boolean loads back; a non-boolean on disk is dropped, not kept.
@@ -67,6 +67,13 @@ test("codemode: a boolean, off unless the folder turns it on", () => {
 	assert.deepEqual(loadWorkspaceConfigs(dir), map);
 	writeFileSync(join(dir, "workspace-config.json"), JSON.stringify({ coded: { codemode: "yes" }, plain: { codemode: false } }));
 	assert.deepEqual(loadWorkspaceConfigs(dir), { plain: { codemode: false } });
+});
+
+test("codemodeOnFor: on unless the folder explicitly opts out", () => {
+	assert.equal(codemodeOnFor(undefined), true);
+	assert.equal(codemodeOnFor({}), true);
+	assert.equal(codemodeOnFor({ codemode: true }), true);
+	assert.equal(codemodeOnFor({ codemode: false }), false);
 });
 
 test("scope: \"folder\" or \"workspace\", absent means folder; legacy orchestrator/browser fold in", () => {

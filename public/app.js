@@ -3171,7 +3171,7 @@ function showWorkspace(msg) {
 	wsScope.value = msg.scope ?? cfg.scope ?? "folder";
 	wsInternet.checked = (msg.internet ?? cfg.internet) === true;
 	wsPushAllow.checked = cfg.pushWithoutAsking === true;
-	wsCodemode.checked = cfg.codemode === true;
+	wsCodemode.checked = msg.codemode === true;
 	appState.wsMcpNames = msg.mcp.map((s) => s.name);
 	wsMcp.textContent = "";
 	if (appState.wsMcpNames.length === 0) wsMcp.textContent = "No MCP servers configured.";
