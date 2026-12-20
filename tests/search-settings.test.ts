@@ -63,9 +63,10 @@ test("settings save rejects unknown providers and credentialed URLs without writ
 	assert.deepEqual(settings.load(), { provider: "brave" });
 });
 
-test("generated web-search.json carries only the provider choice — never key material", () => {
+test("generated web-search.json carries provider choice (plus searxng ssrf trust) — never key material", () => {
 	assert.equal(buildSearchConfigJson({}), "{}");
-	assert.equal(buildSearchConfigJson({ provider: "searxng", baseUrl: "http://x:8080" }), '{"provider":"searxng"}');
+	assert.equal(buildSearchConfigJson({ provider: "searxng", baseUrl: "http://x:8080" }), '{"provider":"searxng","ssrf":{"trustEnvProxy":true}}', "searxng selections trust the egress proxy for DNS (sandbox has no resolver)");
+	assert.equal(buildSearchConfigJson({ provider: "brave" }), '{"provider":"brave"}', "non-searxng selections carry no ssrf block");
 });
 
 test("env injection: only the selected provider's stored key (and the SearXNG URL) reach the server env", () => {
