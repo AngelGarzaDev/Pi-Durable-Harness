@@ -15,11 +15,11 @@ const apiJs = readFileSync(join(root, "public/api.js"), "utf8");
 
 const IDS = [
 	"newmsg", "unlockmsg", "settings-msg", "audiomsg2", "voicemsg", "keymsg", "gitremotemsg",
-	"portalmsg", "mcpmsg", "secretsmsg", "wscfgmsg", "wsagentsmsg", "wsuploadmsg",
+	"portalmsg", "mcpmsg", "secretsmsg", "wscfgmsg", "wsagentsmsg",
 	"wsrenamemsg", "wsdeletemsg", "instrmsg", "schedmsg",
 ];
 
-test("each of the 17 per-form status ids appears exactly once with the form-status class and data-tone", () => {
+test("each of the 16 per-form status ids appears exactly once with the form-status class and data-tone", () => {
 	for (const id of IDS) {
 		const n = [...html.matchAll(new RegExp(`id="${id}"`, "g"))].length;
 		assert.equal(n, 1, `#${id} should appear once, found ${n}`);
@@ -77,8 +77,8 @@ test("no public/*.js file calls a native confirm or prompt dialog", () => {
 	}
 });
 
-test("app.js writes the 17 spans only through formStatus", () => {
-	const vars = ["newMsg", "unlockMsg", "settingsMsg", "audioUrlMsg", "voiceMsg", "keyMsg", "gitRemoteMsg", "portalMsg", "mcpMsg", "secretsMsg", "wsCfgMsg", "wsAgentsMsg", "wsUploadMsg", "wsRenameMsg", "wsDeleteMsg", "instrMsg", "schedMsg"];
+test("app.js writes the 16 spans only through formStatus", () => {
+	const vars = ["newMsg", "unlockMsg", "settingsMsg", "audioUrlMsg", "voiceMsg", "keyMsg", "gitRemoteMsg", "portalMsg", "mcpMsg", "secretsMsg", "wsCfgMsg", "wsAgentsMsg", "wsRenameMsg", "wsDeleteMsg", "instrMsg", "schedMsg"];
 	for (const v of vars) assert.ok(!js.includes(`${v}.textContent`), `no direct textContent write to ${v}`);
 	assert.match(js, /function formStatus\(target, text, tone = "info"\)/);
 	assert.ok(js.includes('target?.classList?.contains("form-status")'), "the helper accepts a form-status span directly");

@@ -268,12 +268,6 @@
             <textarea id="wsagents" rows="8" autocomplete="off" data-form-type="other" data-lpignore="true" placeholder="No AGENTS.md yet." aria-labelledby="wsrules-h"></textarea>
             <div class="row"><span id="wsagentsmsg" class="muted form-status" data-tone="info" role="status"></span></div>
           </form>
-          <form id="wsuploadform" class="settings-form ws-section" aria-labelledby="wsfiles-h">
-            <h3 id="wsfiles-h" class="overline">Files — upload to this workspace</h3>
-            <p class="muted">Files are saved in the workspace folder. If a name is taken, it is saved as name-2, name-3 and so on. No size limit per file. A folder keeps its structure inside the workspace folder; files that already exist get the -2 names.</p>
-            <div class="row"><input type="file" id="wsupload" multiple aria-label="Upload files to this folder"> <span id="wsuploadmsg" class="muted form-status" data-tone="info" role="status"></span></div>
-            <div class="row"><label>Folder <input type="file" id="wsuploaddir" webkitdirectory multiple></label> <button type="button" class="uploadcancel btn" hidden>Cancel upload</button></div>
-          </form>
           <section class="ws-section" aria-labelledby="wsrename-h">
             <h3 id="wsrename-h" class="overline">Rename this folder</h3>
             <p class="muted" id="wsrenamehint">Renames /workspace/<folder>. Its files, chats and settings move with it, so everything keeps working under the new name. You can rename it back any time.</p>
@@ -285,7 +279,7 @@
             <div class="row"><button type="button" id="wsdelete" class="btn btn-danger">Delete this folder…</button> <span id="wsdeletemsg" class="muted form-status" data-tone="info" role="status"></span></div>
           </section>
           <div id="wsfooter">
-            <span class="muted">Save applies the settings and AGENTS.md above. Uploads start as soon as you choose a file.</span>
+            <span class="muted">Save applies the settings and AGENTS.md above.</span>
             <span class="wsfoot-buttons"><button id="wsdiscard" type="button" class="btn" hidden>Discard</button> <button type="button" id="wssaveall" class="btn">Save</button> <button type="button" id="wsclose" class="btn">Close</button></span>
           </div>
         </div>

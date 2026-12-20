@@ -53,7 +53,7 @@ import {
 	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn, pttBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
 	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
-	MAX_FOLDER_BYTES, attachMenu, wsUploadMsg, newFolder, newMsg, reviewBox,
+	MAX_FOLDER_BYTES, attachMenu, newFolder, newMsg, reviewBox,
 	reviewerSelect, chatModelSelect, PROVIDER_LABELS, THINKING_LEVELS, keepBox, keepMax,
 	bcBox, bcProtected, bcLatest, bcKeepRecent, bcTurnAligned, delegatesBox, thinkingChat, modelSelect, limitInput, maxTurnsInput,
 	maxSubagentsInput, settingsMsg, globalDlg, unlockBar, unlockState, unlockForm,
@@ -2794,29 +2794,6 @@ document.getElementById("attachdirpick").onchange = async (e) => {
 	if (res.saved && res.folderPath) { input.value = (input.value.trim() ? input.value.trimEnd() + " " : "") + res.folderPath; growInput(); }
 	showNotice(folderSummary(res));
 	input.focus();
-};
-document.getElementById("wsupload").onchange = async (e) => {
-	const files = Array.from(/** @type {HTMLInputElement} */ (e.target).files);
-	(/** @type {HTMLInputElement} */ (e.target)).value = "";
-	if (!files.length || !appState.wsFolder) return;
-	const saved = [];
-	const failed = [];
-	for (const file of files) {
-		formStatus(wsUploadMsg, "Uploading " + file.name + "…", "info");
-		const res = await uploadFile(file, "folder=" + encodeURIComponent(appState.wsFolder));
-		if (res.ok) saved.push(res.path);
-		else failed.push(file.name + ": " + res.error);
-	}
-	formStatus(wsUploadMsg, failed.length ? failed.join(" ") : "Saved " + saved.length + " file(s).", failed.length ? "error" : "ok");
-};
-document.getElementById("wsuploaddir").onchange = async (e) => {
-	const files = /** @type {HTMLInputElement} */ (e.target).files;
-	(/** @type {HTMLInputElement} */ (e.target)).value = "";
-	if (!files || !files.length || !appState.wsFolder) return;
-	const res = await uploadFolder(files, "folder=" + encodeURIComponent(appState.wsFolder), (n, total) => {
-		formStatus(wsUploadMsg, "Uploading folder: " + n + " of " + total + "…", "info");
-	});
-	formStatus(wsUploadMsg, res.error || folderSummary(res), res.error ? "error" : res.cancelled ? "warn" : "ok");
 };
 // Restore the rail preference on load (default expanded). This runs here rather than right after the
 // initial setChatWidth call above because applyRail re-renders via renderChats, which reads newFolder

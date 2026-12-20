@@ -14,7 +14,7 @@ const stateJs = readFileSync(join(root, "public/state.js"), "utf8"); // PR7-3: D
 // panel section to the about panel that follows it.
 const panel = html.slice(html.indexOf('<section data-panel="folders"'), html.indexOf('<section class="settings-panel" data-panel="about"'));
 
-test("the folder settings are grouped into the six labeled sections in order", () => {
+test("the folder settings are grouped into the labeled sections in order (Files upload section removed as redundant with composer Attach)", () => {
 	// Card 4A deliberate flip: #wsagentscount now lives inside the Rules h3, so that heading's
 	// leading text ends with the space before the count span; trim captures the label itself.
 	const headings = [...panel.matchAll(/<h3[^>]*>(.*?)<\/h3>/gs)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
@@ -22,10 +22,13 @@ test("the folder settings are grouped into the six labeled sections in order", (
 		"Model and limits",
 		"Tools and access",
 		"Rules — AGENTS.md in this folder",
-		"Files — upload to this workspace",
 		"Rename this folder",
 		"Delete this folder",
 	]);
+	assert.doesNotMatch(panel, /Files — upload to this workspace/, "redundant Settings upload section removed");
+	assert.doesNotMatch(panel, /id="wsupload"|id="wsuploaddir"|id="wsuploadmsg"|id="wsuploadform"/, "no Settings upload controls remain in the Folders panel");
+	assert.match(html, /id="attachfile"/, "composer Attach file input remains");
+	assert.match(html, /id="attachdirpick"/, "composer Attach folder input remains");
 	assert.match(panel, /class="ws-section"/);
 	assert.match(css, /\.ws-section \{/);
 	assert.match(css, /\.ws-grid \{/);
@@ -36,8 +39,7 @@ test("every control app.js uses for the Folders panel exists exactly once", () =
 	const ids = [
 		"wsfoldernav", "wsfolderbody", "wsfolderempty", "wstitle", "wscfgform", "wsmodel", "wsmodelprovider", "wsthinking", // wsfolderselect removed by Card 4C (per-folder nav buttons in #wsfoldernav)
 		"wslimit", "wsmaxturns", "wsmcp", "wscfgmsg", "wsvoice", "wsscope", "wsinternet", "wspushallow", "wscodemode",
-		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsuploadform", "wsupload",
-		"wsuploadmsg", "wsuploaddir", "wsrename", "wsrenamemsg", "wsrenamehint", "wsnewname", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
+		"wsagentsform", "wsagents", "wsagentscount", "wsagentsmsg", "wsrename", "wsrenamemsg", "wsrenamehint", "wsnewname", "wsdelete", "wsdeletemsg", "wsdeletehint", "wsfooter", "wssaveall", "wsclose",
 	];
 	for (const id of ids) {
 		const n = [...html.matchAll(new RegExp(`id="${id}"`, "g"))].length;
@@ -51,15 +53,14 @@ test("each control sits in its own section", () => {
 	for (const id of ["wsmodel", "wsthinking", "wslimit", "wsmaxturns"]) assert.match(model, new RegExp(`id="${id}"`), `#${id} in Model and limits`);
 	const access = slice("Tools and access", "Rules — AGENTS.md");
 	for (const id of ["wsmcp", "wsvoice", "wsscope", "wsinternet", "wspushallow", "wscodemode"]) assert.match(access, new RegExp(`id="${id}"`), `#${id} in Tools and access`);
-	const rules = slice("Rules — AGENTS.md", "Files — upload");
+	const rules = slice("Rules — AGENTS.md", "Rename this folder");
 	assert.match(rules, /id="wsagents"/);
 	// Card 4A deliberate flip (was: count at the bottom of the Rules box): #wsagentscount moved
 	// into the Rules heading, keeping the exact substring "Rules — AGENTS.md in this folder".
 	assert.match(rules, /Rules — AGENTS\.md in this folder\s*<span id="wsagentscount"/, "the character/word count sits in the Rules heading");
 	assert.ok(rules.includes("Rules — AGENTS.md in this folder"), "the pinned heading substring is intact");
 	assert.doesNotMatch(rules, /maxlength/, "the AGENTS.md textarea has no maxlength (limit removed)");
-	const files = panel.slice(panel.indexOf("Files — upload"));
-	for (const id of ["wsupload", "wsuploaddir"]) assert.match(files, new RegExp(`id="${id}"`), `#${id} in Files`);
+	assert.doesNotMatch(panel, /id="wsupload"|id="wsuploaddir"/, "upload controls no longer live in the Folders panel (composer Attach replaced them)");
 });
 
 test("pushes without asking: the checkbox loads from and saves to the folder config", () => {
@@ -98,14 +99,15 @@ test("the count updates live as the user types and when the file loads", () => {
 	assert.match(js, /from "\.\/agents-count\.js"/);
 });
 
-test("Save still submits both forms, and the footer says uploads are not saved by Save", () => {
+test("Save still submits both forms, and the footer describes Save (no upload control left in Settings)", () => {
 	assert.match(js, /\/\*\* @type \{HTMLFormElement\} \*\/ \(document\.getElementById\("wscfgform"\)\)\)\.requestSubmit\(\)/);
 	assert.match(js, /\/\*\* @type \{HTMLFormElement\} \*\/ \(document\.getElementById\("wsagentsform"\)\)\)\.requestSubmit\(\)/);
-	assert.match(panel, /Save applies the settings and AGENTS\.md above\. Uploads start as soon as you choose a file\./);
+	assert.match(panel, /Save applies the settings and AGENTS\.md above\./);
+	assert.doesNotMatch(panel, /Uploads start as soon as you choose a file/, "stale upload footer copy removed with the section");
 });
 
 test("the section headings are labelled by their sections for screen readers", () => {
-	for (const h of ["wsmodel-h", "wsaccess-h", "wsrules-h", "wsfiles-h", "wsrename-h", "wsdelete-h"]) {
+	for (const h of ["wsmodel-h", "wsaccess-h", "wsrules-h", "wsrename-h", "wsdelete-h"]) {
 		assert.match(panel, new RegExp(`aria-labelledby="${h}"`), `section labelled by ${h}`);
 		assert.match(panel, new RegExp(`id="${h}"`), `#${h} exists`);
 	}
