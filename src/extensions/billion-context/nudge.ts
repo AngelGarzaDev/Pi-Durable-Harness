@@ -258,7 +258,8 @@ export function scrubRawToolCallText(messages: readonly Message[], entries: read
 		const ref = hitRef ?? "unknown ref";
 		const placeholder = (len: number) =>
 			`[billion-context] Raw tool-call text elided in this request (${ref}, ${len} chars): earlier output was shown as plain text instead of a real tool call and did not execute. If that action is still needed, re-issue it as a proper tool call; do not repeat the raw syntax.${hitRef ? ` Call acp_retrieve(ref: "${hitRef}") to read the original text if it was legitimate discussion or quoting.` : ""} The transcript keeps the original.`;
-		if (typeof m.content === "string") return looksLikeRawToolCallText(m.content) ? ({ ...m, content: placeholder(m.content.length) } as Message) : m;
+		const content: unknown = (m as { content?: unknown }).content;
+		if (typeof content === "string") return looksLikeRawToolCallText(content) ? ({ ...m, content: placeholder(content.length) } as unknown as Message) : m;
 		if (!Array.isArray(m.content)) return m;
 		let changed = false;
 		const blocks = (m.content as any[]).map((b) => {
