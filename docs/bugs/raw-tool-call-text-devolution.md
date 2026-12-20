@@ -1,10 +1,10 @@
 # Bug: Agent output devolves into raw tool-call syntax shown as assistant text
 
-- **Status:** fixed on branch `agent/b-raw-toolcall-text` 2026-12-20 (agent_b), pending PR merge — view-only scrub in billion-context `beforeRequest` (`src/extensions/billion-context/nudge.ts`, `scrubRawToolCallText`); regression tests in `tests/bc-search-nudge.test.ts`
+- **Status:** fixed 2026-12-20 — merged in PR #554 (merge `bf40656d8fe1f0a1fceb3fe06dc5ceb33a9eda7e`, pinned head `8ca0ed4d706839deb44feb9395d5a282fa82e939`; CI test+compose-config success on pinned head). View-only scrub in billion-context `beforeRequest` (`src/extensions/billion-context/nudge.ts`, `scrubRawToolCallText`); regression tests in `tests/bc-search-nudge.test.ts`
 - **Reported:** 2026-12-20 by user (chat transcript excerpt: repeated codemode invocations, `atem:` XML fragments, duplicated script bodies, garbled token tails such as `bregeiro-new>`)
 - **Severity:** medium — the affected chat stops making progress and the raw syntax is replayed into every later request, so it tends to worsen instead of recovering
 - **Area:** provider streaming / assistant-message handling (`src/agent/*`, pi-ai provider APIs), codemode (`src/agent/harness.ts` funnel), billion-context view transforms (`src/extensions/billion-context/nudge.ts`)
-- **Fixed in:** branch `agent/b-raw-toolcall-text` (docs `d27e825` + fix commit; PR pending)
+- **Fixed in:** PR #554 (merge `bf40656d8fe1f0a1fceb3fe06dc5ceb33a9eda7e`)
 
 ## Symptom
 
