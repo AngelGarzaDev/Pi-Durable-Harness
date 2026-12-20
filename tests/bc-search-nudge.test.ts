@@ -10,7 +10,7 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { searchEntries, formatHits, retrieveEntryText } from "../src/extensions/billion-context/search.ts";
-import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT, tagMessageRefs, elideLargeToolResults, emergencyTruncate, dropUnpairedToolResults, billionContextHooks } from "../src/extensions/billion-context/nudge.ts";
+import { estimateTokens, nudgeText, EMERGENCY_AT, GENTLE_AT, tagMessageRefs, elideLargeToolResults, emergencyTruncate, dropUnpairedToolResults, scrubRawToolCallText, looksLikeRawToolCallText, billionContextHooks } from "../src/extensions/billion-context/nudge.ts";
 import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 
 function msg(id: number, kind: string, role: "user" | "assistant", text: string): EntryRecord {
@@ -323,6 +323,64 @@ test("OR2 hook wiring: a trailing orphan with no nudge parts still returns a rep
 	const replaced: any = await beforeRequest({ messages: [call, orphan] }, api, {});
 	assert.ok(replaced, "hook returns a replacement view even though no nudge/fold parts were added");
 	assert.deepEqual(replaced.messages.map((m: any) => m.role), ["assistant"], "trailing orphan removed from the request view");
+});
+
+test("raw tool-call text guard: leaked atem XML and codemode-as-prose in assistant text are replaced in the view; transcript entries are untouched", () => {
+	const leakedXml = `<atem:function_calls><atem:invoke name="codemode"><atem:parameter name="code">const r = await tools.bash({command:"ls"}); return r.output;</atem:parameter></atem:invoke></atem:function_calls>`;
+	const leakedScript = "Serving done. Now the socket.\nconst r=await tools.bash({command:\"sed -n 1,12p x.js\"}); return r.output;";
+	const quoted: [string, boolean][] = [
+		[leakedXml, true],
+		[leakedScript, true],
+		["await tools.read({path:\"a.ts\"})", true],
+		["Now: const r = await tools.bash({command:\"ls\"});", true],
+		["return await tools.bash({command:\"ls\"});", true],
+		["tools.bash({command:\"ls\"})", true],
+		["Notes ```\n<atem:invoke name=\"bash\">ls", true],
+		["<invoke name=\"bash\"><parameter name=\"command\">ls</parameter></invoke>", true],
+		["<invoke name=\"bash\">ls", true],
+		["Normal prose about tools.bash and codemode, nothing raw.", false],
+		["Example:\n```ts\nconst r = await tools.bash({command:\"ls\"});\n```", false],
+		["Call it like `const r = await tools.bash({command:\"ls\"})` in a script.", false],
+		["<acp ref=\"m00001\"/>\nOrdinary assistant reply.", false],
+	];
+	for (const [text, expected] of quoted) assert.equal(looksLikeRawToolCallText(text), expected, `detector(${JSON.stringify(text.slice(0, 40))})`);
+
+	const assistant = (content: any, ts: number) => ({ role: "assistant", content, timestamp: ts } as any);
+	const user = (text: string, ts: number) => ({ role: "user", content: [{ type: "text", text }], timestamp: ts } as any);
+	const result = (text: string, ts: number) => ({ role: "toolResult", toolCallId: "call_1", toolName: "codemode", content: [{ type: "text", text }], isError: false, timestamp: ts } as any);
+	const callBlock = { type: "toolCall", id: "call_1", name: "codemode", arguments: { code: leakedScript } };
+	const messages = [
+		assistant([{ type: "text", text: leakedXml }], 0),
+		assistant([{ type: "text", text: "I'll run it now." }, callBlock], 1),
+		assistant("const r = await tools.bash({command:\"ls\"}); return r.output;", 2),
+		user(leakedXml, 3),
+		result("ok\n" + leakedScript, 4),
+	];
+	const entries = messages.map((m, i) => ({ id: `e${i}`, kind: "x", model: [m] } as any));
+	const out: any[] = scrubRawToolCallText(messages, entries) as any[];
+	assert.match(out[0].content[0].text, /Raw tool-call text elided/, "atem text block replaced");
+	assert.match(out[0].content[0].text, /did not execute/, "placeholder says the attempt never ran");
+	assert.match(out[0].content[0].text, /re-issue it as a proper tool call/, "placeholder tells the model how to recover");
+	assert.equal(out[1].content[1], callBlock, "structured toolCall block untouched even when its code argument contains tools.bash");
+	assert.equal(out[1].content[0].text, "I'll run it now.", "ordinary prose beside a real call untouched");
+	assert.match(out[2].content, /Raw tool-call text elided/, "string-content assistant scrubbed");
+	assert.equal(out[3], messages[3], "user message quoting raw syntax untouched");
+	assert.equal(out[4], messages[4], "toolResult untouched");
+	assert.equal((messages[0] as any).content[0].text, leakedXml, "input messages not mutated (view-only)");
+});
+
+test("raw tool-call text guard hook wiring: a leaked assistant text block reaches the provider scrubbed", async () => {
+	const [reg] = billionContextHooks(() => undefined) as any[];
+	const beforeRequest = reg.handlers.beforeRequest;
+	const leaked = { role: "assistant", content: [{ type: "text", text: "<atem:invoke name=\"bash\">ls</atem:invoke>" }], timestamp: 0 } as any;
+	const entry = { id: "e0", kind: "x", model: [leaked] } as any;
+	const api: any = { conversationId: 1, entries: async () => ({ items: [entry], next: undefined }) };
+	const replaced: any = await beforeRequest({ messages: [leaked] }, api, {});
+	assert.ok(replaced, "hook returns a replacement view");
+	const sent: string = replaced.messages[0].content.map((b: any) => b.text ?? "").join("\n");
+	assert.doesNotMatch(sent, /atem:invoke/, "raw syntax does not reach the provider");
+	assert.match(sent, /Raw tool-call text elided/, "placeholder reaches the provider instead");
+	assert.match(sent, /acp_retrieve\(ref: "m00001"\)/, "placeholder names the matched entry ref so a false positive can read the original back");
 });
 
 test("P0b: the extension installs a standing billion-context section", async () => {

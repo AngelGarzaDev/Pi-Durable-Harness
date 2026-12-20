@@ -1,10 +1,10 @@
 # Bug: Agent output devolves into raw tool-call syntax shown as assistant text
 
-- **Status:** open — investigated 2026-12-20 (agent_b); mechanism identified, guard not built (needs a decision, see PLAN item)
+- **Status:** fixed on branch `agent/b-raw-toolcall-text` 2026-12-20 (agent_b), pending PR merge — view-only scrub in billion-context `beforeRequest` (`src/extensions/billion-context/nudge.ts`, `scrubRawToolCallText`); regression tests in `tests/bc-search-nudge.test.ts`
 - **Reported:** 2026-12-20 by user (chat transcript excerpt: repeated codemode invocations, `atem:` XML fragments, duplicated script bodies, garbled token tails such as `bregeiro-new>`)
 - **Severity:** medium — the affected chat stops making progress and the raw syntax is replayed into every later request, so it tends to worsen instead of recovering
 - **Area:** provider streaming / assistant-message handling (`src/agent/*`, pi-ai provider APIs), codemode (`src/agent/harness.ts` funnel), billion-context view transforms (`src/extensions/billion-context/nudge.ts`)
-- **Fixed in:** —
+- **Fixed in:** branch `agent/b-raw-toolcall-text` (docs `d27e825` + fix commit; PR pending)
 
 ## Symptom
 
@@ -35,7 +35,15 @@ Inspect the stored messages of an affected chat (read-only): if the raw syntax s
 
 ## Verification plan
 
-No code change is proposed without a decision on behavior for detected raw syntax: (i) execute it (new text-mode parser — a contract change), (ii) drop/replace it before replay and/or nudge the model (view-only guard in the billion-context `beforeRequest` chain, which already owns placeholder/drop transforms), or (iii) accept and document. The cheap, reversible step is detection + logging (count and sample raw-syntax text blocks per chat) so onset conditions can be correlated instead of guessed. See the PLAN item "(found while working) Raw tool-call text devolution".
+Decision taken 2026-12-20 by the user ("Fix the bug"): option (ii) — drop/replace before replay. Executing text-shaped calls (i) stays rejected: it would be a new text-mode parser and a contract change, and a leaked fragment is by definition untrusted model output. The guard is view-only, beside the existing placeholder transforms.
+
+## Resolution
+
+2026-12-20 (agent_b): `scrubRawToolCallText` in `src/extensions/billion-context/nudge.ts`, wired into `billionContextHooks.beforeRequest` after ref-tagging and before CCR elision/emergency/pairing guards. `looksLikeRawToolCallText` fires only on assistant text outside paired code fences and inline code: `atem:`/`antml:` XML, `<function_calls><invoke`, bare `<invoke name=`, `await tools.<name>(` anywhere, or a line-initial `tools.<name>(`. A firing block is replaced (view only; transcript keeps the original) with: `[billion-context] Raw tool-call text elided in this request (<ref>, <n> chars): earlier output was shown as plain text instead of a real tool call and did not execute. If that action is still needed, re-issue it as a proper tool call; do not repeat the raw syntax. Call acp_retrieve(ref: "<ref>") to read the original text if it was legitimate discussion or quoting.` Scrubbed blocks drop any stale `textSignature`. User, toolResult, and structured `toolCall` content are untouched; no per-request logging (the same block would re-log every request).
+
+Known limits, accepted: chats with billion-context switched off get no guard (native compaction path); unfenced prose *discussing* the syntax can false-positive — mitigated by the ref/retrieve clause in the placeholder, and the transcript is never rewritten.
+
+Verification: targeted `tests/bc-search-nudge.test.ts` 28/28 (incl. 2 new guard tests: detector table incl. fenced/inline negatives, mid-line and truncated forms, unclosed-fence masking; scrub scope; hook wiring with correct ref) and BC neighbours 49/49. Full suite: 2189 pass / 22 fail — the 22 are the pre-existing baseline set (runner/folder sandbox files fail in this container with "runner did not start" / bwrap absent; verified identical-or-subset vs `base-fails.txt`, subset re-run 21/21 same-names). Local `npm run typecheck` hits the known tsgo `/proc/self/exe` container panic before checking; CI is authoritative. Independent reviewer pass applied: mid-line codemode forms, unclosed-fence masking, truncated bare invoke, false-positive retrieve clause, stale signature drop.
 
 ## Related work
 

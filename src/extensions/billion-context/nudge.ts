@@ -221,6 +221,59 @@ export function elideLargeToolResults(messages: readonly Message[], entries: rea
 	});
 }
 
+/** Raw tool-call text guard (2026-12-20, docs/bugs/raw-tool-call-text-devolution.md): a model
+ *  sometimes emits a tool call as plain assistant text (atem/antml XML, or codemode `tools.*`
+ *  JavaScript written as prose). Nothing executes it — providers classify by block type, and
+ *  pi-ai has no text-mode tool parser — but the stored text block is replayed verbatim on every
+ *  later request, so the model pattern-completes from its own leaked fragments and the run
+ *  devolves into repeated, garbled raw syntax. This guard breaks that loop in the request view
+ *  only (transcript untouched): an assistant text block that reads as a raw tool call outside
+ *  any code fence/inline-code quoting is replaced with a placeholder saying it did not execute
+ *  and must be re-issued as a real tool call. Deliberately conservative: paired code fences
+ *  and inline-code mentions are legitimate prose quoting code and do not fire (an *unclosed*
+ *  fence does not mask later text — garbled leaks carry stray backticks); user and toolResult
+ *  messages are never touched; structured toolCall blocks are untouched. A false positive on
+ *  unfenced discussion is recoverable: the placeholder names the entry ref to read the original
+ *  back. No logging: the same block would be re-scrubbed (and re-logged) on every later request. */
+function outsideQuotedCode(text: string): string {
+	return text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+}
+
+export function looksLikeRawToolCallText(text: string): boolean {
+	const t = outsideQuotedCode(text);
+	return (
+		/<(?:atem|antml):(?:function_calls|invoke|parameter)\b/.test(t) ||
+		/<function_calls>\s*<invoke\b/.test(t) ||
+		/<invoke\s+name\s*=/.test(t) ||
+		/\bawait\s+tools\.[A-Za-z_$][\w$]*\s*\(/.test(t) ||
+		/(?:^|\n)[ \t]*tools\.[A-Za-z_$][\w$]*\s*\(/.test(t)
+	);
+}
+
+export function scrubRawToolCallText(messages: readonly Message[], entries: readonly EntryRecord[]): Message[] {
+	const hits = matchEntries(messages, entries);
+	return messages.map((m, i) => {
+		if (m.role !== "assistant") return m;
+		const hitRef = hits[i]?.ref;
+		const ref = hitRef ?? "unknown ref";
+		const placeholder = (len: number) =>
+			`[billion-context] Raw tool-call text elided in this request (${ref}, ${len} chars): earlier output was shown as plain text instead of a real tool call and did not execute. If that action is still needed, re-issue it as a proper tool call; do not repeat the raw syntax.${hitRef ? ` Call acp_retrieve(ref: "${hitRef}") to read the original text if it was legitimate discussion or quoting.` : ""} The transcript keeps the original.`;
+		if (typeof m.content === "string") return looksLikeRawToolCallText(m.content) ? ({ ...m, content: placeholder(m.content.length) } as Message) : m;
+		if (!Array.isArray(m.content)) return m;
+		let changed = false;
+		const blocks = (m.content as any[]).map((b) => {
+			if (b?.type === "text" && typeof b.text === "string" && looksLikeRawToolCallText(b.text)) {
+				changed = true;
+				const copy = { ...b, text: placeholder(b.text.length) } as Record<string, unknown>;
+				delete copy.textSignature; // content changed materially; a provider text signature must not replay with new text
+				return copy;
+			}
+			return b;
+		});
+		return changed ? ({ ...m, content: blocks } as Message) : m;
+	});
+}
+
 // True when a message carries tool-call blocks: eliding it would delete the calls and orphan
 // their tool results (every OpenAI-wire provider rejects a result whose call is gone — see
 // turn-integrity.ts), so such messages are never valve candidates.
@@ -330,7 +383,7 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				const parts: string[] = [];
 				const entries = await allEntriesVia(api, context);
 				const refs = assignEntryRefs(entries);
-				let prepared = elideLargeToolResults(tagMessageRefs(request.messages, entries), entries);
+				let prepared = elideLargeToolResults(scrubRawToolCallText(tagMessageRefs(request.messages, entries), entries), entries);
 				const folds = activeFolds(request.messages);
 				// The ref-range note is gated on a fold reminder or a compress nudge only (see below);
 				// a rules-only note must never drag in ref bookkeeping.
