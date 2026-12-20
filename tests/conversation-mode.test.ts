@@ -237,9 +237,10 @@ test("review fixes: no speaking over a recording, no entry while busy, prompt-ca
 	const retiredAudio = voiceErr.slice(retiredAudioAt, voiceErr.indexOf("finishVoiceWait();", retiredAudioAt));
 	// FLIP (chunked player, Card 3): the cache shape is {text, samples[]} (S1b: PCM Int16Array per chunk, was WAV bytes[]) and a retired chunk is cached
 	// only when the dead sequence had exactly one chunk (a complete sequence); multi-chunk retired
-	// audio is discarded (never a partial cache), and the audio-ready message follows the same guard.
+	// audio is discarded (never a partial cache); the former audio-ready announcement is gone with the
+	// Read aloud button (2026-12-20) — the cache is used only by automatic in-Conversation replays.
 	assert.match(retiredAudio, /retiredChunks === 1 && lateText\) appState.cachedSpeech\s*=\s*\{ text: lateText, samples: \[samples\] \}/, "retired late audio from a single-chunk sequence is cached under appState.pendingText (lateText) as before, in the samples[] shape");
-	assert.match(retiredAudio, /if\s*\(!appState.convoOn && retiredChunks === 1\)\s*setVoiceMsg\("Audio is ready \u2014 click Read aloud again to play it\."\);/, "the audio-ready message is kept only when Conversation is off and the retired sequence was single-chunk (no phase-message overwrite when on)");
+	assert.doesNotMatch(retiredAudio, /Audio is ready/, "no audio-ready announcement: with the Read aloud button gone there is no manual replay path to point at (cache still stored silently above)");
 	assert.match(retiredAudio, /consumeRetiredSpeech\(\);/, "retired late audio is consumed via consumeRetiredSpeech");
 	assert.doesNotMatch(retiredAudio, /exitConversation\(\)/, "retired late audio never exits Conversation");
 	const lateAudioAt = voiceErr.indexOf("if (late && appState.pendingText) {");

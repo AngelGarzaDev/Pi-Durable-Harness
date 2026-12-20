@@ -345,7 +345,6 @@ conversation:
 - tap while it speaks to interrupt and talk, tap again to end;
 - tapping **Stop** while recording ends the conversation and discards the current recording.
 
-(Per-reply “Read aloud” buttons still work whenever text-to-speech is configured.)
 
 ## Architecture
 
