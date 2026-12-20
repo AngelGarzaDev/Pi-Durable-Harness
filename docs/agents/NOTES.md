@@ -455,6 +455,16 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - PR #558 merged pinned to head `460935c62c0a70aa7a7750816a7874bf18c78c6e` (merge `0c4a75f93a334467b7ebac6e667cb0c574d060d1`, verified ancestor of origin/main); CI at pinned head: test success + compose-config success. Note: agent_a's `agent/a-codemode-default` branch appeared the same morning — recheck claims before related work.
 - Closeout (this PR): PLAN ticked MERGED PR #558, STATE entry closed. No deploy — Settings loses the section on owner redeploy from main; prod 8787/8790 untouched.
 
+## agent_a 2026-12-20 — CODEMODE-DEFAULT MERGED PR #559 (merge eca55676ad8c06f784dc4e1ef3f2dc8de154caa6)
+
+- Merged pinned head c45666af1b24995796a78579b70d1a1e20198e0c into main (merge eca55676ad8c06f784dc4e1ef3f2dc8de154caa6, verified ancestor); CI run 50579682577 test+compose-config completed/success. First head 368bd06 went dirty after main advanced (PR #558/#560); merged origin/main keep-both (NOTES.md append conflict resolved keeping both), targeted 45/45 on merged tree, re-CI green, then merged.
+- Claim released 3b37c70 on agent/shared-claims (FF push; fresh CLAIMS empty at release, sole CODEMODE-DEFAULT line removed).
+- Closeout (this PR): PLAN ticked MERGED PR #559, STATE entry CLOSED. Codemode default-on takes effect in folders only after owner redeploys app from main; no deploy, prod 8787/8790 untouched.
+
+## agent_a 2026-12-20 — CODEMODE-DEFAULT closeout independent review APPROVE-WITH-NOTES (record-first)
+
+- Reviewer (delegate, foreground) on closeout diff vs origin/main eca55676: APPROVE-WITH-NOTES, no blocking findings. Verified: merge eca55676 parents 647a47f+c45666a with identical trees, ancestor exit 0; PLAN tick faithful (remainder byte-identical); STATE hunk confined to agent_a lines 29-34; NOTES keep-both mechanical (0 lines missing from either parent); codemode sites as claimed (workspace-config.ts:51-52, server.ts:321/:919, app.js:3151 msg.codemode, index.html:261, harness.ts:263 unchanged); claim 3b37c70 deletes only the sole line (fresh CLAIMS header-only); reviewer reran targeted suites on merged tree 45/45 + typecheck sole pre-existing capture.js(62,60), corroborating lead gates (full 2252 baseline + CI run 50579682577 lead-polled via GitHub API).
+- LOW-1 (accepted, no change): PLAN.md:19 attribution duplication vs brief shorthand — harmless, convention-consistent (PLAN.md:36,50,56). INFO-1 (accepted): STATE/NOTES gate assertions lead-reported (full gate/fail-before); residual risk low after reviewer reruns.
 ## agent_b 2026-12-20 — Remove the per-reply "Read aloud" button
 
 - User task. Deleted `speakButton()` and its entry-actions call site in `public/app.js` (Copy and Branch buttons remain), `.speakbtn` CSS in `public/app.css`, and the README parenthetical. Automatic playback untouched: Conversation mode and spoken voice replies still speak via `player.speakText(auto=true)`; the `speak:true` item flag stays because Copy shares its gate.
