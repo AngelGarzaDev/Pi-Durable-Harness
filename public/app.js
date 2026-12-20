@@ -2300,8 +2300,8 @@ showWorkspaceAgents(msg);
 // has-key booleans only — key values never reach the browser); the key field stays blank and a typed key
 // replaces the saved one. The self-hosted URL row shows only for SearXNG.
 function showSearchSettings(search) {
-	const sel = document.getElementById("searchprovider");
-	const url = document.getElementById("searchurl");
+	const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById("searchprovider"));
+	const url = /** @type {HTMLInputElement | null} */ (document.getElementById("searchurl"));
 	if (!sel || !url || !search) return;
 	if (document.activeElement !== sel) {
 		sel.replaceChildren();
@@ -3593,9 +3593,9 @@ secretsForm.onsubmit = (e) => {
 	void wsRequester.request({ type: "secrets.set", name, value }).catch(reportSaveError);
 };
 const searchForm = document.getElementById("searchform");
-const searchProviderEl = document.getElementById("searchprovider");
-const searchUrlEl = document.getElementById("searchurl");
-const searchKeyEl = document.getElementById("searchkey");
+const searchProviderEl = /** @type {HTMLSelectElement} */ (document.getElementById("searchprovider"));
+const searchUrlEl = /** @type {HTMLInputElement} */ (document.getElementById("searchurl"));
+const searchKeyEl = /** @type {HTMLInputElement} */ (document.getElementById("searchkey"));
 const searchMsgEl = document.getElementById("searchmsg");
 searchProviderEl.addEventListener("change", () => {
 	searchUrlEl.style.display = searchProviderEl.value === "searxng" ? "" : "none";
