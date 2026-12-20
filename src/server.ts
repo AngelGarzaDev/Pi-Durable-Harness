@@ -62,6 +62,7 @@ import { ANDROID_SERVER } from "./integrations/android.js";
 import { VoiceError, MAX_AUDIO_BYTES, MAX_SPEECH_CHARS } from "./integrations/voice.js";
 import { saveVoiceChats } from "./chats/voice-chats.js";
 import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "./integrations/audio-settings.js";
+import { buildSearchPayload } from "./integrations/search-settings.js";
 import { LoginLimiter, SECURITY_HEADERS, originAllowed } from "./lib/guard.js";
 import { checkTiming, dueFires, fireRequestId, makeSchedule, newScheduleId, nextRunAfter, saveSchedules, type ScheduleRecord } from "./chats/schedule.js";
 import type { ClientMessage } from "../shared/protocol.js";
@@ -146,6 +147,7 @@ const ctx: AppContext = {
 	models: opened.models,
 	credentials: opened.credentials,
 	secretStore: opened.secretStore,
+	searchSettings: opened.searchSettings,
 	secretKeys: opened.secretKeys,
 	delegateCounts: opened.delegateCounts,
 	contextLimits: opened.contextLimits,
@@ -572,7 +574,7 @@ const server = createServer(async (req, res) => {
 function settingsPayload(): ServerMessage {
 	const info = modelInfo(models, ctx.settings.modelId, providerOf(ctx.settings));
 	const urls = audioUrlsNow(config);
-	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, githubRepos: listPairings(loadGithubRepos(config.dataDir)), ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, version: config.version, gitSha: config.gitSha };
+	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, githubRepos: listPairings(loadGithubRepos(config.dataDir)), ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, search: buildSearchPayload(ctx.searchSettings.load(), ctx.secretStore), version: config.version, gitSha: config.gitSha };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -1443,7 +1445,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	const secretsReply = (): ServerMessage => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set([...knownFolders(), ...Object.keys(grants).filter((k) => k !== "")])];
-		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name)), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants, githubRepos: listPairings(loadGithubRepos(config.dataDir)) };
+		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name) && !s.name.startsWith("search_")), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants, githubRepos: listPairings(loadGithubRepos(config.dataDir)) };
 	};
 
 	// Arch F PR2-2: per-connection session facade for the routed chat-core handlers

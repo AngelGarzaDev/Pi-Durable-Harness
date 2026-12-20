@@ -26,13 +26,15 @@ const discriminants = [...block.matchAll(/type:\s*"([^"]+)"/g)].map((m) => m[1])
 // PLAN MK2 flip (deliberate, same strength): +mcp.test (Settings connection test); counts 66 -> 67 in this file.
 // PLAN GP3 flip (deliberate, same strength): +settings.github-pair, +settings.github-unpair, +github.test (repo-key pairing); counts 67 -> 70 in this file.
 // V0-2 flip (deliberate, same strength): -voice.stt and -voice.tts moved to /ws/voice (VoiceClientMessage); counts 70 -> 68 in this file.
-test("protocol: ClientMessage has exactly 68 unique client discriminants, folder.move included", () => {
-	assert.equal(discriminants.length, 68, "expected 68 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));  
+// SEARCH-SETTINGS flip (deliberate, same strength): +search.set, +search.key, +search.key-remove (search engine settings page; born canonical, no legacy aliases); counts 68 -> 71 in this file.
+test("protocol: ClientMessage has exactly 71 unique client discriminants, folder.move included", () => {
+	assert.equal(discriminants.length, 71, "expected 71 discriminants, got " + discriminants.length + ": " + discriminants.join(", "));
 	assert.equal(new Set(discriminants).size, discriminants.length, "ClientMessage discriminants must be unique");
 	assert.ok(discriminants.includes("folder.move"), "folder.move stays in ClientMessage (compat-accepted)");
 	assert.ok(discriminants.includes("schedule.add"), "schedule.add carries ScheduleTiming");
 	assert.ok(discriminants.includes("mcp.test"), "mcp.test stays in ClientMessage (PLAN MK2)");
 	assert.ok(discriminants.includes("settings.github-pair") && discriminants.includes("settings.github-unpair") && discriminants.includes("github.test"), "GP3 pairing types stay in ClientMessage");
+	assert.ok(discriminants.includes("search.set") && discriminants.includes("search.key") && discriminants.includes("search.key-remove"), "SEARCH-SETTINGS search types stay in ClientMessage");
 	assert.ok(block.endsWith(";"), "ClientMessage block ends with its terminating semicolon");
 });
 
@@ -130,19 +132,19 @@ const aliasKeys = [...aliasLine.matchAll(/"([^"]+)":/g)].map((m) => m[1]);
 const aliasValues = [...aliasLine.matchAll(/:\s*"([^"]+)"/g)].map((m) => m[1]);
 
 test("protocol F3a: ClientMessage discriminants exactly match the router route keys (canonical; legacy aliases disjoint)", () => {
-	assert.equal(discriminants.length, 68, "expected 68 ClientMessage discriminants, got " + discriminants.length);
+	assert.equal(discriminants.length, 71, "expected 71 ClientMessage discriminants, got " + discriminants.length);
 	assert.equal(routeKeys.length, new Set(routeKeys).size, "duplicate route key in src/ws/router.ts: " + routeKeys.join(", "));
-	assert.equal(sortedUnique(allHandledDiscriminants).length, 68, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
+	assert.equal(sortedUnique(allHandledDiscriminants).length, 71, "handled msg.type values: " + [...new Set(allHandledDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(allHandledDiscriminants), sortedUnique(discriminants));
 	assert.equal(aliasKeys.length, new Set(aliasKeys).size, "duplicate legacy alias key in src/ws/router.ts: " + aliasKeys.join(", "));
-	assert.equal(aliasKeys.length, 68, "expected 68 legacy aliases, got " + aliasKeys.length + ": " + aliasKeys.join(", "));  
-	assert.deepEqual(sortedUnique(aliasValues), sortedUnique(routeKeys), "every legacy alias must target a canonical route key");
+	assert.equal(aliasKeys.length, 68, "expected 68 legacy aliases, got " + aliasKeys.length + ": " + aliasKeys.join(", "));
+	assert.deepEqual(sortedUnique(aliasValues), sortedUnique(routeKeys.filter((k) => !["search.set", "search.key", "search.key-remove"].includes(k))), "every legacy alias must target a canonical route key (SEARCH-SETTINGS routes born canonical: no legacy alias)");
 	assert.deepEqual(aliasKeys.filter((k) => routeKeys.includes(k)), [], "legacy alias keys must be disjoint from canonical route keys (exactly-one)");
 });
 
 test("protocol PR3-2: every ClientMessage variant carries optional requestId; stamped reply variants declare it", () => {
 	const clientBlock = protocolBlock("export type ClientMessage");
-	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 68, "all 68 ClientMessage variants intersect RequestMeta");
+	assert.equal((clientBlock.match(/& RequestMeta/g) || []).length, 71, "all 71 ClientMessage variants intersect RequestMeta");
 	assert.ok(protocol.includes("export type RequestMeta = { requestId?: string };"), "RequestMeta is the { requestId?: string } shape");
 	// Reviewer MED-2 flip (same strength): the router now stamps ALL direct replies
 	// when a valid requestId is present (no stampedReplyTypes gate); the result
@@ -207,8 +209,8 @@ const producerDiscriminants = typeDiscriminants(server + "\n" + wsSources.join("
 // PLAN T1 flip (deliberate, same strength): +transcript.partial/+transcript.final/+turn.closed raises both F3b counts 36 -> 39 (producers in src/ws/voice-socket.ts close path; deliberately NO consumer HANDLERS arm yet - F3c exception, emitted on /ws/voice but not yet consumed (socket.js handles only result so far; L1 adds the consumer)).
 // B2 flip (deliberate, same strength): +interrupt.confirm/+interrupt.cancel raises both counts 39 -> 41 (producers in src/ws/voice-socket.ts sendDecision; consumer public/voice/socket.js onInterrupt from B1).
 test("protocol F3b: every ServerMessage discriminant has a producer in src/server.ts + src/ws/*.ts (exact bijection)", () => {
-	assert.equal(sortedUnique(serverMessageDiscriminants).length, 41, "expected 41 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", ")); 
-	assert.equal(sortedUnique(producerDiscriminants).length, 41, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", ")); 
+	assert.equal(sortedUnique(serverMessageDiscriminants).length, 41, "expected 41 ServerMessage discriminants, got " + [...new Set(serverMessageDiscriminants)].join(", "));
+	assert.equal(sortedUnique(producerDiscriminants).length, 41, "producer literals in src/server.ts + src/ws/*.ts: " + [...new Set(producerDiscriminants)].join(", "));
 	assert.deepEqual(sortedUnique(producerDiscriminants), sortedUnique(serverMessageDiscriminants));
 });
 
@@ -265,7 +267,7 @@ const consumerExceptions = ["delegates", "push-allow", "mcp-test", "github-test"
 test("protocol F3c: every ServerMessage discriminant except the documented view/open exceptions has an app.js consumer branch", () => {
 	const expected = sortedUnique(serverMessageDiscriminants).filter((d) => !consumerExceptions.includes(d));
 	const consumers = sortedUnique(consumerDiscriminants);
-	assert.equal(consumers.length, 30, "app.js consumer discriminants: " + consumers.join(", ")); 
+	assert.equal(consumers.length, 30, "app.js consumer discriminants: " + consumers.join(", "));
 	assert.deepEqual(consumers.filter((d) => !expected.includes(d)), [], "app.js msg.type branches with no ServerMessage discriminant");
 	assert.deepEqual(expected.filter((d) => !consumers.includes(d)), [], "ServerMessage discriminants with no app.js consumer branch");
 	for (const exception of consumerExceptions) {
@@ -281,14 +283,14 @@ test("protocol PR3-6: legacy alias sunset pin — 68 old names, disjoint from ca
 	const aliasLine = router.split("\n").find((l) => l.includes("export const legacyAliases"));
 	assert.ok(aliasLine, "src/ws/router.ts exports legacyAliases (one-release inbound aliases; removal is a deliberate later card — see PLAN PR3-6)");
 	const pairs = [...aliasLine.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map((m) => [m[1], m[2]] as const);
-	assert.equal(pairs.length, 68, "legacyAliases must stay complete (68 old names) until the recorded sunset");  
+	assert.equal(pairs.length, 68, "legacyAliases must stay complete (68 old names) until the recorded sunset");
 	const olds = pairs.map((p) => p[0]);
 	const news = pairs.map((p) => p[1]);
-	assert.equal(new Set(olds).size, 68, "duplicate legacy alias name in " + olds.join(", ")); 
+	assert.equal(new Set(olds).size, 68, "duplicate legacy alias name in " + olds.join(", "));
 	const canonical = new Set(routeKeys);
 	for (const old of olds) assert.ok(!canonical.has(old), "legacy alias " + old + " collides with a canonical route name");
 	for (const name of news) assert.ok(canonical.has(name), "legacy alias target " + name + " is not a canonical route");
-	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys), "aliases biject onto the 68 canonical routes"); 
+	assert.deepEqual(sortedUnique(news), sortedUnique(routeKeys.filter((k) => !["search.set", "search.key", "search.key-remove"].includes(k))), "aliases biject onto the 68 legacy-targeted canonical routes (SEARCH-SETTINGS three born canonical)");
 });
 
 test("protocol PR3-4: unified result variant carries ok and the preserved context fields", () => {

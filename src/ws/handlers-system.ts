@@ -12,6 +12,8 @@ import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "../integrations/a
 import { makeVoice } from "../bootstrap.js";
 import { checkProviderKeyFormat, clearProviderKey, PROVIDER_SECRET_BY_ID, setProviderKey } from "../secrets/credentials.js";
 import { auditSecret } from "../secrets/secret-store.js";
+import { isSearchProviderId, searchProviderDef, searchSecretName } from "../integrations/search-settings.js";
+import { WEB_SEARCH_SERVER } from "../integrations/web-search.js";
 import { sendResult } from "./errors.js";
 import type { WsHandler, WsSession } from "./session.js";
 
@@ -51,6 +53,60 @@ export const handleAuthClear: WsHandler<"auth.clear"> = async (ctx, socket, msg)
 	await clearProviderKey(ctx.models, provider);
 	auditSecret(ctx.config.dataDir, { action: "remove", name: secretName, outcome: "ok" });
 	socket.send(await socket.authPayload());
+};
+
+// Search-engine settings (Settings page): the provider choice/base URL are non-secret server-side settings;
+// a provider API key goes into the encrypted secret store (search_<provider>_api_key) and only the SELECTED
+// provider's key is injected as env at web-server spawn (search-settings.ts). Every change reauth-gates,
+// audits by secret name, restarts the web builtin so the new env/config lands, and replies with the settings
+// payload (has-key booleans only — key values are never sent back). Restart failure is swallowed like the
+// audio-URL rebuild: the save already landed and the next natural restart picks it up.
+async function restartWebSearch(ctx: Parameters<WsHandler<"search.set">>[0]): Promise<void> {
+	await ctx.mcp.restartBuiltin(WEB_SEARCH_SERVER).catch(() => {});
+}
+
+export const handleSearchSet: WsHandler<"search.set"> = async (ctx, socket, msg) => {
+	if (!socket.reauthed()) {
+		auditSecret(ctx.config.dataDir, { action: "set", name: "search_settings", outcome: "refused", detail: "not re-authenticated" });
+		return socket.send(socket.refusal("change search settings"));
+	}
+	const error = ctx.searchSettings.save({ provider: msg.provider, baseUrl: msg.baseUrl });
+	if (error) return sendResult(socket, false, { error });
+	auditSecret(ctx.config.dataDir, { action: "set", name: "search_settings", outcome: "ok" });
+	await restartWebSearch(ctx);
+	socket.send(socket.settingsPayload());
+};
+
+export const handleSearchKey: WsHandler<"search.key"> = async (ctx, socket, msg) => {
+	if (!isSearchProviderId(msg.provider) || !searchProviderDef(msg.provider)?.envKey) return sendResult(socket, false, { error: "Unknown search provider." });
+	const secretName = searchSecretName(msg.provider);
+	if (!socket.reauthed()) {
+		auditSecret(ctx.config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "not re-authenticated" });
+		return socket.send(socket.refusal(`change the ${msg.provider} search key`));
+	}
+	const key = typeof msg.key === "string" ? msg.key.trim() : "";
+	if (!key) return sendResult(socket, false, { error: "An API key is required — leave the field empty and use Clear saved key to remove one." });
+	try {
+		ctx.secretStore.set(secretName, key);
+	} catch (error) {
+		return sendResult(socket, false, { error: error instanceof Error ? error.message : String(error) });
+	}
+	auditSecret(ctx.config.dataDir, { action: "set", name: secretName, outcome: "ok" });
+	await restartWebSearch(ctx);
+	socket.send(socket.settingsPayload());
+};
+
+export const handleSearchKeyClear: WsHandler<"search.key-remove"> = async (ctx, socket, msg) => {
+	if (!isSearchProviderId(msg.provider) || !searchProviderDef(msg.provider)?.envKey) return sendResult(socket, false, { error: "Unknown search provider." });
+	const secretName = searchSecretName(msg.provider);
+	if (!socket.reauthed()) {
+		auditSecret(ctx.config.dataDir, { action: "remove", name: secretName, outcome: "refused", detail: "not re-authenticated" });
+		return socket.send(socket.refusal(`clear the ${msg.provider} search key`));
+	}
+	ctx.secretStore.remove(secretName);
+	auditSecret(ctx.config.dataDir, { action: "remove", name: secretName, outcome: "ok" });
+	await restartWebSearch(ctx);
+	socket.send(socket.settingsPayload());
 };
 
 export const handleAudioUrl: WsHandler<"audio.url"> = async (ctx, socket, msg) => {

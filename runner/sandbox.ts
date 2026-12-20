@@ -57,9 +57,11 @@ export function sandboxArgv(root: string, scope: Scope, program: string, args: s
 // not by any added capability. Where no user namespace can be created the probe in runner/server.ts still fails
 // and confined bash stays refused (fail-closed,
 // user decision 2026-12-05: security over a cwd-only fallback).
-export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap", mount = "/workspace", egress?: EgressSetup, chdir = mount, extraRo: string[] = []): string[] {
+export function sandboxArgvForDir(folderHost: string, program: string, args: string[], bwrap = "bwrap", mount = "/workspace", egress?: EgressSetup, chdir = mount, extraRo: string[] = [], extraBinds: { host: string; mount: string }[] = []): string[] {
 	const argv = [bwrap, "--die-with-parent", "--unshare-user-try", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-net", "--new-session", "--dev-bind", "/dev", "/dev", "--tmpfs", "/tmp"];
 	for (const dir of [...SYSTEM_RO, ...extraRo]) argv.push("--ro-bind-try", dir, dir);
+	// Caller-owned writable binds (e.g. a generated config dir mounted over the server's agent dir): host dir first, sandbox path second.
+	for (const bind of extraBinds) argv.push("--bind", bind.host, bind.mount);
 	argv.push("--bind", folderHost, mount, "--chdir", chdir);
 	if (egress) {
 		const nodeDir = dirname(egress.node);

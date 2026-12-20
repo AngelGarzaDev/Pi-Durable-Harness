@@ -38,6 +38,7 @@ import { McpManager } from "../integrations/mcp.js";
 import { fetchRemoteBundle, remoteBundleExec } from "../secrets/portal-bundle.js";
 import { PortalStore } from "../secrets/portal.js";
 import { webSearchServer } from "../integrations/web-search.js";
+import { buildSearchConfigJson, SearchSettings, searchEnvFor } from "../integrations/search-settings.js";
 import { reaServer, REA_SERVER, REA_INSTRUCTIONS } from "../integrations/rea.js";
 import { androidServer, ANDROID_INSTRUCTIONS } from "../integrations/android.js";
 import { GitPushService } from "../git/git-push.js";
@@ -98,6 +99,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// credentials.json provider plaintext is purged by migrate()/import.
 	const secretStore = openSecretStore(config.dataDir, config.masterKeyFile);
 	const credentials = new LayeredCredentialStore(new FileCredentialStore(join(config.dataDir, "credentials.json")), secretStore);
+	const searchSettings = new SearchSettings(config.dataDir);
 	const secretKey = readOptionalApiKey(config.apiKeyFile);
 	const openaiSecretKey = readOptionalKey(config.openaiApiKeyFile);
 	const metaSecretKey = readOptionalKey(config.metaApiKeyFile);
@@ -189,7 +191,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// encrypted secret store and the host list is DATA_DIR/ssh/hosts.json, both owned by PortalStore, which
 	// structurally satisfies PortalAccess (listHostNames/runExec) for the MCP manager.
 	const portalStore = new PortalStore(config.dataDir, secretStore);
-	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer(), reaServer(), androidServer()], portalStore);
+	const mcp = new McpManager(registry, join(config.dataDir, "mcp.json"), config.runnerUrl, runnerToken, [webSearchServer({ spawnNow: () => { const settings = searchSettings.load(); const json = buildSearchConfigJson(settings); return { env: searchEnvFor(settings, secretStore), files: json === "{}" ? undefined : { "web-search.json": json } }; } }), reaServer(), androidServer()], portalStore);
 	const mcpErrors = await mcp.start();
 	// billion-context delegates: installed for all chats, on by default; a chat turns it off (settings.json "delegates").
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
@@ -226,7 +228,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const codemodeFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => codemodeFunnelNames.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, searchSettings, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;

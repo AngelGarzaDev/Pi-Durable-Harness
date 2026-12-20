@@ -62,6 +62,7 @@ export interface OpenedAppContext {
 	models: OpenedHarness["models"];
 	credentials: OpenedHarness["credentials"];
 	secretStore: OpenedHarness["secretStore"];
+	searchSettings: OpenedHarness["searchSettings"];
 	secretKeys: OpenedHarness["secretKeys"];
 	delegateCounts: OpenedHarness["delegateCounts"];
 	contextLimits: OpenedHarness["contextLimits"];
