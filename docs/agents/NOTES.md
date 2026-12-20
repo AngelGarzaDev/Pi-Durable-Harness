@@ -442,3 +442,15 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - LOW-2 (accepted, no fix): helper fail-open on out-of-type runtime values (src/folders/workspace-config.ts:51-53) unreachable via cleanConfig:75 (drops non-booleans) and checkWorkspaceConfig:152; voice-no-tools guard intact (src/server.ts:321 plus harness src/agent/harness.ts:263).
 - Verified by reviewer: HEAD == origin/main 4a63850, git diff --check clean, no markers/secrets; helper semantics undefined/{} /true on, explicit false off; only effective-default sites are server.ts:321,919 + harness:263 + app.js:3174.
 - Not verified by reviewer: full gate/typecheck/CI (lead-reported: full 2252 = 2194p/22 baseline/36s, typecheck only pre-existing capture.js(62,60)); fail-before assessed statically; live browser rendering (source trace conclusive).
+## agent_b 2026-12-20 — Remove Settings "Files — upload to this workspace" (redundant with composer Attach)
+
+- User task. Removed the Folders-panel `#wsuploadform` section from `public/index.html`, its `#wsupload`/`#wsuploaddir` onchange handlers from `public/app.js`, and the `wsUploadMsg` export/import (`public/state.js`/`public/app.js`). Also removed the now-stale footer sentence "Uploads start as soon as you choose a file." Shared machinery deliberately retained: `uploadFile`/`uploadFolder`/`cancelUpload`, the composer `.uploadcancel` button, the `/upload` endpoint (incl. the now UI-unused `folder=` variant — server/API surface, still covered by `tests/upload.test.ts`).
+- Scope honesty (reviewer): capability narrows slightly — Settings upload targeted the panel-selected folder (`folder=`, no open chat needed, files saved without touching a draft); composer Attach requires an open chat and inserts paths into the draft. Accepted as the user's "redundant" intent; every folder in Settings derives from a chat group, so nothing is stranded.
+- Reviewer pass: APPROVE, no blocking findings; applied stale footer copy + stale 17→16/18→17 test counts. Full-suite gate caught one more pin the reviewer missed (`tests/css-parts.test.ts` overline count 12→11, six→five folder h3s) — fixed; re-run clean.
+- Gates: UI slice 228/228; full suite 2193 pass / 22 baseline-only (names verified subset of base-fails.txt). Local typecheck tsgo /proc panic; CI authoritative. No deploy; prod untouched.
+- Friction: first full-suite attempt was interrupted by the harness mid-run (~3 min lost, log showed tests still running); re-run completed clean. A tool-call formatting slip also cost a couple of retries this round.
+
+## agent_b 2026-12-20 — Settings upload removal MERGED PR #558 (merge 0c4a75f)
+
+- PR #558 merged pinned to head `460935c62c0a70aa7a7750816a7874bf18c78c6e` (merge `0c4a75f93a334467b7ebac6e667cb0c574d060d1`, verified ancestor of origin/main); CI at pinned head: test success + compose-config success. Note: agent_a's `agent/a-codemode-default` branch appeared the same morning — recheck claims before related work.
+- Closeout (this PR): PLAN ticked MERGED PR #558, STATE entry closed. No deploy — Settings loses the section on owner redeploy from main; prod 8787/8790 untouched.

@@ -92,7 +92,6 @@ export const notifyAllow = document.getElementById("notifyallow");
 export const notifyNotNow = document.getElementById("notifynotnow");
 export const MAX_FOLDER_BYTES = 2 * 1024 * 1024 * 1024;
 export const attachMenu = document.getElementById("attachmenu");
-export const wsUploadMsg = document.getElementById("wsuploadmsg");
 export const newFolder = /** @type {HTMLSelectElement | null} */ (document.getElementById("newfolder"));
 export const newMsg = document.getElementById("newmsg");
 export const reviewBox = /** @type {HTMLInputElement | null} */ (document.getElementById("review"));
