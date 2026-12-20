@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-20) — Nudge diagnostics fix on agent/b-nudge-diagnostics (open bug billion-context-nudge-not-delivered); awaiting PR merge
+
+- Done: `bc-nudge` per-chat transition logging in `billionContextHooks.beforeRequest` (band/decision/estimate/limit/anchored; once for no-limit chats) + `acp_status` reports limit, 80%/90% thresholds, current stored-transcript estimate % (anchored or not, cadence caveat) or disabled/resolver-error wording; constants moved to tools.ts with nudge re-export. Nudge behavior unchanged. Targeted BC+chat-stats 88/88; independent reviewer APPROVE-WITH-NOTES, confirmed findings applied. Raw-tool-call guard merged earlier today (PR #554 + closeout #555).
+- Next: push branch, PR, CI green, merge, closeout tick (PLAN item + bug doc status). Then voice U1 still blocked on owner slot/measurements; Arch PR8 + BC-P2 still need owner cards.
+- In flight: this branch only — PR pending. No delegates in flight (reviewer completed).
+- How to run/test: repo nested at Pi-Durable-Harness/; `node --import tsx --test tests/bc-*.test.ts tests/chat-stats.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: 22 container-baseline fails locally only; none new.
+- Needs the user: redeploy app from main by hand after merges land these (owner step; merging deploys nothing). Prod 8787/8790 untouched.
+
 ## agent_b (2026-12-19) — Voice B2 CLOSED (PR #545 merged 9416446, merge-assist by agent_b); rule-3b approval CLOSED PR #548; idle after closeout PR
 
 - Done: B2 merged via PR #545 (agent_c code; rule-3b approval PR #548 merge c959d0e). Merge-assist by agent_b: merged origin/main b19e8ea into agent/c-voice-b2 (3675cbc, NOTES keep-both; merged-tree targeted protocol/voice-interrupt/voice-socket/voice-barge-in/voice-client-socket/config-turn/delegate-tool 142/142), FF push fcb2160, CI test+compose-config success at pinned head fcb2160840a76404f90bd3dcf3877bc275b400b9, PR #545 merged (merge 9416446dd011de19a8226b219e46de1461d2070b, parents b19e8ea+fcb2160, verified ancestor of origin/main).

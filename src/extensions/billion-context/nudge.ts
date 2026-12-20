@@ -15,7 +15,9 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
 import { FOLD_KIND } from "./folds.js";
-import { activeFolds as transcriptActiveFolds, statusOf, type ProtectionResolver } from "./tools.js";
+import { activeFolds as transcriptActiveFolds, statusOf, EMERGENCY_AT, GENTLE_AT, type ProtectionResolver } from "./tools.js";
+
+export { EMERGENCY_AT, GENTLE_AT }; // owned by tools.ts (acp_status reports them); re-exported for existing importers
 import { formatRulesForPrompt, rulesState } from "./rules.js";
 
 /** Every committed entry of the conversation, oldest first, read through the hook API (paged).
@@ -38,8 +40,6 @@ export function refNoteText(validRange: string): string {
 	return `Valid refs in this chat: ${validRange}. Use only these refs with compress, decompress and acp_retrieve (a compress end ref past the newest snaps to it).`;
 }
 
-export const GENTLE_AT = 0.8;
-export const EMERGENCY_AT = 0.9;
 
 /**
  * Token count of a request's messages, measured the same way the chat-stats footer percentage is:
@@ -378,6 +378,17 @@ export function dropUnpairedToolResults(messages: readonly Message[]): Message[]
 }
 
 export function billionContextHooks(contextLimit: (conversationId: number) => number | undefined, resolveProtection?: ProtectionResolver) {
+	// Nudge-decision diagnostics (docs/bugs/billion-context-nudge-not-delivered.md): last logged
+	// band:decision per chat, in this closure (one hooks install per process). Logged only on
+	// change (plus once per chat for no-limit), so a long session emits a handful of `bc-nudge`
+	// lines instead of one per request — enough to distinguish never-due from due-but-undelivered.
+	const lastNudgeLog = new Map<number, string>();
+	const logNudgeDecision = (chatId: number, band: string, decision: string, estTokens: number | undefined, limit: number | undefined, anchored: boolean | undefined) => {
+		const key = `${band}:${decision}:${limit ?? "none"}:${anchored ?? "unknown"}`;
+		if (lastNudgeLog.get(chatId) === key) return;
+		lastNudgeLog.set(chatId, key);
+		console.log(`bc-nudge chat=${chatId} band=${band} decision=${decision} estTokens=${estTokens ?? "none"} limit=${limit ?? "none"} anchored=${anchored ?? "unknown"}`);
+	};
 	return [
 		hook(GenerationTask, {
 			beforeRequest: async (request, api, context) => {
@@ -398,7 +409,9 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				}
 				const rules = rulesState(entries).rules;
 				if (rules.length) parts.push(formatRulesForPrompt(rules));
-				const limit = contextLimit(Number(api.conversationId));
+				const chatId = Number(api.conversationId);
+				const limit = contextLimit(chatId);
+				if (limit === undefined || !(limit > 0)) logNudgeDecision(chatId, "no-limit", "disabled", undefined, undefined, undefined);
 				if (limit !== undefined && limit > 0) {
 					prepared = emergencyTruncate(prepared, entries, limit);
 					// Pressure is measured on the prepared (tagged/elided/valved) view actually being sent —
@@ -412,6 +425,12 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 					const sug = est.tokens / limit >= GENTLE_AT ? statusOf(entries, resolveProtection?.(Number(api.conversationId))).suggestedFold : undefined;
 					const suggestion = sug ? `${sug.startRef}–${sug.endRef} (${sug.entries} entries, ~${sug.approxTokens} tokens)` : undefined;
 					const text = nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldEntries, suggestion });
+					{
+						const ratio = est.tokens / limit;
+						const band = ratio >= EMERGENCY_AT ? "emergency" : ratio >= GENTLE_AT ? "gentle" : "below";
+						const decision = text !== undefined ? "sent" : band === "gentle" ? "suppressed-cadence" : "below-threshold";
+						logNudgeDecision(chatId, band, decision, est.tokens, limit, est.anchored);
+					}
 					if (text !== undefined) {
 						foldOrNudge = true;
 						parts.push(text);

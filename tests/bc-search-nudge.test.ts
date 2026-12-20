@@ -383,6 +383,49 @@ test("raw tool-call text guard hook wiring: a leaked assistant text block reache
 	assert.match(sent, /acp_retrieve\(ref: "m00001"\)/, "placeholder names the matched entry ref so a false positive can read the original back");
 });
 
+test("bc-nudge diagnostics: decision logged once per band/decision change per chat; silent on repeats; no-limit logged once", async () => {
+	const usage = (total: number) => ({ input: total, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: total, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } });
+	const anchored = (total: number) => ({ role: "assistant", content: [{ type: "text", text: "ok" }], api: "anthropic-messages", provider: "anthropic", model: "test", usage: usage(total), stopReason: "stop", timestamp: 1000 } as any);
+	const foldEntry: any = { id: 99, conversationId: 1, kind: "bc.fold", data: { startRef: "m00001", endRef: "m00002", summary: "s", refs: ["m00001", "m00002"] }, edits: [] };
+	const logs: string[] = [];
+	const origLog = console.log;
+	console.log = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };
+	try {
+		const [reg] = billionContextHooks(() => 10000) as any[];
+		let apiEntries: any[] = [];
+		const api: any = { conversationId: 7, entries: async () => ({ items: apiEntries, next: undefined }) };
+		const call = (total: number) => reg.handlers.beforeRequest({ messages: [anchored(total)] }, api, {});
+		await call(5000);
+		assert.deepEqual(logs, ["bc-nudge chat=7 band=below decision=below-threshold estTokens=5000 limit=10000 anchored=true"], "first below-threshold request logs once");
+		await call(5000);
+		assert.equal(logs.length, 1, "repeat same-band request stays silent");
+		await call(8500);
+		assert.equal(logs.at(-1), "bc-nudge chat=7 band=gentle decision=sent estTokens=8500 limit=10000 anchored=true", "gentle crossing logs sent");
+		apiEntries = [foldEntry];
+		await call(8500);
+		assert.equal(logs.at(-1), "bc-nudge chat=7 band=gentle decision=suppressed-cadence estTokens=8500 limit=10000 anchored=true", "cadence suppression is a distinct logged decision");
+		apiEntries = [];
+		await call(9500);
+		assert.equal(logs.at(-1), "bc-nudge chat=7 band=emergency decision=sent estTokens=9500 limit=10000 anchored=true", "emergency crossing logs sent");
+		// Per-chat isolation on one hooks instance: a second chat logs its own first band, and
+		// returning to chat 7 at the same band stays silent.
+		const api8: any = { conversationId: 8, entries: async () => ({ items: [], next: undefined }) };
+		await reg.handlers.beforeRequest({ messages: [anchored(5000)] }, api8, {});
+		assert.equal(logs.at(-1), "bc-nudge chat=8 band=below decision=below-threshold estTokens=5000 limit=10000 anchored=true", "second chat on the same instance logs independently");
+		const beforeRepeat = logs.length;
+		await call(9500);
+		assert.equal(logs.length, beforeRepeat, "chat 7 unchanged band still silent after interleaving");
+		// No-limit chats: the exact silent-failure shape from the bug report must be visible once.
+		const [regNoLimit] = billionContextHooks(() => undefined) as any[];
+		const apiNoLimit: any = { conversationId: 9, entries: async () => ({ items: [], next: undefined }) };
+		await regNoLimit.handlers.beforeRequest({ messages: [anchored(5000)] }, apiNoLimit, {});
+		await regNoLimit.handlers.beforeRequest({ messages: [anchored(5000)] }, apiNoLimit, {});
+		assert.deepEqual(logs.filter((l) => l.includes("chat=9")), ["bc-nudge chat=9 band=no-limit decision=disabled estTokens=none limit=none anchored=unknown"], "no-limit logged exactly once per chat");
+	} finally {
+		console.log = origLog;
+	}
+});
+
 test("P0b: the extension installs a standing billion-context section", async () => {
 	const ext = billionContextExtension() as any;
 	assert.equal(ext.sections.length, 1);

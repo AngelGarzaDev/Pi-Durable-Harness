@@ -49,7 +49,7 @@ export interface BillionContextOptions {
 export function billionContextExtension(options: BillionContextOptions = {}) {
 	return defineExtension({
 		name: BILLION_CONTEXT_EXTENSION,
-		tools: [makeCompressTool(options.protection), decompressTool, makeAcpStatusTool(options.protection), acpRuleTool, searchTool, retrieveTool],
+		tools: [makeCompressTool(options.protection), decompressTool, makeAcpStatusTool(options.protection, options.contextLimit), acpRuleTool, searchTool, retrieveTool],
 		sections: [section(BILLION_CONTEXT_EXTENSION, (input) => bcStandingPrompt(options.protection?.(Number(input.conversationId))))],
 		hooks: billionContextHooks(options.contextLimit ?? (() => undefined), options.protection),
 	});
