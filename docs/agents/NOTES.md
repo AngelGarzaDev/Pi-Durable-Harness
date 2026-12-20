@@ -438,3 +438,8 @@ Implementation 4f86dfd + review fixes 2fb4ce2 + review record ec0e7cf on agent/a
 - Reviewer pass: APPROVE, no blocking findings; applied stale footer copy + stale 17→16/18→17 test counts. Full-suite gate caught one more pin the reviewer missed (`tests/css-parts.test.ts` overline count 12→11, six→five folder h3s) — fixed; re-run clean.
 - Gates: UI slice 228/228; full suite 2193 pass / 22 baseline-only (names verified subset of base-fails.txt). Local typecheck tsgo /proc panic; CI authoritative. No deploy; prod untouched.
 - Friction: first full-suite attempt was interrupted by the harness mid-run (~3 min lost, log showed tests still running); re-run completed clean. A tool-call formatting slip also cost a couple of retries this round.
+
+## agent_b 2026-12-20 — Settings upload removal MERGED PR #558 (merge 0c4a75f)
+
+- PR #558 merged pinned to head `460935c62c0a70aa7a7750816a7874bf18c78c6e` (merge `0c4a75f93a334467b7ebac6e667cb0c574d060d1`, verified ancestor of origin/main); CI at pinned head: test success + compose-config success. Note: agent_a's `agent/a-codemode-default` branch appeared the same morning — recheck claims before related work.
+- Closeout (this PR): PLAN ticked MERGED PR #558, STATE entry closed. No deploy — Settings loses the section on owner redeploy from main; prod 8787/8790 untouched.
