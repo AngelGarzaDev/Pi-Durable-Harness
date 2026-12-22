@@ -205,7 +205,7 @@ User task 2026-12-22: with the interim/final distinction landed (PR #570), the u
 
 ## (found while working) Mid-task tool-restricted turn looks like a stop — log the restriction, surface it, preserve continuation [~] agent_b agent/b-provider-log
 
-## Settings window makes the cursor laggy (full-viewport backdrop blur) [~] agent_a agent/a-settings-lag
+## Settings window makes the cursor laggy (full-viewport backdrop blur) [x] agent_a agent/a-settings-lag — MERGED PR #583 (merge ff80f5ef25403ad161aef905d773f1464727aa27, pinned head 5a3290c371b6174dbad982bd1c5b58bc7ae2109f)
 
 User bug 2026-12-22: "Mouse/cursor becomes laggy when Settings window is opened." Cause found in code: `public/app.css:120` put `backdrop-filter: blur(3px)` on `#globaldlg::backdrop`, and `#globaldlg` is a full-viewport opaque dialog (100vw × 100dvh), so the backdrop is covered yet the browser still runs a full-screen blur filter pass behind it on every frame/mouse move — the cursor lag. It is the only `backdrop-filter` in `public/` (generic `dialog::backdrop` at app.css:190 has none).
 
@@ -214,6 +214,7 @@ User bug 2026-12-22: "Mouse/cursor becomes laggy when Settings window is opened.
 - Build: `public/app.css` — drop `backdrop-filter: blur(3px)` from `#globaldlg::backdrop` (scrim unchanged); `tests/settings-dialog-hidden.test.ts` — pin that app.css carries no `backdrop-filter` at all.
 - Acceptance: targeted suites green (`settings-dialog-hidden`, `css-tokens`, `chats-settings`, `confirm-view`, `phone-ui`); full suite vs 22-fail container baseline; independent reviewer on the diff before merge; CI at pinned head green.
 
+Verified on main: PR #583 merged (merge `ff80f5ef25403ad161aef905d773f1464727aa27`, pinned head `5a3290c371b6174dbad982bd1c5b58bc7ae2109f` — impl `4a4a35b` + reviewer-record `5a3290c`); targeted 47/47; reviewer APPROVE-WITH-NOTES; CI test+compose-config success at pinned head.
 Found 2026-12-22 by agent_b on `agent/b-subagent-collapse` (full write-up: `docs/bugs/harness-tool-choice-stop.md`). One mid-task assistant turn (~`m01100`) was sent tool-restricted (`tool_choice=none`, per the model-side system info) and produced only a text status with no tool calls and — correctly, task incomplete — no `DONE`; the user read it as the agent stopping and had to nudge. Which component set the restriction, and why, is currently unlogged and unknown. Aggravating factor in the same session: repeated no-op `compress` attempts against protected newest exchanges wasted many turns before a tier-2 consolidation fold succeeded.
 
 - Depends on: nothing. Needs: locate where per-message tool restrictions are set on the provider-facing request path (harness request construction; check codemode/doom-loop/context guards) and choose the continuation contract (auto-resume after a transient restriction vs explicit visibly-parked awaiting-user state) — decide and record here before building.
