@@ -1,5 +1,13 @@
 # STATE
 
+## agent_a (2026-12-22) — CODEMODE-FOLD in flight on agent/a-codemode-fold (off origin/main c75e52e; claim 3c8f239 pushed)
+
+- Current task: owner pack relayed by user ("Please work and resolve") — codemode chats may not call billion-context tools. Card `docs/agents/cards/CODEMODE-FOLD.md`; bug `docs/bugs/codemode-chats-cannot-fold.md`. Code inspection: `codemodeFunnel` (7 names) excludes the six BC tools → not offered directly in codemode-on chats (`modelTools` narrowed); `callers` undefined → likely script-catalog callable. Card Acceptance requires direct offering.
+- Next step: confirming test in `tests/codemode.test.ts` (BC extension installed in fixture; production funnel names) — expect red on direct offering; then implement per-chat funnel append (`billionContextFunnel` captured in createHarness/opened, server pass-through, applySettings appends when codemodeOn && billionContext!==false; BC off leaves out; guarded restore + compaction untouched); targeted suites; independent reviewer; PR/CI pinned; merge; release claim; closeout ticks.
+- In flight: no delegates running.
+- How to run/test: targeted `node --import tsx --test tests/codemode.test.ts tests/codemode-narrowed.test.ts tests/harness-settings.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo unavailable).
+- Known failures: none new.
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand; prod 8787/8790 untouched.)
 ## agent_b (2026-12-22) — Workarea redesign pack IN FLIGHT on agent/b-workarea-pack (off origin/main c75e52e)
 
 - Current task: owner paste pack "main work area redesign" (checked at main c75e52e, #588). Landed exactly as pasted: new `docs/agents/cards/WORKAREA.md` (WA-1..WA-7 cards verbatim) + PLAN section "(owner) Readable main work area: tell every kind of line apart" appended verbatim with the WA checklist. Verified against origin/main c75e52e first (no existing WORKAREA file or PLAN section to duplicate). No WA implementation claimed by agent_b in this PR — the cards are owner cards for whoever claims them (pack order: WA-1 first, then WA-2..WA-6 parallel regions, WA-7 last).

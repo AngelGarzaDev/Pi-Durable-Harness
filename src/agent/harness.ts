@@ -28,6 +28,8 @@ import { providerRequestLogExtension } from "../extensions/provider-request-log/
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "../extensions/billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "../extensions/billion-context/extension.js";
+import { ACP_RULE_TOOL_NAME, ACP_STATUS_TOOL_NAME, COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME } from "../extensions/billion-context/tools.js";
+import { RETRIEVE_TOOL_NAME, SEARCH_TOOL_NAME } from "../extensions/billion-context/search.js";
 import { DelegateSettings } from "../extensions/delegate/settings.js";
 import { ExplicitStopSettings } from "../chats/explicit-stop.js";
 import { delegateExtensionFromBundle, delegateOffStub } from "../extensions/delegate/extension.js";
@@ -237,11 +239,11 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// resolved from the registry snapshot by tool name — codemode itself plus the parked tools that must
 	// stay directly reachable (ask_user, github_push, delegate/delegate_wait/delegate_cancel). No other tool
 	// (coding, MCP, tool_search, ...) is offered directly; scripts reach callable tools through codemode.
-	const codemodeFunnelNames = [CODEMODE_TOOL_NAME, ASK_TOOL, GITHUB_PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME];
-	const codemodeFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => codemodeFunnelNames.includes(tool.name)).map(({ tool }) => tool);
+	const codemodeFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => CODEMODE_FUNNEL_NAMES.includes(tool.name)).map(({ tool }) => tool);
+	const billionContextFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => BILLION_CONTEXT_FUNNEL_NAMES.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;
@@ -262,11 +264,18 @@ export function listModels(models: ReturnType<typeof createModels>): ModelInfo[]
 
 // Pushes model, compaction, instructions, folder and MCP choices to the conversation. Takes effect on the next request.
 // `disabledMcp` names MCP servers to switch off for this conversation; none disabled restores the host default.
+/** Names of the tools a codemode-on chat is offered directly (the codemode funnel), resolved from the
+ * registry snapshot in createHarness. Everything else callable reaches the model through codemode scripts. */
+export const CODEMODE_FUNNEL_NAMES = [CODEMODE_TOOL_NAME, ASK_TOOL, GITHUB_PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME];
+/** Billion-context tool names, appended to the codemode funnel when folding is on so the fold tools stay
+ * directly callable in codemode chats (the standing nudge instructs direct compress calls). */
+export const BILLION_CONTEXT_FUNNEL_NAMES = [COMPRESS_TOOL_NAME, DECOMPRESS_TOOL_NAME, ACP_STATUS_TOOL_NAME, ACP_RULE_TOOL_NAME, SEARCH_TOOL_NAME, RETRIEVE_TOOL_NAME];
+
 export async function applySettings(
 	conversation: Conversation,
 	models: ReturnType<typeof createModels>,
 	s: ChatSettings,
-	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemode?: boolean; codemodeFunnel?: ToolRegistration[]; codemodeWasNarrowed?: boolean; onCodemodeNarrowed?: () => void; onCodemodeRestored?: () => void } = {},
+	options: { instructions?: string; location?: string; cwd?: string; disabledMcp?: string[]; noTools?: boolean; keepGoing?: boolean; billionContext?: boolean; delegates?: boolean; thinkingLevel?: string; contextLimits?: Map<number, number>; browser?: boolean; rea?: boolean; android?: boolean; codemode?: boolean; codemodeFunnel?: ToolRegistration[]; billionContextFunnel?: ToolRegistration[]; codemodeWasNarrowed?: boolean; onCodemodeNarrowed?: () => void; onCodemodeRestored?: () => void } = {},
 ) {
 	const provider = providerOf(s);
 	const info = modelInfo(models, s.modelId, provider);
@@ -277,6 +286,11 @@ export async function applySettings(
 	// was supplied. A true switch with an empty/missing funnel treats as off (never throws).
 	const codemodeFunnel = options.codemodeFunnel ?? [];
 	const codemodeOn = options.codemode === true && !options.noTools && codemodeFunnel.length > 0;
+	// Folding tools join the funnel directly when folding is on (CODEMODE-FOLD): a codemode-on chat otherwise
+	// offers only the production funnel, and the standing nudge instructs direct compress calls. When folding
+	// is off they stay out (and the BC off-stub removes them from the enabled selection anyway).
+	const bcFunnel = options.billionContext === false ? [] : (options.billionContextFunnel ?? []).filter((t) => !codemodeFunnel.some((f) => f.name === t.name));
+	const effectiveFunnel = [...codemodeFunnel, ...bcFunnel];
 	// noTools (voice chats): the coding tools (bash, read, write, edit) are removed as well as the MCP servers listed.
 	const remove = [
 		...off.map((name) => mcpStub(name)),
@@ -308,7 +322,7 @@ export async function applySettings(
 		// modelTools narrowing is guarded (Phase 2 spike): on sends the funnel array; off sends null ONLY
 		// when this conversation was previously narrowed, otherwise the field is omitted so tools loaded
 		// by tool_search (object/array add) are not cleared.
-		...(codemodeOn ? { modelTools: codemodeFunnel } : options.codemodeWasNarrowed ? { modelTools: null } : {}),
+		...(codemodeOn ? { modelTools: effectiveFunnel } : options.codemodeWasNarrowed ? { modelTools: null } : {}),
 	}, context);
 	// The narrowed marker moves only after configure() has succeeded.
 	if (codemodeOn) options.onCodemodeNarrowed?.();
