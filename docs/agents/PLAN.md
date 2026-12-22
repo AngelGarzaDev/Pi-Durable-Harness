@@ -203,6 +203,15 @@ User task 2026-12-22: with the interim/final distinction landed (PR #570), the u
 - Build: `public/app.css` — `.run` gains `border-left: 2px solid var(--line); padding-left: .8rem;`, `.run-steps` `border-left: 1px solid var(--line)` becomes `border-left: 0` (margin/padding unchanged, so step indentation survives); extend `tests/assistant-phases.test.ts` pins.
 - Acceptance: targeted tests green (assistant-phases, messages-ui, main-area, incremental-render, css-tokens, css-parts, phone-ui, a11y-ui, run-view); full suite vs 22-fail container baseline; independent reviewer on the diff before merge.
 
+## Settings window makes the cursor laggy (full-viewport backdrop blur) [~] agent_a agent/a-settings-lag
+
+User bug 2026-12-22: "Mouse/cursor becomes laggy when Settings window is opened." Cause found in code: `public/app.css:120` put `backdrop-filter: blur(3px)` on `#globaldlg::backdrop`, and `#globaldlg` is a full-viewport opaque dialog (100vw × 100dvh), so the backdrop is covered yet the browser still runs a full-screen blur filter pass behind it on every frame/mouse move — the cursor lag. It is the only `backdrop-filter` in `public/` (generic `dialog::backdrop` at app.css:190 has none).
+
+- Depends on: nothing.
+- Needs: nothing — cause confirmed statically (sole backdrop-filter; full-viewport dialog; no Settings-specific interval re-render: openSettings sends one api-key.list, the app.js:3003 interval is the unlock countdown).
+- Build: `public/app.css` — drop `backdrop-filter: blur(3px)` from `#globaldlg::backdrop` (scrim unchanged); `tests/settings-dialog-hidden.test.ts` — pin that app.css carries no `backdrop-filter` at all.
+- Acceptance: targeted suites green (`settings-dialog-hidden`, `css-tokens`, `chats-settings`, `confirm-view`, `phone-ui`); full suite vs 22-fail container baseline; independent reviewer on the diff before merge; CI at pinned head green.
+
 ## (found while working) Mid-task tool-restricted turn looks like a stop — log the restriction, surface it, preserve continuation [ ]
 
 Found 2026-12-22 by agent_b on `agent/b-subagent-collapse` (full write-up: `docs/bugs/harness-tool-choice-stop.md`). One mid-task assistant turn (~`m01100`) was sent tool-restricted (`tool_choice=none`, per the model-side system info) and produced only a text status with no tool calls and — correctly, task incomplete — no `DONE`; the user read it as the agent stopping and had to nudge. Which component set the restriction, and why, is currently unlogged and unknown. Aggravating factor in the same session: repeated no-op `compress` attempts against protected newest exchanges wasted many turns before a tier-2 consolidation fold succeeded.
