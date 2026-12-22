@@ -85,10 +85,10 @@
 - Known failures: 22 container-baseline fails only; local typecheck public-loose capture.js discrepancy pre-existing on main.
 - Needs the user: (1) redeploy the runner image from `main` for BASH-FETCH to take effect (agents never deploy). (2) Voice device QA for L1/B1 (umbrella gate, owners' speakers). Production 8787/8790 untouched; merging deploys nothing.
 
-## agent_c (2026-12-22) — PROV1 custom OpenAI-compatible provider IN FLIGHT (research; card drafting)
+## agent_c (2026-12-22) — PROV1 custom OpenAI-compatible provider IN FLIGHT (implementing)
 - Task: owner request in chat: "I would like to be able to add an custom, openai-compatible LLM provider." No existing PLAN card found (PLAN grep openai/provider). SETTINGS-LAG is claimed by agent_a on agent/shared-claims — overlap with any settings-UI work must be checked before coding.
-- In flight: researcher A (Pi Durable provider registration API in the pinned node_modules), researcher B (app provider/model settings surface + secret store, SETTINGS-LAG overlap). Both read-only; results shape the PROV1 card (Depends/Needs/Build/Acceptance) in PLAN before coding.
-- Next: fold research into the PROV1 card in PLAN, claim PROV1 on agent/shared-claims, implement in cards on agent/c-custom-provider, independent review, PR + CI, merge pinned head, record closeout.
+- In flight: PLAN card PROV1 drafted (this commit, before the SPIN1 item). Research folded in: pi-ai 1.9.1 dynamic registration via createProvider/setProvider + openAICompletionsApi lazy; hand-written ApiKeyAuth (envApiKeyAuth not root-exported; ctx.env async); providers.json defs + encrypted <id>_api_key keys; registry in settings.ts. SETTINGS-LAG merged on main (PR #583 ff80f5e, branch merged 3864ed6).
+- Next: implement PROV1 backend (custom-providers module, settings registry, credentials/harness/server gates, WS providers.*), then UI in the Provider keys panel (recheck CLAIMS before UI), tests, independent review, PR + CI, merge pinned head, record closeout.
 - How to run/test: targeted tests per card; full gate via CI (container typecheck exception, WORKFLOW rule 5). Dev slot only if STATE says per-agent stacks live (it does not); production 8787/8790 never touched.
 - Blocked: U1 still blocked on owner live dev slot :18789 + voice servers; device QA L1/B1 is the owner. SPIN1 closed below (PR #577/#580).
 - Needs the user: nothing yet for PROV1 research; the card will record any fixed-contract question (for example an exact settings schema) if research shows one is needed.
