@@ -558,7 +558,7 @@ test("server steer-now catch returns restoreText with the full text, and app.js 
 	const segment = handlers.slice(start, end);
 	const abortAt = segment.indexOf("abortSubmission(msg.id as unknown as SubmissionId, context, socket.active.id)");
 	const tryAt = segment.indexOf("try {", abortAt);
-	const submitAt = segment.indexOf('socket.active.submit({ type: "input", content: text, whenBusy: "steer" }', tryAt);
+	const submitAt = segment.indexOf('socket.active.submit({ type: "input", content: text, whenBusy: "steer", entry: { kind: "pi.user", data: { whenBusy: "steer" } } }', tryAt);
 	const catchAt = segment.indexOf("catch {", submitAt);
 	assert.ok(abortAt >= 0, "the scoped abortSubmission call is present");
 	assert.ok(tryAt > abortAt, "the try starts after the abort (an abort throw is not caught here)");
@@ -760,7 +760,7 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	const submitStart = handlers.indexOf("handleSubmit");
 	const submitEnd = handlers.indexOf("handleQueuedDelete", submitStart);
 	const submitSegment = handlers.slice(submitStart, submitEnd);
-	const userSubmitAt = submitSegment.indexOf('socket.active.submit({ type: "input", content, whenBusy }');
+	const userSubmitAt = submitSegment.indexOf('socket.active.submit({ type: "input", content, whenBusy, ...(entry ? { entry } : {}) }');
 	const userClearAt = submitSegment.indexOf("ctx.explicitStops.clear(socket.active.id)", userSubmitAt);
 	assert.ok(userSubmitAt >= 0, "the user submit call is present");
 	assert.ok(userClearAt > userSubmitAt, "the user-submit clear is after the successful submit");
@@ -779,7 +779,7 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	const deliverStart = handlers.indexOf("handleQueuedDeliverNow", steerStart);
 	assert.ok(steerStart >= 0 && deliverStart > steerStart, "the steer-now handler ends where deliver-now begins");
 	const steerSegment = handlers.slice(steerStart, deliverStart);
-	const steerSubmitAt = steerSegment.indexOf('socket.active.submit({ type: "input", content: text, whenBusy: "steer" }');
+	const steerSubmitAt = steerSegment.indexOf('socket.active.submit({ type: "input", content: text, whenBusy: "steer", entry: { kind: "pi.user", data: { whenBusy: "steer" } } }');
 	const steerCatchAt = steerSegment.indexOf("catch {", steerSubmitAt);
 	const steerClearAt = steerSegment.indexOf("ctx.explicitStops.clear(socket.active.id)", steerSubmitAt);
 	assert.ok(steerSubmitAt >= 0, "the steer-now resubmit is present");
@@ -814,4 +814,57 @@ test("server explicit-stop wiring: set-before-abort, clears only after a success
 	assert.ok(pruneStart >= 0, "pruneChatMapsFor exists");
 	// Pin flipped for PR1-4: pruneChatMapsFor now delegates to chatState.forget(chatIds), which prunes explicitStops + codemodeNarrowed inside ChatStateStore.
 	assert.match(bootstrap.slice(pruneStart), /chatState\.forget\(chatIds\)/, "pruneChatMapsFor prunes the markers");
+});
+
+test("WA-FIX gap 3: a steered input carrying entry data lands as pi.user tagged steer; a follow-up lands untagged", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pdw-steer-entry-data-"));
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const registry = createRegistry();
+	registry.install(askExtension());
+	const storage = await openNodeSqliteStorage(join(dir, "session.sqlite"));
+	const harness = await Harness.open(storage, { models, registry }, BACKGROUND_CONTEXT);
+	harness.resume();
+	try {
+		const model = faux.getModel();
+		const root = await harness.root(BACKGROUND_CONTEXT, { agent: { model: { provider: model.provider, modelId: model.id } } });
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall(ASK_TOOL, { question: "Which colour?", options: ["Red", "Blue"] }, { id: "c1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Done, noted."),
+			fauxAssistantMessage("Stairs later."),
+		]);
+		const watch = await root.watch(BACKGROUND_CONTEXT);
+		watch.start(() => {});
+		try {
+			await root.submit({ type: "input", content: "pick a colour", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const question = await waitFor(() => pendingQuestions(watch.value.docs)[0]);
+			// The exact draft shape the WS handlers build for a steer (WA-FIX gap 3).
+			await root.submit({ type: "input", content: "ZZWA weather steer", whenBusy: "steer", entry: { kind: "pi.user", data: { whenBusy: "steer" } } }, BACKGROUND_CONTEXT);
+			await root.submit({ type: "input", content: "ZZWA stairs followup", whenBusy: "followUp" }, BACKGROUND_CONTEXT);
+			const result = await harness.signal(question.taskId as unknown as TaskId, AnswerSignal, question.key, { text: "Blue" }, BACKGROUND_CONTEXT);
+			assert.equal(result, "delivered");
+			await waitFor(() => (JSON.stringify(watch.value.entries).includes("Stairs later.") ? true : undefined));
+			await waitFor(() => (queuedMessages(watch.value.docs).length === 0 ? true : undefined));
+			const entries = watch.value.entries as unknown as { kind?: unknown; data?: { whenBusy?: unknown }; model?: unknown }[];
+			const byText = (t: string) => entries.find((e) => JSON.stringify(e.model ?? "").includes(t));
+			const steerEntry = byText("ZZWA weather steer");
+			assert.ok(steerEntry, "the steered message lands as an entry");
+			assert.equal(steerEntry.kind, "pi.user", "the steered entry stays a pi.user entry");
+			assert.equal(steerEntry.data?.whenBusy, "steer", "the steered entry carries data.whenBusy");
+			const followEntry = byText("ZZWA stairs followup");
+			assert.ok(followEntry, "the follow-up lands as an entry");
+			assert.notEqual(followEntry.data?.whenBusy, "steer", "the follow-up carries no steer data");
+		} finally {
+			await watch.stop();
+		}
+	} finally {
+		await harness.close(BACKGROUND_CONTEXT);
+	}
+});
+
+test("WA-FIX gap 3 statics: both steer submit sites pass entry data; follow-ups pass none", () => {
+	const handlers = readFileSync(join(import.meta.dirname, "..", "src", "ws", "handlers-chat.ts"), "utf8");
+	assert.match(handlers, /const entry = whenBusy === "steer" \? \{ kind: "pi\.user", data: \{ whenBusy: "steer" \} \} : undefined;/, "handleSubmit builds the steer entry only for steer submits");
+	assert.match(handlers, /entry: \{ kind: "pi\.user", data: \{ whenBusy: "steer" \} \}/, "queued steer-now passes the steer entry");
 });
