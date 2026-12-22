@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPACTION_KIND, pillFor, pillLabel } from "../public/views/event-view.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { COMPACTION_KIND, foldBandText, pillFor, pillLabel } from "../public/views/event-view.js";
 import { reviewLine } from "../public/views/review-view.js";
 import { keepGoingLine } from "../public/views/keep-going-view.js";
 import { turnLimitLine } from "../public/views/turn-limit-view.js";
@@ -60,21 +62,21 @@ test("a turn-limit pill distinguishes stopped, superseded and continuing verdict
 
 test("a fold pill counts refs and a compaction pill uses its summary", () => {
 	const fold = { kind: "bc.fold", data: { startRef: "m00003", endRef: "m00005", refs: ["m00003", "m00004", "m00005"], summary: "SUMMARY-TEXT" } };
-	assert.deepEqual(pillFor(fold), { tone: "muted", kind: "fold", text: "Older history folded · 3 entries", detail: billionContextLine(fold) });
+	assert.deepEqual(pillFor(fold), { tone: "muted", kind: "fold", text: "History folded · m00003–m00005 · 3 entries", detail: billionContextLine(fold) });
 
 	const one = { kind: "bc.fold", data: { startRef: "m00007", endRef: "m00007", refs: ["m00007"], summary: "s" } };
-	assert.deepEqual(pillFor(one), { tone: "muted", kind: "fold", text: "Older history folded · 1 entry", detail: billionContextLine(one) });
+	assert.deepEqual(pillFor(one), { tone: "muted", kind: "fold", text: "History folded · m00007 · 1 entry", detail: billionContextLine(one) });
 
 	const noRefs = { kind: "bc.fold", data: { summary: "s" } };
-	assert.equal(pillFor(noRefs).text, "Older history folded · 0 entries");
+	assert.equal(pillFor(noRefs).text, "History folded");
 
 	const unfold = { kind: "bc.unfold", data: { fold: "e1", refs: ["m00003", "m00004"] } };
 	assert.deepEqual(pillFor(unfold), { tone: "muted", kind: "fold", text: "History unfolded", detail: billionContextLine(unfold) });
 
 	assert.equal(COMPACTION_KIND, "pi.compaction");
-	assert.deepEqual(pillFor({ kind: COMPACTION_KIND, data: { summary: "earlier turns, condensed" } }), { tone: "muted", kind: "fold", text: "Older history folded", detail: "earlier turns, condensed" });
-	assert.deepEqual(pillFor({ kind: "pi.compaction", data: {} }), { tone: "muted", kind: "fold", text: "Older history folded", detail: null });
-	assert.deepEqual(pillFor({ kind: "pi.compaction", data: { summary: 42 } }), { tone: "muted", kind: "fold", text: "Older history folded", detail: null });
+	assert.deepEqual(pillFor({ kind: COMPACTION_KIND, data: { summary: "earlier turns, condensed" } }), { tone: "muted", kind: "fold", text: "History folded", detail: "earlier turns, condensed" });
+	assert.deepEqual(pillFor({ kind: "pi.compaction", data: {} }), { tone: "muted", kind: "fold", text: "History folded", detail: null });
+	assert.deepEqual(pillFor({ kind: "pi.compaction", data: { summary: 42 } }), { tone: "muted", kind: "fold", text: "History folded", detail: null });
 });
 
 test("an unknown kind without model messages is a generic pill, never the raw kind", () => {
@@ -93,4 +95,27 @@ test("entries with model messages and entries without a string kind get no pill"
 	assert.equal(pillFor(undefined), null);
 	assert.equal(pillFor({}), null);
 	assert.equal(pillFor({ kind: 42 }), null);
+});
+
+test("foldBandText names the range, count, and folded tokens when present", () => {
+	assert.equal(
+		foldBandText({ kind: "bc.fold", data: { startRef: "m00001", endRef: "m00120", refs: ["a", "b"], summary: "s" } }),
+		"History folded · m00001–m00120 · 2 entries",
+	);
+	assert.equal(foldBandText({ kind: "bc.fold", data: { startRef: "m00001", endRef: "m00001", refs: ["a"] } }), "History folded · m00001 · 1 entry");
+	assert.equal(foldBandText({ kind: "bc.fold", data: { refs: [], sourceTokens: 12345 } }), "History folded · 0 entries · ~12345 tokens folded");
+	assert.equal(foldBandText({ kind: "pi.compaction", data: { summary: "s" } }), "History folded");
+});
+
+test("WA-5: fold bands and error tags are wired in the builder and CSS (statics)", () => {
+	const root = join(import.meta.dirname, "..");
+	const js = readFileSync(join(root, "public", "app.js"), "utf8");
+	assert.ok(js.includes('band.className = `fold-band ${kindClass(it.kind)}`'), "fold pills render as bands");
+	assert.ok(js.includes('"Show summary"'), "band summary opens on demand");
+	assert.ok(js.includes('errTag.className = "tool-error-tag"'), "error rows carry the Error tag");
+	assert.ok(js.includes('errTag.textContent = "Error"'), "error tag word");
+	const css = readFileSync(join(root, "public", "app.css"), "utf8");
+	assert.ok(css.includes(".fold-band {"), "fold band CSS exists");
+	assert.ok(css.includes(".tool-error-tag {"), "error tag CSS exists");
+	assert.ok(css.includes(".pill-fail { border-color: var(--err); }"), "fail chips have a red border");
 });

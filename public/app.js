@@ -994,6 +994,12 @@ function renderToolRow(it) {
 	sum.className = "tool-sum";
 	sum.textContent = toolSummary(it.sum ?? it.text);
 	const headParts = [kind, sum];
+	if (it.kind === "error") {
+		const errTag = document.createElement("span");
+		errTag.className = "tool-error-tag";
+		errTag.textContent = "Error";
+		headParts.push(errTag);
+	}
 	if (it.kind === "subagent") {
 		const role = it.delegate?.agent || (it.args && typeof it.args.agent === "string" ? it.args.agent : "");
 		if (role) {
@@ -1202,12 +1208,42 @@ function render(entries, conversationId, versions) {
 			const copyButtons = [];
 			for (const it of contentItems) {
 				if (it.cls === "pill") {
-					if (it.pill.detail) {
+					if (it.kind === "fold") {
+						// WA-5: folds are full-width dashed bands, not chips; the summary opens on demand.
+						const band = document.createElement("div");
+						band.className = `fold-band ${kindClass(it.kind)}`;
+						const bandIcon = document.createElement("span");
+						bandIcon.className = "kind-icon fold-band-icon";
+						bandIcon.setAttribute("aria-hidden", "true");
+						bandIcon.innerHTML = kindIcon(it.kind);
+						const bandText = document.createElement("span");
+						bandText.className = "fold-band-text";
+						bandText.textContent = it.pill.text;
+						band.append(bandIcon, bandText);
+						if (it.pill.detail) {
+							const fold = document.createElement("details");
+							fold.className = "fold-summary";
+							const foldHead = document.createElement("summary");
+							foldHead.textContent = "Show summary";
+							const foldDetail = document.createElement("pre");
+							foldDetail.className = "fold-detail";
+							foldDetail.textContent = it.pill.detail;
+							fold.append(foldHead, foldDetail);
+							band.appendChild(fold);
+						}
+						box.appendChild(band);
+					} else if (it.pill.detail) {
 						const pill = document.createElement("details");
 						pill.className = `event-pill pill-${it.pill.tone} ${kindClass(it.kind)}`;
 						const head = document.createElement("summary");
 						head.className = "pill-text";
-						head.textContent = it.pill.text;
+						const headIcon = document.createElement("span");
+						headIcon.className = "kind-icon";
+						headIcon.setAttribute("aria-hidden", "true");
+						headIcon.innerHTML = kindIcon(it.kind);
+						const headText = document.createElement("span");
+						headText.textContent = it.pill.text;
+						head.append(headIcon, headText);
 						const detail = document.createElement("pre");
 						detail.className = "pill-detail";
 						detail.textContent = it.pill.detail;
@@ -1216,7 +1252,13 @@ function render(entries, conversationId, versions) {
 					} else {
 						const pill = document.createElement("div");
 						pill.className = `pill pill-${it.pill.tone} ${kindClass(it.kind)}`;
-						pill.textContent = it.pill.text;
+						const pillIcon = document.createElement("span");
+						pillIcon.className = "kind-icon";
+						pillIcon.setAttribute("aria-hidden", "true");
+						pillIcon.innerHTML = kindIcon(it.kind);
+						const pillText = document.createElement("span");
+						pillText.textContent = it.pill.text;
+						pill.append(pillIcon, pillText);
 						box.appendChild(pill);
 					}
 					continue;

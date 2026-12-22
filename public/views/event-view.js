@@ -22,6 +22,22 @@ export function pillLabel(kind) {
 	return PILL_LABELS.get(kind) ?? "System event";
 }
 
+// WA-5 fold band headline: range + entry count from the fold's own data, plus the folded
+// token mass when the entry carries it (sourceTokens on fold data). Pure; tolerates odd data.
+export function foldBandText(entry) {
+	const d = entry?.data ?? {};
+	const start = typeof d.startRef === "string" && d.startRef ? d.startRef : "";
+	const end = typeof d.endRef === "string" && d.endRef ? d.endRef : "";
+	const range = start && end && start !== end ? `${start}–${end}` : start || end;
+	const count = Array.isArray(d.refs) ? d.refs.length : typeof d.count === "number" ? d.count : null;
+	const tokens = typeof d.sourceTokens === "number" && Number.isFinite(d.sourceTokens) ? Math.round(d.sourceTokens) : null;
+	const parts = ["History folded"];
+	if (range) parts.push(range);
+	if (count !== null) parts.push(count === 1 ? "1 entry" : `${count} entries`);
+	if (tokens !== null) parts.push(`~${tokens} tokens folded`);
+	return parts.join(" · ");
+}
+
 // The pill for a transcript entry: a short label plus, where the entry already has a transcript
 // line, that line as the detail. Returns null for entries that are not shown as a pill.
 export function pillFor(entry) {
@@ -45,8 +61,7 @@ export function pillFor(entry) {
 	if (billionContext !== null) {
 		let text;
 		if (entry.kind === "bc.fold") {
-			const count = Array.isArray(entry.data?.refs) ? entry.data.refs.length : 0;
-			text = `Older history folded · ${count} ${count === 1 ? "entry" : "entries"}`;
+			text = foldBandText(entry);
 		} else if (entry.kind === "bc.unfold") {
 			text = "History unfolded";
 		} else {
@@ -55,7 +70,7 @@ export function pillFor(entry) {
 		return { kind: pillKindFor(entry.kind), tone: "muted", text, detail: billionContext };
 	}
 	if (entry?.kind === COMPACTION_KIND) {
-		return { kind: "fold", tone: "muted", text: "Older history folded", detail: typeof entry.data?.summary === "string" ? entry.data.summary : null };
+		return { kind: "fold", tone: "muted", text: foldBandText(entry), detail: typeof entry.data?.summary === "string" ? entry.data.summary : null };
 	}
 	if (typeof entry?.kind === "string" && !(Array.isArray(entry.model) && entry.model.length > 0)) {
 		return { kind: "event", tone: "muted", text: pillLabel(entry.kind), detail: null };
