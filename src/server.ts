@@ -33,7 +33,7 @@ import { applySettings, context, listModels, modelInfo, openHarness } from "./ag
 import { RemoteExecutionEnv } from "./lib/remote-env.js";
 import { RunnerClient, type RunnerRequestInit } from "./lib/runner-client.js";
 import { scopeFor } from "../shared/confine.js";
-import { checkSettings, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./chats/settings.js";
+import { checkSettings, customProviderSecretName, isCustomProviderSecretName, isRegisteredCustomProviderId, isThinkingLevel, loadGitRemote, providerOf, saveGitRemote, saveSettings, type ChatSettings } from "./chats/settings.js";
 import { checkRemoteUrl } from "./git/git-policy.js";
 import { listPairings, loadGithubRepos } from "./git/github-repos.js";
 import type { Conversation, ConversationId, ConversationRecord, ConversationWatch, Cursor, EntryId, SubmissionId, TaskId } from "@earendil-works/pi-durable";
@@ -123,7 +123,7 @@ const opened = await openHarness({
 // assembled here, before applyChat(root) below; the startup prune + conversationIndex fill stays
 // server-side after applyChat further down (fail-open, order preserved).
 const post = await bootstrapPostHarness(pre, opened);
-const { harness, root, models, delegateCounts, contextLimits, credentials, secretStore, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = opened;
+const { harness, root, models, delegateCounts, contextLimits, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = opened;
 const runnerClient = new RunnerClient({ baseUrl: runnerUrl, token: runnerToken });
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
@@ -147,6 +147,7 @@ const ctx: AppContext = {
 	models: opened.models,
 	credentials: opened.credentials,
 	secretStore: opened.secretStore,
+	customProviders: opened.customProviders,
 	searchSettings: opened.searchSettings,
 	secretKeys: opened.secretKeys,
 	delegateCounts: opened.delegateCounts,
@@ -200,12 +201,13 @@ const chatActivity = ctx.chatActivity;
 async function authPayload(): Promise<ServerMessage> {
 	const providers: Record<string, Awaited<ReturnType<typeof providerStatus>>> = {};
 	for (const id of Object.keys(PROVIDER_SECRET_BY_ID)) providers[id] = await providerStatus(credentials, id, secretKeys[id as keyof typeof secretKeys] ?? false);
+	for (const id of customProviders.ids()) providers[id] = await providerStatus(credentials, id, false);
 	return { type: "auth", anthropic: providers.anthropic, providers };
 }
 function providerOfMsg(v: unknown): string | undefined {
 	// Missing (undefined) stays undefined so callers can fall back (the review handler uses the saved
 	// provider, BUG-13); an unrecognised value is "__invalid__", which callers reject.
-	return v === undefined ? undefined : typeof v === "string" && isProviderId(v) ? v : "__invalid__";
+	return v === undefined ? undefined : typeof v === "string" && (isProviderId(v) || isRegisteredCustomProviderId(v)) ? v : "__invalid__";
 }
 // When an MCP server or portal host appears, disappears or reconnects, re-apply every chat so its switches match.
 mcp.onChange = () => void applyToAll(ctx.settings).catch(() => {});
@@ -574,7 +576,7 @@ const server = createServer(async (req, res) => {
 function settingsPayload(): ServerMessage {
 	const info = modelInfo(models, ctx.settings.modelId, providerOf(ctx.settings));
 	const urls = audioUrlsNow(config);
-	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, githubRepos: listPairings(loadGithubRepos(config.dataDir)), ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, search: buildSearchPayload(ctx.searchSettings.load(), ctx.secretStore), version: config.version, gitSha: config.gitSha };
+	return { type: "settings", settings: ctx.settings, models: listModels(models), contextWindow: info?.contextWindow ?? 0, gitRemoteUrl: loadGitRemote(config.dataDir) || config.gitRemoteUrl, githubRepos: listPairings(loadGithubRepos(config.dataDir)), ttsUrl: urls.ttsUrl, sttUrl: urls.sttUrl, ttsEmotion: urls.ttsEmotion, search: buildSearchPayload(ctx.searchSettings.load(), ctx.secretStore), version: config.version, gitSha: config.gitSha, customProviders: ctx.customProviders.list().map((def) => ({ ...def, hasKey: ctx.secretStore.has(customProviderSecretName(def.id)) })) };
 }
 
 // Every chat, following the cursor past the 200-row page size (review F10: the list used to stop at 200).
@@ -1445,7 +1447,7 @@ wss.on("connection", async (socket: WebSocket, req: import("node:http").Incoming
 	const secretsReply = (): ServerMessage => {
 		const grants = loadGrants(config.dataDir);
 		const folders = [...new Set([...knownFolders(), ...Object.keys(grants).filter((k) => k !== "")])];
-		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name) && !s.name.startsWith("search_")), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants, githubRepos: listPairings(loadGithubRepos(config.dataDir)) };
+		return { type: "secrets", available: true, names: secretStore.list().filter((s) => !(PROVIDER_SECRET_NAMES as readonly string[]).includes(s.name) && !isCustomProviderSecretName(s.name) && !s.name.startsWith("search_")), reauthed: isReauthed(reauthAt, Date.now()), reauthLeftMs: isReauthed(reauthAt, Date.now()) ? REAUTH_WINDOW_MS - (Date.now() - (reauthAt ?? 0)) : 0, folders, grants, githubRepos: listPairings(loadGithubRepos(config.dataDir)) };
 	};
 
 	// Arch F PR2-2: per-connection session facade for the routed chat-core handlers

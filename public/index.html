@@ -120,6 +120,31 @@
             <span id="keymsg" class="muted form-status" data-tone="info" role="status"></span>
           </fieldset>
         </form>
+        <form id="customprovform" class="settings-form">
+          <fieldset data-gated disabled>
+            <h4>Custom provider (OpenAI-compatible)</h4>
+            <p class="muted hint">Any service with an OpenAI-compatible chat API, for example a local server or a hosted gateway. Models are listed one per line. The key, if any, is stored encrypted and never shown again.</p>
+            <div class="row">
+              <label><span class="flabel">Id</span> <input id="customprov-id" type="text" autocomplete="off" placeholder="groq" aria-label="Custom provider id"></label>
+              <label><span class="flabel">Name</span> <input id="customprov-name" type="text" autocomplete="off" placeholder="Groq (optional)" aria-label="Custom provider name"></label>
+            </div>
+            <div class="row"><label><span class="flabel">Base URL</span> <input id="customprov-baseurl" type="url" autocomplete="off" placeholder="https://api.example.com/v1" aria-label="Custom provider base URL"></label></div>
+            <div class="row"><label><span class="flabel">Models</span> <textarea id="customprov-models" rows="3" placeholder="one model id per line" aria-label="Custom provider models"></textarea></label></div>
+            <div class="row">
+              <label><span class="flabel">Context window</span> <input id="customprov-context" type="number" autocomplete="off" placeholder="128000" aria-label="Custom provider context window"></label>
+              <label><span class="flabel">Max tokens</span> <input id="customprov-maxtokens" type="number" autocomplete="off" placeholder="8192" aria-label="Custom provider max tokens"></label>
+            </div>
+            <div class="row">
+              <input id="customprov-key" type="password" autocomplete="off" placeholder="API key (leave empty to keep the saved key)" aria-label="Custom provider key">
+              <button type="submit">Save provider</button>
+              <button type="button" id="customprov-test" class="btn">Test connection</button>
+              <button type="button" id="customprov-remove" class="btn">Remove provider</button>
+              <button type="button" id="customprov-clearkey" class="btn">Clear key</button>
+            </div>
+            <span id="customprov-msg" class="muted form-status" data-tone="info" role="status"></span>
+            <div id="customprovider-list" class="muted"></div>
+          </fieldset>
+        </form>
       </section>
       <section class="settings-panel" data-panel="git" hidden>
         <h3>GitHub remote</h3>

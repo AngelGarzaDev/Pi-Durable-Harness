@@ -1,4 +1,4 @@
-import { isProviderId, maxContextLimit, type ChatSettings, type ModelInfo } from "./settings.js";
+import { isProviderId, isRegisteredCustomProviderId, maxContextLimit, type ChatSettings, type ModelInfo } from "./settings.js";
 import type { ChatStateBackend } from "./chat-state-db.js";
 import { sharedChatStateBackend } from "./chat-state-shared.js";
 
@@ -30,7 +30,7 @@ export class ChatModelSettings {
 		const entry = this.all()[String(conversationId)] as Partial<ChatModel> | undefined;
 		const provider = entry?.provider;
 		const modelId = entry?.modelId;
-		if (!isProviderId(provider) || typeof modelId !== "string" || modelId === "") return undefined;
+		if (typeof provider !== "string" || !(isProviderId(provider) || isRegisteredCustomProviderId(provider)) || typeof modelId !== "string" || modelId === "") return undefined;
 		return { provider, modelId };
 	}
 

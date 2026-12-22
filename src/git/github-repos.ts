@@ -4,6 +4,7 @@
 import { join } from "node:path";
 import { readJsonObjectFile, writeJsonAtomic } from "../lib/json-file.js";
 import { PROVIDER_SECRET_NAMES, SECRET_NAME_RE } from "../secrets/secret-store.js";
+import { isCustomProviderSecretName } from "../chats/settings.js";
 import { GITHUB_TOKEN_SECRET, noTokenMessage } from "./git-push.js";
 import { GithubClient } from "./github-client.js";
 import { parseGithubRepo } from "./github-read.js";
@@ -55,7 +56,7 @@ export function normalizeRepo(input: unknown): NormalizedRepo | undefined {
 // A secret name a repo may be paired with: well-formed, and not a provider key (those are granted
 // through their own sections, never through a repo pairing or a folder grant).
 export function isPairSecretName(name: unknown): name is string {
-	return typeof name === "string" && SECRET_NAME_RE.test(name) && !(PROVIDER_SECRET_NAMES as readonly string[]).includes(name);
+	return typeof name === "string" && SECRET_NAME_RE.test(name) && !(PROVIDER_SECRET_NAMES as readonly string[]).includes(name) && !isCustomProviderSecretName(name);
 }
 
 function validPairings(raw: Record<string, unknown>): GithubRepos {

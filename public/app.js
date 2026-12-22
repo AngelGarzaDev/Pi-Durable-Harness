@@ -66,7 +66,8 @@ import {
 	schedText, schedKind, schedMsg, schedList, localTz, gitRemoteForm,
 	gitRemoteInput, gitRemoteMsg, githubReposList, githubPairForm, githubPairRepo, githubPairSecret,
 	githubPairMsg, githubTestRepo, githubTestToken, githubTestBtn, ttsUrlInput, sttUrlInput, ttsEmotionSelect, audioUrlMsg,
-	keySource, keyInput, keyMsg, keyClear, secretsList, secretsForm,
+	keySource, keyInput, keyMsg, keyClear, customProvId, customProvName, customProvBaseUrl, customProvModels,
+	customProvContext, customProvMaxTokens, customProvKey, customProvMsg, customProvList, secretsList, secretsForm,
 	portalMsg, portalStatusLine, portalHosts, portalAdd, portalTestOut, secretsMsg,
 	secretsNote, grantList, grantsBox, GRANT_SECRET, mcpList, mcpErrors,
 	mcpMsg,
@@ -3264,6 +3265,7 @@ function showSettings(msg) {
 	if (msg.sttUrl !== undefined && document.activeElement !== sttUrlInput) sttUrlInput.value = msg.sttUrl;
 	if (msg.ttsEmotion !== undefined && ttsEmotionSelect && document.activeElement !== ttsEmotionSelect) ttsEmotionSelect.value = msg.ttsEmotion;
 	fillModelSelect(modelSelect, msg.models);
+	renderCustomProviders(msg.customProviders ?? []);
 	fillModelSelect(reviewerSelect, msg.models, "Reviewer: same as chat");
 	fillModelSelect(chatModelSelect, msg.models, "Use default");
 	showChatModel(appState.lastChatModel);
@@ -3417,6 +3419,30 @@ document.getElementById("settings").onsubmit = (e) => {
 };
 
 // Anthropic key from the browser. The server never sends the key back, only where it comes from and its last four characters.
+function renderCustomProviders(defs) {
+	const list = customProvList;
+	if (!list) return;
+	list.textContent = "";
+	if (!defs || defs.length === 0) { list.textContent = "No custom providers yet."; return; }
+	for (const def of defs) {
+		const btn = document.createElement("button");
+		btn.type = "button";
+		btn.className = "btn";
+		btn.textContent = def.id + " \u2014 " + def.baseUrl + " (" + def.models.length + " model" + (def.models.length === 1 ? "" : "s") + ")" + (def.hasKey ? " \u00b7 key saved" : "");
+		btn.onclick = () => {
+			if (customProvId) customProvId.value = def.id;
+			if (customProvName) customProvName.value = def.name ?? "";
+			if (customProvBaseUrl) customProvBaseUrl.value = def.baseUrl;
+			if (customProvModels) customProvModels.value = def.models.join("\n");
+			if (customProvContext) customProvContext.value = def.contextWindow ?? "";
+			if (customProvMaxTokens) customProvMaxTokens.value = def.maxTokens ?? "";
+			if (customProvKey) customProvKey.value = "";
+			formStatus(customProvMsg, "", "info");
+		};
+		list.appendChild(btn);
+		list.appendChild(document.createElement("br"));
+	}
+}
 function showKey(info, providers) {
 	// Server sends { type:"auth", anthropic, providers }. Older shape: only anthropic.
 	if (providers) appState.keyProviders = providers;
@@ -3443,6 +3469,71 @@ keyClear.onclick = async () => {
 	const provider = appState.keyProvider;
 	if (!(await confirmAction({ title: "Remove the browser key?", body: "The browser-entered key is removed. The Docker secret is used again if one is set.", confirmLabel: "Remove key", danger: true }))) return;
 	void wsRequester.request({ type: "auth.clear", provider }).catch(reportSaveError);
+};
+function customProvPayloadBase() {
+	return {
+		id: customProvId?.value.trim() ?? "",
+		name: customProvName?.value.trim() ?? "",
+		baseUrl: customProvBaseUrl?.value.trim() ?? "",
+		key: customProvKey?.value.trim() ?? "",
+	};
+}
+document.getElementById("customprovform").onsubmit = (e) => {
+	e.preventDefault();
+	const base = customProvPayloadBase();
+	const models = (customProvModels?.value ?? "").split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+	const payload = { type: "providers.set", id: base.id, baseUrl: base.baseUrl, models };
+	if (base.name) payload.name = base.name;
+	const ctxText = customProvContext?.value.trim() ?? "";
+	if (ctxText) payload.contextWindow = Number(ctxText);
+	const maxText = customProvMaxTokens?.value.trim() ?? "";
+	if (maxText) payload.maxTokens = Number(maxText);
+	if (base.key) payload.apiKey = base.key;
+	formStatus(customProvMsg, "Saving\u2026", "info");
+	void wsRequester.request(payload).then(() => { if (customProvKey) customProvKey.value = ""; formStatus(customProvMsg, "Saved.", "ok"); }).catch(reportSaveError);
+};
+const customProvTestBtn = document.getElementById("customprov-test");
+if (customProvTestBtn) customProvTestBtn.onclick = async () => {
+	const base = customProvPayloadBase();
+	const payload = { type: "providers.test", baseUrl: base.baseUrl };
+	if (base.id) payload.id = base.id;
+	if (base.key) payload.apiKey = base.key;
+	formStatus(customProvMsg, "Testing\u2026", "info");
+	try {
+		const reply = await wsRequester.request(payload);
+		if (reply.ok) {
+			const modelsFound = Array.isArray(reply.models) ? reply.models : [];
+			formStatus(customProvMsg, "Connected \u2014 " + modelsFound.length + " model(s) found.", "ok");
+			if (customProvModels && !customProvModels.value.trim()) customProvModels.value = modelsFound.join("\n");
+		} else {
+			formStatus(customProvMsg, String(reply.error ?? "Test failed."), "warn");
+		}
+	} catch (err) { reportSaveError(err); }
+};
+const customProvRemoveBtn = document.getElementById("customprov-remove");
+if (customProvRemoveBtn) customProvRemoveBtn.onclick = async () => {
+	const id = customProvId?.value.trim() ?? "";
+	if (!id) return formStatus(customProvMsg, "Enter a provider id first.", "warn");
+	if (!(await confirmAction({ title: "Remove custom provider?", body: "The provider definition and its saved key are removed. Chats using its models fall back to the default model.", confirmLabel: "Remove provider", danger: true }))) return;
+	formStatus(customProvMsg, "Removing\u2026", "info");
+	void wsRequester.request({ type: "providers.remove", id }).then(() => {
+		if (customProvId) customProvId.value = "";
+		if (customProvName) customProvName.value = "";
+		if (customProvBaseUrl) customProvBaseUrl.value = "";
+		if (customProvModels) customProvModels.value = "";
+		if (customProvContext) customProvContext.value = "";
+		if (customProvMaxTokens) customProvMaxTokens.value = "";
+		if (customProvKey) customProvKey.value = "";
+		formStatus(customProvMsg, "Removed.", "ok");
+	}).catch(reportSaveError);
+};
+const customProvClearBtn = document.getElementById("customprov-clearkey");
+if (customProvClearBtn) customProvClearBtn.onclick = async () => {
+	const id = customProvId?.value.trim() ?? "";
+	if (!id) return formStatus(customProvMsg, "Enter a provider id first.", "warn");
+	if (!(await confirmAction({ title: "Clear custom provider key?", body: "The saved key for this provider is removed. The provider definition stays.", confirmLabel: "Clear key", danger: true }))) return;
+	formStatus(customProvMsg, "Clearing\u2026", "info");
+	void wsRequester.request({ type: "auth.clear", provider: id }).then(() => { if (customProvKey) customProvKey.value = ""; formStatus(customProvMsg, "Key cleared.", "ok"); }).catch(reportSaveError);
 };
 
 // Secrets panel. Names and times only; the server never sends a value. Every change needs a recent app-token check.

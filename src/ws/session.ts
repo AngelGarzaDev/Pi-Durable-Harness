@@ -19,7 +19,7 @@ import type { AgentsRead } from "../folders/agents-md.js";
 import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
 import type { AppContext } from "../app-context.js";
 import type { ScheduleRecord } from "../chats/schedule.js";
-import type { ChatSettings, ProviderId } from "../chats/settings.js";
+import type { ChatSettings } from "../chats/settings.js";
 import type { AttentionMap } from "../agent/working-watch.js";
 
 export interface WsSession {
@@ -50,7 +50,7 @@ export interface WsSession {
 	reauthed: () => boolean;
 	refusal: (what: string) => ServerMessage;
 	settingsFor: (id: unknown, global?: ChatSettings, includeChatModel?: boolean) => ChatSettings & { warning?: string };
-	modelPayloadFor: (id: unknown, eff: ChatSettings) => { provider: ProviderId; modelId: string; default: { provider: ProviderId; modelId: string } };
+	modelPayloadFor: (id: unknown, eff: ChatSettings) => { provider: string; modelId: string; default: { provider: string; modelId: string } };
 	// PR2-4 folder/workspace helpers the moved bodies call (exact server signatures;
 	// knownFolders/pushAllowState/setFolderPushAllow/secretsReply are not called by
 	// these bodies and stay server-side until their own tranches).

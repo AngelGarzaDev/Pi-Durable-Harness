@@ -21,6 +21,7 @@ import { isGrantableSecret, isPairSecretName, loadGithubRepos, normalizeRepo, sa
 import { readMcpConfig } from "../integrations/mcp-config.js";
 import { loadGrants, saveGrants, withGrant } from "../secrets/secret-grants.js";
 import { auditSecret, checkSecret, PROVIDER_SECRET_NAMES } from "../secrets/secret-store.js";
+import { isCustomProviderSecretName } from "../chats/settings.js";
 import type { AppContext } from "../app-context.js";
 import { publicError, sendResult, userMessage } from "./errors.js";
 import type { WsHandler, WsSession } from "./session.js";
@@ -58,7 +59,7 @@ function auditSecretBestEffort(dataDir: string, entry: Parameters<typeof auditSe
 async function handleSecretsSetRemove(ctx: AppContext, socket: WsSession, msg: Parameters<WsHandler<"secrets.set">>[2] | Parameters<WsHandler<"secrets.remove">>[2]): Promise<void> {
 	const name = typeof msg.name === "string" ? msg.name : "";
 	const action = msg.type === "secrets.set" ? "set" : "remove";
-	if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name)) return sendResult(socket, false, { error: "A provider key is changed in its provider key section, not here." });
+	if ((PROVIDER_SECRET_NAMES as readonly string[]).includes(name) || isCustomProviderSecretName(name)) return sendResult(socket, false, { error: "A provider key is changed in its provider key section, not here." });
 	if (name.startsWith("search_")) return sendResult(socket, false, { error: "A search provider key is changed in its Search section, not here." });
 	if (!socket.reauthed()) {
 		auditSecretBestEffort(ctx.config.dataDir, { action, name, outcome: "refused", detail: "not re-authenticated" });

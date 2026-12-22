@@ -11,6 +11,8 @@
 import { checkAudioUrl, checkTtsEmotion, saveAudioUrls } from "../integrations/audio-settings.js";
 import { makeVoice } from "../bootstrap.js";
 import { checkProviderKeyFormat, clearProviderKey, PROVIDER_SECRET_BY_ID, setProviderKey } from "../secrets/credentials.js";
+import { checkCustomBaseUrl, checkCustomProviderDef, compileCustomProvider, testCustomProviderConnection } from "../providers/custom-providers.js";
+import { customProviderSecretName, isCustomProviderIdShape, registerCustomProviderId, unregisterCustomProviderId } from "../chats/settings.js";
 import { auditSecret } from "../secrets/secret-store.js";
 import { isSearchProviderId, searchProviderDef, searchSecretName } from "../integrations/search-settings.js";
 import { WEB_SEARCH_SERVER } from "../integrations/web-search.js";
@@ -28,7 +30,7 @@ export const handleAuthStatus: WsHandler<"auth.status"> = async (ctx, socket, ms
 export const handleAuthSet: WsHandler<"auth.set"> = async (ctx, socket, msg) => {
 	const provider = socket.providerOfMsg(msg.provider) ?? "anthropic";
 	if (provider === "__invalid__") return sendResult(socket, false, { error: "Unknown provider." });
-	const secretName = PROVIDER_SECRET_BY_ID[provider]!;
+	const secretName = PROVIDER_SECRET_BY_ID[provider] ?? customProviderSecretName(provider);
 	if (!socket.reauthed()) {
 		auditSecret(ctx.config.dataDir, { action: "set", name: secretName, outcome: "refused", detail: "not re-authenticated" });
 		return socket.send(socket.refusal(`change the ${provider} key`));
@@ -45,7 +47,7 @@ export const handleAuthSet: WsHandler<"auth.set"> = async (ctx, socket, msg) => 
 export const handleAuthClear: WsHandler<"auth.clear"> = async (ctx, socket, msg) => {
 	const provider = socket.providerOfMsg(msg.provider) ?? "anthropic";
 	if (provider === "__invalid__") return sendResult(socket, false, { error: "Unknown provider." });
-	const secretName = PROVIDER_SECRET_BY_ID[provider]!;
+	const secretName = PROVIDER_SECRET_BY_ID[provider] ?? customProviderSecretName(provider);
 	if (!socket.reauthed()) {
 		auditSecret(ctx.config.dataDir, { action: "remove", name: secretName, outcome: "refused", detail: "not re-authenticated" });
 		return socket.send(socket.refusal(`remove the ${provider} key`));
@@ -53,6 +55,103 @@ export const handleAuthClear: WsHandler<"auth.clear"> = async (ctx, socket, msg)
 	await clearProviderKey(ctx.models, provider);
 	auditSecret(ctx.config.dataDir, { action: "remove", name: secretName, outcome: "ok" });
 	socket.send(await socket.authPayload());
+};
+
+// Custom OpenAI-compatible providers (PLAN PROV1): definitions are non-secret server-side
+// settings (providers.json); an optional key goes to the encrypted store under
+// <id>_api_key and is never returned. Every change reauth-gates and audits by secret
+// name (like auth.set/search.key) and replies with the settings payload (hasKey only).
+function customProviderAuditName(id: unknown): string {
+	return isCustomProviderIdShape(id) ? customProviderSecretName(id) : "custom_provider";
+}
+
+export const handleProvidersSet: WsHandler<"providers.set"> = async (ctx, socket, msg) => {
+	const auditName = customProviderAuditName(msg.id);
+	if (!socket.reauthed()) {
+		auditSecret(ctx.config.dataDir, { action: "set", name: auditName, outcome: "refused", detail: "not re-authenticated" });
+		return socket.send(socket.refusal("change custom provider settings"));
+	}
+	const checked = checkCustomProviderDef(msg);
+	if (!checked.ok) return sendResult(socket, false, { error: checked.error });
+	// Register before the format check (it only accepts registered custom ids); a bad
+	// key for a brand-new id unregisters again so nothing half-saved is left behind.
+	registerCustomProviderId(checked.def.id);
+	const key = typeof msg.apiKey === "string" ? msg.apiKey.trim() : "";
+	if (key) {
+		const problem = checkProviderKeyFormat(checked.def.id, key);
+		if (problem) {
+			if (!ctx.customProviders.get(checked.def.id)) unregisterCustomProviderId(checked.def.id);
+			return sendResult(socket, false, { error: problem });
+		}
+	}
+	const def = checked.def;
+	const prevDef = ctx.customProviders.get(def.id);
+	const prevCred = key ? await ctx.credentials.read(def.id).catch(() => undefined) : undefined;
+	const prevKey = prevCred?.type === "api_key" ? prevCred.key : undefined;
+	ctx.models.setProvider(compileCustomProvider(def));
+	try {
+		if (key) await setProviderKey(ctx.models, def.id, key);
+		ctx.customProviders.set(def);
+	} catch {
+		// Roll back Models, the secret, and (for a new id) the registry: a failed save
+		// leaves the previous definition and key exactly as they were.
+		if (key) {
+			try {
+				if (prevKey) await setProviderKey(ctx.models, def.id, prevKey);
+				else await clearProviderKey(ctx.models, def.id);
+			} catch { /* best effort: the definition itself was not saved */ }
+		}
+		if (prevDef) ctx.models.setProvider(compileCustomProvider(prevDef));
+		else {
+			ctx.models.deleteProvider(def.id);
+			unregisterCustomProviderId(def.id);
+		}
+		return sendResult(socket, false, { error: "Could not save the custom provider." });
+	}
+	auditSecret(ctx.config.dataDir, { action: "set", name: customProviderSecretName(checked.def.id), outcome: "ok" });
+	socket.send(socket.settingsPayload());
+};
+
+export const handleProvidersRemove: WsHandler<"providers.remove"> = async (ctx, socket, msg) => {
+	const auditName = customProviderAuditName(msg.id);
+	if (!socket.reauthed()) {
+		auditSecret(ctx.config.dataDir, { action: "remove", name: auditName, outcome: "refused", detail: "not re-authenticated" });
+		return socket.send(socket.refusal("remove a custom provider"));
+	}
+	if (typeof msg.id !== "string" || !msg.id.trim()) return sendResult(socket, false, { error: "Provider id must not be empty." });
+	const def = ctx.customProviders.get(msg.id.trim());
+	if (!def) return sendResult(socket, false, { error: "Unknown custom provider." });
+	try {
+		ctx.customProviders.remove(def.id);
+	} catch {
+		return sendResult(socket, false, { error: "Could not remove the custom provider." });
+	}
+	await clearProviderKey(ctx.models, def.id);
+	ctx.models.deleteProvider(def.id);
+	auditSecret(ctx.config.dataDir, { action: "remove", name: customProviderSecretName(def.id), outcome: "ok" });
+	socket.send(socket.settingsPayload());
+};
+
+export const handleProvidersTest: WsHandler<"providers.test"> = async (ctx, socket, msg) => {
+	const auditName = customProviderAuditName(msg.id);
+	if (!socket.reauthed()) {
+		auditSecret(ctx.config.dataDir, { action: "test", name: auditName, outcome: "refused", detail: "not re-authenticated" });
+		return socket.send(socket.refusal("test a custom provider connection"));
+	}
+	let key = typeof msg.apiKey === "string" ? msg.apiKey.trim() : "";
+	if (!key && typeof msg.id === "string") {
+		// The stored key is only ever sent to the endpoint it was saved for: the id must be
+		// a saved definition and the normalized base URL must equal that definition's URL.
+		const def = ctx.customProviders.get(msg.id.trim());
+		const checkedBase = checkCustomBaseUrl(msg.baseUrl);
+		if (def && checkedBase.ok && checkedBase.url === def.baseUrl) {
+			const cred = await ctx.credentials.read(def.id).catch(() => undefined);
+			if (cred?.type === "api_key") key = cred.key ?? "";
+		}
+	}
+	const result = await testCustomProviderConnection(msg.baseUrl, key || undefined);
+	auditSecret(ctx.config.dataDir, { action: "test", name: auditName, outcome: result.ok ? "ok" : "failed" });
+	socket.send(result.ok ? { type: "providers-test", ok: true, models: result.models } : { type: "providers-test", ok: false, error: result.error });
 };
 
 // Search-engine settings (Settings page): the provider choice/base URL are non-secret server-side settings;
