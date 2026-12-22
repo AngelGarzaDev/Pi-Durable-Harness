@@ -203,7 +203,7 @@ User task 2026-12-22: with the interim/final distinction landed (PR #570), the u
 - Build: `public/app.css` — `.run` gains `border-left: 2px solid var(--line); padding-left: .8rem;`, `.run-steps` `border-left: 1px solid var(--line)` becomes `border-left: 0` (margin/padding unchanged, so step indentation survives); extend `tests/assistant-phases.test.ts` pins.
 - Acceptance: targeted tests green (assistant-phases, messages-ui, main-area, incremental-render, css-tokens, css-parts, phone-ui, a11y-ui, run-view); full suite vs 22-fail container baseline; independent reviewer on the diff before merge.
 
-## (found while working) Mid-task tool-restricted turn looks like a stop — log the restriction, surface it, preserve continuation [~] agent_b agent/b-provider-log
+## (found while working) Mid-task tool-restricted turn looks like a stop — log the restriction, surface it, preserve continuation [ ] (items (1)+(2) landed PR #584; (3) open)
 
 ## Settings window makes the cursor laggy (full-viewport backdrop blur) [x] agent_a agent/a-settings-lag — MERGED PR #583 (merge ff80f5ef25403ad161aef905d773f1464727aa27, pinned head 5a3290c371b6174dbad982bd1c5b58bc7ae2109f)
 
@@ -226,6 +226,8 @@ Revised Build order: (1) implement the `beforeProviderRequest` seam to log per-r
 
 Build on `agent/b-provider-log` (lead decisions 2026-12-22): new `src/extensions/provider-request-log/extension.ts` — a `beforeProviderRequest` handler that returns the payload untouched and logs one `provider-request chat=… api=… model=… mode=… tools=… toolChoice=… names=…` line per chat on signature change (api/model/mode/tool names/tool_choice; `bc-nudge` dedupe precedent) and always on anomalies (empty tool list, absent tools, any `tool_choice` present incl. explicit `"none"` — absent renders `toolChoice=absent`); installed beside keep-going in `src/agent/harness.ts`. Item (2) narrowed: the cap note already renders as the "Keep going" pill (`public/views/event-view.js` keep-going-stop + keep-going-view tests), so this branch adds a wiring test that `KeepGoingStopTask.note` admits the cap entry instead of new rendering code. Item (3) (continuation contract) stays deferred until log data from a real occurrence exists.
 - Acceptance: a fixture reproduces a tool-restricted turn and the log line names the reason; the user-visible surface shows the restriction (or the explicit parked state); continuation happens without a user nudge (or the parked state is unmistakable); targeted + full suites green vs the 22-fail container baseline (CI authoritative for typecheck); independent reviewer on the diff before merge.
+
+Landed 2026-12-22: items (1)+(2) merged in PR #584 (merge `ac6409ff2b9407759f4bd9d2cd297395e2b46c84`, pinned head `d725c9c1110f495b38b99d8b21c7f2df1d03a408` including two keep-both merge updates from main). `provider-request` logging is live in `src/extensions/provider-request-log/extension.ts` (explicit `tool_choice=none` renders `toolChoice=none`, distinct from absent; reviewer MAJOR fixed with regression tests) and the cap-note wiring is pinned by a `KeepGoingStopTask.note` test. Item (3) — continuation contract — remains open pending real log data from an occurrence; do not rebuild (1)/(2) without new evidence.
 
 ## Subagent responses collapse to a single line by default [x] agent_b agent/b-subagent-collapse — MERGED PR #576 (merge dab5770759c5f9a627c277b66fdfcd498fd6ccd3, pinned head 693270a303025d169b10c5df8d4db522d16968bc)
 
