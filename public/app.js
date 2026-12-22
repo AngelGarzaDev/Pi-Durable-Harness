@@ -13,8 +13,11 @@ import { createVoiceSocket } from "./voice/socket.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./views/push-view.js";
 import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./views/tool-view.js";
-import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
+import { pairSteps, summarizeRun, formatWorkSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
 import { pillFor } from "./views/event-view.js";
+import { kindClass, kindForAssistantPhase, kindForTool, kindForUser } from "./views/kind-view.js";
+import { kindIcon } from "./views/kind-icons.js";
+import { formatTurnHead, summarizeTurn, turnFirstLine } from "./views/turn-view.js";
 import { blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
@@ -36,6 +39,8 @@ import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, 
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./views/notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
+import { normalizeShowMode, readShowMode, showFilterClass, writeShowMode } from "./views/show-filter.js";
+import { jumpTicks, tickClass } from "./views/jump-rail.js";
 import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./views/focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
@@ -326,14 +331,15 @@ function codemodeCallLines(details) {
 function items(entry) {
 	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry) || isTurnLimitContinuation(entry)) return [];
 	const pill = pillFor(entry);
-	if (pill) return [{ cls: "pill", pill, text: pill.text }];
+	if (pill) return [{ cls: "pill", pill, text: pill.text, kind: pill.kind ?? "event" }];
 	const msgs = Array.isArray(entry.model) ? entry.model : [];
-	if (msgs.length === 0) return [{ cls: "other", label: "System event", text: "" }];
+	if (msgs.length === 0) return [{ cls: "other", label: "System event", text: "", kind: "event" }];
 	const result = [];
 	for (const [msgIndex, msg] of msgs.entries()) {
 		if (msg.role === "system") continue;
 		if (msg.role === "user") {
-			result.push({ cls: "user", label: "you", text: stripVoiceMarker(blockText(msg.content)) });
+			const rawUserText = blockText(msg.content);
+			result.push({ cls: "user", label: "you", text: stripVoiceMarker(rawUserText), kind: entry.data?.whenBusy === "steer" || entry.data?.mode === "steer" ? "steer" : kindForUser(rawUserText) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
 			const text = blockText(msg.content);
@@ -343,28 +349,34 @@ function items(entry) {
 			// The closed row's summary is empty (sum: ""): a subagent response collapses to one line by default
 			// and its answer stays in the expandable body.
 			const dinfo = msg.toolName === "delegate" ? delegateResultInfo(msg.details, msg.isError, text) : null;
-			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, sum: "", key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
+			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, kind: "subagent", sum: "", key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
 			else if (msg.toolName === "codemode" && codemodeCallLines(msg.details).length > 0) {
 				// Codemode visibility: the closed row summarises the script's nested calls and the
 				// expanded body appends them after the script output (details.calls, in call order).
 				const calls = codemodeCallLines(msg.details);
 				const callsText = `codemode calls:\n${calls.join("\n")}`;
 				const body = text ? `${text}\n\n${callsText}` : callsText;
-				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
-			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, sum: (msg.toolName === "delegate" || msg.toolName === "delegate_wait") ? "" : undefined, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, kind: msg.isError ? "error" : "work", sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, kind: kindForTool({ tool: msg.toolName ?? "", isError: msg.isError }), sum: (msg.toolName === "delegate" || msg.toolName === "delegate_wait") ? "" : undefined, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 		} else {
 			const blocks = Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }];
 			// Text in a message that also calls tools (or ends toolUse) is interim commentary while the
 			// turn is still revolving; text in a text-only message is the turn's final reply.
 			const hasToolCall = blocks.some((b) => b.type === "toolCall");
 			for (const b of blocks) {
-				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase: hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final" });
+				const phase = hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final";
+				if (b.type === "thinking" && b.redacted) result.push({ cls: "thinking", kind: "thinking", label: "Thinking (hidden by the provider)", text: "", redacted: true });
+				else if (b.type === "thinking") {
+					const thinkText = b.thinking ?? b.text ?? "";
+					result.push({ cls: "thinking", kind: "thinking", label: "Thinking", text: thinkText, lines: thinkText ? thinkText.split("\n").length : 0 });
+				} else if (b.type === "redacted_thinking") result.push({ cls: "thinking", kind: "thinking", label: "Thinking (hidden by the provider)", text: "", redacted: true });
+				else if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase, kind: kindForAssistantPhase(phase) });
 				else if (b.type === "toolCall") {
 					// Subagent visibility: a delegate call is labelled with its role and summarised by its
 					// task text, not the JSON arguments blob. The full arguments stay as the row body.
 					const cinfo = b.name === "delegate" ? delegateCallInfo(b.arguments) : null;
-					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
-					else result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
+					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), kind: "subagent", text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
+					else result.push({ cls: "tool-call", label: `call ${b.name}`, kind: "work", text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
 				}
 			}
 		}
@@ -608,7 +620,11 @@ function renderPushes(pushes) {
 	for (const p of pushes ?? []) {
 		if (decided.has(p.key)) continue;
 		const card = document.createElement("div");
-		card.className = "question push-card card-push";
+		card.className = "question push-card card-push needs-you";
+		const tag = document.createElement("span");
+		tag.className = "needs-you-tag";
+		tag.textContent = "Needs you";
+		card.appendChild(tag);
 		const head = document.createElement("div");
 		head.className = "question-text";
 		head.textContent = pushSummaryLine(p);
@@ -752,14 +768,17 @@ function renderQueued(queued) {
 	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
 	for (const card of queuedCards(queued)) {
 		const box = document.createElement("div");
-		box.className = "question queued-card card-queued";
+		box.className = "question queued-card card-queued kind-you";
 		const head = document.createElement("div");
 		head.className = "question-hint";
 		head.textContent = card.label;
+		const queuedTag = document.createElement("span");
+		queuedTag.className = "kind-tag";
+		queuedTag.textContent = "Queued";
 		const body = document.createElement("div");
 		body.className = "queued-text";
 		body.textContent = card.text;
-		box.append(head, body);
+		box.append(queuedTag, head, body);
 		// Deleting withdraws this one queued message before it joins the run. The card stays (button disabled)
 		// until the server's next view drops it from `queued`; if it landed first, that view shows it in the
 		// transcript instead and the click simply has no effect. A follow-up card (kind "followUp") also gets
@@ -835,7 +854,11 @@ function renderQuestions(questions) {
 	appState.liveQuestions = [];
 	for (const q of questions ?? []) {
 		const card = document.createElement("div");
-		card.className = "question card-question";
+		card.className = "question card-question needs-you";
+		const qTag = document.createElement("span");
+		qTag.className = "needs-you-tag";
+		qTag.textContent = "Needs you";
+		card.appendChild(qTag);
 		const text = document.createElement("div");
 		text.className = "question-text";
 		text.textContent = q.question;
@@ -975,15 +998,30 @@ function maybeLoadEarlier() {
 // One tool call or result: a one-line row that opens to the full text.
 function renderToolRow(it) {
 	const row = document.createElement("details");
-	row.className = `tool ${it.cls}`;
+	row.className = `tool ${it.cls} ${kindClass(it.kind)}`;
 	const head = document.createElement("summary");
 	const kind = document.createElement("span");
-	kind.className = "tool-kind";
+	kind.className = "tool-kind" + (it.kind === "subagent" ? " tool-kind-badge" : "");
 	kind.textContent = it.label;
 	const sum = document.createElement("span");
 	sum.className = "tool-sum";
 	sum.textContent = toolSummary(it.sum ?? it.text);
 	const headParts = [kind, sum];
+	if (it.kind === "error") {
+		const errTag = document.createElement("span");
+		errTag.className = "tool-error-tag";
+		errTag.textContent = "Error";
+		headParts.push(errTag);
+	}
+	if (it.kind === "subagent") {
+		const role = it.delegate?.agent || (it.args && typeof it.args.agent === "string" ? it.args.agent : "");
+		if (role) {
+			const roleBadge = document.createElement("span");
+			roleBadge.className = "tool-role-badge";
+			roleBadge.textContent = role;
+			headParts.push(roleBadge);
+		}
+	}
 	const evidenceId = extractEvidenceId(it.text);
 	if (evidenceId) {
 		const badge = document.createElement("span");
@@ -1028,10 +1066,11 @@ function renderToolRow(it) {
 function renderRun(items) {
 	const steps = pairSteps(items);
 	const summary = summarizeRun(steps);
-	const text = formatRunSummary(summary);
-	if (!text) return null;
+	const work = formatWorkSummary(summary);
+	if (!work.label) return null;
 	const run = document.createElement("details");
-	run.className = "run";
+	run.className = "run kind-work";
+	if (summary.errors > 0) run.classList.add("run-has-error");
 	const runKey = items[0].key;
 	run.open = runOpen.has(runKey);
 	run.addEventListener("toggle", () => {
@@ -1042,8 +1081,20 @@ function renderRun(items) {
 	head.className = "run-summary";
 	const summaryText = document.createElement("span");
 	summaryText.className = "run-text";
-	summaryText.textContent = text + (summary.errors > 0 ? ` · ${summary.errors} failed` : "");
+	summaryText.textContent = work.label;
 	head.appendChild(summaryText);
+	if (summary.errors > 0) {
+		const failed = document.createElement("span");
+		failed.className = "run-failed";
+		failed.textContent = `${summary.errors} failed`;
+		head.appendChild(failed);
+	}
+	if (work.duration) {
+		const duration = document.createElement("span");
+		duration.className = "run-duration";
+		duration.textContent = work.duration;
+		head.appendChild(duration);
+	}
 	const stepsEl = document.createElement("div");
 	stepsEl.className = "run-steps";
 	for (const step of steps) {
@@ -1080,12 +1131,97 @@ function renderRun(items) {
 	return run;
 }
 
+// WA-7 show filter: mode per chat (localStorage, guarded in show-filter.js), applied as a
+// class on #transcript; CSS hides kinds, so switching never re-renders and the scrollHeight-
+// based follow-to-bottom logic is unaffected.
+let showFilterChatId = null;
+let showFilterMode = "everything";
+function paintShowFilter() {
+	out.classList.remove("show-everything", "show-conversation", "show-problems");
+	out.classList.add(showFilterClass(showFilterMode));
+	for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.setAttribute("aria-pressed", String(btn.getAttribute("data-show") === showFilterMode));
+}
+function applyShowFilter(chatId) {
+	showFilterChatId = chatId;
+	showFilterMode = readShowMode(localStorage, chatId);
+	paintShowFilter();
+}
+function setShowFilter(mode) {
+	showFilterMode = normalizeShowMode(mode);
+	if (showFilterChatId !== null && showFilterChatId !== undefined) writeShowMode(localStorage, showFilterChatId, showFilterMode);
+	paintShowFilter();
+	updateJumpHere();
+}
+for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.addEventListener("click", () => setShowFilter(btn.getAttribute("data-show")));
+
+// WA-7 jump rail: rebuilt after every render from the ordered blocks actually shown.
+let jumpSeq = 0;
+let jumpRailBlocks = [];
+let jumpRailDividers = [];
+function jumpTargetFor(node) {
+	if (!node.id) node.id = `jump-${++jumpSeq}`;
+	return node.id;
+}
+function jumpToTick(tick) {
+	if (tick.kind === "earlier") {
+		out.scrollTop = 0;
+		return;
+	}
+	if (tick.kind === "needsyou") {
+		document.getElementById("dock")?.scrollIntoView({ block: "nearest" });
+		return;
+	}
+	document.getElementById(tick.target)?.scrollIntoView({ block: "start" });
+}
+function renderJumpRail(orderedBlocks, dividerEls) {
+	const rail = document.getElementById("jumbrail");
+	if (!rail) return;
+	jumpRailBlocks = orderedBlocks;
+	jumpRailDividers = dividerEls;
+	const dividerSet = new Set(dividerEls);
+	const blocks = [];
+	for (const node of orderedBlocks) {
+		if (!(node instanceof Element)) continue;
+		if (dividerSet.has(node)) blocks.push({ target: node.id, kind: "turn" });
+		else if (node.querySelector?.(".fold-band")) blocks.push({ target: jumpTargetFor(node), kind: "fold" });
+		else if (node.classList?.contains("kind-error") || node.querySelector?.(".kind-error")) blocks.push({ target: jumpTargetFor(node), kind: "error" });
+	}
+	const dock = document.getElementById("dock");
+	const needsYou = Boolean(dock && !dock.hidden && dock.querySelector(".card-push,.card-question"));
+	const ticks = jumpTicks(blocks, { hasEarlier: appState.hasEarlier, needsYou });
+	const here = rail.querySelector("#jump-here") ?? document.createElement("span");
+	here.className = "jump-here";
+	here.id = "jump-here";
+	const buttons = ticks.map((tick) => {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.className = tickClass(tick.kind);
+		b.style.top = `${(tick.pos * 100).toFixed(2)}%`;
+		b.setAttribute("aria-label", `Jump to ${tick.kind}${tick.kind === "earlier" ? " (load earlier)" : ""}`);
+		b.addEventListener("click", () => jumpToTick(tick));
+		return b;
+	});
+	rail.replaceChildren(here, ...buttons);
+	rail.hidden = ticks.length === 0;
+	updateJumpHere();
+}
+function updateJumpHere() {
+	const here = document.getElementById("jump-here");
+	if (!here) return;
+	const max = out.scrollHeight - out.clientHeight;
+	const frac = max > 0 ? out.scrollTop / max : 0;
+	here.style.top = `${(frac * 100).toFixed(2)}%`;
+}
+out.addEventListener("scroll", updateJumpHere, { passive: true });
+window.addEventListener("resize", updateJumpHere);
+
 function render(entries, conversationId, versions) {
 	const top = out.scrollTop;
 	if (conversationId !== undefined && conversationId !== null && conversationId !== appState.blockCacheConversationId) {
 		blockCache.clear();
 		appState.blockCacheConversationId = conversationId;
 	}
+	if (conversationId !== undefined && conversationId !== null && conversationId !== showFilterChatId) applyShowFilter(conversationId);
 	// Arch E-followup: patch-store versions align 1:1 with entries; when aligned, block
 	// signatures use id+version (entries are immutable, so a version pins the content)
 	// instead of JSON-stringifying the rendered content items on every render.
@@ -1108,10 +1244,34 @@ function render(entries, conversationId, versions) {
 			usedKeys.add(key);
 		}
 	};
+	const lists = entries.map((e) => items(e));
+	// WA-2 turn assignment: number user entries in the loaded window; the number is unknown
+	// (null) while earlier history exists beyond the window (appState.hasEarlier).
+	const turnOfEntry = new Map();
+	{
+		let turnNumber = appState.hasEarlier ? null : 0;
+		let currentTurn = null;
+		for (let i = 0; i < entries.length; i++) {
+			const e = entries[i];
+			if (e?.kind === "pi.user" && lists[i].some((it) => it.cls === "user")) {
+				if (turnNumber !== null) turnNumber += 1;
+				currentTurn = {
+					number: turnNumber,
+					firstLine: turnFirstLine(lists[i].find((it) => it.cls === "user")?.text ?? ""),
+					toolItems: [],
+				};
+				turnOfEntry.set(i, currentTurn);
+			} else if (currentTurn) {
+				for (const it of lists[i]) if (it.key) currentTurn.toolItems.push(it);
+			}
+		}
+		for (const turn of turnOfEntry.values()) turn.meta = summarizeTurn(turn.toolItems);
+	}
+	const dividerEls = [];
 	for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
 		const e = entries[entryIndex];
 		const ver = useVersions ? versions[entryIndex] : undefined;
-		const list = items(e);
+		const list = lists[entryIndex];
 		if (list.length === 0) continue;
 		// First pass over the entry's items: buffer its tool items into the pending run and collect
 		// the content items for its box, flushing a previous run at exactly the points the old
@@ -1147,12 +1307,42 @@ function render(entries, conversationId, versions) {
 			const copyButtons = [];
 			for (const it of contentItems) {
 				if (it.cls === "pill") {
-					if (it.pill.detail) {
+					if (it.kind === "fold") {
+						// WA-5: folds are full-width dashed bands, not chips; the summary opens on demand.
+						const band = document.createElement("div");
+						band.className = `fold-band ${kindClass(it.kind)}`;
+						const bandIcon = document.createElement("span");
+						bandIcon.className = "kind-icon fold-band-icon";
+						bandIcon.setAttribute("aria-hidden", "true");
+						bandIcon.innerHTML = kindIcon(it.kind);
+						const bandText = document.createElement("span");
+						bandText.className = "fold-band-text";
+						bandText.textContent = it.pill.text;
+						band.append(bandIcon, bandText);
+						if (it.pill.detail) {
+							const fold = document.createElement("details");
+							fold.className = "fold-summary";
+							const foldHead = document.createElement("summary");
+							foldHead.textContent = "Show summary";
+							const foldDetail = document.createElement("pre");
+							foldDetail.className = "fold-detail";
+							foldDetail.textContent = it.pill.detail;
+							fold.append(foldHead, foldDetail);
+							band.appendChild(fold);
+						}
+						box.appendChild(band);
+					} else if (it.pill.detail) {
 						const pill = document.createElement("details");
-						pill.className = `event-pill pill-${it.pill.tone}`;
+						pill.className = `event-pill pill-${it.pill.tone} ${kindClass(it.kind)}`;
 						const head = document.createElement("summary");
 						head.className = "pill-text";
-						head.textContent = it.pill.text;
+						const headIcon = document.createElement("span");
+						headIcon.className = "kind-icon";
+						headIcon.setAttribute("aria-hidden", "true");
+						headIcon.innerHTML = kindIcon(it.kind);
+						const headText = document.createElement("span");
+						headText.textContent = it.pill.text;
+						head.append(headIcon, headText);
 						const detail = document.createElement("pre");
 						detail.className = "pill-detail";
 						detail.textContent = it.pill.detail;
@@ -1160,25 +1350,59 @@ function render(entries, conversationId, versions) {
 						box.appendChild(pill);
 					} else {
 						const pill = document.createElement("div");
-						pill.className = `pill pill-${it.pill.tone}`;
-						pill.textContent = it.pill.text;
+						pill.className = `pill pill-${it.pill.tone} ${kindClass(it.kind)}`;
+						const pillIcon = document.createElement("span");
+						pillIcon.className = "kind-icon";
+						pillIcon.setAttribute("aria-hidden", "true");
+						pillIcon.innerHTML = kindIcon(it.kind);
+						const pillText = document.createElement("span");
+						pillText.textContent = it.pill.text;
+						pill.append(pillIcon, pillText);
 						box.appendChild(pill);
 					}
 					continue;
 				}
 				const div = document.createElement("div");
-				div.className = it.cls + (it.phase ? ` ${it.phase}` : "");
+				div.className = it.cls + (it.phase ? ` ${it.phase}` : "") + ` ${kindClass(it.kind)}`;
+				const kindSpan = document.createElement("span");
+				kindSpan.className = "kind-icon";
+				kindSpan.setAttribute("aria-hidden", "true");
+				kindSpan.innerHTML = kindIcon(it.kind);
 				if (it.cls === "assistant") {
 					const role = document.createElement("div");
 					role.className = "role";
-					role.textContent = it.phase === "interim" ? "Working" : it.label;
+					role.textContent = it.phase === "interim" ? "Note" : "Answer";
 					const body = document.createElement("div");
 					body.className = "md";
 					body.innerHTML = renderMarkdown(it.text);
 					enhanceCode(body);
-					div.append(role, body);
+					div.append(kindSpan, role, body);
 					if (it.speak) copyButtons.push(copyButton(it.text));
-				} else div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+				} else {
+					if (it.cls === "thinking") {
+						const det = document.createElement("details");
+						det.className = "thinking-row";
+						const sum = document.createElement("summary");
+						sum.textContent = it.redacted ? it.label : `${it.label} · ${it.lines} line${it.lines === 1 ? "" : "s"}`;
+						det.appendChild(sum);
+						if (!it.redacted) {
+							const pre = document.createElement("pre");
+							pre.className = "thinking-body";
+							pre.textContent = it.text;
+							det.appendChild(pre);
+						}
+						div.append(kindSpan, det);
+					} else {
+						div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+						if (it.cls === "user" && (it.kind === "spoken" || it.kind === "steer")) {
+							const kindTag = document.createElement("span");
+							kindTag.className = "kind-tag";
+							kindTag.textContent = it.kind === "spoken" ? "Spoken" : "steered mid-run";
+							div.prepend(kindTag);
+						}
+						div.appendChild(kindSpan);
+					}
+				}
 				box.appendChild(div);
 			}
 			if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) {
@@ -1197,6 +1421,25 @@ function render(entries, conversationId, versions) {
 			return box;
 		});
 		if (box) {
+			const turn = turnOfEntry.get(entryIndex);
+			if (turn) {
+				const turnKey = `turn:${e.id ?? entryIndex}`;
+				const headText = formatTurnHead({ number: turn.number, ...turn.meta });
+				const divider = blockCache.get(turnKey, useVersions ? `${turnKey}@${ver}:${headText}|${turn.firstLine}` : blockSignature({ headText, firstLine: turn.firstLine }), () => {
+					const el = document.createElement("div");
+					el.className = "turn-divider";
+					el.id = `turn-${e.id ?? entryIndex}`;
+					el.textContent = headText;
+					el.dataset.turnLabel = headText;
+					el.dataset.firstLine = turn.firstLine;
+					return el;
+				});
+				if (divider) {
+					ordered.push(divider);
+					usedKeys.add(turnKey);
+					dividerEls.push(divider);
+				}
+			}
 			ordered.push(box);
 			usedKeys.add(entryKey);
 		}
@@ -1207,10 +1450,46 @@ function render(entries, conversationId, versions) {
 	// which killed highlights on every agent action), and prune cached blocks no longer shown.
 	reconcileChildren(out, ordered);
 	blockCache.prune(usedKeys);
+	observeTurnDividers(dividerEls);
+	renderJumpRail(ordered, dividerEls);
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
 	if (appState.follow) out.scrollTop = out.scrollHeight;
 	else out.scrollTo({ top, behavior: "instant" });
 	appState.lastTop = out.scrollTop;
+}
+
+// WA-2 pinned turn bar: an IntersectionObserver over the divider blocks (re-observed after
+// every render/reconcile) picks the last divider at or above the transcript top; the bar
+// shows that turn's head line and first user line. No per-frame scroll work.
+let turnObserver = null;
+function updateTurnBar(dividerEls) {
+	const bar = document.getElementById("turnbar");
+	if (!bar) return;
+	const outRect = out.getBoundingClientRect();
+	let currentDivider = null;
+	for (const el of dividerEls) {
+		if (el.getBoundingClientRect().top <= outRect.top + 24) currentDivider = el;
+	}
+	const head = document.getElementById("turnbar-head");
+	const text = document.getElementById("turnbar-text");
+	if (!currentDivider || !head || !text) {
+		bar.hidden = true;
+		return;
+	}
+	bar.hidden = false;
+	head.textContent = currentDivider.dataset.turnLabel || "";
+	text.textContent = currentDivider.dataset.firstLine || "";
+}
+function observeTurnDividers(dividerEls) {
+	if (turnObserver) turnObserver.disconnect();
+	turnObserver = null;
+	if (!dividerEls.length) {
+		updateTurnBar(dividerEls);
+		return;
+	}
+	turnObserver = new IntersectionObserver(() => updateTurnBar(dividerEls), { root: out, threshold: [0, 0.5] });
+	for (const el of dividerEls) turnObserver.observe(el);
+	updateTurnBar(dividerEls);
 }
 
 // Folders the person has collapsed in the sidebar (kept in this browser only).
@@ -1979,6 +2258,7 @@ function applyViewFields(msg, entries) {
 	renderQueued(appState.lastQueued);
 	renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 	renderDock(appState.lastQuestions, appState.lastPushes, appState.lastQueued, msg.subagents ?? []);
+	renderJumpRail(jumpRailBlocks, jumpRailDividers);
 }
 function onViewPatchMessage(msg) {
 	const applied = viewPatchStore.applyPatch(msg);

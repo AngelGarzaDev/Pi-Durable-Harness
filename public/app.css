@@ -25,8 +25,21 @@
   --fs-xs: .72rem; --fs-sm: .8rem; --fs-md: .9rem; --fs-base: 1rem; --fs-lg: 1.12rem; --fs-secondary: .85rem; --fs-title: .95rem; --fs-heading: 1.05rem; --fs-hero: 1.25rem;
   /* spacing: only --sp-4 is used (rail icons); unused --sp-1/2/3/5/6 removed 2026-12-18 FO T3 */
   --sp-4: 16px;
-  --r-pill: 999px; --r-round: 50%; --r-xs: 6px; --r-2xs: 4px; --r-xl: 18px;
+  --r-pill: 999px; --r-round: 50%; --r-xs: 6px; --r-2xs: 4px; --r-xl: 18px; --r-card: .5rem;
   --accent-tint: rgba(122,162,247,.14); --accent-tint-soft: rgba(122,162,247,.05); --accent-tint-ring: rgba(122,162,247,.12);
+  /* kind tokens (WA-1): one colour + tint per transcript kind; --kind on a block picks its colour */
+  --k-you: #7aa2f7; --k-you-tint: rgba(122,162,247,.14);
+  --k-steer: #7aa2f7; --k-steer-tint: rgba(122,162,247,.14);
+  --k-spoken: #7aa2f7; --k-spoken-tint: rgba(122,162,247,.14);
+  --k-answer: #4fc38a; --k-answer-tint: rgba(79,195,138,.13);
+  --k-note: #9aa1b0; --k-note-tint: rgba(154,161,176,.12);
+  --k-thinking: #b39dfa; --k-thinking-tint: rgba(179,157,250,.13);
+  --k-work: #e7b04b; --k-work-tint: rgba(231,176,75,.13);
+  --k-subagent: #4fd1c5; --k-subagent-tint: rgba(79,209,197,.13);
+  --k-fold: #b39dfa; --k-fold-tint: rgba(179,157,250,.12);
+  --k-event: #9aa1b0; --k-event-tint: rgba(154,161,176,.10);
+  --k-error: #f07178; --k-error-tint: rgba(240,113,120,.13);
+  --k-attn: #f0a35e; --k-attn-tint: rgba(240,163,94,.14);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -387,6 +400,44 @@ body.focus-mode #main { --col: 64rem; }
 .assistant .role { display: none; }
 .entry > .assistant.interim { border-left: 2px solid var(--line); padding-left: .8rem; color: var(--text-dim); }
 .assistant.interim:first-of-type .role { display: block; margin-bottom: .15rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
+/* kind gutter (WA-1): icon in a 36px left gutter, content to its right; colour from --kind. */
+.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-event, .entry > .kind-error { position: relative; padding-left: 2.6rem; }
+.entry > .assistant.kind-note { padding-left: 2.6rem; }
+.kind-icon { position: absolute; left: 0; top: .3rem; width: 36px; display: flex; justify-content: center; color: var(--kind, var(--muted)); pointer-events: none; }
+.kind-icon svg { width: 18px; height: 18px; }
+.kind-you { --kind: var(--k-you); } .kind-steer { --kind: var(--k-steer); } .kind-spoken { --kind: var(--k-spoken); }
+.kind-answer { --kind: var(--k-answer); } .kind-note { --kind: var(--k-note); } .kind-thinking { --kind: var(--k-thinking); }
+.kind-work { --kind: var(--k-work); } .kind-subagent { --kind: var(--k-subagent); } .kind-fold { --kind: var(--k-fold); }
+.kind-event { --kind: var(--k-event); } .kind-error { --kind: var(--k-error); } .kind-attn { --kind: var(--k-attn); }
+details.tool.kind-subagent { --tool: var(--k-subagent); }
+details.tool.kind-work { --tool: var(--k-work); }
+details.tool.kind-error { --tool: var(--k-error); }
+.tool-kind-badge { border: 1px solid var(--k-subagent); color: var(--k-subagent); border-radius: var(--r-pill); padding: 0 .45rem; }
+.pill.kind-fold, details.event-pill.kind-fold { border-style: dashed; border-color: var(--k-fold); color: var(--k-fold); }
+details.event-pill.kind-fold > summary { color: var(--k-fold); }
+/* WA-5 fold bands, event chips, error tags */
+.fold-band { position: relative; border: 1px dashed var(--k-fold); background: var(--k-fold-tint); color: var(--k-fold); border-radius: var(--r-card); padding: .55rem .8rem .55rem 2.9rem; display: flex; flex-direction: column; gap: .3rem; }
+.fold-band-icon { top: .55rem; }
+.fold-band-text { font-family: var(--font-mono, monospace); font-size: var(--fs-xs); letter-spacing: .04em; }
+.fold-summary > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--kind, var(--k-fold)); }
+.fold-detail { white-space: pre-wrap; margin: .45rem 0 0; font-size: var(--fs-sm); color: var(--text); }
+.pill-fail { border-color: var(--err); }
+.pill .kind-icon, .event-pill .kind-icon { position: static; width: auto; display: inline-flex; vertical-align: middle; margin-right: .35rem; }
+.tool-error-tag { border: 1px solid var(--k-error); color: var(--k-error); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); }
+details.tool.kind-error { border-left-color: var(--err); }
+/* turn dividers + pinned bar (WA-2) */
+.turnbar { display: flex; gap: .6rem; align-items: baseline; padding: .35rem .6rem; border-bottom: 1px solid var(--line); background: var(--surface); }
+.turnbar[hidden] { display: none; }
+.turnbar-head { font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
+.turnbar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.turn-divider { margin: 1.1rem 0 .35rem; padding: .4rem .6rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--k-you-tint); font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .08em; color: var(--muted); }
+/* answers, notes, thinking (WA-3) */
+.entry > .kind-answer { background: var(--surface); border: 1px solid color-mix(in srgb, var(--k-answer) 45%, transparent); border-radius: var(--r-card); padding-top: .55rem; padding-bottom: .55rem; padding-right: .8rem; }
+.kind-answer .role { display: block; margin-bottom: .3rem; color: var(--k-answer); font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
+.kind-answer .md { color: var(--text); }
+.kind-note { font-size: var(--fs-sm); line-height: 1.45; }
+.thinking-row > summary { font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .04em; color: var(--k-thinking); cursor: pointer; padding: .2rem 0; }
+.thinking-body { margin: .3rem 0 .2rem; white-space: pre-wrap; color: var(--text-dim); font-size: var(--fs-sm); }
 .run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
 /* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
 .entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }
@@ -446,6 +497,11 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .run-summary { display: flex; align-items: baseline; gap: .4rem; padding: .2rem .5rem; border-radius: var(--r-xs); cursor: pointer; list-style: none; color: var(--muted); font-size: var(--fs-sm); }
 .run-summary::-webkit-details-marker { display: none; }
 .run-summary:hover { color: var(--text-dim); background: var(--surface-2); }
+.run.kind-work { border-left-color: var(--k-work); }
+.run-summary { font-family: var(--mono); }
+.run-failed { color: var(--k-error); font-weight: 600; }
+.run-duration { margin-left: auto; color: var(--faint); }
+.tool-role-badge { border: 1px solid var(--k-subagent); color: var(--k-subagent); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); }
 .run-summary::after { content: " · Show steps"; color: var(--faint); }
 .run[open] summary::after { content: " · Hide steps"; }
 .run-steps { display: flex; flex-direction: column; gap: .45rem; margin: .35rem 0 .5rem .45rem; padding-left: .9rem; border-left: 0; }
@@ -490,6 +546,13 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 #main > .uploadcancel { display: block; width: auto; margin-top: .3rem; }
 .push-list { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: var(--fs-sm); line-height: normal; max-height: 14rem; overflow: auto; background: var(--push-bg); padding: .4rem .6rem; border-radius: var(--radius); }
 .question,.card-question,.card-push,.card-queued { background: var(--question-bg); border: 1px solid var(--question-border); border-radius: var(--radius-lg); padding: .7rem .9rem; margin: .5rem 0; }
+/* WA-6 needs-you dock: pushes/questions share one orange style; queued cards keep the You style. */
+.card-push.needs-you, .card-question.needs-you { border-color: var(--k-attn); background: var(--k-attn-tint); }
+.needs-you-tag { display: inline-block; color: var(--k-attn); border: 1px solid var(--k-attn); border-radius: var(--r-pill); padding: 0 .5rem; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; margin-bottom: .35rem; }
+#dock .question-options button, #dock .queued-actions button { min-height: 2.75rem; }
+.card-queued.kind-you { border-left: 3px solid var(--k-you); }
+.kind-tag { display: inline-block; border: 1px solid var(--kind, var(--muted)); color: var(--kind, var(--muted)); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); font-weight: 600; margin-right: .4rem; }
+.entry > .kind-steer { outline: 1px dashed var(--k-steer); outline-offset: 2px; }
 .question.done { opacity: .55; }
 .queued-card { opacity: .85; }
 .queued-text { white-space: pre-wrap; word-break: break-word; }
@@ -534,6 +597,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 /* Reduced-motion overrides MUST follow every base animation rule at equal specificity (cascade order is load-bearing — see docs/frontend.md). They sat before the marker bases above until 2026-12-18, so 4 of 6 lost. Working spinners are exempt since 2026-12-19 (SPIN1, owner bug report: a static ring read as not working — the spin is the progress signal itself, so it keeps rotating under reduced motion). The blinking attention/focus dots below still stop. */
 @media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #transcript { scroll-behavior: auto; } }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); transition: border-color .15s, box-shadow .15s; }
@@ -649,4 +713,21 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo, html:not(.voice-on) #ptt, ht
   #focusexit { top: calc(.55rem + env(safe-area-inset-top)); opacity: 1; }
   .bar-tools { flex-wrap: wrap; }
   .ws-grid { grid-template-columns: 1fr; }
+  #jumbrail { display: none; }
 }
+/* WA-7 show filter + jump rail. */
+.showfilter { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; width: calc(100% - 3rem); max-width: var(--col); margin: .35rem auto 0; }
+.showfilter-label { color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.showfilter button { min-height: 2.75rem; padding: 0 .8rem; }
+.showfilter button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#transcript.show-conversation :is(.kind-work:not(.run-has-error), .kind-thinking, .kind-note, .kind-event) { display: none; }
+#transcript.show-problems :is(.kind-you, .kind-spoken, .kind-steer, .kind-answer, .kind-note, .kind-thinking, .kind-fold) { display: none; }
+#transcript.show-problems .kind-work:not(.run-has-error) { display: none; }
+#transcript.show-problems .kind-event:not(.pill-fail) { display: none; }
+#jumbrail { position: fixed; right: .35rem; top: 50%; transform: translateY(-50%); width: 1.1rem; height: 55%; }
+.jump-here { position: absolute; left: 0; width: 100%; border-top: 2px solid var(--text); opacity: .55; pointer-events: none; }
+.jump-tick { position: absolute; left: 20%; width: 60%; height: 1.5rem; padding: 0; border: 0; border-top: 2px solid var(--muted); background: transparent; }
+.jump-tick.tick-turn { border-top-color: var(--k-you); }
+.jump-tick.tick-fold { border-top-color: var(--k-fold); }
+.jump-tick.tick-error { border-top-color: var(--k-error); }
+.jump-tick.tick-needsyou { border-top-color: var(--k-attn); }

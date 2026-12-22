@@ -66,6 +66,6 @@ test("scroll save and restore and the pinned tool-row strings are unchanged", ()
 	assert.ok(app.includes("const top = out.scrollTop;"), "scroll position is saved at the start of render");
 	assert.ok(app.includes('out.scrollTo({ top, behavior: "instant" })'), "scroll position is restored at the end of render");
 	assert.ok(app.includes("function renderToolRow("), "renderToolRow exists");
-	assert.ok(app.includes("row.className = `tool ${it.cls}`"), "tool rows keep their class template");
+	assert.ok(app.includes("row.className = `tool ${it.cls} ${kindClass(it.kind)}`"), "tool rows keep their class template");
 	assert.ok(app.includes('"Branch from here"'), "the branch action keeps its label");
 });

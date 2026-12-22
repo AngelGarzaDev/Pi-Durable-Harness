@@ -136,15 +136,15 @@ test("composer quick chips are gone; the panel switches still sync and send", ()
 
 test("PR3-1: dock roots and buttons carry the additive card/btn parts", () => {
 	const pushes = segment("function renderPushes(", "// Shows the given notifications");
-	assert.ok(pushes.includes('card.className = "question push-card card-push"'), "push roots keep the legacy tokens and gain card-push");
+	assert.ok(pushes.includes('card.className = "question push-card card-push needs-you"'), "push roots keep the legacy tokens and gain card-push + needs-you");
 	assert.ok(pushes.includes('b.className = approve ? "btn btn-primary" : "btn btn-danger"'), "push choice buttons are btn-primary when approve, btn-danger otherwise");
 	const queued = segment("function renderQueued(", "function renderQuestions(");
-	assert.ok(queued.includes('box.className = "question queued-card card-queued"'), "queued roots keep the legacy tokens and gain card-queued");
+	assert.ok(queued.includes('box.className = "question queued-card card-queued kind-you"'), "queued roots keep the legacy tokens and gain card-queued + kind-you");
 	assert.ok(queued.includes('deliverBtn.className = "btn btn-sm queued-deliver-now btn-primary"'), "Deliver now keeps queued-deliver-now between the btn parts");
 	assert.ok(queued.includes('steerBtn.className = "btn btn-sm queued-steer-now"'), "Steer now keeps queued-steer-now behind the btn parts");
 	assert.ok(queued.includes('delBtn.className = "btn btn-sm queued-delete btn-danger"'), "Delete keeps queued-delete between the btn parts");
 	const questions = segment("function renderQuestions(", "// Needs-you dock heading");
-	assert.ok(questions.includes('card.className = "question card-question"'), "question roots keep question and gain card-question");
+	assert.ok(questions.includes('card.className = "question card-question needs-you"'), "question roots keep question and gain card-question + needs-you");
 	assert.ok(questions.includes('send.className = "btn btn-primary"'), "Send answer is a primary btn");
 	assert.ok(questions.includes('b.className = "btn option"'), "question options are btn option");
 });

@@ -9,12 +9,12 @@ const css = readFileSync(join(root, "public/app.css"), "utf8");
 
 test("items() tags assistant text with interim/final phase", () => {
 	assert.ok(js.includes('const hasToolCall = blocks.some((b) => b.type === "toolCall");'));
-	assert.ok(js.includes('phase: hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final"'));
+	assert.ok(js.includes('const phase = hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final"'));
 });
 
-test("render() applies the phase class and the Working role label", () => {
-	assert.ok(js.includes('div.className = it.cls + (it.phase ? ` ${it.phase}` : "");'));
-	assert.ok(js.includes('role.textContent = it.phase === "interim" ? "Working" : it.label;'));
+test("render() applies the phase class and the Note/Answer role labels", () => {
+	assert.ok(js.includes('div.className = it.cls + (it.phase ? ` ${it.phase}` : "") + ` ${kindClass(it.kind)}`;'));
+	assert.ok(js.includes('role.textContent = it.phase === "interim" ? "Note" : "Answer";'));
 });
 
 test("CSS quiets interim text and separates a final reply after tool steps", () => {
@@ -30,4 +30,12 @@ test("the run summary and steps share the interim left rail", () => {
 
 test("final replies keep the hidden role label (base rule retained)", () => {
 	assert.ok(css.includes(".assistant .role { display: none; }"));
+});
+
+test("WA-3: answers are raised cards with a visible Answer label; thinking rows are styled", () => {
+	assert.ok(css.includes(".entry > .kind-answer { background: var(--surface);"), "final answers sit on a raised card");
+	assert.ok(css.includes(".kind-answer .role { display: block;"), "the Answer label overrides the hidden base role on cards");
+	assert.ok(css.includes(".kind-answer .md { color: var(--text); }"), "answer text is full contrast");
+	assert.ok(css.includes(".kind-note { font-size: var(--fs-sm);"), "notes are compact");
+	assert.ok(css.includes(".thinking-row > summary {"), "thinking summary line is styled");
 });

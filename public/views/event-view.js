@@ -4,6 +4,7 @@ import { reviewLine } from "./review-view.js";
 import { keepGoingLine } from "./keep-going-view.js";
 import { turnLimitLine } from "./turn-limit-view.js";
 import { billionContextLine } from "./billion-context-view.js";
+import { pillKindFor } from "./kind-view.js";
 
 export const COMPACTION_KIND = "pi.compaction";
 
@@ -21,43 +22,58 @@ export function pillLabel(kind) {
 	return PILL_LABELS.get(kind) ?? "System event";
 }
 
+// WA-5 fold band headline: range + entry count from the fold's own data, plus the folded
+// token mass when the entry carries it (sourceTokens on fold data). Pure; tolerates odd data.
+export function foldBandText(entry) {
+	const d = entry?.data ?? {};
+	const start = typeof d.startRef === "string" && d.startRef ? d.startRef : "";
+	const end = typeof d.endRef === "string" && d.endRef ? d.endRef : "";
+	const range = start && end && start !== end ? `${start}–${end}` : start || end;
+	const count = Array.isArray(d.refs) ? d.refs.length : typeof d.count === "number" ? d.count : null;
+	const tokens = typeof d.sourceTokens === "number" && Number.isFinite(d.sourceTokens) ? Math.round(d.sourceTokens) : null;
+	const parts = ["History folded"];
+	if (range) parts.push(range);
+	if (count !== null) parts.push(count === 1 ? "1 entry" : `${count} entries`);
+	if (tokens !== null) parts.push(`~${tokens} tokens folded`);
+	return parts.join(" · ");
+}
+
 // The pill for a transcript entry: a short label plus, where the entry already has a transcript
 // line, that line as the detail. Returns null for entries that are not shown as a pill.
 export function pillFor(entry) {
 	const review = reviewLine(entry);
 	if (review !== null) {
 		const verdict = entry.data?.verdict;
-		if (verdict === "pass") return { tone: "ok", text: "Review passed", detail: review };
-		if (verdict === "fail") return { tone: "fail", text: "Review failed — answer sent back", detail: review };
-		return { tone: "muted", text: "Review could not run", detail: review };
+		if (verdict === "pass") return { kind: "event", tone: "ok", text: "Review passed", detail: review };
+		if (verdict === "fail") return { kind: "event", tone: "fail", text: "Review failed — answer sent back", detail: review };
+		return { kind: "event", tone: "muted", text: "Review could not run", detail: review };
 	}
 	const turnLimit = turnLimitLine(entry);
 	if (turnLimit !== null) {
 		const verdict = entry.data?.verdict;
-		if (verdict === "stuck" || verdict === "deterministic" || verdict === "cap" || verdict === "error") return { tone: "fail", text: "Stopped at the turn limit", detail: turnLimit };
-		if (verdict === "superseded") return { tone: "muted", text: "Turn limit check finished", detail: turnLimit };
-		return { tone: "muted", text: "Turn limit reached — continuing", detail: turnLimit };
+		if (verdict === "stuck" || verdict === "deterministic" || verdict === "cap" || verdict === "error") return { kind: "event", tone: "fail", text: "Stopped at the turn limit", detail: turnLimit };
+		if (verdict === "superseded") return { kind: "event", tone: "muted", text: "Turn limit check finished", detail: turnLimit };
+		return { kind: "event", tone: "muted", text: "Turn limit reached — continuing", detail: turnLimit };
 	}
 	const keepGoing = keepGoingLine(entry);
-	if (keepGoing !== null) return { tone: "muted", text: "Keep going stopped", detail: keepGoing };
+	if (keepGoing !== null) return { kind: "event", tone: "muted", text: "Keep going stopped", detail: keepGoing };
 	const billionContext = billionContextLine(entry);
 	if (billionContext !== null) {
 		let text;
 		if (entry.kind === "bc.fold") {
-			const count = Array.isArray(entry.data?.refs) ? entry.data.refs.length : 0;
-			text = `Older history folded · ${count} ${count === 1 ? "entry" : "entries"}`;
+			text = foldBandText(entry);
 		} else if (entry.kind === "bc.unfold") {
 			text = "History unfolded";
 		} else {
 			text = pillLabel(entry.kind);
 		}
-		return { tone: "muted", text, detail: billionContext };
+		return { kind: pillKindFor(entry.kind), tone: "muted", text, detail: billionContext };
 	}
 	if (entry?.kind === COMPACTION_KIND) {
-		return { tone: "muted", text: "Older history folded", detail: typeof entry.data?.summary === "string" ? entry.data.summary : null };
+		return { kind: "fold", tone: "muted", text: foldBandText(entry), detail: typeof entry.data?.summary === "string" ? entry.data.summary : null };
 	}
 	if (typeof entry?.kind === "string" && !(Array.isArray(entry.model) && entry.model.length > 0)) {
-		return { tone: "muted", text: pillLabel(entry.kind), detail: null };
+		return { kind: "event", tone: "muted", text: pillLabel(entry.kind), detail: null };
 	}
 	return null;
 }

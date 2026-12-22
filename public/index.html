@@ -348,7 +348,15 @@
     </div>
   </dialog>
   <div id="subagentbanner" hidden><span id="subagentbannertext"></span><button id="subagentparent" type="button">Back to parent chat</button></div>
+  <div id="showfilter" class="showfilter" role="group" aria-label="Show in transcript">
+    <span class="showfilter-label" aria-hidden="true">Show</span>
+    <button type="button" data-show="everything" aria-pressed="true">Everything</button>
+    <button type="button" data-show="conversation" aria-pressed="false">Conversation</button>
+    <button type="button" data-show="problems" aria-pressed="false">Problems</button>
+  </div>
+  <div id="turnbar" class="turnbar" hidden><span id="turnbar-head" class="turnbar-head"></span><span id="turnbar-text" class="turnbar-text"></span></div>
   <div id="transcript"></div>
+  <nav id="jumbrail" aria-label="Jump to a turn" hidden><span id="jump-here" class="jump-here"></span></nav>
   <div id="notice" class="notice" hidden role="status"></div>
   <div id="toast" class="toast" aria-hidden="true" data-tone="info" hidden></div>
   <div id="toastpolite" class="sr-only" role="status"></div>
