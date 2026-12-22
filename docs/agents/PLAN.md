@@ -250,3 +250,15 @@ Found 2026-12-22 by the independent reviewer of `agent/b-subagent-collapse` (fin
 - Needs: owner/design decision on the delivered-report form (closed details row/pill vs clamped user entry) respecting the steer spoofing caveat; queued-card clamp style (one-line ellipsis like `.tool-sum`).
 - Build: clamp `.queued-text` to one line (or collapse newlines in `queuedPreview`); render delivered background reports as a closed single-line row with the full text expandable, identified server-side rather than by text prefix where possible.
 - Acceptance: held and delivered background reports each show one line by default with a way to expand; steer-view/delegate tests updated same-strength; targeted + full suites green vs baseline; independent reviewer before merge.
+
+## (owner) Readable main work area: tell every kind of line apart [ ]
+
+Owner 2026-12-22: full freedom on the design; mockup is the owner's Design canvas. Cards in cards/WORKAREA.md. WA-1 first (shared kind tags and tokens); WA-2 to WA-6 can then run in parallel, each owning its own region; WA-7 after WA-1 and WA-2. Hot file `public/app.js`: WA-1 owns `items()` and the box builder; WA-3 owns only the assistant branches; WA-4 only renderRun/renderToolRow; WA-5 only the pill branch; WA-6 only renderPushes/renderQuestions/renderQueued; WA-2 and WA-7 only add blocks/hooks in `render()`. Rebase often.
+
+- [ ] WA-1 kind tags, tokens and the row layout — Depends: nothing — cards/WORKAREA.md
+- [ ] WA-2 turn dividers and a pinned turn bar — Depends: WA-1 — cards/WORKAREA.md
+- [ ] WA-3 answers, notes and thinking — Depends: WA-1 — cards/WORKAREA.md
+- [ ] WA-4 tool work and subagents — Depends: WA-1 — cards/WORKAREA.md
+- [ ] WA-5 folds, events and errors — Depends: WA-1 — cards/WORKAREA.md
+- [ ] WA-6 things that need you — Depends: WA-1 — cards/WORKAREA.md
+- [ ] WA-7 Show filter and jump rail — Depends: WA-1, WA-2 — cards/WORKAREA.md

@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-22) — Workarea redesign pack IN FLIGHT on agent/b-workarea-pack (off origin/main c75e52e)
+
+- Current task: owner paste pack "main work area redesign" (checked at main c75e52e, #588). Landed exactly as pasted: new `docs/agents/cards/WORKAREA.md` (WA-1..WA-7 cards verbatim) + PLAN section "(owner) Readable main work area: tell every kind of line apart" appended verbatim with the WA checklist. Verified against origin/main c75e52e first (no existing WORKAREA file or PLAN section to duplicate). No WA implementation claimed by agent_b in this PR — the cards are owner cards for whoever claims them (pack order: WA-1 first, then WA-2..WA-6 parallel regions, WA-7 last).
+- Next step: commit docs naming agent_b, push/PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, final report.
+- In flight: no delegates running.
+- How to run/test: docs-only change; CI test+compose-config at pinned head is the gate.
+- Known failures: none new (22 container-baseline fails locally only).
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
+
 ## agent_b (2026-12-22) — Provider-request logging CLOSED (PR #584 merged ac6409f, pinned head d725c9c, CI green); tool_choice card item (3) remains open
 
 - Done: user "Let's build that logging." New `src/extensions/provider-request-log/extension.ts` (`beforeProviderRequest` hook; payload untouched; `provider-request` log line per chat on signature change + always on anomalies — empty/absent tools, any `tool_choice` present incl. explicit none, which renders `toolChoice=none` vs absent `toolChoice=absent`), installed beside keep-going in `src/agent/harness.ts`; tests `tests/provider-request-log.test.ts`; cap-note wiring test for `KeepGoingStopTask.note`. Independent reviewer CHANGES-REQUESTED (recorded in NOTES): MAJOR explicit-none invisibility fixed with regression tests, minors accepted. Targeted 29/29 pre-merge (31/31 on merged tree); full suite 2291 tests / 2233 pass / 22 fail = exact container baseline (one ssh-exec keygen flake under parallel load, passes alone both ways, did not recur). Merged PR #584 (merge `ac6409ff2b9407759f4bd9d2cd297395e2b46c84`, pinned head `d725c9c1110f495b38b99d8b21c7f2df1d03a408` incl. two keep-both merge updates from main), verified ancestor of origin/main. PLAN tool_choice card: items (1)+(2) landed, item (3) continuation decision stays open pending real log data. This closeout rewrites this entry.
