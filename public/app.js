@@ -1139,7 +1139,7 @@ let showFilterMode = "everything";
 function paintShowFilter() {
 	out.classList.remove("show-everything", "show-conversation", "show-problems");
 	out.classList.add(showFilterClass(showFilterMode));
-	for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.setAttribute("aria-pressed", String(btn.dataset.show === showFilterMode));
+	for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.setAttribute("aria-pressed", String(btn.getAttribute("data-show") === showFilterMode));
 }
 function applyShowFilter(chatId) {
 	showFilterChatId = chatId;
@@ -1152,7 +1152,7 @@ function setShowFilter(mode) {
 	paintShowFilter();
 	updateJumpHere();
 }
-for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.addEventListener("click", () => setShowFilter(btn.dataset.show));
+for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.addEventListener("click", () => setShowFilter(btn.getAttribute("data-show")));
 
 // WA-7 jump rail: rebuilt after every render from the ordered blocks actually shown.
 let jumpSeq = 0;

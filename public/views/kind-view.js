@@ -38,6 +38,7 @@ export function kindForAssistantPhase(phase) {
 
 // Tool calls and results: delegate work (calls, results, waits) is a subagent; a failed
 // non-delegate result is an error row; everything else is plain work.
+/** @param {{ tool?: string, isError?: boolean, delegate?: unknown }} [info] */
 export function kindForTool({ tool, isError, delegate } = {}) {
 	if (delegate || tool === "delegate" || tool === "delegate_wait") return "subagent";
 	return isError ? "error" : "work";
