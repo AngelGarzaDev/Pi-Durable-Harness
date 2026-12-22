@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-22) — Provider-request logging IN FLIGHT on agent/b-provider-log (off origin/main 6e3f61c)
+
+- Current task: user "Let's build that logging." Building PLAN item (1)+(2) from the tool_choice-stop card: new `src/extensions/provider-request-log/extension.ts` (`beforeProviderRequest` hook; payload untouched; `provider-request` log line per chat on signature change + always on anomalies — empty/absent tools, any `tool_choice` present incl. explicit none (absent renders `toolChoice=absent`)), installed beside keep-going in `src/agent/harness.ts`; tests `tests/provider-request-log.test.ts`; cap-note wiring test for `KeepGoingStopTask.note` (pill rendering already covered by keep-going-view/event-view tests). Item (3) continuation contract deferred until log data exists.
+- Next step: rerun targeted batch after reviewer fixes, commit naming agent_b, push/PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, closeout PR (tick PLAN items (1)+(2); item (3) continuation decision stays open). Reviewer already returned CHANGES-REQUESTED (recorded in NOTES): MAJOR explicit-none fix + test gaps fixed here; minors accepted as recorded.
+- In flight: no delegates running (reviewer returned; fixes being applied in working tree, uncommitted on agent/b-provider-log).
+- How to run/test: targeted `node --import tsx --test tests/<files>`; full `npm test` vs 22 known container fails (strip `(…ms)` suffixes vs /workspace/durable-web-b/base-fails.txt); typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: 22 container-baseline fails locally only; none new.
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
+
 ## agent_b (2026-12-22) — tool_choice-stop investigation docs IN FLIGHT on agent/b-tool-choice-investigation (off origin/main 0dce4c0)
 
 - Current task: user "Let's investigate that stop." Findings (bug doc Investigation section + NOTES + PLAN card updated): no `tool_choice=none` setter exists in repo or installed libs — the reported mechanism is ruled out and the earlier "harness forced" explanation was model inference. Refs show text-only answers at m01100/m01133; keep-going continued once (m01101, default cap 1), second text-only answer hit the cap and the run ended (user nudge m01134). Why the answers were text-only is undecidable without per-request logging; PLAN card revised to (1) beforeProviderRequest logging, (2) verify cap stop-note renders, (3) continuation decision. Docs-only PR; harness card stays [ ].

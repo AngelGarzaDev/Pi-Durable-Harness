@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeepGoingSettings, collectUserTextsNewestFirst, keepGoingYield } from "../src/agent/keep-going-hook.ts";
-import { KEEP_GOING_TEXT, countContinues } from "../src/agent/keep-going.ts";
+import { KeepGoingSettings, KeepGoingStopTask, collectUserTextsNewestFirst, keepGoingYield } from "../src/agent/keep-going-hook.ts";
+import { KEEP_GOING_STOP_KIND, KEEP_GOING_TEXT, countContinues } from "../src/agent/keep-going.ts";
 
 test("keep-going is on by default for 1 round and saved per chat under keepGoing", () => {
 	const dir = mkdtempSync(join(tmpdir(), "kg-"));
@@ -85,4 +85,29 @@ test("collectUserTextsNewestFirst returns everything when the history runs out",
 	assert.equal(calls, 2);
 	assert.equal(texts.length, 8);
 	assert.equal(countContinues(texts), 8);
+});
+
+test("KeepGoingStopTask.note admits the cap stop entry (kind + label text)", async () => {
+	let admitted: unknown;
+	const handle = {
+		admit: async (_tx: unknown, op: unknown) => {
+			admitted = op;
+		},
+	};
+	const runtime = {
+		conversationId: 7,
+		conversation: async () => handle,
+		commit: async (fn: (tx: unknown) => unknown) => fn({}),
+	};
+	const task = { input: { reason: "cap" } };
+	const note = (KeepGoingStopTask as never as { definition: { phases: { note: (t: unknown, r: unknown, c: unknown) => Promise<unknown> } } }).definition.phases.note;
+	const out = (await note(task, runtime, undefined)) as { status: string };
+	assert.equal(out.status, "terminal");
+	assert.deepEqual(admitted, {
+		type: "write",
+		entry: {
+			kind: KEEP_GOING_STOP_KIND,
+			data: { reason: "cap", text: "Stopped: the keep-going limit was reached. Send a message to continue." },
+		},
+	});
 });
