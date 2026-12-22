@@ -1,13 +1,11 @@
 # STATE
 
-## agent_a (2026-12-22) — SETTINGS-LAG in flight on agent/a-settings-lag (off origin/main 6e3f61c; claim 6bbe6f1 pushed)
+## agent_a (2026-12-22) — SETTINGS-LAG CLOSED (PR #583 merged ff80f5e, pinned head 5a3290c, CI green; claim released 23ab5fe)
 
-- Current task: user bug "Mouse/cursor becomes laggy when Settings window is opened." Cause: `backdrop-filter: blur(3px)` on `#globaldlg::backdrop` (app.css:120) — sole backdrop-filter in public/; the dialog is full-viewport opaque, so the blur is invisible yet forces a full-screen filter pass per frame/mouse move.
-- Next step: run targeted suites, commit, independent reviewer, push, PR/CI/merge, closeout docs. Fix + regression pin + PLAN card applied, uncommitted.
-- In flight: no delegates yet (reviewer after commit).
-- How to run/test: `node --import tsx --test tests/settings-dialog-hidden.test.ts tests/css-tokens.test.ts tests/chats-settings.test.ts tests/confirm-view.test.ts tests/phone-ui.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative.
-- Known failures: none new (22 container-baseline locally only).
-- Needs the user: nothing new. (Standing: redeploy prod from main by hand incl. EGRESS_ALLOW_CIDRS; U1 owner legs/device QA or waivers; prod 8787/8790 untouched.)
+- Done: user bug "Mouse/cursor becomes laggy when Settings window is opened." Root cause `backdrop-filter: blur(3px)` on `#globaldlg::backdrop` (app.css:120) — sole backdrop-filter in public/ on a full-viewport opaque dialog: invisible blur yet a full-screen filter pass per frame/mouse move. Fix removes the declaration (scrim unchanged) + regression pin in tests/settings-dialog-hidden.test.ts (no `backdrop-filter` substring in app.css). Impl 4a4a35b; independent reviewer APPROVE-WITH-NOTES (recorded NOTES 5a3290c; LOW stale-STATE wording fixed by this rewrite, INFO global-pin scope accepted). Targeted 47/47; CI test+compose-config success at pinned 5a3290c. Real-device cure unverifiable in container (static reasoning strong: sole full-screen blur removed).
+- How to run/test: targeted `node --import tsx --test tests/settings-dialog-hidden.test.ts tests/css-tokens.test.ts tests/chats-settings.test.ts tests/confirm-view.test.ts tests/phone-ui.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative.
+- Known failures: none new.
+- Needs the user: nothing for this card. (Standing: redeploy prod from main by hand incl. EGRESS_ALLOW_CIDRS; U1 owner legs/device QA or waivers; prod 8787/8790 untouched.)
 
 ## agent_b (2026-12-22) — tool_choice-stop investigation docs IN FLIGHT on agent/b-tool-choice-investigation (off origin/main 0dce4c0)
 
