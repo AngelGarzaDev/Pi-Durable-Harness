@@ -350,8 +350,12 @@ function items(entry) {
 				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 		} else {
-			for (const b of Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }]) {
-				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true });
+			const blocks = Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }];
+			// Text in a message that also calls tools (or ends toolUse) is interim commentary while the
+			// turn is still revolving; text in a text-only message is the turn's final reply.
+			const hasToolCall = blocks.some((b) => b.type === "toolCall");
+			for (const b of blocks) {
+				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase: hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final" });
 				else if (b.type === "toolCall") {
 					// Subagent visibility: a delegate call is labelled with its role and summarised by its
 					// task text, not the JSON arguments blob. The full arguments stay as the row body.
@@ -1159,11 +1163,11 @@ function render(entries, conversationId, versions) {
 					continue;
 				}
 				const div = document.createElement("div");
-				div.className = it.cls;
+				div.className = it.cls + (it.phase ? ` ${it.phase}` : "");
 				if (it.cls === "assistant") {
 					const role = document.createElement("div");
 					role.className = "role";
-					role.textContent = it.label;
+					role.textContent = it.phase === "interim" ? "Working" : it.label;
 					const body = document.createElement("div");
 					body.className = "md";
 					body.innerHTML = renderMarkdown(it.text);

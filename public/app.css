@@ -385,6 +385,9 @@ body.focus-mode #main { --col: 64rem; }
 .entry > .user { align-self: flex-end; max-width: 80%; margin-top: .9rem; padding: .6rem .95rem; border-radius: var(--r-xl) var(--r-xl) var(--r-2xs) var(--r-xl); background: var(--user); color: var(--user-text); white-space: pre-wrap; overflow-wrap: anywhere; }
 .entry > .assistant { margin-top: .6rem; padding: .15rem 0 .4rem; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
 .assistant .role { display: none; }
+.entry > .assistant.interim { border-left: 2px solid var(--line); padding-left: .8rem; color: var(--text-dim); }
+.assistant.interim:first-of-type .role { display: block; margin-bottom: .15rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
+.run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
 /* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
 .entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }
 .entry-user .entry-actions { justify-content: flex-end; }
