@@ -23,6 +23,11 @@ test("CSS quiets interim text and separates a final reply after tool steps", () 
 	assert.ok(css.includes(".run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }"));
 });
 
+test("the run summary and steps share the interim left rail", () => {
+	assert.ok(css.includes(".run { margin-top: .6rem; border-left: 2px solid var(--line); padding-left: .8rem; }"));
+	assert.ok(css.includes(".run-steps { display: flex; flex-direction: column; gap: .45rem; margin: .35rem 0 .5rem .45rem; padding-left: .9rem; border-left: 0; }"));
+});
+
 test("final replies keep the hidden role label (base rule retained)", () => {
 	assert.ok(css.includes(".assistant .role { display: none; }"));
 });
