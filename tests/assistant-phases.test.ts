@@ -1,0 +1,28 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "..");
+const js = readFileSync(join(root, "public/app.js"), "utf8");
+const css = readFileSync(join(root, "public/app.css"), "utf8");
+
+test("items() tags assistant text with interim/final phase", () => {
+	assert.ok(js.includes('const hasToolCall = blocks.some((b) => b.type === "toolCall");'));
+	assert.ok(js.includes('phase: hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final"'));
+});
+
+test("render() applies the phase class and the Working role label", () => {
+	assert.ok(js.includes('div.className = it.cls + (it.phase ? ` ${it.phase}` : "");'));
+	assert.ok(js.includes('role.textContent = it.phase === "interim" ? "Working" : it.label;'));
+});
+
+test("CSS quiets interim text and separates a final reply after tool steps", () => {
+	assert.ok(css.includes(".entry > .assistant.interim { border-left: 2px solid var(--line); padding-left: .8rem; color: var(--text-dim); }"));
+	assert.ok(css.includes(".assistant.interim:first-of-type .role { display: block; margin-bottom: .15rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }"));
+	assert.ok(css.includes(".run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }"));
+});
+
+test("final replies keep the hidden role label (base rule retained)", () => {
+	assert.ok(css.includes(".assistant .role { display: none; }"));
+});
