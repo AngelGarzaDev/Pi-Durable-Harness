@@ -13,6 +13,7 @@ export type BudgetFor = (childId: number) => DelegateBudgetRecord | undefined;
 export type { DelegateBudgetRecord };
 
 function messageText(content: unknown): string {
+	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
 	return content
 		.filter((p) => (p as { type?: string })?.type === "text")
@@ -97,6 +98,8 @@ export function delegateBudgetHooks(budgetFor: BudgetFor) {
 				if (!reminder) return undefined;
 				const key = `${childId}:${record.startedAt}`;
 				if (reminder.band <= (sentBand.get(key) ?? 0)) return undefined;
+				// Bound the map's lifetime growth (one entry per child per chunk); clearing only risks a re-announce.
+				if (sentBand.size > 1024) sentBand.clear();
 				sentBand.set(key, reminder.band);
 				const note = { role: "user" as const, content: [{ type: "text" as const, text: reminder.text }], timestamp: now };
 				return { messages: [...request.messages, note] };

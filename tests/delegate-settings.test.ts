@@ -51,7 +51,7 @@ test("delegate budget records round-trip per child and replace at continuation",
 	const dir = mkdtempSync(join(tmpdir(), "delegates-"));
 	const d = new DelegateSettings(dir);
 	assert.equal(d.budgetFor("42"), undefined, "no record before spawn");
-	const rec = { agent: "researcher", startedAt: 1000, deadline: 601000, maxTurns: 50, continuations: 0 };
+	const rec = { parentId: "9", agent: "researcher", startedAt: 1000, deadline: 601000, maxTurns: 50, continuations: 0 };
 	d.recordBudget("42", rec);
 	assert.deepEqual(d.budgetFor("42"), rec);
 	assert.equal(d.budgetFor("43"), undefined, "records are per child");

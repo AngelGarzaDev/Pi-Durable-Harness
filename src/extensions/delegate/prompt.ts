@@ -10,5 +10,6 @@ export const DELEGATION_GUIDANCE = [
 	"For changes you make yourself, delegate the investigation or review, and stay the only one who edits.",
 	"A failed or timed-out answer means that work is missing. Account for every delegate before you finish.",
 	"Background subagents (delegate with background:true) keep running while you work and post their answer back into this chat. Call delegate_wait to block on one run, delegate_cancel to stop one, and avoid relying on both wait and the posted report for the same run.",
+	"A subagent that runs out of budget ends with an interim report whose last section is NEEDS-MORE: — continue that same child chat with delegate_continue(conversationId, remaining work) instead of starting over (at most 2 continuations, same cached context).",
 	'Example: delegate({ agent: "reviewer", task: "Review src/delegate/tool.ts for races in the park/wake path. Report findings with file:line, most severe first." })',
 ].join("\n");

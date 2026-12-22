@@ -926,3 +926,15 @@ test("delegate_continue: same child chat continues with a fresh chunk, capped at
 	assert.equal(rec?.agent, "researcher");
 	assert.equal(h.budgets.size, 1, "same child chat throughout — no fresh subagent spawned per continuation");
 });
+
+test("delegate_continue: refuses a child with no budget record before any state write", async () => {
+	const h = await setup();
+	h.faux.setResponses([
+		h.tool(DELEGATE_CONTINUE_TOOL_NAME, { conversationId: "999", task: "keep going" }, "x1"),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("go");
+	const out = await h.transcript("PARENT-DONE");
+	assert.ok(out.includes("No delegate budget record for child chat 999"), "missing-record refusal reaches the parent verbatim");
+	assert.equal(h.budgets.size, 0, "no budget record was created by the refused call");
+});

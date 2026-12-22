@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { budgetReminder, countSegmentRounds, delegateBudgetHooks, type DelegateBudgetRecord } from "../src/extensions/delegate/budget.ts";
 import { DELEGATE_ROLE_SPECS, delegateBudgetPromptLine } from "../src/extensions/delegate/roles.ts";
+import { runningSubagents } from "../src/extensions/delegate/tool.ts";
 
 const user = (text: string) => ({ model: [{ role: "user", content: [{ type: "text", text }] }] });
 const toolRound = (...ids: string[]) => ({
@@ -18,6 +19,7 @@ const toolRound = (...ids: string[]) => ({
 const say = (text: string) => ({ model: [{ role: "assistant", stopReason: "stop", content: [{ type: "text", text }] }] });
 
 const record = (over: Partial<DelegateBudgetRecord> = {}): DelegateBudgetRecord => ({
+	parentId: "1",
 	agent: "researcher",
 	startedAt: 0,
 	deadline: 600_000,
@@ -89,6 +91,26 @@ test("hook: no record = no reminder; bands fire once each per budget chunk", asy
 		messages: { content: { text: string }[] }[];
 	};
 	assert.match(again.messages[1].content[0].text, /80% of your budget is used \(20\/25/, "new chunk announces its bands again");
+});
+
+test("degenerate budget records never divide by zero (deadline<=startedAt, maxTurns<=0 stay silent)", () => {
+	assert.equal(budgetReminder(record({ startedAt: 1000, deadline: 1000, maxTurns: 0 }), 10, 5000), undefined);
+	assert.equal(budgetReminder(record({ startedAt: 1000, deadline: 0, maxTurns: -3 }), 10, 5000), undefined);
+});
+
+test("runningSubagents surfaces a parked delegate_continue slot like a delegate slot", () => {
+	const docs = {
+		"pi.live": {
+			tools: [
+				{ name: "delegate_continue", status: "sleeping", taskId: 5, details: { conversationId: 9, agent: "oracle", task: "continue: X" } },
+				{ name: "read", status: "running", taskId: 6, details: { conversationId: 9 } },
+			],
+		},
+	};
+	const running = runningSubagents(docs);
+	assert.equal(running.length, 1);
+	assert.equal(running[0].taskId, 5);
+	assert.equal(running[0].task, "continue: X");
 });
 
 test("every role prompt carries its real budget numbers and the NEEDS-MORE protocol", () => {

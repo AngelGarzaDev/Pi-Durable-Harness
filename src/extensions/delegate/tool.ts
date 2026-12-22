@@ -10,7 +10,7 @@
 // and the answer would degrade to a closing-only/bare-DONE final message — see selectionForChild).
 // Its file/shell tools run in the
 // runner via the same RemoteExecutionEnv as the parent, so no new credentials.
-import { AgentDoc, configure, defineExtension, defineSignal, defineTask, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
+import { AgentDoc, LiveDoc, configure, defineExtension, defineSignal, defineTask, defineTool, SubmissionSettled } from "@earendil-works/pi-durable";
 import type { ConversationId, Cursor, TaskRecord, TaskRuntime, Tx } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
@@ -499,7 +499,7 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					return undefined;
 				}, context);
 				options.onChildCreated?.(String(childId), String(runtime.conversationId), input.agent);
-				options.onChildBudget?.(String(childId), { agent: input.agent, startedAt: input.deadline - timeoutMs, deadline: input.deadline, maxTurns: spec.maxTurns, continuations: 0 });
+				if (!options.budgetFor?.(String(childId))) options.onChildBudget?.(String(childId), { parentId: String(runtime.conversationId), agent: input.agent, startedAt: input.deadline - timeoutMs, deadline: input.deadline, maxTurns: spec.maxTurns, continuations: 0 });
 				const request = { type: "input", content: input.task, requestId: `delegate-bg:${input.runId}`, notify: { taskId: runtime.taskId, key: SETTLED_KEY } } as const;
 				await (await runtime.conversation(childId as never, context))!.submit(request, context);
 				await runtime.commit(() => ({ status: "sleeping" as const, signals: [SubmissionSettled.key(SETTLED_KEY), DelegateCancelledSignal.key(input.runId)], until: input.deadline, checkpoint: { phase: "wait" as const, childId, cancelled: false } }), context);
@@ -706,7 +706,8 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 			options.onChildCreated?.(String(childId), parentId, spec.role);
 			const startedAt = api.now();
 			const deadline = startedAt + timeoutMs;
-			options.onChildBudget?.(String(childId), { agent: spec.role, startedAt, deadline, maxTurns: spec.maxTurns, continuations: 0 });
+			// Replay guard: a rerun that finds the existing child must not reset its budget record.
+			if (!options.budgetFor?.(String(childId))) options.onChildBudget?.(String(childId), { parentId, agent: spec.role, startedAt, deadline, maxTurns: spec.maxTurns, continuations: 0 });
 			// UI visibility: the spawn-time details ride the live tool slot while the child runs (the server
 			// turns sleeping slots into the running-subagents strip) and become the result details when the
 			// result omits its own; the result paths above set explicit details anyway. Task text is capped:
@@ -809,29 +810,52 @@ export function createDelegateTools(options: DelegateToolOptions = {}) {
 					true,
 					{ agent: record.agent, status: "budget_capped", conversationId: childRef, continuation: true, continuations: record.continuations },
 				);
+			if (record.parentId !== String(api.conversationId))
+				return textResult(
+					`Child chat ${childRef} belongs to another chat (its budget record parent is ${record.parentId}). delegate_continue only continues this chat's own subagents.`,
+					true,
+					{ agent: record.agent, status: "wrong_parent", conversationId: childRef, continuation: true },
+				);
+			// Settled check: LiveDoc.run is present exactly while the child is busy. Continuing a running
+			// child would queue behind its current run while configure(maxTurns) truncates that run mid-flight.
+			const childRunning = await api.commit(async (tx) => {
+				const live = await tx.doc(LiveDoc, childId as never);
+				return live?.run !== undefined;
+			}, context);
+			if (childRunning)
+				return textResult(
+					`Child chat ${childRef} is still running. Wait for it to settle (delegate_wait for a background run, or its transcript), then continue it.`,
+					true,
+					{ agent: record.agent, status: "child_running", conversationId: childRef, continuation: true },
+				);
 			if (!limiter.tryAcquire(fgKey)) {
 				return textResult(delegateLimitText(maxNow(), limiter.size), true, { agent: record.agent, status: "limit", limit: maxNow(), running: limiter.size, conversationId: childRef, continuation: true });
 			}
 			const startedAt = api.now();
 			const deadline = startedAt + CONTINUE_TIMEOUT_MS;
-			options.onChildBudget?.(String(childRef), { ...record, startedAt, deadline, maxTurns: CONTINUE_MAX_TURNS, continuations: record.continuations + 1 });
 			try {
 				await api.commit(async (tx) => {
 					// Partial configure: maxTurns only — instructions/extensions stay byte-identical, so the child's prompt cache survives.
 					await configure(tx, childId as never, { maxTurns: CONTINUE_MAX_TURNS });
 				}, context);
+				await api.details({ conversationId: childId, agent: record.agent, task: capDetailTask(args.task) }, context);
+				const request = {
+					type: "input",
+					content: args.task,
+					requestId: `delegate-continue:${api.taskId}`,
+					notify: { taskId: api.taskId, key: SETTLED_KEY },
+				} as const;
+				await (await api.conversation(childId as never, context))!.submit(request, context);
+				// The continuation is spent only now (record write LAST): a throw above leaves the count
+				// untouched, and a replay re-runs configure (idempotent) + submit (deduped on this task id).
+				// Residual window: a crash between submit and this write replays into the settled check
+				// above (child now running) and gets a child_running refusal; its answer still lands in
+				// the child transcript and the chunk was not spent.
+				options.onChildBudget?.(String(childRef), { ...record, startedAt, deadline, maxTurns: CONTINUE_MAX_TURNS, continuations: record.continuations + 1 });
 			} catch (error) {
 				limiter.release(fgKey);
 				throw error;
 			}
-			await api.details({ conversationId: childId, agent: record.agent, task: capDetailTask(args.task) }, context);
-			const request = {
-				type: "input",
-				content: args.task,
-				requestId: `delegate-continue:${api.taskId}`,
-				notify: { taskId: api.taskId, key: SETTLED_KEY },
-			} as const;
-			await (await api.conversation(childId as never, context))!.submit(request, context);
 			const checkpoint: ParkCheckpoint = { childId, deadline, agent: record.agent };
 			return { kind: "sleep" as const, signals: [SubmissionSettled.key(SETTLED_KEY), DelegateCancelledSignal.key(foregroundCancelKey(api.taskId))], until: deadline, checkpoint };
 		},

@@ -10,6 +10,8 @@ type DelegatesFile = Record<string, { on?: boolean }>;
 
 /** Per-child budget record (DELEGATE-BUDGET): written at delegate spawn, reset per continuation chunk. */
 export interface DelegateBudgetRecord {
+	/** The parent chat that spawned this child: delegate_continue refuses records owned by another chat. */
+	parentId: string;
 	agent: string;
 	startedAt: number;
 	deadline: number;
@@ -20,8 +22,8 @@ export interface DelegateBudgetRecord {
 function asBudgetRecord(value: unknown): DelegateBudgetRecord | undefined {
 	if (!value || typeof value !== "object") return undefined;
 	const r = value as Partial<DelegateBudgetRecord>;
-	if (typeof r.agent !== "string" || !Number.isFinite(r.startedAt) || !Number.isFinite(r.deadline) || !Number.isFinite(r.maxTurns) || !Number.isFinite(r.continuations)) return undefined;
-	return { agent: r.agent, startedAt: r.startedAt, deadline: r.deadline, maxTurns: r.maxTurns, continuations: r.continuations };
+	if (typeof r.parentId !== "string" || typeof r.agent !== "string" || !Number.isFinite(r.startedAt) || !Number.isFinite(r.deadline) || !Number.isFinite(r.maxTurns) || !Number.isFinite(r.continuations)) return undefined;
+	return { parentId: r.parentId, agent: r.agent, startedAt: r.startedAt, deadline: r.deadline, maxTurns: r.maxTurns, continuations: r.continuations };
 }
 
 export class DelegateSettings {
