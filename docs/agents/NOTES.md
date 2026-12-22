@@ -576,3 +576,12 @@ Could not verify (reviewer): no tests run (lead targeted 71/71 + full 2259 basel
 
 ## 2026-12-20 agent_a — BC-P3 MERGED PR #572 (merge 133ff2cd39e915f3d9430e3476bceb4013146d4a, pinned impl 553053f163509d63dbd3bbeb92424b8ebac54f53; merge-update 0de610e3964dacb2ca4fa0084512c43d967ac1cd)
 Tier arbitration + harvest/stall accounting for billion-context nudge/status merged to main; CI test+compose-config success at 0de610e (run 51136294789). Claim BC-P3 released on agent/shared-claims commit 956d6be (github_push, ls-remote verified) — CLAIMS empty again. Closeout PR ticks PLAN BC-P3 [x], rewrites agent_a STATE entry CLOSED. Production 8787/8790 untouched; owner redeploys from main by hand (incl EGRESS_ALLOW_CIDRS for SearXNG).
+
+## agent_b 2026-12-22 — run-rail independent review APPROVE-WITH-NOTES
+
+- Independent reviewer (delegate, read-only, full diff vs c56234a) verdict APPROVE-WITH-NOTES, no blockers. Verified: `.run` rail and interim rail start at same x (`#transcript > *` full-width column app.css:377, box-sizing :31; borders :388/:445), specificity fine, collapsed run shows stub rail and expanded carries past steps, version mode reuses renderRun factory (CSS applies to cached nodes), focus shadow inside rail unclipped, phone 44px summary untouched, removing `.run-steps` border loses no consumer (only producer app.js:1045), PLAN claims accurate. Reviewer reran targeted batch 89/89.
+- Finding 1 (LOW, accepted): rail is aligned segments, not one continuous rule (gaps at .assistant margins, .entry-actions row, .run top margin) — pre-existing between interim blocks; aligned stubs fulfill the ask; a continuous rule would need structural DOM change beyond this diff.
+- Finding 2 (LOW, FIXED): steps pin was unanchored (`padding-left: .9rem; border-left: 0; }`); now pins the full `.run-steps { … }` rule string in tests/assistant-phases.test.ts.
+- Finding 3 (INFO, accepted): steps keep indentation relative to summary; absolute position shifts +.8rem from the new .run padding — harmless.
+- Finding 4 (INFO, process): reviewer was launched before the lead committed, so it reviewed the uncommitted tree; lead had committed b2141919598452ae9f97d6c030a3f1ba893f0c20 and full-suite baseline-verified clean (2274 tests / 2216 pass / 22 fail = container baseline, names match base-fails.txt) before PR #574 opened.
+- PR #574 (run summary + steps share interim rail) pending CI at amended head after this note + pin fix; merges deploy nothing, prod 8787/8790 untouched, owner redeploys from main by hand.
