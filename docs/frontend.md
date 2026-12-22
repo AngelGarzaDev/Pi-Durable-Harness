@@ -57,6 +57,9 @@ No view/helper imports `app.js` or `state.js` (no cycles — keep it that way).
    rule it overrides. Presence-only test pins cannot see this — it shipped
    twice: the mobile code-Copy reveal (PR #495 reviewer HIGH) and the
    reduced-motion rules, 4 of 6 of which lost to later bases until FO T1.
+   Working spinners are exempt from the reduced-motion stop since SPIN1
+   (2026-12-19, owner bug report — the spin is the progress signal; the
+   attention/focus pulses still stop), so no cascade pair pins them.
    Guard: curated `[override, base]` indexOf-order pairs in
    `tests/css-tokens.test.ts` ("cascade order: …"). Adding an override?
    Add its pair there (or in the owning UI test, phone-ui style).
