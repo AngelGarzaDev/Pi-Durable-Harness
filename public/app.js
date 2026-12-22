@@ -339,8 +339,10 @@ function items(entry) {
 			// Subagent visibility: a delegate result is labelled with its role and outcome, and carries
 			// its child chat id (msg.details, with the older "child chat N" text as fallback) so the row
 			// can offer Open subagent. Details-less results (e.g. unknown role) keep the generic row.
+			// The closed row's summary is empty (sum: ""): a subagent response collapses to one line by default
+			// and its answer stays in the expandable body.
 			const dinfo = msg.toolName === "delegate" ? delegateResultInfo(msg.details, msg.isError, text) : null;
-			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
+			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, sum: "", key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
 			else if (msg.toolName === "codemode" && codemodeCallLines(msg.details).length > 0) {
 				// Codemode visibility: the closed row summarises the script's nested calls and the
 				// expanded body appends them after the script output (details.calls, in call order).
@@ -348,7 +350,7 @@ function items(entry) {
 				const callsText = `codemode calls:\n${calls.join("\n")}`;
 				const body = text ? `${text}\n\n${callsText}` : callsText;
 				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
-			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, sum: (msg.toolName === "delegate" || msg.toolName === "delegate_wait") ? "" : undefined, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 		} else {
 			const blocks = Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }];
 			// Text in a message that also calls tools (or ends toolUse) is interim commentary while the
@@ -1059,7 +1061,8 @@ function renderRun(items) {
 		label.textContent = labelText;
 		stepHead.append(mark, label);
 		stepEl.appendChild(stepHead);
-		if (!step.ok && step.result) {
+		// Delegate/delegate_wait errors stay single-line too: no multi-line tail in the expanded steps (detail in the row body).
+		if (!step.ok && step.result && step.result.tool !== "delegate" && step.result.tool !== "delegate_wait") {
 			const tail = tailLines(step.result.text, 5);
 			if (tail) {
 				const tailEl = document.createElement("pre");

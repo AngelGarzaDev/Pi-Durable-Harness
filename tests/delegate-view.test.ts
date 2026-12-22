@@ -151,6 +151,17 @@ test("subagent visibility is wired end to end (statics)", () => {
 	// PR7-1 flip: PUBLIC_FILES is built from disk at startup; served-ness is pinned behaviourally in tests/static-files.test.ts (same-strength central coverage).
 });
 
+test("delegate and delegate_wait results collapse to a single line by default (statics)", () => {
+	const root = join(import.meta.dirname, "..");
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	const lines = app.split("\n");
+	const dinfoLine = lines.find((l) => l.includes("delegateResultLabel(dinfo)"));
+	assert.ok(dinfoLine?.includes('sum: ""'), "labelled delegate results carry an empty summary: one line by default, answer only in the expandable body");
+	const genericLine = lines.find((l) => l.includes("result ${msg.toolName"));
+	assert.ok(genericLine?.includes('msg.toolName === "delegate"') && genericLine.includes('msg.toolName === "delegate_wait"') && genericLine.includes('"" : undefined'), "details-less delegate and delegate_wait results (generic row) carry an empty summary too; other tools keep their text preview");
+	assert.ok(app.includes('step.result.tool !== "delegate"') && app.includes('step.result.tool !== "delegate_wait"'), "expanded-run error tails skip delegate and delegate_wait results: no multi-line subagent response outside the row body");
+});
+
 test("PR3-1: subagent Open/Cancel buttons use the shared btn parts (statics)", () => {
 	const root = join(import.meta.dirname, "..");
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
