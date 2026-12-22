@@ -27,6 +27,19 @@
   --sp-4: 16px;
   --r-pill: 999px; --r-round: 50%; --r-xs: 6px; --r-2xs: 4px; --r-xl: 18px;
   --accent-tint: rgba(122,162,247,.14); --accent-tint-soft: rgba(122,162,247,.05); --accent-tint-ring: rgba(122,162,247,.12);
+  /* kind tokens (WA-1): one colour + tint per transcript kind; --kind on a block picks its colour */
+  --k-you: #7aa2f7; --k-you-tint: rgba(122,162,247,.14);
+  --k-steer: #7aa2f7; --k-steer-tint: rgba(122,162,247,.14);
+  --k-spoken: #7aa2f7; --k-spoken-tint: rgba(122,162,247,.14);
+  --k-answer: #4fc38a; --k-answer-tint: rgba(79,195,138,.13);
+  --k-note: #9aa1b0; --k-note-tint: rgba(154,161,176,.12);
+  --k-thinking: #b39dfa; --k-thinking-tint: rgba(179,157,250,.13);
+  --k-work: #e7b04b; --k-work-tint: rgba(231,176,75,.13);
+  --k-subagent: #4fd1c5; --k-subagent-tint: rgba(79,209,197,.13);
+  --k-fold: #b39dfa; --k-fold-tint: rgba(179,157,250,.12);
+  --k-event: #9aa1b0; --k-event-tint: rgba(154,161,176,.10);
+  --k-error: #f07178; --k-error-tint: rgba(240,113,120,.13);
+  --k-attn: #f0a35e; --k-attn-tint: rgba(240,163,94,.14);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -387,6 +400,21 @@ body.focus-mode #main { --col: 64rem; }
 .assistant .role { display: none; }
 .entry > .assistant.interim { border-left: 2px solid var(--line); padding-left: .8rem; color: var(--text-dim); }
 .assistant.interim:first-of-type .role { display: block; margin-bottom: .15rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
+/* kind gutter (WA-1): icon in a 36px left gutter, content to its right; colour from --kind. */
+.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-event, .entry > .kind-error, .entry > .kind-fold { position: relative; padding-left: 2.6rem; }
+.entry > .assistant.kind-note { padding-left: 2.6rem; }
+.kind-icon { position: absolute; left: 0; top: .3rem; width: 36px; display: flex; justify-content: center; color: var(--kind, var(--muted)); pointer-events: none; }
+.kind-icon svg { width: 18px; height: 18px; }
+.kind-you { --kind: var(--k-you); } .kind-steer { --kind: var(--k-steer); } .kind-spoken { --kind: var(--k-spoken); }
+.kind-answer { --kind: var(--k-answer); } .kind-note { --kind: var(--k-note); } .kind-thinking { --kind: var(--k-thinking); }
+.kind-work { --kind: var(--k-work); } .kind-subagent { --kind: var(--k-subagent); } .kind-fold { --kind: var(--k-fold); }
+.kind-event { --kind: var(--k-event); } .kind-error { --kind: var(--k-error); } .kind-attn { --kind: var(--k-attn); }
+details.tool.kind-subagent { --tool: var(--k-subagent); }
+details.tool.kind-work { --tool: var(--k-work); }
+details.tool.kind-error { --tool: var(--k-error); }
+.tool-kind-badge { border: 1px solid var(--k-subagent); color: var(--k-subagent); border-radius: var(--r-pill); padding: 0 .45rem; }
+.pill.kind-fold, details.event-pill.kind-fold { border-style: dashed; border-color: var(--k-fold); color: var(--k-fold); }
+details.event-pill.kind-fold > summary { color: var(--k-fold); }
 .run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
 /* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
 .entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }

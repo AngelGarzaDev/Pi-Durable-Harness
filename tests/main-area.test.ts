@@ -67,7 +67,7 @@ test("notice, working line and questions sit between the transcript and the comp
 
 test("tool calls and results are one-line rows that open to the full text", () => {
 	assert.ok(app.includes("function renderToolRow("), "renderToolRow exists");
-	assert.ok(app.includes('row.className = `tool ${it.cls}`'), "rows keep the tool-call / tool-result / tool-error class");
+	assert.ok(app.includes('row.className = `tool ${it.cls} ${kindClass(it.kind)}`'), "rows keep the tool-call / tool-result / tool-error class");
 	assert.match(css, /details\.tool > summary \{/);
 });
 

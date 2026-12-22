@@ -15,6 +15,8 @@ import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./views/tool-view.js";
 import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
 import { pillFor } from "./views/event-view.js";
+import { kindClass, kindForAssistantPhase, kindForTool, kindForUser } from "./views/kind-view.js";
+import { kindIcon } from "./views/kind-icons.js";
 import { blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
@@ -326,14 +328,15 @@ function codemodeCallLines(details) {
 function items(entry) {
 	if (isReviewContinuation(entry) || isKeepGoingContinuation(entry) || isTurnLimitContinuation(entry)) return [];
 	const pill = pillFor(entry);
-	if (pill) return [{ cls: "pill", pill, text: pill.text }];
+	if (pill) return [{ cls: "pill", pill, text: pill.text, kind: pill.kind ?? "event" }];
 	const msgs = Array.isArray(entry.model) ? entry.model : [];
-	if (msgs.length === 0) return [{ cls: "other", label: "System event", text: "" }];
+	if (msgs.length === 0) return [{ cls: "other", label: "System event", text: "", kind: "event" }];
 	const result = [];
 	for (const [msgIndex, msg] of msgs.entries()) {
 		if (msg.role === "system") continue;
 		if (msg.role === "user") {
-			result.push({ cls: "user", label: "you", text: stripVoiceMarker(blockText(msg.content)) });
+			const rawUserText = blockText(msg.content);
+			result.push({ cls: "user", label: "you", text: stripVoiceMarker(rawUserText), kind: kindForUser(rawUserText) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
 			const text = blockText(msg.content);
@@ -343,28 +346,29 @@ function items(entry) {
 			// The closed row's summary is empty (sum: ""): a subagent response collapses to one line by default
 			// and its answer stays in the expandable body.
 			const dinfo = msg.toolName === "delegate" ? delegateResultInfo(msg.details, msg.isError, text) : null;
-			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, sum: "", key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
+			if (dinfo) result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: delegateResultLabel(dinfo), text, kind: "subagent", sum: "", key: `${entry.id}:${result.length}`, delegate: dinfo, tool: msg.toolName ?? "", ok: !msg.isError });
 			else if (msg.toolName === "codemode" && codemodeCallLines(msg.details).length > 0) {
 				// Codemode visibility: the closed row summarises the script's nested calls and the
 				// expanded body appends them after the script output (details.calls, in call order).
 				const calls = codemodeCallLines(msg.details);
 				const callsText = `codemode calls:\n${calls.join("\n")}`;
 				const body = text ? `${text}\n\n${callsText}` : callsText;
-				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
-			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, sum: (msg.toolName === "delegate" || msg.toolName === "delegate_wait") ? "" : undefined, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+				result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result codemode${err}`, text: body, kind: msg.isError ? "error" : "work", sum: calls.join(", "), key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
+			} else result.push({ cls: msg.isError ? "tool-error" : "tool-result", label: `result ${msg.toolName ?? ""}${err}`, text, kind: kindForTool({ tool: msg.toolName ?? "", isError: msg.isError }), sum: (msg.toolName === "delegate" || msg.toolName === "delegate_wait") ? "" : undefined, key: `${entry.id}:${result.length}`, tool: msg.toolName ?? "", ok: !msg.isError });
 		} else {
 			const blocks = Array.isArray(msg.content) ? msg.content : [{ type: "text", text: String(msg.content ?? "") }];
 			// Text in a message that also calls tools (or ends toolUse) is interim commentary while the
 			// turn is still revolving; text in a text-only message is the turn's final reply.
 			const hasToolCall = blocks.some((b) => b.type === "toolCall");
 			for (const b of blocks) {
-				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase: hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final" });
+				const phase = hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final";
+				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase, kind: kindForAssistantPhase(phase) });
 				else if (b.type === "toolCall") {
 					// Subagent visibility: a delegate call is labelled with its role and summarised by its
 					// task text, not the JSON arguments blob. The full arguments stay as the row body.
 					const cinfo = b.name === "delegate" ? delegateCallInfo(b.arguments) : null;
-					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
-					else result.push({ cls: "tool-call", label: `call ${b.name}`, text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
+					if (cinfo) result.push({ cls: "tool-call", label: delegateCallLabel(cinfo), kind: "subagent", text: JSON.stringify(b.arguments ?? {}), sum: cinfo.task, key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
+					else result.push({ cls: "tool-call", label: `call ${b.name}`, kind: "work", text: JSON.stringify(b.arguments ?? {}), key: `${entry.id}:${result.length}`, tool: b.name, args: b.arguments ?? {}, durationMs: msg.durationMs, msgKey: `${entry.id}:${msgIndex}` });
 				}
 			}
 		}
@@ -975,10 +979,10 @@ function maybeLoadEarlier() {
 // One tool call or result: a one-line row that opens to the full text.
 function renderToolRow(it) {
 	const row = document.createElement("details");
-	row.className = `tool ${it.cls}`;
+	row.className = `tool ${it.cls} ${kindClass(it.kind)}`;
 	const head = document.createElement("summary");
 	const kind = document.createElement("span");
-	kind.className = "tool-kind";
+	kind.className = "tool-kind" + (it.kind === "subagent" ? " tool-kind-badge" : "");
 	kind.textContent = it.label;
 	const sum = document.createElement("span");
 	sum.className = "tool-sum";
@@ -1149,7 +1153,7 @@ function render(entries, conversationId, versions) {
 				if (it.cls === "pill") {
 					if (it.pill.detail) {
 						const pill = document.createElement("details");
-						pill.className = `event-pill pill-${it.pill.tone}`;
+						pill.className = `event-pill pill-${it.pill.tone} ${kindClass(it.kind)}`;
 						const head = document.createElement("summary");
 						head.className = "pill-text";
 						head.textContent = it.pill.text;
@@ -1160,14 +1164,18 @@ function render(entries, conversationId, versions) {
 						box.appendChild(pill);
 					} else {
 						const pill = document.createElement("div");
-						pill.className = `pill pill-${it.pill.tone}`;
+						pill.className = `pill pill-${it.pill.tone} ${kindClass(it.kind)}`;
 						pill.textContent = it.pill.text;
 						box.appendChild(pill);
 					}
 					continue;
 				}
 				const div = document.createElement("div");
-				div.className = it.cls + (it.phase ? ` ${it.phase}` : "");
+				div.className = it.cls + (it.phase ? ` ${it.phase}` : "") + ` ${kindClass(it.kind)}`;
+				const kindSpan = document.createElement("span");
+				kindSpan.className = "kind-icon";
+				kindSpan.setAttribute("aria-hidden", "true");
+				kindSpan.innerHTML = kindIcon(it.kind);
 				if (it.cls === "assistant") {
 					const role = document.createElement("div");
 					role.className = "role";
@@ -1176,9 +1184,12 @@ function render(entries, conversationId, versions) {
 					body.className = "md";
 					body.innerHTML = renderMarkdown(it.text);
 					enhanceCode(body);
-					div.append(role, body);
+					div.append(kindSpan, role, body);
 					if (it.speak) copyButtons.push(copyButton(it.text));
-				} else div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+				} else {
+					div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+					div.appendChild(kindSpan);
+				}
 				box.appendChild(div);
 			}
 			if ((e.kind === "pi.user" || e.kind === "pi.assistant") && Array.isArray(e.model) && e.model.length) {

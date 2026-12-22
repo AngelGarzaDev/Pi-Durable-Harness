@@ -9,11 +9,11 @@ const css = readFileSync(join(root, "public/app.css"), "utf8");
 
 test("items() tags assistant text with interim/final phase", () => {
 	assert.ok(js.includes('const hasToolCall = blocks.some((b) => b.type === "toolCall");'));
-	assert.ok(js.includes('phase: hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final"'));
+	assert.ok(js.includes('const phase = hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final"'));
 });
 
 test("render() applies the phase class and the Working role label", () => {
-	assert.ok(js.includes('div.className = it.cls + (it.phase ? ` ${it.phase}` : "");'));
+	assert.ok(js.includes('div.className = it.cls + (it.phase ? ` ${it.phase}` : "") + ` ${kindClass(it.kind)}`;'));
 	assert.ok(js.includes('role.textContent = it.phase === "interim" ? "Working" : it.label;'));
 });
 
