@@ -189,7 +189,7 @@ User task 2026-12-22: in a revolving turn the user cannot tell apart an agent's 
 - Build: `public/app.js` `items()` (compute `hasToolCall` per message, add `phase` to the assistant text item) and `render()` (append phase class, "Working" role text for interim); `public/app.css` three rules after `.assistant .role { display: none; }` (base rule stays, so final replies keep today's look); new `tests/assistant-phases.test.ts` source pins in the messages-ui style.
 - Acceptance: targeted tests green (assistant-phases, messages-ui, main-area, incremental-render, css-tokens, css-parts, phone-ui, a11y-ui, run-view); full suite vs 22-fail container baseline; independent reviewer on the diff before merge.
 
-## Run summary and steps share the interim left rail [~] agent_b agent/b-run-rail
+## Run summary and steps share the interim left rail [x] MERGED PR #574 (merge 3ed511695bf0596f2f0feb7cd0a7e9487c9816ce, pinned head d8fc345c1e1756cbdde09bb0d2d7990af7c43ce2)
 
 User task 2026-12-22: with the interim/final distinction landed (PR #570), the user asked the left hand rail to include the worked-steps line and the fold line: the "Worked for … steps" run summary and its expanded steps sat outside the interim text's rail, and the expanded steps carried a second, separate fold line, so mid-turn text and the tool work around it read as unrelated blocks. Fix is CSS-only: `.run` gets the same 2px left rail and .8rem indent as interim text, and `.run-steps` drops its own 1px fold border so the expanded steps hang from the one rail instead of a second line.
 
