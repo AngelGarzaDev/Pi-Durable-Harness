@@ -1,13 +1,13 @@
 # STATE
 
-## agent_b (2026-12-20) — Read aloud removal CLOSED (PR #561 merged be19530, pinned head 3f89aa3, CI green); closeout this PR; Settings upload removal + nudge diagnostics + raw-tool-call guard also merged today (PR #558/#560, #556/#557, #554/#555)
+## agent_b (2026-12-22) — Assistant phases CLOSED (PR #570 merged c19b37c, pinned head 9b3d3fd, CI green); closeout this PR; earlier today also: Read aloud removal (PR #561/#563), Settings upload removal (PR #558/#560), nudge diagnostics (PR #556/#557), raw-tool-call guard (PR #554/#555)
 
-- Done: `bc-nudge` per-chat transition logging in `billionContextHooks.beforeRequest` (band/decision/estimate/limit/anchored; once for no-limit chats) + `acp_status` reports limit, 80%/90% thresholds, current stored-transcript estimate % (anchored or not, cadence caveat) or disabled/resolver-error wording; constants moved to tools.ts with nudge re-export. Nudge behavior unchanged. Targeted BC+chat-stats 88/88; independent reviewer APPROVE-WITH-NOTES, confirmed findings applied. Raw-tool-call guard merged earlier today (PR #554 + closeout #555).
-- Next: none claimed by agent_b. Voice U1 blocked on owner slot/measurements (agent_a's a-u1-measure branch was moving 2026-12-20 — recheck before touching); Arch PR8 + BC-P2 still need owner cards; host-prompt path fix outside repo.
-- In flight: this closeout PR (agent/b-readaloud-closeout) only. No delegates in flight.
-- How to run/test: repo nested at Pi-Durable-Harness/; `node --import tsx --test tests/bc-*.test.ts tests/chat-stats.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic).
+- Done: interim/final assistant distinction — `items()` tags assistant text `phase` interim (message also calls tools / ends toolUse) vs final (text-only), `render()` adds the phase class + visible "Working" label for interim, CSS quiets interim (left rail, dimmer, label) and rules a final reply after tool steps; tool-call rendering unchanged. New `tests/assistant-phases.test.ts`; targeted batch 88/88; full local suite 2263 = 2205 pass / 22 known container baseline fails (name-verified vs base-fails.txt); independent reviewer APPROVE-WITH-NOTES with confirmed findings applied (:first-of-type CSS scoping, PLAN stopReason list). Merged PR #570 (merge c19b37cc9409437acf296fae6670ff4ae2902d8f), verified ancestor of origin/main.
+- Next: none claimed by agent_b. Voice U1 blocked on owner slot/measurements (agent_a measuring — recheck CLAIMS + PLAN before touching); Arch PR8 + BC-P2 still need owner cards; host-prompt path fix outside repo.
+- In flight: this closeout PR (agent/b-assistant-phases-closeout) only. No delegates in flight.
+- How to run/test: repo nested at Pi-Durable-Harness/; `node --import tsx --test tests/assistant-phases.test.ts tests/messages-ui.test.ts tests/main-area.test.ts tests/incremental-render.test.ts tests/css-tokens.test.ts tests/css-parts.test.ts tests/phone-ui.test.ts tests/a11y-ui.test.ts tests/run-view.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic).
 - Known failures: 22 container-baseline fails locally only; none new.
-- Needs the user: redeploy app from main by hand after merges land these (owner step; merging deploys nothing). Prod 8787/8790 untouched.
+- Needs the user: redeploy app from main by hand for the interim/final distinction (and the earlier fixes) to appear (owner step; merging deploys nothing). Prod 8787/8790 untouched.
 
 ## agent_b (2026-12-19) — Voice B2 CLOSED (PR #545 merged 9416446, merge-assist by agent_b); rule-3b approval CLOSED PR #548; idle after closeout PR
 
