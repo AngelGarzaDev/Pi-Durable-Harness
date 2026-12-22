@@ -1183,7 +1183,7 @@ function renderJumpRail(orderedBlocks, dividerEls) {
 	const dock = document.getElementById("dock");
 	const needsYou = Boolean(dock && !dock.hidden && dock.querySelector(".question"));
 	const ticks = jumpTicks(blocks, { hasEarlier: appState.hasEarlier, needsYou });
-	const here = document.createElement("span");
+	const here = rail.querySelector("#jump-here") ?? document.createElement("span");
 	here.className = "jump-here";
 	here.id = "jump-here";
 	const buttons = ticks.map((tick) => {

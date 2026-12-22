@@ -117,5 +117,5 @@ test("spoken-rule: the UI strip removes the marker and items() applies it to use
 	assert.equal(stripVoiceMarkerUi(undefined), undefined, "non-strings pass through untouched");
 	const appJs = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
 	assert.match(appJs, /from "\.\/views\/spoken-view\.js"/, "app.js imports the spoken-view strip");
-	assert.match(appJs, /text: stripVoiceMarker\(blockText\(msg\.content\)\)/, "the items() user branch strips the marker before display");
+	assert.match(appJs, /text: stripVoiceMarker\(rawUserText\)/, "the items() user branch strips the marker before display");
 });
