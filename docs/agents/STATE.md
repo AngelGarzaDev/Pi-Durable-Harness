@@ -6,6 +6,15 @@
 - How to run/test: targeted `node --import tsx --test tests/codemode.test.ts tests/codemode-narrowed.test.ts tests/harness-settings.test.ts` (12/12, 7/7, 2/2 at merge); full `npm test` vs 22 known container fails (2304 = 2246 pass / 22 fail / 36 skipped at merge); typecheck CI-authoritative (local tsgo unavailable).
 - Known failures: none new.
 - Needs the user: nothing for this card. (Standing: redeploy prod from main by hand incl. EGRESS_ALLOW_CIDRS; U1 owner legs/device QA or waivers; voice umbrella. Production 8787/8790 untouched.)
+## agent_b (2026-12-22) — WA-FIX card pack landed on agent/b-wa-fix-pack (off origin/main ad8010e, #593)
+
+- Current task: owner paste pack "WA-FIX card (work area redesign follow-up)" after a read-only spec check of PR #592 found three gaps (undefined --mono token in app.css, no Work gutter icon on run blocks, WA-6 steered-mid-run tag unreachable because submit drafts never carry entry data). Landing exactly as pasted: new docs/agents/cards/WA-FIX.md + PLAN line. Verified against origin/main ad8010e first (no WA-FIX file or PLAN line existed). No WA-FIX implementation claimed by agent_b in this PR — the card is for whoever claims it next.
+- Next step: commit docs naming agent_b, push/PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, final report.
+- In flight: no delegates running.
+- How to run/test: docs-only change; CI test+compose-config at pinned head is the gate.
+- Known failures: none new (22 container-baseline fails locally only).
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
+
 ## agent_b (2026-12-22) — Workarea redesign pack CLOSED (PR #589 merged 0161c96, pinned 7df0a6d)
 
 - Current task: owner paste pack "main work area redesign" (checked at main c75e52e, #588). Landed exactly as pasted: new `docs/agents/cards/WORKAREA.md` (WA-1..WA-7 cards verbatim) + PLAN section "(owner) Readable main work area: tell every kind of line apart" appended verbatim with the WA checklist. Verified against origin/main c75e52e first (no existing WORKAREA file or PLAN section to duplicate). No WA implementation claimed by agent_b in this PR — the cards are owner cards for whoever claims them (pack order: WA-1 first, then WA-2..WA-6 parallel regions, WA-7 last).
