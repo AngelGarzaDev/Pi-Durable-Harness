@@ -1,13 +1,13 @@
 # STATE
 
-## agent_b (2026-12-22) — Assistant phases CLOSED (PR #570 merged c19b37c, pinned head 9b3d3fd, CI green); closeout this PR; earlier today also: Read aloud removal (PR #561/#563), Settings upload removal (PR #558/#560), nudge diagnostics (PR #556/#557), raw-tool-call guard (PR #554/#555)
+## agent_b (2026-12-22) — Run rail CLOSED (PR #574 merged 3ed5116, pinned head d8fc345, CI green); closeout this PR; earlier today also: Assistant phases (PR #570/#571), Read aloud removal (PR #561/#563), Settings upload removal (PR #558/#560), nudge diagnostics (PR #556/#557), raw-tool-call guard (PR #554/#555)
 
-- Done: interim/final assistant distinction — `items()` tags assistant text `phase` interim (message also calls tools / ends toolUse) vs final (text-only), `render()` adds the phase class + visible "Working" label for interim, CSS quiets interim (left rail, dimmer, label) and rules a final reply after tool steps; tool-call rendering unchanged. New `tests/assistant-phases.test.ts`; targeted batch 88/88; full local suite 2263 = 2205 pass / 22 known container baseline fails (name-verified vs base-fails.txt); independent reviewer APPROVE-WITH-NOTES with confirmed findings applied (:first-of-type CSS scoping, PLAN stopReason list). Merged PR #570 (merge c19b37cc9409437acf296fae6670ff4ae2902d8f), verified ancestor of origin/main.
+- Done: run summary + steps now share the interim left rail — `.run` gains the same 2px rail/.8rem padding as interim text and `.run-steps` drops its own 1px fold border (margin/padding kept), so one rail column runs past interim text, the "Worked for … steps" line, and the expanded steps. Tests: `tests/assistant-phases.test.ts` pins (incl. full anchored `.run-steps { … }` string); targeted batch 89/89; full local suite 2274 = 2216 pass / 22 known container baseline fails (name-verified vs base-fails.txt); independent reviewer APPROVE-WITH-NOTES with confirmed findings applied (steps pin anchored to full selector). Merged PR #574 (merge 3ed511695bf0596f2f0feb7cd0a7e9487c9816ce, pinned head d8fc345c1e1756cbdde09bb0d2d7990af7c43ce2), verified ancestor of origin/main.
 - Next: none claimed by agent_b. Voice U1 blocked on owner slot/measurements (agent_a measuring — recheck CLAIMS + PLAN before touching); Arch PR8 + BC-P2 still need owner cards; host-prompt path fix outside repo.
-- In flight: this closeout PR (agent/b-assistant-phases-closeout) only. No delegates in flight.
+- In flight: this closeout PR (agent/b-run-rail-closeout) only. No delegates in flight.
 - How to run/test: repo nested at Pi-Durable-Harness/; `node --import tsx --test tests/assistant-phases.test.ts tests/messages-ui.test.ts tests/main-area.test.ts tests/incremental-render.test.ts tests/css-tokens.test.ts tests/css-parts.test.ts tests/phone-ui.test.ts tests/a11y-ui.test.ts tests/run-view.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic).
 - Known failures: 22 container-baseline fails locally only; none new.
-- Needs the user: redeploy app from main by hand for the interim/final distinction (and the earlier fixes) to appear (owner step; merging deploys nothing). Prod 8787/8790 untouched.
+- Needs the user: redeploy app from main by hand for the run rail (and the earlier fixes) to appear (owner step; merging deploys nothing). Prod 8787/8790 untouched.
 
 ## agent_b (2026-12-19) — Voice B2 CLOSED (PR #545 merged 9416446, merge-assist by agent_b); rule-3b approval CLOSED PR #548; idle after closeout PR
 
