@@ -8,6 +8,14 @@
 - How to run/test: targeted `node --import tsx --test tests/codemode.test.ts tests/codemode-narrowed.test.ts tests/harness-settings.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo unavailable).
 - Known failures: none new.
 - Needs the user: nothing new. (Standing: owner redeploys from main by hand; prod 8787/8790 untouched.)
+## agent_b (2026-12-22) — Workarea redesign pack IN FLIGHT on agent/b-workarea-pack (off origin/main c75e52e)
+
+- Current task: owner paste pack "main work area redesign" (checked at main c75e52e, #588). Landed exactly as pasted: new `docs/agents/cards/WORKAREA.md` (WA-1..WA-7 cards verbatim) + PLAN section "(owner) Readable main work area: tell every kind of line apart" appended verbatim with the WA checklist. Verified against origin/main c75e52e first (no existing WORKAREA file or PLAN section to duplicate). No WA implementation claimed by agent_b in this PR — the cards are owner cards for whoever claims them (pack order: WA-1 first, then WA-2..WA-6 parallel regions, WA-7 last).
+- Next step: commit docs naming agent_b, push/PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, final report.
+- In flight: no delegates running.
+- How to run/test: docs-only change; CI test+compose-config at pinned head is the gate.
+- Known failures: none new (22 container-baseline fails locally only).
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
 
 ## agent_b (2026-12-22) — Provider-request logging CLOSED (PR #584 merged ac6409f, pinned head d725c9c, CI green); tool_choice card item (3) remains open
 
