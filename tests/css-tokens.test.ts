@@ -101,10 +101,11 @@ test("no token is defined as a reference to itself", () => {
 test("--mono is defined in :root and every var(--x) without a fallback resolves (WA-FIX gap 1)", () => {
 	assert.match(rootBlock, /--mono:\s*'JetBrains Mono', ui-monospace, "SF Mono", Menlo, Consolas, monospace;/, "--mono token is the JetBrains Mono stack");
 	assert.doesNotMatch(css, /var\(--font-mono/, "no var(--font-mono) uses remain; the fold band uses var(--mono)");
-	const defs = new Set([...css.matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((m) => m[1]));
+	const uncommented = css.replace(/\/\*[\s\S]*?\*\//g, "");
+	const defs = new Set([...uncommented.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
 	const unresolved: string[] = [];
-	for (const m of css.matchAll(/var\(\s*(--[a-zA-Z0-9-]+)\s*(,[^)]*)?\)/g)) {
-		if (m[2] === undefined && !defs.has(m[1])) unresolved.push(m[1]);
+	for (const m of uncommented.matchAll(/var\(\s*(--[\w-]+)\s*(,|\))/g)) {
+		if (m[2] === ")" && !defs.has(m[1])) unresolved.push(m[1]);
 	}
 	assert.deepEqual(unresolved, [], "every var(--x) without a fallback is defined in app.css");
 });
