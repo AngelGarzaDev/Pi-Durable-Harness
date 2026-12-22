@@ -207,7 +207,7 @@ User task 2026-12-22: with the interim/final distinction landed (PR #570), the u
 - Build: `public/app.css` — `.run` gains `border-left: 2px solid var(--line); padding-left: .8rem;`, `.run-steps` `border-left: 1px solid var(--line)` becomes `border-left: 0` (margin/padding unchanged, so step indentation survives); extend `tests/assistant-phases.test.ts` pins.
 - Acceptance: targeted tests green (assistant-phases, messages-ui, main-area, incremental-render, css-tokens, css-parts, phone-ui, a11y-ui, run-view); full suite vs 22-fail container baseline; independent reviewer on the diff before merge.
 
-## Settings window makes the cursor laggy (full-viewport backdrop blur) [~] agent_a agent/a-settings-lag
+## Settings window makes the cursor laggy (full-viewport backdrop blur) [x] agent_a agent/a-settings-lag — MERGED PR #583 (merge ff80f5ef25403ad161aef905d773f1464727aa27, pinned head 5a3290c371b6174dbad982bd1c5b58bc7ae2109f)
 
 User bug 2026-12-22: "Mouse/cursor becomes laggy when Settings window is opened." Cause found in code: `public/app.css:120` put `backdrop-filter: blur(3px)` on `#globaldlg::backdrop`, and `#globaldlg` is a full-viewport opaque dialog (100vw × 100dvh), so the backdrop is covered yet the browser still runs a full-screen blur filter pass behind it on every frame/mouse move — the cursor lag. It is the only `backdrop-filter` in `public/` (generic `dialog::backdrop` at app.css:190 has none).
 
@@ -215,6 +215,8 @@ User bug 2026-12-22: "Mouse/cursor becomes laggy when Settings window is opened.
 - Needs: nothing — cause confirmed statically (sole backdrop-filter; full-viewport dialog; no Settings-specific interval re-render: openSettings sends one api-key.list, the app.js:3003 interval is the unlock countdown).
 - Build: `public/app.css` — drop `backdrop-filter: blur(3px)` from `#globaldlg::backdrop` (scrim unchanged); `tests/settings-dialog-hidden.test.ts` — pin that app.css carries no `backdrop-filter` at all.
 - Acceptance: targeted suites green (`settings-dialog-hidden`, `css-tokens`, `chats-settings`, `confirm-view`, `phone-ui`); full suite vs 22-fail container baseline; independent reviewer on the diff before merge; CI at pinned head green.
+
+Verified on main: PR #583 merged (merge `ff80f5ef25403ad161aef905d773f1464727aa27`, pinned head `5a3290c371b6174dbad982bd1c5b58bc7ae2109f` — impl `4a4a35b` + reviewer-record `5a3290c`); targeted 47/47; reviewer APPROVE-WITH-NOTES; CI test+compose-config success at pinned head.
 
 ## (found while working) Mid-task tool-restricted turn looks like a stop — log the restriction, surface it, preserve continuation [ ]
 
