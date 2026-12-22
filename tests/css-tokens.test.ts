@@ -79,9 +79,7 @@ test("cascade order: media/override rules follow their equal-specificity bases (
 	// Each pair is [overrideAnchor, baseAnchor] with distinct unique substrings; the override must come later.
 	// (.ws-grid vs last 760px block is pinned above; not duplicated here.)
 	const pairs: [string, string][] = [
-		["#working .spinner, .chat-working-dot", "#working .spinner { flex:"],
-		[".chat-working-dot, .folder-working-spinner { animation: none; }", ".chat-working-dot { flex:"],
-		[".folder-working-spinner { animation: none; }", ".folder-working-spinner { flex:"],
+		// Working spinners have no reduced-motion override since SPIN1 (2026-12-19, owner bug): their spin is pinned in working-view.test.ts; the stops below still follow their bases.
 		[".chat-attention-dot, .folder-attention-dot { animation: none; }", ".chat-attention-dot { flex:"],
 		[".folder-attention-dot { animation: none; }", ".folder-attention-dot { flex:"],
 		["@media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }", ".focus-dot { flex:"],

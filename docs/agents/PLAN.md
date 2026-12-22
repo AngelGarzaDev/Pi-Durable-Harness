@@ -4,6 +4,10 @@ Finished Nov-Dec 2026 sections and done cards are archived read-only in docs/age
 
 
 
+## Working spinner under reduced motion (owner bug 2026-12-19) [~] agent_c agent/c-working-spinner
+
+**Card SPIN1 — working spinners keep spinning under reduced motion.** [~] agent_c agent/c-working-spinner — Depends: nothing (owner bug report in chat 2026-12-19: "The working icon/indicator no longer spins"). Needs: decision on the Dec 18 FO T1 reduced-motion cascade fix (b9672c4), which made the `animation: none` overrides win over the working-spinner bases for `prefers-reduced-motion: reduce` browsers. Build: `public/app.css` reduced-motion block (remove the working-spinner selectors from the stop; keep the remaining overrides after their bases; update the block comment), `tests/working-view.test.ts` + `tests/css-tokens.test.ts` pins flipped same-strength, `docs/frontend.md` law note. Owns: those files + this PLAN item + `docs/agents/STATE.md` (own entry) + append-only `docs/agents/NOTES.md`. Acceptance: targeted tests pass (`working-view`, `css-tokens`, `working-detail-ui`); no reduced-motion rule disables a working spinner; attention/focus stops still follow their bases; PR gate per WORKFLOW rule 5 (CI authoritative in container).
+
 ## Workflow cleanup: smaller agent files, visible claims (owner 2026-12-18) [x] agent_a agent/a-workflow-cleanup — MERGED PR #510 (merge 21e0db485866f35b2acb534db5b84e592c3aeb87, pinned head b19a44135c2dacf10e916357188730655f2f5972)
 
 - [x] WF-1 standing rules first — Depends: nothing — cards/WF.md

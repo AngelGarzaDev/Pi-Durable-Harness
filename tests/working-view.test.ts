@@ -168,8 +168,22 @@ test("the folder header shows ONE aggregated indicator right of the folder name 
 	assert.match(css, /@keyframes pdw-pulse/, "pulse keyframes exist");
 	assert.doesNotMatch(css, /\.folder-working-dot/, "old folder dot CSS removed");
 	assert.match(css, /\.folder-working-spinner \{[^}]*animation: pdw-spin/, "folder spinner spins");
+	assert.match(css, /#working \.spinner \{[^}]*animation: pdw-spin/, "composer working spinner spins");
+	assert.match(css, /\.chat-working-dot \{[^}]*animation: pdw-spin/, "sidebar working dot spins");
 	assert.match(css, /\.folder-attention-dot \{[^}]*animation: pdw-pulse/, "folder attention dot blinks (pulse)");
-	assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.folder-working-spinner \{ animation: none; \}/, "reduced motion stops the spin");
+	const reducedBlocks = [...css.matchAll(/@media \(prefers-reduced-motion: reduce\) \{/g)].map((m) => {
+		let i = css.indexOf("{", m.index ?? 0);
+		let depth = 0;
+		const start = i;
+		for (; i < css.length; i++) {
+			if (css[i] === "{") depth++;
+			else if (css[i] === "}") { depth--; if (depth === 0) break; }
+		}
+		return css.slice(start + 1, i);
+	});
+	assert.ok(reducedBlocks.length >= 2, "reduced-motion blocks exist for the attention/focus stops (SPIN1 scan)");
+	assert.doesNotMatch(reducedBlocks.join("\n"), /(\.spinner|chat-working-dot|folder-working-spinner)/, "working spinners keep spinning under reduced motion (SPIN1, owner bug 2026-12-19); only the attention/focus pulses stop");
+	assert.doesNotMatch(reducedBlocks.join("\n"), /\*\s*\{[^}]*animation:\s*none/, "no universal reduced-motion stop either (SPIN1)");
 	assert.match(css, /\.chat-attention-dot, \.folder-attention-dot \{ animation: none; \}/, "reduced motion stops the folder blink");
 });
 
