@@ -15,7 +15,7 @@ import type { Message } from "@earendil-works/pi-ai";
 import { estimateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import { assignEntryRefs, validRefRange } from "./refs.js";
 import { FOLD_KIND } from "./folds.js";
-import { activeFolds as transcriptActiveFolds, statusOf, EMERGENCY_AT, GENTLE_AT, type ProtectionResolver } from "./tools.js";
+import { activeFolds as transcriptActiveFolds, statusOf, approxEntryTokens, approxTokensOf, EMERGENCY_AT, GENTLE_AT, type ProtectionResolver } from "./tools.js";
 
 export { EMERGENCY_AT, GENTLE_AT }; // owned by tools.ts (acp_status reports them); re-exported for existing importers
 import { formatRulesForPrompt, rulesState } from "./rules.js";
@@ -60,7 +60,7 @@ export function anchoredEstimate(messages: readonly Message[]): { tokens: number
 		const est = estimateContextTokens(messages);
 		return { tokens: est.tokens, anchored: est.lastUsageIndex !== null };
 	} catch {
-		return { tokens: Math.ceil(JSON.stringify(messages).length / 4), anchored: false };
+		return { tokens: approxTokensOf(messages), anchored: false };
 	}
 }
 
@@ -71,7 +71,7 @@ export function estimateTokens(messages: readonly Message[]): number {
 export function nudgeText(
 	estimate: number,
 	limit: number,
-	opts: { anchored?: boolean; sinceFoldEntries?: number; suggestion?: string } = {},
+	opts: { anchored?: boolean; sinceFoldTokens?: number; growthFloorTokens?: number; lastFoldAdequate?: boolean; suggestion?: string } = {},
 ): string | undefined {
 	const ratio = estimate / limit;
 	const suggestion = opts.suggestion ? ` Suggested next fold: ${opts.suggestion}.` : "";
@@ -86,7 +86,7 @@ export function nudgeText(
 	if (ratio >= GENTLE_AT) {
 		// P1a cadence: a fold just landed — do not nag again until more conversation accrues.
 		// (The emergency voice above is never suppressed by cadence.)
-		if (opts.sinceFoldEntries !== undefined && opts.sinceFoldEntries < 5) return undefined;
+		if (opts.sinceFoldTokens !== undefined && opts.sinceFoldTokens < (opts.growthFloorTokens ?? 2000) && opts.lastFoldAdequate !== false) return undefined;
 		return `The context is filling up (about ${estimate} of ${limit} tokens). Consider compressing older, finished ranges with the compress tool.${suggestion}`;
 	}
 	return undefined;
@@ -413,18 +413,24 @@ export function billionContextHooks(contextLimit: (conversationId: number) => nu
 				const limit = contextLimit(chatId);
 				if (limit === undefined || !(limit > 0)) logNudgeDecision(chatId, "no-limit", "disabled", undefined, undefined, undefined);
 				if (limit !== undefined && limit > 0) {
+					const estPre = anchoredEstimate(prepared);
 					prepared = emergencyTruncate(prepared, entries, limit);
-					// Pressure is measured on the prepared (tagged/elided/valved) view actually being sent —
-					// a pre-elision estimate would keep crying emergency after CCR relief already landed.
-					const est = anchoredEstimate(prepared);
-					let sinceFoldEntries: number | undefined;
+					// BC-P3: band judged pre-valve (post-CCR-elision) so view-only relief cannot mask stored health;
+					// the valve below still guarantees the sent view fits the provider limit.
+					const est = estPre; // BC-P3: band judged pre-valve so view-only relief cannot mask stored health
+					let sinceFoldTokens: number | undefined;
 					for (const e of entries) {
-						if (e.kind === FOLD_KIND) sinceFoldEntries = 0;
-						else if (sinceFoldEntries !== undefined && e.model?.length && e.kind !== "pi.system") sinceFoldEntries++;
+						if (e.kind === FOLD_KIND) sinceFoldTokens = 0;
+						else if (sinceFoldTokens !== undefined && e.model?.length && e.kind !== "pi.system") sinceFoldTokens += approxEntryTokens(e);
 					}
-					const sug = est.tokens / limit >= GENTLE_AT ? statusOf(entries, resolveProtection?.(Number(api.conversationId))).suggestedFold : undefined;
-					const suggestion = sug ? `${sug.startRef}–${sug.endRef} (${sug.entries} entries, ~${sug.approxTokens} tokens)` : undefined;
-					const text = nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldEntries, suggestion });
+					const ratioPre = est.tokens / limit;
+					const st = ratioPre >= GENTLE_AT ? statusOf(entries, resolveProtection?.(Number(api.conversationId))) : undefined;
+					// BC-P3: arbitration in statusOf already routes to consolidation when summary mass
+					// dominates or T1 harvest stalls (upstream #8153 escalation intent, reviewer-corrected:
+					// an unconditional 85-90% override flip-flopped pending-dominant chats).
+					const sug = st?.suggestedFold;
+					const suggestion = sug ? (sug.kind === "consolidate" ? `consolidate ${sug.foldCount} folds ${sug.startRef}–${sug.endRef} (~${sug.approxTokens} summary tokens)` : `${sug.startRef}–${sug.endRef} (${sug.entries} entries, ~${sug.approxTokens} tokens)`) : undefined;
+					const text = nudgeText(est.tokens, limit, { anchored: est.anchored, sinceFoldTokens, growthFloorTokens: Math.max(2000, Math.round(limit * 0.02)), lastFoldAdequate: st ? !st.stall : undefined, suggestion });
 					{
 						const ratio = est.tokens / limit;
 						const band = ratio >= EMERGENCY_AT ? "emergency" : ratio >= GENTLE_AT ? "gentle" : "below";

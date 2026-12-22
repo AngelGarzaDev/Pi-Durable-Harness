@@ -127,7 +127,7 @@ test("acp_status reports the compress-nudge limit, thresholds and current estima
 	assert.ok(statusSeen!.includes("gentle at 80% (80000 tokens)"), "gentle threshold reported in % and tokens");
 	assert.ok(statusSeen!.includes("emergency at 90% (90000 tokens)"), "emergency threshold reported in % and tokens");
 	assert.ok(statusSeen!.includes("stored-transcript estimate ~"), "current estimate reported (honestly scoped to the stored transcript)");
-	assert.ok(statusSeen!.includes("gentle pauses for a few entries right after a fold"), "cadence suppression disclosed");
+	assert.ok(statusSeen!.includes("gentle pauses briefly after an adequate fold"), "cadence suppression disclosed (BC-P3 token-growth wording)");
 	assert.ok(statusSeen!.includes("of limit"), "estimate shown as a fraction of the limit");
 
 	const h2 = await setup();

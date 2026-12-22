@@ -17,6 +17,10 @@ export type FoldData = {
 	tier?: number;
 	/** P1d: entry ids of the earlier folds this fold supersedes (fully contained folds whose summaries it distills). */
 	supersedes?: string[];
+	/** BC-P3 harvest accounting: effective unfolded pending offered when this fold was made (upstream #5698 stall detection). Absent on pre-BC-P3 folds. */
+	offeredPending?: number;
+	/** BC-P3: approx tokens of the source entries this fold harvested. Absent on pre-BC-P3 folds. */
+	sourceTokens?: number;
 };
 
 export type FoldPlan = { ok: true; draft: EntryDraft; refs: string[]; snappedEnd?: string } | { ok: false; error: string };

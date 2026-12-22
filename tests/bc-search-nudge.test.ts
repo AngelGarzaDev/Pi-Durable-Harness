@@ -130,10 +130,14 @@ test("P1a nudge: phantom pressure (no usage anchor) never uses the emergency voi
 	assert.ok(t?.includes("Compress older ranges now"), t);
 });
 
-test("P1a nudge: gentle cadence suppresses right after a fold; emergency still fires", () => {
-	assert.equal(nudgeText(850, 1000, { anchored: true, sinceFoldEntries: 2 }), undefined);
-	assert.ok(nudgeText(850, 1000, { anchored: true, sinceFoldEntries: 9 })?.includes("filling up"));
-	assert.ok(nudgeText(950, 1000, { anchored: true, sinceFoldEntries: 0 })?.includes("nearly full"));
+test("BC-P3 nudge: gentle cadence is token-growth based and requires an adequate fold; emergency still fires", () => {
+	// Replaces the P1a sinceFoldEntries<5 pins: entry-count cadence let microfolds reset gentle
+	// pressure forever (the 429-microfold treadmill). Suppression now needs BOTH token growth
+	// under the floor AND a non-stalled last fold.
+	assert.equal(nudgeText(850, 1000, { anchored: true, sinceFoldTokens: 100, growthFloorTokens: 2000 }), undefined);
+	assert.ok(nudgeText(850, 1000, { anchored: true, sinceFoldTokens: 3000, growthFloorTokens: 2000 })?.includes("filling up"));
+	assert.ok(nudgeText(850, 1000, { anchored: true, sinceFoldTokens: 100, growthFloorTokens: 2000, lastFoldAdequate: false })?.includes("filling up"), "a stalled (inadequate) fold does not buy cadence silence");
+	assert.ok(nudgeText(950, 1000, { anchored: true, sinceFoldTokens: 0 })?.includes("nearly full"));
 });
 
 test("P0b nudge: anchored emergency is percent-free/count-free and carries the suggestion", () => {
