@@ -3502,8 +3502,9 @@ if (customProvTestBtn) customProvTestBtn.onclick = async () => {
 	try {
 		const reply = await wsRequester.request(payload);
 		if (reply.ok) {
-			formStatus(customProvMsg, "Connected \u2014 " + (reply.models?.length ?? 0) + " model(s) found.", "ok");
-			if (customProvModels && !customProvModels.value.trim() && Array.isArray(reply.models)) customProvModels.value = reply.models.join("\n");
+			const modelsFound = Array.isArray(reply.models) ? reply.models : [];
+			formStatus(customProvMsg, "Connected \u2014 " + modelsFound.length + " model(s) found.", "ok");
+			if (customProvModels && !customProvModels.value.trim()) customProvModels.value = modelsFound.join("\n");
 		} else {
 			formStatus(customProvMsg, String(reply.error ?? "Test failed."), "warn");
 		}
