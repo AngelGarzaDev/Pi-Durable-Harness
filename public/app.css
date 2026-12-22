@@ -442,13 +442,13 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .other { display: flex; align-items: center; gap: .75rem; margin-top: .9rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .04em; }
 .other::before, .other::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 /* Collapsed tool runs: one summary line per run, the steps expand inside it. */
-.run { margin-top: .6rem; }
+.run { margin-top: .6rem; border-left: 2px solid var(--line); padding-left: .8rem; }
 .run-summary { display: flex; align-items: baseline; gap: .4rem; padding: .2rem .5rem; border-radius: var(--r-xs); cursor: pointer; list-style: none; color: var(--muted); font-size: var(--fs-sm); }
 .run-summary::-webkit-details-marker { display: none; }
 .run-summary:hover { color: var(--text-dim); background: var(--surface-2); }
 .run-summary::after { content: " · Show steps"; color: var(--faint); }
 .run[open] summary::after { content: " · Hide steps"; }
-.run-steps { display: flex; flex-direction: column; gap: .45rem; margin: .35rem 0 .5rem .45rem; padding-left: .9rem; border-left: 1px solid var(--line); }
+.run-steps { display: flex; flex-direction: column; gap: .45rem; margin: .35rem 0 .5rem .45rem; padding-left: .9rem; border-left: 0; }
 .step-head { display: flex; align-items: baseline; gap: .5rem; font-size: var(--fs-sm); color: var(--text-dim); }
 .step-mark.ok { color: var(--ok); }
 .step-mark.err { color: var(--err); }
