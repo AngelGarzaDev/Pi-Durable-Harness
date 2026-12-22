@@ -73,7 +73,7 @@ async function allEntries(api: { entries: (...args: never[]) => Promise<{ items:
 	const out: { model?: unknown }[] = [];
 	let cursor: string | undefined;
 	for (let i = 0; i < 20; i++) {
-		const page = await (api.entries as (...a: unknown[]) => Promise<{ items: { model?: unknown }[]; next?: string }>).call(api, { order: "ascending" }, 500, cursor, context);
+		const page = await (api.entries as unknown as (...a: unknown[]) => Promise<{ items: { model?: unknown }[]; next?: string }>).call(api, { order: "ascending" }, 500, cursor, context);
 		out.push(...page.items);
 		if (!page.next || page.items.length === 0) break;
 		cursor = page.next;

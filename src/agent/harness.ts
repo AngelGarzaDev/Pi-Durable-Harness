@@ -202,7 +202,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	registry.install(delegateExtensionFromBundle(delegateBundle));
 	// Budget reminders (DELEGATE-BUDGET): installed for all chats but removed from top-level chats in
 	// applySettings and added only to delegate children by selectionForChild; record-gated besides.
-	registry.install(delegateBudgetExtension({ budgetFor: (id) => delegates.budgetFor(id) }));
+	registry.install(delegateBudgetExtension({ budgetFor: (id) => delegates.budgetFor(String(id)) }));
 	const harness = await Harness.open(storage, {
 		models,
 		registry,

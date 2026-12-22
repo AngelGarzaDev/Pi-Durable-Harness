@@ -22,8 +22,10 @@ export interface DelegateBudgetRecord {
 function asBudgetRecord(value: unknown): DelegateBudgetRecord | undefined {
 	if (!value || typeof value !== "object") return undefined;
 	const r = value as Partial<DelegateBudgetRecord>;
-	if (typeof r.parentId !== "string" || typeof r.agent !== "string" || !Number.isFinite(r.startedAt) || !Number.isFinite(r.deadline) || !Number.isFinite(r.maxTurns) || !Number.isFinite(r.continuations)) return undefined;
-	return { parentId: r.parentId, agent: r.agent, startedAt: r.startedAt, deadline: r.deadline, maxTurns: r.maxTurns, continuations: r.continuations };
+	const { parentId, agent, startedAt, deadline, maxTurns, continuations } = r;
+	if (typeof parentId !== "string" || typeof agent !== "string" || typeof startedAt !== "number" || typeof deadline !== "number" || typeof maxTurns !== "number" || typeof continuations !== "number") return undefined;
+	if (!Number.isFinite(startedAt) || !Number.isFinite(deadline) || !Number.isFinite(maxTurns) || !Number.isFinite(continuations)) return undefined;
+	return { parentId, agent, startedAt, deadline, maxTurns, continuations };
 }
 
 export class DelegateSettings {
