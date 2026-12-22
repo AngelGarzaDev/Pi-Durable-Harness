@@ -15,3 +15,7 @@ test("the settings dialog sets no display outside [open]", () => {
 	const open = rules.filter((r) => r[1] && /\bdisplay\s*:\s*flex/.test(r[2]));
 	assert.ok(open.length >= 1, "display: flex must apply only under #globaldlg[open]");
 });
+
+test("no backdrop-filter anywhere in app.css (full-viewport blurred backdrop = laggy cursor with Settings open)", () => {
+	assert.doesNotMatch(css, /backdrop-filter/, "#globaldlg is full-viewport and opaque, so backdrop blur is invisible yet repaints the whole screen every frame");
+});
