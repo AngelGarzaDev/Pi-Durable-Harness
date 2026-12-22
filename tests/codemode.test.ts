@@ -29,7 +29,8 @@ import { createModels } from "@earendil-works/pi-ai/models";
 import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { McpManager } from "../src/integrations/mcp.ts";
-import { applySettings, codemodeStub, modelInfo } from "../src/agent/harness.ts";
+import { applySettings, BILLION_CONTEXT_FUNNEL_NAMES, CODEMODE_FUNNEL_NAMES, codemodeStub, modelInfo } from "../src/agent/harness.ts";
+import { billionContextExtension } from "../src/extensions/billion-context/extension.ts";
 import { defaultSettings } from "../src/chats/settings.ts";
 import { ASK_TOOL, askExtension, pendingQuestions } from "../src/agent/ask.ts";
 import { GITHUB_PUSH_TOOL, githubPushExtension } from "../src/git/push-approval.ts";
@@ -91,7 +92,7 @@ function offeredNames(messages: unknown[]): string[] {
 	return [...offered.keys()];
 }
 
-type SetupOptions = { withDeferredMcp?: boolean; withDirectMcp?: boolean; withParked?: boolean; withEnv?: boolean };
+type SetupOptions = { withDeferredMcp?: boolean; withDirectMcp?: boolean; withParked?: boolean; withEnv?: boolean; withBc?: boolean };
 
 // Builds (or, when existingConvId is given, reopens) one fixture harness in `dir`: fresh registry,
 // sandbox and McpManager every call, persistent sqlite. `withEnv` gives the coding tools a local
@@ -110,6 +111,7 @@ async function openFixture(dir: string, options: SetupOptions = {}, existingConv
 	const sandbox = new CodemodeSandbox();
 	registry.install(createCodemodeExtension({ sandbox, models: false }));
 	registry.install(askExtension());
+	if (options.withBc) registry.install(billionContextExtension({ contextLimit: () => 250000 }));
 	const childIds: string[] = [];
 	const pushCalls = { propose: 0, push: 0 };
 	if (options.withParked) {
@@ -140,6 +142,8 @@ async function openFixture(dir: string, options: SetupOptions = {}, existingConv
 		.filter(({ tool }) => funnelNames.includes(tool.name))
 		.map(({ tool }) => tool);
 	assert.deepEqual(funnel.map((t) => t.name).sort(), [...funnelNames].sort(), "local funnel resolves by name");
+	const prodFunnel = registry.snapshot().tools().filter(({ tool }) => CODEMODE_FUNNEL_NAMES.includes(tool.name)).map(({ tool }) => tool);
+	const bcFunnel = registry.snapshot().tools().filter(({ tool }) => BILLION_CONTEXT_FUNNEL_NAMES.includes(tool.name)).map(({ tool }) => tool);
 	const storage = await openNodeSqliteStorage(join(dir, "s.sqlite"));
 	const harness = await Harness.open(storage, { models, registry, ...(options.withEnv ? { env: ({ cwd }: { cwd?: string }) => new NodeExecutionEnv({ cwd: cwd ?? dir }) } : {}) }, BACKGROUND_CONTEXT);
 	harness.resume();
@@ -167,7 +171,7 @@ async function openFixture(dir: string, options: SetupOptions = {}, existingConv
 	};
 	const apply = (applyOptions: Parameters<typeof applySettings>[3] = {}) =>
 		applySettings(conv as unknown as Conversation, models, settings, applyOptions);
-	return { dir, convId: String((conv as unknown as { id: unknown }).id), childIds, pushCalls, faux, mcp, sandbox, harness, conv, settings, funnel, funnelNames, offered, seen, tool, say, send, apply };
+	return { dir, convId: String((conv as unknown as { id: unknown }).id), childIds, pushCalls, faux, mcp, sandbox, harness, conv, settings, funnel, funnelNames, prodFunnel, bcFunnel, offered, seen, tool, say, send, apply };
 }
 
 async function setup(options: SetupOptions = {}) {
@@ -534,4 +538,56 @@ test("(x) restart after script completion (deterministic fallback, not mid-fligh
 		if (h2) await close(h2);
 		else if (!firstClosed) await close(h);
 	}
+});
+
+const BC6 = [...BILLION_CONTEXT_FUNNEL_NAMES];
+
+// (xi) CODEMODE-FOLD confirming test: in a codemode-on chat with folding on, the six billion-context
+// tools must be offered directly (the funnel), not merely reachable from codemode scripts — the BC
+// standing nudge instructs calling compress directly. Also proves a direct compress call folds.
+test("(xi) codemode-on + folding-on: billion-context tools offered directly and compress folds", async () => {
+	const h = await setup({ withBc: true, withParked: true });
+	try {
+		assert.deepEqual(h.bcFunnel.map((t) => t.name).sort(), [...BC6].sort(), "bcFunnel resolves all six BC tools");
+		assert.deepEqual(h.prodFunnel.map((t) => t.name).sort(), [...CODEMODE_FUNNEL_NAMES].sort(), "prodFunnel resolves the production funnel");
+		await h.apply({ codemode: true, billionContext: true, codemodeFunnel: h.prodFunnel, billionContextFunnel: h.bcFunnel, codemodeWasNarrowed: false });
+		// Script leg evidence: acp_status is callable from a codemode script (callers undefined).
+		h.faux.setResponses([
+			h.tool("codemode", { code: 'const s = await tools.acp_status({}); return "status-ok:" + typeof s;' }, "bcscript"),
+			h.say("script checked"),
+		]);
+		await h.send("x".repeat(8000));
+		assert.match(lastScriptResult(h).text, /status-ok:/, "acp_status callable from codemode script");
+		const entries = await transcriptEntries(h);
+		const endRef = `m${String(entries.length).padStart(5, "0")}`;
+		h.faux.setResponses([
+			h.tool("compress", { content: `m00001–${endRef} first exchange\nSeeded first exchange summary.` }, "c1"),
+			h.say("compressed"),
+		]);
+		await h.send("y".repeat(8000));
+		for (const offered of h.offered) for (const name of BC6) assert.ok(offered.includes(name), `${name} offered directly in codemode-on chat (offered: ${offered.join(",")})`);
+		assert.match(h.seen.join("\n"), /harvested ~/);
+		const after = await transcriptEntries(h);
+		assert.equal(JSON.stringify(after).split("bc.fold").length - 1, 1, "exactly one bc.fold entry");
+	} finally { await close(h); }
+});
+
+// (xii) The other two legs: folding off in a codemode chat offers none of the six; codemode off
+// offers them unchanged through the normal selection (no narrowing).
+test("(xii) codemode-on + folding-off: no billion-context tools offered; codemode-off: offered unchanged", async () => {
+	const off = await setup({ withBc: true, withParked: true });
+	try {
+		await off.apply({ codemode: true, billionContext: false, codemodeFunnel: off.prodFunnel, billionContextFunnel: off.bcFunnel, codemodeWasNarrowed: false });
+		off.faux.setResponses([off.say("hi")]);
+		await off.send("hello");
+		for (const name of BC6) assert.ok(!lastOffered(off).includes(name), `${name} not offered when folding is off`);
+		assert.ok(lastOffered(off).includes("codemode"), "codemode itself still offered");
+	} finally { await close(off); }
+	const on = await setup({ withBc: true, withParked: true });
+	try {
+		await on.apply({ codemode: false, billionContext: true, codemodeWasNarrowed: true });
+		on.faux.setResponses([on.say("hi")]);
+		await on.send("hello");
+		for (const name of BC6) assert.ok(lastOffered(on).includes(name), `${name} offered with codemode off (unchanged path)`);
+	} finally { await close(on); }
 });

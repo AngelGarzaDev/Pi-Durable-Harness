@@ -123,7 +123,7 @@ const opened = await openHarness({
 // assembled here, before applyChat(root) below; the startup prune + conversationIndex fill stays
 // server-side after applyChat further down (fail-open, order preserved).
 const post = await bootstrapPostHarness(pre, opened);
-const { harness, root, models, delegateCounts, contextLimits, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel } = opened;
+const { harness, root, models, delegateCounts, contextLimits, credentials, secretStore, customProviders, secretKeys, mcp, runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel, billionContextFunnel } = opened;
 const runnerClient = new RunnerClient({ baseUrl: runnerUrl, token: runnerToken });
 // The folder rules (AGENTS.md) as last read. Refreshed before each request in the folder.
 const folderRules = new FolderRules(
@@ -324,6 +324,7 @@ async function applyChat(conv: Conversation, id: unknown, global: ChatSettings =
 		android: androidOn,
 		codemode: codemodeOnFor(workspaceConfigs[folder]) && !voiceNoTools,
 		codemodeFunnel,
+		billionContextFunnel,
 		codemodeWasNarrowed: narrowed.isNarrowed(String(id)),
 		onCodemodeNarrowed: () => narrowed.set(String(id)),
 		onCodemodeRestored: () => narrowed.clear(String(id)),
