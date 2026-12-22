@@ -29,7 +29,8 @@ import { billionContextExtension, billionContextOffStub } from "../extensions/bi
 import { DelegateSettings } from "../extensions/delegate/settings.js";
 import { ExplicitStopSettings } from "../chats/explicit-stop.js";
 import { delegateExtensionFromBundle, delegateOffStub } from "../extensions/delegate/extension.js";
-import { createDelegateTools, DELEGATE_CANCEL_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME } from "../extensions/delegate/tool.js";
+import { delegateBudgetExtension, delegateBudgetOffStub } from "../extensions/delegate/budget.js";
+import { createDelegateTools, DELEGATE_CANCEL_TOOL_NAME, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME } from "../extensions/delegate/tool.js";
 import { ASK_TOOL, askExtension } from "./ask.js";
 import { browserExtension, browserStub } from "../integrations/browser.js";
 import { FileCredentialStore, LayeredCredentialStore } from "../secrets/credentials.js";
@@ -197,8 +198,11 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// Children inherit this chat's folder: registerChildFolder (server) records the child id under the parent's folder (D4).
 	const delegates = harnessSettings?.delegates ?? new DelegateSettings(config.dataDir);
 	const explicitStops = harnessSettings?.explicitStops ?? new ExplicitStopSettings(config.dataDir);
-	const delegateBundle = createDelegateTools({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning(), isStopped: (id) => explicitStops.isStopped(id) });
+	const delegateBundle = createDelegateTools({ onChildCreated: registerChildFolder, maxSubagents: () => delegates.maxRunning(), isStopped: (id) => explicitStops.isStopped(id), budgetFor: (id) => delegates.budgetFor(id), onChildBudget: (id, record) => delegates.recordBudget(id, record) });
 	registry.install(delegateExtensionFromBundle(delegateBundle));
+	// Budget reminders (DELEGATE-BUDGET): installed for all chats but removed from top-level chats in
+	// applySettings and added only to delegate children by selectionForChild; record-gated besides.
+	registry.install(delegateBudgetExtension({ budgetFor: (id) => delegates.budgetFor(id) }));
 	const harness = await Harness.open(storage, {
 		models,
 		registry,
@@ -224,7 +228,7 @@ export async function openHarness(options: OpenHarnessOptions) {
 	// resolved from the registry snapshot by tool name — codemode itself plus the parked tools that must
 	// stay directly reachable (ask_user, github_push, delegate/delegate_wait/delegate_cancel). No other tool
 	// (coding, MCP, tool_search, ...) is offered directly; scripts reach callable tools through codemode.
-	const codemodeFunnelNames = [CODEMODE_TOOL_NAME, ASK_TOOL, GITHUB_PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME];
+	const codemodeFunnelNames = [CODEMODE_TOOL_NAME, ASK_TOOL, GITHUB_PUSH_TOOL, DELEGATE_TOOL_NAME, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_WAIT_TOOL_NAME, DELEGATE_CANCEL_TOOL_NAME];
 	const codemodeFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => codemodeFunnelNames.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
@@ -270,6 +274,8 @@ export async function applySettings(
 		...(options.billionContext === false ? [billionContextOffStub()] : []),
 		// Delegates are on by default; only an explicit per-chat off (options.delegates === false) removes the tool.
 		...(options.delegates === false ? [delegateOffStub()] : []),
+		// Budget reminders exist only inside delegate children (selectionForChild adds them there); top-level chats never get them.
+		delegateBudgetOffStub(),
 		// The browser tool only exists in chats whose folder switches it on (with Orchestrator); elsewhere it is removed.
 		...(options.browser === true ? [] : [browserStub()]),
 		// Codemode only exists in effectively-on chats; whenever it is off (including noTools) it is removed.

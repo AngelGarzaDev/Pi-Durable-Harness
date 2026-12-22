@@ -16,7 +16,9 @@ import { obj } from "@earendil-works/pi-schema";
 import { delegateExtension } from "../src/extensions/delegate/extension.ts";
 import { KeepGoingSettings, keepGoingExtension } from "../src/agent/keep-going-hook.ts";
 import { DELEGATE_ROLES, DELEGATE_ROLE_SPECS } from "../src/extensions/delegate/roles.ts";
-import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, foregroundDelegateText, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
+import { delegateBudgetExtension } from "../src/extensions/delegate/budget.ts";
+import type { DelegateBudgetRecord } from "../src/extensions/delegate/settings.ts";
+import { DELEGATE_DETAILS_TASK_MAX, DELEGATE_MAX_ANSWER_CHARS, DELEGATE_CONTINUE_TOOL_NAME, DELEGATE_RESULT_ENTRY_KIND, DELEGATE_TOOL_NAME, DelegateCancelledSignal, DelegateLimiter, capDetailTask, childAnswerText, createDelegateTool, createDelegateTools, delegateLimitText, delegateReportText, delegateWaitText, findDelegateReceipt, foregroundCancelKey, foregroundDelegateText, requestDelegateCancel, runningSubagents } from "../src/extensions/delegate/tool.ts";
 
 // A stand-in for a parent-enabled extension (browser/github/MCP/...): the child must inherit it.
 const extraExtension = defineExtension({
@@ -41,7 +43,9 @@ async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildC
 	models.setProvider(faux.provider);
 	const registry = createRegistry();
 	registry.install(createCodingTools());
-	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated, isStopped: opts.isStopped }));
+	const budgets = new Map<string, DelegateBudgetRecord>();
+	registry.install(delegateExtension({ timeoutMs: opts.timeoutMs, maxSubagents: opts.maxSubagents, onChildCreated: opts.onChildCreated, isStopped: opts.isStopped, budgetFor: (id) => budgets.get(id), onChildBudget: (id, rec) => { budgets.set(id, rec); } }));
+	registry.install(delegateBudgetExtension({ budgetFor: (id) => budgets.get(String(id)) }));
 	// The real app installs keep-going for every conversation (src/agent/harness.ts); opt in here to
 	// reproduce the bare-DONE child loss that the plain setup cannot see.
 	if (opts.keepGoing) registry.install(keepGoingExtension(new KeepGoingSettings(dir)));
@@ -78,7 +82,7 @@ async function setup(opts: { timeoutMs?: number; maxSubagents?: number; onChildC
 		return out;
 	};
 	const delegate = (agent: string, task: string, id: string) => tool(DELEGATE_TOOL_NAME, { agent, task }, id);
-	return { faux, harness, conv, seenCtx, record, tool, say, send, transcript, delegate };
+	return { faux, harness, conv, seenCtx, record, tool, say, send, transcript, delegate, budgets };
 }
 
 test("delegate: child answer returns to the parent; child inherits write/edit tools but not delegate", async () => {
@@ -468,10 +472,10 @@ test("delegate: a spawn over the global max subagents is refused and creates no 
 	assert.equal(childIds.length, 1, "only the admitted spawn created a child conversation");
 });
 
-test("delegate phase 2: the bundle registers delegate/delegate_wait/delegate_cancel and anchor+reporter tasks", async () => {
+test("delegate phase 2: the bundle registers delegate/delegate_continue/delegate_wait/delegate_cancel and anchor+reporter tasks", async () => {
 	const { createDelegateTools } = await import("../src/extensions/delegate/tool.ts");
 	const bundle = createDelegateTools();
-	assert.deepEqual(bundle.tools.map((t) => t.name), ["delegate", "delegate_wait", "delegate_cancel"]);
+	assert.deepEqual(bundle.tools.map((t) => t.name), ["delegate", "delegate_continue", "delegate_wait", "delegate_cancel"]);
 	assert.deepEqual(bundle.tasks.map((t) => (t as unknown as { definition: { name: string } }).definition.name), ["delegate-anchor", "delegate-reporter"]);
 	assert.equal(typeof bundle.delegateTool.execute, "function");
 	const { delegateReportText, delegateWaitText } = await import("../src/extensions/delegate/tool.ts");
@@ -890,4 +894,35 @@ test("FG-TRIM: a foreground child with a whitespace-only answer reads as empty t
 	const t = await h.transcript("PARENT-DONE");
 	assert.ok(t.includes("PARENT-DONE"), "parent finished; tail: " + t.slice(-1200));
 	assert.ok(t.includes("(delegate researcher returned an empty answer)"), "whitespace-only foreground answer gets the empty fallback like report/wait");
+});
+
+test("delegate_continue: same child chat continues with a fresh chunk, capped at 2 continuations", async () => {
+	let childId = "";
+	const h = await setup({
+		onChildCreated: (id) => {
+			childId = id;
+		},
+	});
+	// The child id is only known after the first spawn, so continue calls are built at request time.
+	const continueCall = (id: string) => () =>
+		fauxAssistantMessage([fauxToolCall(DELEGATE_CONTINUE_TOOL_NAME, { conversationId: childId, task: "continue with the remaining work" }, { id })], { stopReason: "toolUse" });
+	h.faux.setResponses([
+		h.delegate("researcher", "investigate the thing", "t1"),
+		h.say("INTERIM-REPORT NEEDS-MORE: the last mile remains"),
+		continueCall("c1"),
+		h.say("INTERIM2 NEEDS-MORE: still one step left"),
+		continueCall("c2"),
+		h.say("FINAL-ANSWER-TEXT"),
+		continueCall("c3"),
+		h.say("PARENT-DONE"),
+	]);
+	await h.send("go");
+	const out = await h.transcript("PARENT-DONE");
+	assert.ok(out.includes("FINAL-ANSWER-TEXT"), "the continuation's answer reaches the parent");
+	assert.ok(out.includes("already used its 2 continuations"), "a third continuation is refused at the cap");
+	const rec = h.budgets.get(childId);
+	assert.equal(rec?.continuations, 2);
+	assert.equal(rec?.maxTurns, 25, "continuation sends the chunk budget, not the spawn budget");
+	assert.equal(rec?.agent, "researcher");
+	assert.equal(h.budgets.size, 1, "same child chat throughout — no fresh subagent spawned per continuation");
 });

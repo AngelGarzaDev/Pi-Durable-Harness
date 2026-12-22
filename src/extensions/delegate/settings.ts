@@ -8,6 +8,22 @@ import { sharedChatStateBackend } from "../../chats/chat-state-shared.js";
 
 type DelegatesFile = Record<string, { on?: boolean }>;
 
+/** Per-child budget record (DELEGATE-BUDGET): written at delegate spawn, reset per continuation chunk. */
+export interface DelegateBudgetRecord {
+	agent: string;
+	startedAt: number;
+	deadline: number;
+	maxTurns: number;
+	continuations: number;
+}
+
+function asBudgetRecord(value: unknown): DelegateBudgetRecord | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const r = value as Partial<DelegateBudgetRecord>;
+	if (typeof r.agent !== "string" || !Number.isFinite(r.startedAt) || !Number.isFinite(r.deadline) || !Number.isFinite(r.maxTurns) || !Number.isFinite(r.continuations)) return undefined;
+	return { agent: r.agent, startedAt: r.startedAt, deadline: r.deadline, maxTurns: r.maxTurns, continuations: r.continuations };
+}
+
 export class DelegateSettings {
 	constructor(
 		private readonly dataDir: string,
@@ -35,5 +51,13 @@ export class DelegateSettings {
 	update(conversationId: number, on: boolean): boolean {
 		this.resolveBackend().put("delegates", String(conversationId), { on });
 		return on;
+	}
+	/** The budget record for a delegate child chat, or undefined when the child has none (never spawned via delegate, or a corrupt row). */
+	budgetFor(childId: string): DelegateBudgetRecord | undefined {
+		return asBudgetRecord(this.resolveBackend().loadKind("delegateBudgets").get(String(childId)));
+	}
+	/** Record (or replace) a child's budget at spawn and at each continuation chunk. */
+	recordBudget(childId: string, record: DelegateBudgetRecord): void {
+		this.resolveBackend().put("delegateBudgets", String(childId), { ...record });
 	}
 }

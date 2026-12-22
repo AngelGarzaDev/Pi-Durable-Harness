@@ -162,6 +162,9 @@ export function cleanedForKind(kind: ChatStateKind, dataDir: string, settings: R
 			const entries = new Map<string, unknown>(Object.entries(loadChatFoldersLegacy(dataDir)));
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "chat-folders.json")), entries.size) };
 		}
+		// delegateBudgets has no legacy source: budget records are born in the DB (written at delegate spawn).
+		case "delegateBudgets":
+			return { entries: new Map(), dropped: 0 };
 		case "voiceChats": {
 			const entries = new Map<string, unknown>(Object.entries(loadVoiceChatsLegacy(join(dataDir, "voice-chats.json"))));
 			return { entries, dropped: droppedCount(readRawJson(join(dataDir, "voice-chats.json")), entries.size) };

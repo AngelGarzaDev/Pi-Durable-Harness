@@ -15,6 +15,7 @@ export const CHAT_STATE_KINDS = [
 	"keepGoing",
 	"billionContext",
 	"delegates",
+	"delegateBudgets",
 	"explicitStops",
 	"codemodeNarrowed",
 	"titles",
