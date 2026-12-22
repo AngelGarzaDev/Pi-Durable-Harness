@@ -70,7 +70,27 @@ export function activeFolds(entries: readonly EntryRecord[]): { id: string; data
 	return active;
 }
 
-export type SuggestedFold = { startRef: string; endRef: string; entries: number; approxTokens: number };
+/** BC-P3: a boundary-trimmed unfolded run must reach this many approx tokens to count as effective pending or a fold suggestion (upstream minCompressRange spirit; stops scrap suggestions). */
+const MIN_EFFECTIVE_TOKENS = 500;
+/** BC-P3: minimum summary mass worth offering as a consolidation (distillation) target (upstream minPressureBenefit). */
+const MIN_PRESSURE_BENEFIT_TOKENS = 1000;
+/** BC-P3: a fold harvesting less than this fraction of the pending offered to it marks the T1 channel stalled (upstream STALL_HARVEST_RATIO #5698). */
+const STALL_HARVEST_RATIO = 0.5;
+
+/** Shared JSON/4 approx-token estimate (the one estimator for ranking/meters/fallbacks; anchored provider-usage estimates still govern nudge bands). */
+export function approxTokensOf(value: unknown): number {
+	try {
+		return Math.ceil(JSON.stringify(value ?? "").length / 4);
+	} catch {
+		return 0;
+	}
+}
+
+export function approxEntryTokens(e: EntryRecord): number {
+	return approxTokensOf(e.model ?? "");
+}
+
+export type SuggestedFold = { startRef: string; endRef: string; entries: number; approxTokens: number; kind: "fold" | "consolidate"; foldCount?: number };
 
 export type StatusSummary = {
 	modelEntries: number;
@@ -88,20 +108,32 @@ export type StatusSummary = {
 	ruleCount: number;
 	/** P1a: largest foldable unfolded run (the recommendation acp_status/nudge surface). */
 	suggestedFold: SuggestedFold | undefined;
+	/** BC-P3: effective unfolded pending mass (sum over boundary-trimmed runs ≥ MIN_EFFECTIVE_TOKENS). */
+	pendingT1: number;
+	/** BC-P3: total approx tokens of active fold summaries (the mass consolidation can reclaim). */
+	summaryMass: number;
+	/** BC-P3: T1 harvest stall derived from fold history (upstream #5698). */
+	stall: boolean;
+	/** BC-P3: consolidation (tier-distillation) candidate, when one qualifies. */
+	consolidation: SuggestedFold | undefined;
 };
 
-/** P1a recommendation: the unfolded, unprotected run worth the most tokens, boundary-trimmed
- *  (never starts at a tool result, never ends at a tool call whose result follows), at least 2
- *  entries. Token sizes are the JSON/4 estimate, for ranking only. */
-export function suggestFold(
+/** BC-P3: scan unfolded, unprotected runs once — the largest boundary-trimmed run at/over
+ *  MIN_EFFECTIVE_TOKENS (never starts at a tool result, never ends at a tool call whose result
+ *  follows; at least 2 entries) plus pendingT1, the summed effective pending mass. Token sizes
+ *  are the JSON/4 estimate, for ranking only. */
+function analyzeUnfolded(
 	ordered: readonly EntryRecord[],
 	refs: ReturnType<typeof assignEntryRefs>,
 	foldedRefs: ReadonlySet<string>,
 	protectedSet: ReadonlySet<string>,
-): SuggestedFold | undefined {
+): { foldCandidate: SuggestedFold | undefined; pendingT1: number } {
 	const role0 = (e: EntryRecord) => e.model?.[0]?.role;
 	const roleLast = (e: EntryRecord) => e.model?.at(-1)?.role;
-	let best: SuggestedFold | undefined;
+	let bestEffectiveMulti: SuggestedFold | undefined;
+	let bestLegacyMulti: SuggestedFold | undefined;
+	let bestEffectiveAny: SuggestedFold | undefined;
+	let pendingT1 = 0;
 	let i = 0;
 	while (i < ordered.length) {
 		const r0 = refs.refOf.get(ordered[i]!.id)!;
@@ -119,14 +151,66 @@ export function suggestFold(
 		while (s <= e && role0(ordered[s]!) === "toolResult") s++;
 		while (s <= e && e + 1 < ordered.length && role0(ordered[e + 1]!) === "toolResult" && roleLast(ordered[e]!) === "assistant") e--;
 		const count = e - s + 1;
-		if (count >= 2) {
+		if (count >= 1) {
 			let approxTokens = 0;
-			for (let j = s; j <= e; j++) approxTokens += Math.ceil(JSON.stringify(ordered[j]!.model ?? "").length / 4);
-			const cand: SuggestedFold = { startRef: refs.refOf.get(ordered[s]!.id)!, endRef: refs.refOf.get(ordered[e]!.id)!, entries: count, approxTokens };
-			if (!best || cand.approxTokens > best.approxTokens) best = cand;
+			for (let j = s; j <= e; j++) approxTokens += approxEntryTokens(ordered[j]!);
+			const cand: SuggestedFold = { startRef: refs.refOf.get(ordered[s]!.id)!, endRef: refs.refOf.get(ordered[e]!.id)!, entries: count, approxTokens, kind: "fold" };
+			if (approxTokens >= MIN_EFFECTIVE_TOKENS) {
+				pendingT1 += approxTokens;
+				if (!bestEffectiveAny || cand.approxTokens > bestEffectiveAny.approxTokens) bestEffectiveAny = cand;
+				if (count >= 2 && (!bestEffectiveMulti || cand.approxTokens > bestEffectiveMulti.approxTokens)) bestEffectiveMulti = cand;
+			}
+			if (count >= 2 && (!bestLegacyMulti || cand.approxTokens > bestLegacyMulti.approxTokens)) bestLegacyMulti = cand;
 		}
 	}
-	return best;
+	// Effective multi-entry run wins, then a single effective entry, then the legacy largest
+	// multi-run (preserves small-chat suggestions; bc-refs-note fixtures).
+	return { foldCandidate: bestEffectiveMulti ?? bestEffectiveAny ?? bestLegacyMulti, pendingT1 };
+}
+
+/** BC-P3 harvest stall (upstream #5698): replay active folds in order — a tier>1 (distill)
+ *  fold clears the stall; any other fold with harvest accounting that harvested under
+ *  STALL_HARVEST_RATIO of its offered pending sets it. Folds without accounting (pre-BC-P3)
+ *  never set it. */
+function harvestStall(folds: readonly { data: FoldData }[]): boolean {
+	let stall = false;
+	for (const f of folds) {
+		if ((f.data.tier ?? 1) > 1) stall = false;
+		else if (f.data.offeredPending !== undefined)
+			stall = f.data.offeredPending > 0 && (f.data.sourceTokens ?? 0) < STALL_HARVEST_RATIO * f.data.offeredPending;
+	}
+	return stall;
+}
+
+/** BC-P3 consolidation candidate: refolding the span covering every active fold into one
+ *  tier-2 summary. Qualifies only with at least 2 folds and summary mass at/over the benefit floor. */
+function consolidationCandidate(folds: readonly { data: FoldData }[], summaryMass: number): SuggestedFold | undefined {
+	if (folds.length < 2 || summaryMass < MIN_PRESSURE_BENEFIT_TOKENS) return undefined;
+	const first = folds[0]!.data;
+	const last = folds.at(-1)!.data;
+	const lo = refToIndex(first.startRef);
+	const hi = refToIndex(last.endRef);
+	return { startRef: first.startRef, endRef: last.endRef, entries: lo !== null && hi !== null ? hi - lo + 1 : folds.length, approxTokens: summaryMass, kind: "consolidate", foldCount: folds.length };
+}
+
+/** BC-P3 tier arbitration (upstream decideNudge): pick the fold-vs-consolidate channel by
+ *  pending mass; a stalled T1 channel routes to consolidation whenever it qualifies. */
+function buildSuggestion(
+	ordered: readonly EntryRecord[],
+	refs: ReturnType<typeof assignEntryRefs>,
+	foldedRefs: ReadonlySet<string>,
+	protectedSet: ReadonlySet<string>,
+	folds: readonly { data: FoldData }[],
+): { suggestedFold: SuggestedFold | undefined; pendingT1: number; summaryMass: number; stall: boolean; consolidation: SuggestedFold | undefined } {
+	const { foldCandidate, pendingT1 } = analyzeUnfolded(ordered, refs, foldedRefs, protectedSet);
+	const summaryMass = folds.reduce((sum, f) => sum + approxTokensOf(f.data.summary ?? ""), 0);
+	const stall = harvestStall(folds);
+	const consolidation = consolidationCandidate(folds, summaryMass);
+	let suggestedFold: SuggestedFold | undefined;
+	if (stall && consolidation) suggestedFold = consolidation;
+	else if (foldCandidate && consolidation) suggestedFold = pendingT1 >= summaryMass ? foldCandidate : consolidation;
+	else suggestedFold = foldCandidate ?? consolidation;
+	return { suggestedFold, pendingT1, summaryMass, stall, consolidation };
 }
 
 export function statusOf(entries: readonly EntryRecord[], protection?: ProtectionConfig): StatusSummary {
@@ -144,7 +228,7 @@ export function statusOf(entries: readonly EntryRecord[], protection?: Protectio
 	});
 	const newestResult = [...refs.ordered].reverse().find((e) => e.model?.[0]?.role === "toolResult");
 	const protectedSet = protectedRefs(entries, protection);
-	const suggestedFold = suggestFold(refs.ordered, refs, foldedRefs, protectedSet);
+	const { suggestedFold, pendingT1, summaryMass, stall, consolidation } = buildSuggestion(refs.ordered, refs, foldedRefs, protectedSet, folds);
 	return {
 		modelEntries: refs.ordered.length,
 		lastRef: last ? refs.refOf.get(last.id) : undefined,
@@ -155,6 +239,10 @@ export function statusOf(entries: readonly EntryRecord[], protection?: Protectio
 		newestToolResultRef: newestResult ? refs.refOf.get(newestResult.id) : undefined,
 		protectedCount: protectedSet.size,
 		suggestedFold,
+		pendingT1,
+		summaryMass,
+		stall,
+		consolidation,
 		ruleCount: rulesState(entries).rules.length,
 	};
 }
@@ -193,12 +281,15 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 			const alreadyFolded = new Set(active.flatMap((f) => f.data.refs));
 			const batch = new Set<string>();
 			const drafts: EntryDraft[] = [];
+			const harvestRecords: { lineIdx: number; sourceTokens: number; distilled: boolean; summaryTokens: number; data: FoldData }[] = [];
 			const lines: string[] = [];
 			let noop = 0;
 			let errors = 0;
 			// Protection scan computed once per call, not once per range (planFold's optional arg).
 			const protection = resolveProtection?.(Number(conversationId));
 			const knownProtected = protectedRefTools(entries, protection);
+			// BC-P3 harvest accounting: effective pending offered to this batch, banked per fold.
+			const offeredPending = analyzeUnfolded(refs.ordered, refs, alreadyFolded, new Set(knownProtected.keys())).pendingT1;
 			for (const range of parsed.ranges) {
 				const plan = planFold(entries, range.startRef, range.endRef, range.summary, knownProtected, protection);
 				if (!plan.ok) {
@@ -242,9 +333,29 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 						continue;
 					}
 				}
+				const distilled = overlapped.length > 0;
+				// Distill harvest is measured against the superseded summaries' mass, not the
+				// original entries (those stay stored; fresh refs in a widened span count their entry tokens — they leave the view too).
+				const overlappedRefs = new Set(overlapped.flatMap((f) => f.data.refs));
+				const entryTokensOf = (r: string) => {
+					const idx = refToIndex(r);
+					const entry = idx !== null ? refs.ordered[idx - 1] : undefined;
+					return entry ? approxEntryTokens(entry) : 0;
+				};
+				const sourceTokens = distilled
+					? overlapped.reduce((sum, f) => sum + approxTokensOf(f.data.summary ?? ""), 0) + plan.refs.filter((r) => !overlappedRefs.has(r)).reduce((sum, r) => sum + entryTokensOf(r), 0)
+					: plan.refs.reduce((sum, r) => {
+							const idx = refToIndex(r);
+							const entry = idx !== null ? refs.ordered[idx - 1] : undefined;
+							return sum + (entry ? approxEntryTokens(entry) : 0);
+						}, 0);
+				const data = plan.draft.data as unknown as FoldData;
+				data.sourceTokens = sourceTokens;
+				// Non-distilled offered shares are finalized post-batch (one offered pool, split
+				// by harvested share) so a correct multi-block call cannot manufacture a stall.
+				data.offeredPending = distilled ? sourceTokens : offeredPending;
 				let tierLabel = "";
 				if (overlapped.length > 0) {
-					const data = plan.draft.data as unknown as FoldData;
 					const tier = 1 + Math.max(...overlapped.map((f) => f.data.tier ?? 1));
 					data.tier = tier;
 					data.supersedes = overlapped.map((f) => f.id);
@@ -252,7 +363,15 @@ export function makeCompressTool(resolveProtection?: ProtectionResolver) {
 				}
 				plan.refs.forEach((r) => batch.add(r));
 				drafts.push(plan.draft);
+				const lineIdx = lines.length;
 				lines.push(`folded ${plan.refs[0]}–${plan.refs.at(-1)} (${plan.refs.length} ${plan.refs.length === 1 ? "entry" : "entries"}${foldSpanKeptNote(plan.refs)})${tierLabel}${plan.snappedEnd ? ` (end ref snapped to ${plan.snappedEnd})` : ""}`);
+				harvestRecords.push({ lineIdx, sourceTokens, distilled, summaryTokens: approxTokensOf(range.summary), data });
+			}
+			const totalSource = harvestRecords.filter((r) => !r.distilled).reduce((sum, r) => sum + r.sourceTokens, 0);
+			for (const rec of harvestRecords) {
+				const offered = rec.distilled ? rec.sourceTokens : totalSource > 0 && offeredPending > 0 ? Math.round(offeredPending * (rec.sourceTokens / totalSource)) : offeredPending;
+				rec.data.offeredPending = offered;
+				if (offered > 0) lines[rec.lineIdx] += ` (harvested ~${rec.sourceTokens} of ~${offered} offered; est. net saved ~${rec.sourceTokens - rec.summaryTokens} tokens)`;
 			}
 			for (const d of drafts) await tx.appendEntry(conversationId, d);
 			return { folded: drafts.length, lines, noop, errors };
@@ -369,10 +488,10 @@ export function makeAcpStatusTool(resolveProtection?: ProtectionResolver, resolv
 				anchored = est.lastUsageIndex !== null;
 			} catch {
 				anchored = false;
-				try { tokens = Math.ceil(JSON.stringify(messages).length / 4); } catch { tokens = 0; }
+				tokens = approxTokensOf(messages);
 			}
 			const pct = Math.round((tokens / limit) * 100);
-			nudgeTextPart = ` Compress nudge: context limit ${limit} tokens — gentle at ${Math.round(GENTLE_AT * 100)}% (${Math.round(GENTLE_AT * limit)} tokens), emergency at ${Math.round(EMERGENCY_AT * 100)}% (${Math.round(EMERGENCY_AT * limit)} tokens); stored-transcript estimate ~${tokens} tokens (${pct}% of limit${anchored ? ", anchored on provider usage" : ", unanchored estimate"}; the live request view may differ after folds/elision) — automatic nudges fire past the gentle line (gentle pauses for a few entries right after a fold; emergency never pauses).`;
+			nudgeTextPart = ` Compress nudge: context limit ${limit} tokens — gentle at ${Math.round(GENTLE_AT * 100)}% (${Math.round(GENTLE_AT * limit)} tokens), emergency at ${Math.round(EMERGENCY_AT * 100)}% (${Math.round(EMERGENCY_AT * limit)} tokens); stored-transcript estimate ~${tokens} tokens (${pct}% of limit${anchored ? ", anchored on provider usage" : ", unanchored estimate"}; the live request view may differ after folds/elision) — automatic nudges fire past the gentle line (gentle pauses briefly after an adequate fold; emergency never pauses).${tokens > Math.round(0.7 * limit) ? ` ~${tokens - Math.round(0.7 * limit)} stored-transcript tokens over the 70% target.` : " At or under the 70% target on the stored transcript."}`;
 		} else if (limitReadFailed) {
 			nudgeTextPart = " Compress nudge: context limit could not be read (resolver error) — automatic compress nudges may be disabled.";
 		} else {
@@ -382,7 +501,7 @@ export function makeAcpStatusTool(resolveProtection?: ProtectionResolver, resolv
 			`Entries with refs: ${s.modelEntries} (newest ${s.lastRef ?? "none"}). Valid refs in this chat: ${s.validRange}. Active folds: ${s.folds}, refs folded: ${s.foldedRefs}. ` +
 				`First unfolded ref outside fold spans: ${s.firstUnfoldedRef ?? "none"}. Newest tool-result ref: ${s.newestToolResultRef ?? "none"}. ` +
 				`Fold boundaries: a range must not start at a tool-result ref and must not end at a tool-call ref whose result follows — start the next block at the following tool call. There is no maximum ref-span (content is capped at 200,000 chars). An end ref past the newest ref snaps to it. ` +
-				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + (s.suggestedFold ? ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.` : "") + nudgeTextPart,
+				`Protected refs: ${s.protectedCount}. Active rules: ${s.ruleCount}.` + ` Pending effective ~${s.pendingT1} tokens; summary mass ~${s.summaryMass} tokens across ${s.folds} folds${s.stall && s.consolidation ? "; T1 harvest STALL flagged — consolidate summaries instead of folding more scraps" : s.stall ? "; T1 harvest STALL flagged (recent folds harvested <50% of offered pending)" : ""}.` + (s.suggestedFold ? (s.suggestedFold.kind === "consolidate" ? ` Suggested next: consolidate ${s.suggestedFold.foldCount} folds ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (~${s.suggestedFold.approxTokens} summary tokens) — refold that span into one tier-2 summary in one compress block when you next compress.` : ` Suggested next fold: ${s.suggestedFold.startRef}–${s.suggestedFold.endRef} (${s.suggestedFold.entries} entries, ~${s.suggestedFold.approxTokens} tokens) — fold it in one compress block when you next compress.`) : "") + nudgeTextPart,
 		);
 	},
 	});
