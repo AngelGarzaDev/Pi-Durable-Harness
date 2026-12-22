@@ -38,9 +38,9 @@ Full card text: docs/agents/cards/WF.md. Archive pointer: docs/agents/archive/PL
 
 - [x] SEARCH-SSRF agent_a agent/a-search-ssrf — MERGED PR #568 (merge ff134c5a4626de6a5a06280958fa9d24f79ef479, pinned head b62ee5dbdb38b92cf83056980e6c22d592c139d8) — Depends: SEARCH-SETTINGS merged PR #566. Needs: owner live test in the prod harness — provider selection applied (searxng used for both searches) but every search failed "Failed to resolve searxng.thevibeden.uk: getaddrinfo EAI_AGAIN" (LAN-only hostname; the sandbox search process has no resolver and the upstream validator does a local DNS lookup unless `ssrf.trustEnvProxy` is set (default no-proxy-param path: proxy undefined -> shouldTrustEnvProxy skips the local lookup and trusts the env egress proxy, which already resolves/routes the LAN host)). Build: `buildSearchConfigJson` injects `ssrf:{trustEnvProxy:true}` scoped to searxng selections only (`src/integrations/search-settings.ts`); unit pins (searxng carries the block, brave does not). Acceptance: independent reviewer on the SSRF tradeoff (trustEnvProxy skips local DNS + public-address assertions process-wide while SearXNG is selected — mitigations: IP-literal assert + localhost block upstream, egress proxy re-checks addresses on ports 80/443 only; reviewer MEDIUM accepted on that basis); targeted suites; PR pinned CI green via github_merge; closeout ticks this item and releases the CLAIMS SEARCH-SSRF line (FF). Live after owner redeploys app from main. No deploy; production untouched.
 
-## (owner) Codemode chats may not be able to fold context [ ]
+## (owner) Codemode chats may not be able to fold context [x]
 
-- [~] agent_a agent/a-codemode-fold CODEMODE-FOLD codemode chats can call the billion-context tools (confirming test first) — Depends: nothing — cards/CODEMODE-FOLD.md
+- [x] agent_a agent/a-codemode-fold CODEMODE-FOLD MERGED PR #590 (merge 65184cc72d0c1401d42f7af14b9641e31fb7583f, pinned head 0249356226e46e2ec05525380d9f32da45905d8b; CI test+compose-config success at pinned head; impl 54a7b6da56ed187c1a1f347c01858216753fbaff, reviewer-record 0c9699d80cf8689951bd010ca3ea7d2ceb9da64e) codemode chats can call the billion-context tools (confirming test first) — Depends: nothing — cards/CODEMODE-FOLD.md
 
 ## Pi Durable voice: hands-free listening, streamed replies, barge-in, tuning [ ]
 
