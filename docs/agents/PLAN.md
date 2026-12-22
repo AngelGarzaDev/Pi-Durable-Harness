@@ -255,14 +255,16 @@ Found 2026-12-22 by the independent reviewer of `agent/b-subagent-collapse` (fin
 - Build: clamp `.queued-text` to one line (or collapse newlines in `queuedPreview`); render delivered background reports as a closed single-line row with the full text expandable, identified server-side rather than by text prefix where possible.
 - Acceptance: held and delivered background reports each show one line by default with a way to expand; steer-view/delegate tests updated same-strength; targeted + full suites green vs baseline; independent reviewer before merge.
 
-## (owner) Readable main work area: tell every kind of line apart [~] agent_b agent/b-workarea
+## (owner) Readable main work area: tell every kind of line apart [x] agent_b PR #592 merged 7be63f97ee59fa7f6f780d7c966da7fe9d21142e pinned 97a1f47a9144953a57b4bc234e2c6f7e5e6358cc
 
 Owner 2026-12-22: full freedom on the design; mockup is the owner's Design canvas. Cards in cards/WORKAREA.md. WA-1 first (shared kind tags and tokens); WA-2 to WA-6 can then run in parallel, each owning its own region; WA-7 after WA-1 and WA-2. Hot file `public/app.js`: WA-1 owns `items()` and the box builder; WA-3 owns only the assistant branches; WA-4 only renderRun/renderToolRow; WA-5 only the pill branch; WA-6 only renderPushes/renderQuestions/renderQueued; WA-2 and WA-7 only add blocks/hooks in `render()`. Rebase often.
 
-- [ ] WA-1 kind tags, tokens and the row layout — Depends: nothing — cards/WORKAREA.md
-- [ ] WA-2 turn dividers and a pinned turn bar — Depends: WA-1 — cards/WORKAREA.md
-- [ ] WA-3 answers, notes and thinking — Depends: WA-1 — cards/WORKAREA.md
-- [ ] WA-4 tool work and subagents — Depends: WA-1 — cards/WORKAREA.md
-- [ ] WA-5 folds, events and errors — Depends: WA-1 — cards/WORKAREA.md
-- [ ] WA-6 things that need you — Depends: WA-1 — cards/WORKAREA.md
-- [ ] WA-7 Show filter and jump rail — Depends: WA-1, WA-2 — cards/WORKAREA.md
+- [x] WA-1 kind tags, tokens and the row layout — Depends: nothing — cards/WORKAREA.md
+- [x] WA-2 turn dividers and a pinned turn bar — Depends: WA-1 — cards/WORKAREA.md
+- [x] WA-3 answers, notes and thinking — Depends: WA-1 — cards/WORKAREA.md
+- [x] WA-4 tool work and subagents — Depends: WA-1 — cards/WORKAREA.md
+- [x] WA-5 folds, events and errors — Depends: WA-1 — cards/WORKAREA.md
+- [x] WA-6 things that need you — Depends: WA-1 — cards/WORKAREA.md
+- [x] WA-7 Show filter and jump rail — Depends: WA-1, WA-2 — cards/WORKAREA.md
+
+Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7fe9d21142e, pinned 97a1f47a9144953a57b4bc234e2c6f7e5e6358cc, CI test+compose-config success). Independent reviewer CHANGES-REQUESTED on the full diff; all findings fixed. Note: the WA-6 "steered mid-run" tag is ready (kind/CSS/dock) but unreachable today — the app never writes whenBusy/mode=steer onto appended entries, so steered entries are indistinguishable (defensive detection in items(); see NOTES WA-6).
