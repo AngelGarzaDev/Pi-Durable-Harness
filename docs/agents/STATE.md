@@ -6,23 +6,23 @@
 - How to run/test: targeted `node --import tsx --test tests/codemode.test.ts tests/codemode-narrowed.test.ts tests/harness-settings.test.ts` (12/12, 7/7, 2/2 at merge); full `npm test` vs 22 known container fails (2304 = 2246 pass / 22 fail / 36 skipped at merge); typecheck CI-authoritative (local tsgo unavailable).
 - Known failures: none new.
 - Needs the user: nothing for this card. (Standing: redeploy prod from main by hand incl. EGRESS_ALLOW_CIDRS; U1 owner legs/device QA or waivers; voice umbrella. Production 8787/8790 untouched.)
-## agent_b (2026-12-22) — Workarea redesign pack IN FLIGHT on agent/b-workarea-pack (off origin/main c75e52e)
+## agent_b (2026-12-22) — Workarea redesign pack CLOSED (PR #589 merged 0161c96, pinned 7df0a6d)
 
 - Current task: owner paste pack "main work area redesign" (checked at main c75e52e, #588). Landed exactly as pasted: new `docs/agents/cards/WORKAREA.md` (WA-1..WA-7 cards verbatim) + PLAN section "(owner) Readable main work area: tell every kind of line apart" appended verbatim with the WA checklist. Verified against origin/main c75e52e first (no existing WORKAREA file or PLAN section to duplicate). No WA implementation claimed by agent_b in this PR — the cards are owner cards for whoever claims them (pack order: WA-1 first, then WA-2..WA-6 parallel regions, WA-7 last).
-- Next step: commit docs naming agent_b, push/PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, final report.
+- Next step: none — pack landed and merged; implementation closed below (PR #592).
 - In flight: no delegates running.
 - How to run/test: docs-only change; CI test+compose-config at pinned head is the gate.
 - Known failures: none new (22 container-baseline fails locally only).
 - Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
 
-## agent_b (2026-12-22) — Workarea redesign implementation IN FLIGHT on agent/b-workarea (off origin/main 0161c96); WA-1..WA-7 sequential commits
+## agent_b (2026-12-22) — WORKAREA implementation CLOSED (PR #592 merged 7be63f9, pinned head 97a1f47, CI green)
 
-- Current task: user "Go ahead and implement" (workarea pack). Implementing WA-1..WA-7 in pack order on one branch, commit per card: WA-1 kind tags/tokens/gutter (kind-view + kind-icons, items() kind field, pill kind from event-view, --k-* tokens, gutter icons), then WA-2 turn dividers/pinned bar, WA-3 answers/notes/thinking, WA-4 work/subagent rows, WA-5 folds/events/errors, WA-6 needs-you dock, WA-7 Show filter + jump rail. Cards: docs/agents/cards/WORKAREA.md; shared rules (flat blocks+cache, icon+shape+colour, 4.5:1, 44px, reduced-motion, phone) in every card.
-- Next step: WA-1 implementation + tests/kind-tags.test.ts + targeted batch, commit; repeat per WA card; full suite vs baseline; independent reviewer on full diff BEFORE merge (record outcome in NOTES first); PR (omit repo param), CI poll, merge, closeout.
-- In flight: no delegates running (reviewer launched after all WA cards land locally).
-- How to run/test: targeted `node --import tsx --test tests/<files>`; full `npm test` vs 22 known container fails (strip `(…ms)` suffixes vs /workspace/durable-web-b/base-fails.txt); typecheck CI-authoritative (local tsgo /proc panic).
-- Known failures: 22 container-baseline fails locally only; none new.
-- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
+- Done: WA-1..WA-7 implemented on agent/b-workarea, one commit per card (491d443 WA-1 kind tags/tokens/gutter; 8b5ee2b WA-2 turn dividers+pinned bar; 57086c1 WA-3 answers/Note/thinking; ec41caf WA-4 Work summary + subagent rows; 820c3bc WA-5 fold bands/event chips/error rows; f16c3d5 WA-6 needs-you dock; 74b44dc WA-7 Show filter+jump rail), then f292366 pin fixes, a686eba reviewer fixes, b7ea0b7 merge-update onto main 5026dae (CODEMODE-FOLD), 97a1f47 CI typecheck fixes. PR #592 merged 7be63f97ee59fa7f6f780d7c966da7fe9d21142e pinned 97a1f47a9144953a57b4bc234e2c6f7e5e6358cc; CI test+compose-config success at pinned head; merge and pinned verified ancestors of origin/main. Independent reviewer CHANGES-REQUESTED recorded FIRST in NOTES; all confirmed findings fixed in a686eba (divider signature streaming staleness, reduced-motion smooth-scroll, tick transcript order, needs-you tick rebuild + false positive, --surface token, Conversation keeps errors; minors fixed; unfold "Show summary" label and delegate-error kind accepted). CI on b7ea0b7 failed step 6 typecheck-only: unauthenticated check-run annotations named exactly 5 errors (kind-view.js destructured param typed '{}'; app.js btn.dataset on Element x2) — fixed in 97a1f47 (JSDoc param type; getAttribute("data-show")); targeted rerun 106/106.
+- Known limitation: WA-6 "steered mid-run" tag is implemented (kind/CSS/dock) but unreachable today — the app never writes whenBusy/mode=steer onto appended entries (appendInput writes plain pi.user), so steered entries are indistinguishable; items() detects defensively. Turn dividers carry no time (EntryRecord has no time field). Thinking rows rest on installed pi-ai types only (no live sample read, user-data limits).
+- How to run/test: targeted `node --import tsx --test tests/kind-tags.test.ts tests/show-filter.test.ts tests/turn-view.test.ts tests/main-area.test.ts tests/messages-ui.test.ts tests/assistant-phases.test.ts tests/dock-ui.test.ts tests/settings-gui.test.ts tests/phone-ui.test.ts tests/css-tokens.test.ts tests/run-view.test.ts tests/spoken-rule.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: none new (22 container-baseline fails locally only; full suite baseline-exact 2326/2268/22 on the merged tree).
+- Needs the user: nothing for this card. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched. Still open from earlier work: PLAN tool_choice item (3) continuation contract, pending real provider-request log data.)
+- In flight: no delegates running.
 
 ## agent_a (2026-12-22) — SETTINGS-LAG CLOSED (PR #583 merged ff80f5e, pinned head 5a3290c, CI green; claim released 23ab5fe)
 
