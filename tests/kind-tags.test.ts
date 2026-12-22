@@ -68,10 +68,23 @@ test("app.js wires kinds through items(), the box builder and tool rows (statics
 	const app = readFileSync(join(root, "public", "app.js"), "utf8");
 	assert.match(app, /views\/kind-view\.js/, "items() imports the kind helpers");
 	assert.match(app, /views\/kind-icons\.js/, "the box builder imports the gutter icons");
-	assert.match(app, /kind: kindForUser\(rawUserText\)/, "user items carry their kind");
+	assert.match(app, /kindForUser\(rawUserText\)/, "user items carry their kind (spoken detection)");
 	assert.match(app, /kind: kindForAssistantPhase\(phase\)/, "assistant items carry their kind");
 	assert.match(app, /kind: kindForTool\(\{ tool: msg\.toolName/, "tool results carry their kind");
 	assert.match(app, /kindClass\(it\.kind\)/, "blocks and tool rows get the kind class");
 	assert.match(app, /kindIcon\(it\.kind\)/, "blocks get the gutter icon");
 	assert.match(app, /kind: pill\.kind \?\? "event"/, "pills carry the pillFor kind");
+});
+
+test("WA-6: needs-you dock tags, queued tag, spoken/steer kind tags (statics)", () => {
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	assert.match(app, /needs-you-tag/, "push and question cards carry the Needs you tag");
+	assert.match(app, /tag\.textContent = "Needs you"/, "push cards are tagged Needs you");
+	assert.match(app, /queuedTag\.textContent = "Queued"/, "queued cards carry the Queued tag");
+	assert.match(app, /kindTag\.textContent = it\.kind === "spoken" \? "Spoken" : "steered mid-run"/, "spoken and steered user rows carry kind tags");
+	assert.match(app, /entry\.data\?\.whenBusy === "steer"/, "steer kind is detected defensively from entry data");
+	const css = readFileSync(join(root, "public", "app.css"), "utf8");
+	assert.match(css, /\.card-push\.needs-you, \.card-question\.needs-you \{ border-color: var\(--k-attn\);/, "dock cards use the orange needs-you border");
+	assert.match(css, /\.card-queued\.kind-you \{ border-left: 3px solid var\(--k-you\); \}/, "queued cards keep the You style");
+	assert.match(css, /\.entry > \.kind-steer \{ outline: 1px dashed var\(--k-steer\);/, "steered rows are outlined");
 });

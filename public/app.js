@@ -337,7 +337,7 @@ function items(entry) {
 		if (msg.role === "system") continue;
 		if (msg.role === "user") {
 			const rawUserText = blockText(msg.content);
-			result.push({ cls: "user", label: "you", text: stripVoiceMarker(rawUserText), kind: kindForUser(rawUserText) });
+			result.push({ cls: "user", label: "you", text: stripVoiceMarker(rawUserText), kind: entry.data?.whenBusy === "steer" || entry.data?.mode === "steer" ? "steer" : kindForUser(rawUserText) });
 		} else if (msg.role === "toolResult" || msg.role === "tool") {
 			const err = msg.isError ? " (error)" : "";
 			const text = blockText(msg.content);
@@ -618,7 +618,11 @@ function renderPushes(pushes) {
 	for (const p of pushes ?? []) {
 		if (decided.has(p.key)) continue;
 		const card = document.createElement("div");
-		card.className = "question push-card card-push";
+		card.className = "question push-card card-push needs-you";
+		const tag = document.createElement("span");
+		tag.className = "needs-you-tag";
+		tag.textContent = "Needs you";
+		card.appendChild(tag);
 		const head = document.createElement("div");
 		head.className = "question-text";
 		head.textContent = pushSummaryLine(p);
@@ -762,14 +766,17 @@ function renderQueued(queued) {
 	queuedEl.querySelectorAll(".queued-card").forEach((el) => el.remove());
 	for (const card of queuedCards(queued)) {
 		const box = document.createElement("div");
-		box.className = "question queued-card card-queued";
+		box.className = "question queued-card card-queued kind-you";
 		const head = document.createElement("div");
 		head.className = "question-hint";
 		head.textContent = card.label;
+		const queuedTag = document.createElement("span");
+		queuedTag.className = "kind-tag";
+		queuedTag.textContent = "Queued";
 		const body = document.createElement("div");
 		body.className = "queued-text";
 		body.textContent = card.text;
-		box.append(head, body);
+		box.append(queuedTag, head, body);
 		// Deleting withdraws this one queued message before it joins the run. The card stays (button disabled)
 		// until the server's next view drops it from `queued`; if it landed first, that view shows it in the
 		// transcript instead and the click simply has no effect. A follow-up card (kind "followUp") also gets
@@ -845,7 +852,11 @@ function renderQuestions(questions) {
 	appState.liveQuestions = [];
 	for (const q of questions ?? []) {
 		const card = document.createElement("div");
-		card.className = "question card-question";
+		card.className = "question card-question needs-you";
+		const qTag = document.createElement("span");
+		qTag.className = "needs-you-tag";
+		qTag.textContent = "Needs you";
+		card.appendChild(qTag);
 		const text = document.createElement("div");
 		text.className = "question-text";
 		text.textContent = q.question;
@@ -1295,6 +1306,12 @@ function render(entries, conversationId, versions) {
 						div.append(kindSpan, det);
 					} else {
 						div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+						if (it.cls === "user" && (it.kind === "spoken" || it.kind === "steer")) {
+							const kindTag = document.createElement("span");
+							kindTag.className = "kind-tag";
+							kindTag.textContent = it.kind === "spoken" ? "Spoken" : "steered mid-run";
+							div.prepend(kindTag);
+						}
 						div.appendChild(kindSpan);
 					}
 				}
