@@ -25,7 +25,7 @@
   --fs-xs: .72rem; --fs-sm: .8rem; --fs-md: .9rem; --fs-base: 1rem; --fs-lg: 1.12rem; --fs-secondary: .85rem; --fs-title: .95rem; --fs-heading: 1.05rem; --fs-hero: 1.25rem;
   /* spacing: only --sp-4 is used (rail icons); unused --sp-1/2/3/5/6 removed 2026-12-18 FO T3 */
   --sp-4: 16px;
-  --r-pill: 999px; --r-round: 50%; --r-xs: 6px; --r-2xs: 4px; --r-xl: 18px;
+  --r-pill: 999px; --r-round: 50%; --r-xs: 6px; --r-2xs: 4px; --r-xl: 18px; --r-card: .5rem;
   --accent-tint: rgba(122,162,247,.14); --accent-tint-soft: rgba(122,162,247,.05); --accent-tint-ring: rgba(122,162,247,.12);
   /* kind tokens (WA-1): one colour + tint per transcript kind; --kind on a block picks its colour */
   --k-you: #7aa2f7; --k-you-tint: rgba(122,162,247,.14);
@@ -421,6 +421,13 @@ details.event-pill.kind-fold > summary { color: var(--k-fold); }
 .turnbar-head { font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
 .turnbar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .turn-divider { margin: 1.1rem 0 .35rem; padding: .4rem .6rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--k-you-tint); font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .08em; color: var(--muted); }
+/* answers, notes, thinking (WA-3) */
+.entry > .kind-answer { background: var(--panel); border: 1px solid color-mix(in srgb, var(--k-answer) 45%, transparent); border-radius: var(--r-card); padding-top: .55rem; padding-bottom: .55rem; padding-right: .8rem; }
+.kind-answer .role { display: block; margin-bottom: .3rem; color: var(--k-answer); font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
+.kind-answer .md { color: var(--text); }
+.kind-note { font-size: var(--fs-sm); line-height: 1.45; }
+.thinking-row > summary { font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .04em; color: var(--k-thinking); cursor: pointer; padding: .2rem 0; }
+.thinking-body { margin: .3rem 0 .2rem; white-space: pre-wrap; color: var(--text-dim); font-size: var(--fs-sm); }
 .run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
 /* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
 .entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }

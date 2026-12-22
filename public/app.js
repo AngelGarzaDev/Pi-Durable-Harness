@@ -363,7 +363,12 @@ function items(entry) {
 			const hasToolCall = blocks.some((b) => b.type === "toolCall");
 			for (const b of blocks) {
 				const phase = hasToolCall || msg.stopReason === "toolUse" ? "interim" : "final";
-				if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase, kind: kindForAssistantPhase(phase) });
+				if (b.type === "thinking" && b.redacted) result.push({ cls: "thinking", kind: "thinking", label: "Thinking (hidden by the provider)", text: "", redacted: true });
+				else if (b.type === "thinking") {
+					const thinkText = b.thinking ?? b.text ?? "";
+					result.push({ cls: "thinking", kind: "thinking", label: "Thinking", text: thinkText, lines: thinkText ? thinkText.split("\n").length : 0 });
+				} else if (b.type === "redacted_thinking") result.push({ cls: "thinking", kind: "thinking", label: "Thinking (hidden by the provider)", text: "", redacted: true });
+				else if (b.type === "text" && b.text) result.push({ cls: "assistant", label: "claude", text: b.text, speak: true, phase, kind: kindForAssistantPhase(phase) });
 				else if (b.type === "toolCall") {
 					// Subagent visibility: a delegate call is labelled with its role and summarised by its
 					// task text, not the JSON arguments blob. The full arguments stay as the row body.
@@ -1204,7 +1209,7 @@ function render(entries, conversationId, versions) {
 				if (it.cls === "assistant") {
 					const role = document.createElement("div");
 					role.className = "role";
-					role.textContent = it.phase === "interim" ? "Working" : it.label;
+					role.textContent = it.phase === "interim" ? "Note" : "Answer";
 					const body = document.createElement("div");
 					body.className = "md";
 					body.innerHTML = renderMarkdown(it.text);
@@ -1212,8 +1217,23 @@ function render(entries, conversationId, versions) {
 					div.append(kindSpan, role, body);
 					if (it.speak) copyButtons.push(copyButton(it.text));
 				} else {
-					div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
-					div.appendChild(kindSpan);
+					if (it.cls === "thinking") {
+						const det = document.createElement("details");
+						det.className = "thinking-row";
+						const sum = document.createElement("summary");
+						sum.textContent = it.redacted ? it.label : `${it.label} · ${it.lines} line${it.lines === 1 ? "" : "s"}`;
+						det.appendChild(sum);
+						if (!it.redacted) {
+							const pre = document.createElement("pre");
+							pre.className = "thinking-body";
+							pre.textContent = it.text;
+							det.appendChild(pre);
+						}
+						div.append(kindSpan, det);
+					} else {
+						div.textContent = it.cls === "user" ? it.text : it.text ? `${it.label}: ${it.text}` : it.label;
+						div.appendChild(kindSpan);
+					}
 				}
 				box.appendChild(div);
 			}

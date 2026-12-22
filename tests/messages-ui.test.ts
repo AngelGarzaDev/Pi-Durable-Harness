@@ -175,3 +175,12 @@ test("messages-ui PR3-5: opted-in panels send through wsRequester.request (fire-
 	assert.ok(js.includes("function portalSend(payload) { void wsRequester.request(payload).catch(reportSaveError); }"), "the portal panel sends through the requester and reports transport failures (GUI audit: silent catches removed)");
 	assert.ok(js.includes('sendMsg({ type: "chat.submit"'), "chat-core fire-and-forget sends untouched");
 });
+
+test("WA-3: thinking blocks become collapsed rows; interim is Note, final is Answer", () => {
+	assert.ok(js.includes('b.type === "thinking"'), "thinking blocks become items");
+	assert.ok(js.includes('b.type === "redacted_thinking"'), "redacted thinking blocks become items");
+	assert.ok(js.includes("Thinking (hidden by the provider)"), "redacted thinking shows the hidden label");
+	assert.ok(js.includes('it.cls === "thinking"'), "the builder renders a collapsed thinking row");
+	assert.ok(js.includes('det.className = "thinking-row"'), "thinking detail is a collapsed details row");
+	assert.ok(js.includes('role.textContent = it.phase === "interim" ? "Note" : "Answer";'), "interim reads Note, final reads Answer");
+});
