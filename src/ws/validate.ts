@@ -12,6 +12,7 @@
 import type { ClientMessage } from "../../shared/protocol.js";
 import { checkTiming } from "../chats/schedule.js";
 import { isThinkingLevel } from "../chats/settings.js";
+import { BASE_URL_ERROR, checkCustomProviderDef } from "../providers/custom-providers.js";
 
 // Returns the exact error message the handler would send for this malformed frame,
 // or null when the frame is structurally acceptable to its handler.
@@ -59,6 +60,14 @@ export function validateClientMessage(msg: ClientMessage): string | null {
 		case "github.test":
 			if (typeof msg.repo !== "string" || !msg.repo.trim()) return "Repo must not be empty.";
 			return typeof msg.token !== "string" || !msg.token ? "Token must not be empty." : null;
+		case "providers.set": {
+			const checked = checkCustomProviderDef(msg);
+			return checked.ok ? null : checked.error;
+		}
+		case "providers.remove":
+			return typeof msg.id !== "string" || !msg.id.trim() ? "Provider id must not be empty." : null;
+		case "providers.test":
+			return typeof msg.baseUrl !== "string" || !msg.baseUrl.trim() ? BASE_URL_ERROR : null;
 		default:
 			return null;
 	}

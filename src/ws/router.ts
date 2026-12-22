@@ -2,7 +2,7 @@
 // if/else chain in src/server.ts still handles the unrouted types). Keys are quoted so the
 // handleMessage in server.ts can be pinned against this table; a duplicate key would be a
 // silent overwrite, pinned against in tests/protocol.test.ts (F3a).
-// Arch F PR2-6: the table is now complete (all 65 types; 66 since PLAN LE1 added chat.earlier; 67 since PLAN MK2 added mcp.test; 70 since PLAN GP3 added settings.github-pair, settings.github-unpair and github.test; 68 since PLAN V0-2 moved voice.stt/voice.tts to the voice socket), the legacy chain in src/server.ts
+// Arch F PR2-6: the table is now complete (all 65 types; 66 since PLAN LE1 added chat.earlier; 67 since PLAN MK2 added mcp.test; 70 since PLAN GP3 added settings.github-pair, settings.github-unpair and github.test; 68 since PLAN V0-2 moved voice.stt/voice.tts to the voice socket; 74 since PLAN PROV1 added providers.set, providers.remove and providers.test (born canonical, no legacy aliases)), the legacy chain in src/server.ts
 // is deleted, and dispatchWsMessage below owns parse/lookup/error mapping. publicError and
 // userMessage moved verbatim from src/server.ts into ./errors.ts (re-exported below) so
 // handlers-secrets.ts can share them without an import cycle.
@@ -13,7 +13,7 @@ import { handleApiKeyCreate, handleApiKeyRevoke, handleApiKeysGet, handleFolderD
 import { handleAnswer, handleDelegateCancel, handlePushAllowSet, handlePushDecide } from "./handlers-interactions.js";
 import { handleScheduleAdd, handleScheduleDelete, handleScheduleRun, handleScheduleToggle, handleSchedules } from "./handlers-schedules.js";
 import { handleBillionContext, handleChatInstructions, handleChatModel, handleDelegates, handleGitRemote, handleKeepGoing, handleReview, handleSettings, handleThinking } from "./handlers-settings.js";
-import { handleAudioUrl, handleAuthClear, handleAuthSet, handleAuthStatus, handleBuildStatus, handleSearchKey, handleSearchKeyClear, handleSearchSet, handleVoiceStatus } from "./handlers-system.js";
+import { handleAudioUrl, handleAuthClear, handleAuthSet, handleAuthStatus, handleBuildStatus, handleProvidersRemove, handleProvidersSet, handleProvidersTest, handleSearchKey, handleSearchKeyClear, handleSearchSet, handleVoiceStatus } from "./handlers-system.js";
 import { handleMcpAdd, handleMcpList, handleMcpReconnect, handleMcpRemove, handleMcpTest, handleMcpUpdate, handlePortalHostAdd, handlePortalHostRemove, handlePortalKeygen, handlePortalScan, handlePortalStatus, handlePortalTest, handleGithubPair, handleGithubTest, handleGithubUnpair, handleSecretGrant, handleSecretsList, handleSecretsReauth, handleSecretsRemove, handleSecretsSet } from "./handlers-secrets.js";
 import type { AppContext } from "../app-context.js";
 import { validateClientMessage } from "./validate.js";
@@ -68,6 +68,9 @@ export const routes: Partial<{ [K in ClientMessage["type"]]: WsHandler<K> }> = {
 	"auth.status": handleAuthStatus,
 	"auth.set": handleAuthSet,
 	"auth.clear": handleAuthClear,
+	"providers.set": handleProvidersSet,
+	"providers.remove": handleProvidersRemove,
+	"providers.test": handleProvidersTest,
 	"audio.url": handleAudioUrl,
 	"search.set": handleSearchSet,
 	"search.key": handleSearchKey,

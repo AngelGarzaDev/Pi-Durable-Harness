@@ -3,6 +3,7 @@ import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore 
 import { backupCorruptOnce, readJsonFile, writeJsonAtomic } from "../lib/json-file.js";
 import { backupOnce } from "../lib/phase3-backup.js";
 import { ANTHROPIC_SECRET_NAME, META_SECRET_NAME, OPENAI_SECRET_NAME, type SecretStore } from "./secret-store.js";
+import { customProviderSecretName, isCustomProviderIdShape, isRegisteredCustomProviderId, registeredCustomProviderIdsList } from "../chats/settings.js";
 
 // Providers with a browser-entered key. The secret-store name is where the key lives when the store is on.
 export const PROVIDER_SECRET_BY_ID: Record<string, string> = { anthropic: ANTHROPIC_SECRET_NAME, openai: OPENAI_SECRET_NAME, meta: META_SECRET_NAME };
@@ -123,11 +124,13 @@ export class LayeredCredentialStore implements CredentialStore {
 	) {}
 
 	private useStore(providerId: string): boolean {
-		return isProviderId(providerId);
+		// Builtin providers and custom OpenAI-compatible providers (PLAN PROV1, slug-shaped ids)
+		// keep their keys only in the encrypted store; anything else stays in the legacy file.
+		return isProviderId(providerId) || isCustomProviderIdShape(providerId);
 	}
 
 	private secretName(providerId: string): string {
-		return PROVIDER_SECRET_BY_ID[providerId]!;
+		return PROVIDER_SECRET_BY_ID[providerId] ?? customProviderSecretName(providerId);
 	}
 
 	private serial<T>(task: () => Promise<T>): Promise<T> {
@@ -136,10 +139,16 @@ export class LayeredCredentialStore implements CredentialStore {
 		return queued;
 	}
 
+	// Provider ids present in credentials.json that the startup purge removes: builtins plus
+	// slug-shaped custom ids (PLAN PROV1), whose layered reads already ignore the file.
+	private async fileProviderIds(): Promise<string[]> {
+		const infos = await this.file.list();
+		return infos.map((info) => info.providerId).filter((id) => isProviderId(id) || isCustomProviderIdShape(id));
+	}
+
 	// True when credentials.json holds any provider entry the startup purge would remove.
 	private async hasFileProviderEntries(): Promise<boolean> {
-		for (const id of PROVIDER_IDS) if ((await this.file.read(id)) !== undefined) return true;
-		return false;
+		return (await this.fileProviderIds()).length > 0;
 	}
 
 	// .bak-phase3 copies of both files this startup step may rewrite, taken once before the first
@@ -151,8 +160,9 @@ export class LayeredCredentialStore implements CredentialStore {
 
 	// Removes provider plaintext left in credentials.json (startup only, after migrate()/import).
 	// Logs the entry count only, never a value.
-	private purgeFileProviders(): number {
-		const removed = this.file.purgeProviders(PROVIDER_IDS);
+	private async purgeFileProviders(): Promise<number> {
+		const ids = [...PROVIDER_IDS, ...(await this.fileProviderIds()).filter((id) => !PROVIDER_IDS.includes(id))];
+		const removed = this.file.purgeProviders(ids);
 		if (removed > 0) console.log(`credentials: removed ${removed} plaintext provider ${removed === 1 ? "entry" : "entries"} from credentials.json`);
 		return removed;
 	}
@@ -166,8 +176,9 @@ export class LayeredCredentialStore implements CredentialStore {
 	}
 
 	async list(options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
-		const fromFile = (await this.file.list(options)).filter((info) => !isProviderId(info.providerId));
-		const fromStore = PROVIDER_IDS.filter((id) => this.secrets.has(this.secretName(id))).map((providerId) => ({ providerId, type: "api_key" as const }));
+		const fromFile = (await this.file.list(options)).filter((info) => !isProviderId(info.providerId) && !isCustomProviderIdShape(info.providerId));
+		const storeIds = [...PROVIDER_IDS, ...registeredCustomProviderIdsList().filter((id) => !PROVIDER_IDS.includes(id))];
+		const fromStore = storeIds.filter((id) => this.secrets.has(this.secretName(id))).map((providerId) => ({ providerId, type: "api_key" as const }));
 		return [...fromStore, ...fromFile];
 	}
 
@@ -208,7 +219,7 @@ export class LayeredCredentialStore implements CredentialStore {
 			this.secrets.set(this.secretName(id), key);
 			moved = true;
 		}
-		this.purgeFileProviders();
+		await this.purgeFileProviders();
 		return moved;
 	}
 
@@ -227,7 +238,7 @@ export class LayeredCredentialStore implements CredentialStore {
 			this.secrets.set(this.secretName(id), values[id]!);
 			imported.push(id);
 		}
-		this.purgeFileProviders();
+		await this.purgeFileProviders();
 		return imported;
 	}
 
@@ -274,6 +285,11 @@ export function checkProviderKeyFormat(providerId: string, key: string): string 
 	if (providerId === "meta") {
 		// Meta key format is not documented in pi-ai; accept any plausible single token.
 		if (key.length < 16 || key.length > 400 || /\s/.test(key)) return "Key has an unexpected length or contains spaces.";
+		return undefined;
+	}
+	if (isRegisteredCustomProviderId(providerId)) {
+		// Registered custom OpenAI-compatible providers (PLAN PROV1) have no documented key format; accept any plausible single token (like Meta above). An unregistered slug stays "Unknown provider." below.
+		if (!key || key.length > 512 || /\s/.test(key) || /[\u0000-\u001f\u007f]/.test(key)) return "Key has an unexpected length or contains spaces.";
 		return undefined;
 	}
 	return "Unknown provider.";

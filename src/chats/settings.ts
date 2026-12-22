@@ -8,8 +8,33 @@ export function isProviderId(v: unknown): v is ProviderId {
 	return typeof v === "string" && (PROVIDER_IDS as readonly string[]).includes(v);
 }
 // Absent provider means Anthropic, so settings saved before multi-provider support still load.
-export function providerOf(s: { provider?: string }): ProviderId {
-	return isProviderId(s.provider) ? s.provider : "anthropic";
+export const CUSTOM_PROVIDER_ID_RE = /^[a-z][a-z0-9_]{1,31}$/;
+const registeredCustomProviderIds = new Set<string>();
+export function isCustomProviderIdShape(v: unknown): v is string {
+	return typeof v === "string" && CUSTOM_PROVIDER_ID_RE.test(v) && !isProviderId(v);
+}
+export function registerCustomProviderId(id: string): void {
+	if (isCustomProviderIdShape(id)) registeredCustomProviderIds.add(id);
+}
+export function unregisterCustomProviderId(id: string): void {
+	registeredCustomProviderIds.delete(id);
+}
+export function isRegisteredCustomProviderId(v: unknown): boolean {
+	return typeof v === "string" && registeredCustomProviderIds.has(v);
+}
+export function registeredCustomProviderIdsList(): string[] {
+	return [...registeredCustomProviderIds];
+}
+export function customProviderSecretName(id: string): string {
+	return `${id}_api_key`;
+}
+export function isCustomProviderSecretName(v: unknown): boolean {
+	return typeof v === "string" && v.endsWith("_api_key") && isCustomProviderIdShape(v.slice(0, -8));
+}
+// Absent provider means Anthropic, so settings saved before multi-provider support still load.
+// A registered custom provider (PLAN PROV1) is kept; anything else falls back to Anthropic.
+export function providerOf(s: { provider?: string }): string {
+	return isProviderId(s.provider) || isRegisteredCustomProviderId(s.provider) ? s.provider! : "anthropic";
 }
 
 // Thinking levels, in pi-ai order. "off" is the default (and the only level non-reasoning models support).
@@ -117,7 +142,7 @@ export function writeSettingsFile(dataDir: string, data: Record<string, unknown>
 export function loadSettings(dataDir: string): ChatSettings | undefined {
 	const raw = readSettingsFile(dataDir) as Partial<ChatSettings>;
 	if (typeof raw.modelId === "string" && typeof raw.contextLimit === "number") {
-		return { ...(isProviderId(raw.provider) ? { provider: raw.provider } : {}), ...(isThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS, ...(typeof raw.maxSubagents === "number" && Number.isInteger(raw.maxSubagents) && raw.maxSubagents >= 1 && raw.maxSubagents <= MAX_SUBAGENTS_CAP ? { maxSubagents: raw.maxSubagents } : {}) };
+		return { ...((isProviderId(raw.provider) || isRegisteredCustomProviderId(raw.provider)) ? { provider: raw.provider } : {}), ...(isThinkingLevel(raw.thinkingLevel) ? { thinkingLevel: raw.thinkingLevel } : {}), modelId: raw.modelId, contextLimit: raw.contextLimit, maxTurns: typeof raw.maxTurns === "number" ? raw.maxTurns : DEFAULT_MAX_TURNS, ...(typeof raw.maxSubagents === "number" && Number.isInteger(raw.maxSubagents) && raw.maxSubagents >= 1 && raw.maxSubagents <= MAX_SUBAGENTS_CAP ? { maxSubagents: raw.maxSubagents } : {}) };
 	}
 	return undefined;
 }

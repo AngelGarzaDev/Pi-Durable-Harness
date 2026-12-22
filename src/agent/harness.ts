@@ -18,7 +18,8 @@ import { composeInstructions } from "../chats/chat-instructions.js";
 import { SPOKEN_RULE } from "../voice/spoken-rule.js";
 import { messageThreadsEnabled, withMessageThreadsSetting, withToolChangeThinkingGuard } from "./message-threads.js";
 import { WORKSPACE_ROOT } from "../folders/chat-folder.js";
-import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, migrateLegacyDefaultContextLimit, providerOf, PROVIDER_IDS, type ChatSettings, type ModelInfo } from "../chats/settings.js";
+import { checkSettings, compactionFor, defaultSettings, isThinkingLevel, loadGitRemote, loadSettings, migrateLegacyDefaultContextLimit, providerOf, PROVIDER_IDS, registeredCustomProviderIdsList, type ChatSettings, type ModelInfo } from "../chats/settings.js";
+import { CustomProviderStore, compileCustomProvider } from "../providers/custom-providers.js";
 import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from "../lib/config.js";
 import { ReviewSettings, reviewExtension } from "./review.js";
 import { ThinkingSettings } from "../chats/thinking.js";
@@ -115,8 +116,12 @@ export async function openHarness(options: OpenHarnessOptions) {
 	models.setProvider(withToolChangeThinkingGuard(withMessageThreadsSetting(anthropicProvider(), messageThreadsEnabled())));
 	models.setProvider(openaiProvider());
 	models.setProvider(metaProvider());
+	// Custom OpenAI-compatible providers (PLAN PROV1) register at startup from providers.json;
+	// a configured custom provider also satisfies the at-least-one-key check below.
+	const customProviders = new CustomProviderStore(config.dataDir);
+	for (const def of customProviders.list()) models.setProvider(compileCustomProvider(def));
 	// At least one provider needs a key (Docker secret or browser-entered). With none, keep the old clear error.
-	const anyKey = secretKey || openaiSecretKey || metaSecretKey || (await credentials.read("anthropic")) || (await credentials.read("openai")) || (await credentials.read("meta"));
+	const anyKey = secretKey || openaiSecretKey || metaSecretKey || (await credentials.read("anthropic")) || (await credentials.read("openai")) || (await credentials.read("meta")) || customProviders.list().length > 0;
 	if (!anyKey) readApiKey(config.apiKeyFile); // throws with a clear message
 	const storage = await openNodeSqliteStorage(join(config.dataDir, "session.sqlite"));
 	const registry = createRegistry();
@@ -232,13 +237,14 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const codemodeFunnel: ToolRegistration[] = registry.snapshot().tools().filter(({ tool }) => codemodeFunnelNames.includes(tool.name)).map(({ tool }) => tool);
 	// secretKeys reports raw Docker secret-file presence (the env fallback after a stored key is cleared);
 	// an imported file key itself reads as a stored/"browser" key through credentials (providerStatus).
-	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, searchSettings, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
+	return { harness, root, models, settings, reviews, thinking, keepGoing, billionContext, delegates, delegateCounts: delegateBundle.counts, contextLimits, credentials, secretStore, searchSettings, customProviders, secretKey: secretKey !== undefined, secretKeys: { anthropic: secretKey !== undefined, openai: openaiSecretKey !== undefined, meta: metaSecretKey !== undefined }, githubPush, mcp, mcpErrors, runnerUrl: config.runnerUrl, runnerToken, codemodeSandbox, codemodeFunnel };
 }
 
 // Chat models the browser can pick, from the pi-ai catalog. With a provider, only that provider is searched;
 // without one, every registered provider is searched in order (old callers that only know a model id).
 export function modelInfo(models: ReturnType<typeof createModels>, modelId: string, provider?: string): ModelInfo | undefined {
-	const search = provider ? [provider] : [...PROVIDER_IDS];
+	// Builtins are searched before custom ids: on a provider-less lookup an id collision resolves to the builtin (interactive paths always pass an explicit provider).
+	const search = provider ? [provider] : [...PROVIDER_IDS, ...registeredCustomProviderIdsList()];
 	for (const p of search) {
 		const m = models.getModel(p, modelId);
 		if (m) return { id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p, thinkingLevels: getSupportedThinkingLevels(m) };
@@ -247,7 +253,7 @@ export function modelInfo(models: ReturnType<typeof createModels>, modelId: stri
 }
 
 export function listModels(models: ReturnType<typeof createModels>): ModelInfo[] {
-	return PROVIDER_IDS.flatMap((p) => models.getModels(p).map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p, thinkingLevels: getSupportedThinkingLevels(m) })));
+	return [...PROVIDER_IDS, ...registeredCustomProviderIdsList()].flatMap((p) => models.getModels(p).map((m) => ({ id: m.id, name: m.name, contextWindow: m.contextWindow, provider: p, thinkingLevels: getSupportedThinkingLevels(m) })));
 }
 
 // Pushes model, compaction, instructions, folder and MCP choices to the conversation. Takes effect on the next request.
