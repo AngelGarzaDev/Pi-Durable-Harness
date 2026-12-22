@@ -17,6 +17,7 @@ import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targe
 import { pillFor } from "./views/event-view.js";
 import { kindClass, kindForAssistantPhase, kindForTool, kindForUser } from "./views/kind-view.js";
 import { kindIcon } from "./views/kind-icons.js";
+import { formatTurnHead, summarizeTurn, turnFirstLine } from "./views/turn-view.js";
 import { blockSignature, reconcileChildren } from "./block-cache.js";
 import { delegateCallInfo, delegateResultInfo, delegateCallLabel, delegateResultLabel, runningSubagentText, openSubagentMessage, cancelSubagentMessage, subagentCountsText, SUBAGENT_ICON } from "./views/delegate-view.js";
 import { groupByFolder, visibleChatPairs, CHAT_PREVIEW_COUNT } from "./chat-order.js";
@@ -1112,10 +1113,34 @@ function render(entries, conversationId, versions) {
 			usedKeys.add(key);
 		}
 	};
+	const lists = entries.map((e) => items(e));
+	// WA-2 turn assignment: number user entries in the loaded window; the number is unknown
+	// (null) while earlier history exists beyond the window (appState.hasEarlier).
+	const turnOfEntry = new Map();
+	{
+		let turnNumber = appState.hasEarlier ? null : 0;
+		let currentTurn = null;
+		for (let i = 0; i < entries.length; i++) {
+			const e = entries[i];
+			if (e?.kind === "pi.user") {
+				if (turnNumber !== null) turnNumber += 1;
+				currentTurn = {
+					number: turnNumber,
+					firstLine: turnFirstLine(lists[i].find((it) => it.cls === "user")?.text ?? ""),
+					toolItems: [],
+				};
+				turnOfEntry.set(i, currentTurn);
+			} else if (currentTurn) {
+				for (const it of lists[i]) if (it.key) currentTurn.toolItems.push(it);
+			}
+		}
+		for (const turn of turnOfEntry.values()) turn.meta = summarizeTurn(turn.toolItems);
+	}
+	const dividerEls = [];
 	for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
 		const e = entries[entryIndex];
 		const ver = useVersions ? versions[entryIndex] : undefined;
-		const list = items(e);
+		const list = lists[entryIndex];
 		if (list.length === 0) continue;
 		// First pass over the entry's items: buffer its tool items into the pending run and collect
 		// the content items for its box, flushing a previous run at exactly the points the old
@@ -1208,6 +1233,25 @@ function render(entries, conversationId, versions) {
 			return box;
 		});
 		if (box) {
+			const turn = turnOfEntry.get(entryIndex);
+			if (turn) {
+				const turnKey = `turn:${e.id ?? entryIndex}`;
+				const headText = formatTurnHead({ number: turn.number, ...turn.meta });
+				const divider = blockCache.get(turnKey, useVersions ? `${turnKey}@${ver}` : blockSignature({ headText, firstLine: turn.firstLine }), () => {
+					const el = document.createElement("div");
+					el.className = "turn-divider";
+					el.id = `turn-${e.id ?? entryIndex}`;
+					el.textContent = headText;
+					el.dataset.turnLabel = headText;
+					el.dataset.firstLine = turn.firstLine;
+					return el;
+				});
+				if (divider) {
+					ordered.push(divider);
+					usedKeys.add(turnKey);
+					dividerEls.push(divider);
+				}
+			}
 			ordered.push(box);
 			usedKeys.add(entryKey);
 		}
@@ -1218,10 +1262,45 @@ function render(entries, conversationId, versions) {
 	// which killed highlights on every agent action), and prune cached blocks no longer shown.
 	reconcileChildren(out, ordered);
 	blockCache.prune(usedKeys);
+	observeTurnDividers(dividerEls);
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
 	if (appState.follow) out.scrollTop = out.scrollHeight;
 	else out.scrollTo({ top, behavior: "instant" });
 	appState.lastTop = out.scrollTop;
+}
+
+// WA-2 pinned turn bar: an IntersectionObserver over the divider blocks (re-observed after
+// every render/reconcile) picks the last divider at or above the transcript top; the bar
+// shows that turn's head line and first user line. No per-frame scroll work.
+let turnObserver = null;
+function updateTurnBar(dividerEls) {
+	const bar = document.getElementById("turnbar");
+	if (!bar) return;
+	const outRect = out.getBoundingClientRect();
+	let currentDivider = null;
+	for (const el of dividerEls) {
+		if (el.getBoundingClientRect().top <= outRect.top + 24) currentDivider = el;
+	}
+	const head = document.getElementById("turnbar-head");
+	const text = document.getElementById("turnbar-text");
+	if (!currentDivider || !head || !text) {
+		bar.hidden = true;
+		return;
+	}
+	bar.hidden = false;
+	head.textContent = currentDivider.dataset.turnLabel || "";
+	text.textContent = currentDivider.dataset.firstLine || "";
+}
+function observeTurnDividers(dividerEls) {
+	if (turnObserver) turnObserver.disconnect();
+	turnObserver = null;
+	if (!dividerEls.length) {
+		updateTurnBar(dividerEls);
+		return;
+	}
+	turnObserver = new IntersectionObserver(() => updateTurnBar(dividerEls), { root: out, threshold: [0, 0.5] });
+	for (const el of dividerEls) turnObserver.observe(el);
+	updateTurnBar(dividerEls);
 }
 
 // Folders the person has collapsed in the sidebar (kept in this browser only).

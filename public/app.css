@@ -415,6 +415,12 @@ details.tool.kind-error { --tool: var(--k-error); }
 .tool-kind-badge { border: 1px solid var(--k-subagent); color: var(--k-subagent); border-radius: var(--r-pill); padding: 0 .45rem; }
 .pill.kind-fold, details.event-pill.kind-fold { border-style: dashed; border-color: var(--k-fold); color: var(--k-fold); }
 details.event-pill.kind-fold > summary { color: var(--k-fold); }
+/* turn dividers + pinned bar (WA-2) */
+.turnbar { display: flex; gap: .6rem; align-items: baseline; padding: .35rem .6rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.turnbar[hidden] { display: none; }
+.turnbar-head { font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
+.turnbar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.turn-divider { margin: 1.1rem 0 .35rem; padding: .4rem .6rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--k-you-tint); font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .08em; color: var(--muted); }
 .run + .entry .assistant.final:first-of-type { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .8rem; }
 /* per-message actions (branch): one quiet row under the entry, shown on hover or keyboard focus */
 .entry-actions { display: flex; align-items: center; height: 1.5rem; opacity: 0; transition: opacity .12s; }
