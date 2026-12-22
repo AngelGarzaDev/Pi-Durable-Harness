@@ -173,3 +173,22 @@ export function formatRunSummary(summary) {
 	if (bits.length > 0) parts.push(bits.join(", "));
 	return parts.join(" · ");
 }
+
+// WA-4 run head: monospace "Work · N steps · read A · edited B · commands C · subagent D"
+// with the duration split out for the right side of the summary line. Empty label at 0 steps.
+export function formatWorkSummary(summary) {
+	const steps = summary?.steps ?? 0;
+	if (!(steps > 0)) return { label: "", duration: "" };
+	const tallies = summary?.tallies ?? {};
+	const bits = [];
+	if (tallies.read > 0) bits.push(`read ${tallies.read}`);
+	if (tallies.edited > 0) bits.push(`edited ${tallies.edited}`);
+	if (tallies.command > 0) bits.push(`commands ${tallies.command}`);
+	if (tallies.subagent > 0) bits.push(`subagent ${tallies.subagent}`);
+	if (tallies.other > 0) bits.push(`other ${tallies.other}`);
+	const durationMs = summary?.durationMs;
+	return {
+		label: ["Work", `${steps} step${steps === 1 ? "" : "s"}`, ...bits].join(" · "),
+		duration: typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs > 0 ? formatDuration(durationMs) : "",
+	};
+}

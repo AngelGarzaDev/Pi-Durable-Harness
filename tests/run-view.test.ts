@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyTool, diffCounts, formatDuration, formatRunSummary, pairSteps, summarizeRun, tailLines, targetOf } from "../public/views/run-view.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { classifyTool, diffCounts, formatDuration, formatRunSummary, formatWorkSummary, pairSteps, summarizeRun, tailLines, targetOf } from "../public/views/run-view.js";
 
 test("classifyTool maps tool names to tallies and everything else to other", () => {
 	assert.equal(classifyTool("read"), "read");
@@ -170,4 +172,34 @@ test("formatRunSummary joins duration, steps and nonzero tallies", () => {
 	);
 	assert.equal(formatRunSummary({ steps: 3, errors: 0, durationMs: 0, tallies: { read: 0, edited: 0, command: 0, subagent: 0, other: 0 } }), "3 steps");
 	assert.equal(formatRunSummary({ steps: 0, errors: 0, durationMs: 72000, tallies: { read: 3, edited: 1, command: 2, subagent: 0, other: 0 } }), "");
+});
+
+test("formatWorkSummary splits the Work line from the duration (WA-4)", () => {
+	assert.deepEqual(
+		formatWorkSummary({ steps: 9, errors: 0, durationMs: 72000, tallies: { read: 4, edited: 2, command: 2, subagent: 1, other: 0 } }),
+		{ label: "Work · 9 steps · read 4 · edited 2 · commands 2 · subagent 1", duration: "1m 12s" },
+	);
+	assert.deepEqual(
+		formatWorkSummary({ steps: 1, errors: 1, durationMs: 45000, tallies: { read: 0, edited: 0, command: 0, subagent: 1, other: 1 } }),
+		{ label: "Work · 1 step · subagent 1 · other 1", duration: "45s" },
+	);
+	assert.deepEqual(
+		formatWorkSummary({ steps: 2, errors: 0, durationMs: 0, tallies: { read: 0, edited: 0, command: 0, subagent: 0, other: 0 } }),
+		{ label: "Work · 2 steps", duration: "" },
+	);
+	assert.deepEqual(formatWorkSummary({ steps: 0, errors: 0, durationMs: 72000, tallies: {} }), { label: "", duration: "" });
+	assert.deepEqual(formatWorkSummary(null), { label: "", duration: "" });
+});
+
+test("WA-4 statics: run head uses the Work line, red failed span and subagent role badge", () => {
+	const root = join(import.meta.dirname, "..");
+	const app = readFileSync(join(root, "public", "app.js"), "utf8");
+	assert.ok(app.includes('run.className = "run kind-work"'), "runs are amber Work blocks");
+	assert.ok(app.includes("formatWorkSummary(summary)"), "the head uses the WA-4 format");
+	assert.ok(app.includes('failed.className = "run-failed"'), "collapsed failures get their own red span");
+	assert.ok(app.includes('roleBadge.className = "tool-role-badge"'), "subagent rows carry the role badge");
+	const css = readFileSync(join(root, "public", "app.css"), "utf8");
+	assert.ok(css.includes(".run-failed { color: var(--k-error);"), "the failed count is red even collapsed");
+	assert.ok(css.includes(".tool-role-badge {"), "the role badge is styled");
+	assert.ok(css.includes(".run.kind-work { border-left-color: var(--k-work); }"), "the Work block bar is amber");
 });

@@ -13,7 +13,7 @@ import { createVoiceSocket } from "./voice/socket.js";
 import { pushDecisionMessage, pushSummaryLine, commitLine, fileLine, PUSH_CHOICES } from "./views/push-view.js";
 import { renderMarkdown, enhanceCode } from "./views/markdown-view.js";
 import { toolSummary, extractEvidenceId } from "./views/tool-view.js";
-import { pairSteps, summarizeRun, formatRunSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
+import { pairSteps, summarizeRun, formatWorkSummary, diffCounts, tailLines, targetOf } from "./views/run-view.js";
 import { pillFor } from "./views/event-view.js";
 import { kindClass, kindForAssistantPhase, kindForTool, kindForUser } from "./views/kind-view.js";
 import { kindIcon } from "./views/kind-icons.js";
@@ -994,6 +994,15 @@ function renderToolRow(it) {
 	sum.className = "tool-sum";
 	sum.textContent = toolSummary(it.sum ?? it.text);
 	const headParts = [kind, sum];
+	if (it.kind === "subagent") {
+		const role = it.delegate?.agent || (it.args && typeof it.args.agent === "string" ? it.args.agent : "");
+		if (role) {
+			const roleBadge = document.createElement("span");
+			roleBadge.className = "tool-role-badge";
+			roleBadge.textContent = role;
+			headParts.push(roleBadge);
+		}
+	}
 	const evidenceId = extractEvidenceId(it.text);
 	if (evidenceId) {
 		const badge = document.createElement("span");
@@ -1038,10 +1047,10 @@ function renderToolRow(it) {
 function renderRun(items) {
 	const steps = pairSteps(items);
 	const summary = summarizeRun(steps);
-	const text = formatRunSummary(summary);
-	if (!text) return null;
+	const work = formatWorkSummary(summary);
+	if (!work.label) return null;
 	const run = document.createElement("details");
-	run.className = "run";
+	run.className = "run kind-work";
 	const runKey = items[0].key;
 	run.open = runOpen.has(runKey);
 	run.addEventListener("toggle", () => {
@@ -1052,8 +1061,20 @@ function renderRun(items) {
 	head.className = "run-summary";
 	const summaryText = document.createElement("span");
 	summaryText.className = "run-text";
-	summaryText.textContent = text + (summary.errors > 0 ? ` · ${summary.errors} failed` : "");
+	summaryText.textContent = work.label;
 	head.appendChild(summaryText);
+	if (summary.errors > 0) {
+		const failed = document.createElement("span");
+		failed.className = "run-failed";
+		failed.textContent = `${summary.errors} failed`;
+		head.appendChild(failed);
+	}
+	if (work.duration) {
+		const duration = document.createElement("span");
+		duration.className = "run-duration";
+		duration.textContent = work.duration;
+		head.appendChild(duration);
+	}
 	const stepsEl = document.createElement("div");
 	stepsEl.className = "run-steps";
 	for (const step of steps) {

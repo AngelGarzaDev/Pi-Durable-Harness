@@ -487,6 +487,11 @@ details.tool[open] .tool-sum { visibility: hidden; }
 .run-summary { display: flex; align-items: baseline; gap: .4rem; padding: .2rem .5rem; border-radius: var(--r-xs); cursor: pointer; list-style: none; color: var(--muted); font-size: var(--fs-sm); }
 .run-summary::-webkit-details-marker { display: none; }
 .run-summary:hover { color: var(--text-dim); background: var(--surface-2); }
+.run.kind-work { border-left-color: var(--k-work); }
+.run-summary { font-family: var(--mono); }
+.run-failed { color: var(--k-error); font-weight: 600; }
+.run-duration { margin-left: auto; color: var(--faint); }
+.tool-role-badge { border: 1px solid var(--k-subagent); color: var(--k-subagent); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); }
 .run-summary::after { content: " · Show steps"; color: var(--faint); }
 .run[open] summary::after { content: " · Hide steps"; }
 .run-steps { display: flex; flex-direction: column; gap: .45rem; margin: .35rem 0 .5rem .45rem; padding-left: .9rem; border-left: 0; }
