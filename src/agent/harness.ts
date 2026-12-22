@@ -23,6 +23,7 @@ import { readApiKey, readOptionalApiKey, readOptionalKey, readRunnerToken } from
 import { ReviewSettings, reviewExtension } from "./review.js";
 import { ThinkingSettings } from "../chats/thinking.js";
 import { KeepGoingSettings, keepGoingExtension } from "./keep-going-hook.js";
+import { providerRequestLogExtension } from "../extensions/provider-request-log/extension.js";
 import { KEEP_GOING_PROMPT } from "./keep-going.js";
 import { BillionContextSettings } from "../extensions/billion-context/settings.js";
 import { billionContextExtension, billionContextOffStub } from "../extensions/billion-context/extension.js";
@@ -138,6 +139,9 @@ export async function openHarness(options: OpenHarnessOptions) {
 	const keepGoing = harnessSettings?.keepGoing ?? new KeepGoingSettings(config.dataDir);
 	registry.install(reviewExtension(reviews, keepGoing));
 	registry.install(keepGoingExtension(keepGoing));
+	// Provider-request logging: one server log line per chat on outgoing-request shape change
+	// (and on anomalies), so text-only stops are attributable after the fact. Payload untouched.
+	registry.install(providerRequestLogExtension());
 	// billion-context folding: installed for all chats, default on; a chat switches it off (settings.json "billionContext").
 	const billionContext = harnessSettings?.billionContext ?? new BillionContextSettings(config.dataDir);
 	// Each chat's context limit, set by applySettings; the automatic nudge reads it (src/billion-context/nudge.ts).

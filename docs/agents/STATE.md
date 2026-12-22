@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-22) — Provider-request logging IN FLIGHT on agent/b-provider-log (off origin/main 6e3f61c)
+
+- Current task: user "Let's build that logging." Building PLAN item (1)+(2) from the tool_choice-stop card: new `src/extensions/provider-request-log/extension.ts` (`beforeProviderRequest` hook; payload untouched; `provider-request` log line per chat on signature change + always on anomalies — empty/absent tools, any `tool_choice` present incl. explicit none (absent renders `toolChoice=absent`)), installed beside keep-going in `src/agent/harness.ts`; tests `tests/provider-request-log.test.ts`; cap-note wiring test for `KeepGoingStopTask.note` (pill rendering already covered by keep-going-view/event-view tests). Item (3) continuation contract deferred until log data exists.
+- Next step: rerun targeted batch after reviewer fixes, commit naming agent_b, push/PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, closeout PR (tick PLAN items (1)+(2); item (3) continuation decision stays open). Reviewer already returned CHANGES-REQUESTED (recorded in NOTES): MAJOR explicit-none fix + test gaps fixed here; minors accepted as recorded.
+- In flight: no delegates running (reviewer returned; fixes being applied in working tree, uncommitted on agent/b-provider-log).
+- How to run/test: targeted `node --import tsx --test tests/<files>`; full `npm test` vs 22 known container fails (strip `(…ms)` suffixes vs /workspace/durable-web-b/base-fails.txt); typecheck CI-authoritative (local tsgo /proc panic).
+- Known failures: 22 container-baseline fails locally only; none new.
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
+
 ## agent_a (2026-12-22) — SETTINGS-LAG CLOSED (PR #583 merged ff80f5e, pinned head 5a3290c, CI green; claim released 23ab5fe)
 
 - Done: user bug "Mouse/cursor becomes laggy when Settings window is opened." Root cause `backdrop-filter: blur(3px)` on `#globaldlg::backdrop` (app.css:120) — sole backdrop-filter in public/ on a full-viewport opaque dialog: invisible blur yet a full-screen filter pass per frame/mouse move. Fix removes the declaration (scrim unchanged) + regression pin in tests/settings-dialog-hidden.test.ts (no `backdrop-filter` substring in app.css). Impl 4a4a35b; independent reviewer APPROVE-WITH-NOTES (recorded NOTES 5a3290c; LOW stale-STATE wording fixed by this rewrite, INFO global-pin scope accepted). Targeted 47/47; CI test+compose-config success at pinned 5a3290c. Real-device cure unverifiable in container (static reasoning strong: sole full-screen blur removed).
