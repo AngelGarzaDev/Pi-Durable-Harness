@@ -1,5 +1,14 @@
 # STATE
 
+## agent_b (2026-12-22) — tool_choice-stop investigation docs IN FLIGHT on agent/b-tool-choice-investigation (off origin/main 0dce4c0)
+
+- Current task: user "Let's investigate that stop." Findings (bug doc Investigation section + NOTES + PLAN card updated): no `tool_choice=none` setter exists in repo or installed libs — the reported mechanism is ruled out and the earlier "harness forced" explanation was model inference. Refs show text-only answers at m01100/m01133; keep-going continued once (m01101, default cap 1), second text-only answer hit the cap and the run ended (user nudge m01134). Why the answers were text-only is undecidable without per-request logging; PLAN card revised to (1) beforeProviderRequest logging, (2) verify cap stop-note renders, (3) continuation decision. Docs-only PR; harness card stays [ ].
+- Next step: commit docs naming agent_b, push, PR (omit repo param), CI poll pinned head, merge exact sha, verify ancestor, final report.
+- In flight: no delegates running (2 researchers returned; findings verified by lead in code + entry refs).
+- How to run/test: docs-only change; CI test+compose-config at pinned head is the gate.
+- Known failures: none new (22 container-baseline fails locally only).
+- Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
+
 ## agent_a (2026-12-22) — DELEGATE-BUDGET CLOSED (PR #578 merged 8e818a3, pinned head 7c057d1, CI green; claim released 47400bb)
 
 - Task: owner-approved Phase 1 — (1) true budget numbers (50 rounds / 10 min per roles.ts + DELEGATE_DEFAULT_TIMEOUT_MS) in every subagent role prompt plus finish-or-ask threshold protocol (`NEEDS-MORE:` interim marker); (2) threshold budget reminders (50/80/90%) appended request-time at the END of the child request context only (billion-context nudge pattern, never stored, system-prompt bytes unchanged so prompt cache prefix survives); (3) new parent tool `delegate_continue(conversationId, task)` that submits a new input to the SAME settled child conversation (cache prefix preserved, instructions untouched) with a bounded extra chunk (rounds + minutes, max 2 continuations/child), parking like foreground delegate.
