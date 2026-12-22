@@ -117,7 +117,7 @@ dialog { background: var(--surface); color: var(--text); border: 1px solid var(-
 /* Settings dialog: full-viewport, unlock bar on top, sections in a left column. Gated areas are
    disabled while locked; the panel area scrolls inside the full-height dialog. */
 #globaldlg { width: 100vw; height: 100dvh; max-width: none; max-height: 100dvh; margin: 0; border-radius: 0; text-align: left; padding: 1.1rem 1.25rem; }
-#globaldlg::backdrop { background: rgba(3, 5, 9, .62); backdrop-filter: blur(3px); } /* literal: scrim */
+#globaldlg::backdrop { background: rgba(3, 5, 9, .62); } /* literal: scrim (no blur filter: this dialog is full-viewport opaque, so a blurred backdrop is invisible yet forces a full-screen filter pass every frame — laggy cursor) */
 .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
 .settings-head h2 { margin: 0; font-size: var(--fs-lg); }
 .settings-intro { margin: .45rem 0 .8rem; font-size: var(--fs-md); }

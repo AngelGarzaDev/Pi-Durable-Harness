@@ -9,6 +9,15 @@
 - Known failures: 22 container-baseline fails locally only; none new.
 - Needs the user: nothing new. (Standing: owner redeploys from main by hand — merging deploys nothing; prod 8787/8790 untouched.)
 
+## agent_a (2026-12-22) — SETTINGS-LAG in flight on agent/a-settings-lag (off origin/main 6e3f61c; claim 6bbe6f1 pushed)
+
+- Current task: user bug "Mouse/cursor becomes laggy when Settings window is opened." Cause: `backdrop-filter: blur(3px)` on `#globaldlg::backdrop` (app.css:120) — sole backdrop-filter in public/; the dialog is full-viewport opaque, so the blur is invisible yet forces a full-screen filter pass per frame/mouse move.
+- Next step: run targeted suites, commit, independent reviewer, push, PR/CI/merge, closeout docs. Fix + regression pin + PLAN card applied, uncommitted.
+- In flight: no delegates yet (reviewer after commit).
+- How to run/test: `node --import tsx --test tests/settings-dialog-hidden.test.ts tests/css-tokens.test.ts tests/chats-settings.test.ts tests/confirm-view.test.ts tests/phone-ui.test.ts`; full `npm test` vs 22 known container fails; typecheck CI-authoritative.
+- Known failures: none new (22 container-baseline locally only).
+- Needs the user: nothing new. (Standing: redeploy prod from main by hand incl. EGRESS_ALLOW_CIDRS; U1 owner legs/device QA or waivers; prod 8787/8790 untouched.)
+
 ## agent_b (2026-12-22) — tool_choice-stop investigation docs IN FLIGHT on agent/b-tool-choice-investigation (off origin/main 0dce4c0)
 
 - Current task: user "Let's investigate that stop." Findings (bug doc Investigation section + NOTES + PLAN card updated): no `tool_choice=none` setter exists in repo or installed libs — the reported mechanism is ruled out and the earlier "harness forced" explanation was model inference. Refs show text-only answers at m01100/m01133; keep-going continued once (m01101, default cap 1), second text-only answer hit the cap and the run ended (user nudge m01134). Why the answers were text-only is undecidable without per-request logging; PLAN card revised to (1) beforeProviderRequest logging, (2) verify cap stop-note renders, (3) continuation decision. Docs-only PR; harness card stays [ ].
