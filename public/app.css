@@ -401,7 +401,7 @@ body.focus-mode #main { --col: 64rem; }
 .entry > .assistant.interim { border-left: 2px solid var(--line); padding-left: .8rem; color: var(--text-dim); }
 .assistant.interim:first-of-type .role { display: block; margin-bottom: .15rem; color: var(--muted); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
 /* kind gutter (WA-1): icon in a 36px left gutter, content to its right; colour from --kind. */
-.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-event, .entry > .kind-error, .entry > .kind-fold { position: relative; padding-left: 2.6rem; }
+.entry > .kind-you, .entry > .kind-spoken, .entry > .kind-steer, .entry > .kind-answer, .entry > .kind-note, .entry > .kind-thinking, .entry > .kind-event, .entry > .kind-error { position: relative; padding-left: 2.6rem; }
 .entry > .assistant.kind-note { padding-left: 2.6rem; }
 .kind-icon { position: absolute; left: 0; top: .3rem; width: 36px; display: flex; justify-content: center; color: var(--kind, var(--muted)); pointer-events: none; }
 .kind-icon svg { width: 18px; height: 18px; }
@@ -426,13 +426,13 @@ details.event-pill.kind-fold > summary { color: var(--k-fold); }
 .tool-error-tag { border: 1px solid var(--k-error); color: var(--k-error); border-radius: var(--r-pill); padding: 0 .45rem; font-size: var(--fs-xs); }
 details.tool.kind-error { border-left-color: var(--err); }
 /* turn dividers + pinned bar (WA-2) */
-.turnbar { display: flex; gap: .6rem; align-items: baseline; padding: .35rem .6rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.turnbar { display: flex; gap: .6rem; align-items: baseline; padding: .35rem .6rem; border-bottom: 1px solid var(--line); background: var(--surface); }
 .turnbar[hidden] { display: none; }
 .turnbar-head { font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
 .turnbar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .turn-divider { margin: 1.1rem 0 .35rem; padding: .4rem .6rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--k-you-tint); font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .08em; color: var(--muted); }
 /* answers, notes, thinking (WA-3) */
-.entry > .kind-answer { background: var(--panel); border: 1px solid color-mix(in srgb, var(--k-answer) 45%, transparent); border-radius: var(--r-card); padding-top: .55rem; padding-bottom: .55rem; padding-right: .8rem; }
+.entry > .kind-answer { background: var(--surface); border: 1px solid color-mix(in srgb, var(--k-answer) 45%, transparent); border-radius: var(--r-card); padding-top: .55rem; padding-bottom: .55rem; padding-right: .8rem; }
 .kind-answer .role { display: block; margin-bottom: .3rem; color: var(--k-answer); font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; }
 .kind-answer .md { color: var(--text); }
 .kind-note { font-size: var(--fs-sm); line-height: 1.45; }
@@ -597,6 +597,7 @@ details.event-pill.pill-fail>summary { color: var(--err); }
 /* Reduced-motion overrides MUST follow every base animation rule at equal specificity (cascade order is load-bearing — see docs/frontend.md). They sat before the marker bases above until 2026-12-18, so 4 of 6 lost. Working spinners are exempt since 2026-12-19 (SPIN1, owner bug report: a static ring read as not working — the spin is the progress signal itself, so it keeps rotating under reduced motion). The blinking attention/focus dots below still stop. */
 @media (prefers-reduced-motion: reduce) { .chat-attention-dot, .folder-attention-dot { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .focus-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #transcript { scroll-behavior: auto; } }
 
 /* composer: one rounded box. The text is on top; the buttons sit in a row inside the box, under the text. */
 form.bar { flex: none; display: flex; flex-direction: column; gap: .15rem; margin-top: .6rem; padding: .5rem .55rem .5rem .6rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); transition: border-color .15s, box-shadow .15s; }
@@ -715,17 +716,17 @@ html:not(.tts-on) #convo, html:not(.stt-on) #convo, html:not(.voice-on) #ptt, ht
   #jumbrail { display: none; }
 }
 /* WA-7 show filter + jump rail. */
-.showfilter { display: flex; gap: .35rem; align-items: center; width: calc(100% - 3rem); max-width: var(--col); margin: .35rem auto 0; }
+.showfilter { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; width: calc(100% - 3rem); max-width: var(--col); margin: .35rem auto 0; }
 .showfilter-label { color: var(--muted); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .showfilter button { min-height: 2.75rem; padding: 0 .8rem; }
 .showfilter button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-#transcript.show-conversation :is(.kind-work, .kind-thinking, .kind-note, .kind-event) { display: none; }
+#transcript.show-conversation :is(.kind-work:not(.run-has-error), .kind-thinking, .kind-note, .kind-event) { display: none; }
 #transcript.show-problems :is(.kind-you, .kind-spoken, .kind-steer, .kind-answer, .kind-note, .kind-thinking, .kind-fold) { display: none; }
 #transcript.show-problems .kind-work:not(.run-has-error) { display: none; }
 #transcript.show-problems .kind-event:not(.pill-fail) { display: none; }
 #jumbrail { position: fixed; right: .35rem; top: 50%; transform: translateY(-50%); width: 1.1rem; height: 55%; }
 .jump-here { position: absolute; left: 0; width: 100%; border-top: 2px solid var(--text); opacity: .55; pointer-events: none; }
-.jump-tick { position: absolute; left: 20%; width: 60%; height: .6rem; padding: 0; border: 0; border-top: 2px solid var(--muted); background: transparent; }
+.jump-tick { position: absolute; left: 20%; width: 60%; height: 1.5rem; padding: 0; border: 0; border-top: 2px solid var(--muted); background: transparent; }
 .jump-tick.tick-turn { border-top-color: var(--k-you); }
 .jump-tick.tick-fold { border-top-color: var(--k-fold); }
 .jump-tick.tick-error { border-top-color: var(--k-error); }

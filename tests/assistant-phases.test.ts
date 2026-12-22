@@ -33,7 +33,7 @@ test("final replies keep the hidden role label (base rule retained)", () => {
 });
 
 test("WA-3: answers are raised cards with a visible Answer label; thinking rows are styled", () => {
-	assert.ok(css.includes(".entry > .kind-answer { background: var(--panel);"), "final answers sit on a raised card");
+	assert.ok(css.includes(".entry > .kind-answer { background: var(--surface);"), "final answers sit on a raised card");
 	assert.ok(css.includes(".kind-answer .role { display: block;"), "the Answer label overrides the hidden base role on cards");
 	assert.ok(css.includes(".kind-answer .md { color: var(--text); }"), "answer text is full contrast");
 	assert.ok(css.includes(".kind-note { font-size: var(--fs-sm);"), "notes are compact");

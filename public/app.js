@@ -1150,11 +1150,14 @@ function setShowFilter(mode) {
 	showFilterMode = normalizeShowMode(mode);
 	if (showFilterChatId !== null && showFilterChatId !== undefined) writeShowMode(localStorage, showFilterChatId, showFilterMode);
 	paintShowFilter();
+	updateJumpHere();
 }
 for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.addEventListener("click", () => setShowFilter(btn.dataset.show));
 
 // WA-7 jump rail: rebuilt after every render from the ordered blocks actually shown.
 let jumpSeq = 0;
+let jumpRailBlocks = [];
+let jumpRailDividers = [];
 function jumpTargetFor(node) {
 	if (!node.id) node.id = `jump-${++jumpSeq}`;
 	return node.id;
@@ -1173,15 +1176,18 @@ function jumpToTick(tick) {
 function renderJumpRail(orderedBlocks, dividerEls) {
 	const rail = document.getElementById("jumbrail");
 	if (!rail) return;
+	jumpRailBlocks = orderedBlocks;
+	jumpRailDividers = dividerEls;
+	const dividerSet = new Set(dividerEls);
 	const blocks = [];
-	for (const el of dividerEls) blocks.push({ target: el.id, kind: "turn" });
 	for (const node of orderedBlocks) {
 		if (!(node instanceof Element)) continue;
-		if (node.querySelector?.(".fold-band")) blocks.push({ target: jumpTargetFor(node), kind: "fold" });
+		if (dividerSet.has(node)) blocks.push({ target: node.id, kind: "turn" });
+		else if (node.querySelector?.(".fold-band")) blocks.push({ target: jumpTargetFor(node), kind: "fold" });
 		else if (node.classList?.contains("kind-error") || node.querySelector?.(".kind-error")) blocks.push({ target: jumpTargetFor(node), kind: "error" });
 	}
 	const dock = document.getElementById("dock");
-	const needsYou = Boolean(dock && !dock.hidden && dock.querySelector(".question"));
+	const needsYou = Boolean(dock && !dock.hidden && dock.querySelector(".card-push,.card-question"));
 	const ticks = jumpTicks(blocks, { hasEarlier: appState.hasEarlier, needsYou });
 	const here = rail.querySelector("#jump-here") ?? document.createElement("span");
 	here.className = "jump-here";
@@ -1207,6 +1213,7 @@ function updateJumpHere() {
 	here.style.top = `${(frac * 100).toFixed(2)}%`;
 }
 out.addEventListener("scroll", updateJumpHere, { passive: true });
+window.addEventListener("resize", updateJumpHere);
 
 function render(entries, conversationId, versions) {
 	const top = out.scrollTop;
@@ -1246,7 +1253,7 @@ function render(entries, conversationId, versions) {
 		let currentTurn = null;
 		for (let i = 0; i < entries.length; i++) {
 			const e = entries[i];
-			if (e?.kind === "pi.user") {
+			if (e?.kind === "pi.user" && lists[i].some((it) => it.cls === "user")) {
 				if (turnNumber !== null) turnNumber += 1;
 				currentTurn = {
 					number: turnNumber,
@@ -1418,7 +1425,7 @@ function render(entries, conversationId, versions) {
 			if (turn) {
 				const turnKey = `turn:${e.id ?? entryIndex}`;
 				const headText = formatTurnHead({ number: turn.number, ...turn.meta });
-				const divider = blockCache.get(turnKey, useVersions ? `${turnKey}@${ver}` : blockSignature({ headText, firstLine: turn.firstLine }), () => {
+				const divider = blockCache.get(turnKey, useVersions ? `${turnKey}@${ver}:${headText}|${turn.firstLine}` : blockSignature({ headText, firstLine: turn.firstLine }), () => {
 					const el = document.createElement("div");
 					el.className = "turn-divider";
 					el.id = `turn-${e.id ?? entryIndex}`;
@@ -2251,6 +2258,7 @@ function applyViewFields(msg, entries) {
 	renderQueued(appState.lastQueued);
 	renderSubagents(msg.subagents ?? [], msg.delegateCounts);
 	renderDock(appState.lastQuestions, appState.lastPushes, appState.lastQueued, msg.subagents ?? []);
+	renderJumpRail(jumpRailBlocks, jumpRailDividers);
 }
 function onViewPatchMessage(msg) {
 	const applied = viewPatchStore.applyPatch(msg);
