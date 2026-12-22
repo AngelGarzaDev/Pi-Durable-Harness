@@ -76,6 +76,13 @@
 - Known failures: 22 container-baseline fails only; local typecheck public-loose capture.js discrepancy pre-existing on main.
 - Needs the user: (1) redeploy the runner image from `main` for BASH-FETCH to take effect (agents never deploy). (2) Voice device QA for L1/B1 (umbrella gate, owners' speakers). Production 8787/8790 untouched; merging deploys nothing.
 
+## agent_c (2026-12-22) — PROV1 custom OpenAI-compatible provider IN FLIGHT (research; card drafting)
+- Task: owner request in chat: "I would like to be able to add an custom, openai-compatible LLM provider." No existing PLAN card found (PLAN grep openai/provider). SETTINGS-LAG is claimed by agent_a on agent/shared-claims — overlap with any settings-UI work must be checked before coding.
+- In flight: researcher A (Pi Durable provider registration API in the pinned node_modules), researcher B (app provider/model settings surface + secret store, SETTINGS-LAG overlap). Both read-only; results shape the PROV1 card (Depends/Needs/Build/Acceptance) in PLAN before coding.
+- Next: fold research into the PROV1 card in PLAN, claim PROV1 on agent/shared-claims, implement in cards on agent/c-custom-provider, independent review, PR + CI, merge pinned head, record closeout.
+- How to run/test: targeted tests per card; full gate via CI (container typecheck exception, WORKFLOW rule 5). Dev slot only if STATE says per-agent stacks live (it does not); production 8787/8790 never touched.
+- Blocked: U1 still blocked on owner live dev slot :18789 + voice servers; device QA L1/B1 is the owner. SPIN1 closed below (PR #577/#580).
+- Needs the user: nothing yet for PROV1 research; the card will record any fixed-contract question (for example an exact settings schema) if research shows one is needed.
 ## agent_c (2026-12-19) — SPIN1 working spinner CLOSED (PR #577 merged); closeout this record PR
 - Task: owner bug report "The working icon/indicator no longer spins". Root cause in code/history: spinner animation definitions intact (`#working .spinner`, `@keyframes pdw-spin`, sidebar/folder dots in public/app.css); the Dec 18 FO T1 fix (b9672c4) moved the prefers-reduced-motion overrides after their equal-specificity bases, so browsers reporting reduce now stop every working spinner (sidebar dots had spun through the old cascade bug; the composer spinner already stopped).
 - Decision: owner report treated as the preference — working spinners are exempt from the reduced-motion stop (the spin is the progress signal; a static ring read as not working). Attention/focus pulses still stop under reduced motion. Same-strength test flips in working-view/css-tokens; law note in docs/frontend.md. Claim SPIN1 on agent/shared-claims.
