@@ -8,6 +8,26 @@ import { sharedChatStateBackend } from "../../chats/chat-state-shared.js";
 
 type DelegatesFile = Record<string, { on?: boolean }>;
 
+/** Per-child budget record (DELEGATE-BUDGET): written at delegate spawn, reset per continuation chunk. */
+export interface DelegateBudgetRecord {
+	/** The parent chat that spawned this child: delegate_continue refuses records owned by another chat. */
+	parentId: string;
+	agent: string;
+	startedAt: number;
+	deadline: number;
+	maxTurns: number;
+	continuations: number;
+}
+
+function asBudgetRecord(value: unknown): DelegateBudgetRecord | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const r = value as Partial<DelegateBudgetRecord>;
+	const { parentId, agent, startedAt, deadline, maxTurns, continuations } = r;
+	if (typeof parentId !== "string" || typeof agent !== "string" || typeof startedAt !== "number" || typeof deadline !== "number" || typeof maxTurns !== "number" || typeof continuations !== "number") return undefined;
+	if (!Number.isFinite(startedAt) || !Number.isFinite(deadline) || !Number.isFinite(maxTurns) || !Number.isFinite(continuations)) return undefined;
+	return { parentId, agent, startedAt, deadline, maxTurns, continuations };
+}
+
 export class DelegateSettings {
 	constructor(
 		private readonly dataDir: string,
@@ -35,5 +55,13 @@ export class DelegateSettings {
 	update(conversationId: number, on: boolean): boolean {
 		this.resolveBackend().put("delegates", String(conversationId), { on });
 		return on;
+	}
+	/** The budget record for a delegate child chat, or undefined when the child has none (never spawned via delegate, or a corrupt row). */
+	budgetFor(childId: string): DelegateBudgetRecord | undefined {
+		return asBudgetRecord(this.resolveBackend().loadKind("delegateBudgets").get(String(childId)));
+	}
+	/** Record (or replace) a child's budget at spawn and at each continuation chunk. */
+	recordBudget(childId: string, record: DelegateBudgetRecord): void {
+		this.resolveBackend().put("delegateBudgets", String(childId), { ...record });
 	}
 }

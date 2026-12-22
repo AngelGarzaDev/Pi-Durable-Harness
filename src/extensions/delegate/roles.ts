@@ -61,6 +61,18 @@ export const DELEGATE_ROLE_SPECS: Record<DelegateRole, DelegateRoleSpec> = {
 	},
 };
 
+/** The budget line appended to every role prompt (DELEGATE-BUDGET): the child's real numbers, so it can plan against them instead of discovering the limit by dying at it. */
+export function delegateBudgetPromptLine(maxTurns: number): string {
+	return (
+		`Budget: at most ${maxTurns} tool rounds and about 10 minutes for this run. ` +
+		`You will see [delegate-budget] reminders at about 50%, 80% and 90% of that budget. ` +
+		`At about 90%, stop exploring new ground: finish your report if you can; otherwise end your final message with the interim report so far and a last section headed NEEDS-MORE: listing the concrete work that remains — the parent can continue this same chat with a fresh budget chunk. ` +
+		`Do not rush a shallow finish just to beat the limit.`
+	);
+}
+
+for (const spec of Object.values(DELEGATE_ROLE_SPECS)) spec.prompt += `\n${delegateBudgetPromptLine(spec.maxTurns)}`;
+
 export function delegateRoleSpec(role: string): DelegateRoleSpec | undefined {
 	return (DELEGATE_ROLES as readonly string[]).includes(role) ? DELEGATE_ROLE_SPECS[role as DelegateRole] : undefined;
 }

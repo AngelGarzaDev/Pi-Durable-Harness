@@ -128,6 +128,8 @@ function writeFullFixture(dir: string): Record<ChatStateKind, Map<string, unknow
 		]),
 		billionContext: new Map<string, unknown>([["1", { on: false }]]),
 		delegates: new Map<string, unknown>([["2", { on: false }]]),
+		// delegateBudgets has no legacy source (born in the DB at delegate spawn): migrates empty.
+		delegateBudgets: new Map<string, unknown>(),
 		explicitStops: new Map<string, unknown>([
 			["1", true],
 			["3", true],

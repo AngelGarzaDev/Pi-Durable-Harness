@@ -58,12 +58,13 @@ test("B5b flip: forget widens to backend.deleteChat - seeded rows for 1 gone fro
 	const dir = mkdtempSync(join(tmpdir(), "chat-state-"));
 	const s = makeStore(dir);
 	try {
-		// Seed chats "1" and "2" across all 15 kinds: class APIs where natural, backend.put for the rest.
+		// Seed chats "1" and "2" across all 16 kinds: class APIs where natural, backend.put for the rest.
 		seed(s, [1, 2]); // chatModels, thinking, reviews, explicitStops, codemodeNarrowed
 		for (const id of [1, 2]) {
 			s.keepGoing.update(id, { on: true });
 			s.billionContext.update(id, true);
 			s.delegates.update(id, true);
+			s.delegates.recordBudget(String(id), { agent: "researcher", startedAt: 0, deadline: 600000, maxTurns: 50, continuations: 0 });
 		}
 		s.backend.put("titles", "1", "Title 1");
 		s.backend.put("titles", "2", "Title 2");
@@ -83,7 +84,7 @@ test("B5b flip: forget widens to backend.deleteChat - seeded rows for 1 gone fro
 		s.chatState.forget(new Set(["1"]));
 		// B5b flip: chatModels/thinking/reviews (and every other direct kind) were retained under
 		// soft-hide before B5b; the widened forget now drops "1" from every kind except hiddenChats.
-		const directKinds = ["chatModels", "thinking", "reviews", "keepGoing", "billionContext", "delegates", "explicitStops", "codemodeNarrowed", "titles", "chatInstructions", "chatActivity", "chatFolders", "subagentParents"] as const;
+		const directKinds = ["chatModels", "thinking", "reviews", "keepGoing", "billionContext", "delegates", "delegateBudgets", "explicitStops", "codemodeNarrowed", "titles", "chatInstructions", "chatActivity", "chatFolders", "subagentParents"] as const;
 		for (const kind of directKinds) {
 			assert.equal(s.backend.loadKind(kind).has("1"), false, "B5b flip: " + kind + " forgets 1");
 			assert.equal(s.backend.loadKind(kind).has("2"), true, kind + " retains 2");

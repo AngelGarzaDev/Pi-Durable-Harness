@@ -47,6 +47,20 @@ test("the delegates switch keeps other settings.json keys", () => {
 	closeSharedChatStateBackend(dir);
 });
 
+test("delegate budget records round-trip per child and replace at continuation", () => {
+	const dir = mkdtempSync(join(tmpdir(), "delegates-"));
+	const d = new DelegateSettings(dir);
+	assert.equal(d.budgetFor("42"), undefined, "no record before spawn");
+	const rec = { parentId: "9", agent: "researcher", startedAt: 1000, deadline: 601000, maxTurns: 50, continuations: 0 };
+	d.recordBudget("42", rec);
+	assert.deepEqual(d.budgetFor("42"), rec);
+	assert.equal(d.budgetFor("43"), undefined, "records are per child");
+	const chunk = { ...rec, startedAt: 700000, deadline: 1000000, maxTurns: 25, continuations: 1 };
+	d.recordBudget("42", chunk);
+	assert.deepEqual(new DelegateSettings(dir).budgetFor("42"), chunk, "continuation chunk replaces the spawn record");
+	closeSharedChatStateBackend(dir);
+});
+
 test("maxRunning reads the global Max subagents setting, defaulting when absent or invalid", () => {
 	const dir = mkdtempSync(join(tmpdir(), "delegates-"));
 	const d = new DelegateSettings(dir);
