@@ -39,6 +39,8 @@ import { contextRing, modelChipText, usageRows, formatElapsed, folderLabelText, 
 import { notificationsFor, liveKeys, attentionLiveKeys, notifyPromptNeeded, notifyDeniedPendingSignature, backgroundPendingSignature, notifySuppressedByDedupeSignature, durationForKind } from "./views/notify-view.js";
 import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from "./chat-width.js";
 import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
+import { normalizeShowMode, readShowMode, showFilterClass, writeShowMode } from "./views/show-filter.js";
+import { jumpTicks, tickClass } from "./views/jump-rail.js";
 import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./views/focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
@@ -1068,6 +1070,7 @@ function renderRun(items) {
 	if (!work.label) return null;
 	const run = document.createElement("details");
 	run.className = "run kind-work";
+	if (summary.errors > 0) run.classList.add("run-has-error");
 	const runKey = items[0].key;
 	run.open = runOpen.has(runKey);
 	run.addEventListener("toggle", () => {
@@ -1128,12 +1131,90 @@ function renderRun(items) {
 	return run;
 }
 
+// WA-7 show filter: mode per chat (localStorage, guarded in show-filter.js), applied as a
+// class on #transcript; CSS hides kinds, so switching never re-renders and the scrollHeight-
+// based follow-to-bottom logic is unaffected.
+let showFilterChatId = null;
+let showFilterMode = "everything";
+function paintShowFilter() {
+	out.classList.remove("show-everything", "show-conversation", "show-problems");
+	out.classList.add(showFilterClass(showFilterMode));
+	for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.setAttribute("aria-pressed", String(btn.dataset.show === showFilterMode));
+}
+function applyShowFilter(chatId) {
+	showFilterChatId = chatId;
+	showFilterMode = readShowMode(localStorage, chatId);
+	paintShowFilter();
+}
+function setShowFilter(mode) {
+	showFilterMode = normalizeShowMode(mode);
+	if (showFilterChatId !== null && showFilterChatId !== undefined) writeShowMode(localStorage, showFilterChatId, showFilterMode);
+	paintShowFilter();
+}
+for (const btn of document.querySelectorAll("#showfilter [data-show]")) btn.addEventListener("click", () => setShowFilter(btn.dataset.show));
+
+// WA-7 jump rail: rebuilt after every render from the ordered blocks actually shown.
+let jumpSeq = 0;
+function jumpTargetFor(node) {
+	if (!node.id) node.id = `jump-${++jumpSeq}`;
+	return node.id;
+}
+function jumpToTick(tick) {
+	if (tick.kind === "earlier") {
+		out.scrollTop = 0;
+		return;
+	}
+	if (tick.kind === "needsyou") {
+		document.getElementById("dock")?.scrollIntoView({ block: "nearest" });
+		return;
+	}
+	document.getElementById(tick.target)?.scrollIntoView({ block: "start" });
+}
+function renderJumpRail(orderedBlocks, dividerEls) {
+	const rail = document.getElementById("jumbrail");
+	if (!rail) return;
+	const blocks = [];
+	for (const el of dividerEls) blocks.push({ target: el.id, kind: "turn" });
+	for (const node of orderedBlocks) {
+		if (!(node instanceof Element)) continue;
+		if (node.querySelector?.(".fold-band")) blocks.push({ target: jumpTargetFor(node), kind: "fold" });
+		else if (node.classList?.contains("kind-error") || node.querySelector?.(".kind-error")) blocks.push({ target: jumpTargetFor(node), kind: "error" });
+	}
+	const dock = document.getElementById("dock");
+	const needsYou = Boolean(dock && !dock.hidden && dock.querySelector(".question"));
+	const ticks = jumpTicks(blocks, { hasEarlier: appState.hasEarlier, needsYou });
+	const here = document.createElement("span");
+	here.className = "jump-here";
+	here.id = "jump-here";
+	const buttons = ticks.map((tick) => {
+		const b = document.createElement("button");
+		b.type = "button";
+		b.className = tickClass(tick.kind);
+		b.style.top = `${(tick.pos * 100).toFixed(2)}%`;
+		b.setAttribute("aria-label", `Jump to ${tick.kind}${tick.kind === "earlier" ? " (load earlier)" : ""}`);
+		b.addEventListener("click", () => jumpToTick(tick));
+		return b;
+	});
+	rail.replaceChildren(here, ...buttons);
+	rail.hidden = ticks.length === 0;
+	updateJumpHere();
+}
+function updateJumpHere() {
+	const here = document.getElementById("jump-here");
+	if (!here) return;
+	const max = out.scrollHeight - out.clientHeight;
+	const frac = max > 0 ? out.scrollTop / max : 0;
+	here.style.top = `${(frac * 100).toFixed(2)}%`;
+}
+out.addEventListener("scroll", updateJumpHere, { passive: true });
+
 function render(entries, conversationId, versions) {
 	const top = out.scrollTop;
 	if (conversationId !== undefined && conversationId !== null && conversationId !== appState.blockCacheConversationId) {
 		blockCache.clear();
 		appState.blockCacheConversationId = conversationId;
 	}
+	if (conversationId !== undefined && conversationId !== null && conversationId !== showFilterChatId) applyShowFilter(conversationId);
 	// Arch E-followup: patch-store versions align 1:1 with entries; when aligned, block
 	// signatures use id+version (entries are immutable, so a version pins the content)
 	// instead of JSON-stringifying the rendered content items on every render.
@@ -1363,6 +1444,7 @@ function render(entries, conversationId, versions) {
 	reconcileChildren(out, ordered);
 	blockCache.prune(usedKeys);
 	observeTurnDividers(dividerEls);
+	renderJumpRail(ordered, dividerEls);
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
 	if (appState.follow) out.scrollTop = out.scrollHeight;
 	else out.scrollTo({ top, behavior: "instant" });
