@@ -145,9 +145,9 @@
 ## agent_c (2026-12-23) — BC-P2a rich acp_status ranges in flight on agent/c-bc-p2-status-ranges (off origin/main a1082cf, PR #606 merged)
 - Current task: implement cards/BC-P2a.md (lead-verified researcher scoping; enumeration interpretation of PORT.md:67 recorded in the card). tools.ts only: analyzeUnfolded candidateRuns, StatusSummary foldRanges+candidateRuns, acp_status output lists capped at 8.
 - Next step: implement + tests (bc-tier-nudge units, bc-tools faux output + description pins), targeted/full gates, independent reviewer, PR/pinned CI/merge, closeout ticks BC-P2a subitem (BC-P2 umbrella stays open for the other subitems).
-- In flight: no delegates running (2 scoping researchers returned and are recorded in NOTES; independent reviewer to be delegated before merge).
+- In flight: independent reviewer delegate on the full branch diff (agent/c-bc-p2-status-ranges @ c6a8f07). Implemented in tools.ts (candidateRuns in analyzeUnfolded/buildSuggestion, StatusSummary foldRanges+candidateRuns, acp_status capped lists + description clause); tests bc-tier-nudge (new BC-P2a units incl. protected-pair exclusion) + bc-tools (description pins + faux output asserts). Targeted bc-tier-nudge/bc-tools/bc-refs-note 27/27 and all bc-* 134/134 green locally.
 - How to run/test: node --import tsx --test tests/bc-tier-nudge.test.ts tests/bc-tools.test.ts tests/bc-refs-note.test.ts; full npm test vs 22 known container fails; typecheck CI-authoritative (local tsgo panic without /proc).
-- Known failures: none new expected.
+- Known failures: none new (targeted bc suites fully green; full suite + CI typecheck pending on final tree).
 - Needs the user: nothing for BC-P2a. Carried from the sweep: U1 live slot or waiver; formatter decision; host prompt template paths (see lingering sweep entry below).
 
 ## agent_c (2026-12-23) — Lingering items sweep in flight on agent/c-lingering-docs (off origin/main a2053da); TURN-FIX closed entry follows
