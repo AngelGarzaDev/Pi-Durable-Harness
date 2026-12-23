@@ -407,6 +407,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 .kind-note .md p { display: inline; }
 .kind-icon { position: static; grid-column: 1; width: 36px; display: flex; justify-content: center; color: var(--kind, var(--muted)); pointer-events: none; }
 .kind-icon svg { width: 18px; height: 18px; }
+/* ICON-ALIGN: gutter icons drop to their box's headline line (the box's top padding), not the box top. */
+.kind-answer > .kind-icon, .fold-row > .kind-icon { padding-top: .55rem; }
+.kind-steer > .kind-icon { padding-top: .6rem; }
+.run-row > .kind-icon, .kind-subagent:has(.subagent-report-row) > .kind-icon { padding-top: .75rem; }
+.kind-thinking > .kind-icon { padding-top: .2rem; }
 .kind-body { grid-column: 2; min-width: 0; }
 .kind-you { --kind: var(--k-you); } .kind-steer { --kind: var(--k-steer); } .kind-spoken { --kind: var(--k-spoken); }
 .kind-answer { --kind: var(--k-answer); } .kind-note { --kind: var(--k-note); } .kind-thinking { --kind: var(--k-thinking); }

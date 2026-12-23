@@ -64,3 +64,20 @@ test("ALIGN-FIX: the stale LIVE-STREAM gutter comment is gone", () => {
 	assert.ok(!css.includes("Gutter padding comes from"), "no comment claims gutter padding the grid no longer provides that way");
 	assert.ok(css.includes("kindBodyWrap row shape (ALIGN-FIX)"), "the live-entry comment describes the shared row shape");
 });
+
+test("ICON-ALIGN: each gutter icon drops to its box headline line, not the box top", () => {
+	assert.ok(css.includes(".kind-answer > .kind-icon, .fold-row > .kind-icon { padding-top: .55rem; }"), "answer and fold icons offset by their .55rem box padding");
+	assert.ok(css.includes(".kind-steer > .kind-icon { padding-top: .6rem; }"), "steer icon offsets by its .6rem box padding");
+	assert.ok(css.includes(".run-row > .kind-icon, .kind-subagent:has(.subagent-report-row) > .kind-icon { padding-top: .75rem; }"), "wrench and subagent-report icons offset by card .55rem + summary .2rem");
+	assert.ok(css.includes(".kind-thinking > .kind-icon { padding-top: .2rem; }"), "thinking icon offsets by its summary padding");
+	assert.ok(css.includes(".run { margin-top: .6rem; padding: .55rem .8rem .55rem .7rem; }"), "run card top padding the .75rem offset derives from");
+	assert.ok(css.includes(".run-summary { display: flex; align-items: baseline; gap: .4rem; padding: .2rem .5rem;"), "run summary padding the .75rem offset derives from");
+	assert.ok(css.includes(".entry > .kind-answer .kind-body { background: var(--surface); border: 1px solid color-mix(in srgb, var(--k-answer) 32%, transparent); border-radius: var(--radius-lg); padding: .55rem .8rem; }"), "answer body padding the .55rem offset derives from");
+	assert.ok(css.includes(".entry > .kind-steer .kind-body { background: transparent; border: 1px solid var(--k-you); border-radius: var(--radius-lg); padding: .6rem .95rem; color: var(--user-text); }"), "steer body padding the .6rem offset derives from");
+	assert.ok(css.includes(".fold-band { border: 1px dashed var(--k-fold); background: var(--k-fold-tint); color: var(--k-fold); border-radius: var(--r-card); padding: .55rem .8rem;"), "fold band padding the .55rem offset derives from");
+	assert.ok(css.includes(".thinking-row > summary { font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: .04em; color: var(--k-thinking); cursor: pointer; padding: .2rem 0; }"), "thinking summary padding the .2rem offset derives from");
+	assert.ok(css.includes(".subagent-report-row { border: 1px solid color-mix(in srgb, var(--k-subagent) 35%, transparent); background: var(--k-subagent-tint); border-radius: var(--radius); padding: .55rem .8rem; }"), "subagent report padding the .75rem offset derives from");
+	assert.ok(!css.includes(".kind-you > .kind-icon { padding-top"), "the you/spoken 36px chip already centres on its label line — no offset");
+	assert.ok(!css.includes(".kind-spoken > .kind-icon { padding-top"), "the spoken chip already centres on its label line — no offset");
+	assert.ok(!css.includes(".kind-note > .kind-icon { padding-top"), "the unboxed note headline already aligns with its icon — no offset");
+});
