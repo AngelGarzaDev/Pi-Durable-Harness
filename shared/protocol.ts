@@ -122,6 +122,17 @@ export type ClientMessage =
 	| { type: "secrets.remove"; name: string } & RequestMeta
 	| { type: "secrets.grant"; name: string; folder: string; on: boolean } & RequestMeta;
 
+// LIVE-STREAM: the in-flight generation partial (thinking + reply text being written), projected
+// server-side by src/agent/live-partial.ts. Full views carry the whole value; view patches carry
+// a liveDelta derived against the last broadcast (appended-only text, or a reset). Voice types
+// below are untouched by design (LS-4).
+export type LiveBlock = { kind: "thinking" | "text"; text: string; redacted?: boolean };
+export type LivePartial = { key: string; blocks: LiveBlock[] };
+export type LiveDelta =
+	| null
+	| { reset: true; live: LivePartial | null }
+	| { key: string; appends: { index: number; text: string }[] };
+
 export type ViewMessage = {
 	type: "view";
 	view: unknown;
@@ -143,6 +154,7 @@ export type ViewMessage = {
 	subagents: unknown;
 	delegateCounts: { running: number; max: number };
 	stats: unknown;
+	live: LivePartial | null;
 };
 
 export type BillionContextViewConfig = {
@@ -169,7 +181,7 @@ export type BillionContextViewConfig = {
 export type ServerMessage =
 	| ViewMessage
 	| { type: "view-earlier"; conversationId: number; entries: unknown[]; hasMore: boolean }
-	| { type: "view-patch"; conversationId: number; seq: number; baseSeq: number; entries: unknown[]; droppedIds: string[]; notice: string | undefined; working: string | null; workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null; review?: { on: boolean; reviewerModel?: string; reviewerProvider?: string }; keepGoing?: { on: boolean; maxContinues?: number }; billionContext?: BillionContextViewConfig; delegates?: boolean; internet?: { on: boolean; inherited: boolean }; thinking?: { level: string | null; global: string }; model?: { provider: string; modelId: string; default: { provider: string; modelId: string } }; questions: unknown; queued: unknown; pushes: unknown; subagents: unknown; delegateCounts: { running: number; max: number }; stats: unknown }
+	| { type: "view-patch"; conversationId: number; seq: number; baseSeq: number; entries: unknown[]; droppedIds: string[]; notice: string | undefined; working: string | null; workingDetail: { callId: string; name: string; status: string; text: string; truncated: boolean } | null; review?: { on: boolean; reviewerModel?: string; reviewerProvider?: string }; keepGoing?: { on: boolean; maxContinues?: number }; billionContext?: BillionContextViewConfig; delegates?: boolean; internet?: { on: boolean; inherited: boolean }; thinking?: { level: string | null; global: string }; model?: { provider: string; modelId: string; default: { provider: string; modelId: string } }; questions: unknown; queued: unknown; pushes: unknown; subagents: unknown; delegateCounts: { running: number; max: number }; stats: unknown; liveDelta: LiveDelta }
 	| { type: "error"; message: string }
 	| { type: "result"; ok: boolean; error?: string; kind?: "answer" | "push" | "delegate-cancel" | "api-key"; taskId?: number; key?: string; conversationId?: number; reauth?: true; restoreText?: string; requestId?: string }
 	| { type: "open"; conversationId: number; title: string; instructions: string; modelInstructions: string; folder: string; folderNotice: string | null; pushAllow: boolean; subagent: { role: string; parentId: string } | null }

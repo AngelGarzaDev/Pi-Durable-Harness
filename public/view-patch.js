@@ -34,6 +34,20 @@ function entryKey(entry) {
 	return typeof id === "string" || typeof id === "number" ? String(id) : undefined;
 }
 
+// LIVE-STREAM (LS-2): validate/clone a live partial from the wire. Returns null for an absent
+// value, undefined for a malformed one (callers decide: full views degrade to null, patch
+// resets are a gap). Blocks are copied so later appends never mutate the caller's object.
+function cloneLive(value) {
+	if (value === null || value === undefined) return null;
+	if (typeof value !== "object" || typeof value.key !== "string" || !Array.isArray(value.blocks)) return undefined;
+	const blocks = [];
+	for (const b of value.blocks) {
+		if (!b || typeof b !== "object" || (b.kind !== "thinking" && b.kind !== "text") || typeof b.text !== "string") return undefined;
+		blocks.push(b.redacted === true ? { kind: b.kind, text: b.text, redacted: true } : { kind: b.kind, text: b.text });
+	}
+	return { key: value.key, blocks };
+}
+
 export function createViewPatchStore() {
 	let conversationId = null;
 	let seq = null;
@@ -45,6 +59,7 @@ export function createViewPatchStore() {
 	let versionByKey = new Map();
 	const versionByObject = new WeakMap();
 	let versionCounter = 0;
+	let live = null; // LIVE-STREAM: last applied live partial beside entries (LS-2/LS-3).
 
 	function currentEntries() {
 		return [...heldIds, ...ids].map((id) => byId.get(id));
@@ -84,6 +99,9 @@ export function createViewPatchStore() {
 		get stale() {
 			return stale;
 		},
+		live() {
+			return live;
+		},
 		entries() {
 			return currentEntries();
 		},
@@ -93,7 +111,7 @@ export function createViewPatchStore() {
 		generation() {
 			return generation;
 		},
-		applyFull(nextConversationId, fullSeq, entries) {
+		applyFull(nextConversationId, fullSeq, entries, liveValue) {
 			// Validate before mutating anything: a malformed full view (non-array entries,
 			// non-integer seq) must not throw halfway through the rebaseline or leave a
 			// half-mutated store. A bad seq becomes null, which refuses patches (gap) until
@@ -109,6 +127,8 @@ export function createViewPatchStore() {
 					seq = safeSeq;
 					ids = [];
 					byId = new Map();
+					// The previous conversation's live partial must not render under the new one.
+					live = null;
 				}
 				stale = true;
 				return { gap: true, entries: currentEntries(), versions: currentVersions(), changed: false };
@@ -123,6 +143,7 @@ export function createViewPatchStore() {
 			conversationId = nextConversationId;
 			seq = safeSeq;
 			stale = false;
+			live = cloneLive(liveValue) ?? null;
 			generation++;
 			ids = [];
 			heldIds = [];
@@ -160,6 +181,32 @@ export function createViewPatchStore() {
 				if (key === undefined) return gap();
 				addedKeys.push(key);
 			}
+			// LIVE-STREAM (LS-2): resolve the live delta against the stored partial before
+			// mutating anything — a stale-key append is a gap like any other discontinuity,
+			// and the caller resyncs for a full view carrying the whole live value.
+			let liveChanged = false;
+			let nextLive = live;
+			const delta = patch.liveDelta;
+			if (delta !== null && delta !== undefined) {
+				if (typeof delta !== "object") return gap();
+				if (delta.reset === true) {
+					const cloned = cloneLive(delta.live);
+					if (cloned === undefined) return gap();
+					nextLive = cloned;
+					liveChanged = JSON.stringify(nextLive) !== JSON.stringify(live);
+				} else if (typeof delta.key === "string" && Array.isArray(delta.appends)) {
+					if (!live || live.key !== delta.key) return gap();
+					const blocks = live.blocks.map((b) => ({ ...b }));
+					for (const ap of delta.appends) {
+						if (!ap || typeof ap !== "object" || !Number.isInteger(ap.index) || ap.index < 0 || ap.index >= blocks.length || typeof ap.text !== "string") return gap();
+						blocks[ap.index].text += ap.text;
+					}
+					if (delta.appends.length > 0) {
+						nextLive = { key: live.key, blocks };
+						liveChanged = true;
+					}
+				} else return gap();
+			}
 			let changed = false;
 			const dropped = new Set((patch.droppedIds ?? []).map((id) => String(id)));
 			if (dropped.size > 0) {
@@ -183,7 +230,8 @@ export function createViewPatchStore() {
 				changed = true;
 			});
 			seq = patch.seq;
-			return { entries: currentEntries(), versions: currentVersions(), changed };
+			live = nextLive;
+			return { entries: currentEntries(), versions: currentVersions(), changed, liveChanged };
 		},
 		prependEarlier(entries, expectedGeneration) {
 			// PLAN LE2: one fetched page (ascending, all older than the oldest held
@@ -224,6 +272,7 @@ export function createViewPatchStore() {
 		reset() {
 			conversationId = null;
 			seq = null;
+			live = null;
 			stale = false;
 			generation++;
 			ids = [];

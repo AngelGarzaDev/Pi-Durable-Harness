@@ -49,12 +49,14 @@ test("protocol: no client build variant, but build.status is present", () => {
 
 // BCUI-1 flip: BillionContextViewConfig joined the export list (the view/reply config shape);
 // the zero-import rule and the exact-list strength are unchanged.
-test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming + RequestMeta (F1 + PR3-2) + BillionContextViewConfig (BCUI-1) + Voice* (V0-2)", () => {
+// LS-2 flip: LiveBlock/LivePartial/LiveDelta joined (the live-stream projection shapes);
+// the zero-import rule and the exact-list strength are unchanged.
+test("protocol: shared/protocol.ts is zero-import and exports only ClientMessage + ScheduleTiming + RequestMeta (F1 + PR3-2) + BillionContextViewConfig (BCUI-1) + Voice* (V0-2) + Live* (LS-2)", () => {
 	assert.ok(!/^\s*import\s/m.test(protocol), "shared/protocol.ts must import nothing");
 	assert.ok(!protocol.includes("../src/"), "shared/protocol.ts must not import from src/");
 	// V0-2 flip: VoiceTimingMarks is an `export interface`, so also capture interface exports (same exact-list strength).
 	const exportedTypes = [...protocol.matchAll(/^export (?:type|interface)\s+(\w+)/gm)].map((m) => m[1]).sort();
-	assert.deepEqual(exportedTypes, ["BillionContextViewConfig", "ClientMessage", "RequestMeta", "ScheduleTiming", "ServerMessage", "ViewMessage", "VoiceChatId", "VoiceClientMessage", "VoiceServerMessage", "VoiceTimingMarks"]);
+	assert.deepEqual(exportedTypes, ["BillionContextViewConfig", "ClientMessage", "LiveBlock", "LiveDelta", "LivePartial", "RequestMeta", "ScheduleTiming", "ServerMessage", "ViewMessage", "VoiceChatId", "VoiceClientMessage", "VoiceServerMessage", "VoiceTimingMarks"]);
 });
 
 test("protocol: ScheduleTiming is defined in shared/protocol.ts with the original shape", () => {

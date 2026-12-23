@@ -59,7 +59,7 @@ test("the cache is cleared when the conversation changes, and handleMessage pass
 		app.includes("renderViewEntries(applied.entries, msg.conversationId, applied.versions);"),
 		"handleMessage passes msg.conversationId into renderViewEntries over store entries",
 	);
-	assert.ok(app.includes("if (applied.changed) renderViewEntries(applied.entries, msg.conversationId, applied.versions);"), "the patch arm renders only when entries changed (Arch E2 strengthening)");
+	assert.ok(app.includes("if (applied.changed || applied.liveChanged) renderViewEntries(applied.entries, msg.conversationId, applied.versions);"), "the patch arm renders when entries changed or the live partial changed (Arch E2 strengthening, LS-2 flip)");
 });
 
 test("scroll save and restore and the pinned tool-row strings are unchanged", () => {

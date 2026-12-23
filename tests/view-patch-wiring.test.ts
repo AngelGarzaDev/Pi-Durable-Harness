@@ -16,6 +16,7 @@ interface FakeEntry {
 
 interface FakeValue {
 	entries: FakeEntry[];
+	live?: unknown;
 }
 
 class FakeSocket {
@@ -65,6 +66,7 @@ function makeFanout() {
 				subagents: [],
 				delegateCounts: {},
 				stats: null,
+				live: value.live ?? null,
 			}) as unknown as ViewMessage,
 		socketsFor: (chatId) => sockets.get(chatId) ?? [],
 		recordBuild: (chatId, ms, entries) => builds.push({ chatId, ms, entries }),
@@ -259,4 +261,30 @@ test("deliver with an explicit empty subscriber list sends nothing; next flush f
 	assert.equal(last.seq, 3);
 	assert.equal(last.view.entries.length, 3);
 	assert.equal(maps.baselines.get(a), 3, "its baseline is re-established at the flushed seq");
+});
+
+test("live: two tabs on one chat both receive live full and patch; another chat receives none", () => {
+	const { fanout, join } = makeFanout();
+	const a = new FakeSocket();
+	const b = new FakeSocket();
+	const c = new FakeSocket();
+	join("c1", a);
+	join("c1", b);
+	join("c2", c);
+	const live1 = { key: "k1", blocks: [{ kind: "thinking", text: "abc" }] };
+	const text1 = fanout.buildText("c1", { entries: [entry(1)], live: live1 });
+	fanout.deliver("c1", text1);
+	assert.equal(a.last().type, "view");
+	assert.deepEqual(a.last().live, live1);
+	assert.deepEqual(b.last().live, live1);
+	const live2 = { key: "k1", blocks: [{ kind: "thinking", text: "abcdef" }] };
+	const text2 = fanout.buildText("c1", { entries: [entry(1)], live: live2 });
+	fanout.deliver("c1", text2);
+	assert.equal(a.last().type, "view-patch");
+	assert.deepEqual(a.last().liveDelta, { key: "k1", appends: [{ index: 0, text: "def" }] });
+	assert.equal(b.sent[b.sent.length - 1], text2, "the second tab receives the identical patch text");
+	const text3 = fanout.buildText("c1", { entries: [entry(1), entry(2)], live: null });
+	fanout.deliver("c1", text3);
+	assert.deepEqual(a.last().liveDelta, { reset: true, live: null });
+	assert.equal(c.sent.length, 0, "a socket on another chat never receives this chat's live views");
 });
