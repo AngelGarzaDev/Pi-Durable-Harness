@@ -63,7 +63,6 @@ test("every D8 touch target carries min-height: 44px in the last 760px block", (
 		"#chatpanel .chatpanel-foot button",
 		".entry-actions button",
 		// 2026-12-18 mobile audit: visible phone controls Phase 7 missed join the grouped rule.
-		"#focusexit",
 		"#globalclose",
 		"#subagentparent",
 		"#updatereload",
@@ -182,11 +181,11 @@ test("app.js wires the chats drawer: phoneMq, Esc order, outside-tap, select-clo
 	const kd = js.slice(js.indexOf('document.addEventListener("keydown"'));
 	const cpEsc = kd.indexOf("closeChatPanel(true)");
 	const cdEsc = kd.indexOf("closeChatsDrawer(true)");
-	const ctrlDot = kd.indexOf('e.key === "."');
-	assert.ok(cpEsc >= 0 && cdEsc > cpEsc && ctrlDot > cdEsc, "drawer Esc comes after chatpanel Esc and before Ctrl+.");
+	assert.ok(cpEsc >= 0 && cdEsc > cpEsc, "drawer Esc comes after chatpanel Esc");
+	assert.ok(!kd.includes('e.key === "."'), "Ctrl+. focus toggle is gone (FOCUS-REMOVE)");
 	assert.match(js, /if \(phoneMq\.matches\) openChatsDrawer\(\);/, "Ctrl+K opens the drawer on phone");
 	assert.match(js, /!chatsEl\.contains\(\/\*\* @type \{Node\} \*\/ \(e\.target\)\) && e\.target !== chatsBtn && !chatsBtn\.contains\(\/\*\* @type \{Node\} \*\/ \(e\.target\)\)/, "outside-tap exemptions: #chats, the toggle, and dialogs (CJ2 flip: e.target Node-casts)");
-	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 9, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, focus mode, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder-row New chat plus (2026-12-19 flip: back on the row, was the folder-menu New chat (PR8-3); row plus removed 2026-12-18, restored 2026-12-19)");
+	assert.equal([...js.matchAll(/closeChatsDrawer\(false\)/g)].length, 8, "closeChatsDrawer(false) at openChatPanel, rail row, chat row, search Enter, outside-click, openSettings (PR7-2), #new handler (PR7-2), folder-row New chat plus (2026-12-19 flip: back on the row, was the folder-menu New chat (PR8-3); row plus removed 2026-12-18, restored 2026-12-19)");
 	assert.match(js, /if \(appState\.railOn && !phoneMq\.matches\) \{/); // PR7-3 flip: railOn is appState.*
 	assert.equal([...js.matchAll(/if \(phoneMq\.matches\) return;/g)].length, 2, "both splitter handlers bail on phone");
 });
@@ -205,12 +204,11 @@ test("PR7-2 phone safe-area extensions, header chip and grouped min-width (last 
 	assert.ok(panel && panel.body.includes("padding-top: calc(1rem + env(safe-area-inset-top))") && panel.body.includes("padding-bottom: env(safe-area-inset-bottom)"), "#chatpanel safe-area padding (top calc + bottom env)");
 	assert.ok(lastInner.includes("padding-top: calc(.85rem + env(safe-area-inset-top))"), "#globaldlg top padding takes the top inset (last block only)");
 	assert.ok(lastInner.includes("padding-bottom: calc(.75rem + env(safe-area-inset-bottom))"), "#wsfooter bottom padding takes the bottom inset");
-	assert.ok(lastInner.includes("top: calc(.55rem + env(safe-area-inset-top))"), "#focusexit top takes the top inset");
 	const barTools = rule(".bar-tools");
 	assert.ok(barTools && /flex-wrap:\s*wrap/.test(barTools.body), ".bar-tools wraps on phone");
 });
 
-test("mobile audit 2026-12-18: touch-visible code Copy, no iOS zoom, wrapping header, full-opacity focus exit, 44px login", () => {
+test("mobile audit 2026-12-18: touch-visible code Copy, no iOS zoom, wrapping header, 44px login", () => {
 	const rule = (sel: string) => lastRules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(sel));
 	// The code Copy button was opacity:0 until hover with no touch reveal (unlike .entry-actions).
 	// Cascade pin (reviewer HIGH 2026-12-18): the touch reveal must come AFTER the base
@@ -225,9 +223,6 @@ test("mobile audit 2026-12-18: touch-visible code Copy, no iOS zoom, wrapping he
 	// Header crowding (open lever from Phase 7): fixed buttons alone overflow <450px.
 	const top = rule("#top");
 	assert.ok(top && /flex-wrap:\s*wrap/.test(top.body), "#top wraps on phone instead of clipping its last buttons");
-	// Focus-exit is the only way out of focus mode on touch; at rest it was dimmed to .55.
-	const focusexit = lastRules.find((r) => r.selector.trim() === "#focusexit");
-	assert.ok(focusexit && /opacity:\s*1/.test(focusexit.body), "#focusexit full opacity on phone");
 	// Login page (inline styles, no app.css): token field + submit are primary phone targets.
 	assert.ok([...loginHtml.matchAll(/min-height:\s*44px/g)].length >= 2, "login input and button carry min-height: 44px");
 });

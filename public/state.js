@@ -73,9 +73,6 @@ export const debugMetricsBox = /** @type {HTMLInputElement | null} */ (document.
 export const debugMetricsOut = document.getElementById("debugmetricsout");
 export const renderMetrics = { count: 0, sum: 0, max: 0, lastEntries: 0 };
 export const input = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("msg"));
-export const focusBtn = document.getElementById("focusbtn");
-export const focusExit = document.getElementById("focusexit");
-export const focusDot = document.getElementById("focusdot");
 export const convoBtn = document.getElementById("convo");
 export const audioMsg = document.getElementById("audiomsg");
 export const MIC_MAX_MS = 60000;
@@ -243,6 +240,8 @@ export const appState = {
 	// window does not start at the transcript beginning (earlier entries exist).
 	earlierGeneration: undefined,
 	earlierLoading: false,
+	earlierRequestId: null,
+	earlierGens: new Map(),
 	hasEarlier: false,
 	blockCacheConversationId: null,
 	collapsed: parseStringSet(tryLocalGet(collapsedKey)),
@@ -262,8 +261,6 @@ export const appState = {
 	tabIconEl: null,
 	tabIconHref: "",
 	debugMetricsOn: false,
-	focusMode: false,
-	savedFocusMode: false,
 	sttPending: false,
 	ttsTimer: null,
 	ttsGen: 0,

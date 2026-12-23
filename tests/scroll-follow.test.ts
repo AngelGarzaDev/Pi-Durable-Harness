@@ -118,9 +118,40 @@ test("app.js wires the load-earlier path (scroll listener, request, handler arm)
 	assert.match(app, /anchoredScrollTop/);
 	// Reviewer M1 wiring: generation captured at send, stale pages ignored,
 	// duplicate pages keep paging progress, full views clear the loading flag.
-	assert.match(app, /earlierGeneration = viewPatchStore\.generation\(\)/);
-	assert.match(app, /appState\.earlierGeneration !== viewPatchStore\.generation\(\)/);
-	assert.match(app, /prependEarlier\(msg\.entries, appState\.earlierGeneration\)/);
+	assert.match(app, /const fetchGeneration = viewPatchStore\.generation\(\)/);
+	assert.match(app, /fetchGeneration !== viewPatchStore\.generation\(\)/);
+	assert.match(app, /prependEarlier\(msg\.entries, fetchGeneration\)/);
 	assert.match(app, /dupPage/);
 	assert.match(app, /any in-flight earlier page is stale/);
+	// SCROLL-HISTORY-FIX: parked-at-top readers get no scroll events, so the
+	// discard, full-baseline, window-drop and short-page paths re-trigger the
+	// load themselves; a late page is applied instead of dropped (guard+dedupe
+	// in the handler make it safe). The no-change return never re-triggers.
+	assert.match(app, /const lateReply = wsRequester\.consumeLate\(msg\.requestId\);/);
+	assert.match(app, /if \(lateReply && msg\.type !== "view-earlier"\) return;/);
+	assert.match(app, /const wasLoadingEarlier = appState\.earlierRequestId !== null;/);
+	assert.match(app, /const switchingToFull = msg\.conversationId !== appState\.viewConvId;/);
+	assert.match(app, /appState\.earlierRequestId === requestId/);
+	assert.match(app, /appState\.earlierGens\.get\(rid\)/);
+	assert.match(app, /if \(appState\.earlierRequestId === null\) maybeLoadEarlier\(\)/);
+	assert.match(app, /const unknownRid = rid !== undefined && fetchGeneration === undefined;/);
+	assert.match(app, /if \(!isCurrent && appState\.earlierRequestId !== null\) return;/);
+	assert.match(app, /appState\.earlierGens\.set\(requestId, fetchGeneration\)/);
+	assert.match(app, /appState\.earlierGens\.delete\(rid\)/);
+	assert.match(app, /if \(isCurrent\) \{ appState\.earlierRequestId = null; appState\.earlierLoading = false; \}/);
+	assert.match(app, /switchingToFull\) \{ appState\.earlierRequestId = null; appState\.earlierLoading = false; \}/);
+	assert.match(app, /switchingConversation\) \{ appState\.earlierRequestId = null; appState\.earlierLoading = false; \}/);
+	assert.ok(app.indexOf("if (switchingToFull) { appState.earlierRequestId = null;") < app.indexOf("const wasLoadingEarlier = appState.earlierRequestId !== null;"), "wasLoadingEarlier is read after the conversation-switch slot free");
+	assert.match(app, /if \(!wasLoadingEarlier\) maybeLoadEarlier\(\)/);
+	assert.match(app, /const droppedFront = Array\.isArray\(msg\.droppedIds\)/);
+	assert.match(app, /if \(droppedFront\) maybeLoadEarlier\(\)/);
+	// Segment order in the earlier handler: exactly two re-triggers (discard +
+	// changed-chain); the discard precedes the prepend, and the chain sits
+	// after the no-change return, so a duplicate page cannot loop.
+	const earlierSeg = app.slice(app.indexOf("function onViewEarlierMessage"), app.indexOf("function onResultKind"));
+	assert.equal(earlierSeg.split("maybeLoadEarlier()").length - 1, 2, "earlier handler re-triggers only on discard and on changed-chain");
+	assert.ok(earlierSeg.indexOf("maybeLoadEarlier()") < earlierSeg.indexOf("prependEarlier("), "discard re-trigger precedes the prepend");
+	assert.ok(earlierSeg.indexOf("if (!applied.changed) return;") < earlierSeg.lastIndexOf("maybeLoadEarlier()"), "chain re-trigger is after the no-change return");
+	assert.match(app, /fetchGeneration !== viewPatchStore\.generation\(\)\)\) \{[\s\S]{0,400}if \(appState\.earlierRequestId === null\) maybeLoadEarlier\(\)/);
+	assert.match(app, /appState\.lastTop = out\.scrollTop;[\s\S]{0,300}chain the next page/);
 });

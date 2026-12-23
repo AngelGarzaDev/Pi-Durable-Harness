@@ -17,14 +17,14 @@ const between = (open: string, close: string) => {
 	return html.slice(start, end);
 };
 
-test("the header holds the chats toggle, crumb, title, show filter, status, model chip, context ring, panel button and Focus, and nothing else that needs a click", () => {
+test("the header holds the chats toggle, crumb, title, show filter, status, model chip, context ring, panel button, and nothing else that needs a click", () => {
 	const top = between('<div id="top">', '<dialog id="globaldlg"');
-	for (const id of ["chatsbtn", "crumb", "title", "showfilter", "status", "modelchip", "ctxring", "chatpanelbtn", "focusbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
+	for (const id of ["chatsbtn", "crumb", "title", "showfilter", "status", "modelchip", "ctxring", "chatpanelbtn"]) assert.ok(top.includes(`id="${id}"`), `#${id} is in the header`);
 	assert.ok(!top.includes('id="globalbtn"'), "Settings moved to the sidebar footer (Phase 5), so #globalbtn is no longer in the header");
 	// Card 7B (PLAN D3): #chatsbtn is the fifth header button but phone-only —
 	// display:none above 760px, so desktop header density is unchanged.
 	// WA-POLISH item 13: the Show filter segmented group also lives in the header (3 buttons).
-	assert.equal([...top.matchAll(/<button /g)].length, 8, "eight buttons: chats toggle (phone-only), three Show filter modes, model chip, context ring, chat panel and Focus");
+	assert.equal([...top.matchAll(/<button /g)].length, 7, "seven buttons: chats toggle (phone-only), three Show filter modes, model chip, context ring, chat panel");
 	assert.match(css, /#top #chatsbtn \{ display: none; \}/, "#chatsbtn is hidden on desktop widths");
 });
 

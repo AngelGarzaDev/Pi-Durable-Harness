@@ -20,7 +20,7 @@ const segment = (from: string, to: string) => {
 
 test("the chat panel is a body-level aside after #main with four tabs and its header/working/footer elements", () => {
 	assert.match(html, /<aside id="chatpanel" hidden aria-label="Chat panel">/, "the drawer starts hidden");
-	assert.ok(html.indexOf('<div id="main">') < html.indexOf('<aside id="chatpanel"'), "the drawer sits after #main, outside the header focus mode hides");
+	assert.ok(html.indexOf('<div id="main">') < html.indexOf('<aside id="chatpanel"'), "the drawer sits after #main, outside the header");
 	for (const tab of ["options", "instructions", "schedules", "usage"]) {
 		assert.ok(html.includes(`data-chattab="${tab}"`), `tab button ${tab} exists`);
 		assert.ok(html.includes(`data-chatpanel="${tab}"`), `tab section ${tab} exists`);
@@ -180,12 +180,11 @@ test("reviewer fixes: shortcuts are exempt from outside-click, branch/timer rese
 	assert.ok(renamed.includes("if (msg.folder === appState.openFolder)"), "renaming the open chat's folder refreshes crumb/note");
 });
 
-test("the drawer and ring CSS live in the existing tokens, and focus mode hides the drawer", () => {
+test("the drawer and ring CSS live in the existing tokens", () => {
 	assert.match(css, /#chatpanel \{ position: fixed; top: 0; right: 0;/, "the drawer is a fixed right-hand panel");
 	assert.match(css, /\[hidden\] \{ display: none !important; \}/, "the hidden drawer takes no space (global [hidden] rule; narrower #chatpanel[hidden] removed 2026-12-18 FO T3)");
 	assert.match(css, /\.ring-fill\.lvl-attn \{ stroke: var\(--attn\); \}/, "the attn ring level has its colour");
 	assert.match(css, /\.ring-fill\.lvl-err \{ stroke: var\(--err\); \}/, "the err ring level has its colour");
-	assert.match(css, /body\.focus-mode #chatpanel \{ display: none !important; \}/, "focus mode hides the drawer");
 });
 
 // Card 4A (Reports PR4): the Options switches are regrouped Answers / Context & agents / Git / This browser

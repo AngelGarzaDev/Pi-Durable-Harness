@@ -42,7 +42,6 @@ import { CHAT_WIDTH_KEY, CHAT_WIDTH_STEP, clampChatWidth, parseChatWidth } from 
 import { LAST_CHAT_KEY, lastChatDecision } from "./last-chat.js";
 import { normalizeShowMode, readShowMode, showFilterClass, writeShowMode } from "./views/show-filter.js";
 import { jumpTicks, tickClass } from "./views/jump-rail.js";
-import { FOCUS_KEY, parseFocusMode, backgroundWaitingCount, escapeExitsFocus } from "./views/focus-view.js";
 import { agentsCountText } from "./agents-count.js";
 import { attachCodeSelection } from "./code-selection.js";
 import {
@@ -56,7 +55,7 @@ import {
 	dockheadEl, dockAnnounceEl, announcedDockKeys, queuedEl, subagentsEl, subagentBannerEl,
 	subagentBannerTextEl, decided, openTools, runOpen, blockCache, viewPatchStore, collapsedKey,
 	expandedKey, chatsEl, splitEl, unreadKey, debugMetricsBox, debugMetricsOut,
-	renderMetrics, input, focusBtn, focusExit, focusDot, convoBtn,
+	renderMetrics, input, convoBtn,
 	audioMsg, MIC_MAX_MS, CONVO_ADVANCE_DELAY_MS, CONVO_THINKING_GRACE_MS, SPEAK_TIMEOUT_MS, SPEECH_CHUNK_CHARS,
 	SPEECH_CACHE_MAX_CHUNKS, SPEECH_CACHE_MAX_BYTES, notifyBox, notifyBar, notifyAllow, notifyNotNow,
 	MAX_FOLDER_BYTES, attachMenu, newFolder, newMsg, reviewBox,
@@ -78,7 +77,7 @@ import {
 	secretsNote, grantList, grantsBox, GRANT_SECRET, mcpList, mcpErrors,
 	mcpMsg,
 } from "./state.js";
-import { connect, initApi, sendMsg, wsRequester } from "./api.js";
+import { connect, initApi, makeRequestId, sendMsg, wsRequester } from "./api.js";
 // Socket lifecycle, sendMsg (PR3-2 requestId stamping) and the wsRequester transport live
 // in public/api.js (PR7-4), wired just below resetSocketState; the socket reconnects by
 // itself after a drop and every send reads the live appState.ws.
@@ -152,14 +151,12 @@ function setStatus(state, label = state === "ok" ? "connected" : state === "erro
 	brandDot.dataset.state = status.dataset.state;
 	brandDot.title = label;
 }
-// Chat panel drawer (Phase 4): a body-level aside after #main, outside #top, so focus mode (which
-// hides #top) never leaves it stranded — entering focus mode closes it instead (applyFocusMode).
-// Defined here, before the focus-mode wiring below, so the on-load applyFocusMode(savedFocusMode,
-// false) call can close it without hitting a temporal-dead-zone const. The model chip, context ring,
-// elapsed timer, Usage tab and branch/delete footer are wired from these elements below.
+// Chat panel drawer (Phase 4): a body-level aside after #main, outside #top. Defined here so the
+// panel wiring below can use it without hitting a temporal-dead-zone const. The model chip, context
+// ring, elapsed timer, Usage tab and branch/delete footer are wired from these elements below.
 // Chats drawer (Phase 7 Card 7B): #chats doubles as a phone-only drawer. phoneMq is the single
 // viewport helper, used only where JS must know the width (drawer guard, rail + splitter bypass,
-// Ctrl+K). Declared here so the load-time focus/rail wiring below can use the drawer safely.
+// Ctrl+K). Declared here so the load-time rail wiring below can use the drawer safely.
 ringFillEl.setAttribute("pathLength", "1");
 function setChatTab(name) {
 	const active = tabButtons.some((b) => b.dataset.chattab === name) ? name : "options";
@@ -999,9 +996,14 @@ function maybeLoadEarlier() {
 	const conversationId = appState.viewConvId;
 	if (conversationId === null || conversationId === undefined) return;
 	appState.earlierLoading = true;
-	appState.earlierGeneration = viewPatchStore.generation();
-	const clearLoading = () => { if (appState.viewConvId === conversationId) appState.earlierLoading = false; };
-	void wsRequester.request({ type: "chat.earlier", conversationId, beforeEntryId: oldestId }).then(clearLoading, clearLoading);
+	const requestId = makeRequestId();
+	appState.earlierRequestId = requestId;
+	const fetchGeneration = viewPatchStore.generation();
+	appState.earlierGeneration = fetchGeneration;
+	appState.earlierGens.set(requestId, fetchGeneration);
+	while (appState.earlierGens.size > 16) { const oldest = appState.earlierGens.keys().next().value; if (oldest === undefined) break; appState.earlierGens.delete(oldest); }
+	const clearLoading = () => { if (appState.earlierRequestId === requestId && appState.viewConvId === conversationId) { appState.earlierRequestId = null; appState.earlierLoading = false; } };
+	void wsRequester.request({ type: "chat.earlier", conversationId, beforeEntryId: oldestId, requestId }).then(clearLoading, clearLoading);
 }
 
 // Tool blocks the reader has expanded. Keys are entry id and position, so an expanded block stays open when the transcript is rebuilt.
@@ -1993,7 +1995,6 @@ function renderChats(chats, granted, pinned) {
 				chatList.appendChild(btn);
 			}
 		}
-		updateFocusDot();
 		restoreListFocus();
 		return;
 	}
@@ -2298,8 +2299,6 @@ function renderChats(chats, granted, pinned) {
 			}
 		}
 	}
-	// Focus mode hides this sidebar, so its waiting count rides on the exit-focus button instead.
-	updateFocusDot();
 	restoreListFocus();
 }
 
@@ -2368,11 +2367,14 @@ function requestViewResync() {
 	}
 }
 function onViewMessage(msg) {
-	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
+	const switchingToFull = msg.conversationId !== appState.viewConvId;
+	if (switchingToFull) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
 	// Reviewer M1 (load-earlier race): a full view rebaselines the store, so
-	// any in-flight earlier page is stale — clear the loading flag here too;
-	// prependEarlier's generation guard refuses the late page if it lands.
-	appState.earlierLoading = false;
+	// any in-flight earlier page is stale: it is judged by its own fetch
+	// generation in onViewEarlierMessage; only a conversation switch frees
+	// the slot here, so a same-chat page still discard-retries on arrival.
+	if (switchingToFull) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+	const wasLoadingEarlier = appState.earlierRequestId !== null;
 	// Arch E2: a full view rebaselines the patch store at msg.seq; renders use the store's
 	// reconstructed entries (deep-equal to msg.view.entries).
 	const applied = viewPatchStore.applyFull(msg.conversationId, msg.seq, msg.view.entries, msg.live ?? null);
@@ -2383,6 +2385,12 @@ function onViewMessage(msg) {
 	appState.hasEarlier = msg.view?.before !== undefined && msg.view?.before !== null;
 	renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
+	// SCROLL-HISTORY-FIX: a reader parked near the top gets no scroll events from
+	// wheeling up, so a full view that (re)baselined hasEarlier must re-trigger
+	// the load itself — unless a page was already in flight (wasLoadingEarlier):
+	// overwriting earlierGeneration here would defeat the M1 guard when that
+	// in-flight reply lands; its handler re-triggers after the discard.
+	if (!wasLoadingEarlier) maybeLoadEarlier();
 }
 function renderViewEntries(entries, conversationId, versions) {
 	const renderStartedAt = performance.now();
@@ -2453,13 +2461,17 @@ function onViewPatchMessage(msg) {
 	}
 	const switchingConversation = msg.conversationId !== appState.viewConvId;
 	if (msg.conversationId !== appState.viewConvId) { appState.viewConvId = msg.conversationId; resetWorkingTimer(); }
-	if (switchingConversation) appState.earlierLoading = false;
+	if (switchingConversation) { appState.earlierRequestId = null; appState.earlierLoading = false; }
 	// PLAN LE2: a patch that dropped window-front entries retained them in the
 	// held-earlier segment, so earlier entries exist above the window again
 	// even if the last full view started at the transcript beginning.
-	if (Array.isArray(msg.droppedIds) && msg.droppedIds.length) appState.hasEarlier = true;
+	const droppedFront = Array.isArray(msg.droppedIds) && msg.droppedIds.length > 0;
+	if (droppedFront) appState.hasEarlier = true;
 	if (applied.changed || applied.liveChanged) renderViewEntries(applied.entries, msg.conversationId, applied.versions);
 	applyViewFields(msg, applied.entries);
+	// SCROLL-HISTORY-FIX: window-front entries dropped into the held segment
+	// while the reader is parked near the top produce no scroll event; page now.
+	if (droppedFront) maybeLoadEarlier();
 }
 // PLAN LE2: one backward page (ascending) prepended to the held segment. The
 // render restores the old pixel top (follow is false while scrolled up), then
@@ -2467,17 +2479,39 @@ function onViewPatchMessage(msg) {
 // A duplicate-only page clears hasEarlier so the scroll listener cannot loop
 // re-requesting the same page when the server says nothing new was added.
 function onViewEarlierMessage(msg) {
-	if (msg.conversationId !== appState.viewConvId) return;
+	const rid = msg.requestId;
+	if (msg.conversationId !== appState.viewConvId) {
+		// A reply for a previous chat: free the slot only if this request owns
+		// it, so a stale-page handler cannot strand the new chat's loader.
+		if (rid !== undefined && rid === appState.earlierRequestId) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+		if (rid !== undefined) appState.earlierGens.delete(rid);
+		return;
+	}
+	// SCROLL-HISTORY-FIX: per-request ownership. This page is judged by the
+	// generation it was fetched against (recorded in earlierGens at send),
+	// not by whatever the single slot holds now; only the slot owner frees
+	// the slot, so a late reply cannot clobber a retry already in flight.
+	const fetchGeneration = rid !== undefined ? appState.earlierGens.get(rid) : appState.earlierGeneration;
+	const isCurrent = rid === undefined || rid === appState.earlierRequestId;
+	if (isCurrent) { appState.earlierRequestId = null; appState.earlierLoading = false; }
+	if (rid !== undefined) appState.earlierGens.delete(rid);
 	// Reviewer M1: a page fetched against an older baseline (a full resync
 	// landed while the scan was in flight) must not prepend below the new
 	// window — it would leave a silent gap. Ignore it without touching
 	// hasEarlier; the full view that rebaselined us recomputed that flag.
-	if (appState.earlierGeneration !== undefined && appState.earlierGeneration !== viewPatchStore.generation()) {
-		appState.earlierLoading = false;
+	// A present-but-unknown rid (its fetch-generation record evicted from
+	// the FIFO cap, or never recorded) cannot be judged safe either, so it
+	// discards the same way rather than prepending fail-open.
+	const unknownRid = rid !== undefined && fetchGeneration === undefined;
+	if (unknownRid || (fetchGeneration !== undefined && fetchGeneration !== viewPatchStore.generation())) {
+		// Discarded against the new baseline: retry immediately against it —
+		// a reader parked at the top gets no scroll event to retry from.
+		if (appState.earlierRequestId === null) maybeLoadEarlier();
 		return;
 	}
+	if (!isCurrent && appState.earlierRequestId !== null) return; // a retry is already fetching this cursor; its reply delivers the page
 	const prevHeight = out.scrollHeight;
-	const applied = viewPatchStore.prependEarlier(msg.entries, appState.earlierGeneration);
+	const applied = viewPatchStore.prependEarlier(msg.entries, fetchGeneration);
 	// A duplicate reply (e.g. the first reply landed just before the 30s
 	// request timeout fired and a retry was sent) changes nothing but is not
 	// proof the transcript start was reached: its first id is the current
@@ -2491,6 +2525,11 @@ function onViewEarlierMessage(msg) {
 	renderViewEntries(applied.entries, msg.conversationId);
 	out.scrollTo({ top: anchoredScrollTop(out.scrollTop, out.scrollHeight - prevHeight), behavior: "instant" });
 	appState.lastTop = out.scrollTop;
+	// SCROLL-HISTORY-FIX: chain the next page when a short page leaves the
+	// reader still near the top (the anchor jump may not fire a scroll event
+	// if the height delta is zero); a no-change page returns above without
+	// reaching here, so this cannot loop on duplicates.
+	maybeLoadEarlier();
 }
 function onResultKind(msg) {
 	// Arch F PR3-4: kind preserves the deleted answer-result/push-result/api-key-error
@@ -2868,7 +2907,11 @@ function handleMessage(e) {
 	// Arch F PR3-2/PR3-5: a stamped reply settles its pending panel promise (see the
 	// sendMsg comment for the removed registry); per-type routing below is unchanged.
 	wsRequester.settle(msg);
-	if (wsRequester.consumeLate(msg.requestId)) return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time
+	// SCROLL-HISTORY-FIX: a late view-earlier page is exempt from the drop — it
+	// carries data, not a toast, and onViewEarlierMessage generation guard +
+	// dedupe make applying it safe; dropping it stranded top-parked readers.
+	const lateReply = wsRequester.consumeLate(msg.requestId);
+	if (lateReply && msg.type !== "view-earlier") return; // late reply to a timed-out request: the timeout rejection already reported it; do not toast a second time (a late view-earlier page still routes to its handler, which judges it by fetch generation)
 	if (msg.type === "result" && msg.kind) { onResultKind(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.retiredTtsGen !== null && appState.retiredTtsGen === appState.ttsGen) { onResultErrorRetired(msg); return; }
 	if ((msg.type === "result" || msg.type === "error") && appState.sttPending) { onResultErrorStt(msg); return; }
@@ -2906,38 +2949,13 @@ document.getElementById("f").onsubmit = (e) => {
 };
 document.getElementById("steer").onclick = () => send("steer");
 
-// Focus mode (single chat): hide the chats bar, splitter and header and widen the transcript
-// column (CSS under body.focus-mode in index.html) — just transcript, composer and stats, like
-// Pi in a fullscreen terminal. This browser only (public/focus-view.js), restored on load;
-// toggled by the Focus button, Ctrl+. anywhere, or Esc when nothing that owns Esc has focus.
-// Exiting returns focus to the composer.
-function updateFocusDot() {
-	const waiting = backgroundWaitingCount(appState.attentionById, appState.openId);
-	if (focusDot) focusDot.hidden = waiting === 0;
-	if (focusExit) focusExit.setAttribute("aria-label", waiting > 0 ? `Exit focus mode. ${waiting} background chat${waiting === 1 ? " is" : "s are"} waiting for your input.` : "Exit focus mode");
-}
-function applyFocusMode(on, save = true) {
-	if (on) { closeChatPanel(false); closeChatsDrawer(false); }
-	appState.focusMode = on;
-	document.body.classList.toggle("focus-mode", on);
-	focusBtn.setAttribute("aria-pressed", String(on));
-	focusExit.hidden = !on;
-	updateFocusDot();
-	if (save) {
-		try { localStorage.setItem(FOCUS_KEY, on ? "1" : "0"); } catch { /* storage may be blocked; focus still applies this session */ }
-	}
-	if (!on) input.focus();
-}
-focusBtn.onclick = () => applyFocusMode(true);
-focusExit.onclick = () => applyFocusMode(false);
 document.addEventListener("keydown", (e) => {
 	// An open attach menu owns Escape (its handler below closes it); do not also close the drawer/panel.
 	if (e.key === "Escape" && !attachMenu.hidden) return;
 	const dialogOpen = !!document.querySelector("dialog[open]");
-	// An open chat panel owns Esc and Ctrl+. first: Esc closes it and returns focus to its button
-	// without exiting focus mode, and Ctrl+. while it is open closes the panel only (a second
-	// Ctrl+. then toggles focus mode). An open dialog (e.g. Folder settings opened from the panel)
-	// keeps priority, as before, so neither key reaches the panel behind it.
+	// An open chat panel owns Esc first: Esc closes it and returns focus to its button. An open
+	// dialog (e.g. Folder settings opened from the panel) keeps priority, as before, so Esc does
+	// not reach the panel behind it.
 	if (!dialogOpen && !panelEl.hidden && e.key === "Escape") {
 		e.preventDefault();
 		closeChatPanel(true);
@@ -2948,16 +2966,8 @@ document.addEventListener("keydown", (e) => {
 		closeChatsDrawer(true);
 		return;
 	}
-	if (e.key === "." && e.ctrlKey && !e.altKey && !e.metaKey) {
-		if (!dialogOpen) {
-			e.preventDefault();
-			if (!panelEl.hidden) closeChatPanel(true);
-			else applyFocusMode(!appState.focusMode);
-		}
-		return;
-	}
 	if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "k") {
-		if (!dialogOpen && !appState.focusMode) {
+		if (!dialogOpen) {
 			e.preventDefault();
 			if (appState.railOn) applyRail(false);
 			if (phoneMq.matches) openChatsDrawer();
@@ -2966,10 +2976,7 @@ document.addEventListener("keydown", (e) => {
 		}
 		return;
 	}
-	if (appState.focusMode && escapeExitsFocus({ key: e.key, tagName: document.activeElement?.tagName, contentEditable: (/** @type {HTMLElement | null} */ (document.activeElement))?.isContentEditable, dialogOpen })) applyFocusMode(false);
 });
-try { appState.savedFocusMode = parseFocusMode(localStorage.getItem(FOCUS_KEY)); } catch { appState.savedFocusMode = false; }
-applyFocusMode(appState.savedFocusMode, false);
 
 // Voice (audio.cpp via the app server). Audio is not stored: a clip is sent and its text goes into the input box for
 // checking, replies are spoken on request, or — with Conversation on — in a loop: listen, transcribe, send,
@@ -3267,8 +3274,7 @@ document.getElementById("attachdirpick").onchange = async (e) => {
 };
 // Restore the rail preference on load (default expanded). This runs here rather than right after the
 // initial setChatWidth call above because applyRail re-renders via renderChats, which reads newFolder
-// (declared just above) and the focus-mode elements — all still in their temporal dead zone at the
-// width code. lastChats is still empty here, so this first rail render is an empty list.
+// (declared just above) — still in its temporal dead zone at the width code. lastChats is still empty here, so this first rail render is an empty list.
 try { appState.savedRail = parseRail(localStorage.getItem(RAIL_KEY)); } catch { appState.savedRail = false; }
 applyRail(appState.savedRail, false);
 document.getElementById("new").onclick = async () => {
@@ -3401,7 +3407,7 @@ function showReview(r) {
 }
 // Chat options popover replaced by the chat panel drawer: a click outside the panel closes it
 // (the panel button toggles it separately, and its contains check here keeps that click from
-// re-closing it). Escape is handled first in the focus-mode keydown handler above.
+// re-closing it). Escape is handled first in the global keydown handler above.
 document.addEventListener("click", (e) => {
 	if (!panelEl.hidden && !panelEl.contains(/** @type {Node} */ (e.target)) && !panelBtn.contains(/** @type {Node} */ (e.target)) && !modelChipEl.contains(/** @type {Node} */ (e.target)) && !ctxRingEl.contains(/** @type {Node} */ (e.target)) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatPanel(false);
 	if (document.body.classList.contains("chats-open") && !chatsEl.contains(/** @type {Node} */ (e.target)) && e.target !== chatsBtn && !chatsBtn.contains(/** @type {Node} */ (e.target)) && !(e.target instanceof Element && e.target.closest("dialog"))) closeChatsDrawer(false);

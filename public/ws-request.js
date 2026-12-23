@@ -33,7 +33,8 @@ export function createWsRequester(sendRaw, makeId, timeoutMs = REQUEST_TIMEOUT_M
 	 * @returns {Promise<WireMessage>}
 	 */
 	function request(obj) {
-		const requestId = makeId();
+		const suppliedId = obj.requestId;
+		const requestId = typeof suppliedId === "string" && suppliedId.length >= 1 && suppliedId.length <= 128 ? suppliedId : makeId();
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
 				pending.delete(requestId);
