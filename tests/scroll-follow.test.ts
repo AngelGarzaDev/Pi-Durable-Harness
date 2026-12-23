@@ -20,6 +20,14 @@ test("scrolling up while following stops following", () => {
 	assert.equal(s.followAfterScroll(true, { ...at(300), lastTop: 600 }), false);
 });
 
+test("scrolling up within the bottom slack still stops following (upward intent beats slack, SCROLL-UP-FIX)", () => {
+	// 575 is within the 40px slack of the bottom (600), but it is a retreat from lastTop 600: the reader
+	// meant to scroll up, so following stops. The old slack-first ordering kept follow=true here, and the
+	// next live render re-pinned to the bottom — the owner-visible trap (2026-12-23).
+	assert.equal(s.followAfterScroll(true, { ...at(575), lastTop: 600 }), false);
+	assert.equal(s.isAtBottom(at(575)), true, "the position really is within slack — ordering, not distance, decides");
+});
+
 test("scrolling down without reaching the bottom keeps the current state", () => {
 	assert.equal(s.followAfterScroll(false, { ...at(400), lastTop: 300 }), false);
 	assert.equal(s.followAfterScroll(true, { ...at(400), lastTop: 300 }), true);
@@ -78,6 +86,23 @@ test("anchoredScrollTop adds the prepended height and clamps junk", () => {
 	assert.equal(s.anchoredScrollTop(100, Number.NaN), 100);
 	assert.equal(s.anchoredScrollTop(100, Number.POSITIVE_INFINITY), 100);
 	assert.equal(s.anchoredScrollTop(-10, 5), 0); // never negative
+});
+
+test("app.js follow jump is instant and the transcript scroller is column flex (SCROLL-UP-FIX)", () => {
+	const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+	const app = readFileSync(join(root, "public/app.js"), "utf8");
+	// The follow branch must not inherit the transcript's CSS smooth scrolling: a plain scrollTop
+	// assignment animated to the bottom on every ~100ms live render and ate upward scrolls.
+	assert.match(app, /out\.scrollTo\(\{ top: out\.scrollHeight, behavior: "instant" \}\)/);
+	assert.doesNotMatch(app, /out\.scrollTop = out\.scrollHeight/);
+	const css = readFileSync(join(root, "public/app.css"), "utf8");
+	// Vertical overflow must ride the flex main axis (column), not fragile cross-axis wrapped lines.
+	assert.match(css, /#transcript \{[^}]*flex-direction: column/);
+	assert.doesNotMatch(css, /#transcript \{[^}]*flex-direction: row/);
+	assert.match(css, /#transcript > \.entry-pill \{[^}]*align-self: center/);
+	// The jump rail must not eat wheel/touch over the scrollbar-side edge; only ticks take clicks.
+	assert.match(css, /#jumbrail \{[^}]*pointer-events: none/);
+	assert.match(css, /\.jump-tick \{[^}]*pointer-events: auto/);
 });
 
 test("app.js wires the load-earlier path (scroll listener, request, handler arm)", () => {

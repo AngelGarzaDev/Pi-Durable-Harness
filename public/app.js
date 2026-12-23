@@ -1631,7 +1631,10 @@ function render(entries, conversationId, versions) {
 	observeTurnDividers(dividerEls);
 	renderJumpRail(ordered, dividerEls);
 	// Rebuilding the transcript clears it, so a reader who scrolled up gets their old position back (no smooth animation).
-	if (appState.follow) out.scrollTop = out.scrollHeight;
+	// SCROLL-UP-FIX: the follow jump is instant too — a plain scrollTop assignment inherits the transcript's
+	// CSS smooth scrolling, so every ~100ms live render restarted a downward animation that ate the reader's
+	// upward scroll before it could register (and lastTop then read the mid-animation position).
+	if (appState.follow) out.scrollTo({ top: out.scrollHeight, behavior: "instant" });
 	else out.scrollTo({ top, behavior: "instant" });
 	appState.lastTop = out.scrollTop;
 }
