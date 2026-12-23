@@ -305,4 +305,4 @@ Landed on agent/b-workarea, merged PR #592 (merge 7be63f97ee59fa7f6f780d7c966da7
 
 ## (owner) Remove focus mode [~] agent_a agent/a-focus-remove — owner 2026-12-23: "Now let's remove the focus functionality."
 
-- [~] FOCUS-REMOVE remove the Focus mode feature (browser-only: #focusbtn/#focusexit/focus-view.js, Ctrl+., Esc-exit, pdw-focus-mode; stale key inert) — Depends: nothing — cards/FOCUS-REMOVE.md
+- [x] agent_a agent/a-focus-remove FOCUS-REMOVE remove the Focus mode feature — MERGED PR #627 (merge 9173f7ec1da3e0a5de1d291e607572d45a8bf17a, pinned head 141852bdaaadff4f1c67a600381735025060bedf, CI test+compose-config success at pinned head) — owner 2026-12-23: "Now let's remove the focus functionality." Browser-only removal (focus-view.js deleted, #focusbtn/#focusexit, Ctrl+./Esc-exit/restore; stale pdw-focus-mode inert) — cards/FOCUS-REMOVE.md
