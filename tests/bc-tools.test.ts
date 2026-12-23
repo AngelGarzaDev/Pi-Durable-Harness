@@ -30,6 +30,8 @@ test("tool descriptions carry the current semantics (carve/failed/snap, status f
 	assert.ok(sd.includes("suggested next fold"), "acp_status description lists the P1a suggested-fold field");
 	assert.ok(sd.includes("first unfolded ref outside fold spans"), "acp_status description matches its output label");
 	assert.ok(sd.includes("protected-ref and rule counts"), "acp_status description lists protected/rule counts");
+	assert.ok(sd.includes("actively folded"), "BC-P2a: acp_status description lists the active fold ranges field");
+	assert.ok(sd.includes("foldable candidates"), "BC-P2a: acp_status description lists the foldable-runs field");
 });
 
 async function setup(contextLimit?: number) {
@@ -161,6 +163,8 @@ test("decompress restores a folded range, and acp_status reports folds", async (
 	// no way to construct a valid range).
 	assert.ok(h.seen.some((s) => s.includes("First unfolded ref outside fold spans:")), "acp_status names the first unfolded ref outside fold spans (carved gaps inside a span are visible but not the frontier)");
 	assert.ok(h.seen.some((s) => s.includes("must not start at a tool-result ref")), "acp_status documents the boundary rule");
+	assert.ok(h.seen.some((s) => s.includes("Active fold ranges: m00001–m00002 (tier 1,")), "BC-P2a: acp_status enumerates the active fold range with its tier");
+	assert.ok(h.seen.some((s) => s.includes("Foldable runs:")), "BC-P2a: acp_status lists foldable candidate runs (or none below threshold)");
 	await h.send("FOURTH-QUESTION-TEXT");
 	const last = h.seen.at(-1)!;
 	assert.ok(last.includes("FIRST-QUESTION-TEXT"), "after decompress the original turn is back in the request");

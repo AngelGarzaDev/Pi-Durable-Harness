@@ -90,6 +90,55 @@ test("BC-P3 first-sight backlog: a fresh transcript with huge pending suggests i
 	assert.ok((s.suggestedFold?.approxTokens ?? 0) > 3000);
 });
 
+test("BC-P2a ranges: foldRanges enumerates active folds; candidateRuns lists effective runs largest-first, excluding folded/protected/sub-threshold", () => {
+	const entries = [
+		msg(1, BIG), msg(2, BIG), fold(11, ["m00001", "m00002"], { summary: "y".repeat(2000) }),
+		msg(3, BIG), msg(4, BIG),
+		msg(5, BIG), msg(6, BIG), fold(12, ["m00005", "m00006"], { summary: "y".repeat(4000), tier: 2 }),
+		msg(7, HUGE), msg(8, HUGE), msg(9, "tiny"), msg(10, "tiny"),
+	];
+	const s = statusOf(entries);
+	assert.equal(s.foldRanges.length, 2);
+	assert.deepEqual(
+		s.foldRanges.map((f) => [f.startRef, f.endRef, f.tier]),
+		[
+			["m00001", "m00002", 1],
+			["m00005", "m00006", 2],
+		],
+		"active folds enumerated in transcript order with tiers (absent tier reads 1)",
+	);
+	assert.equal(
+		s.foldRanges.reduce((sum, f) => sum + f.approxTokens, 0),
+		s.summaryMass,
+		"foldRanges approx tokens are the summary estimates already summed as summaryMass",
+	);
+	assert.equal(s.candidateRuns.length, 2, "only the two unfolded effective runs are candidates");
+	assert.equal(s.candidateRuns[0]?.startRef, "m00007");
+	assert.equal(s.candidateRuns[0]?.endRef, "m00010");
+	assert.equal(s.candidateRuns[0]?.entries, 4);
+	assert.ok((s.candidateRuns[0]?.approxTokens ?? 0) > 15000, "the HUGE run ranks first");
+	assert.equal(s.candidateRuns[1]?.startRef, "m00003");
+	assert.equal(s.candidateRuns[1]?.endRef, "m00004", "the run between the folds ends before the folded refs");
+	// Sub-threshold and empty transcripts enumerate nothing.
+	assert.deepEqual(statusOf([msg(1, "tiny"), msg(2, "tiny")]).candidateRuns, []);
+	assert.deepEqual(statusOf([]).foldRanges, []);
+	assert.deepEqual(statusOf([]).candidateRuns, []);
+	// A protected compress pair (newest exchange) breaks runs and is never inside a candidate.
+	const raw = (id: number, model: unknown[]): EntryRecord => ({ id, conversationId: 1, kind: "pi.x", model }) as unknown as EntryRecord;
+	const withProtected = [
+		msg(1, BIG), msg(2, BIG),
+		raw(3, [{ role: "assistant", content: [{ type: "toolCall", id: "c1", name: "compress", arguments: { content: BIG } }], timestamp: 0 }]),
+		raw(4, [{ role: "toolResult", toolCallId: "c1", toolName: "compress", isError: false, content: [{ type: "text", text: BIG }], timestamp: 0 }]),
+		msg(5, BIG), msg(6, BIG),
+	];
+	const ps = statusOf(withProtected);
+	assert.equal(ps.candidateRuns.length, 2, "the protected pair splits the transcript into two candidate runs");
+	assert.ok(
+		ps.candidateRuns.every((c) => c.endRef < "m00003" || c.startRef > "m00004"),
+		"no candidate range covers the protected refs m00003-m00004",
+	);
+});
+
 async function setup() {
 	const dir = mkdtempSync(join(tmpdir(), "pdw-bc-tier-"));
 	const faux = fauxProvider();
