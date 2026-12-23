@@ -122,6 +122,12 @@ export type ClientMessage =
 	| { type: "secrets.remove"; name: string } & RequestMeta
 	| { type: "secrets.grant"; name: string; folder: string; on: boolean } & RequestMeta;
 
+// LIVE-STREAM LS-1: the in-flight generation's projected partial (see src/agent/live-partial.ts),
+// carried on full views; null when no generation is running. LS-2 adds patch deltas for it;
+// the voice message types below are untouched by this field.
+export type LivePartialBlock = { kind: "thinking" | "text"; text: string; redacted?: boolean };
+export type LivePartial = { key: string; blocks: LivePartialBlock[] };
+
 export type ViewMessage = {
 	type: "view";
 	view: unknown;
@@ -143,6 +149,9 @@ export type ViewMessage = {
 	subagents: unknown;
 	delegateCounts: { running: number; max: number };
 	stats: unknown;
+	/** LS-1: always sent by buildViewPayload on full views (null when idle); optional here so
+	 *  hand-built ViewMessage fakes in tests stay valid. Absent on view-patch messages (LS-2). */
+	live?: LivePartial | null;
 };
 
 export type BillionContextViewConfig = {

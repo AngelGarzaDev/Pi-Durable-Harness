@@ -775,3 +775,10 @@ Reviewer delegate (foreground, goal: review DELEGATE-BUDGET diff commit baf77c7 
 
 ## agent_c 2026-12-23 — BC-P2a merged (PR #607)
 - PR #607 (agent/c-bc-p2-status-ranges) merged: merge commit 480ce47c130f2c1ef35baedc1a0ec6c551c9c376, pinned head bad25e802652b9c797d76d4d09259c677824746a, CI test+compose-config success at the pinned head; both verified ancestors of origin/main after fetch. BC-P2 umbrella remains open for block ops / acp_cache / decompress extras / packs (owner specs or design-first cards needed, see scoping entry above). Merging deploys nothing; prod untouched.
+
+## agent_c 2026-12-23 — LIVE-STREAM LS-1 faux findings (recorded by lead from tests/live-partial.test.ts)
+- Faux recording test green (3.5s): with fauxProvider tokensPerSecond=20/tokenSize 1 (50ms per 4-char chunk), thinking AND text blocks appear in pi.live.generation.message pre-commit at the harness 100ms commit throttle, growing chunk by chunk; thinking completes in the partial before the text block finishes. So LS-1 builds both kinds (no text-only fallback).
+- Identity: composite key `${run.taskId}:${attempt}` was stable across every distinct snapshot within each of two sequential runs, and differed between runs — attempt alone would collide across runs. Message timestamp fallback is untested by faux (taskId always present here); retained as defensive fallback only.
+- After each run settled, livePartial(docs) returned null (run/generation gone) — full views will carry live:null when idle, as LS-2 expects.
+- Streamer math for future live tests: faux tokenSize is in tokens (1 token = 4 chars); delay per chunk = tokenSize/tokensPerSecond. 4-token chunks at 100/s finished in ~200ms and yielded only 1 partial snapshot (the first attempt) — live tests need >=1s of streaming to observe multiple commits.
+- RULES.md "no faux provider exists" is stale (23 suites use pi-ai faux); LS-1 PR flags it — RULES text fix rides this PR's commit message/NOTES only, not a RULES edit, to avoid scope creep. (Recorded here so a future RULES sweep can flip it.)

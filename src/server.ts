@@ -10,6 +10,7 @@ import { latestTurnLimitCheck } from "./agent/turn-limit.js";
 import { MAX_API_BODY, completionBody, errorBody, latestAnswer, modelList, parseChatRequest } from "./integrations/openai-api.js";
 import { failureNotice } from "./chats/notice.js";
 import { workingLabel, workingToolDetail } from "./agent/working.js";
+import { livePartial } from "./agent/live-partial.js";
 import { chatStats, type StatsEntry } from "./chats/chat-stats.js";
 import { ViewMetrics } from "./ws/view-metrics.js";
 import { SharedChatWatchRegistry, type SharedWatchHandle } from "./ws/shared-chat-watch.js";
@@ -1344,7 +1345,7 @@ function viewQueuedMessages(conv: Conversation, docs: Record<string, unknown> | 
 }
 // Shared view payload for the streaming watch callback and the initial openChat payload (Arch C C2).
 function buildViewPayload(conv: Conversation, value: ConversationWatch["value"], eff: ChatSettings, statsFor: (view: { docs?: Record<string, unknown>; entries?: readonly StatsEntry[] }) => ReturnType<typeof chatStats>, seq = 0): ViewMessage {
-	return { type: "view", view: { entries: value.entries, before: value.before }, conversationId: conv.id, seq, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.configFor(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: viewQueuedMessages(conv, value.docs), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value) };
+	return { type: "view", view: { entries: value.entries, before: value.before }, conversationId: conv.id, seq, notice: failureNotice(value.docs, latestTurnLimitCheck(value.entries)), working: workingLabel(value.docs), workingDetail: workingToolDetail(value.docs, value.entries), review: reviews.get(conv.id), keepGoing: keepGoing.get(conv.id), billionContext: billionContext.configFor(conv.id), delegates: delegates.isOn(conv.id), internet: internetState(conv.id), thinking: { level: thinking.get(conv.id), global: eff.thinkingLevel ?? "off" }, model: modelPayloadFor(conv.id, eff), questions: pendingQuestions(value.docs), queued: viewQueuedMessages(conv, value.docs), pushes: pendingPushes(value.docs), subagents: runningSubagents(value.docs), delegateCounts: delegateCounts(), stats: statsFor(value), live: livePartial(value.docs) };
 }
 wss.on("connection", async (socket: WebSocket, req: import("node:http").IncomingMessage) => {
 	let active: Conversation = root;
