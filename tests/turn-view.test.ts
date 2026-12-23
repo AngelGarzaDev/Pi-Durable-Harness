@@ -53,6 +53,8 @@ test("startsTurn: only your own messages start a turn (TURN-FIX)", () => {
 	assert.equal(startsTurn({ cls: "user", kind: "subagent", text: "[Background subagent reviewer done] Run r1" }), false, "a delivered report joins the current turn");
 	assert.equal(startsTurn({ cls: "user", kind: "steer", text: "nudge" }), false, "a steer is part of the run already going");
 	assert.equal(startsTurn({ cls: "tool-result", kind: "subagent", text: "done" }), false);
+	assert.equal(startsTurn({ cls: "tool-call", kind: "you", text: "x" }), false, "a present non-user cls never starts a turn, whatever the kind");
+	assert.equal(startsTurn({ kind: "you", text: "x" }), true, "bare kind fixtures: kind is authoritative (items() always stamps cls user)");
 	assert.equal(startsTurn({ cls: "user", kind: "note", text: "x" }), false);
 	assert.equal(startsTurn({}), false);
 	assert.equal(startsTurn(null), false);
